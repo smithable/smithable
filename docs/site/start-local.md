@@ -76,10 +76,11 @@ Release checks first:
   ✓ Dependencies, at their source (the packages' advisory lists)
   ✓ Secrets (Gitleaks)
   ✓ Code (Semgrep)
+      Smithable's own rules look for text put on a page as HTML, text run as code, … other faults, and these written another way, are not seen.
   ✓ Smoke tests (pnpm test:smoke)
   ✓ Container image (Trivy)
   ✓ Running app (OWASP ZAP)
-All checks passed.
+All checks passed. Each looks only for what it knows, so this is no proof that the app has no faults.
 Deployed: http://localhost:3000 (data in the Docker volume torget-data).
 ```
 

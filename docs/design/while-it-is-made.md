@@ -57,7 +57,8 @@ example, and it asks. Asked to (`ask: true`), Studio does this itself, from the 
 the replace request (it has the engine and the model's address), so the service's own questions
 page goes and no container is started for it (B).
 
-- **A starter's own description** leaves nothing open: no question, no model.
+- **A starter's own description** leaves nothing open: no question, no model. A small edit of it
+  is asked only what visitors see, where the starter shows records (T4980).
 - **The reader that uses no model** (`read-description.ts`) names the kind of app when it is
   sure: 53 of the 70 test descriptions, never wrongly. That is the starter. It then asks only
   what it could not settle of who signs in and what visitors see; where it settled both, the

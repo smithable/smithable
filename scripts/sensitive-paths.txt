@@ -22,6 +22,22 @@ packages/adapter-tanstack/src/auth*.ts
 packages/adapter-tanstack/src/data.ts
 packages/adapter-tanstack/src/data/**
 packages/adapter-tanstack/src/actions.ts
+# the actions' access checks are written here
+packages/adapter-tanstack/src/actions/**
+# rewrites the page guard of an app without sign-in
+packages/adapter-tanstack/src/generate.ts
+packages/adapter-tanstack/templates/src/kit/page-guard.ts
+# the owner and guard helpers, what each role may call through the API, and the pages' guards
+packages/adapter-tanstack/src/shared.ts
+packages/adapter-tanstack/src/api/**
+packages/adapter-tanstack/src/pages/**
+# legal text written into generated apps: the privacy sentences and the consent bar's words, the
+# privacy page and the bar that show them, what the bar holds back, and each privacy page's review
+packages/adapter-tanstack/templates/src/kit/words/**
+packages/adapter-tanstack/templates/src/kit/LegalPage.tsx
+packages/adapter-tanstack/templates/src/kit/Consent.tsx
+packages/adapter-tanstack/templates/src/kit/consent.ts
+packages/adapter-tanstack/src/generate/privacy.ts
 packages/adapter-tanstack/src/users.ts
 packages/adapter-tanstack/templates/src/kit/SignIn.tsx
 packages/adapter-tanstack/templates/src/kit/*.server.ts

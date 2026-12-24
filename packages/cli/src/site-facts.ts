@@ -4,6 +4,7 @@ import { languageTag, PAGE_START, tagged } from "@smithable/ai";
 import { parse } from "node-html-parser";
 import { extractImageContexts } from "./image-context.js";
 import { projectSitePersonal } from "./site-personal.js";
+import { separatedText } from "./site-text-boundaries.js";
 import { enumValue, inlineHidden, list, record, string, webAddress } from "./site-validation.js";
 
 export interface SiteFact {
@@ -674,7 +675,7 @@ export function describeSiteFacts(
 
 export function siteFactsResult(html: string, url: string) {
   const facts = extractSiteFacts(html, url);
-  const text = parse(html).structuredText;
+  const text = separatedText(parse(html));
   const { model } = projectSitePersonal({
     facts,
     images: extractImageContexts(html, url, "page-1"),

@@ -10,6 +10,8 @@ import {
   builtInThemes,
   KEPT_PATH,
   type OperationArgs,
+  PLUGIN_IMPORTS,
+  pluginImports,
   themeThumbnail,
   type Verification,
   validateSpec,
@@ -45,6 +47,7 @@ import { mcpServer } from "./mcp.js";
 import { hostedMediaSource, mediaSyncer } from "./media-cache.js";
 import type { ModelProgress } from "./model-progress.js";
 import { openQuestions } from "./new.js";
+import { starterFor } from "./new-access.js";
 import { closeOldVersion, OLD_HOST, oldVersionsOffered } from "./old-version.js";
 import { projectFiles } from "./op.js";
 import type { RuntimeStage } from "./op-flags.js";
@@ -188,11 +191,15 @@ export function refusal(
 /**
  * A declared plugin's code as Studio serves it to the tab: the project's own file, or none, and
  * none where Studio loads no project code (hosted, beside a secret): the tab is Studio's origin.
+ * A file that imports or requires is not handed over: the tab gets a module that says why.
  */
-export const projectPlugin = (dir: string, name: string): Buffer | undefined =>
-  !loadsNoProjectCode() && declaredPlugins(dir).includes(name)
-    ? readTreeOrNone(pluginPath(dir, name))
-    : undefined;
+export const projectPlugin = (dir: string, name: string): Buffer | undefined => {
+  if (loadsNoProjectCode() || !declaredPlugins(dir).includes(name)) return undefined;
+  const code = readTreeOrNone(pluginPath(dir, name));
+  return code && pluginImports(code.toString("utf8"))
+    ? Buffer.from(`throw new Error(${JSON.stringify(PLUGIN_IMPORTS)});\n`)
+    : code;
+};
 
 /** The plugins the tab imports, with a version for its module cache; none where projectPlugin serves none. */
 export const tabPlugins = (dir: string): { name: string; version: number }[] =>
@@ -911,14 +918,14 @@ export async function studio(
       answer = resolve;
     });
     answer = undefined;
-    return {
-      ...to,
-      ...(starter ? { starter } : {}),
-      describe: describedWith(
-        description,
-        open.questions.map((q, i) => ({ question: q.question, answer: answers[i] ?? "" })),
-      ),
-    };
+    const describe = describedWith(
+      description,
+      open.questions.map((q, i) => ({ question: q.question, answer: answers[i] ?? "" })),
+    );
+    // A public starter picked here is weighed again, now with what was answered (T4951).
+    const weighed = open.picked ?? starter;
+    const picked = to.starter ?? (weighed && starterFor(describe, weighed).name);
+    return { ...to, ...(picked ? { starter: picked } : {}), describe };
   };
   /** Takes a described app on and answers for it later, through `making`. */
   const startMaking = (to: Asked, drafts = 0, resumes = 0) => {

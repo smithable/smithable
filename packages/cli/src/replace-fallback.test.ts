@@ -112,16 +112,18 @@ test("the reason is named only from the fixed sentences", () => {
 });
 
 test("with no model set up the page says so, and the words are kept", async () => {
+  const told: (string | undefined)[] = [];
   vi.mocked(create).mockReset();
   vi.mocked(create).mockImplementation(async (dir, io) => {
     mkdirSync(join(dir, "src", "db"), { recursive: true });
     writeFileSync(join(dir, "src", "db", "index.ts"), "");
     io.out("No model is set up, so this is the booking starter unchanged, not your app.\n");
+    // Said before the starter is built, not once it is there (T4951).
+    expect(told).toHaveLength(1);
     return 0;
   });
   const dir = tempDir("smithable-fallback-none-");
   mkdirSync(join(dir, "node_modules"));
-  const told: (string | undefined)[] = [];
   const code = await replaceProject(
     dir,
     { out: () => {}, err: () => {} },
@@ -135,4 +137,34 @@ test("with no model set up the page says so, and the words are kept", async () =
     "Your description could not be used this time: no AI model is set up. The booking starter is made instead.",
   ]);
   expect(readFileSync(join(dir, DESCRIBED), "utf8")).toBe(description);
+  expect(readFileSync(join(dir, "data", ".smithable", "notice.txt"), "utf8")).toContain(
+    "Your words are in Smith's box, to send again or change.",
+  );
+});
+
+test("the starter made instead gets what was answered, and says what it closed (T4951)", async () => {
+  const closed = {
+    part: "visitors" as const,
+    question: "Who may read the Item records without signing in?",
+    chosen: "Nobody: kept private until you choose to show them.",
+    options: [],
+  };
+  const said: unknown[] = [];
+  vi.mocked(create).mockReset();
+  vi.mocked(create).mockImplementation(async (dir, _io, _starter, options = {}) => {
+    if (!options.starterOnly) return 1;
+    options.onDraft?.({}, [closed]);
+    mkdirSync(join(dir, "src", "db"), { recursive: true });
+    writeFileSync(join(dir, "src", "db", "index.ts"), "");
+    return 0;
+  });
+  const dir = tempDir("smithable-fallback-answers-");
+  mkdirSync(join(dir, "node_modules"));
+  const to = { describe: description, answers: "No, nothing" };
+  const watch = (_stage: unknown, _draft: unknown, assumptions?: unknown[]) => {
+    said.push(...(assumptions ?? []));
+  };
+  expect(await replaceProject(dir, { out: () => {}, err: () => {} }, to, watch)).toBe(0);
+  expect(said).toEqual([closed]);
+  expect(vi.mocked(create).mock.lastCall?.[3]).toMatchObject(to);
 });

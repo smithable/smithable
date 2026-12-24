@@ -125,7 +125,8 @@ function tools(dir: string): Tool[] {
             if (r.verification) result.verification = r.verification;
           },
         });
-        if (code === 0) {
+        // An action or a query removed or renamed says itself what became of its code.
+        if (code === 0 && !/^(?:remove|rename)(?:Action|Query)$/.test(op.name)) {
           io.out(
             users.length
               ? `Custom code that uses the changed field may need updating: ${users.join(", ")}. Run smithable_test.\n`

@@ -230,7 +230,7 @@ test("closesChanges: a counted place is kept by the stored session's deadline; w
   expect(on("src/generated/actions/tidy.server.ts")).toContain(
     "undefined, undefined, undefined, undefined, true)",
   );
-  expect(on("src/generated/actions/tidy.server.ts")).not.toContain("seen, true)");
+  expect(on("src/generated/actions/tidy.server.ts")).toContain("remove: bookingsUse.remove,");
   // Its page: no move, no Delete, since when; the action that gives it up is not offered, the other is.
   const page = on("src/routes/bookings/$id.tsx");
   expect(page).toContain('fixed={closed ? ["sessionId", "status"] : undefined}');

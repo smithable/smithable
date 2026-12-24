@@ -2,6 +2,7 @@ import { strings, text } from "./companion-schema-fields.js";
 import { CARDS_LOOKS, FIELD_LOOKS, HEADER_MATERIALS } from "./look-plugins.js";
 import type { JsonSchema } from "./section.js";
 import { FONTS } from "./theme.js";
+import { READ_OPENS, READ_SECONDS, READ_TURNS } from "./ux/read.js";
 import {
   CONTROLS,
   HEADER_LOOKS,
@@ -37,7 +38,7 @@ const menuSchema = (where: string): JsonSchema => ({
 // What each free-text look option names.
 const TEXT_LOOKS: Record<string, string> = {
   by: "The date field that places each record under its day in a week layout; unsaid, the model's first date field.",
-  line: "A field shown under each record's title, a second line (text, a number, an address or a choice); unsaid, none.",
+  line: "A field shown under each record's title, a second line (text, a number, an address, a choice, or a date with its label), or two dates or date-times, a start and an end: [startsAt, endsAt]; unsaid, none.",
   highlight: "The name of the plan drawn forward.",
 };
 
@@ -52,38 +53,46 @@ const look = Object.fromEntries(
           option,
           values === "text"
             ? { type: "string", description: TEXT_LOOKS[option] ?? "A name the look refers to." }
-            : values === "page"
+            : values === "fields"
               ? {
-                  type: "string",
-                  description:
-                    "A stage hero's list page, drawn with its first six records; unsaid, the first list page in the navigation.",
+                  anyOf: [
+                    { type: "string" },
+                    { type: "array", items: { type: "string" }, minItems: 2, maxItems: 2 },
+                  ],
+                  description: TEXT_LOOKS[option] ?? "Fields of the section's model.",
                 }
-              : values === "models"
+              : values === "page"
                 ? {
-                    type: "array",
-                    items: { type: "string" },
+                    type: "string",
                     description:
-                      "Models whose records are counted in a row of figures under the hero's text (on a public page, ones visitors may read).",
+                      "A stage hero's list page, drawn with its first six records; unsaid, the first list page in the navigation.",
                   }
-                : {
-                    enum: [...values],
-                    description:
-                      kind === "records" && option === "columns"
-                        ? `One of ${values.join(", ")}, side by side on a wide screen: ${values[0]} for cards and ${RECORD_GRID_COLUMNS} for a grid when not said; a list has none.`
-                        : kind === "faq" && option === "columns"
-                          ? `One of ${values.join(", ")}, for the list layout; the first is the default.`
-                          : kind === "hero" && option === "overlay"
-                            ? "A cover or photo hero's wash: brand or dark; unsaid, the layout's own."
-                            : kind === "hero" && option === "height"
-                              ? "auto: only as tall as its content; full: the window's height under the header; unsaid, the layout's own."
-                              : kind === "hero" && option === "phoneFocal"
-                                ? "On a phone, the point kept in view of a picture across the hero (cover, photo, centered or tiles); unsaid, focal's."
-                                : kind === "hero" && option === "eyebrow"
-                                  ? "A line over the title from the page's contact section: address (its city) or hours (the first line of its hours)."
-                                  : option === "band"
-                                    ? `The section across the width on a surface of the theme: ${values.join(", ")}; none (the default) is an open section, or the muted band a banded theme gives every second section.`
-                                    : `One of ${values.join(", ")}; the first is the default.`,
-                  },
+                : values === "models"
+                  ? {
+                      type: "array",
+                      items: { type: "string" },
+                      description:
+                        "Models whose records are counted in a row of figures under the hero's text (on a public page, ones visitors may read).",
+                    }
+                  : {
+                      enum: [...values],
+                      description:
+                        kind === "records" && option === "columns"
+                          ? `One of ${values.join(", ")}, side by side on a wide screen: ${values[0]} for cards and ${RECORD_GRID_COLUMNS} for a grid when not said; a list has none.`
+                          : kind === "faq" && option === "columns"
+                            ? `One of ${values.join(", ")}, for the list layout; the first is the default.`
+                            : kind === "hero" && option === "overlay"
+                              ? "A cover or photo hero's wash: brand or dark; unsaid, the layout's own."
+                              : kind === "hero" && option === "height"
+                                ? "auto: only as tall as its content; full: the window's height under the header; unsaid, the layout's own."
+                                : kind === "hero" && option === "phoneFocal"
+                                  ? "On a phone, the point kept in view of a picture across the hero (cover, photo, centered or tiles); unsaid, focal's."
+                                  : kind === "hero" && option === "eyebrow"
+                                    ? "A line over the title from the page's contact section: address (its city) or hours (the first line of its hours)."
+                                    : option === "band"
+                                      ? `The section across the width on a surface of the theme: ${values.join(", ")}; none (the default) is an open section, or the muted band a banded theme gives every second section.`
+                                      : `One of ${values.join(", ")}; the first is the default.`,
+                    },
         ]),
       ),
     } satisfies JsonSchema,
@@ -270,6 +279,67 @@ export const UX_SCHEMA: JsonSchema = {
                 enum: ["form", "thread"],
                 description:
                   "What the page shows first: form (the default), or thread, the lists shown as conversations before the form.",
+              },
+              read: {
+                description:
+                  "The record's parts read one at a time, a picture, a text or both filling the window: the list whose records are the parts, e.g. steps, or { parts: steps, order: place, turn: timed }.",
+                anyOf: [
+                  { type: "string" },
+                  {
+                    type: "object",
+                    additionalProperties: false,
+                    required: ["parts"],
+                    properties: {
+                      parts: {
+                        type: "string",
+                        description:
+                          "A list field of the page's model, or its pictures field: each picture is a part.",
+                      },
+                      order: {
+                        type: "string",
+                        description:
+                          "The parts' number, date or date-time field that orders them, - before it for the largest or latest first; unsaid, the order they were added in.",
+                      },
+                      text: {
+                        anyOf: [{ type: "string" }, { enum: [false] }],
+                        description:
+                          "The parts' text field, or false for no text; unsaid, their one text or markdown field.",
+                      },
+                      picture: {
+                        anyOf: [{ type: "string" }, { enum: [false] }],
+                        description:
+                          "The parts' picture field, or false for no picture; unsaid, their one picture field.",
+                      },
+                      turn: {
+                        enum: [...READ_TURNS],
+                        description:
+                          "hand (the default), or timed: the view also offers Play, and the parts then turn by themselves.",
+                      },
+                      seconds: {
+                        type: "integer",
+                        minimum: READ_SECONDS.min,
+                        maximum: READ_SECONDS.max,
+                        description:
+                          "How long a part stays with turn: timed, until the reader picks another pace; 20 unsaid.",
+                      },
+                      opens: {
+                        enum: [...READ_OPENS],
+                        description:
+                          "button (the default): a Read button in the title row; page: the page opens in the view for whoever may not change the record.",
+                      },
+                      fade: {
+                        type: "boolean",
+                        description:
+                          "Whether the view offers to go dark when nobody has touched it for a while; false unsaid.",
+                      },
+                      awake: {
+                        type: "boolean",
+                        description:
+                          "Whether the screen is kept on while someone reads; true unsaid.",
+                      },
+                    },
+                  },
+                ],
               },
               subtitle: {
                 type: "string",

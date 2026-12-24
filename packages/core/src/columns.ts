@@ -1,5 +1,4 @@
-import { type FieldIR, type ModelIR, storesPictures } from "./ir.js";
-import { titleField } from "./samples.js";
+import { type FieldIR, type ModelIR, storesPictures, titleField } from "./ir.js";
 
 /**
  * The columns a list shows when its page names none: the title, a picture, the required fields,

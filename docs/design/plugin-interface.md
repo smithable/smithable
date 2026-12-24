@@ -1,27 +1,18 @@
 # The plugin and companion interface (design)
 
-Status: 2026-09-29. Steps 1–4 and 7 of §4 are implemented (companion registration, `follow` on sections, companions and patterns with refusals, one object per page pattern in `packages/core/src/patterns.ts` with a table of landing section kinds, the adapter split, schema-annotated Builder forms). Plugins v2 (§3.5) is implemented: `patch`, `operations` with the clash prefix, `summarize`, the factory form with `PLUGIN_API`, and `operationsFor(plugins)` used by the CLI, MCP, Studio and the AI. Hook points (§3.6) are implemented in the adapter (`hooks.ts`: `src/generated/hooks.ts`, the `src/custom/hooks.ts` stub, a plugin's hooks file, daily jobs in production) and `smithable code hooks` has the coder write one. Open: registry-driven `Editors` (§3.2, optional now that plugin operations work through the existing editors). The decision it prepares: how built-in features, companion files, page patterns and project plugins register through one interface, so that the public plugin API is "publish what we already use" (ARCHITECTURE §5.1) and a new page pattern or section kind touches one module in core and one in the adapter instead of about eight places.
+Status: 2026-12-23, checked against the code. There are **two tiers** with different interfaces: built-in sections register `SpecSection` objects (`SECTIONS` in `packages/core/src/spec.ts`), project plugins are `SpecPlugin` objects (`packages/core/src/plugin.ts`). One interface for both is **not built**. Of §4, parts of steps 1–5 and 7 and step 6 are built, mostly in other shapes than first designed; each part below says what is there and what is not built. The decision this design prepares: how built-in features, companion files, page patterns and project plugins register through one interface, so that the public plugin API is "publish what we already use" (ARCHITECTURE §5.1) and a new page pattern or section kind touches one module in core and one in the adapter instead of about eight places.
+
+A host never injects a plugin: the CLI and Studio load what the project declares (`smithable validate` also what it is asked to), and hosted workspaces load none.
 
 ## 1. Where we are
 
-*Exists.* `SpecSection` (`packages/core/src/section.ts`): a top-level key of `smithable.yml` with its JSON Schema, a parser into the IR and its operations. Six built-ins register through it: app, models, actions, queries, pages, navigation. `OPERATIONS` is the flat list of their operations (`apply.ts`).
+`SpecSection` (`packages/core/src/section.ts`): a top-level key of `smithable.yml` with its JSON Schema, a parser into the IR, its operations and `follow`. `SECTIONS` (`spec.ts`) lists the built-ins. `OPERATIONS` (`apply.ts`) is the flat list of the rule, formula example, access and spec operations, then the companions', then the sections'.
 
-*Exists.* `SpecPlugin` (`packages/core/src/plugin.ts`): a project plugin is one ES module without imports, `{ key, description, schema, expand?, generate? }`. `expand` returns ordinary spec entries under models, actions, queries or pages, merged as if hand-written, so every built-in generator, migration, access rule and test applies. `generate` may write files only under `src/generated/plugins/<key>/`. The CLI loads plugins with `require`, Studio's tab with a dynamic import of `/api/plugins/<key>.mjs`; they are declared in `smithable.context.yml`. `smithable teach <key>` has a model write one.
-
-What does not fit the model yet:
-
-| | Today | Consequence |
-|---|---|---|
-| Rule, access, editSpec, ux, content and context operations | hang off the `app` section (`sections/app.ts`) | The section interface is nominal for anything cross-cutting |
-| `smithable.auth.yml`, `.ux.yml`, `.content.yml`, `.context.yml` | free validator functions, wired by hand in `apply.ts` | A new companion or a new key in one means editing `apply.ts` and the model operations that cascade into it |
-| Renames and removals | cascade code lives in `model-operations.ts` and knows the ux and content file layout | Growth of the ux vocabulary means editing model operations |
-| Page patterns (crud, landing, dashboard, settings, onboarding) and landing section kinds | closed unions in `ir.ts`; special-cased in `pages.ts`, `ux.ts` (icons), `content.ts` (texts), `navigation.ts` (defaults), the adapter's `generateApp` dispatch and `Landing.tsx` | About eight places per new pattern or section kind |
-| Plugins | can only add named entries; no operations, no summary, no behaviour hooks | A plugin section is invisible in the CLI, MCP, Builder and the AI's operation list, and cannot add a field to an existing model or a section to the home page |
-| Adapter | `generateApp` hard-codes every section; one hook for plugin files | The adapter side of "each feature registers its generator" does not exist |
+`SpecPlugin` (`packages/core/src/plugin.ts`): a project plugin is one ES module without imports. `expand` returns ordinary spec entries under models, actions, queries or pages, merged as if hand-written, so the built-in generators and access rules apply. `generate` may write files only under `src/generated/plugins/<key>/`. The CLI loads plugins with `require`, Studio's tab with a dynamic import of `/api/plugins/<key>.mjs`; they are declared in `smithable.context.yml`. `smithable teach <key>` has a model write one.
 
 ## 2. Goals and non-goals
 
-Goals:
+Goals (what is not built of them is said in §3):
 
 1. One registration shape for built-in sections, companions and plugins. Composition, not special cases: `OPERATIONS`, the JSON Schema, the Builder summary and the rename cascades are all folded from the registrants.
 2. Page patterns and landing section kinds become registries, in core and in the adapter.
@@ -32,7 +23,7 @@ Non-goals (for now): publishing the API, npm plugins, plugin-defined field types
 
 ## 3. The shape
 
-### 3.1 Spec sections (extend what exists)
+### 3.1 Spec sections
 
 ```ts
 export interface SpecSection<K extends SectionKey = SectionKey> {
@@ -41,77 +32,49 @@ export interface SpecSection<K extends SectionKey = SectionKey> {
   schema: JsonSchema;
   parse(ctx: ParseContext, node: ParsedNode | null | undefined, parsed: Partial<SpecIR>): SpecIR[K];
   operations?: AnyOperation[];
-  /** Builder's "Your app": this section's part of the summary. */
-  summarize?(ir: SpecIR, companions: Companions): SummarySection[];
-  /** A concept was renamed or removed elsewhere: keep this section's references right. */
-  onRename?(event: RenameEvent, editors: Editors, ir: SpecIR): void;
-  onRemove?(event: RemoveEvent, editors: Editors, ir: SpecIR): Refusal | void;
+  /** Keeps this section in step with what an operation did elsewhere, or refuses the change. */
+  follow?(spec: YamlEditor, effect: Effect, ir: SpecIR): Refusal | Note | undefined;
 }
-
-export type RenameEvent =
-  | { kind: "field"; model: string; from: string; to: string }
-  | { kind: "model"; from: string; to: string }
-  | { kind: "page"; from: string; to: string };
-export type RemoveEvent =
-  | { kind: "field"; model: string; field: string }
-  | { kind: "page"; page: string }
-  | { kind: "section"; page: string; section: string };
-/** A registrant may refuse a removal, naming what still uses the concept. */
-export interface Refusal { message: string }
 ```
 
-`applyOperation` gains one step: after `op.apply`, for each `Effect` of kind rename or remove it calls every registrant's `onRename`/`onRemove`. The cascades now in `model-operations.ts` (ux columns and field order, content labels, `ownedBy`, formulas, tiles, onboarding steps) move to the registrant that owns each file or key. A refusal fails the operation with the registrant's message, which is what the C6 fix does by hand today for dashboard tiles.
+After an operation, `applyOperation` hands each of its `Effect`s to every section's and companion's `follow`; a refusal fails the operation. Not built: `summarize` on a section (the summary is `summarize` in `packages/index/src/summary.ts`), and separate `onRename`/`onRemove` hooks.
 
-### 3.2 Companions (new)
+### 3.2 Companions
 
 ```ts
-export interface Companion<T> {
-  /** The file and its version key: "smithable.ux.yml", "smithableUx". */
+export interface Companion {
+  key: Exclude<keyof Editors, "spec" | "themes" | "translations">;
   file: string;
-  versionKey: string;
-  schema: JsonSchema;
-  /** Validates the whole file against the finished spec IR. */
-  validate(source: Source, ir: SpecIR): { value?: T; diagnostics: Diagnostic[] };
-  operations?: AnyOperation[];
-  summarize?(value: T, ir: SpecIR): SummarySection[];
-  onRename?(event: RenameEvent, editor: YamlEditor, value: T, ir: SpecIR): void;
-  onRemove?(event: RemoveEvent, editor: YamlEditor, value: T, ir: SpecIR): Refusal | void;
+  /** A new file's text; without it the file is never created. */
+  empty?: string;
+  check(text: string, ir: SpecIR, files?: ProjectFiles): Diagnostic[];
+  operations: AnyOperation[];
+  follow?(editor: YamlEditor, effect: Effect, ir: SpecIR): Refusal | Note | undefined;
 }
-export const COMPANIONS = [authCompanion, uxCompanion, contentCompanion, contextCompanion];
 ```
 
-`Editors` becomes a map keyed by companion (`editors.spec`, `editors.for(companion)`); `apply.ts` loops over `COMPANIONS` for validation instead of naming each file. The `app` section keeps only `app`'s own operations; rule and editSpec operations register on `specSection` (a small registrant for the file as a whole), access operations on `models` and `pages` (where the `access` keys live).
+`COMPANIONS` (`companion.ts`) lists ux, content, auth, context, people and kept. Rule, spec and access operations are listed on their own in `OPERATIONS`, not on the `app` section. Not built: a companion's version key, schema and `summarize` on the registrant, and an `Editors` keyed by companion (it is a fixed interface).
 
-### 3.3 Page patterns and landing sections (new registries)
+### 3.3 Page patterns and landing sections
 
-```ts
-export interface PagePattern<P extends { kind: string }> {
-  kind: P["kind"];
-  /** Schema of the page key that selects the pattern (`crud`, `landing`, `dashboard`, …). */
-  schema: JsonSchema;
-  parse(ctx: ParseContext, page: string, value: ParsedNode, parsed: Partial<SpecIR>): P;
-  models(pattern: P): string[];
-  inMainMenuByDefault: boolean;
-  defaultIcon?(pattern: P, ir: SpecIR): string;
-  /** Paths in smithable.content.yml this pattern's texts live at. */
-  contentKeys?(pattern: P, page: string): string[][];
-  operations?: AnyOperation[];
-  onRename?/onRemove? as above, scoped to the pattern's own references
-}
-export interface LandingSectionKind<S> { kind: string; schema: JsonSchema; parse(...): S; models(section: S): string[]; contentKeys(section: S): string[][] }
-```
+`PagePattern` (`patterns.ts`): `kind`, `schema`, `example`, `parse`, `models`, `manages?`, `icon?`, `inMenu`, `routes?`, `access?`, `parts?`, `queries?`, `reads?`, `forms?`, `operations?` and `follow?`; `PAGE_PATTERNS` has one entry per kind. `PageIR.pattern` stays a discriminated union. A landing section kind is a row in `LANDING_SECTIONS` (`patterns/sections.ts`) saying what it may be given.
 
-`PageIR.pattern` stays a discriminated union for the built-ins (typed through the registry's generic parameter), so `pages.ts`, `ux.ts`, `content.ts` and `navigation.ts` stop enumerating kinds and ask the registry. A plugin may register a pattern later; this is the seam, not a promise.
+Not built: a `LandingSectionKind` registrant of its own (schema, parser, models, texts), a plugin registering a pattern, and the end of every special case: `ux.ts`, `content.ts` and `sections/pages.ts` still name some kinds.
 
 ### 3.4 Adapter registrants
 
-```ts
-export interface SectionGenerator { key: SectionKey | string; files(ir: SpecIR, ctx: GenerateContext): GeneratedFile[]; kit?: string[] }
-export interface PatternGenerator { kind: string; route(page: PageIR, ir: SpecIR, ctx: GenerateContext): GeneratedFile[]; kit?: string[] }
-export interface SectionKindGenerator { kind: string; component(section, page, ir, ctx): string; kit?: string[] }
-```
+`SectionGenerator` (`packages/adapter-tanstack/src/shared.ts`) is `{ key, kit?, files(ctx) }`, listed in `SECTION_GENERATORS` (`generate.ts`), the plugins' folders among them. `PAGE_GENERATORS` (`pages/index.ts`) has `kit?` and `routes(page, ctx)` per page pattern. `kit` lists the kit files a registrant needs, so "only what is used" (§6.3) follows from them. Not built: a registrant per landing section kind, and `Landing.tsx` split into one file per kind (it is one file).
 
-`generateApp` becomes: scaffold, then every `SectionGenerator`, then for each page its `PatternGenerator`, then the plugin folders. `kit` lists the kit files a registrant needs, so "only what is used" (§6.3) is computed rather than hand-maintained. `Landing.tsx` splits into one file per section kind. Regex surgery on generated text (`literal(...).replace`, the `texts=` injection, dashboard grid merging) is replaced by builders that return the pieces to compose. The byte-identity test over the examples is the guard for every step.
+Builders that return the pieces to compose have replaced `literal(…).replace`, the `texts=` injection and the merging of the dashboard's grids. Rewrites of generated or kit text by string or regex are still in:
+
+- `generate.ts`: `withoutReplyTo`, `withoutSignIn`, the inverse header's removal, `personTime`, `outboxStart` and `translatedApp`;
+- `shared.ts` `dropUnused` and `generate/imports.ts`: imports taken out or added by what a file names;
+- `generate/kit.ts`: the word and format files per language;
+- `pages/index.ts` `pageRoutes`: a page's own parts put into its `index.tsx`;
+- `pages/custom.ts`: a page's route turned into a component of the project's own;
+- `data.ts`: keys added into select objects, and fragments renamed and re-indented; `pages/charts.ts` re-indents one tag.
+
+The byte-identity test over the examples is the guard when these change.
 
 ### 3.5 Plugins v2
 
@@ -120,71 +83,63 @@ export interface SpecPlugin {
   key: string;
   description: string;
   schema: JsonSchema;
-  expand?(value): Record<string, Record<string, unknown>>;                 // exists: new entries
-  patch?(value, ir: SpecIR): Patch[];                                        // new: changes to existing entries
-  generate?(value, ir): { path: string; content: string }[];                // exists
-  operations?: AnyOperation[];                                               // new
-  summarize?(value, ir): SummarySection[];                                   // new
-  hooks?(value, ir): { model: string; event: "afterCreate" | "afterUpdate" | "afterDelete"; module: string }[]; // new, §3.6
+  expand?(value): Record<string, Record<string, unknown>>;      // new entries
+  patch?(value): Patch[];                                        // additions to existing entries
+  generate?(value, ir): { path: string; content: string }[];
+  operations?: AnyOperation[];
+  summarize?(value): string[];
 }
 export type Patch =
-  | { add: "field"; model: string; field: string; type: string }
-  | { add: "section"; page: string; section: string; value: unknown }
-  | { add: "menu"; menu: string; page: string; position?: number }
-  | { add: "public"; kind: "pages" | "read" | "create"; name: string }
-  | { add: "text"; path: string[]; text: string };
+  | { add: "field"; model: string; field: string; type: unknown }
+  | { add: "section"; page: string; section: string; value?: unknown }
+  | { add: "menu"; page: string; menu?: string; position?: number };
 ```
 
-Patches are applied to the document after `expand`, with the same rules: conflicts are errors reported at the plugin's section; a patch never removes or changes what `smithable.yml` says, only adds. That is what makes a taught plugin safe to regenerate without AI.
+Not built: the patch kinds `public` and `text`; keys on models and pages (a plugin has one top-level key); a `hooks` member (§3.6 uses a generated file instead).
 
-Plugins are still one ES module without imports, so operations they define cannot import `OperationError` or `didYouMean`. The module therefore exports either an object (today's form, kept) or a factory that receives a small API:
+Each plugin's patches are applied to the document after its `expand`: a missing target or a clash is an error at the plugin's section, and a patch only adds. That is what makes a taught plugin safe to regenerate without AI.
+
+The module imports nothing, so it exports either the plugin or a factory that receives a small API (`PluginApi`: `OperationError`, `didYouMean`, `identifier`, `kebab`, `refTo`):
 
 ```ts
 export default (api: PluginApi) => ({ key: "newsletter", …, operations: [ { name: "addList", schema, summary, positional, describe, destructive: () => false, apply(editors, args, ir) { if (…) throw new api.OperationError("…"); editors.spec.add([…]); return []; } } ] });
-interface PluginApi { OperationError: typeof OperationError; didYouMean: typeof didYouMean; identifier: typeof identifier; kebab: typeof kebab }
 ```
 
-A plugin operation joins `OPERATIONS` like any other, so it appears in `smithable op`, the MCP tool list, Studio's schema-driven Operation form and the AI's signature list with no further code. Its name is prefixed by the plugin key when it clashes with a built-in (`newsletter:addList`).
+`operationsFor(plugins)` joins a plugin's operations to the built-in ones, so they appear in `smithable op`, the MCP tool list and what the AI is offered. A name already taken is prefixed with the plugin key (`newsletter:addList`). A form in Studio that runs an operation by name: not built.
 
 ### 3.6 Behaviour hooks in generated apps
 
-The one thing neither `expand` nor custom actions cover is "when a record changes, do something". Rather than a new spec construct per case (jobs, email, webhooks), the adapter generates one hook file:
+The one thing neither `expand` nor custom actions cover is "when a record changes, do something". Rather than a new spec construct per case, the adapter generates one hook file, `src/generated/hooks.ts` (`hooks.ts`). It imports `src/custom/hooks.ts` (a stub created once) and each plugin's `src/generated/plugins/<key>/hooks.ts`, each exporting `hooks: Hooks`:
 
 ```ts
-// src/generated/hooks.ts (generated; imports custom and plugin hook modules at declared points only)
-import * as custom from "../custom/hooks";        // stub created once: export const afterCreate = {}, …
-import * as newsletter from "./plugins/newsletter/hooks";
-export const hooks: Hooks = merge(custom, newsletter);
-export interface Hooks { afterCreate: Partial<Record<ModelName, Hook>>; afterUpdate: …; afterDelete: …; daily: (() => Promise<void>)[] }
+export interface Hooks { afterCreate?: …; afterUpdate?: …; afterDelete?: …; daily?: … }  // the first three by model
 ```
 
-The generated data functions call `hooks.afterCreate.Customer?.(record, viewer)` after the write, in the same request. `daily` runs from the production server's timer. This passes ARCHITECTURE §2.4 as a mechanism (it adds no grammar) and gives plugins and custom code a place for behaviour without touching generated files. Jobs, when they arrive as a construct, generate onto it.
+The generated data functions call `afterChange` and `afterDelete` after the write, in the same request; each source's hook runs, also after another one failed. `daily` runs from the production server's timer. This passes ARCHITECTURE §2.4 as a mechanism (it adds no grammar). A jobs construct that generates onto it: not built.
 
 ## 4. Migration, in order
 
-Each step is one change with a guard that must be green before and after.
+Each step is one change with a guard that must be green before and after. The guards are as planned; "Built" says what of the change is in the code.
 
-| Step | Change | Guard |
-|---|---|---|
-| 1 | `onRename`/`onRemove`/`summarize` on `SpecSection`; the cascades leave `model-operations.ts` for the sections and companions that own each reference | `apply.test.ts` cascade cases (C6), byte-identical `examples/` output, `summary.test.ts` |
-| 2 | `Companion` registry; `apply.ts` loops over registrants; operations leave `app` | `smithable.schema.json` unchanged (the schema test), all spec and companion fixtures, `pnpm test:apps` |
-| 3 | Page pattern and landing section registries in core | IR snapshot tests, the invalid-spec fixtures' line numbers |
-| 4 | Adapter split: `SectionGenerator`, `PatternGenerator`, `SectionKindGenerator`; builders instead of regex | `generate.test.ts` byte identity over every example, `pnpm test:apps` |
-| 5 | Plugin factory form, `patch`, `operations`, `summarize` | the newsletter teach test extended with a subscribe section on the home page and an `addList` operation visible in `smithable op`, the MCP tool list and Studio |
-| 6 | Hooks file and `hooks` in plugins | a test app whose `afterCreate` hook writes a row; the smoke tests |
-| 7 | Builder forms from schema annotations (`x-smithable: { ref: "model" \| "field" \| "page" \| "role" \| "choiceValue" }`) | `pnpm test:studio` on every Builder form it covers today |
-
-Steps 1 to 3 are core only and small (each under a day). Step 4 is the largest and is pure refactoring. Steps 5 to 7 are the features. Stop after any step; each leaves the codebase better than before.
+| Step | Change | Guard | Built |
+|---|---|---|---|
+| 1 | Follow hooks on `SpecSection`; the cascades leave `model-operations.ts` for the sections and companions that own each reference | `apply.test.ts` cascade cases (C6), byte-identical `examples/` output, `summary.test.ts` | `follow`; `summarize` on a section not built |
+| 2 | `Companion` registry; `apply.ts` loops over registrants; operations leave `app` | `smithable.schema.json` unchanged (the schema test), all spec and companion fixtures, `pnpm test:apps` | Yes, with the shape in §3.2 |
+| 3 | Page pattern and landing section registries in core | IR snapshot tests, the invalid-spec fixtures' line numbers | Patterns; landing kinds are a table (§3.3) |
+| 4 | Adapter split per section, pattern and section kind; builders instead of regex | `generate.test.ts` byte identity over every example, `pnpm test:apps` | Sections and patterns; section kinds not built, rewrites left (§3.4) |
+| 5 | Plugin factory form, `patch`, `operations`, `summarize` | the newsletter teach test extended with a subscribe section on the home page and an `addList` operation visible in `smithable op`, the MCP tool list and Studio | Yes, with the three patch kinds in §3.5 |
+| 6 | Hooks file, also for plugins | a test app whose `afterCreate` hook writes a row; the smoke tests | Yes |
+| 7 | Forms from schema annotations (`x-smithable: { ref: "model" \| "field" \| "page" \| … }`) | `pnpm test:studio` | The annotations, read by the command line's completion; Studio forms built from them not built |
 
 ## 5. Constraints that must hold
 
 - Engine rule (§1): registrants and plugins are pure and browser-safe. Operations edit `YamlEditor`s and throw `OperationError`; no I/O.
-- Determinism: `patch` and `generate` are functions of their inputs; the byte-identity test covers plugin output too.
-- Trust (§5.1): a plugin runs code. Locally it is trusted like a dependency; hosted, only vetted plugins and those written by `teach` in the user's own project. Plugin operations get the same argument check (`checkJson`) as built-ins, so MCP and the AI cannot pass extra keys.
-- Companions never mix concerns: a plugin patch to `smithable.content.yml` may only add default texts for its own keys; it may never name technology outside `smithable.context.yml`.
+- Determinism: `patch` and `generate` must be functions of their inputs. A byte-identity test over plugin output: not built.
+- Trust (§5.1): a plugin runs code. Locally it is trusted like a dependency; hosted workspaces load none, those written by `teach` included (running vetted plugins there: not built). Plugin operations get the same argument check (`checkJson`) as built-ins, so MCP and the AI cannot pass unknown arguments.
+- Companions never mix concerns: a plugin patches only `smithable.yml` (a patch of default texts for its own keys is not built), and nothing outside `smithable.context.yml` names technology.
 
 ## 6. Open questions
 
-- Plugin versioning: a taught plugin is pinned by its file in the project; an npm plugin would need `smithable.lock` to record its version. Later.
+- Plugin versioning: the version of the interface a plugin is made for, and a `follow` for plugins, are designed in [plugin-version-and-follow.md](plugin-version-and-follow.md), not built. The version of the plugin itself: a taught plugin is pinned by its file in the project; an npm plugin would need `smithable.lock` to record its version. Later.
 - Should `PageIR.pattern` become `{ kind: string; [key: string]: unknown }` for plugin patterns, or stay a closed union with a registry for behaviour? Leaning: closed union until a plugin pattern exists.
-- Hooks in the preview: `daily` needs a scheduler in the dev server. A "run now" button in Studio may be enough for M15.5.
+- Hooks in the preview: `daily` needs a scheduler in the dev server. A "run now" button in Studio may be enough; not built.

@@ -677,8 +677,20 @@ test("setText changes, adds and restores visible texts; the content file decides
   const added = set(["models", "Customer", "fields", "email", "label"], "E-mail");
   expect(added.ok && added.files.content).toMatch(/email:\n\s+label: E-mail/);
   const restored = set(["pages", "orders", "subtitle"], "");
+  expect(restored).toMatchObject({ ok: true });
   expect(restored.ok && restored.files.content).not.toContain("Every order and where it stands.");
   expect(set(["pages", "nowhere", "title"], "Hi").ok).toBe(false);
+  // Only the text may be empty: one left out, or an empty argument elsewhere, is still missing.
+  expect(applyOperation(files, "setText", { path: ["pages", "orders", "subtitle"] })).toMatchObject(
+    {
+      ok: false,
+      message: 'setText: "text" is missing.',
+    },
+  );
+  expect(applyOperation(files, "setIcon", { page: "customers", icon: "" })).toMatchObject({
+    ok: false,
+    message: 'setIcon: "icon" is missing.',
+  });
   // Without a content file, one is made only when a text is set.
   const bare = { spec: files.spec, auth: files.auth };
   const first = set(["pages", "customers", "title"], "Clients", bare);

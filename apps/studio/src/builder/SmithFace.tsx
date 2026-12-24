@@ -1,38 +1,41 @@
-// Smith's poses beside the chat box. The hammering sprite plays while he works.
-import angry from "../brand/smith/smith-angry.webp";
-import confused from "../brand/smith/smith-confused.webp";
-import excited from "../brand/smith/smith-excited.webp";
-import happy from "../brand/smith/smith-happy.webp";
-import impatient from "../brand/smith/smith-impatient.webp";
-import pointing from "../brand/smith/smith-pointing.webp";
-import proud from "../brand/smith/smith-proud.webp";
-import sad from "../brand/smith/smith-sad.webp";
-import speaking from "../brand/smith/smith-speaking.webp";
-import waiting from "../brand/smith/smith-waiting.webp";
-import working from "../brand/smith/smith-working.webp";
+// Smith's badge beside the chat box, in the header and on the first look: one face per mood,
+// moving a little (smith-face.ts).
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import badge from "../brand/smith/smith-badge.webp";
+import { animate, FRAMES, type Frame, type Mood, type Pose, poseOf, still } from "./smith-face";
 
-const FACES = { angry, confused, excited, happy, impatient, pointing, proud, sad, waiting };
-export type Mood = keyof typeof FACES | "working";
+export type { Mood };
 
-/** Smith at 48 px: the hammering frames as a sprite (styles.css .smith-working), or one face. */
+const LESS_MOTION = "(prefers-reduced-motion: reduce)";
+const lessMotion = () => window.matchMedia(LESS_MOTION).matches;
+const onLessMotion = (changed: () => void) => {
+  const query = window.matchMedia(LESS_MOTION);
+  query.addEventListener("change", changed);
+  return () => query.removeEventListener("change", changed);
+};
+
+/** Smith at 48 px: one frame of the sprite (styles.css .smith-badge). */
 export function SmithFace({ mood, explaining = false }: { mood: Mood; explaining?: boolean }) {
+  const pose = poseOf(mood, explaining);
+  const calm = useSyncExternalStore(onLessMotion, lessMotion, () => false);
+  const [frame, setFrame] = useState<Frame>(() => still(pose));
+  const was = useRef<Pose>(undefined);
+  // Before paint, so a new pose never shows its held face ahead of its blink.
+  useLayoutEffect(() => {
+    const from = was.current;
+    was.current = pose;
+    return animate(pose, from, calm, setFrame, document);
+  }, [pose, calm]);
   return (
     <span
       data-mood={mood}
+      data-frame={frame}
       aria-hidden="true"
-      className="smith-face grid size-12 shrink-0 place-items-center"
-    >
-      {mood === "working" ? (
-        <span className="smith-working" style={{ backgroundImage: `url(${working})` }} />
-      ) : (
-        <img
-          src={mood === "happy" && explaining ? speaking : FACES[mood]}
-          alt=""
-          width={48}
-          height={48}
-          className="size-12"
-        />
-      )}
-    </span>
+      className="smith-badge block size-12 shrink-0"
+      style={{
+        backgroundImage: `url(${badge})`,
+        backgroundPositionX: `${(FRAMES.indexOf(frame) * 100) / (FRAMES.length - 1)}%`,
+      }}
+    />
   );
 }

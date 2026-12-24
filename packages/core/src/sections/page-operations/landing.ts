@@ -2,8 +2,9 @@
 // records, pictures and lists, its shortcuts and its hero's buttons, with the operations on a
 // page's sections.
 import { conditionArgs, conditionText } from "../../condition.js";
+import type { SectionKind } from "../../ir.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../../operation.js";
-import { isOwnSection, partSections } from "../../patterns.js";
+import { isOwnSection, LANDING_SECTIONS, partSections } from "../../patterns.js";
 import { NAME_PATTERN, nameRule } from "../names.js";
 import {
   addChartSection,
@@ -200,10 +201,11 @@ const setHeroButtons: Operation<{
   secondButton?: string;
   buttonSection?: string;
   secondButtonSection?: string;
+  section?: string;
 }> = {
   name: "setHeroButtons",
   summary:
-    'Choose where a landing page\'s hero buttons lead: its button and a second one beside it, an outline button ("none" takes one away). Each opens a page, or a section of a page (buttonSection), such as the contact form further down this one. Their words are setText … button / secondButton.',
+    "Choose where a landing page's hero buttons lead: its button and a second one beside it, an outline button (\"none\" takes one away). Each opens a page, or a section of a page (buttonSection), such as the contact form further down this one. A call to action's or a picture-with-text's own button: name that section. Their words are setText … button / secondButton.",
   sets: [
     "smithable.yml:pages.*.landing.*.button",
     "smithable.yml:pages.*.landing.*.secondButton",
@@ -239,32 +241,51 @@ const setHeroButtons: Operation<{
         type: "string",
         description: "The same for the second button, with the page in secondButton or this one.",
       },
+      section: {
+        type: "string",
+        description:
+          "The section whose button it is, when not the hero's: a call to action or a picture with text.",
+      },
     },
   },
   positional: ["page", "button", "secondButton"],
-  describe: ({ page, button, secondButton, buttonSection, secondButtonSection }) =>
-    [
-      buttonSection
-        ? `the ${page} hero's button leads to the ${buttonSection} section of ${button ?? page}`
-        : button &&
-          (button === "none"
-            ? `the ${page} hero has no first button`
-            : `the ${page} hero's button opens ${button}`),
-      secondButtonSection
-        ? `the ${page} hero's second button leads to the ${secondButtonSection} section of ${secondButton ?? page}`
-        : secondButton &&
-          (secondButton === "none"
-            ? `the ${page} hero has no second button`
-            : `the ${page} hero's second button opens ${secondButton}`),
-    ]
-      .filter(Boolean)
-      .join("; ")
-      .replace(/^t/, "T") || `Leave the ${page} hero's buttons as they are`,
+  describe: ({ page, button, secondButton, buttonSection, secondButtonSection, section }) => {
+    const whose = section ? `the ${page} page's ${section}` : `the ${page} hero`;
+    return (
+      [
+        buttonSection
+          ? `${whose}'s button leads to the ${buttonSection} section of ${button ?? page}`
+          : button &&
+            (button === "none"
+              ? `${whose} has no first button`
+              : `${whose}'s button opens ${button}`),
+        secondButtonSection
+          ? `${whose}'s second button leads to the ${secondButtonSection} section of ${secondButton ?? page}`
+          : secondButton &&
+            (secondButton === "none"
+              ? `${whose} has no second button`
+              : `${whose}'s second button opens ${secondButton}`),
+      ]
+        .filter(Boolean)
+        .join("; ")
+        .replace(/^t/, "T") || `Leave ${whose}'s buttons as they are`
+    );
+  },
   destructive: () => false,
-  apply({ spec }, { page, ...wanted }, ir) {
+  apply({ spec }, { page, section: named, ...wanted }, ir) {
     const existing = ir.pages.find((p) => p.id === page);
-    const hero = existing?.sections.find((s) => s.kind === "hero");
-    if (!existing || !hero) throw new OperationError(`The ${page} page has no hero.`);
+    const hero = existing?.sections.find((s) => (named ? s.name === named : s.kind === "hero"));
+    if (!existing || !hero)
+      throw new OperationError(
+        named
+          ? `The ${page} page has no section named "${named}".`
+          : `The ${page} page has no hero.`,
+      );
+    const may: Partial<(typeof LANDING_SECTIONS)[SectionKind]> =
+      LANDING_SECTIONS[hero.kind as SectionKind] ?? {};
+    if (!may.button) throw new OperationError(`The ${named} section has no button.`);
+    if (!may.secondButton && (wanted.secondButton || wanted.secondButtonSection))
+      throw new OperationError("Only a hero section has a second button.");
     if (!Object.values(wanted).some(Boolean))
       throw new OperationError(
         "Name a page or a section for the button or the second one, or none.",
@@ -277,7 +298,13 @@ const setHeroButtons: Operation<{
       const path = [...at, key];
       if (target === "none" && section)
         throw new OperationError(`"none" takes the button away: name no section with it.`);
-      if (target === "none" && key === "secondButton") {
+      // Without a page of its own its button still opens one, the app's first.
+      if (target === "none" && hero.kind === "callToAction")
+        throw new OperationError(
+          "A call to action always has its button: remove the section instead (removeSection).",
+        );
+      // Only a hero says it has no first button; elsewhere none is a button not given.
+      if (target === "none" && (key === "secondButton" || hero.kind !== "hero")) {
         if (spec.has(path)) spec.removeAndPrune(path, at.length);
         continue;
       }

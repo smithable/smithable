@@ -2747,11 +2747,28 @@ async function supportFlow(dir, base) {
     const fileUrl = `${base}/files/support-case/${id}/attachments/0`;
     const anonymous = await fetch(fileUrl);
     if (anonymous.status === 200) throw new Error("the attachment is readable without signing in");
+    // Nor a part of it: refused exactly as the whole is.
+    const anonymousPart = await fetch(fileUrl, { headers: { Range: "bytes=0-1" } });
+    if (
+      anonymousPart.status !== anonymous.status ||
+      (await anonymousPart.text()) !== (await anonymous.text())
+    )
+      throw new Error(`a part of the attachment without signing in: ${anonymousPart.status}`);
     // An agent answers from the case's conversation.
     await signInAs(page, base, "admin");
     const read = await page.request.get(fileUrl);
     if (read.status() !== 200 || (await read.text()) !== notes)
       throw new Error(`the attachment for an agent: ${read.status()}`);
+    const part = await page.request.get(fileUrl, { headers: { Range: "bytes=2-5" } });
+    if (
+      part.status() !== 206 ||
+      (await part.text()) !== notes.slice(2, 6) ||
+      part.headers()["content-range"] !== `bytes 2-5/${notes.length}`
+    )
+      throw new Error(`a part of the attachment for an agent: ${part.status()}`);
+    const head = await page.request.head(fileUrl);
+    if (head.status() !== 200 || head.headers()["content-length"] !== String(notes.length))
+      throw new Error(`the attachment's length alone: ${head.status()}`);
     await open(page, `${base}/cases/${id}`);
     const thread = page.locator('[data-kit="thread"]');
     await thread
@@ -5625,6 +5642,31 @@ async function statusFlow(base) {
       .locator('[data-section="recent"]')
       .getByText("Website unreachable for twenty minutes")
       .waitFor();
+    // When, in the app's zone (Åland), for a visitor whose browser is in another (T3591): the
+    // server's page and the page once it runs say the same.
+    // The clock's times as the sample files have them, on a machine in any zone (T4986).
+    const since = "1 Oct 2026, 14:05";
+    const upgrade = "12 Oct 2026, 22:00–23:00";
+    const update = "26 Oct 2026, 05:00–05:30";
+    const away = await browser.newContext({ timezoneId: "America/New_York" });
+    const visitor = await away.newPage();
+    const when = async () => {
+      const text = (name) => visitor.locator(`[data-section="${name}"]`);
+      await text("open")
+        .getByText(`Detected at ${since}`, { exact: true })
+        .waitFor({ timeout: 10000 * P });
+      await text("planned").getByText(upgrade, { exact: true }).waitFor();
+      await text("planned").getByText(update, { exact: true }).waitFor();
+    };
+    await open(visitor, `${base}/`);
+    await when();
+    const plain = await (await fetch(`${base}/`)).text();
+    for (const said of [since, upgrade])
+      if (!plain.includes(said)) throw new Error(`the server's status page does not say ${said}`);
+    await away.close();
+    console.log(
+      "  ✓ browser: an open incident says since when and planned maintenance from when to when, in the app's time zone, to a visitor in New York",
+    );
     await open(page, `${base}/history`);
     await page.getByRole("link", { name: "Website unreachable for twenty minutes" }).click();
     await page
@@ -10770,6 +10812,53 @@ function operationsFlow(dir) {
     if (existsSync(join(dir, "themes/forest.yml"))) throw new Error("undo left themes/forest.yml");
     if (run("git", ["status", "--porcelain"], dir).trim()) throw new Error("undo left changes");
   });
+  step("a migration listed twice stops the next change, and Undo is the way out it names", () => {
+    const list = () =>
+      query(dir, "select hash, created_at from __drizzle_migrations order by rowid");
+    const customers = () => query(dir, "select * from customers order by id");
+    const [listed, records] = [list(), customers()];
+    expectOk(smithable(dir, "op", "addField", "Customer", "fax", "phone"));
+    // As two servers left it before they took turns (docs/design/doubled-migration.md).
+    write(
+      dir,
+      "insert into __drizzle_migrations (hash, created_at) select hash, created_at from __drizzle_migrations order by rowid desc limit 1",
+    );
+    const id = Math.max(...records.map((r) => r.id)) + 1;
+    const row = { ...customers()[0], id, name: "Entered since", email: null };
+    const value = (v) =>
+      v === null ? "null" : typeof v === "number" ? v : `'${String(v).replaceAll("'", "''")}'`;
+    const names = Object.keys(row).map((n) => `"${n}"`);
+    write(
+      dir,
+      `insert into customers (${names.join(", ")}) values (${Object.values(row).map(value).join(", ")})`,
+    );
+    const [doubled, entered] = [list(), customers()];
+    const refused = smithable(dir, "op", "addField", "Customer", "pager", "phone");
+    if (
+      refused.code === 0 ||
+      !refused.out.includes("listed twice as applied (RepeatedMigrationsError)") ||
+      !refused.out.includes("Undo of the newest change is a way out")
+    )
+      throw new Error(refused.out);
+    if (JSON.stringify([list(), customers()]) !== JSON.stringify([doubled, entered]))
+      throw new Error("the refusal changed the database");
+    // The same shape, of a migration this app does not have: refused, with no way out named.
+    const last = doubled.at(-1).hash;
+    write(dir, `update __drizzle_migrations set hash = 'unknown' where hash = '${last}'`);
+    const unknown = smithable(dir, "op", "addField", "Customer", "pager", "phone");
+    if (unknown.code === 0 || /RepeatedMigrationsError|way out/.test(unknown.out))
+      throw new Error(unknown.out);
+    write(dir, `update __drizzle_migrations set hash = '${last}' where hash = 'unknown'`);
+    const asked = smithable(dir, "undo");
+    if (asked.code === 0 || !asked.out.includes("drops 1 record added")) throw new Error(asked.out);
+    expectOk(smithable(dir, "undo", "--yes"));
+    if (JSON.stringify([list(), customers()]) !== JSON.stringify([listed, records]))
+      throw new Error("Undo did not put the database back as it was before the change");
+    // The change can be made again.
+    expectOk(smithable(dir, "op", "addField", "Customer", "fax", "phone"));
+    if (list().length !== listed.length + 1) throw new Error(JSON.stringify(list()));
+    expectOk(smithable(dir, "undo", "--yes"));
+  });
   step("op addField keeps existing rows and adds the column", () => {
     const before = query(dir, "select count(*) n from customers")[0].n;
     expectOk(smithable(dir, "op", "addField", "Customer", "website", "url"));
@@ -13321,8 +13410,9 @@ if (examples.includes("booking")) {
       },
     );
     await asyncStep(
-      "clarify --json: the model's questions and starter for a program; no model means no questions",
+      "clarify --json: the model's questions and starter for a program, and our own on what visitors see, the only one without a model",
       async () => {
+        const about = (answer) => answer.questions.map((q) => q.about ?? "").join();
         const asked = await smithableAsync(
           dir,
           { SMITHABLE_LOCAL_MODEL: "fake-model", SMITHABLE_LOCAL_URL: model.url },
@@ -13331,7 +13421,7 @@ if (examples.includes("booking")) {
           "--json",
         );
         const answer = JSON.parse(asked.out);
-        if (asked.code !== 0 || answer.starter !== "records" || answer.questions.length !== 2)
+        if (asked.code !== 0 || answer.starter !== "records" || about(answer) !== ",,visitors")
           throw new Error(asked.out);
         const none = await smithableAsync(
           dir,
@@ -13340,7 +13430,8 @@ if (examples.includes("booking")) {
           "A site to show my dogs",
           "--json",
         );
-        if (none.code !== 0 || none.out.trim() !== '{"questions":[]}') throw new Error(none.out);
+        if (none.code !== 0 || about(JSON.parse(none.out)) !== "visitors")
+          throw new Error(none.out);
       },
     );
     await asyncStep(

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { asProject } from "./as-project.js";
+import { type AppliedMigration, repeatedEnd } from "./repeated-migrations.js";
 
 /** The development database, as the app's src/db/index.ts opens it. */
 /**
@@ -132,6 +133,41 @@ function snapshotRowsHere(dir: string, id: string): SnapshotRows {
   }
 }
 
+/**
+ * Whether the dev database's list of applied migrations has its end once more and the snapshot's list
+ * is the whole beginning of it: putting that snapshot back is a way out. Not when one of the `known`
+ * migrations was never applied: it was added by hand since, and Undo of the change would clash with it.
+ * Reads both, changes neither.
+ */
+function snapshotBeforeRepeatHere(dir: string, id: string, known: number): boolean {
+  const applied = (path: string) => {
+    const db = new DatabaseSync(path, { readOnly: true, timeout: BUSY_MS });
+    try {
+      return db
+        .prepare("SELECT hash, created_at FROM __drizzle_migrations ORDER BY rowid")
+        .all() as unknown as AppliedMigration[];
+    } finally {
+      db.close();
+    }
+  };
+  try {
+    const now = applied(databasePath(dir));
+    const before = applied(snapshotPath(dir, id));
+    const again = repeatedEnd(now);
+    return (
+      again !== undefined &&
+      known <= again.length &&
+      before.length <= again.length &&
+      before.every(
+        (row, i) =>
+          row.hash === now[i]?.hash && Number(row.created_at) === Number(now[i]?.created_at),
+      )
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Puts a snapshot back as the dev database. Returns whether the snapshot existed. */
 function restoreDatabaseHere(dir: string, id: string): boolean {
   const source = snapshotPath(dir, id);
@@ -143,6 +179,27 @@ function restoreDatabaseHere(dir: string, id: string): boolean {
   copyFileSync(source, `${target}.incoming`);
   renameSync(`${target}.incoming`, target);
   return true;
+}
+
+/**
+ * Ends every session of these users in the dev database: the app answers their next request as
+ * nobody's. Their user rows stay, since records may name them. Returns how many sessions ended.
+ */
+function endSessionsHere(dir: string, users: string[]): number {
+  if (!users.length || !existsSync(databasePath(dir))) return 0;
+  const db = new DatabaseSync(databasePath(dir), { timeout: BUSY_MS });
+  try {
+    // An app without sign-in has no such table.
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session'").get())
+      return 0;
+    return Number(
+      db
+        .prepare(`DELETE FROM session WHERE user_id IN (${users.map(() => "?").join(", ")})`)
+        .run(...users).changes,
+    );
+  } finally {
+    db.close();
+  }
 }
 
 /**
@@ -237,7 +294,9 @@ function countOutsideHere(
 // Run as the project's user where one is configured (as-project.ts).
 export const snapshotDatabase = asProject("snapshotDatabase", snapshotDatabaseHere);
 export const snapshotRows = asProject("snapshotRows", snapshotRowsHere);
+export const snapshotBeforeRepeat = asProject("snapshotBeforeRepeat", snapshotBeforeRepeatHere);
 export const restoreDatabase = asProject("restoreDatabase", restoreDatabaseHere);
+export const endSessions = asProject("endSessions", endSessionsHere);
 export const pruneSnapshots = asProject("pruneSnapshots", pruneSnapshotsHere);
 export const countValue = asProject("countValue", countValueHere);
 export const countValues = asProject("countValues", countValuesHere);

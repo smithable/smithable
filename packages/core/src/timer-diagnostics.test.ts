@@ -24,7 +24,9 @@ models:
 actions:
   markPaid: { on: Invoice, set: { status: paid } }
   publish: { on: Post, set: { published: true } }
-  unattended: { custom: true }
+  unattended: { custom: true, input: { note: string } }
+  asksFirst: { custom: true, input: { note: string!, day: date! } }
+  onRows: { custom: true, input: { invoices: "Invoice[]" } }
   combine: { merge: Invoice }
   divide: { split: Invoice, move: lines }
   assigned: { on: Invoice, when: { assignee: ME() }, set: { status: paid } }
@@ -105,6 +107,18 @@ const cases: [string, Record<string, unknown>, string, string][] = [
     { on: "Invoice", every: "day", at: "08:00", run: "assigned" },
     "invalid-timer",
     "person signed in",
+  ],
+  [
+    "custom action that asks for something",
+    { every: "day", at: "08:00", run: "asksFirst" },
+    "invalid-timer",
+    'without its "note" and "day"',
+  ],
+  [
+    "custom action on the rows picked",
+    { every: "day", at: "08:00", run: "onRows" },
+    "invalid-timer",
+    'without its "invoices"',
   ],
   [
     "recordless action with records",

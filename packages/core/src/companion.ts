@@ -25,7 +25,7 @@ import { placeholdersOf } from "./template.js";
 import { sectionImages, validateUx } from "./ux.js";
 
 export interface Companion {
-  key: Exclude<keyof Editors, "spec" | "themes" | "translations">;
+  key: Exclude<keyof Editors, "spec" | "themes" | "translations" | "written">;
   file: string;
   /** A new file's text; without it the file is never created (sign-in is chosen, not implied). */
   empty?: string;
@@ -176,6 +176,12 @@ const content: Companion = {
       if (editor.has(path)) editor.renameKey(path, effect.to);
       return undefined;
     }
+    // A renamed action's texts too.
+    if (effect.kind === "rename-action") {
+      if (editor.has(["actions", effect.from]))
+        editor.renameKey(["actions", effect.from], effect.to);
+      return undefined;
+    }
     // The texts of a choice field's values: a renamed value's text goes to its new name, and
     // those of values that are gone go with them.
     if (effect.kind === "change-field") {
@@ -291,7 +297,15 @@ const ux: Companion = {
         for (const key of ["by", "line"]) {
           const at = ["pages", page.id, "sections", section.name, key];
           if (section.kind !== "records" || section.model !== m || !editor.has(at)) continue;
-          if (editor.get(at) !== from) continue;
+          const named = editor.get(at);
+          if (Array.isArray(named)) {
+            // A card's start and end: the one left is shown alone.
+            if (!named.includes(from)) continue;
+            const left = named.flatMap((name) => (name === from ? (to ?? []) : name));
+            editor.set(at, left.length === 1 ? left[0] : left);
+            continue;
+          }
+          if (named !== from) continue;
           if (to) editor.set(at, to);
           else editor.removeAndPrune(at, 0);
         }
@@ -414,6 +428,30 @@ const ux: Companion = {
         }
       }
     }
+    // A reading view (docs/design/reading-view.md §3.1): its parts are a field of the page's model,
+    // the rest fields of the parts' own. Without its list the view has nothing to read, and goes.
+    for (const page of ir.pages) {
+      const at = ["pages", page.id, "record", "read"];
+      const read = editor.has(at) ? editor.get(at) : undefined;
+      if (read === undefined || read === null) continue;
+      const short = typeof read === "string";
+      const said = (short ? { parts: read } : read) as Record<string, unknown>;
+      const parts = ir.models
+        .find((x) => x.name === pageModel(page))
+        ?.fields.find((f) => f.name === said.parts);
+      if (parts?.type.kind === "relation" && parts.type.model === m)
+        for (const key of ["order", "text", "picture"]) {
+          const named = said[key];
+          if (typeof named !== "string") continue;
+          const name = key === "order" ? named.replace(/^-/, "") : named;
+          if (name !== from) continue;
+          if (to) editor.set([...at, key], named.slice(0, named.length - name.length) + to);
+          else editor.removeAndPrune([...at, key], 0);
+        }
+      if (pageModel(page) !== m || said.parts !== from) continue;
+      if (to) editor.set(short ? at : [...at, "parts"], to);
+      else editor.removeAndPrune(at, 0);
+    }
     for (const page of ir.pages.filter((p) => pageModel(p) === m)) {
       // A list shown as a thread follows its field, and goes with it.
       const listed = ["pages", page.id, "record", "lists", from];
@@ -494,6 +532,23 @@ const auth: Companion = {
       const kind = effect.kind === "rename-model" ? "model" : "page";
       editor.replaceAll(renameReferences(editor.text, references, kind, effect.from, effect.to));
       return undefined;
+    }
+    // Who may run an action is said here by its name, and a rename changes no access: it is
+    // refused while a role or the api block names the action.
+    if (effect.kind === "rename-action") {
+      const { from, to } = effect;
+      const names = (list: unknown) => Array.isArray(list) && list.includes(from);
+      const { auth } = validateAuth({ path: "smithable.auth.yml", text: editor.text });
+      const by = [
+        ...(auth?.roles ?? [])
+          .filter((r) => r.grants !== "all" && names(r.grants.actions))
+          .map((r) => `the role "${r.name}"`),
+        ...(names(auth?.api?.actions) ? [`"api"`] : []),
+      ];
+      if (!by.length) return undefined;
+      return {
+        refusal: `smithable.auth.yml names the action "${from}" under ${by.join(" and ")}, and a rename does not change who may run what. Take it out there first, rename it, then name "${to}" there.`,
+      };
     }
     // A removed page is no longer one visitors may open.
     if (effect.kind === "remove-page") {

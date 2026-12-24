@@ -1,4 +1,4 @@
-import type { Assumption, Provider } from "@smithable/ai";
+import { type Assumption, describedWith, type Provider } from "@smithable/ai";
 import { expect, test, vi } from "vitest";
 import { create } from "./new.js";
 import { missingAssumption, photosAssumption } from "./new-promises.js";
@@ -50,6 +50,24 @@ test("what is missing is named, and only what can be built is offered", () => {
   });
 });
 
+test("a form no page has is said by the record's name, whatever the description says", () => {
+  const front = files["smithable.yml"] as string;
+  const without = {
+    ...files,
+    "smithable.yml": front.replace(/^ +contact: \{ (?:form|keep): Enquiry \}.*\n/gm, ""),
+  };
+  expect(without["smithable.yml"]).not.toBe(front);
+  const said = (text: string) => missingAssumption(without, text);
+  expect(said("A painter's site for our team.")).toMatchObject({
+    chosen: "A first version without a form where visitors can add an enquiry.",
+    options: ["Add a form where visitors can add an enquiry"],
+  });
+  // Promised too, it is one form, said once.
+  expect(said("A painter's site with a contact form.")?.chosen).toBe(
+    "A first version without a form where visitors can add an enquiry.",
+  );
+});
+
 test("photos with a place and none to show are said, by the records they belong to", () => {
   expect(photosAssumption(files, asked, [])?.chosen).toBe(
     "There are no photos yet in Jobs, only a place for your own.",
@@ -81,8 +99,16 @@ test("new --describe says what its first version lacks, after the model had its 
       { out: (t) => told.push(t), err: (t) => told.push(t) },
       undefined,
       {
-        describe:
+        // With our own question answered yes, as Studio folds it in: else it is kept private (T4951).
+        describe: describedWith(
           "A public website for a roofing firm. Visitors see our projects with photos and our contact details, and send an enquiry.",
+          [
+            {
+              question: "Should people see anything without signing in?",
+              answer: "Yes, they can look",
+            },
+          ],
+        ),
         yes: true,
         unattended: true,
         installed: true,

@@ -22,6 +22,7 @@ import {
   type ActionIR,
   type Condition,
   type FieldIR,
+  isMoney,
   type ModelIR,
   PAYMENT_STATUSES,
   type PaymentIR,
@@ -30,7 +31,7 @@ import {
   type TimerIR,
   USER_MODEL,
 } from "../ir.js";
-import { capitalize, humanize, plural } from "../naming.js";
+import { article, capitalize, humanize, plural } from "../naming.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../operation.js";
 import type { SpecSection } from "../section.js";
 import { didYouMean } from "../suggest.js";
@@ -38,7 +39,6 @@ import { placeholdersOf } from "../template.js";
 import { typedAll } from "./action-operations.js";
 import { readValues } from "./actions.js";
 import { FIELD_NAME_PATTERN, nameRule } from "./names.js";
-import { article } from "./timers.js";
 
 /**
  * Payments (docs/design/payments.md): a record paid for on a payment provider's own page, recorded
@@ -134,7 +134,6 @@ export function paymentModels(): ModelIR[] {
   ];
 }
 
-const isMoney = (f: FieldIR) => f.type.kind === "scalar" && f.type.name === "money";
 const namesMe = (c: Condition) => Object.values(c).some((w) => w === "ME()" || w === "not ME()");
 
 /** A condition on the record: the actions' `when` grammar, with no person (it is checked as the app too). */

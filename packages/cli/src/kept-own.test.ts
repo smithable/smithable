@@ -2,6 +2,7 @@
 // that made everyone's records shared, when its starter was private, goes back to private for
 // members, stays for a team, and is said where the reader cannot tell.
 
+import { describedWith } from "@smithable/ai";
 import { applyOperations, modelAccess, validateAuth, validateSpec } from "@smithable/core";
 import { expect, test, vi } from "vitest";
 
@@ -231,10 +232,16 @@ const rows: [string, "P" | "S" | "R", string][] = [
 ];
 
 test.each(rows)("T2510 row %s: %s", (_id, want, description) => {
-  const visible = keptPrivate(records, description, records).files;
+  const visible = keptPrivate(records, description).files;
   const kept = keptOwn(visible, description, records);
-  if (want === "R") expect(kept.files["smithable.auth.yml"]).toContain("read: [Item]");
-  else {
+  if (want === "R") {
+    // Closed until it is chosen, however public it sounds (T4951): our question's yes opens it.
+    expect(kept.files["smithable.auth.yml"]).not.toContain("read: [Item]");
+    const yes = describedWith(description, [
+      { question: "Should people see anything without signing in?", answer: "Yes, they can look" },
+    ]);
+    expect(keptPrivate(records, yes).files["smithable.auth.yml"]).toContain("read: [Item]");
+  } else {
     // Never shared from the words: private, and asked where they make it worth asking.
     expect(access(kept.files)).toBe("private");
     // And visitors read none of them: none of these names visitors.
@@ -249,7 +256,7 @@ test.each(rows)("T2510 row %s: %s", (_id, want, description) => {
 test("T2510 row 30: public and private both said is asked, closed until answered", () => {
   const description =
     "The team publishes a public calendar of concerts. Rehearsal notes stay private in a separate paper notebook.";
-  const kept = keptPrivate(records, description, records);
+  const kept = keptPrivate(records, description);
   // A second reader expected the calendar public; the words name both, about different things,
   // so the reader leaves visitors open (its question asked) and a first build stays closed,
   // said as an assumption to switch.

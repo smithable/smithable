@@ -20,13 +20,14 @@ const CARDS = CARDS_LOOKS;
 
 /**
  * The looks each section kind has: a key's allowed values, "text" for any (a pricing plan's
- * name), or "models" for a list of the spec's models (a hero's facts). The first value of a layout
+ * name), "models" for a list of the spec's models (a hero's facts), or "fields" for one or two of the
+ * section's model's fields (a card's line). The first value of a layout
  * is the kind's own look, used when none is given.
  */
 export const SECTION_LOOKS: Partial<
   Record<
     string,
-    Record<string, readonly (string | number | boolean)[] | "text" | "models" | "page">
+    Record<string, readonly (string | number | boolean)[] | "text" | "models" | "page" | "fields">
   >
 > = {
   mediaText: {
@@ -64,7 +65,7 @@ export const SECTION_LOOKS: Partial<
     columns: [3, 2, 4, 5, 6],
     band: BANDS,
     by: "text",
-    line: "text",
+    line: "fields",
     cards: CARDS,
   },
   testimonials: { ...RHYTHM, layout: ["cards", "carousel", "one"], band: BANDS, cards: CARDS },

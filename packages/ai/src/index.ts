@@ -10,6 +10,7 @@ export {
   REFERENCE,
   starterScore,
 } from "./draft.js";
+export { openButtons } from "./draft-access.js";
 export {
   appStages,
   BLANK,
@@ -36,7 +37,7 @@ export { noticeMissing } from "./notice-asked.js";
 export { searchPhrases } from "./phrases.js";
 export type { PickedPictures, PictureCredit, PictureEntry } from "./pictures.js";
 export { eligiblePictures, pickPictures } from "./pictures.js";
-export { photosToAdd, type Unkept, unkeptPromises } from "./promises.js";
+export { A_FORM, photosToAdd, type Unkept, unkeptPromises } from "./promises.js";
 export type { Proposal, ProposedOperation } from "./propose.js";
 export { type BuildSteps, buildOf, plainSchema, proposeChange } from "./propose.js";
 export type {
@@ -69,12 +70,17 @@ export {
   route,
 } from "./provider.js";
 export {
+  besidesVisitors,
   nameFrom,
+  ownWords,
   type Question as ReadQuestion,
   type Reading,
   readDescription,
   readSharing,
   readsBothSharings,
+  visitorsMayLook,
+  visitorsQuestion,
+  visitorsReading,
 } from "./read-description.js";
 export { chooseMove, type MoveChoice, type OpenMove } from "./sample-move.js";
 export { type DraftedSamples, draftSamples, sampledModels } from "./samples.js";
