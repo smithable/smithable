@@ -476,6 +476,8 @@ export const w = {
   noCallsYet: "No calls yet.",
   /** A target of outgoing calls with no address or secret set: its line, and how many wait. */
   callsWaitForAddress: "has calls waiting: no address and secret are set for them",
+  /** A mail for a role no user has yet: its line in the activity log. */
+  mailToNobody: "mail not sent: nobody has the role it is for",
   callsWaiting: (n: number) =>
     `${n} ${n === 1 ? "call waits" : "calls wait"} for an address and secret to be set.`,
   sentTo: "Sent to",
