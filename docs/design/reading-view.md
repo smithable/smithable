@@ -104,7 +104,8 @@ pages:
 - The record's name stands over its text, when the model has a name by its own rule. A number is not
   shown as one.
 - **It opens** from a Read button over the list, at the first record, and from the same button on a
-  record's page, at that record, in the list as it is unfiltered. With `opens: page` the list page opens
+  record's page, at that record, in the list as it is unfiltered: a filter the page sets by itself
+  (`defaultFilter`) is turned off for it. With `opens: page` the list page opens
   in the view, at the first record, for everyone who may not add to the list. Closing it shows the list.
 - A page may have both keys. The list's view turns from record to record and never goes into a record's
   parts. A record's page then has one Read button, for its parts: two of the same name would not say
@@ -234,8 +235,10 @@ there the screen is not kept on.
   they may not read is not there, and is not counted in "3 of 12".
 - **A list is asked one thing it is not asked today:** the records after and before a given one. It is
   the list's own read, with the same rule for this viewer and the same filters and order, equal values as
-  the list has them, twenty at a time. Records without a value come last when the list goes from the
-  smallest, in the view and in the table alike. A record is never looked up first and checked afterwards, so the
+  the list has them, twenty at a time. The table and the view have one order, the server's: the table does not
+  sort its page once more. Records without a value come last. A list by a text or a computed field, which no
+  query sorts as people do ("Part 2" before "Part 10"), is sorted whole on the server, for each page and each
+  twenty. A record is never looked up first and checked afterwards, so the
   answer for one the viewer may not read is the same as for one that does not exist. The count is the
   list's own.
 - The view holds on to the record, not to its number in the list: one that is added or taken away

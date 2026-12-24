@@ -4,6 +4,7 @@ import { and, eq, like, type SQL, sql } from "drizzle-orm";
 import { beforeAll, expect, test } from "vitest";
 import { db } from "#/db";
 import { recipes, steps, user } from "#/db/schema";
+import { recipeData } from "#/generated/recipe.server";
 import { stepData } from "#/generated/step.server";
 import type { Viewer } from "#/kit/access";
 
@@ -113,4 +114,77 @@ test("one record added and one removed: the one being read keeps its place in wh
   const found = await stepData.around(member, reading, undefined, byPlace);
   expect(found?.rows.findIndex((row) => row.id === reading)).toBe(11 - (found?.from ?? 0));
   expect(found?.total).toBe(before.length);
+});
+
+test("a list by a text: the table and the view in one order, as people sort it, over every page", async () => {
+  // A hundred and twenty parts, two of each name, written in capitals now and then; some have no cook.
+  db.insert(recipes)
+    .values(
+      Array.from({ length: 120 }, (_, i) => ({
+        title: `${i % 4 ? "Part" : "PART"} ${((i * 37) % 60) + 1}`,
+        cook: i % 5 ? `Cook ${i % 12}` : null,
+        status: i % 3 ? "published" : "draft",
+        ownerId: member.id,
+      })) as never,
+    )
+    .run();
+  const parts = like(recipes.title, "part %");
+  const numbers = (titles: string[]) => titles.map((title) => Number(title.split(" ")[1]));
+  for (const viewer of [member, null])
+    for (const where of [parts, and(parts, eq(recipes.status, "published"))])
+      for (const order of [
+        { by: "title" },
+        { by: "title", descending: true },
+        { by: "cook" },
+        { by: "cook", descending: true },
+      ]) {
+        const table: { id: number; title: string; cook: string | null }[] = [];
+        for (let page = 1; ; page++) {
+          const found = await recipeData.page(viewer, where, order, page);
+          table.push(...found.rows);
+          if (table.length >= found.total) break;
+        }
+        const ids = table.map((row) => row.id);
+        expect(new Set(ids).size).toBe(ids.length);
+        expect(ids.length).toBeGreaterThan(50);
+        // The view, from the first to the last, and from the middle of it.
+        const view: number[] = [];
+        let found = await recipeData.around(viewer, undefined, where, order);
+        while (found) {
+          view.push(...found.rows.slice(view.length - found.from).map((row) => row.id));
+          if (view.length >= found.total) break;
+          found = await recipeData.around(viewer, view.at(-1), where, order);
+        }
+        expect(view).toEqual(ids);
+        const middle = await recipeData.around(viewer, ids[49], where, order);
+        expect(middle?.rows.map((row) => row.id)).toEqual(
+          ids.slice(middle?.from, (middle?.from ?? 0) + 21),
+        );
+        if (order.by === "title") {
+          // Part 2 before Part 10, across the pages too; of two alike, the newest first.
+          const said = numbers(table.map((row) => row.title));
+          expect(said).toEqual([...said].sort((a, b) => (order.descending ? b - a : a - b)));
+          for (const [i, row] of table.entries())
+            if (i && said[i] === said[i - 1])
+              expect(row.id).toBeLessThan(table[i - 1]?.id as number);
+        } else {
+          const first = table.findIndex((row) => !row.cook);
+          expect(first).toBeGreaterThan(0);
+          expect(table.slice(first).every((row) => !row.cook)).toBe(true);
+        }
+      }
+  const draft = db
+    .select()
+    .from(recipes)
+    .where(and(parts, eq(recipes.status, "draft")))
+    .get();
+  const order = { by: "title" };
+  expect(await recipeData.around(null, draft?.id, parts, order)).toBeUndefined();
+  expect(await recipeData.around(null, 999_999, parts, order)).toBeUndefined();
+  expect(
+    await recipeData.around(member, draft?.id, eq(recipes.status, "published"), order),
+  ).toBeUndefined();
+  // With the list's own filter off, as Read on its page has it: there for the member, not a visitor.
+  const theirs = await recipeData.around(member, draft?.id, undefined, order);
+  expect(theirs?.rows.some((row) => row.id === draft?.id)).toBe(true);
 });

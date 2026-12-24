@@ -29,7 +29,16 @@ import { cn } from "#/lib/utils";
 import { AiMarked, type PictureKind } from "./AiMark";
 import { pictureSet, versioned } from "./file-address";
 import type { FieldUi, ModelUi, Row } from "./model";
-import { inOrder, type Lock, paces, partAt, TIMES, type Turned, turning } from "./turning";
+import {
+  inOrder,
+  type Lock,
+  lastAsked,
+  paces,
+  partAt,
+  TIMES,
+  type Turned,
+  turning,
+} from "./turning";
 import { w } from "./words";
 
 /** The address's keys: no field's name begins with an underscore, so no filter can have them. */
@@ -92,6 +101,9 @@ function address(
   else url.searchParams.set(key, String(value));
   History.prototype[how].call(history, history.state, "", url);
 }
+
+/** The page's address without its search; a slash at its end makes it no other page. */
+const pathname = () => location.pathname.replace(/\/$/, "");
 
 export function Reading({
   title,
@@ -258,14 +270,16 @@ export function ListReading<R extends Row>({
   const button = useRef<HTMLButtonElement>(null);
   const own = useRef(false);
   const left = useRef(false);
-  /** The last opening or closing asked for: an answer to an earlier one comes too late. */
-  const turn = useRef(0);
+  /** The list's own address: while another page is on its way, this one is still shown. */
+  const page = useRef<string>(undefined);
+  /** Openings and closings: an answer to an earlier one, or to one from a page left since, is too late. */
+  const [asks] = useState(() => lastAsked(() => pathname() === page.current));
   const list = open?.list;
 
   const show = async (id: number | undefined, how: "pushState" | "replaceState") => {
-    const mine = ++turn.current;
+    const counts = asks.ask();
     const found = await load(id).catch(() => undefined);
-    if (mine !== turn.current) return;
+    if (!counts()) return;
     const at = found?.rows.findIndex((row) => id === undefined || row.id === id) ?? -1;
     const row = found?.rows[at];
     // Not in this list, or not for this reader: the list, whatever the reason.
@@ -280,15 +294,19 @@ export function ListReading<R extends Row>({
     setOpen({ list: found, asked: { at: found.from + at } });
   };
   const follow = useEffectEvent(() => {
+    page.current ??= pathname();
+    // Back or a link to another page: what its address says is not for this one.
+    if (pathname() !== page.current) return asks.drop();
     const named = new URLSearchParams(location.search).get("_read");
     if (named === null) own.current = false;
     if (named !== null) void show(/^\d+$/.test(named) ? Number(named) : 0, "replaceState");
     else if (atOnce && !left.current) void show(undefined, "replaceState");
     else {
-      turn.current++;
+      asks.drop();
       setOpen(undefined);
     }
   });
+  useEffect(() => () => asks.drop(), [asks]);
   const search = useLocation({ select: (l) => l.searchStr });
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new address is why it looks again
   useEffect(() => {
@@ -322,7 +340,7 @@ export function ListReading<R extends Row>({
     const near =
       (at - list.from < NEAR && list.from > 0) || (end - 1 - at < NEAR && end < list.total);
     if (!near) return;
-    const mine = turn.current;
+    const counts = asks.beside();
     asking.current = true;
     try {
       // The record shown may be gone meanwhile: then around the nearest that is still there.
@@ -332,7 +350,7 @@ export function ListReading<R extends Row>({
         .slice(0, 4);
       for (const { id } of nearest) {
         const found = await load(id);
-        if (mine !== turn.current) return;
+        if (!counts()) return;
         if (!found?.rows.some((row) => row.id === id)) continue;
         setOpen((now) => now && { ...now, list: found });
         return;
@@ -370,13 +388,13 @@ export function ListReading<R extends Row>({
           asked={open.asked}
           onShown={(at, id) => {
             place.current = at;
-            address("_read", id);
+            if (pathname() === page.current) address("_read", id);
             void more();
           }}
           onAgain={async () => {
-            const mine = ++turn.current;
+            const counts = asks.ask();
             const found = await load().catch(() => undefined);
-            if (mine !== turn.current || !found?.rows.length) return;
+            if (!counts() || !found?.rows.length) return;
             place.current = 0;
             setOpen({ list: found, asked: { at: 0, play: true } });
           }}
@@ -385,7 +403,7 @@ export function ListReading<R extends Row>({
             else address("_read", undefined);
             own.current = false;
             left.current = true;
-            turn.current++;
+            asks.drop();
             setOpen(undefined);
             requestAnimationFrame(() => button.current?.focus());
           }}
@@ -396,11 +414,20 @@ export function ListReading<R extends Row>({
 }
 
 /** From a record's own page into its list's view, where the record stands in the unfiltered list. */
-export function ReadFrom({ to, id }: { to: LinkProps["to"]; id: number }) {
+export function ReadFrom({
+  to,
+  id,
+  all = [],
+}: {
+  to: LinkProps["to"];
+  id: number;
+  /** The filters the list sets by itself: turned off here, for the record may be outside them. */
+  all?: string[];
+}) {
   return (
     <Link
       to={to}
-      search={{ _read: id } as never}
+      search={{ ...Object.fromEntries(all.map((name) => [name, "all"])), _read: id } as never}
       className={buttonVariants({ variant: "outline" })}
     >
       <BookOpen aria-hidden />

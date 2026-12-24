@@ -176,3 +176,61 @@ test("a list without a view is generated as before", () => {
   if (!off.ok) throw new Error(off.message);
   expect(app(off.files.ux as string)).toEqual(before);
 });
+
+test("a list sorted by a text has one order, the server's, for its table and its view", () => {
+  const files = app(fixture("smithable.ux.yml"));
+  const content = file(files, "src/routes/shelf/index.tsx") ?? "";
+  expect(content).toMatch(/recipeData\.page\(viewer, where, \{ by: "title" \}, /);
+  expect(content).toContain('recipeData.around(viewer, data.at, where, { by: "title" })');
+  // The table shows the rows as they came; without a view it sorts its page itself, as before.
+  expect(content).toContain("rows={rows}");
+  expect(content).not.toContain("sortRows");
+  const alone = file(
+    app("smithableUx: 0.1\npages:\n  shelf: { table: { sort: title } }\n"),
+    "src/routes/shelf/index.tsx",
+  );
+  expect(alone).toContain('rows={sortRows(rows, "title")}');
+  // By a number the query's own order does for both.
+  const steps = file(files, list) ?? "";
+  expect(steps).toContain("rows={rows}");
+  expect(steps).not.toContain("sortRows");
+  expect(file(files, "src/generated/step.server.ts")).not.toContain("async sorted(");
+});
+
+test("a list sorted by a computed field is sorted by the server too, the largest first when said", () => {
+  const computed = validateSpec({
+    path: "smithable.yml",
+    text: spec
+      .split("      cook: string\n")
+      .join(
+        "      cook: string\n      minutes: int\n      hours: { type: decimal, formula: minutes / 60 }\n",
+      ),
+  });
+  if (!computed.ir) throw new Error(JSON.stringify(computed.diagnostics));
+  const { ux, diagnostics } = validateUx(
+    {
+      path: "smithable.ux.yml",
+      text: "smithableUx: 0.1\npages:\n  shelf: { table: { sort: -hours, read: { text: title } } }\n",
+    },
+    computed.ir,
+    [],
+    auth,
+  );
+  if (!ux) throw new Error(JSON.stringify(diagnostics));
+  const files = generateApp(computed.ir, { smithableVersion: "0.0.0", ux, auth });
+  expect(file(files, "src/routes/shelf/index.tsx")).toContain(
+    'around(viewer, data.at, where, { by: "hours", descending: true })',
+  );
+});
+
+test("Read on a record's page turns the list's own filters off, and only those", () => {
+  const files = app(
+    "smithableUx: 0.1\npages:\n  shelf: { table: { read: { text: title } } }\n  steps: { table: { read: { text: text } } }\n",
+  );
+  expect(file(files, "src/routes/shelf/$id.tsx")).toContain(
+    '<ReadFrom to="/shelf" id={row.id} all={["status"]} />',
+  );
+  expect(file(files, "src/routes/steps/$id.tsx")).toContain('<ReadFrom to="/steps" id={row.id} />');
+  // The list still sets its filter for an address that says nothing.
+  expect(file(files, "src/routes/shelf/index.tsx")).toContain("withDefaults(given.f ?? {}");
+});

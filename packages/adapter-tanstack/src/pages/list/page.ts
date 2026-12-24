@@ -53,7 +53,7 @@ import {
   threadLists,
   type Within,
 } from "../../shared.js";
-import { readingProps } from "../reading.js";
+import { readingProps, sortedByName } from "../reading.js";
 import { actionButton } from "../record.js";
 import { LUCIDE } from "../root.js";
 import { fixedFor, keeping } from "./filters.js";
@@ -121,12 +121,14 @@ export function listParts(
       : undefined;
   // Read one after another, the empty ones come last in the query too, as the page shows them: the
   // view then goes on as the list does.
+  const byName = !within && sortedByName(model, ux.pages[page.id]);
   const emptyLast = Boolean(orderedColumn && read && !sorted?.startsWith("-"));
-  const order =
-    orderedColumn &&
-    (emptyLast
-      ? `sql\`\${${orderedColumn}} is null, \${${orderedColumn}}\``
-      : `${sorted?.startsWith("-") ? "desc" : "asc"}(${orderedColumn})`);
+  const order = byName
+    ? `{ by: ${JSON.stringify(keyOf(model, sorted?.replace(/^-/, "") ?? ""))}${sorted?.startsWith("-") ? ", descending: true" : ""} }`
+    : orderedColumn &&
+      (emptyLast
+        ? `sql\`\${${orderedColumn}} is null, \${${orderedColumn}}\``
+        : `${sorted?.startsWith("-") ? "desc" : "asc"}(${orderedColumn})`);
   // Another filter closes the view: the record it showed may not be in the new list.
   const again = `page: undefined${read ? ", _read: undefined" : ""}`;
   const search =
@@ -164,13 +166,15 @@ export function listParts(
   const columns = presentation?.columns?.map((name) => keyOf(model, name));
   const key = (name: string) => keyOf(model, name);
   const below = Object.entries(presentation?.below ?? {}).map(([c, f]) => [key(c), key(f)]);
-  // The list's order until someone sorts it, and cards instead of a table on wide screens.
-  const sort = presentation?.sort
-    ? {
-        field: key(presentation.sort.replace(/^-/, "")),
-        descending: presentation.sort.startsWith("-"),
-      }
-    : undefined;
+  // The list's order until someone sorts it, and cards instead of a table on wide screens. A list
+  // with a reading view shows its rows as they come: the order is the server's, for both.
+  const sort =
+    presentation?.sort && !read
+      ? {
+          field: key(presentation.sort.replace(/^-/, "")),
+          descending: presentation.sort.startsWith("-"),
+        }
+      : undefined;
   const cards = presentation?.view === "cards";
   // The number that only sets the order: left out of a card (orderOnly, as validate --explain says).
   const sorter = orderOnly(model, presentation);
@@ -230,7 +234,7 @@ export function listParts(
       .add("#/kit/access", "allows")
       .add("#/lib/viewer.server", "currentViewer");
   }
-  if (order)
+  if (order && !byName)
     route
       .add("drizzle-orm", emptyLast ? "sql" : sorted?.startsWith("-") ? "desc" : "asc")
       .add("#/db/schema", "* as schema");

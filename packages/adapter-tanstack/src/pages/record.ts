@@ -396,7 +396,7 @@ export function detailRoute(
             />`
     : !within && ux.pages[page.id]?.listRead
       ? // From one record of a list into the list's own view, unfiltered, where this one stands.
-        `<ReadFrom to=${JSON.stringify(page.route)} id={row.id} />`
+        `<ReadFrom to=${JSON.stringify(page.route)} id={row.id}${page.defaultFilter ? ` all={${literal(Object.keys(page.defaultFilter))}}` : ""} />`
       : undefined;
   if (!read && reading) imports.set("#/kit/Reading", ["ReadFrom"]);
   const contact =

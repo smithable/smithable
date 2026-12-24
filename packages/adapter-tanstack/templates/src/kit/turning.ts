@@ -58,6 +58,25 @@ export interface Lock {
   onRelease(done: () => void): void;
 }
 
+/**
+ * Questions of which only the last one's answer counts, and that only while `here`: an answer that
+ * comes after the reader has closed the view, asked again or gone to another page is dropped.
+ */
+export function lastAsked(here: () => boolean) {
+  let last = 0;
+  const from = (mine: number) => () => mine === last && here();
+  return {
+    /** A new question: whether its answer still counts, when it comes. */
+    ask: () => from(++last),
+    /** The same, for a question that leaves the last one's answer to count too. */
+    beside: () => from(last),
+    /** No answer to anything asked before now counts. */
+    drop() {
+      last++;
+    },
+  };
+}
+
 export function turning({
   count,
   at,
