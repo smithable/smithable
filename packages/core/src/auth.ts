@@ -543,6 +543,7 @@ interface ApiNodes {
   exceptNames: { name: string; at: At }[];
   exceptAt?: At;
   actionNames: { name: string; at: At }[];
+  assistantsAt?: At;
 }
 
 /** "all", or a list of names. */
@@ -679,6 +680,7 @@ function readApi(ctx: ParseContext, entry: Entry, auth: AuthIR): ApiNodes | unde
   }
   const assistants = byKey.get("assistants");
   if (assistants) {
+    nodes.assistantsAt = assistants.keyNode;
     if (isMap(assistants.value)) {
       const what = `"assistants" in "api"`;
       let del = false;
@@ -710,6 +712,14 @@ function checkApi(ctx: ParseContext, auth: AuthIR, ir: SpecIR, nodes: ApiNodes):
         `There is no model named "${name}" in smithable.yml.`,
         didYouMean(name, known),
       );
+  const there = auth.api?.assistants && ir.pages.find((p) => p.route === "/mcp");
+  if (there && nodes.assistantsAt)
+    ctx.error(
+      nodes.assistantsAt,
+      "reserved-route",
+      `"assistants" in "api" needs the route /mcp, where AI assistants connect, and page "${there.id}" uses it.`,
+      `Give the page another "route" in smithable.yml.`,
+    );
   const offered = apiOffers(auth, ir).models;
   for (const { name, at } of nodes.actionNames) {
     const action = ir.actions.find((a) => a.name === name);

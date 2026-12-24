@@ -762,3 +762,38 @@ test("push and texts are sent through the kit (notifications.md §4, §5)", () =
   expect(files.some((f) => f.path === "src/kit/push.server.ts")).toBe(true);
   expect(all).toContain('sqliteTable(\n  "push_subscriptions"');
 });
+
+test("a page called events and the app's own stream each have their address (T5355)", () => {
+  const spec = `smithable: 0.1
+app: { name: Yard }
+models:
+  Event:
+    fields: { title: string!, email: email }
+pages:
+  events: { crud: Event }
+outgoing:
+  eventMade: { when: Event created, to: mail, recipient: email }
+`;
+  const ir = validateSpec({ path: "smithable.yml", text: spec }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\nroles: { admin: all, member: { pages: all } }\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  const files = new Map(
+    generateApp(ir, { smithableVersion: "0.0.0", auth, content: emptyContent() }).map((f) => [
+      f.path,
+      f.content,
+    ]),
+  );
+  // The router gives a page's address to the page alone: a stream there was never reached.
+  expect([...files.keys()].filter((f) => f.startsWith("src/routes/events")).sort()).toEqual([
+    "src/routes/events/$id.tsx",
+    "src/routes/events/index.tsx",
+    "src/routes/events/new.tsx",
+  ]);
+  expect(files.get("src/routes/api/live.ts")).toContain('createFileRoute("/api/live")');
+  expect(files.get("src/kit/Live.tsx")).toContain('new EventSource("/api/live")');
+});
