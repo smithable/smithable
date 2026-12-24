@@ -32,7 +32,7 @@ export interface InUse {
   loose: { model: string; label: string; plural: string; count: number }[];
   /** Whether they can all go to the trash together: the record's model and theirs have one. */
   together: boolean;
-  /** The models without a trash, when they cannot. */
+  /** The models without a trash, when they cannot; none when a trash would not help. */
   missing: string[];
 }
 
@@ -73,7 +73,7 @@ export function conflict(code: string): string {
       : "";
     return facts.together
       ? `"${facts.title}" is used by ${list}. Pass together=true to move them to the trash with it; they are restored together.${loose}`
-      : `"${facts.title}" is used by ${list}, so it cannot be deleted. Turn the trash on for ${listed(facts.missing.map((m) => m.toLowerCase()))} to delete them together.`;
+      : `"${facts.title}" is used by ${list}, so it cannot be deleted.${facts.missing.length ? ` Turn the trash on for ${listed(facts.missing.map((m) => m.toLowerCase()))} to delete them together.` : ""}`;
   }
   const root = /^restore-root-first:([^:]+):(.*)$/.exec(code);
   if (root)

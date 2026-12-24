@@ -97,11 +97,13 @@ export function restoreRefusal(ui: Pick<ModelUi, "label" | "fields">, error: unk
   return refusalText(error, w.tryAgain, ui);
 }
 
-/** On a trashed record's page: since when, by whom, when it goes for good, and Restore. */
+/** On a trashed record's page: since when, by whom, when it goes for good or why it stays, and Restore. */
 export function TrashedBanner({
   at,
   by,
   until,
+  heldBy,
+  withTitle,
   app,
   ui,
   onRestore,
@@ -109,6 +111,9 @@ export function TrashedBanner({
   at: Date;
   by: string | null;
   until: Date;
+  /** What needs it, so that it stays ("2 invoices"), or the record it goes with (delete-together.md). */
+  heldBy?: string | null;
+  withTitle?: string | null;
   app: AppUi;
   ui: Pick<ModelUi, "label" | "fields">;
   onRestore: () => Promise<unknown>;
@@ -128,7 +133,7 @@ export function TrashedBanner({
       data-part="trashed"
       className="mb-6 flex flex-wrap items-center gap-3 rounded-md border border-warning bg-warning/10 px-4 py-3 text-sm"
     >
-      <span className="flex-1">{w.inTrash(when(at), by, day(until))}</span>
+      <span className="flex-1">{w.inTrash(when(at), by, day(until), heldBy, withTitle)}</span>
       <Button
         variant="outline"
         size="sm"
@@ -153,6 +158,8 @@ type Trashed = Row & {
   withCount?: number;
   /** The record it was merged into, by title (intents.md §3). */
   mergedInto?: string | null;
+  /** What needs it, so that it stays past the thirty days: "2 invoices" (delete-together.md). */
+  trashHeldBy?: string | null;
 };
 
 /**
@@ -177,15 +184,22 @@ export function TrashTable<R extends Trashed>({
   onOpen: (row: R) => void;
 }) {
   const [selected, setSelected] = useState<Set<number>>(new Set());
-  // A restore refused because a live record has taken a unique value since.
+  // A restore refused because a live record has taken a unique value since, or what Empty trash left.
   const [refused, setRefused] = useState<string>();
   const confirm = useRef<HTMLDialogElement>(null);
   const chosen = rows.filter((row) => selected.has(row.id));
   // A record that went with another is restored with it; one that others went with says how many.
   const grouped = rows.some((row) => row.withTitle || row.withCount || row.mergedInto);
+  const held = rows.some((row) => row.trashHeldBy);
   const shown: RecordUi<R> = {
     ...ui,
-    columns: [...ui.columns, "deletedAt", "deletedByName", ...(grouped ? ["together"] : [])],
+    columns: [
+      ...ui.columns,
+      "deletedAt",
+      "deletedByName",
+      ...(grouped ? ["together"] : []),
+      ...(held ? ["trashHeldBy"] : []),
+    ],
     fields: [
       ...ui.fields,
       {
@@ -215,6 +229,13 @@ export function TrashTable<R extends Trashed>({
               : row.withCount
                 ? w.andRecords(row.withCount)
                 : null,
+      },
+      {
+        name: "trashHeldBy",
+        label: w.heldByColumn,
+        kind: "string",
+        required: false,
+        get: (row) => row.trashHeldBy,
       },
     ],
   };
@@ -257,6 +278,7 @@ export function TrashTable<R extends Trashed>({
           {refused}
         </p>
       )}
+      {held && <p className="text-sm text-muted-foreground">{w.trashHeld}</p>}
       <ModelTable
         ui={shown}
         app={app}
@@ -265,21 +287,29 @@ export function TrashTable<R extends Trashed>({
         selection={{ ids: selected, onChange: setSelected }}
         rowActions={(row) =>
           row.withTitle ? null : (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={async () => {
-                try {
-                  await restore([row.id]);
-                  setRefused(undefined);
-                  await done();
-                } catch (error) {
-                  setRefused(restoreRefusal(ui, error));
-                }
-              }}
-            >
-              {w.restore}
-            </Button>
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={async () => {
+                  try {
+                    await restore([row.id]);
+                    setRefused(undefined);
+                    await done();
+                  } catch (error) {
+                    setRefused(restoreRefusal(ui, error));
+                  }
+                }}
+              >
+                {w.restore}
+              </Button>
+              {/* A phone's card has no room for the column. */}
+              {row.trashHeldBy && (
+                <span className="ml-3 text-sm text-muted-foreground md:hidden">
+                  {w.heldByColumn} {row.trashHeldBy}
+                </span>
+              )}
+            </>
           )
         }
         onOpen={onOpen}
@@ -289,9 +319,24 @@ export function TrashTable<R extends Trashed>({
         title={w.emptyTrashConfirm(rows.length)}
         action={w.emptyTrash}
         onConfirm={async () => {
-          await erase(rows.map((row) => row.id));
+          try {
+            const r = await erase(rows.map((row) => row.id));
+            setRefused(
+              r.skipped
+                ? w.counted(
+                    r.deleted,
+                    ui.label.toLowerCase(),
+                    ui.pluralLabel.toLowerCase(),
+                    w.deletedVerb,
+                    r.skipped,
+                  )
+                : undefined,
+            );
+            await done();
+          } catch (error) {
+            setRefused(refusalText(error, w.somethingWentWrong, { label: ui.label }));
+          }
           confirm.current?.close();
-          await done();
         }}
       />
     </div>

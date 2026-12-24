@@ -60,7 +60,9 @@ export function TogetherDialog({
           {facts.together ? (
             <p>{w.goesWith(list, n)}</p>
           ) : (
-            <p>{w.turnTrashOn(w.listed(facts.missing.map((m) => m.toLowerCase())))}</p>
+            facts.missing.length > 0 && (
+              <p>{w.turnTrashOn(w.listed(facts.missing.map((m) => m.toLowerCase())))}</p>
+            )
           )}
           {facts.loose.length > 0 && (
             <p>
