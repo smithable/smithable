@@ -21,6 +21,7 @@ import { MENU_PLACEMENTS, MENU_TONES } from "../ux-capabilities.js";
 import type { BandAt, FieldAt } from "./contrast.js";
 import { CONTROLS, type Control, controlUnfit, notPickable } from "./fields.js";
 import { ICONS, type Icon } from "./icons.js";
+import { readListReading } from "./read.js";
 import { readRecord, readSections } from "./record.js";
 import { dropUndrawnCards, readHeaderLook, readSectionLooks } from "./sections.js";
 import { readTheme } from "./theme.js";
@@ -481,7 +482,18 @@ function readTable(read: PageRead, part: Entry): void {
   const { ctx, model, owner, fields, where, result, cardOnly, names } = read;
   const partWhere = `the table of ${where}`;
   for (const option of checkKeys(ctx, mapEntries(ctx, part.value, partWhere) ?? [], partWhere, {
-    allowed: ["columns", "below", "sort", "view", "cover", "open", "totals", "mark", "actions"],
+    allowed: [
+      "columns",
+      "below",
+      "sort",
+      "view",
+      "cover",
+      "open",
+      "totals",
+      "mark",
+      "actions",
+      "read",
+    ],
     later: ["pageSize"],
   })) {
     if (option.key === "sort") {
@@ -584,6 +596,9 @@ function readTable(read: PageRead, part: Entry): void {
           "invalid-value",
           `"actions" of ${where} is below (buttons in the row) or menu.`,
         );
+    } else if (option.key === "read") {
+      const listed = readListReading(ctx, option.value, model, where);
+      if (listed) result.listRead = listed;
     } else if (option.key === "columns")
       result.columns = names(option.value, `the columns of ${where}`, true);
     else if (option.key === "totals") {

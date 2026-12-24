@@ -452,6 +452,20 @@ const ux: Companion = {
       if (to) editor.set(short ? at : [...at, "parts"], to);
       else editor.removeAndPrune(at, 0);
     }
+    // A list's reading view names fields of the page's own model. One that goes leaves its key unsaid,
+    // and `true` stands where nothing else was said.
+    for (const page of ir.pages) {
+      if (pageModel(page) !== m) continue;
+      const at = ["pages", page.id, "table", "read"];
+      const read = editor.has(at) ? editor.get(at) : undefined;
+      if (typeof read !== "object" || read === null) continue;
+      for (const key of ["text", "picture"]) {
+        if ((read as Record<string, unknown>)[key] !== from) continue;
+        if (to) editor.set([...at, key], to);
+        else if (Object.keys(editor.get(at) as object).length === 1) editor.set(at, true);
+        else editor.removeAndPrune([...at, key], 0);
+      }
+    }
     for (const page of ir.pages.filter((p) => pageModel(p) === m)) {
       // A list shown as a thread follows its field, and goes with it.
       const listed = ["pages", page.id, "record", "lists", from];
