@@ -212,6 +212,7 @@ export function listParts(
       route.add("drizzle-orm", "inArray");
     if (filtering) route.add("drizzle-orm", "and");
     if (filtering?.imports.toggles || filtering?.imports.people) route.add("drizzle-orm", "eq");
+    if (filtering?.imports.blanks) route.add("drizzle-orm", "or", "isNull");
     if (filtering?.imports.subSelects) route.add("#/db", "db");
     if (filtering?.imports.liveThrough) route.add("drizzle-orm", "isNull");
     if (filtering?.imports.own) route.add("drizzle-orm", "sql");

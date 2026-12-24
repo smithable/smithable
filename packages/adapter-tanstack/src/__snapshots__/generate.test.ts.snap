@@ -65757,7 +65757,7 @@ import { createServerFn } from "@tanstack/react-start";
 import * as schema from "#/db/schema";
 import { followUpAccess, followUpData } from "#/generated/follow-up.server";
 import { allows } from "#/kit/access";
-import { or, inArray, and, eq } from "drizzle-orm";
+import { or, inArray, and, eq, isNull } from "drizzle-orm";
 import { contains } from "#/kit/search";
 import { orderOf } from "#/kit/filter";
 import { customerData } from "#/generated/customer.server";
@@ -65786,7 +65786,7 @@ const searchFollowUps = createServerFn()
     const viewer = await currentViewer();
     const where = and(
       data.q ? or(contains([schema.followUps.note], data.q), inArray(schema.followUps.customerId, customerData.titled(viewer, data.q))) : undefined,
-      data.f?.done === "true" || data.f?.done === "false" ? eq(schema.followUps.done, data.f?.done === "true") : undefined,
+      data.f?.done === "true" ? eq(schema.followUps.done, true) : data.f?.done === "false" ? or(eq(schema.followUps.done, false), isNull(schema.followUps.done)) : undefined,
     );
     // The order the viewer chose, among the fields the page offers; else the newest first.
     const order = orderOf({ dueOn: schema.followUps.dueOn }, data.sort);
@@ -67673,7 +67673,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/customers/new.tsx": "101540c3 generated",
   "src/routes/customers/trash.tsx": "7848b304 generated",
   "src/routes/follow-ups/$id.tsx": "b99b70c0 generated",
-  "src/routes/follow-ups/index.tsx": "16aa08fa generated",
+  "src/routes/follow-ups/index.tsx": "bfa755f8 generated",
   "src/routes/follow-ups/new.tsx": "e6b35f58 generated",
   "src/routes/follow-ups/trash.tsx": "182e9c79 generated",
   "src/routes/health.ts": "362c9904 kit",
@@ -89245,7 +89245,7 @@ import { createServerFn } from "@tanstack/react-start";
 import * as schema from "#/db/schema";
 import { dishAccess, dishData } from "#/generated/dish.server";
 import { allows } from "#/kit/access";
-import { inArray, and, eq } from "drizzle-orm";
+import { inArray, and, eq, or, isNull } from "drizzle-orm";
 import { currentViewer } from "#/lib/viewer.server";
 import { type Search, count, listQuery, optional, text } from "#/kit/params";
 import { buttonVariants } from "#/components/ui/button";
@@ -89273,7 +89273,7 @@ const searchDishes = createServerFn()
     const where = and(
       undefined,
       data.f?.section ? inArray(schema.dishes.section, data.f?.section.split(",").filter((v) => ["starters", "mains", "drinks", "sweets"].includes(v)) as ("starters" | "mains" | "drinks" | "sweets")[]) : undefined,
-      data.f?.available === "true" || data.f?.available === "false" ? eq(schema.dishes.available, data.f?.available === "true") : undefined,
+      data.f?.available === "true" ? eq(schema.dishes.available, true) : data.f?.available === "false" ? or(eq(schema.dishes.available, false), isNull(schema.dishes.available)) : undefined,
     );
     return {
       ...(await dishData.page(viewer, where, undefined, data.all ? 1 : data.page, data.all ? (viewer ? 10000 : 500) : undefined)),
@@ -92036,7 +92036,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
   "src/routes/catering/index.tsx": "f37d7ecd generated",
   "src/routes/dishes/$id.tsx": "0e3de8f6 generated",
-  "src/routes/dishes/index.tsx": "23672064 generated",
+  "src/routes/dishes/index.tsx": "7319f7e0 generated",
   "src/routes/dishes/new.tsx": "7aa588df generated",
   "src/routes/enquiries/$id.tsx": "d0f4e631 generated",
   "src/routes/enquiries/index.tsx": "6d245707 generated",
@@ -96215,7 +96215,7 @@ import * as schema from "#/db/schema";
 import { itemAccess, itemData } from "#/generated/item.server";
 import { allows } from "#/kit/access";
 import { contains } from "#/kit/search";
-import { inArray, and, eq } from "drizzle-orm";
+import { inArray, and, eq, or, isNull } from "drizzle-orm";
 import { inRange, orderOf } from "#/kit/filter";
 import { currentViewer } from "#/lib/viewer.server";
 import { type Search, count, listQuery, oneOf, optional, text } from "#/kit/params";
@@ -96246,7 +96246,7 @@ const searchItems = createServerFn()
       data.f?.category ? inArray(schema.items.category, data.f?.category.split(",").filter((v) => ["furniture", "bikes", "electronics", "sports", "kids", "other"].includes(v)) as ("furniture" | "bikes" | "electronics" | "sports" | "kids" | "other")[]) : undefined,
       data.f?.price ? inRange(schema.items.price, data.f?.price, "number", 100) : undefined,
       data.f?.condition ? inArray(schema.items.condition, data.f?.condition.split(",").filter((v) => ["likeNew", "good", "worn"].includes(v)) as ("likeNew" | "good" | "worn")[]) : undefined,
-      data.f?.available === "true" || data.f?.available === "false" ? eq(schema.items.available, data.f?.available === "true") : undefined,
+      data.f?.available === "true" ? eq(schema.items.available, true) : data.f?.available === "false" ? or(eq(schema.items.available, false), isNull(schema.items.available)) : undefined,
     );
     // The order the viewer chose, among the fields the page offers; else the newest first.
     const order = orderOf({ price: schema.items.price, createdAt: schema.items.createdAt }, data.sort);
@@ -97995,7 +97995,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/files/$model.$id.$field.$n.ts": "b0179832 kit",
   "src/routes/files/$model.$id.$field.ts": "15dfae02 kit",
   "src/routes/health.ts": "362c9904 kit",
-  "src/routes/index.tsx": "a513bf1d generated",
+  "src/routes/index.tsx": "efad08ad generated",
   "src/routes/my-items/$id.tsx": "28cd403a generated",
   "src/routes/my-items/index.tsx": "131555d3 generated",
   "src/routes/my-items/new.tsx": "d513e438 generated",
@@ -178524,7 +178524,7 @@ import * as schema from "#/db/schema";
 import { repairKitAccess, repairKitData } from "#/generated/repair-kit.server";
 import { allows } from "#/kit/access";
 import { contains } from "#/kit/search";
-import { and, eq } from "drizzle-orm";
+import { and, eq, or, isNull } from "drizzle-orm";
 import { inRange, orderOf } from "#/kit/filter";
 import { currentViewer } from "#/lib/viewer.server";
 import { type Search, count, listQuery, optional, text } from "#/kit/params";
@@ -178550,7 +178550,7 @@ const searchRepairKits = createServerFn()
     const viewer = await currentViewer();
     const where = and(
       data.q ? contains([schema.repairKits.name, schema.repairKits.description], data.q) : undefined,
-      data.f?.available === "true" || data.f?.available === "false" ? eq(schema.repairKits.available, data.f?.available === "true") : undefined,
+      data.f?.available === "true" ? eq(schema.repairKits.available, true) : data.f?.available === "false" ? or(eq(schema.repairKits.available, false), isNull(schema.repairKits.available)) : undefined,
       data.f?.price ? inRange(schema.repairKits.price, data.f?.price, "number", 100) : undefined,
     );
     // The order the viewer chose, among the fields the page offers; else the newest first.
@@ -180813,7 +180813,7 @@ import { createServerFn } from "@tanstack/react-start";
 import * as schema from "#/db/schema";
 import { sessionAccess, sessionData } from "#/generated/session.server";
 import { allows } from "#/kit/access";
-import { or, inArray, and, eq } from "drizzle-orm";
+import { or, inArray, and, eq, isNull } from "drizzle-orm";
 import { contains } from "#/kit/search";
 import { inRange, orderOf } from "#/kit/filter";
 import { app } from "#/generated/app";
@@ -180845,7 +180845,7 @@ const searchSessions = createServerFn()
       data.q ? or(contains([schema.sessions.title], data.q), inArray(schema.sessions.mentorId, employeeData.titled(viewer, data.q))) : undefined,
       data.view === "saved" ? inArray(schema.sessions.id, saved) : undefined,
       data.f?.topic ? inArray(schema.sessions.topic, data.f?.topic.split(",").filter((v) => ["textiles", "timber", "tools"].includes(v)) as ("textiles" | "timber" | "tools")[]) : undefined,
-      data.f?.listed === "true" || data.f?.listed === "false" ? eq(schema.sessions.listed, data.f?.listed === "true") : undefined,
+      data.f?.listed === "true" ? eq(schema.sessions.listed, true) : data.f?.listed === "false" ? or(eq(schema.sessions.listed, false), isNull(schema.sessions.listed)) : undefined,
       data.f?.startsAt ? inRange(schema.sessions.startsAt, data.f?.startsAt, "instant", 1, personZone(app.timeZone)) : undefined,
     );
     // The order the viewer chose, among the fields the page offers; else upcoming from the soonest and past from the latest; else the newest first.
@@ -186373,7 +186373,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/kit-orders/index.tsx": "692fef23 generated",
   "src/routes/kit-orders/new.tsx": "064d8087 generated",
   "src/routes/kits/$id.tsx": "a456f315 generated",
-  "src/routes/kits/index.tsx": "9fc6fb0e generated",
+  "src/routes/kits/index.tsx": "f5db5b64 generated",
   "src/routes/kits/new.tsx": "370dda6e generated",
   "src/routes/mcp.ts": "7c8c0be0 generated",
   "src/routes/messages/$id.tsx": "e675aff8 generated",
@@ -186399,7 +186399,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/saved-sessions/new.tsx": "26e410c5 generated",
   "src/routes/services/index.tsx": "39452879 generated",
   "src/routes/sessions/$id.tsx": "63163c69 generated",
-  "src/routes/sessions/index.tsx": "ddda6842 generated",
+  "src/routes/sessions/index.tsx": "e4af712d generated",
   "src/routes/sessions/new.tsx": "2381ea0f generated",
   "src/routes/sign-in.tsx": "1dedd1c4 generated",
   "src/routes/sitemap[.]xml.ts": "d693fe98 generated",

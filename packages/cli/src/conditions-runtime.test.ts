@@ -441,3 +441,40 @@ pages:
   });
   expect(diagnostics.filter((d) => d.severity === "error")).not.toEqual([]);
 });
+
+test("the No of a list's yes/no filter finds the records left empty too", () => {
+  const { file } = build(
+    `smithable: 0.1
+app: { name: Cases }
+models:
+  Item: { fields: { name: string!, flag: bool, sure: bool! } }
+pages:
+  items: { crud: Item, filters: [flag, sure] }
+`,
+    "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: shared\n",
+  );
+  const page = file("src/routes/items/index.tsx");
+  type Test = (value: Value) => boolean;
+  /** The records of a yes, a no and an empty one that the page's own line for the filter keeps. */
+  const found = (field: string, asked?: string) => {
+    const line = taken(page, new RegExp(`^ *(data\\.f\\?\\.${field} === .*),$`, "m"));
+    const test = new Function("data", "schema", "eq", "or", "isNull", `return ${line};`)(
+      { f: { [field]: asked } },
+      { items: {} },
+      // As SQL answers: an empty value equals nothing.
+      (_: unknown, wanted: Value): Test =>
+        (value) =>
+          value !== null && value === wanted,
+      (...tests: Test[]): Test =>
+        (value) =>
+          tests.some((one) => one(value)),
+      (): Test => (value) => value === null,
+    ) as Test | undefined;
+    return [true, false, null].filter((value) => !test || test(value));
+  };
+  expect(found("flag", "true")).toEqual([true]);
+  expect(found("flag", "false")).toEqual([false, null]);
+  expect(found("flag")).toEqual([true, false, null]);
+  // A required one is never empty, and asks as before.
+  expect(found("sure", "false")).toEqual([false]);
+});
