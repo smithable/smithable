@@ -129,6 +129,13 @@ const OTHERS =
 
 const FORM_NAMED =
   /(?<!\p{L})(?:contact|enquiry|inquiry|quote|estimate|feedback)[ -]form(?!\p{L})|(?<!\p{L})(?:contact|reach|message|write to|get in touch)[^.;,\n]* form(?!\p{L})|(?<!\p{L})(?:kontakt|offert|förfrågnings)formulär/giu;
+/** The same form by another of its names. */
+const FORM_KINDS: [RegExp, string][] = [
+  [/^(?:contact|kontakt)[ -]?form/i, "contact"],
+  [/^(?:enquiry|inquiry|förfrågnings)[ -]?form/i, "enquiry"],
+  [/^(?:quote|estimate|offert)[ -]?form/i, "quote"],
+  [/^feedback/i, "feedback"],
+];
 const FORM_SENT =
   /(?<!\p{L})(?:send|sends|make|makes|submit)(?: us)? (?:an? |their )?(?:enquir|inquir)|(?<!\p{L})(?:ask|asks|asking|request|requests)(?: us)?(?: for)? an? (?:free )?(?:quote|estimate)(?!\p{L})|(?<!\p{L})(?:skicka|skickar) (?:in )?(?:en )?förfråg|(?<!\p{L})be(?:r|gär|gära)? (?:om )?(?:en )?offert(?!\p{L})/giu;
 
@@ -320,9 +327,12 @@ const takesForm = (model: string, open: PageIR[]) =>
       p.sections.some((s) => s.form === model),
   );
 
-/** Where another clause of a sentence begins: after a comma, a dash, or at an "and" with a subject of its own. */
+/**
+ * Where another clause of a sentence begins: after a comma, a dash, or at an "and" with a subject of its
+ * own, but for one that goes on with who it is about ("registered guests and clients can …").
+ */
 const CLAUSES =
-  /(?<=[,;:])|(?<=\s[-\u2013\u2014]\s)|(?<=\s)(?=(?:and|but|while|whereas|plus|och|men|medan|samt) (?:an? |the |our |their |they |we |it |there |visitors? |people |customers? |staff |team |crew |members? |employees? |admins? |en |ett |vår|vi |de |det |personalen |medlemmar))/iu;
+  /(?<=[,;:])|(?<=\s[-\u2013\u2014]\s)|(?<=\s)(?<!(?:^|[,;:])\W*(?:registered|paying|invited|signed[- ]in|logged[- ]in|only|inloggade|registrerade|endast|bara) \p{L}+ )(?=(?:and|but|while|whereas|plus|och|men|medan|samt) (?:an? |the |our |their |they |we |it |there |visitors? |people |any(?:one|body) |every(?:one|body) |customers? |guests? |clients? |staff |team |crew |members? |employees? |admins? |en |ett |vår|vi |de |det |alla |besökare |kunder |personalen |medlemmar))/iu;
 /** A clause that says who does it: no part of a list going on ("…, and send an enquiry"). */
 const SUBJECT =
   /^\W*(?:(?:and|but|while|whereas|where|so|plus|och|men|medan|där|så) )?(?:visitors?|people|any(?:one|body)|every(?:one|body)|customers?|guests?|clients?|it|there|we|you|besökare|kunder|alla|det|vi|man)(?!\p{L})/iu;
@@ -432,8 +442,10 @@ function clausesOf(sentence: string) {
 interface FormNamed {
   off: boolean;
   kept: boolean;
-  /** It is "the form", so what is said of it holds wherever the text means a form. */
+  /** It is "the form", so what is said of it holds wherever the text means that form. */
   the: boolean;
+  /** Which form it is by its name; without one it may be any. */
+  kind?: string | undefined;
 }
 
 function formsNamed(text: string, signsUp: boolean): FormNamed[] {
@@ -470,7 +482,8 @@ function formsNamed(text: string, signsUp: boolean): FormNamed[] {
       // A name found from an early word ("contact us through a form") is at its end.
       const end = m.index + m[0].length;
       const { kept, the } = clauses.says(clauses.index(end - 1), end, false);
-      named.push({ off, the, kept: kept || closes(OF_IT) });
+      const kind = FORM_KINDS.find(([name]) => name.test(m[0]))?.[1];
+      named.push({ off, the, kind, kept: kept || closes(OF_IT) });
     }
     return named;
   });
@@ -486,7 +499,11 @@ function formMissing(app: App, own: string): Unkept | undefined {
   // sentence says visitors do.
   const signsUp = Boolean(app.auth && app.auth.signIn !== "none" && app.auth.signIn.selfSignUp);
   const named = formsNamed(own, signsUp);
-  if (named.some((f) => f.off || (f.kept && f.the)) || named.every((f) => f.kept)) return undefined;
+  // "The contact form is for members" speaks for that form wherever it is named, not for another.
+  const shut = named.filter((f) => f.kept && f.the);
+  const same = (a: FormNamed, b: FormNamed) => !a.kind || !b.kind || a.kind === b.kind;
+  const asks = named.some((f) => !f.kept && !shut.some((s) => same(s, f)));
+  if (!asks || named.some((f) => f.off)) return undefined;
   const open = openPages(app);
   const added = app.auth?.public.create ?? [];
   if (added.some((m) => takesForm(m, open) && takesWords(app, m))) return undefined;
