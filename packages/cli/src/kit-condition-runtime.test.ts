@@ -40,6 +40,23 @@ test("a value, any of several, none, a moment, and all of what is asked for", ()
   expect(found({ paid: false, total: 10 })).toEqual([3]);
 });
 
+test("a yes/no left empty is no, and is still found by itself (T5322)", () => {
+  database.exec("insert into orders (id, status) values (4, 'open')");
+  try {
+    expect(found({ paid: false })).toEqual([1, 3, 4]);
+    expect(found({ paid: [false] })).toEqual([1, 3, 4]);
+    expect(found({ paid: [true, false] })).toEqual([1, 2, 3, 4]);
+    expect(found({ paid: true })).toEqual([2]);
+    expect(found({ paid: null })).toEqual([4]);
+    expect(found({ paid: false, status: "open" })).toEqual([1, 4]);
+  } finally {
+    database.exec("delete from orders where id = 4");
+  }
+  // A required one is never empty, and is compared plainly.
+  const paid = new Column("orders", "paid", undefined, true);
+  expect(kit.conditionOf({ paid }, { paid: false })?.text).toBe('"orders"."paid" = ?');
+});
+
 test("from and to are in a range, over and under are not", () => {
   expect(found({ total: { from: 20 } })).toEqual([1, 2]);
   expect(found({ total: { to: 20 } })).toEqual([2, 3]);
