@@ -111,6 +111,7 @@ export { starterSources } from "./generate/starters.js";
 // The parts load after the modules above, which load in the order they always have: the adapter's
 // modules import one another, and a part loaded first would reach them in another order.
 import { appIcons, appModule, favicon, packageJson, smithableLock } from "./generate/app-files.js";
+import { edit } from "./generate/edit.js";
 import { importsTx, pagesImported, wordsIfUsed } from "./generate/imports.js";
 import { FORMATS_FILE, formatsFile, WORDS_DIR, WORDS_FILE, wordsFiles } from "./generate/kit.js";
 import { readme } from "./generate/readme.js";
@@ -215,7 +216,9 @@ export function generateApp(spec: SpecIR, given: GenerateOptions): GeneratedFile
   ) {
     for (const file of files) {
       if (file.path === "src/kit/Landing.tsx" || file.path === "src/styles.css") {
-        file.content = file.content.replace(
+        file.content = edit(
+          file.path,
+          file.content,
           /^ *\/\* inverse-header \*\/[\s\S]*?\/\* end-inverse-header \*\/\n/m,
           "",
         );
@@ -375,14 +378,17 @@ const personTime = createMiddleware().server(({ request, next }) =>
 
 /**
  * Server functions are what`;
-  start.content = start.content
-    .split("/**\n * Server functions are what")
-    .join(middleware)
-    .split("requestMiddleware: [trace,")
-    .join("requestMiddleware: [trace, personTime,")
-    .split('import { traced } from "#/kit/trace.server";')
-    .join(`import { inPersonTime } from "#/kit/person-time.server";
-${start.content.includes('from "#/lib/auth"') ? "" : 'import { auth } from "#/lib/auth";\n'}import { traced } from "#/kit/trace.server";`);
+  const signsIn = start.content.includes('from "#/lib/auth"');
+  for (const [from, to] of [
+    ["/**\n * Server functions are what", middleware],
+    ["requestMiddleware: [trace,", "requestMiddleware: [trace, personTime,"],
+    [
+      'import { traced } from "#/kit/trace.server";',
+      `import { inPersonTime } from "#/kit/person-time.server";
+${signsIn ? "" : 'import { auth } from "#/lib/auth";\n'}import { traced } from "#/kit/trace.server";`,
+    ],
+  ] as const)
+    start.content = edit(start.path, start.content, from, to);
 }
 
 /**
