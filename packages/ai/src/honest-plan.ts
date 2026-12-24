@@ -138,28 +138,42 @@ export function namedAfter(before: Named, answer: PlanAnswer, steps: readonly st
   const silent = before.gaps.filter(
     (_, i) => !settled.includes(i + 1) && !left.some(({ part }) => part === i + 1),
   );
+  // Which earlier part each one is, by its number or its very words, before any two are said as one.
+  const origin = ({ part, wants }: (typeof left)[number]) =>
+    part ? Number(part) - 1 : before.gaps.findIndex((gap) => sameWords(gap.wants, wants));
+  const all = [
+    ...left.map((item) => ({ ...item, from: origin(item) })),
+    ...silent.map((gap) => ({ ...gap, from: before.gaps.indexOf(gap) })),
+  ];
+  // Two earlier parts said in the same words now are still two: each is told in its own again.
+  const merged = all.some((one) =>
+    all.some(
+      (two) =>
+        one.from >= 0 && two.from >= 0 && one.from !== two.from && sameWords(one.wants, two.wants),
+    ),
+  );
   const gaps: Gap[] = [];
-  for (const { wants, why } of [...left, ...silent])
+  for (const { wants: said, why, from } of all) {
+    const wants = (merged && before.gaps[from]?.wants) || said;
     if (!gaps.some((gap) => sameWords(gap.wants, wants)))
       gaps.push({ wants, why: why || NO_REASON });
+  }
   if (!gaps.length) return NOTHING_NAMED;
   const work = workOf(answer);
   // Every part left must be sure to have its place, and no work says which part it is for. Work named
   // now takes the place of the earlier work, so it is sure only for one part that is left alone.
   // Several keep the earlier work where this answer names none, but a part that is new beside another
-  // has none there, nor have two that one earlier part became.
-  const among = (parts: readonly { wants: string }[], wants: string) =>
-    parts.some((part) => sameWords(part.wants, wants));
-  const earlier = ({ part, wants }: (typeof left)[number]) =>
-    part ? Number(part) - 1 : before.gaps.findIndex((gap) => sameWords(gap.wants, wants));
-  const fresh = left.some(
-    (one) =>
-      earlier(one) < 0 ||
-      left.some((two) => earlier(two) === earlier(one) && !sameWords(two.wants, one.wants)),
-  );
-  const unspoken = silent.some(({ wants }) => !among(left, wants));
+  // has none there, and where one part became two, or two are told as one, whose it is is not sure.
+  const unsure =
+    merged ||
+    all.some(
+      (one) =>
+        one.from < 0 ||
+        all.some((two) => two.from === one.from && !sameWords(two.wants, one.wants)),
+    );
+  const unspoken = silent.some((gap) => !left.some((item) => before.gaps[origin(item)] === gap));
   const several = before.gaps.length > 0 && gaps.length > 1;
-  const lost = work.length ? unspoken || several : several && fresh && before.work.length > 0;
+  const lost = work.length ? unspoken || several : several && unsure && before.work.length > 0;
   // It stands while any part is left: which of them a later answer means is not sure from its words.
   const short = before.short || lost || list(answer.leaves).some((item) => fields(item).short);
   const lacks = short ? { short: true as const } : {};

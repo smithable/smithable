@@ -154,6 +154,23 @@ describe("an action whose code nobody has written", () => {
     expect(rest(operations(owner, them), { ...split, work: [faxed] })).toBeUndefined();
     const same = { ...split, leaves: [parts[0], parts[0]] };
     expect(rest(operations(owner, them), same)?.places).toHaveLength(1);
+    // Nor when two parts are now said in the same words: they are still two, and both are told.
+    const customers = step("addAction", { action: "faxCustomers", intent: "Fax them." });
+    const owners = step("addAction", { action: "faxOwners", intent: "Fax owners." });
+    const alike = { ...operations(owner), leaves: [parts[0], { part: 2 }] };
+    const forOwners = { ...faxed, at: "action:faxOwners", steps: [owners] };
+    const pair = operations(owner, customers, owners);
+    for (const leaves of [alike.leaves, [parts[0]], [{ part: 2 }, parts[0]]])
+      for (const work of [[], [forOwners]]) {
+        expect(rest(pair, { ...alike, leaves, work })).toBeUndefined();
+        const before = namedAfter(NOTHING_NAMED, withoutUnwritten(files("status"), pair), []);
+        const told = namedAfter(before, { ...alike, leaves, work }, []).gaps;
+        expect(told.map((gap) => gap.wants).sort()).toEqual(["Fax owners", "Fax them"]);
+      }
+    // One of them done, the other is a part alone, in whatever words.
+    const done = { ...alike, leaves: [parts[0]], settled: [{ part: 2, by: ["addField"] }] };
+    const forCustomers = { ...faxed, at: "action:faxCustomers", steps: [customers] };
+    expect(rest(pair, { ...done, work: [forCustomers] })?.places).toHaveLength(1);
     // Nor when the earlier answer had no work at all.
     const bare = { ...operations(owner), leaves: [{ wants: "a siren" }, { wants: "a flag" }] };
     expect(rest(bare, { ...numbered, work: [logged] })).toBeUndefined();
