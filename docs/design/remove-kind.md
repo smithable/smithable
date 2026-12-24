@@ -25,6 +25,8 @@ No operation removes a kind of record. One nobody uses stays in the app, with it
 
 What it costs: the operation says no more often, and there is no button that erases the records (§6).
 
+**How few that leaves.** Of the 58 kinds in the example apps, 3 meet the conditions on fields and trash alone, before pages and the rest are counted. 40 point to another kind or a user, 40 are pointed to, 20 have files, 17 have personal fields. Those are kinds in use and not leftovers, so it is a rough measure, but a leftover was a kind in use once. **On these numbers the narrow version is safe and seldom of help**, and whether it is worth building is the first question to settle (§8, choice 1).
+
 ## 3. When it is offered
 
 The parser records every place that names a kind (`ctx.reference("model", …)`), which is how a rename finds them all. The removal reads the same list, so a construct added later refuses by itself.
@@ -109,7 +111,7 @@ From the read of the first version. Each is why it is not proposed now:
 
 | Choice | Proposed | Instead |
 |---|---|---|
-| 1. Which version | Narrow | Wide, with §7 designed first |
+| 1. Which version | Narrow, if either | Neither: a kind that is left over stays, and is taken out of the menu and the access. Or wide, with §7 designed first. |
 | 2. A kind with personal fields | Refused | Removed, with the warning of §6. More kinds can go, and what is kept is easy to forget. |
 | 3. References to other kinds | Refused | The app keeps a list of what retired tables point to, and every later migration that touches one of those tables is checked against it: the first step of the wide version |
 | 4. Taken out by hand (`editSpec`), or by applying an older version | Retired in the same way when it meets §3. Else **refused**, saying why and that the way out today deletes the records, in the published app too, where nobody has counted them | A confirmation of its own that says so, and then the table is dropped |
