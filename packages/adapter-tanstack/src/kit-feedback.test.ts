@@ -229,6 +229,128 @@ test("reopening searches immediately and only shows the fresh response", async (
   ]);
 });
 
+const companies = [
+  { value: 1, label: "Aaltonen" },
+  { value: 2, label: "Berg" },
+  { value: 3, label: "Carlsson" },
+  { value: 4, label: "Dahl" },
+];
+
+/** A reference with Carlsson chosen, unless told otherwise. */
+async function companyBox(props: Props = {}, search?: unknown) {
+  const box = await searchCombobox(search, { value: "3", options: companies, ...props });
+  /** Presses a key; true when the form is left to act on it. */
+  const press = (key: string) => {
+    const preventDefault = vi.fn();
+    box.event("onKeyDown", { key, preventDefault });
+    return preventDefault.mock.calls.length === 0;
+  };
+  const marked = () => {
+    const at = box.input()["aria-activedescendant"];
+    const option = box.options().find((e) => e.props.id === at);
+    return (option?.props.children as unknown[] | undefined)?.[0];
+  };
+  return { ...box, press, marked };
+}
+
+test("Enter in an untouched reference field keeps the choice and is left to the form (T5164)", async () => {
+  const box = await companyBox();
+  box.event("onFocus");
+  expect(box.options()).toHaveLength(4);
+  expect(box.marked()).toBeUndefined();
+  expect(box.press("Enter")).toBe(true);
+  expect(box.onChange).not.toHaveBeenCalled();
+  expect(box.input().value).toBe("Carlsson");
+});
+
+test("an untouched reference field that searches the server marks nothing when the rows arrive (T5164)", async () => {
+  const box = await companyBox({}, vi.fn().mockResolvedValue(companies));
+  box.event("onFocus");
+  box.draw();
+  await vi.waitFor(() => expect(box.options()).toHaveLength(4));
+  expect(box.marked()).toBeUndefined();
+  expect(box.press("Enter")).toBe(true);
+  expect(box.onChange).not.toHaveBeenCalled();
+});
+
+test("an arrow starts from the chosen option, or from an end when none is chosen (T5164)", async () => {
+  const box = await companyBox();
+  box.event("onFocus");
+  box.press("ArrowDown");
+  expect(box.marked()).toBe("Carlsson");
+  box.press("ArrowDown");
+  expect(box.marked()).toBe("Dahl");
+  box.press("ArrowDown");
+  expect(box.marked()).toBe("Aaltonen");
+  box.press("ArrowUp");
+  expect(box.marked()).toBe("Dahl");
+  expect(box.press("Enter")).toBe(false);
+  expect(box.onChange).toHaveBeenCalledExactlyOnceWith("4");
+
+  hooks.values.clear();
+  const empty = await companyBox({ value: "" });
+  empty.event("onFocus");
+  empty.press("ArrowUp");
+  expect(empty.marked()).toBe("Dahl");
+  empty.press("Escape");
+  empty.press("ArrowDown");
+  expect(empty.marked()).toBe("Aaltonen");
+});
+
+test("typing marks the first match, and text without a match does not save the form (T5164)", async () => {
+  const box = await companyBox();
+  box.event("onFocus");
+  box.event("onChange", { target: { value: "a" } });
+  expect(box.marked()).toBe("Aaltonen");
+  // Typed back to the chosen name: as if untouched.
+  box.event("onChange", { target: { value: "Carlsson" } });
+  expect(box.marked()).toBeUndefined();
+  box.event("onChange", { target: { value: "zzz" } });
+  expect(box.press("Enter")).toBe(false);
+  expect(box.onChange).not.toHaveBeenCalled();
+  box.event("onChange", { target: { value: "be" } });
+  expect(box.press("Enter")).toBe(false);
+  expect(box.onChange).toHaveBeenCalledExactlyOnceWith("2");
+});
+
+test("the marked option scrolls into view (T5164)", async () => {
+  const box = await companyBox();
+  const scrolled: number[] = [];
+  const children = companies.map((_, i) => ({
+    scrollIntoView: (how: unknown) => {
+      expect(how).toEqual({ block: "nearest" });
+      scrolled.push(i);
+    },
+  }));
+  box.event("onFocus");
+  const [listbox] = byRole(box.draw(), "listbox");
+  if (!listbox) throw new Error("the list is missing");
+  (listbox.props.ref as { current: unknown }).current = { children };
+  box.draw();
+  expect(scrolled).toEqual([]);
+  box.press("ArrowDown");
+  box.draw();
+  box.press("ArrowDown");
+  box.draw();
+  expect(scrolled).toEqual([2, 3]);
+});
+
+test("a click opens the list again after a choice and after Escape (T5164)", async () => {
+  const box = await companyBox();
+  const isOpen = () => box.input()["aria-expanded"];
+  box.event("onFocus");
+  box.press("ArrowDown");
+  box.press("Enter");
+  expect(isOpen()).toBe(false);
+  box.event("onClick");
+  expect(isOpen()).toBe(true);
+  expect(box.marked()).toBeUndefined();
+  box.press("Escape");
+  expect(isOpen()).toBe(false);
+  box.event("onClick");
+  expect(isOpen()).toBe(true);
+});
+
 test("sign-in announces the existing server message once when submission fails", async () => {
   vi.stubGlobal("window", new EventTarget());
   const path: string = "../templates/src/kit/SignIn.tsx";
