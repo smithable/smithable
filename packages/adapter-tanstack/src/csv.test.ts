@@ -46,3 +46,25 @@ test("a time is ISO in the app's zone, with its offset", async () => {
   expect(isoIn(at, "Europe/Mariehamn")).toBe("2026-07-03T15:30:15+03:00");
   expect(isoIn(at, "America/St_Johns")).toBe("2026-07-03T10:00:15-02:30");
 });
+
+test("a total the server worked out is written as it is, not added up again without its records", async () => {
+  const { csvOf } = (await import(path)) as {
+    csvOf(ui: object, rows: Record<string, unknown>[]): string;
+  };
+  const field = (name: string) => ({
+    name,
+    label: name,
+    kind: "int",
+    get: (row: Record<string, unknown>) => row[name],
+  });
+  const ui = {
+    fields: [field("number"), field("total"), field("double")],
+    // As a generated kind has it: a list's rows come without the lines the total adds up.
+    compute: (row: { number?: number; lines?: number[] }) => ({
+      ...row,
+      total: (row.lines ?? []).reduce((a, b) => a + b, 0),
+      double: (row.number ?? 0) * 2,
+    }),
+  };
+  expect(csvOf(ui, [{ number: 7, total: 75 }])).toBe("\uFEFFnumber,total,double\r\n7,75,14\r\n");
+});

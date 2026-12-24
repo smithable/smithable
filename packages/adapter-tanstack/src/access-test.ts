@@ -25,7 +25,7 @@ import {
 } from "@smithable/core";
 import { askedKeys } from "./actions.js";
 import { isMessageModel, lockOf, looks, oursRoles, systemKeys } from "./data.js";
-import { aggregatedLists } from "./formulas.js";
+import { aggregatedLists, totalsOf } from "./formulas.js";
 import {
   type Closing,
   closing,
@@ -563,6 +563,49 @@ ${expectedRows}
     insert${model.name}(viewer.id);
     for (const row of await ${data}.list(viewer)) expect(Object.keys(row)).not.toContain(${JSON.stringify(lists[0])});
   });`);
+    // Nor do the related records on a record's page: each has its total as its own list gives it,
+    // whoever added what it adds up, and none of that is sent.
+    for (const list of listFields(model)) {
+      const child = ir.models.find((m) => m.name === list.type.model);
+      const [total] = child ? totalsOf(child) : [];
+      const refTo = (from: ModelIR, to: ModelIR) =>
+        from.fields.find(
+          (f) => f.type.kind === "relation" && !f.type.many && f.type.model === to.name,
+        );
+      const back = child && refTo(child, model);
+      const role = roles.find(
+        (r) =>
+          r !== null &&
+          child &&
+          expected(access, r).readOwn &&
+          expected(modelAccess(child, auth), r).readOwn,
+      );
+      if (!child || !total || !back || !role) continue;
+      const inner = aggregatedLists(child);
+      const under = listFields(child).find((f) => f.name === inner[0]);
+      const added = ir.models.find((m) => m.name === under?.type.model);
+      const childBack = added && refTo(added, child);
+      const childWhere = Object.entries(modelAccess(child, auth).read.where ?? {}).map(([k, v]) => [
+        k,
+        Array.isArray(v) ? v[0] : v,
+      ]);
+      const held = {
+        ...Object.fromEntries(childWhere),
+        ...ownSide(child, ir, auth, ux, role),
+      };
+      tests.push(`  test("the ${list.name} on a ${humanize(model.name).toLowerCase()}'s page carry what they add up to, not the records added up", async () => {
+    const viewer = signedIn(${JSON.stringify(role)});
+    const parent = insert${model.name}(viewer.id${ownFits(role)});
+    const child = insert${child.name}(viewer.id, { ${Object.entries(held)
+      .map(([k, v]) => `${k}: ${JSON.stringify(v)}, `)
+      .join("")}${dataKey(back)}: parent.id });
+${added && childBack ? `    insert${added.name}(stranger.id, { ${dataKey(childBack)}: child.id });\n` : ""}    const related = (await ${data}.get(viewer, parent.id))?.${list.name}.find((row) => row.id === child.id);
+    const listed = (await ${camel(child.name)}Data.list(viewer)).find((row) => row.id === child.id);
+    expect(related).toBeDefined();
+    expect(related?.${total.name}).toEqual(listed?.${total.name});
+    for (const list of ${JSON.stringify(inner)}) expect(Object.keys(related ?? {})).not.toContain(list);
+  });`);
+    }
     // The people a User field can hold (an assignee): their names only for a role that may change
     // everyone's records, with a proven address; nobody else gets a name from the server (T3261).
     if (signedIn && userFields(model).some((f) => f.name !== model.ownedBy)) {

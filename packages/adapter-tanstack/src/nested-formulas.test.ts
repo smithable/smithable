@@ -5,8 +5,11 @@ import {
   validateAuth,
   validateSpec,
 } from "@smithable/core";
-import { expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
+import { listTree } from "./formulas.js";
 import { generateApp } from "./generate.js";
+
+vi.mock("#/generated/app", () => ({ app: { timeZone: "UTC" } }));
 
 // A sum over a list's computed field that itself sums a list: a customer's orders, their lines.
 // These tests have no database: the generated formulas are run on a record holding what the
@@ -53,7 +56,8 @@ const { F } = (await import(kit)) as { F: unknown };
 const objectOf = (name: string) =>
   file(`src/generated/${name}.formulas.ts`)
     .match(/^export (const \w+Formulas = \{[\s\S]*?^\};)/m)?.[1]
-    ?.replace(/\(r: Row\): number/g, "(r)") ?? "";
+    ?.replace(/\(r: Row\): number/g, "(r)")
+    .replace(/ as number \| undefined/g, "") ?? "";
 const formulas = new Function(
   "F",
   `${objectOf("order")}\n${objectOf("customer")}
@@ -111,9 +115,83 @@ test.each(READS)("$fn gives an order the sum of its lines", ({ order }) => {
   expect(order).toBe(3500);
 });
 
-// Known to fail: the customer's queries load the orders without their lines, so each order's
-// total is 0 and so is the customer's, with no error. Once this is mended the test says so:
-// take `.fails` away then.
-test.fails.each(READS)("$fn gives a customer the sum of its orders' totals", ({ customer }) => {
+test.each(READS)("$fn gives a customer the sum of its orders' totals", ({ customer }) => {
   expect(customer).toBe(7500);
+});
+
+describe("a customer's page", () => {
+  // What getIn makes of the record it fetched, run as it is generated.
+  const getIn = file("src/generated/customer.server.ts");
+  const made = getIn.match(/shownRefs\(viewer, \[(\{ \.\.\.fetched, .*\})\]\)\[0\];/)?.[1];
+  const page = new Function("fetched", "orderFormulas", `return ${made};`)(
+    load({ id: 1, name: "Ada" }, loadedBy("customer", "getIn")),
+    formulas.Order,
+  ) as { orders: Row[] };
+
+  test("lists each order with its total and none of the lines it adds up", () => {
+    expect(page.orders).toEqual([
+      { id: 1, customerId: 1, number: "A", total: 3500 },
+      { id: 2, customerId: 1, number: "B", total: 4000 },
+    ]);
+  });
+
+  test("works the customer's total out again from what it was sent, as its form does", () => {
+    expect(formulas.Customer.total(page)).toBe(7500);
+  });
+});
+
+test("a list is loaded with what its records' totals read, no more, whatever is between", () => {
+  const spec = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Shop, timezone: Europe/Mariehamn }
+models:
+  Region:
+    fields:
+      name: string!
+      customers: Customer[]
+      total: { type: money, formula: SUM(customers.net) }
+  Customer:
+    trash: true
+    fields:
+      region: Region!
+      name: string!
+      orders: Order[]
+      notes: Note[]
+      net: { type: money, formula: "gross * 0.8" }
+      gross: { type: money, formula: SUM(orders.total) }
+      noted: { type: int, formula: COUNT(notes) }
+  Order:
+    fields:
+      customer: Customer!
+      lines: Line[]
+      total: { type: money, formula: SUM(lines.amount) }
+      counted: { type: int, formula: COUNT(lines) }
+  Line:
+    trash: true
+    window: true
+    fields: { order: Order!, amount: money! }
+  Note:
+    fields: { customer: Customer!, text: string! }
+pages:
+  regions: { crud: Region }
+  customers: { crud: Customer }
+`,
+  });
+  const app = spec.ir as SpecIR;
+  const tree = (name: string) =>
+    listTree(app.models.find((m) => m.name === name) as SpecIR["models"][number], app);
+  // The notes are only counted on the customer, which the region does not read.
+  expect(tree("Region")).toEqual({ customers: { orders: { lines: {} } } });
+  expect(tree("Customer")).toEqual({ orders: { lines: {} }, notes: {} });
+  const region = generateApp(app, {
+    smithableVersion: "0.0.0",
+    auth,
+    content: emptyContent(),
+  }).find((f) => f.path === "src/generated/region.server.ts")?.content;
+  // Each list as every reader of it takes it: not what is in the trash, and only what is on show.
+  expect(region).toContain(
+    "with: { customers: { where: (t, { isNull }) => isNull(t.deletedAt), with: { orders: { with: { lines: { where: (t, { and, gt, isNull, lte, or }) => {",
+  );
+  expect(region).toMatch(/import \{[^}]*requestNow[^}]*\} from "#\/kit\/trace.server";/);
 });
