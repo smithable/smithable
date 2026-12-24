@@ -7,7 +7,7 @@ import {
   titleField,
 } from "@smithable/core";
 import { liveListWith, windowedLists } from "./data.js";
-import { aggregatedLists, formulaCompiler, formulasName, withFormulasName } from "./formulas.js";
+import { formulaCompiler, formulasName, listTree, withFormulasName } from "./formulas.js";
 import { toldAbout } from "./outgoing.js";
 import {
   dataKey,
@@ -45,6 +45,7 @@ export function paymentsServerModule(ir: SpecIR, provider: string): string {
   const withFormulas = new Set<ModelIR>();
   let usesF = false;
   let usesFits = false;
+  let usesTime = false;
   const told = new Set<string>();
   const entries = ir.payments.map((p) => {
     const model = modelNamed(ir, p.on);
@@ -61,6 +62,13 @@ export function paymentsServerModule(ir: SpecIR, provider: string): string {
       return [`${dataKey(field)}: ${datetime ? `new Date(${code})` : code}`];
     });
     for (const m of imports) formulas.add(m);
+    // The lists the set's formulas add up, themselves or through a computed field: the record is
+    // then read with them, or every total would be 0 (T5293).
+    const worksOut = (p.paid?.set ?? []).flatMap((v) => {
+      const field = "formula" in v && model.fields.find((f) => f.name === v.field);
+      return field ? [{ ...field, formula: v.formula }] : [];
+    });
+    const adds = Object.keys(listTree(model, ir, worksOut)).length > 0;
     const tells = toldAbout(ir, model.name);
     if (tells) told.add(model.name);
     // What points to a held record (an order's lines) goes with it when it is released.
@@ -83,16 +91,19 @@ export function paymentsServerModule(ir: SpecIR, provider: string): string {
     const worked = (c: Condition | undefined) =>
       Object.keys(c ?? {}).some((name) => model.fields.find((f) => f.name === name)?.formula);
     // Paying for an existing record: it must still ask, for the amount paid (§4.3, §4.6).
-    const lists = aggregatedLists(model).map((list) => liveListWith(model, list, ir));
+    const computes = (when && amount.formula) || worked(when) || worked(refund?.when);
+    const read = listTree(model, ir, [...model.fields, ...worksOut]);
+    const lists = Object.entries(read).map(([list, under]) => liveListWith(model, list, ir, under));
     if (when) usesFits = true;
-    if ((when && amount.formula) || worked(when) || worked(refund?.when)) withFormulas.add(model);
+    if (computes) withFormulas.add(model);
+    if ((computes || adds) && windowedLists(model, ir, read)) usesTime = true;
     const whole = `tx.query.${tableNames(model).table}.findFirst({ where: eq(${table}.id, record)${lists.length ? `, with: { ${lists.join(", ")} }` : ""} }).sync()`;
     // The record as it asks now, a worked-out amount or condition read with what it is worked out from.
-    const now =
-      amount.formula || worked(when) ? `${withFormulasName(model)}(${whole} ?? before)` : "before";
+    const asking = (row: string) =>
+      amount.formula || worked(when) ? `${withFormulasName(model)}(${row})` : "before";
     const asks = when
       ? `
-      const now = ${now};
+      const now = ${asking(adds ? "before" : `${whole} ?? before`)};
       if (!fits(${JSON.stringify(when)}, now)) return "the record no longer asks";
       if (Math.round(Number(now.${dataKey(amount)} ?? 0)) !== amount) return "amount differs";`
       : "";
@@ -101,7 +112,7 @@ export function paymentsServerModule(ir: SpecIR, provider: string): string {
     created: ${created},
     amount: ${JSON.stringify(dataKey(amount))},${when ? `\n    when: ${JSON.stringify(when)},` : ""}${refund ? `\n    refund: ${JSON.stringify(refund)},` : ""}
     paid(tx, record${when ? ", amount" : ""}) {
-      const before = tx.select().from(${table}).where(eq(${table}.id, record)).get();
+      const before = ${adds ? whole : `tx.select().from(${table}).where(eq(${table}.id, record)).get()`};
       if (!before) return "the record is gone";${asks}
       ${
         changes.length
@@ -142,7 +153,7 @@ export function paymentsServerModule(ir: SpecIR, provider: string): string {
     due(tx, record) {
       const before = tx.select().from(${table}).where(eq(${table}.id, record)).get();
       if (!before) return undefined;
-      const now = ${now};
+      const now = ${asking(`${whole} ?? before`)};
       if (!fits(${JSON.stringify(when)}, now)) return undefined;
       return Math.round(Number(now.${dataKey(amount)} ?? 0));
     },`
@@ -169,7 +180,7 @@ export function paymentsServerModule(ir: SpecIR, provider: string): string {
   return `${HEADER}import { ${releases ? "and, eq, isNotNull" : "eq"} } from "drizzle-orm";
 ${SCHEMA_IMPORT}
 ${releases ? 'import { db } from "#/db";\n' : ""}${told.size || releases ? 'import type { Viewer } from "#/kit/access";\n' : ""}${usesF ? 'import { F } from "#/kit/formula";\n' : ""}${usesFits ? 'import { fits } from "#/kit/model";\n' : ""}import type { PaymentEntry } from "#/kit/payments.server";
-${[...withFormulas].some((m) => windowedLists(m, ir)) ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${releases ? 'import { afterChange } from "./hooks";\n' : ""}${told.size ? 'import { outgoing } from "./outgoing.server";\n' : ""}${formulaImports.join("\n")}${formulaImports.length ? "\n" : ""}
+${usesTime ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${releases ? 'import { afterChange } from "./hooks";\n' : ""}${told.size ? 'import { outgoing } from "./outgoing.server";\n' : ""}${formulaImports.join("\n")}${formulaImports.length ? "\n" : ""}
 /** The provider smithable.context.yml names; the fake when it names none (a release then takes no payments). */
 export const PAYMENTS_PROVIDER = ${JSON.stringify(provider)};
 
