@@ -101,8 +101,9 @@ export function withoutUnwritten<
   // Work that says no place is for the action only where nothing else is left.
   const told =
     parts.length === 1 && !unsaid.length && work.some(({ at }, i) => !at && !placed[i]?.length);
-  // No work says it is for a part beside the actions: they would be built and that part left out.
-  const uncovered = own.some(({ itself }) => !itself);
+  // No work says which part it is for, so a build is sure to leave nothing out only where one action
+  // is all that is left.
+  const uncovered = parts.length > 1 || own.some(({ itself }) => !itself);
   const gone = new Set([...actions, ...dropped.map(({ step }) => step)].map(({ op }) => op));
   return {
     ...answer,
