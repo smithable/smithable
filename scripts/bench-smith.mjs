@@ -14,6 +14,8 @@
 // Smith's reading (T755): the docs' parts by docs.smithable.ai's own index (site/search.json,
 // built by `pnpm site` first) and the app's summary parts, both searched as Studio does; for a
 // docs question the row says whether its labelled part ("docs") was among those found.
+// --builds asks as where a coder is set up: where custom code goes and which part it is for; a plan's
+// row then has "offer", the places "Build the rest" would write, or null when it is not offered.
 // Not part of check; ask before a paid run (C runs it daily within the bench budget).
 // Writes docs/benchmarks/bench-smith-<label>.md and .jsonl.
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -32,13 +34,14 @@ import {
   starterProject,
 } from "./smith-cases.mjs";
 
-const { openAICompatible, listPrice, cached } = await import(
+const { openAICompatible, listPrice, cached, buildOf } = await import(
   join(repo, "packages/ai/dist/index.js")
 );
 
 const args = process.argv.slice(2);
 const option = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 const rulesOnly = args.includes("--rules");
+const builds = args.includes("--builds");
 const setups = args.filter((a, i) => !a.startsWith("--") && !args[i - 1]?.startsWith("--"));
 const label = option("--label") ?? (rulesOnly ? "rules" : "today");
 const only = option("--only")?.split(",");
@@ -301,6 +304,7 @@ for (const setup of rulesOnly ? ["rules"] : setups) {
       providers,
       docsIndex,
       source.conversation,
+      builds,
     );
     const started = Date.now();
     misses = [];
@@ -345,6 +349,13 @@ for (const setup of rulesOnly ? ["rules"] : setups) {
           ? "none"
           : (TIERS[p.usage.at(-1)?.tier] ?? p.usage.at(-1)?.tier),
       model: byRule ? "" : (p.usage.at(-1)?.model ?? ""),
+      ...(builds && p.kind === "plan"
+        ? {
+            offer: buildOf(source.files, p.work, r.text)?.places.map(({ at }) => at) ?? null,
+            parts: p.cannot.length,
+            work: p.work,
+          }
+        : {}),
       smithCost: p.usage.reduce((n, u) => n + u.cost, 0),
       ms: Date.now() - started,
       ...(r.docs ? { found: docs.some((d) => isLabelled(d.url, r.docs)) } : {}),

@@ -237,7 +237,9 @@ describe("an action whose code nobody has written", () => {
       expect(both({ ...faxed, for: [1, 2] })).toEqual(["action:sendFax"]);
       for (const of of [[1], [], [0], [3], ["2"]])
         expect(both({ ...faxed, for: [1] }, { ...placed, for: of })).toBeUndefined();
-      // One number missing and none is read, as before there were any.
+      // One number missing and none is read: whose each is, is not sure.
+      expect(both(faxed, placed)).toBeUndefined();
+      expect(both({ ...faxed, for: [1] }, placed)).toBeUndefined();
       expect(
         at(operations(owner, check), { ...later, leaves, work: [{ ...faxed, for: [1] }, placed] }),
       ) //

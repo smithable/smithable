@@ -233,7 +233,7 @@ export function namedAfter(before: Named, answer: PlanAnswer, steps: readonly st
         all.some((two) => two.from === one.from && !sameWords(two.wants, one.wants)),
     );
   const unspoken = silent.some((gap) => !left.some((item) => before.gaps[origin(item)] === gap));
-  const several = before.gaps.length > 0 && gaps.length > 1;
+  const several = gaps.length > 1;
   const lost = work.length ? unspoken || several : several && mixed && before.work.length > 0;
   const unsure =
     before.unsure ||
