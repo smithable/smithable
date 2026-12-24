@@ -4,7 +4,7 @@
 // needs custom code, by what the action is in the app and never by its words.
 import { applyOperation, type ProjectFiles, validateSpec } from "@smithable/core";
 import { operationsOf } from "./answer-operations.js";
-import type { PlanAnswer } from "./honest-plan.js";
+import { type PlanAnswer, workOf } from "./honest-plan.js";
 
 const customActions = (files: ProjectFiles) => {
   const { ir } = validateSpec(
@@ -15,7 +15,6 @@ const customActions = (files: ProjectFiles) => {
 };
 
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
-type Step = { op?: string; args?: Record<string, unknown> };
 const wordsOf = (text: string) => text.split(/[^\p{L}\p{N}_]+/u);
 
 /**
@@ -86,23 +85,15 @@ export function withoutUnwritten<
   // Its work for one action is no work for another it leaves. What is built goes by "at" (buildOf),
   // so that says which one it is for; without it the steps do, and only then the words. Work that
   // says no place and names none may be for the ones left over, if there is enough of it.
-  const work = list(answer.work).map((item) => ({
-    item,
-    ...((item ?? {}) as { does?: unknown; at?: unknown; steps?: unknown }),
-  }));
-  const placed = work.map(({ does, at, steps }) => {
-    const aim = String(at ?? "").trim();
-    if (aim) return parts.filter((part) => aim === part.at || aim === part.name);
-    const made = list(steps).map((step) => (step as Step | null)?.args?.action);
-    const makes = parts.filter(({ name }) => made.includes(name));
-    const words = wordsOf(String(does ?? ""));
+  const work = workOf(answer);
+  const placed = work.map(({ does, at, steps = [] }) => {
+    if (at) return parts.filter((part) => at === part.at || at === part.name);
+    const makes = parts.filter(({ name }) => steps.some(({ args }) => args.action === name));
+    const words = wordsOf(does);
     return makes.length ? makes : parts.filter(({ name }) => words.includes(name));
   });
   const homeless = parts.filter((part) => !placed.some((names) => names.includes(part)));
-  const unnamed = work.filter(
-    ({ does, at }, i) =>
-      !placed[i]?.length && !String(at ?? "").trim() && String(does ?? "").trim(),
-  );
+  const unnamed = work.filter(({ at }, i) => !at && !placed[i]?.length);
   const enough = unnamed.length >= homeless.filter((part) => !unsaid.includes(part)).length;
   const gone = new Set([...actions, ...dropped.map(({ step }) => step)].map(({ op }) => op));
   return {
@@ -134,7 +125,7 @@ export function withoutUnwritten<
       })),
     ],
     work: [
-      ...work.map(({ item }) => item),
+      ...work,
       // Where its code goes and the step that adds it are for building the rest.
       ...(enough ? homeless.filter((part) => unsaid.includes(part)) : homeless).map(
         ({ wants, at, step }) => ({

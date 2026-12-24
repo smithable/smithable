@@ -93,6 +93,25 @@ const sameWording = (said: string, earlier: string) => {
   return now.length > 0 && places.has(now.length);
 };
 
+/** The work an answer names. A line that says nothing, or no place code can go, is none. */
+export const workOf = (answer: PlanAnswer): Work[] =>
+  list(answer.work).flatMap((item) => {
+    const { does, place, at, steps } = fields(item);
+    const known = PLACES.find((p) => p === place);
+    if (!known || !text(does)) return [];
+    const makes = list(steps).map(fields);
+    return [
+      {
+        does: text(does),
+        place: known,
+        ...(text(at) ? { at: text(at) } : {}),
+        ...(makes.length
+          ? { steps: makes.map(({ op, args }) => ({ op: text(op), args: fields(args) })) }
+          : {}),
+      },
+    ];
+  });
+
 /**
  * The gaps after one more answer: those it names, and each earlier one it does not account for.
  * An earlier part is done only when the answer says which of its own steps does it (`steps`, the
@@ -124,22 +143,7 @@ export function namedAfter(before: Named, answer: PlanAnswer, steps: readonly st
   // It stands while any part is left: which of them a later answer means is not sure from its words.
   const short = before.short || list(answer.leaves).some((item) => fields(item).short);
   const lacks = short ? { short: true as const } : {};
-  const work = list(answer.work).flatMap((item) => {
-    const { does, place, at, steps } = fields(item);
-    const known = PLACES.find((p) => p === place);
-    if (!known || !text(does)) return [];
-    const makes = list(steps).map(fields);
-    return [
-      {
-        does: text(does),
-        place: known,
-        ...(text(at) ? { at: text(at) } : {}),
-        ...(makes.length
-          ? { steps: makes.map(({ op, args }) => ({ op: text(op), args: fields(args) })) }
-          : {}),
-      },
-    ];
-  });
+  const work = workOf(answer);
   const risks = list(answer.risks).map(text).filter(Boolean);
   if (work.length) return { gaps, work, risks, ...lacks };
   // A model that names none has not looked for any: what the one before it found stands, unless a

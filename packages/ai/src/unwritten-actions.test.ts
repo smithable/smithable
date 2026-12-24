@@ -160,8 +160,12 @@ describe("an action whose code nobody has written", () => {
     const query = { does: "List them for checkWebsites.", place: "query", at: "query:sites" };
     const beside = withoutUnwritten(files("status"), { ...answer, work: [faxed, query] });
     expect(beside.work).toHaveLength(3);
-    // A line that says nothing places neither.
-    expect(places([faxed, { does: " ", place: "action" }])).toEqual(both);
+    // A line that says nothing, or names no place code can go, is no work, whatever it aims at.
+    const aimed = { does: "Ask.", place: "action", at: "action:checkWebsites", steps: [check] };
+    for (const none of [{ does: " " }, { does: undefined }, { place: "timer" }]) {
+      expect(places([faxed, { ...aimed, ...none }])).toEqual(both);
+      expect(places([faxed, { ...aimed, ...none, at: undefined }])).toEqual(both);
+    }
     const one = withoutUnwritten(files("status"), {
       ...answer,
       work: [{ does: "Ask each address.", place: "action" }],
