@@ -240,6 +240,54 @@ test("an old name that stands for something else again is left alone, and said",
   ]);
 });
 
+test("an upgrade ends the links to records trashed or removed while the names were apart", () => {
+  const tables = {
+    sent_documents: ["id", "model", "record_id"],
+    record_links: ["id", "kind", "document_id", "model", "record_id", "ended_at", "ended"],
+  };
+  const lots = ["id", "photos", "deleted_at", "updated_at"];
+  const links = (columns: string[]) => {
+    const { sql } = leftBehind(
+      project([START, { sql: KIND.sql, tables: { ...tables, lots: columns } }]),
+      LOT,
+    );
+    const db = database(`
+CREATE TABLE lots (id INTEGER PRIMARY KEY, deleted_at INTEGER, updated_at INTEGER);
+CREATE TABLE sent_documents (id INTEGER PRIMARY KEY, model TEXT NOT NULL, record_id INTEGER NOT NULL);
+CREATE TABLE record_links (id INTEGER PRIMARY KEY, kind TEXT, document_id INTEGER REFERENCES sent_documents(id) ON DELETE CASCADE, model TEXT, record_id INTEGER, ended_at INTEGER, ended TEXT);
+PRAGMA foreign_keys = OFF;
+INSERT INTO lots VALUES (1, NULL, 1), (2, 5, 1);
+INSERT INTO sent_documents VALUES (1, 'Item', 1), (2, 'Item', 2), (3, 'Item', 3), (4, 'Other', 3);
+INSERT INTO record_links VALUES
+  (1, 'view', 1, NULL, NULL, NULL, NULL), (2, 'view', 2, NULL, NULL, NULL, NULL),
+  (3, 'view', 3, NULL, NULL, NULL, NULL), (4, 'view', 4, NULL, NULL, NULL, NULL),
+  (5, 'pay', NULL, 'Item', 1, NULL, NULL), (6, 'pay', NULL, 'Item', 2, NULL, NULL),
+  (7, 'pay', NULL, 'Item', 3, NULL, NULL), (8, 'pay', NULL, 'Other', 3, NULL, NULL),
+  (9, 'view', 2, NULL, NULL, 7, 'withdrawn');`);
+    run(db, sql);
+    expect(rows(db, "SELECT * FROM pragma_foreign_key_check")).toEqual([]);
+    expect(rows(db, "SELECT id FROM sent_documents ORDER BY id").map((r) => r.id)).toEqual([
+      1, 2, 4,
+    ]);
+    // In milliseconds, as the app writes a time.
+    const ended = rows(db, "SELECT ended_at FROM record_links WHERE ended = 'trashed'");
+    for (const { ended_at } of ended)
+      expect(Math.abs(Number(ended_at) - Date.now())).toBeLessThan(60_000);
+    return rows(db, "SELECT id, ended FROM record_links ORDER BY id").map((r) => [r.id, r.ended]);
+  };
+  expect(links(lots)).toEqual([
+    [1, null],
+    [2, "trashed"],
+    [4, null],
+    [5, null],
+    [6, "trashed"],
+    [8, null],
+    [9, "withdrawn"],
+  ]);
+  // A kind without a trash: only what is gone.
+  expect(links(["id", "updated_at"]).filter(([, ended]) => ended === "trashed")).toEqual([]);
+});
+
 test("a name renamed away and back is right already, and a missing file is not guessed about", () => {
   const back = {
     sql: "ALTER TABLE `lots` RENAME TO `items`;--> statement-breakpoint\nUPDATE `audit_log` SET `model` = 'Item' WHERE `model` = 'Lot';",

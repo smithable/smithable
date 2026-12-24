@@ -4,7 +4,13 @@
 // once. A name that has stood for something else too is left alone, and said.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { CARRIED, carryFieldSql, carryModelSql, columnOf } from "@smithable/adapter-tanstack";
+import {
+  CARRIED,
+  carryFieldSql,
+  carryModelSql,
+  columnOf,
+  endLeftLinksSql,
+} from "@smithable/adapter-tanstack";
 import { camel, type SpecIR } from "@smithable/core";
 import { treeText } from "./secrets.js";
 
@@ -46,6 +52,7 @@ export function leftBehind(dir: string, ir: SpecIR): { sql: string[]; unsure: st
       );
   const sql: string[] = [];
   const unsure: string[] = [];
+  const carried = new Set<string>();
   renames.forEach((r, i) => {
     if (r.kind !== "model" || !open(r)) return;
     const now = renames
@@ -56,8 +63,13 @@ export function leftBehind(dir: string, ir: SpecIR): { sql: string[]; unsure: st
     const { table } = columnOf(r.from, "id");
     // The name has stood for another kind since.
     if (tables.slice(r.at).some((t) => !t || table in t)) unsure.push(`${now} (once ${r.from})`);
-    else sql.push(...carryModelSql(newest, r.from, now));
+    else {
+      sql.push(...carryModelSql(newest, r.from, now));
+      carried.add(now);
+    }
   });
+  // Once every old name is today's: what the app would have done for the links meanwhile.
+  for (const model of carried) sql.push(...endLeftLinksSql(newest, model));
   renames.forEach((r, i) => {
     if (r.kind !== "field" || !open(r)) return;
     const table = tableNow(r.table, i);

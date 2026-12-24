@@ -99,11 +99,15 @@ function moveCounters(from: string, to: string, where: string): string[] {
   ];
 }
 
-/** The records a merge's line lists (`$.moved`, …), those that `which` changed by `into`. */
+/**
+ * The records a merge's line lists (`$.moved`, …), those that `which` changed by `into`. The list is
+ * read again with json(): not every SQLite still knows a subquery's result as JSON, and one that does
+ * not would write it as a text.
+ */
 const mergedLists = (lists: string[], which: string, into: string) =>
   lists.map(
     (list) =>
-      `UPDATE \`audit_log\` SET \`details\` = json_set(\`details\`, '$.${list}', (SELECT json_group_array(json(CASE WHEN ${which} THEN ${into} ELSE \`value\` END)) FROM json_each(\`audit_log\`.\`details\`, '$.${list}'))) WHERE \`action\` = 'merged' AND EXISTS (SELECT 1 FROM json_each(\`audit_log\`.\`details\`, '$.${list}') WHERE ${which});`,
+      `UPDATE \`audit_log\` SET \`details\` = json_set(\`details\`, '$.${list}', json((SELECT json_group_array(json(CASE WHEN ${which} THEN ${into} ELSE \`value\` END)) FROM json_each(\`audit_log\`.\`details\`, '$.${list}')))) WHERE \`action\` = 'merged' AND EXISTS (SELECT 1 FROM json_each(\`audit_log\`.\`details\`, '$.${list}') WHERE ${which});`,
   );
 
 /** The statements that give the kit's rows about the kind `from` the name `to`. */
@@ -186,6 +190,34 @@ export function carryFieldSql(
     );
   }
   return lines;
+}
+
+/**
+ * What the app does with the links to a record when it is trashed or removed, for the records of
+ * `model` that were so while the kit's rows had another name and it found none: open links end, and
+ * a removed record's copies and links go. A person's withdrawal that found none left no trace.
+ */
+export function endLeftLinksSql(snapshotJson: string, model: string): string[] {
+  const snapshot = JSON.parse(snapshotJson) as Snapshot;
+  const { table } = columnOf(model, "id");
+  const records = snapshot.tables[table]?.columns;
+  if (!records || !kitTable(snapshot, "sent_documents") || !kitTable(snapshot, "record_links"))
+    return [];
+  const of = (which: string) => `\`model\` = ${text(model)} AND \`record_id\` ${which}`;
+  const links = (which: string) =>
+    `(\`document_id\` IN (SELECT \`id\` FROM \`sent_documents\` WHERE ${of(which)}) OR (\`kind\` = 'pay' AND ${of(which)}))`;
+  const trashed = `IN (SELECT \`id\` FROM \`${table}\` WHERE \`deleted_at\` IS NOT NULL)`;
+  const removed = `NOT IN (SELECT \`id\` FROM \`${table}\`)`;
+  return [
+    ...(records.deleted_at
+      ? [
+          `UPDATE \`record_links\` SET \`ended_at\` = unixepoch() * 1000, \`ended\` = 'trashed' WHERE \`ended_at\` IS NULL AND ${links(trashed)};`,
+        ]
+      : []),
+    // The links by a statement of their own: references are off while an app migrates.
+    `DELETE FROM \`record_links\` WHERE ${links(removed)};`,
+    `DELETE FROM \`sent_documents\` WHERE ${of(removed)};`,
+  ];
 }
 
 /** The statements after a rename's own, the first with the line that says what they are. */

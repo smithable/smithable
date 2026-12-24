@@ -26,6 +26,7 @@ export {
   dropTakenColumn,
   dropTakenTables,
   dropTakenTablesSql,
+  endLeftLinksSql,
   goneFirst,
   inSnapshot,
   inTurn,
