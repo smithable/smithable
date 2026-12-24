@@ -491,3 +491,21 @@ test("a form that refers to its own model and to a person imports both choices",
   expect(form).toContain('import { taskOptions, taskUserOptions } from "#/generated/task";');
   expect(form).toContain("parentId: await taskOptions(), assigneeId: await taskUserOptions()");
 });
+
+test("a copy has what it names of the fields the app fills, and starts the others afresh", () => {
+  const copy = (copies: string, by = ", by: app") =>
+    generate(
+      "again",
+      `{ on: Task, copy: ${copies} }`,
+      emptyContent(),
+      `status: { type: open | done${by} }\n      doneAt: { type: datetime${by} }`,
+    )("src/generated/actions/again.server.ts");
+  // The form's schema would drop the status without a word; doneAt is the original's own.
+  const named = copy("{ status: done }");
+  expect(named).toMatch(/taskSettable\.parse\(\{\s*title: row\.title,\s*status: "done",\s*\}\)/);
+  expect(named).not.toContain("taskSchema");
+  // Nothing of the app's named: as the form's schema has it.
+  expect(copy("{}")).toContain("taskSchema.parse({");
+  expect(copy("{}")).not.toContain("taskSettable");
+  expect(copy("{ status: done }", "")).toMatch(/taskSchema\.parse\(\{\s*title: row\.title, doneAt/);
+});
