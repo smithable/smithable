@@ -20,11 +20,12 @@ models:
       text: markdown
       photo: picture
       ready: { type: bool, default: true }
+      read: bool # a filter of the same name as the view's word (reading-view.md §4)
 
 pages:
   recipes: { crud: Recipe }
   albums: { route: /albums, crud: Recipe }
-  steps: { crud: Step }
+  steps: { crud: Step, search: [text], filters: [read] }
 
 navigation:
   main: [recipes, albums, steps]

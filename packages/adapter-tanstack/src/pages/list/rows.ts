@@ -18,14 +18,32 @@ const VISITOR_EXPORT_ROWS = 500;
 /** A list's page, or with \`all\` (an export) its first records. */
 export const PAGED_ARGS = `data.all ? 1 : data.page, data.all ? (viewer ? ${EXPORT_ROWS} : ${VISITOR_EXPORT_ROWS}) : undefined`;
 
+/** The same for a list with a reading view, whose own call needs no more of the page than one row. */
+export const pagedArgs = (reads?: boolean) =>
+  reads ? PAGED_ARGS.replace(/undefined$/, "data.around ? 1 : undefined") : PAGED_ARGS;
+
+/** What the reading view asks for: the records around one of this very list (reading-view.md §5). */
+export const readingOf = (n: ReturnType<typeof names>, where: string, order: string) =>
+  `reading: data.around ? await ${n.data}.around(viewer, data.at, ${where}, ${order}) : undefined`;
+
+/** The record the view shows, kept in the address beside the list's own keys. */
+export const READ_KEY = ", _read: count(s._read)";
+
+/** The list's query, and in a list with a reading view what that view adds to it. */
+export const queryOf = (reads?: boolean) =>
+  reads
+    ? "(data: unknown) => Object.assign(listQuery(data), { around: (data as Search | null)?.around === true, at: count((data as Search | null)?.at) })"
+    : "listQuery";
+
 export function listed(
   n: ReturnType<typeof names>,
   where: string,
   within?: Within,
   order?: string,
+  reads?: boolean,
 ): string {
   if (!within)
-    return `return { ...(await ${n.data}.page(viewer, ${where}, ${order ?? "undefined"}, ${PAGED_ARGS})), canCreate: allows(${n.access}.create, viewer) };`;
+    return `return { ...(await ${n.data}.page(viewer, ${where}, ${order ?? "undefined"}, ${pagedArgs(reads)})), canCreate: allows(${n.access}.create, viewer)${reads ? `, ${readingOf(n, where, order ?? "undefined")}` : ""} };`;
   return `const rows = await ${n.data}.list(viewer, ${where}, ${DATA_LIMIT + 1});
     return {
       rows: rows.slice(0, ${DATA_LIMIT}),

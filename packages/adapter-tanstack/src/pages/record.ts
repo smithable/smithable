@@ -65,6 +65,7 @@ import {
   type Within,
 } from "../shared.js";
 import { splitList } from "../split.js";
+import { readingProps } from "./reading.js";
 import "./calendar.js";
 
 export { actionButton } from "./record/action-button.js";
@@ -391,9 +392,13 @@ export function detailRoute(
               key={row.id}
               title={String(${heading})}
               ui={${read.model ? names(modelNamed(ir, read.model), t).ui : n.ui}}
-              ${read.model ? `rows={row.${read.parts}}` : `rows={[row]}\n              pictures="${read.parts}"`}${read.order ? `\n              order="${read.order.field}"${read.order.descending ? "\n              descending" : ""}` : ""}${read.text ? `\n              text="${read.text}"` : ""}${read.picture ? `\n              picture="${read.picture}"` : ""}${read.picture || !read.model ? `\n              files="/files/${kebab(read.model ?? model.name)}"` : ""}${read.opens === "page" ? "\n              atOnce={!canWrite}" : ""}${read.turn === "timed" ? `\n              timed\n              seconds={${read.seconds}}` : ""}${read.fade ? "\n              fade" : ""}${read.awake ? "" : "\n              awake={false}"}
+              ${read.model ? `rows={row.${read.parts}}` : `rows={[row]}\n              pictures="${read.parts}"`}${read.order ? `\n              order="${read.order.field}"${read.order.descending ? "\n              descending" : ""}` : ""}${readingProps(read, read.model ? read.picture && read.model : model.name, "canWrite", 14)}
             />`
-    : undefined;
+    : !within && ux.pages[page.id]?.listRead
+      ? // From one record of a list into the list's own view, unfiltered, where this one stands.
+        `<ReadFrom to=${JSON.stringify(page.route)} id={row.id} />`
+      : undefined;
+  if (!read && reading) imports.set("#/kit/Reading", ["ReadFrom"]);
   const contact =
     page.contact && auth && hasSignIn(auth) && !within
       ? contactParts(page, model, t, ir)

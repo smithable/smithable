@@ -63,6 +63,7 @@ export function turning({
   at,
   seconds,
   askForScreen,
+  has = () => true,
   changed,
 }: {
   count: number;
@@ -72,6 +73,8 @@ export function turning({
   seconds: number;
   /** Asks the browser to keep the screen on; null where it cannot, or is not to. */
   askForScreen: (() => Promise<Lock>) | null;
+  /** Whether a part is there to be shown: a long list comes some records at a time. */
+  has?: (at: number) => boolean;
   changed: (now: Turned) => void;
 }) {
   let now: Turned = { at, playing: false, over: false, fade: false, dark: false };
@@ -99,8 +102,10 @@ export function turning({
     due = setTimeout(() => {
       due = undefined;
       sign();
-      if (now.at < count - 1) turn(now.at + 1);
-      else set({ playing: false, over: true });
+      if (now.at >= count - 1) set({ playing: false, over: true });
+      else if (has(now.at + 1)) turn(now.at + 1);
+      // The next is still on its way: this one stays for its time once more.
+      else anew();
     }, left);
   }
   function anew() {
@@ -109,7 +114,7 @@ export function turning({
     run();
   }
   function turn(to: number) {
-    if (closed || to < 0 || to >= count || to === now.at) return;
+    if (closed || to < 0 || to >= count || to === now.at || !has(to)) return;
     set({ at: to, over: false });
     anew();
   }

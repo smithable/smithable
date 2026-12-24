@@ -6,3 +6,7 @@ pages:
   albums:
     record:
       read: photos
+  steps:
+    table:
+      sort: place
+      read: { text: text, turn: timed, opens: page }
