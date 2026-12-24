@@ -93,6 +93,9 @@ const sameWording = (said: string, earlier: string) => {
   return now.length > 0 && places.has(now.length);
 };
 
+const sameWords = (one: string, other: string) =>
+  wordsOf(one).join(" ") === wordsOf(other).join(" ");
+
 /** The work an answer names. A line that says nothing, or no place code can go, is none. */
 export const workOf = (answer: PlanAnswer): Work[] =>
   list(answer.work).flatMap((item) => {
@@ -137,13 +140,21 @@ export function namedAfter(before: Named, answer: PlanAnswer, steps: readonly st
   );
   const gaps: Gap[] = [];
   for (const { wants, why } of [...left, ...silent])
-    if (!gaps.some((gap) => wordsOf(gap.wants).join(" ") === wordsOf(wants).join(" ")))
+    if (!gaps.some((gap) => sameWords(gap.wants, wants)))
       gaps.push({ wants, why: why || NO_REASON });
   if (!gaps.length) return NOTHING_NAMED;
-  // It stands while any part is left: which of them a later answer means is not sure from its words.
-  const short = before.short || list(answer.leaves).some((item) => fields(item).short);
-  const lacks = short ? { short: true as const } : {};
   const work = workOf(answer);
+  // This answer's work takes the place of the earlier one's, so a part it does not speak of has lost
+  // its own, and so has one it leaves when it names fewer places than parts: building the rest would
+  // leave that part out.
+  const lost =
+    work.length > 0 &&
+    before.work.length > 0 &&
+    (new Set(work.map(({ at, does }) => at ?? does)).size < left.length ||
+      silent.some((gap) => !left.some(({ wants }) => sameWords(gap.wants, wants))));
+  // It stands while any part is left: which of them a later answer means is not sure from its words.
+  const short = before.short || lost || list(answer.leaves).some((item) => fields(item).short);
+  const lacks = short ? { short: true as const } : {};
   const risks = list(answer.risks).map(text).filter(Boolean);
   if (work.length) return { gaps, work, risks, ...lacks };
   // A model that names none has not looked for any: what the one before it found stands, unless a

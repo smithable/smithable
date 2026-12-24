@@ -117,6 +117,15 @@ describe("an action whose code nobody has written", () => {
     expect(rest(operations(owner, check, minute), later)).toBeUndefined();
     const again = { ...later, leaves: [left, { wants, why: "It needs code." }] };
     expect(rest(operations(owner, check, minute), again)).toBeUndefined();
+    // Nor with no timer at all, when the later answer does not speak of the part whose work it replaces.
+    expect(rest(operations(owner, check, fax), later)).toBeUndefined();
+    const spoken = { ...later, leaves: [left, { part: 1 }] };
+    expect(rest(operations(owner, check), spoken)).toBeUndefined();
+    expect(rest(operations(owner, check), { ...spoken, work: [faxed, faxed] })).toBeUndefined();
+    const placed = { does: "Ask.", place: "action", at: "action:checkWebsites", steps: [check] };
+    expect(
+      rest(operations(owner, check), { ...spoken, work: [faxed, placed] })?.places,
+    ).toHaveLength(2);
     // One answer that names the part itself, in the action's own words.
     const once = { ...both, leaves: [{ wants, why: "It needs code." }, left], work: [faxed] };
     expect(rest(once)).toBeUndefined();
