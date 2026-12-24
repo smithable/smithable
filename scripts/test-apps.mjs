@@ -2837,7 +2837,7 @@ async function supportFlow(dir, base) {
         .getByRole("button", { name: "Remove" })
         .filter({ visible: true })
         .click();
-      await removing.getByText("1 support case has Dev agent as assignee.").waitFor();
+      await removing.getByText("1 case has Dev agent as assignee.").waitFor();
     };
     const waits = removing.getByText("Choose who takes these over, then remove.");
     await assigned("open");
