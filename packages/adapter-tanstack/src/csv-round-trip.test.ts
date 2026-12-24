@@ -1,7 +1,10 @@
 // What the app exports comes back in as it went out (T5005): the export's apostrophe against
 // formulas is taken off by the import, and only that one.
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { parseCsv } from "../../core/src/csv.js";
+
+// csv-read.ts is core's csv.ts, copied into each app (scripts/embed.mjs).
+vi.mock("./csv-read", () => import("../../core/src/csv.js"));
 
 // The kit as the generated apps get it: template files, outside this package's build.
 const csvPath: string = "../templates/src/kit/csv.ts";

@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { validateContent } from "./content.js";
+import { guarded } from "./csv.js";
 import { parseCsv, readRecords } from "./records.js";
 import { validateSpec } from "./spec.js";
 
@@ -130,3 +131,39 @@ models:
     { name: "Rack", addedOn: "2026-12-04", dueOn: "2026-12-06" },
   ]);
 });
+
+test.each([
+  "=1+1",
+  "+358 40 123 4567",
+  "- call back",
+  "@handle",
+  "  +123",
+  "'+123",
+  "'abc",
+  "-12.50",
+])("%j comes back from an app's export as it was (T5336)", (text) => {
+  // As the app's export writes it: one apostrophe more where unguard takes one off.
+  const cell = guarded(text) ? `'${text}` : text;
+  const read = readRecords(`name\r\n"${cell}"\r\n`, customer as NonNullable<typeof customer>);
+  expect(read.rows).toEqual([{ name: text }]);
+});
+
+test.each(["+Phone", "@Handle"])(
+  "a column an app's export heads %j, guarded, is still filled (T5336)",
+  (label) => {
+    const content = validateContent(
+      {
+        path: "smithable.content.yml",
+        text: `smithableContent: 0.1\nmodels:\n  Customer:\n    fields:\n      name: { label: "${label}" }\n`,
+      },
+      ir,
+    ).content;
+    const read = readRecords(
+      `'${label}\r\n'+358\r\n`,
+      customer as NonNullable<typeof customer>,
+      content,
+    );
+    expect(read.ignored).toEqual([]);
+    expect(read.rows).toEqual([{ name: "+358" }]);
+  },
+);

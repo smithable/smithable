@@ -2,7 +2,7 @@
 // or its name, loosely), and each cell as the form would store it: a choice by its label or value,
 // a reference by the title of the record it names, a date in any plain form, a number with a
 // decimal comma or point. Pure, so the Import panel's preview and the server read a file alike.
-import { unguard } from "./csv";
+import { unguard } from "./csv-read";
 import { fromInput, readNumber } from "./format";
 import type { FieldUi, ModelUi } from "./model";
 import { w } from "./words";
