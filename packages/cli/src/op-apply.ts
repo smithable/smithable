@@ -770,7 +770,7 @@ export async function applyAndCheckpoint(
       // A migration applied twice before (docs/design/doubled-migration.md): the newest change's copy
       // may be from before it. Asked while the database is still as the refusal found it.
       const { undoableChanges } = await import("./undo.js");
-      const copy = undoableChanges(dir)[0]?.snapshot;
+      const copy = migration.repeated && undoableChanges(dir)[0]?.snapshot;
       return fail(
         copy && snapshotBeforeRepeat(dir, copy)
           ? "Migrating the development database failed. Undo of the newest change is a way out: it puts back the database from before that change, so records added or edited since then go, and it says first how many."

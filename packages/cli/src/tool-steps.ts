@@ -250,7 +250,8 @@ export function migrationProblem(
     if (!file && longerOk) break;
     if (file && row.hash === file.hash && Number(row.created_at) === file.folderMillis) continue;
     const again = repeatedEnd(rows);
-    if (again?.length === i) {
+    // Only the refused change's own migration may be waiting, not more of the journal.
+    if (again?.length === i && files.length - i <= 1) {
       const tags = files.slice(again.from, i).map((f) => f.tag);
       const what =
         tags.length > 1 ? `Migrations ${tags.join(", ")} are` : `Migration ${tags[0]} is`;

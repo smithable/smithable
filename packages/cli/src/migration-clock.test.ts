@@ -125,6 +125,11 @@ test("a list whose end is applied once more has a code of its own, with a new mi
     expect(why, applied).toContain("reviewed recovery on a copy");
     expect(why, applied).not.toContain(REPEATED_MIGRATIONS);
   }
+  // More of the journal is missing than the refused change's own migration.
+  for (const applied of ["a b b", "a b a b"])
+    expect(migrationProblem(list(applied), files("a b c d"), false), applied).not.toContain(
+      REPEATED_MIGRATIONS,
+    );
   const changed = [...list("a b"), { ...row("b", 200), created_at: 201 }];
   expect(migrationProblem(changed, files("a b"), false)).not.toContain(REPEATED_MIGRATIONS);
   expect(repeatedEnd(list("a b c"))).toBeUndefined();

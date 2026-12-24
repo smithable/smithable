@@ -10841,6 +10841,13 @@ function operationsFlow(dir) {
       throw new Error(refused.out);
     if (JSON.stringify([list(), customers()]) !== JSON.stringify([doubled, entered]))
       throw new Error("the refusal changed the database");
+    // The same shape, of a migration this app does not have: refused, with no way out named.
+    const last = doubled.at(-1).hash;
+    write(dir, `update __drizzle_migrations set hash = 'unknown' where hash = '${last}'`);
+    const unknown = smithable(dir, "op", "addField", "Customer", "pager", "phone");
+    if (unknown.code === 0 || /RepeatedMigrationsError|way out/.test(unknown.out))
+      throw new Error(unknown.out);
+    write(dir, `update __drizzle_migrations set hash = '${last}' where hash = 'unknown'`);
     const asked = smithable(dir, "undo");
     if (asked.code === 0 || !asked.out.includes("drops 1 record added")) throw new Error(asked.out);
     expectOk(smithable(dir, "undo", "--yes"));
