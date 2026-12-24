@@ -5,6 +5,7 @@ import type { z } from "zod";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { ActionButton } from "./ActionButton";
+import { ConfirmDialog } from "./ConfirmDialog";
 import type { AppUi, ModelUi, Options } from "./model";
 import { Overflow } from "./Overflow";
 import { refusalText } from "./refusal";
@@ -150,28 +151,16 @@ export function SelectionBar({
           {failure ?? message}
         </p>
       )}
-      <dialog
-        ref={confirm}
-        aria-label={trash ? w.moveToTrash : w.delete}
-        className="m-auto w-full max-w-md bg-transparent p-0 backdrop:bg-black/50"
-      >
-        <Card className="space-y-4 rounded-xl p-card">
-          <p className="font-medium">
-            {(trash ? w.trashHowMany : w.deleteHowMany)(
-              deletable,
-              deletable === 1 ? noun[0] : noun[1],
-            )}
-          </p>
-          <div className="flex gap-2">
-            <Button type="button" variant="destructive" disabled={busy} onClick={() => remove()}>
-              {trash ? w.moveToTrash : w.delete}
-            </Button>
-            <Button type="button" variant="outline" onClick={() => confirm.current?.close()}>
-              {w.cancel}
-            </Button>
-          </div>
-        </Card>
-      </dialog>
+      <ConfirmDialog
+        dialog={confirm}
+        title={(trash ? w.trashHowMany : w.deleteHowMany)(
+          deletable,
+          deletable === 1 ? noun[0] : noun[1],
+        )}
+        action={trash ? w.moveToTrash : w.delete}
+        disabled={busy}
+        onConfirm={() => remove()}
+      />
       {inUse && (
         <TogetherDialog
           facts={inUse}

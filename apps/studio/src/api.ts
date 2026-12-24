@@ -181,8 +181,8 @@ export interface Project {
   themes: { name: string; source: "built-in" | "project"; font: string; thumbnail: string }[];
   /** The project's own themes (themes/<name>.yml), parsed: `theme.preset` may name them. */
   ownThemes: ThemeIR[];
-  /** The project's plugins, which the engine imports from /api/plugins/<name>.mjs. */
-  plugins: { name: string; version: number }[];
+  /** The project's plugins, which the engine imports from /api/plugins/<name>.mjs, or why not. */
+  plugins: ({ name: string; path: string; version: number } | { refused: string })[];
   concepts: ConceptInfo[];
   trace: TraceEntry[];
   /** The app is as it was made, with no change since (first-look.md §1): the look picker opens by itself. */

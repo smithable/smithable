@@ -2,6 +2,7 @@ import {
   type AuthIR,
   emptyContent,
   emptyUx,
+  isSound,
   isUpload,
   kebab,
   partSections,
@@ -117,6 +118,7 @@ import {
   packageJson,
   smithableLock,
 } from "./generate/app-files.js";
+import { edit } from "./generate/edit.js";
 import { importsTx, pagesImported, wordsIfUsed } from "./generate/imports.js";
 import { FORMATS_FILE, formatsFile, WORDS_DIR, WORDS_FILE, wordsFiles } from "./generate/kit.js";
 import { readme } from "./generate/readme.js";
@@ -221,7 +223,9 @@ export function generateApp(spec: SpecIR, given: GenerateOptions): GeneratedFile
   ) {
     for (const file of files) {
       if (file.path === "src/kit/Landing.tsx" || file.path === "src/styles.css") {
-        file.content = file.content.replace(
+        file.content = edit(
+          file.path,
+          file.content,
           /^ *\/\* inverse-header \*\/[\s\S]*?\/\* end-inverse-header \*\/\n/m,
           "",
         );
@@ -381,14 +385,17 @@ const personTime = createMiddleware().server(({ request, next }) =>
 
 /**
  * Server functions are what`;
-  start.content = start.content
-    .split("/**\n * Server functions are what")
-    .join(middleware)
-    .split("requestMiddleware: [trace,")
-    .join("requestMiddleware: [trace, personTime,")
-    .split('import { traced } from "#/kit/trace.server";')
-    .join(`import { inPersonTime } from "#/kit/person-time.server";
-${start.content.includes('from "#/lib/auth"') ? "" : 'import { auth } from "#/lib/auth";\n'}import { traced } from "#/kit/trace.server";`);
+  const signsIn = start.content.includes('from "#/lib/auth"');
+  for (const [from, to] of [
+    ["/**\n * Server functions are what", middleware],
+    ["requestMiddleware: [trace,", "requestMiddleware: [trace, personTime,"],
+    [
+      'import { traced } from "#/kit/trace.server";',
+      `import { inPersonTime } from "#/kit/person-time.server";
+${signsIn ? "" : 'import { auth } from "#/lib/auth";\n'}import { traced } from "#/kit/trace.server";`,
+    ],
+  ] as const)
+    start.content = edit(start.path, start.content, from, to);
 }
 
 /**
@@ -519,6 +526,10 @@ if (typeof document !== "undefined") languageFrom(() => shown);`,
     // The recipients are the group's (above), never none; the mail and the push are sent inside
     // its language. A `continue` would now be inside the callback.
     [
+      /( {4}for \(const \[spoken, to\] of groups\)\n[\s\S]*?) {4}\/\/ Whom it goes to, first: .*\n {4}const to = .*\n {4}if \(!to\.length && (.*\n) {4}if \(!to\.length\) continue;\n/,
+      "    if (!groups.size && $2$1",
+    ],
+    [
       "    // Whom it goes to, first: with nobody to send to, a value that cannot be worked out refuses nothing.\n    const to = entry.to(tx, record);\n    if (!to.length) continue;\n",
       "",
     ],
@@ -601,7 +612,7 @@ function uploadsModule(ir: SpecIR, t: Texts): string {
       .filter(isUpload)
       .map(
         (f) =>
-          `    ${JSON.stringify(f.name)}: { kind: "${storesFiles(f) ? "file" : "picture"}", data: ${n.data}, access: ${n.access}, key: ${JSON.stringify(dataKey(f))}${model.window ? ", windowed: true" : ""} },`,
+          `    ${JSON.stringify(f.name)}: { kind: "${storesFiles(f) ? "file" : "picture"}"${isSound(f) ? ", sound: true" : ""}, data: ${n.data}, access: ${n.access}, key: ${JSON.stringify(dataKey(f))}${model.window ? ", windowed: true" : ""} },`,
       );
     return `  ${JSON.stringify(kebab(model.name))}: {\n${fields.join("\n")}\n  },`;
   });
@@ -611,6 +622,8 @@ ${models.map((m) => `import { ${names(m, t).access}, ${names(m, t).data} } from 
 
 export interface UploadField {
   kind: "picture" | "file";
+  /** It takes sounds, and no documents. */
+  sound?: true;
   data: { get(viewer: Viewer | null, id: number): Promise<unknown>; uses(file: string): boolean };
   access: ModelAccess;
   /** The field's key in a record. */
@@ -747,7 +760,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
           ]
         : []),
       ...(liveModels(ir, auth).length
-        ? [generated("src/routes/events.ts", liveRoute(ir, t, liveModels(ir, auth)))]
+        ? [generated("src/routes/api/live.ts", liveRoute(ir, t, liveModels(ir, auth)))]
         : []),
       generated(
         "src/routes/__root.tsx",
@@ -985,9 +998,9 @@ const SECTION_GENERATORS: SectionGenerator[] = [
           Object.values(ux.pages).some((p) => Object.values(p.lists ?? {}).includes("thread")),
       },
       {
-        // A record's parts read one at a time (docs/design/reading-view.md).
+        // A record's parts, or a list's records, read one at a time (docs/design/reading-view.md).
         files: ["src/kit/Reading.tsx", "src/kit/turning.ts"],
-        used: ({ ux }) => Object.values(ux.pages).some((p) => p.recordRead),
+        used: ({ ux }) => Object.values(ux.pages).some((p) => p.recordRead || p.listRead),
       },
       {
         // One person's time (appointments.md §4): the free-time arithmetic and the form's picker.
@@ -1100,6 +1113,10 @@ const SECTION_GENERATORS: SectionGenerator[] = [
           "src/routes/files/$model.$id.$field.$n.ts",
         ],
         used: ({ ir }) => hasUploads(ir),
+      },
+      {
+        files: ["src/kit/SoundInput.tsx"],
+        used: ({ ir }) => ir.models.some((m) => m.fields.some(isSound)),
       },
     ],
     files: ({ ir, t, auth, ux, options }) => [

@@ -9,6 +9,7 @@ import { Card } from "#/components/ui/card";
 import { Label } from "#/components/ui/input";
 import { cn } from "#/lib/utils";
 import { AiMarked, type PictureKind } from "./AiMark";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { contactHref } from "./contact-href";
 import { FieldInput } from "./FieldInput";
 import { pictureSet, versioned } from "./file-address";
@@ -133,7 +134,18 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
   });
   // Computed fields follow what has been entered so far.
   // The record comes first so values that are not inputs (like related lines) are included.
-  const computed = ui.compute?.({ ...initial, ...storedValues(ui, inputs, app.timeZone) }) ?? {};
+  const workedOut = (entered: Record<string, string | boolean>) =>
+    ui.compute?.({ ...initial, ...storedValues(ui, entered, app.timeZone) }) ?? {};
+  // The server's value stays until an entry changes the result: it was worked out from all the
+  // related records, and this person may be sent only some of them.
+  const asGiven = workedOut(initialInputs(ui, initial, app.timeZone));
+  const computed = Object.fromEntries(
+    Object.entries(workedOut(inputs)).map(([name, value]) => [
+      name,
+      // An empty one the server sent (null) is its answer too; one it did not send is not.
+      initial?.[name] !== undefined && same(value, asGiven[name]) ? initial[name] : value,
+    ]),
+  );
   const [failure, setFailure] = useState<string>();
   // A delete refused because other records point to the record: the facts, for the dialog.
   const [inUse, setInUse] = useState<InUse>();
@@ -216,13 +228,6 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
 
   /** What a save would tell people: the fields it changes and how many records hear of it. */
   function tellsOf(values: Record<string, unknown>) {
-    // A list (a gallery's pictures, several choices) is the same when its items are.
-    const same = (a: unknown, b: unknown) =>
-      a instanceof Date || b instanceof Date
-        ? new Date(a as Date).getTime() === new Date(b as Date).getTime()
-        : Array.isArray(a) || Array.isArray(b)
-          ? JSON.stringify(a ?? []) === JSON.stringify(b ?? [])
-          : (a ?? null) === (b ?? null);
     const changes = new Map<string, { label: string; from: string; to: string }>();
     const told: { count: number; label: string }[] = [];
     // Every list the save mails, each said, with every field it changes that counts for one.
@@ -738,40 +743,25 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
             </dialog>
           )}
           {onDelete && !trash && (
-            // Opening it focuses Cancel, the first button; Escape closes it.
-            <dialog
-              ref={confirmDelete}
-              aria-labelledby="delete-title"
-              className="m-auto w-[calc(100%-2.5rem)] max-w-md rounded-xl border bg-card p-card text-card-foreground backdrop:bg-black/50"
+            <ConfirmDialog
+              dialog={confirmDelete}
+              title={
+                <>
+                  {w.delete}{" "}
+                  {typeof recordName === "string" && recordName
+                    ? `“${recordName}”`
+                    : w.thisOne(ui.label)}
+                  ?
+                </>
+              }
+              action={w.deleteIt(ui.label.toLowerCase())}
+              onConfirm={() => {
+                confirmDelete.current?.close();
+                remove();
+              }}
             >
-              <h2 id="delete-title" className="text-lg font-semibold">
-                {w.delete}{" "}
-                {typeof recordName === "string" && recordName
-                  ? `“${recordName}”`
-                  : w.thisOne(ui.label)}
-                ?
-              </h2>
               <p className="mt-2 text-muted-foreground">{w.cannotBeUndone}</p>
-              <div className="mt-6 flex flex-wrap justify-end gap-3">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => confirmDelete.current?.close()}
-                >
-                  {w.cancel}
-                </Button>
-                <Button
-                  type="button"
-                  variant="destructive"
-                  onClick={() => {
-                    confirmDelete.current?.close();
-                    remove();
-                  }}
-                >
-                  {w.deleteIt(ui.label.toLowerCase())}
-                </Button>
-              </div>
-            </dialog>
+            </ConfirmDialog>
           )}
           {blocker.status === "blocked" && (
             <LeaveDialog onStay={() => blocker.reset?.()} onLeave={() => blocker.proceed?.()} />
@@ -850,6 +840,15 @@ function failureMessage(ui: ModelUi, error: unknown, timeZone?: string): string 
 }
 
 /** Form inputs for a record being edited, or for a new one: defaults, including formula defaults. */
+/** A list (a gallery's pictures, several choices) is the same when its items are. */
+function same(a: unknown, b: unknown): boolean {
+  return a instanceof Date || b instanceof Date
+    ? new Date(a as Date).getTime() === new Date(b as Date).getTime()
+    : Array.isArray(a) || Array.isArray(b)
+      ? JSON.stringify(a ?? []) === JSON.stringify(b ?? [])
+      : (a ?? null) === (b ?? null);
+}
+
 function initialInputs(
   ui: ModelUi,
   initial: Record<string, unknown> | undefined,
@@ -1143,6 +1142,7 @@ function shown(ui: ModelUi, field: FieldUi, record: Record<string, unknown>, app
       "—"
     );
   }
+  if (field.stored && value) return field.stored({ value, href: base });
   // A document is a link to it, with its size; several, a list of them.
   if (field.kind === "file" || field.kind === "files") {
     const list = (

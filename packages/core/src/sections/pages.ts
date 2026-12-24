@@ -46,6 +46,28 @@ const RESERVED_ROUTES = [
   /^\/app-card$/,
 ];
 
+/**
+ * The addresses an app has only with a part of the spec in use, each with what stands there. Others
+ * hold them (a link in a mail, a payer on the way back, a service that calls), so ours stay and the
+ * page moves. The one for assistants, /mcp, is the auth file's and checked there.
+ */
+function routesInUse(pages: PageIR[], parsed: Partial<SpecIR>): Map<string, string> {
+  const pays = Boolean(parsed.payments?.length);
+  return new Map([
+    ...(pays
+      ? ([
+          ["/payments", "the list of payments"],
+          ["/payments/fake", "trying out a payment"],
+          ["/p", "the payment links in mails"],
+        ] as const)
+      : []),
+    ...(pages.some((p) => p.document) ? ([["/d", "the documents sent by mail"]] as const) : []),
+    ...(parsed.incoming ?? []).map(
+      ({ name }) => [`/incoming/${name}`, `the incoming call "${name}"`] as const,
+    ),
+  ]);
+}
+
 /** The page kinds proper: `sections` is every page's, and a page of sections alone. */
 const KINDS = PATTERN_KINDS.filter((k) => k !== "sections");
 
@@ -84,10 +106,10 @@ export const pagesSection: SpecSection<"pages"> = {
     ...pageOperations,
     ...PATTERN_KINDS.flatMap((k) => PAGE_PATTERNS[k].operations ?? []),
   ],
-  follow(spec, effect, ir) {
+  follow(spec, effect, ir, written) {
     // Each page follows through its pattern: a search, a tile, an onboarding step.
     const notes: string[] = [];
-    for (const page of ir.pages) {
+    for (const page of written.pages) {
       const followed = patternInfo(page).follow(spec, effect, ir);
       if (followed && "refusal" in followed) return followed;
       if (followed) notes.push(followed.note);
@@ -222,6 +244,18 @@ export const pagesSection: SpecSection<"pages"> = {
       }
       pages.push(page);
     }
+    const inUse = routesInUse(pages, parsed);
+    for (const page of pages)
+      for (const route of [page.route, ...patternInfo(page).routes(page.route)]) {
+        const what = inUse.get(route);
+        if (what)
+          ctx.error(
+            keyNodes.get(page.id) ?? node,
+            "reserved-route",
+            `Page "${page.id}" would use the route ${route}, which this app uses itself for ${what}.`,
+            `Give it another "route".`,
+          );
+      }
     checkForms(ctx, pages, parsed.models ?? []);
     checkButtonSections(ctx, pages);
     checkDocuments(ctx, pages, pendingFrom, parsed, (page) => keyNodes.get(page) ?? node);

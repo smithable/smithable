@@ -53,6 +53,7 @@ export function apiModule(ir: SpecIR, auth: AuthIR, t: Texts): string {
     paths[`/api/v1/${path}`] = {
       get: {
         summary: `${n.pluralLabel} the key's role may read`,
+        description: `The same list as CSV is at /api/v1/${path}.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them. The CSV puts an apostrophe before text a spreadsheet could read as a formula; JSON is the exact form.`,
         parameters: [
           { name: "page", in: "query", schema: { type: "integer", minimum: 1 } },
           { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 100 } },

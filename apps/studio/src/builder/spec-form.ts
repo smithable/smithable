@@ -470,6 +470,15 @@ export function operationFor(
     if (first === "actions") return ["removeAction", { action: key }];
     if (first === "queries") return ["removeQuery", { query: key }];
   }
+  // A page's address: what links to it in the texts follows.
+  if (
+    file === "smithable.yml" &&
+    path.length === 3 &&
+    first === "pages" &&
+    third === "route" &&
+    (typeof value === "string" || value === undefined)
+  )
+    return ["setRoute", { page: name, ...(value ? { route: value } : {}) }];
   // A chart's choices, as the command line's setChart makes them (T2910): a dashboard tile that
   // is a chart (it has by), or a chart section's chart. Unsaid is the default: none takes a
   // period or a series away, bar is the view unsaid; a by taken away is left to the file's edit.

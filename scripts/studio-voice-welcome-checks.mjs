@@ -302,6 +302,23 @@ async function changeMaking(page, making) {
 }
 
 /** Build lifecycle is driven through Studio's normal project read and making events. */
+/** What a draft leaves for Smith to ask about the app; the first is never folded away. */
+const ASKED = [
+  {
+    part: "signedIn",
+    question: "Who may read everyone's records?",
+    chosen: "The owner only",
+    options: ["Everyone signed in"],
+    pinned: true,
+  },
+  {
+    part: "app",
+    question: "Is anything missing from what this app says it has?",
+    chosen: "A first version without a form for visitors.",
+    options: [],
+  },
+];
+
 export async function checkMakingVoiceWelcome(browser, base) {
   for (const order of ["ready first", "Continue first", "unrelated replacement"]) {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -314,6 +331,7 @@ export async function checkMakingVoiceWelcome(browser, base) {
         stage: "building",
         description: "Synthetic test app",
         since: new Date().toISOString(),
+        assumptions: ASKED,
       };
       let current = {
         ...project,
@@ -362,14 +380,24 @@ export async function checkMakingVoiceWelcome(browser, base) {
           .getByText("Studio for Unrelated project", { exact: true })
           .waitFor();
         const skip = page.getByRole("button", { name: "Skip", exact: true });
+        const asksNothing = async () => {
+          for (const { question } of ASKED)
+            assert.equal(
+              await page.getByText(question).count(),
+              0,
+              `asked of another app: ${question}`,
+            );
+        };
+        await asksNothing();
         if (await presentation.isVisible()) await skip.first().click();
         await draft.or(skip.first()).first().waitFor({ timeout: 45000 });
         if (!(await draft.count())) await skip.first().click();
         await draft.waitFor();
         assert.equal(await draft.inputValue(), "");
+        await asksNothing();
         assert.equal(await page.evaluate(() => window.welcomeAudio.captures), 0);
         console.log(
-          "  ✓ unrelated replacement does not inherit the construction draft or microphone",
+          "  ✓ unrelated replacement does not inherit the construction draft, Smith's questions or microphone",
         );
         continue;
       }
@@ -432,6 +460,9 @@ export async function checkMakingVoiceWelcome(browser, base) {
       assert.equal(await look.count(), 0);
       assert.equal(await greeting.count(), 0);
       assert.equal(await page.evaluate(() => window.welcomeAudio.recognised), 0);
+      // The draft's questions came under the placeholder's name, and are asked of the app (T5222).
+      for (const { question } of ASKED)
+        await presentation.locator("[data-assumption]").filter({ hasText: question }).waitFor();
       await presentation.getByRole("button", { name: "Skip", exact: true }).click();
       await presentation.waitFor({ state: "detached" });
       if (order === "Continue first") {

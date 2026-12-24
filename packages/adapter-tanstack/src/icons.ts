@@ -176,6 +176,9 @@ export function png(size: number, pixels: Uint8Array, ground: string, ink: strin
   ]);
 }
 
+// Browsers and Node both have it; the package's settings know neither's names.
+declare const btoa: (text: string) => string;
+
 const base64 = (bytes: Uint8Array) => {
   let text = "";
   for (const b of bytes) text += String.fromCharCode(b);

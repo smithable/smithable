@@ -22,7 +22,7 @@ import { chromium } from "playwright";
 // The MCP SDK is the CLI's dependency.
 import { Client } from "../packages/cli/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js";
 import { StreamableHTTPClientTransport } from "../packages/cli/node_modules/@modelcontextprotocol/sdk/dist/esm/client/streamableHttp.js";
-import { failureNotes } from "./failure-notes.mjs";
+import { failedStep, failureNotes, shownAlerts } from "./failure-notes.mjs";
 import { startFakeModel } from "./fake-model.mjs";
 import { asNewApp, checkFirstLook } from "./first-look-checks.mjs";
 import { listening } from "./gate-ports.mjs";
@@ -65,6 +65,7 @@ import {
 import { checkStudioLookNavigation } from "./studio-look-navigation-checks.mjs";
 import { checkStudioOverlays } from "./studio-overlay-checks.mjs";
 import { checkStudioQuestions } from "./studio-question-checks.mjs";
+import { checkStudioReading } from "./studio-reading-checks.mjs";
 import { checkStudioSpeech } from "./studio-speech-checks.mjs";
 import { checkStudioTimers } from "./studio-timer-checks.mjs";
 import { checkStudioUsage } from "./studio-usage-checks.mjs";
@@ -158,12 +159,13 @@ async function step(name, fn, shotPage = page) {
   } catch (error) {
     const shot = join(root, "failure.png");
     if (!existsSync(shot)) await shotPage.screenshot({ path: shot }).catch(() => {});
+    // Read at once, as an alert may go: what Studio refused is said before the step's own words.
+    const alerts = await shownAlerts(shotPage);
     // What Code mode's Problems list said, for a failure the picture alone cannot explain (CI).
     const problems = await shotPage
       .getByRole("list", { name: "Problems" })
       .innerText({ timeout: 1000 * P })
       .catch(() => "");
-    // A fetch that failed says only "fetch failed": its cause (the socket's error) is the clue.
     // A preview answering Not found: Studio's log, the dev server's answer, the route tree and
     // the load are saved beside the picture (T2928).
     const traced = await saveNotFoundTrace({
@@ -174,12 +176,10 @@ async function step(name, fn, shotPage = page) {
     }).catch(() => []);
     // A notice's folded text, and a preview that is not up: what its server and its log say.
     const notes = await failureNotes(shotPage, base);
-    const cause = error.cause ? ` (${error.cause.code ?? error.cause.message ?? error.cause})` : "";
-    // Twelve lines: a Playwright timeout says why it waited (hidden, disabled, no such option) only
-    // after the first lines of its call log (T2259).
-    console.log(
-      `  ✗ ${name}\n    ${String(error.message).split("\n").slice(0, 12).join("\n    ")}${cause}\n    see ${shot}${traced.length ? `\n    Not found trace: ${traced.join(", ")}` : ""}${problems ? `\n    Problems: ${problems.replace(/\n+/g, " | ")}` : ""}${notes.map((note) => `\n    ${note.split("\n").join("\n      ")}`).join("")}`,
-    );
+    const after = [`see ${shot}`];
+    if (traced.length) after.push(`Not found trace: ${traced.join(", ")}`);
+    if (problems) after.push(`Problems: ${problems.replace(/\n+/g, " | ")}`);
+    console.log(failedStep(name, error, { alerts, after, notes }));
     failed = true;
     throw error;
   }
@@ -3431,6 +3431,7 @@ try {
     await reason.waitFor({ timeout: 60000 * P });
     if (/lists:/.test(ux())) throw new Error("a refused conversation changed smithable.ux.yml");
     await refusal.getByRole("button", { name: "Dismiss", exact: true }).click();
+    await checkStudioReading(page, dir);
     await sub("Behavior");
   });
 
@@ -5533,6 +5534,7 @@ try {
         const stages = new Set();
         let drafted = false;
         let refused = false;
+        let asked = [];
         for (let i = 0; ; i++) {
           const project = await (await fetch(`${other}/api/project`)).json();
           const making = project.making;
@@ -5548,6 +5550,7 @@ try {
           )
             throw new Error(`making says ${JSON.stringify(making).slice(0, 200)}`);
           stages.add(making.stage);
+          if (making.assumptions?.length) asked = making.assumptions.map((a) => a.question);
           // Once the model has answered, the draft's files are there for "What it does".
           if (making.files?.spec?.includes("Lotus Pilates")) drafted = true;
           if (!refused) {
@@ -5563,7 +5566,24 @@ try {
         if (!stages.size) throw new Error("Studio never said the app was being made");
         if (!drafted) throw new Error("the draft's files were never shown while it was built");
         if (!refused) throw new Error("a change was let through while the app was being made");
-        await seen.finally(() => watcher.close());
+        try {
+          await seen;
+          // The draft's questions are the finished app's, not the placeholder's (T5222).
+          if (!asked.length) throw new Error("the draft left nothing for Smith to ask");
+          await watcher.waitForFunction(
+            (want) => {
+              const kept = JSON.parse(sessionStorage.getItem("smithable:assumptions") ?? "null");
+              return (
+                kept?.app === "Lotus Pilates" &&
+                JSON.stringify(kept.assumptions.map((a) => a.question)) === want
+              );
+            },
+            JSON.stringify(asked),
+            { timeout: 15000 * P },
+          );
+        } finally {
+          await watcher.close();
+        }
         await notStartedAgain(other, pool);
       },
     );

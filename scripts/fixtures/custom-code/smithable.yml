@@ -2,7 +2,8 @@ smithable: 0.1
 app: { name: Order Desk }
 models:
   Customer:
-    fields: { name: string!, note: text }
+    # One was a sound, the other is one still: what is stored of either is the same (T5064).
+    fields: { name: string!, note: text, greeting: sound, memo: file }
   Order:
     fields:
       number: string!

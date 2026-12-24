@@ -25,9 +25,10 @@ import { wordProbe } from "./website-probe.js";
 const io = { out: () => {}, err: () => {} };
 const address = "https://business.example/";
 
-/** A site with a person whose names are words the engine writes itself. */
-async function held(person = "Close Show") {
-  const html = `<meta property="og:site_name" content="Jane Doe"><script type="application/ld+json">[{"@type":"Person","name":"${person}"},{"@type":"LocalBusiness","name":"Jane Doe","url":"${address}","telephone":"+3581812345","email":"a@example.test"}]</script><a href="tel:+3581812345">Call</a><a href="mailto:a@example.test">Mail</a>`;
+/** A site with a person whose names are words the engine writes itself; its mail address after a "|". */
+async function held(who = "Close Show") {
+  const [person, mail = "a@example.test"] = who.split("|");
+  const html = `<meta property="og:site_name" content="Jane Doe"><script type="application/ld+json">[{"@type":"Person","name":"${person}"},{"@type":"LocalBusiness","name":"Jane Doe","url":"${address}","telephone":"+3581812345","email":"${mail}"}]</script><a href="tel:+3581812345">Call</a><a href="mailto:${mail}">Mail</a>`;
   const value = {
     version: 1 as const,
     facts: extractSiteFacts(html, address),
@@ -49,7 +50,8 @@ async function held(person = "Close Show") {
     [],
     () => {},
   );
-  expect(context.personalMap.entries.some((e) => e.original === person)).toBe(true);
+  for (const original of [person, mail])
+    expect(context.personalMap.entries.some((e) => e.original === original)).toBe(true);
   return context;
 }
 
@@ -219,6 +221,107 @@ test("a whole name of one inserted word and one of the engine's still stops", as
   expect(await built({ field: "rose" }, undefined, "Row Rose")).toThrow("source contact details");
   // The same name passes where neither word was inserted.
   expect(await built({}, undefined, "Row Rose")).not.toThrow();
+});
+
+// "com" of an address is in the key `incoming`, where the compiler takes no stand-in: it is
+// checked as ever, and the engine's own words are still told apart ("its own mark. The ...", "motion-safe:").
+const breaking = ["Mark The", "Gas Safe", "Close Show"].map((name) => `${name}|a@quill.com`);
+
+test("a held word the compiler takes no stand-in for ends no other word's proof (T5340)", async () => {
+  const description = "The shop with a showroom.";
+  for (const people of breaking) {
+    expect(await built({ description }, undefined, people), people).not.toThrow();
+    const context = await held(people);
+    const files = replaceWebsitePersonalFiles(sources({ description }), context);
+    expect(draftedIdentityProblem(files, context), people).toBeUndefined();
+  }
+});
+
+test("beside such a word, a name in the draft or in a changed file still stops (T5340)", async () => {
+  const stops = "source contact details";
+  const description = "The shop with a showroom.";
+  for (const people of breaking) {
+    const [, first, last] = /^(\w+) (\w+)/.exec(people) ?? [];
+    // "Mark" and "The" alone may stand, with such an address or without: ordinary words.
+    for (const word of first === "Mark" ? [] : [first, last].map((w) => String(w).toLowerCase()))
+      for (const change of [{ field: word }, { choice: word }, { page: word }])
+        expect(
+          await built({ description, ...change }, undefined, people),
+          JSON.stringify(change),
+        ).toThrow(stops);
+    const file = "src/generated/hooks.ts";
+    for (const text of [`\n// ${first} ${last}\n`, "\n// a@quill.com\n"])
+      expect(await built({ description }, { file, text }, people), text).toThrow(stops);
+  }
+});
+
+test("the draft's check says which kind of place stopped it (T5341)", async () => {
+  // "Row Rose" stops where Ask's file reads the field as row.rose: a word of it is the draft's.
+  const rose = await held("Row Rose");
+  expect(draftedIdentityProblem(sources({ field: "rose" }), rose)).toMatch(
+    /^The drafted app names a kind of record/,
+  );
+  for (const change of [{ field: "showId" }, { choice: "show" }, { page: "show" }])
+    expect(draftedIdentityProblem(sources(change), await held()), JSON.stringify(change)).toMatch(
+      /^The drafted app names/,
+    );
+  // The hooks file's own "Daily jobs": beside a field called job its origin is unsure, so it stops,
+  // and no name of the draft is to blame.
+  const said = draftedIdentityProblem(sources({ field: "job" }), await held("Daily Jobs"));
+  expect(said).toMatch(
+    /^Words in a generated file \(src\/generated\/hooks\.ts\) read like a person/,
+  );
+  expect(said).not.toMatch(/daily|jobs/i);
+});
+
+test("a word left unswapped is never proven", () => {
+  const inputs = { incoming: "a showroom" };
+  const probe = wordProbe(["Com", "Show", "Mark"], inputs, (word) =>
+    word === "com" ? "none" : "all",
+  );
+  if (!probe) throw new Error("no probe");
+  const probed = probe.copy(inputs);
+  expect(Object.keys(probed)).toEqual(["incoming"]);
+  expect(probe.proven(probed)).toEqual(new Set(["show", "mark"]));
+  expect(probe.ownWords(probed)("Com")).toBe(false);
+});
+
+test("a word may stay inside a longer word of a key, and is still found anywhere else", () => {
+  const left = (inputs: unknown) => {
+    const probe = wordProbe(["The", "Mark"], inputs, () => "not-in-keys");
+    if (!probe) throw new Error("no probe");
+    // As a stand-in would be looked for: what the copy still holds, in the inputs as they were.
+    const probed = probe.copy(inputs);
+    return {
+      keys: Object.keys(probed as object),
+      proven: probe.proven(probed),
+      as: probe.proven(inputs),
+    };
+  };
+  for (const key of ["theme", "themes", "other", "bookmark", "marked"]) {
+    const { keys, proven, as } = left({ [key]: "x" });
+    expect(keys, key).toEqual([key]);
+    expect(proven, key).toEqual(new Set(["the", "mark"]));
+    expect(as, key).toEqual(new Set(["the", "mark"]));
+  }
+  // The word itself, a plural, a part of a name run together, and any value: swapped, and held.
+  for (const inputs of [
+    { mark: "x" },
+    { marks: "x" },
+    { markId: "x" },
+    { bookMark: "x" },
+    { a_mark: "x" },
+    { MARKER: "x" },
+    { a: "bookmark" },
+    { a: ["marked"] },
+    { a: new Map([["bookmark", 1]]) },
+    { a: new Set(["bookmark"]) },
+  ]) {
+    const { keys, proven, as } = left(inputs);
+    expect(JSON.stringify(keys).toLowerCase(), JSON.stringify(inputs)).not.toContain("mark");
+    expect(proven.has("mark"), JSON.stringify(inputs)).toBe(true);
+    expect(as.has("mark"), JSON.stringify(inputs)).toBe(false);
+  }
 });
 
 test("only plain words the engine wrote are its own, each of them", () => {
