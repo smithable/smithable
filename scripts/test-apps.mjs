@@ -8550,7 +8550,8 @@ async function soundFlow(dir, base) {
       .getByText("Welcome.mp3")
       .first()
       .waitFor({ timeout: 10000 * P });
-    await page.getByLabel("AI-generated").check();
+    // The class's picture has a mark of the same name.
+    await page.getByRole("checkbox", { name: "AI-generated" }).check();
     await page.getByRole("button", { name: "Save changes" }).click();
     await page.waitForURL(/\/sessions$/);
     const [{ welcome }] = query(dir, `select welcome from sessions where id = ${id}`);
