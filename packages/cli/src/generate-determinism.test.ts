@@ -1,13 +1,6 @@
-import { spawnSync } from "node:child_process";
-import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-} from "node:fs";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -17,7 +10,7 @@ import {
   kitSummary,
 } from "@smithable/adapter-tanstack";
 import { lookImpact, sameLookTheme, themeNamed } from "@smithable/core";
-import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterAll, describe, expect, test, vi } from "vitest";
 import { generate } from "./generate.js";
 
 // The same project gives the same bytes: every example, made by `smithable generate` itself, so
@@ -32,35 +25,51 @@ const compiler = await vi.importActual<typeof import("@smithable/adapter-tanstac
 );
 
 const repo = resolve(import.meta.dirname, "../../..");
-const examples = readdirSync(join(repo, "examples")).filter((name) =>
-  existsSync(join(repo, "examples", name, "smithable.yml")),
-);
+// The examples' own files, as git knows them: an install, data or an app generated in one is not.
+const own = execFileSync("git", ["ls-files", "-z", "examples"], { cwd: repo, encoding: "utf8" })
+  .split("\0")
+  .filter(Boolean)
+  .map((path) => path.slice("examples/".length));
+const examples = own.flatMap((path) => /^([^/]+)\/smithable\.yml$/.exec(path)?.[1] ?? []);
 const root = mkdtempSync(join(tmpdir(), "smithable-determinism-"));
 const here = join(root, "here");
 const elsewhere = join(root, "elsewhere");
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+let other: ChildProcess | undefined;
+afterAll(async () => {
+  if (other?.kill()) await once(other, "exit");
+  rmSync(root, { recursive: true, force: true });
+});
+
+/** An example's own files, copied to a folder. */
+function copy(name: string, to: string) {
+  for (const path of own.filter((path) => path.startsWith(`${name}/`)))
+    cpSync(join(repo, "examples", path), join(to, path));
+}
 
 type Input = [ir: Parameters<typeof generateApp>[0], options: GenerateOptions];
-const made = new Map<string, { input: Input; files: GeneratedFile[] }>();
+interface Made {
+  input: Input;
+  files: GeneratedFile[];
+}
+const made = new Map<string, Made>();
 
-beforeAll(async () => {
-  for (const at of [here, elsewhere]) {
-    mkdirSync(at);
-    for (const name of examples)
-      cpSync(join(repo, "examples", name), join(at, name), { recursive: true });
-  }
-  for (const name of examples) {
-    vi.mocked(generateApp).mockClear();
-    const said: string[] = [];
-    const io = { out: () => {}, err: (text: string) => void said.push(text) };
-    const code = await generate(join(here, name), io, { tools: false, force: false });
-    const [call] = vi.mocked(generateApp).mock.calls;
-    const [result] = vi.mocked(generateApp).mock.results;
-    if (code !== 0 || !call || !result)
-      throw new Error(`${name} was not generated: ${said.join("")}`);
-    made.set(name, { input: call as Input, files: result.value });
-  }
-});
+/** An example made by `smithable generate`: once, in the first test that asks for it. */
+async function madeOf(name: string): Promise<Made> {
+  const before = made.get(name);
+  if (before) return before;
+  copy(name, here);
+  vi.mocked(generateApp).mockClear();
+  const said: string[] = [];
+  const io = { out: () => {}, err: (text: string) => void said.push(text) };
+  const code = await generate(join(here, name), io, { tools: false, force: false });
+  const [call] = vi.mocked(generateApp).mock.calls;
+  const [result] = vi.mocked(generateApp).mock.results;
+  if (code !== 0 || !call || !result)
+    throw new Error(`${name} was not generated: ${said.join("")}`);
+  const now = { input: call as Input, files: result.value };
+  made.set(name, now);
+  return now;
+}
 
 /** Frozen all the way down, so that a change to it throws. A Map or a Set cannot be. */
 function freeze(value: unknown, seen = new Set<unknown>()): void {
@@ -181,20 +190,6 @@ test("the watch sees the time, a random value and the machine's language, and no
   ).toEqual([]);
 });
 
-describe.each(examples)("%s", (name) => {
-  test("frozen input gives the same files twice, and nothing is asked of the machine", () => {
-    const { input, files } = made.get(name) as { input: Input; files: GeneratedFile[] };
-    freeze(input);
-    const again: GeneratedFile[][] = [];
-    const asked = askedOfTheMachine(() => {
-      again.push(compiler.generateApp(...input), compiler.generateApp(...input));
-    });
-    expect(asked).toEqual([]);
-    expect(again[0]).toEqual(files);
-    expect(again[1]).toEqual(files);
-  });
-});
-
 /** Every file under a folder, with its bytes. */
 function tree(dir: string): Map<string, Buffer> {
   return new Map(
@@ -206,43 +201,82 @@ function tree(dir: string): Map<string, Buffer> {
   );
 }
 
-test("a machine in another time zone and language writes the same bytes", () => {
-  // Of its own process: the language is read once, when Node starts. Danish sorts "aa" last, and
-  // Kiritimati is 14 hours ahead of UTC.
+/** Who waits for the other machine's word on an example, by its folder. */
+const waiting = new Map<string, (said: unknown) => void>();
+
+/** A machine in another time zone and language: a process, since Node reads the language once, when
+ * it starts. Danish sorts "aa" last, and Kiritimati is 14 hours ahead of UTC. */
+function otherMachine(): ChildProcess {
   const module = new URL("../dist/generate.js", import.meta.url).href;
-  const child = spawnSync(
+  const child = spawn(
     process.execPath,
     [
       "--input-type=module",
       "-e",
-      `import { join } from "node:path";
-      const { generate } = await import(${JSON.stringify(module)});
-      const io = { out() {}, err: (text) => process.stderr.write(text) };
-      const [root, ...names] = process.argv.slice(1);
-      for (const name of names)
-        if (await generate(join(root, name), io, { tools: false, force: false })) process.exit(1);
-      const { locale, timeZone } = new Intl.DateTimeFormat().resolvedOptions();
-      console.log(JSON.stringify([locale, timeZone, ["aa", "z"].sort((a, b) => a.localeCompare(b))[0]]));`,
-      elsewhere,
-      ...examples,
+      `const { generate } = await import(${JSON.stringify(module)});
+      process.on("message", async (dir) => {
+        const said = [];
+        const io = { out() {}, err: (text) => said.push(text) };
+        const code = await generate(dir, io, { tools: false, force: false }).catch(String);
+        const { locale, timeZone } = new Intl.DateTimeFormat().resolvedOptions();
+        const first = ["aa", "z"].sort((a, b) => a.localeCompare(b))[0];
+        process.send([dir, code === 0 ? [locale, timeZone, first] : [code, ...said]]);
+      });`,
     ],
     {
-      encoding: "utf8",
+      stdio: ["ignore", "ignore", "inherit", "ipc"],
       env: { ...process.env, TZ: "Pacific/Kiritimati", LC_ALL: "da_DK.UTF-8", LANG: "da_DK.UTF-8" },
     },
   );
-  expect(child.status, child.stderr).toBe(0);
-  expect(JSON.parse(child.stdout)).toEqual(["da-DK", "Pacific/Kiritimati", "z"]);
-  const written = tree(here);
-  const other = tree(elsewhere);
-  expect([...other.keys()]).toEqual([...written.keys()]);
-  expect([...written].filter(([p, bytes]) => !other.get(p)?.equals(bytes)).map(([p]) => p)).toEqual(
-    [],
-  );
+  child.on("message", (word) => {
+    const [dir, said] = word as [string, unknown];
+    waiting.get(dir)?.(said);
+  });
+  child.on("exit", (code) => {
+    for (const tell of waiting.values()) tell(`the other machine ended with ${code}`);
+  });
+  return child;
+}
+
+/** Makes an example on the other machine, one process for them all, and says which machine it was. */
+function madeElsewhere(name: string): Promise<unknown> {
+  copy(name, elsewhere);
+  other ??= otherMachine();
+  const dir = join(elsewhere, name);
+  return new Promise((tell) => {
+    waiting.set(dir, tell);
+    other?.send(dir, (error) => error && tell(String(error)));
+  });
+}
+
+describe.each(examples)("%s", (name) => {
+  test("frozen input gives the same files twice, and nothing is asked of the machine", async () => {
+    const { input, files } = await madeOf(name);
+    freeze(input);
+    const again: GeneratedFile[][] = [];
+    const asked = askedOfTheMachine(() => {
+      again.push(compiler.generateApp(...input), compiler.generateApp(...input));
+    });
+    expect(asked).toEqual([]);
+    expect(again[0]).toEqual(files);
+    expect(again[1]).toEqual(files);
+  });
+
+  test("a machine in another time zone and language writes the same bytes", async () => {
+    await madeOf(name);
+    expect(await madeElsewhere(name)).toEqual(["da-DK", "Pacific/Kiritimati", "z"]);
+    const written = tree(join(here, name));
+    const others = tree(join(elsewhere, name));
+    expect([...others.keys()]).toEqual([...written.keys()]);
+    expect(
+      [...written].filter(([p, bytes]) => !others.get(p)?.equals(bytes)).map(([p]) => p),
+    ).toEqual([]);
+  });
 });
 
-test("comparing looks and listing the kit ask nothing of the machine", () => {
+test("comparing looks and listing the kit ask nothing of the machine", async () => {
   const theme = themeNamed("modern");
+  for (const name of examples) await madeOf(name);
   const looks = [...made.values()].flatMap(({ input: [, { ux }] }) => (ux ? [ux] : []));
   if (!theme || looks.length < 2) throw new Error("no looks to compare");
   expect(
