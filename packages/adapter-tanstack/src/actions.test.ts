@@ -452,6 +452,24 @@ test("a locked field an action asks for only because its change makes it require
 
 // T3261: the people a User field can hold go only to a role that may change everyone's records;
 // a customer gets none from the server, as page, filter, form or action input.
+test("an action that only adds a record still has something to save on its own", () => {
+  const change = (spec: string) =>
+    /const checked = (.*)/.exec(
+      generate(
+        "finish",
+        spec,
+        emptyContent(),
+        "status: open | done\n      note: text\n  Remark:\n    fields:\n      task: Task!",
+      )("src/generated/actions/finish.server.ts"),
+    )?.[1];
+  const added = "{ updatedAt: new Date(), ...taskData.checkUpdate(";
+  expect(change("{ on: Task, add: { Remark: {} } }")).toContain(added);
+  expect(change("{ on: Task, set: { note: }, add: { Remark: {} } }")).toContain(added);
+  expect(change("{ on: Task, set: { status: done }, add: { Remark: {} } }")).toMatch(
+    /^taskData\.checkUpdate\(/,
+  );
+});
+
 test("a role that may not change everyone's records gets no names for a User field", () => {
   const file = generate(
     "assign",

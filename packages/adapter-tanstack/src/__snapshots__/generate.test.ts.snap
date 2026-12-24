@@ -51521,7 +51521,7 @@ export async function runWriteNoteMany(viewer: Viewer | null, ids: number[], ask
       const before = tx.select().from(schema.messages).where(eq(schema.messages.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, p.seen);
-      const checked = messageData.checkUpdate(tx, viewer, p.id, p.values, before, "writeNote", ["note"]);
+      const checked = { updatedAt: new Date(), ...messageData.checkUpdate(tx, viewer, p.id, p.values, before, "writeNote", ["note"]) };
       const changed = tx.update(schema.messages).set(checked).where(eq(schema.messages.id, p.id)).returning().get();
       audit(tx, viewer, { action: "writeNote", model: "Message", record: changed.id, fields: ["note"] });
       const inserted = [
@@ -56787,7 +56787,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/access.test.ts": "2c3fa986 generated",
   "src/generated/actions/answered.server.ts": "22a1f5fe generated",
   "src/generated/actions/answered.ts": "05fad648 generated",
-  "src/generated/actions/write-note.server.ts": "86b1265a generated",
+  "src/generated/actions/write-note.server.ts": "9c2d545f generated",
   "src/generated/actions/write-note.ts": "de92feb4 generated",
   "src/generated/activity.server.ts": "04f365e0 generated",
   "src/generated/app.ts": "c1c059ca generated",
@@ -99967,7 +99967,7 @@ export async function runWriteNoteMany(viewer: Viewer | null, ids: number[], ask
       const before = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, p.seen);
-      const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before, "writeNote", ["note"]);
+      const checked = { updatedAt: new Date(), ...enquiryData.checkUpdate(tx, viewer, p.id, p.values, before, "writeNote", ["note"]) };
       const changed = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "writeNote", model: "Enquiry", record: changed.id, fields: ["note"] });
       outgoing(tx, viewer, "Enquiry", "writeNote", changed, before);
@@ -106125,7 +106125,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/actions/visited.ts": "15b11a8d generated",
   "src/generated/actions/won.server.ts": "59dbb4ed generated",
   "src/generated/actions/won.ts": "27ec39e2 generated",
-  "src/generated/actions/write-note.server.ts": "495e72d7 generated",
+  "src/generated/actions/write-note.server.ts": "c0ed8ff0 generated",
   "src/generated/actions/write-note.ts": "d983567c generated",
   "src/generated/activity.server.ts": "73501bf0 generated",
   "src/generated/app.ts": "4ee03e5c generated",
@@ -137437,7 +137437,7 @@ export async function runAssignToMany(viewer: Viewer | null, ids: number[], aske
       const before = tx.select().from(schema.supportCases).where(eq(schema.supportCases.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, p.seen);
-      const checked = supportCaseData.checkUpdate(tx, viewer, p.id, p.values, before, "assignTo", ["assigneeId"]);
+      const checked = { updatedAt: new Date(), ...supportCaseData.checkUpdate(tx, viewer, p.id, p.values, before, "assignTo", ["assigneeId"]) };
       const changed = tx.update(schema.supportCases).set(checked).where(eq(schema.supportCases.id, p.id)).returning().get();
       audit(tx, viewer, { action: "assignTo", model: "SupportCase", record: changed.id, fields: ["assignee"] });
       outgoing(tx, viewer, "SupportCase", "assignTo", changed, before);
@@ -145069,7 +145069,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/access.test.ts": "2aada3aa generated",
   "src/generated/actions/assign-to-me.server.ts": "53216508 generated",
   "src/generated/actions/assign-to-me.ts": "7f1c30db generated",
-  "src/generated/actions/assign-to.server.ts": "af50fb9b generated",
+  "src/generated/actions/assign-to.server.ts": "8962ad88 generated",
   "src/generated/actions/assign-to.ts": "6eee3bd7 generated",
   "src/generated/actions/close.server.ts": "485702b4 generated",
   "src/generated/actions/close.ts": "1d3e7f21 generated",
