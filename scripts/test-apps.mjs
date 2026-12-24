@@ -3077,8 +3077,6 @@ async function mailThreadFlow(dir, base) {
       autoSubmitted: "auto-replied",
     });
     if ((await away.json()).thread !== id) throw new Error("the auto-reply did not join");
-    await new Promise((r) => setTimeout(r, 1000));
-    if (mails().length !== before) throw new Error("an auto-reply sent mail");
     if (replies().length !== 3) throw new Error(`the replies: ${replies().length}`);
     // The tag alone from someone else (anyone can write a number in a subject): a new message.
     const stranger = await post({
@@ -3096,6 +3094,18 @@ async function mailThreadFlow(dir, base) {
       throw new Error(`a stranger's tag: ${stranger.status} ${JSON.stringify(strangers)}`);
     if (replies().length !== 3)
       throw new Error(`the replies after a stranger's tag: ${replies().length}`);
+    // Its acknowledgement is the mark that the automatic answer told nobody: the outbox sends one
+    // mail at a time, the oldest first, so a mail about that answer is there before this one. One
+    // queued while another is being sent can wait for the outbox's next look, a minute later.
+    const toStranger = (m) => /^To: .*mallory@example\.org/m.test(m);
+    let since = [];
+    for (let i = 0; i < 900 * P && !since.some(toStranger); i++) {
+      if (i) await new Promise((r) => setTimeout(r, 100));
+      since = await sentSince(before, 0);
+    }
+    if (!since.some(toStranger)) throw new Error("no acknowledgement to the stranger");
+    if (since.length !== 1)
+      throw new Error(`an auto-reply sent mail: ${since.map((m) => header(m, "To")).join(", ")}`);
     // A stranger's answer by a Message-ID it was passed joins, but does not make it known: its
     // tag alone after that is still a new message (T3002).
     const passed = await post({
@@ -7005,21 +7015,31 @@ async function inputSecurityFlow(dir, base) {
           last = await codeFor(limited);
         }
         await new Promise((r) => setTimeout(r, 4000));
-        const before = existsSync(outbox)
-          ? readdirSync(outbox).filter((f) => !f.startsWith(".")).length
-          : 0;
+        const before = new Set(readdirSync(outbox));
         const refused = await post("/email-otp/send-verification-otp", {
           email: limited,
           type: "sign-in",
         });
         if (!refused.ok) throw new Error(`a code past the limit was answered ${refused.status}`);
-        await new Promise((r) => setTimeout(r, 2000 * P));
-        if (
-          (existsSync(outbox)
-            ? readdirSync(outbox).filter((f) => !f.startsWith(".")).length
-            : 0) !== before
-        )
-          throw new Error("a code past the limit was mailed");
+        // Then a code for someone who may have one, by the same road: once its mail is there, one
+        // for the address past its limit, asked for before it, would be too.
+        const marker = "after-limited@example.com";
+        const allowed = await post("/email-otp/send-verification-otp", {
+          email: marker,
+          type: "sign-in",
+        });
+        if (!allowed.ok) throw new Error(`asking for a code gave ${allowed.status}`);
+        const mailedTo = (address) =>
+          readdirSync(outbox).some(
+            (f) =>
+              !f.startsWith(".") &&
+              !before.has(f) &&
+              readFileSync(join(outbox, f), "utf8").includes(`To: ${address}`),
+          );
+        for (let i = 0; !mailedTo(marker) && i < 300 * P; i++)
+          await new Promise((r) => setTimeout(r, 100));
+        if (!mailedTo(marker)) throw new Error("no code for an address within its limit");
+        if (mailedTo(limited)) throw new Error("a code past the limit was mailed");
         const kept = await post("/sign-in/email-otp", { email: limited, otp: last });
         if (!kept.ok)
           throw new Error(`the code mailed before the limit stopped working (${kept.status})`);
@@ -8661,6 +8681,7 @@ async function invoiceMailFlow(dir, base) {
         .getByRole("button", { name: "Send invoice" })
         .click();
     let count = mails().length;
+    let refusedFirst = false;
     // The mail links to the invoice as a document, which says whom it is from: without the
     // owner's business details Send invoice is refused, and nothing changes or goes (record-documents.md §4).
     // A sample invoice has no owner: it is from whoever sends it, the admin signed in now.
@@ -8678,13 +8699,9 @@ async function invoiceMailFlow(dir, base) {
         .getByText("Fill in your business details before sending the document.")
         .first()
         .waitFor({ timeout: 10000 * P });
-      await page.waitForTimeout(1000);
       const [{ status }] = query(dir, `select status from invoices where id = ${sent.id}`);
       if (status !== "draft") throw new Error(`the refused invoice is ${status}, not draft`);
-      if (mails().length !== count) throw new Error("a mail went out without business details");
-      console.log(
-        "  ✓ browser: without business details Send invoice is refused: the invoice stays a draft and no mail goes",
-      );
+      refusedFirst = true;
       write(
         dir,
         `insert into business_profiles (business_name, business_id, registered_office, address, iban, payment_term_days, owner_id, created_at, updated_at)
@@ -8698,11 +8715,26 @@ async function invoiceMailFlow(dir, base) {
     const [saved] = query(dir, `select status, sent_at from invoices where id = ${sent.id}`);
     if (saved.status !== "sent" || !saved.sent_at)
       throw new Error("sending did not record when it went");
-    for (let i = 0; i < 100 * P && mails().length <= count; i++) await page.waitForTimeout(100);
+    // Its mail was queued with the change, and the outbox sends the oldest first: once nothing waits,
+    // a mail from the refused try would have gone too. A mail queued while another is being sent can
+    // wait for the outbox's next look, a minute later.
+    const waiting = () =>
+      query(
+        dir,
+        "select count(*) as n from outgoing_mail where sent_at is null and failed_at is null",
+      )[0].n;
+    for (let i = 0; i < 900 * P && waiting(); i++) await page.waitForTimeout(100);
+    if (waiting()) throw new Error("the outbox still holds mail");
     const mail = mails()
       .map((f) => quotedPrintable(readFileSync(join(outbox, f), "latin1")))
       .find((m) => m.includes(`Invoice ${sent.number}:`));
     if (!mail) throw new Error(`no mail names invoice ${sent.number}`);
+    if (refusedFirst) {
+      if (mails().length !== count + 1) throw new Error("a mail went out without business details");
+      console.log(
+        "  ✓ browser: without business details Send invoice is refused: the invoice stays a draft and no mail goes",
+      );
+    }
     const total = new Intl.NumberFormat("en", { style: "currency", currency: "EUR" }).format(
       Math.round(sent.cents) / 100,
     );
@@ -13387,7 +13419,11 @@ async function analyticsFlow(dir, port) {
         );
         if (!asked.some((u) => u.includes("plausible.io/js/script.js")))
           throw new Error("the script was not loaded");
-        await tab.waitForTimeout(300);
+        // The bar would lie on every page, drawn by the root with the page itself: once another
+        // page has come by a click, a bar that anything asked for is there.
+        await tab.getByRole("link", { name: "Incident history" }).first().click();
+        await tab.waitForURL(`${base}/history`);
+        await tab.getByRole("heading", { name: "Incident history" }).first().waitFor();
         if (await tab.locator('[data-part="consent"]').count())
           throw new Error("a consent bar for a counter without cookies");
       }),
@@ -13402,8 +13438,20 @@ async function analyticsFlow(dir, port) {
         await tab.waitForSelector("body[data-hydrated]");
         const bar = tab.locator('[data-part="consent"]');
         await bar.waitFor();
-        await tab.waitForTimeout(300);
-        if (asked.length) throw new Error(`asked Google before a yes: ${asked.join(", ")}`);
+        // The page is made to ask Google for a script of the check's own, as the counter's is asked
+        // for: one the app put there before a yes is asked for before it.
+        const mark = "https://www.googletagmanager.com/asked-by-the-check.js";
+        const marked = tab.waitForRequest(mark);
+        await tab.evaluate((src) => {
+          const script = document.createElement("script");
+          script.src = src;
+          document.head.append(script);
+        }, mark);
+        await marked;
+        for (let i = 0; i < 100 * P && !asked.includes(mark); i++) await tab.waitForTimeout(100);
+        const early = asked.filter((u) => u !== mark);
+        if (early.length) throw new Error(`asked Google before a yes: ${early.join(", ")}`);
+        if (!asked.length) throw new Error("the check's own script was not asked for");
         await bar.getByRole("button", { name: "Accept" }).click();
         await tab.waitForSelector('script[src*="googletagmanager.com/gtag/js?id=G-TEST1234"]', {
           state: "attached",
