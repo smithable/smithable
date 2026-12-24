@@ -545,6 +545,13 @@ function copyActionServer(
   const model = modelNamed(ir, action.on);
   const n = names(model, t);
   const values = (action.copy ?? []).map((v) => valueCode(model, v, v.field));
+  const named = (action.copy ?? []).map((v) => v.field);
+  // What the app fills starts afresh in a copy, unless the action names it: the form's schema
+  // leaves it out, so a copy that names one is checked with the settable schema.
+  const appFills = model.fields.filter((f) => f.byApp && !f.sequence).map((f) => f.name);
+  const setsApp = appFills.some((f) => named.includes(f));
+  const checks = setsApp ? n.settable : n.schema;
+  const carried = copied(model, [...named, ...(setsApp ? appFills : [])]);
   const lists = (action.with ?? []).map((name) => {
     const field = model.fields.find((f) => f.name === name) as FieldIR;
     const listed = modelNamed(ir, (field.type as { model: string }).model);
@@ -574,7 +581,7 @@ import { audit, changedFields } from "#/kit/audit.server";
 import { BadInput } from "#/kit/refusal";
 import { w } from "#/kit/words";
 ${sequenced ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${[model.name, ...lists.map((l) => l.listed.name)].some((m) => toldAbout(ir, m)) ? `${OUTGOING_IMPORT}\n` : ""}${usesF ? 'import { F } from "#/kit/formula";\n' : ""}${[...imports].map((m) => `import { ${formulasName(m)} } from "#/generated/${kebab(m.name)}.formulas";\n`).join("")}import { afterChange } from "#/generated/hooks";
-import { ${n.schema} } from "${n.module}.schema";
+import { ${checks} } from "${n.module}.schema";
 import { ${n.data} } from "${n.module}.server";
 ${lists.map((l) => `import { ${l.ln.schema} } from "${l.ln.module}.schema";\n${l.ln.data === n.data ? "" : `import { ${l.ln.data} } from "${l.ln.module}.server";\n`}`).join("")}import { ${a.access}, ${a.fits}${asked ? `, type ${a.asks}` : ""} } from "./${kebab(action.name)}";
 ${asked ? 'import type { z } from "zod";\n' : ""}
@@ -593,14 +600,8 @@ export async function ${a.run}(viewer: Viewer | null, id: number${asked ? `, ask
   check(${a.access}, viewer);
   if (!${a.fits}(row, viewer)) throw new Error("This cannot be done now.");
   // Its stored fields, then what the copy says differs (worked out on the original).
-  const values = ${n.schema}.parse({
-    ${pick(
-      "row",
-      copied(
-        model,
-        (action.copy ?? []).map((v) => v.field),
-      ),
-    )},
+  const values = ${checks}.parse({
+    ${carried.length ? `${pick("row", carried)},` : ""}
 ${values.map((v) => `    ${v}`).join("\n")}
   });
 ${lists
