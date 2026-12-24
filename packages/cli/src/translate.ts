@@ -4,7 +4,7 @@
 
 import { draftTranslation } from "@smithable/ai";
 import { LANGUAGES, type Language, textPaths, textsToTranslate } from "@smithable/core";
-import { providersFor } from "./ask.js";
+import { providersFor, unsaidLocations } from "./ask.js";
 import type { Io } from "./io.js";
 import { withOperationMutation } from "./op.js";
 import { loadSpec } from "./validate.js";
@@ -38,8 +38,9 @@ export async function translate(
   }
   const providers = providersFor();
   if (!providers.length) {
+    const unsaid = unsaidLocations();
     io.err(
-      `No model is configured to draft the texts (docs/ai.md); fill them in with setText, or in Studio's Languages tab.\n`,
+      `${unsaid ? `${unsaid} ` : ""}No model is configured to draft the texts (docs/ai.md); fill them in with setText, or in Studio's Languages tab.\n`,
     );
     return 1;
   }

@@ -400,20 +400,20 @@ describe("what a model is offered", () => {
       text: `Request: ${request}`,
       tokens: { semantic: 5, implementation: 0, total: 5 },
     });
-    const hosted = promptFor({ location: "eu" }, slice(["page:orders"], "Show orders first"));
-    const local = promptFor({ location: "local" }, slice(["page:orders"], "Show orders first"));
+    const hosted = promptFor({ tier: "smithable" }, slice(["page:orders"], "Show orders first"));
+    const local = promptFor({ tier: "local" }, slice(["page:orders"], "Show orders first"));
     expect(hosted.user).toContain("- setNavigation {");
     expect(hosted.user).not.toContain("- addField {");
     expect(local.system).toContain("- addField {");
     expect(local.user).not.toContain("- addField {");
     expect(local.system).toBe(
-      promptFor({ location: "local" }, slice(["model:Customer"], "Customers need a fax")).system,
+      promptFor({ tier: "local" }, slice(["model:Customer"], "Customers need a fax")).system,
     );
     // The kit's own words go in the stable prefix, for every provider (A 163).
     const kit = ["AppShell: the menu stays in view while the page scrolls."];
-    for (const location of ["eu", "local"] as const)
+    for (const tier of ["smithable", "local"] as const)
       expect(
-        promptFor({ location }, slice(["page:orders"], "Sticky menu"), undefined, kit).system,
+        promptFor({ tier }, slice(["page:orders"], "Sticky menu"), undefined, kit).system,
       ).toContain("- AppShell: the menu stays in view");
   });
 });
@@ -427,6 +427,13 @@ describe("the AI policy", () => {
     expect(parsePolicy(undefined)).toBe("best-available");
     expect(parsePolicy("eu-only")).toBe("eu-only");
     expect(route([us, eu, local], "eu-only").map((p) => p.name)).toEqual(["ollama", "mistral"]);
+  });
+
+  test("a model whose location is unknown is allowed only under best-available", () => {
+    const unsaid = scripted([], { name: "mistral", tier: "smithable", location: "unknown" });
+    for (const policy of ["eu-only", "local-only", { allow: ["mistral"] }] as const)
+      expect(route([unsaid], policy as Parameters<typeof route>[1])).toEqual([]);
+    expect(route([unsaid], "best-available")).toHaveLength(1);
   });
 
   test("local-only, best-available and an allowlist", () => {
@@ -468,7 +475,7 @@ describe("small talk (A 151)", () => {
   });
 
   test("the models are told to answer small talk, never to refuse it", () => {
-    const { system } = promptFor({ location: "local" }, buildContext(index, "hi"));
+    const { system } = promptFor({ tier: "local" }, buildContext(index, "hi"));
     expect(system).toContain("also for a greeting, thanks or other small talk");
     expect(system).toContain('Never answer "none" to small talk.');
   });
