@@ -21,6 +21,7 @@ import {
   initialsOf,
   KEPT_PATH,
   LANGUAGES,
+  type ListReadIR,
   modelAccess,
   orderOnly,
   PEOPLE_FILE,
@@ -885,20 +886,34 @@ export function explainSpec(
       `${page.id} pictures (${look}): ${recordPicture(model)?.name ?? "none"} (the first picture field), on the read-only view`,
     );
   }
-  // A record's parts read one at a time (reading-view.md §3.1): every key, said or by default.
+  // The reading views (reading-view.md §3): every key, said or by default.
   for (const page of ir.pages) {
-    const read = ux?.pages[page.id]?.recordRead;
-    if (!read) continue;
-    const how = (key: (typeof READ_KEYS)[number], unsaid = "unsaid") =>
+    const { recordRead, listRead } = ux?.pages[page.id] ?? {};
+    const how = (read: ListReadIR, key: (typeof READ_KEYS)[number], unsaid = "unsaid") =>
       read.said.includes(key) ? "(said)" : `(${unsaid})`;
-    const order = read.order
-      ? `${read.order.field}${read.order.descending ? ", the largest or latest first" : ""} (said)`
-      : read.model
-        ? "in the order they were added (unsaid; `order` names a field)"
-        : "the pictures' own";
-    lines.push(
-      `${page.id} reading view: parts ${read.parts} (said), order ${order}, ${read.model ? `text ${read.text ?? "none"} ${how("text", "unsaid, by type")}, picture ${read.picture ?? "none"} ${how("picture", "unsaid, by type")}, ` : ""}turn ${read.turn} ${how("turn")}, ${read.turn === "timed" ? `seconds ${read.seconds} ${how("seconds")}, ` : ""}opens ${read.opens} ${how("opens")}, fade ${read.fade} ${how("fade")}, awake ${read.awake} ${how("awake")}`,
-    );
+    const shows = (read: ListReadIR) =>
+      (["text", "picture"] as const)
+        .map((key) => `${key} ${read[key] ?? "none"} ${how(read, key, "unsaid, by type")}, `)
+        .join("");
+    const turns = (read: ListReadIR) =>
+      (["turn", "seconds", "opens", "fade", "awake"] as const)
+        .filter((key) => key !== "seconds" || read.turn === "timed")
+        .map((key) => `${key} ${read[key]} ${how(read, key)}`)
+        .join(", ");
+    if (recordRead) {
+      const order = recordRead.order
+        ? `${recordRead.order.field}${recordRead.order.descending ? ", the largest or latest first" : ""} (said)`
+        : recordRead.model
+          ? "in the order they were added (unsaid; `order` names a field)"
+          : "the pictures' own";
+      lines.push(
+        `${page.id} reading view: parts ${recordRead.parts} (said), order ${order}, ${recordRead.model ? shows(recordRead) : ""}${turns(recordRead)}`,
+      );
+    }
+    if (listRead)
+      lines.push(
+        `${page.id} list's reading view: the list's records in its own order and filters, ${shows(listRead)}${turns(listRead)}`,
+      );
   }
   // A records section as a week (A 215): the date each record is placed by, said or unsaid.
   for (const page of ir.pages)

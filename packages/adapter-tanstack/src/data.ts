@@ -64,6 +64,7 @@ import {
 } from "./occupies.js";
 import { OUTGOING_IMPORT, toldAbout } from "./outgoing.js";
 import { documentReads } from "./pages/document.js";
+import { sortedByName } from "./pages/reading.js";
 import { describeCode, payToCreate } from "./payments.js";
 import {
   addable,
@@ -968,6 +969,7 @@ export function dataModule(
     ...(model.trash ? ["desc", "isNotNull", "isNull"] : []),
     ...(model.window ? ["and", "gt", "isNull", "lte", "or", "sql"] : []),
     ...(holds.some((m) => m.trash) ? ["isNull"] : []),
+    ...(readsList(model, ir, ux) ? ["desc", "eq", "sql"] : []),
   ];
   const capacityCounted = capacity
     ? [
@@ -1244,7 +1246,7 @@ export function dataModule(
   // A model a document reads is read at once on a connection given as well, so a sent copy is
   // read in its action's transaction with the same rules (record-documents.md §5).
   const read = documentReads(ir).has(model.name);
-  return `${HEADER}${importsFunction({ closes, model, n, signedIn, ir, t, sending, paged, drizzle, lined, referenced, composedRefs, mails, filteredBy, titleColumn, searched, nameSearch, pictures, singles, pictureLists, docSingles, docLists, capacity, payEntry, sends, trashing, occ, unmerge, others, labelledKinds, formulas, formulaDefaults, counted, sided: Boolean(sided) })}
+  return `${HEADER}${importsFunction({ closes, model, n, signedIn, ir, t, sending, paged, drizzle, lined, referenced, composedRefs, mails, filteredBy, titleColumn, searched, nameSearch, pictures, singles, pictureLists, docSingles, docLists, capacity, payEntry, sends, trashing, occ, unmerge, others, labelledKinds, formulas, formulaDefaults, counted, sided: Boolean(sided), byName: hasListPage && listsByName(model, ir, ux) })}
 /** A transaction, as the write checks and the group's functions are called inside one. */
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 ${formulaDefaults.length ? formulaDefaultsFunction({ formulaDefaults }) : ""}${usedBy}${pointers.length ? missingReferenceFunction({ ir, pointers, label }) : ""}${roots.length ? rootInTrashFunction({ roots, t }) : ""}${unmerge}${occ ? occupiesHelpers(model, ir, occ) : ""}
@@ -1515,7 +1517,7 @@ function veiled<R extends { id: number }>(viewer: Viewer | null, rows: R[]): R[]
     signedIn
       ? `
   const owners = new Map(
-    db.select({ id: ${n.table}.id, ${addressOwned(model) ? owner : "owner"}: ${n.table}.${owner} }).from(${n.table}).where(inArray(${n.table}.id, waiting.map((w) => w.recordId))).all().map((o) => [o.id, ${addressOwned(model) ? ownerOf(model, n, "o") : "o.owner"}]),
+    db.select({ id: ${n.table}.id, ${addressOwned(model) ? owner : "owner"}: ${n.table}.${owner} }).from(${n.table}).where(inArray(${n.table}.id, [...new Set(waiting.map((w) => w.recordId))])).all().map((o) => [o.id, ${addressOwned(model) ? ownerOf(model, n, "o") : "o.owner"}]),
   );`
       : ""
   }
@@ -2538,6 +2540,7 @@ interface PageBlock {
 function pageFunction(c: PageBlock): string {
   const { model, n, ir, ux, ownedAuto, listWith, asListed } = c;
   const self = n.data;
+  const byName = listsByName(model, ir, ux);
   // The numbers its list pages total (docs/design/intents.md §5), each page's own or any of them.
   const totals = [
     ...new Set(
@@ -2551,7 +2554,7 @@ function pageFunction(c: PageBlock): string {
    * A page of the ${inert(n.pluralLabel.toLowerCase())} the viewer may read that fit \`where\`, newest first (or in
    * \`order\`), and how many fit in all: for a list page. A page past the end is the last one.
    */
-  async page(viewer: Viewer | null, where?: SQL, order?: SQL, page = 1, size = 50) {
+  async page(viewer: Viewer | null, where?: SQL, order?: ${orderType(byName)}, page = 1, size = 50) {
     if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const condition = and(${self}.readable(viewer), where);
     const total = db.select({ n: count() }).from(${n.table}).where(condition).get()?.n ?? 0;${
@@ -2561,7 +2564,12 @@ function pageFunction(c: PageBlock): string {
     const sums = db.select({ ${totals.map((k) => `${k}: sql<number>\`coalesce(sum(\${${n.table}.${k}}), 0)\``).join(", ")} }).from(${n.table}).where(condition).get() ?? { ${totals.map((k) => `${k}: 0`).join(", ")} };`
         : ""
     }
-    const at = Math.min(Math.max(1, Math.trunc(page)), Math.max(1, Math.ceil(total / size)));
+    const at = Math.min(Math.max(1, Math.trunc(page)), Math.max(1, Math.ceil(total / size)));${
+      byName
+        ? `
+    if (order && "by" in order) return { rows: (await ${self}.sorted(viewer, where, order)).slice((at - 1) * size, at * size), total, page: at, size${totals.length ? ", totals: { count: total, sums }" : ""} };`
+        : ""
+    }
     const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
       where: condition,${withClause(listWith, "      ")}
       orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
@@ -2569,6 +2577,91 @@ function pageFunction(c: PageBlock): string {
       offset: (at - 1) * size,
     }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
     ${asListed("rows", "return { rows: ", `, total, page: at, size${totals.length ? ", totals: { count: total, sums }" : ""} }`)}
+  },
+${byName ? sortedFunction(c) : ""}${readsList(model, ir, ux) ? aroundFunction(c, byName) : ""}`;
+}
+
+/** Whether one of the model's lists needs `sorted`. */
+const listsByName = (model: ModelIR, ir: SpecIR, ux: UxIR) =>
+  ir.pages.some(
+    (p) =>
+      p.pattern.kind === "crud" &&
+      p.pattern.model === model.name &&
+      sortedByName(model, ux.pages[p.id]),
+  );
+
+/** Whether a page lets the model's list be read one record after another (`table.read`). */
+const readsList = (model: ModelIR, ir: SpecIR, ux: UxIR) =>
+  ir.pages.some(
+    (p) => p.pattern.kind === "crud" && p.pattern.model === model.name && ux.pages[p.id]?.listRead,
+  );
+
+/** A list's order: the query's, or for a list read one record after another also a field's own. */
+const orderType = (byName: boolean) =>
+  byName ? "SQL | { by: string; descending?: boolean }" : "SQL";
+
+/** sorted: the whole list in an order no query can give (`sortedByName`). */
+function sortedFunction(c: PageBlock): string {
+  const { n, ownedAuto, listWith, asListed } = c;
+  const self = n.data;
+  return `
+  /**
+   * All the ${inert(n.pluralLabel.toLowerCase())} the viewer may read that fit \`where\`, by a field as the viewer sees it:
+   * texts as people sort them, equal ones the newest first, those without a value last.
+   */
+  async sorted(viewer: Viewer | null, where: SQL | undefined, { by, descending }: { by: string; descending?: boolean }) {
+    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
+    const all = await db.query.${n.tableKey}.findMany({
+      where: and(${self}.readable(viewer), where),${withClause(listWith, "      ")}
+      orderBy: (t, { desc }) => desc(t.id),
+    });
+    // Some at a time: what the viewer may see of them is asked by id, and a query takes only so many.
+    const some = Array.from({ length: Math.ceil(all.length / 500) }, (_, i) => all.slice(i * 500, (i + 1) * 500));
+    const listed = some.flatMap((batch) => {
+      const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, batch);${ownedAuto ? "\n      const rows = found.map((row) => shownTo(viewer, row));" : ""}
+      ${asListed("rows", "return ")}
+    });
+    return sortRows(listed, by, descending);
+  },
+`;
+}
+
+/** around: a list's records before and after one, for its reading view (docs/design/reading-view.md §5). */
+function aroundFunction(c: PageBlock, byName: boolean): string {
+  const { n, ownedAuto, listWith, asListed } = c;
+  const self = n.data;
+  return `
+  /**
+   * The ${inert(n.pluralLabel.toLowerCase())} around one of them in the list \`page\` gives for the same \`where\` and
+   * \`order\`, and the place of the first, from 0; around the list's first when none is named. Nothing when
+   * that list has no such record for the viewer, whatever the reason.
+   */
+  async around(viewer: Viewer | null, id: number | undefined, where?: SQL, order?: ${orderType(byName)}, size = 20) {
+    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);${
+      byName
+        ? `
+    if (order && "by" in order) {
+      const all = await ${self}.sorted(viewer, where, order);
+      const at = id === undefined ? 0 : all.findIndex((row) => row.id === id);
+      if (!all[at]) return undefined;
+      const from = Math.max(0, at - Math.floor(size / 2));
+      return { rows: all.slice(from, from + size + 1), total: all.length, from };
+    }`
+        : ""
+    }
+    const condition = and(${self}.readable(viewer), where);
+    const by = order ? sql\`\${order}, \${desc(${n.table}.id)}\` : desc(${n.table}.id);
+    const listed = db.select({ id: ${n.table}.id, place: sql<number>\`row_number() over (order by \${by})\`.as("place"), total: sql<number>\`count(*) over ()\`.as("total") }).from(${n.table}).where(condition).as("listed");
+    const named = db.select().from(listed).where(id === undefined ? eq(listed.place, 1) : eq(listed.id, id)).get();
+    if (!named) return undefined;
+    const from = Math.max(0, named.place - 1 - Math.floor(size / 2));
+    const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
+      where: condition,${withClause(listWith, "      ")}
+      orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
+      limit: size + 1,
+      offset: from,
+    }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
+    ${asListed("rows", "return { rows: ", ", total: named.total, from }")}
   },
 `;
 }
@@ -3647,6 +3740,8 @@ interface ImportsBlock extends DataBlock {
   drizzle: string[];
   lined: boolean;
   referenced: boolean;
+  /** One of its lists is sorted whole (`sortedByName`). */
+  byName: boolean;
   composedRefs: ReturnType<typeof references>;
   mails: boolean;
   filteredBy: boolean;
@@ -3743,6 +3838,7 @@ function importsFunction(c: ImportsBlock): string {
     drizzle,
     lined,
     referenced,
+    byName,
     composedRefs,
     mails,
   } = c;
@@ -3759,7 +3855,7 @@ ${SCHEMA_IMPORT}
 import { AccessDenied, addressOf, addressOwner, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-${traceImports(model, ir)}${(composedName(model) || lined) && referenced ? 'import { sortRows } from "#/kit/model";\n' : ""}${[
+${traceImports(model, ir)}${((composedName(model) || lined) && referenced) || byName ? 'import { sortRows } from "#/kit/model";\n' : ""}${[
   ...new Set([
     ...(composedName(model) || lined ? [model] : []),
     // A referenced record is named by its own model's shownRefs; its name function is called
