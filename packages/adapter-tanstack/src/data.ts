@@ -3124,7 +3124,7 @@ ${loadComputed}    let changed: typeof ${n.table}.$inferSelect;
         if (shownFrom && shownUntil && shownFrom.getTime() >= shownUntil.getTime()) throw new BadInput(w.windowOrder);`
             : ""
         }
-        const after = tx.update(${n.table}).set(checked).where(eq(${n.table}.id, id)).returning().get();
+        const after = tx.update(${n.table}).set(${owned ? "checked" : "{ updatedAt: new Date(), ...checked }"}).where(eq(${n.table}.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "${model.name}", record: id, fields: before && changedFields(before, after, Object.keys(updated)${computedKeys.length ? `.filter((k) => !${literal(computedKeys)}.includes(k))` : ""}) });${queue("id", "before", "after")}${tell("what", "after", "before")}
         return after;
       });
