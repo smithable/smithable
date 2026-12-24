@@ -25,7 +25,11 @@ function preview(
   readGeneration: GenerationRead = () => generationResponse(),
   rendered = generation,
   css?: string,
-  { saving = true, ticketMs = 0 } = {},
+  {
+    saving = true,
+    ticketMs = 0,
+    refuse,
+  }: { saving?: boolean; ticketMs?: number; refuse?: () => Promise<Response | undefined> } = {},
 ) {
   let drawn = { page: "private", notice: "" };
   let redrawn = () => {};
@@ -133,6 +137,8 @@ function preview(
       history: {},
       fetch: async (url: string, options: { signal: AbortSignal; body: string }) => {
         if (url !== "/__smithable/look/verify") return readGeneration(options.signal);
+        const refused = await refuse?.();
+        if (refused) return refused;
         const { document, generation } = JSON.parse(options.body);
         return Response.json({
           version: 1,
@@ -359,6 +365,43 @@ test("a page ready again before its ticket came is given a new one (T5084)", asy
   const answers = await drawnAgain({ page: "other" });
   expect(answers("look-ready").map((data) => data.status)).toEqual(["ready", "ready"]);
   expect(answers("look-bound")).toHaveLength(1);
+});
+
+test("a ticket refused while the page reads its generation again leaves that answer to take the next (T5339)", async () => {
+  let slow = false;
+  let verifies = 0;
+  const f = preview(
+    async () => {
+      if (slow) await new Promise((resolve) => setTimeout(resolve, 50));
+      return generationResponse();
+    },
+    undefined,
+    undefined,
+    {
+      saving: false,
+      refuse: async () => {
+        if (++verifies > 1) return undefined;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return new Response(null, { status: 403 });
+      },
+    },
+  );
+  f.boot();
+  await vi.advanceTimersByTimeAsync(1);
+  f.loaded();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(verifies).toBe(1);
+  slow = true;
+  f.draw({ page: "other" });
+  await vi.advanceTimersByTimeAsync(200);
+  const answers = f.postToParent.mock.calls
+    .map(([data]) => data as { type: string; status?: string; challenge?: string })
+    .filter((data) => data.challenge !== "");
+  expect(answers.filter((data) => data.type === "look-ready").map((data) => data.status)).toEqual([
+    "ready",
+    "ready",
+  ]);
+  expect(answers.filter((data) => data.type === "look-bound")).toHaveLength(1);
 });
 
 /** Replaces the silent frame as React does; `answer` is what the new one's document says. */

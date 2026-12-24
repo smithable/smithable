@@ -171,7 +171,7 @@ export const LOOK_FRAME_BODY = String.raw`
         if (mine !== epoch || checked.version !== 1 || checked.session !== m.session || checked.project !== lookConfig.project || checked.document !== nonce || checked.parentOrigin !== event.origin || typeof checked.ttl !== "number" || checked.ttl<=0 || checked.ttl>120000 || checked.generation !== generation) return;
         binding=checked;deadline=verificationStarted+checked.ttl;ticket=m.ticket;highest=-1;inputRevision=0;lastCommand="";applied=null;
         tell("look-bound",m.revision);
-      } catch {told=++navigation;for(const target of targets) window.parent.postMessage({source:"smithable-preview",version:1,type:"look-ready",challenge,navigation,project:lookConfig.project,document:nonce,page:path(),generation,status:"error",detail:{phase:"verify",hydrated:true,css:generation,endpoint:""}},target);}
+      } catch {if (mine !== epoch) return;told=++navigation;for(const target of targets) window.parent.postMessage({source:"smithable-preview",version:1,type:"look-ready",challenge,navigation,project:lookConfig.project,document:nonce,page:path(),generation,status:"error",detail:{phase:"verify",hydrated:true,css:generation,endpoint:""}},target);}
       return;
     }
     const command=parseLookCommand(m);
