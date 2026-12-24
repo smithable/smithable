@@ -24,6 +24,7 @@ import {
 } from "@smithable/core";
 import { apiFields, readCode } from "./api.js";
 import { hasSignIn } from "./auth.js";
+import { wantedCode } from "./data/helpers.js";
 import { fieldUi, liveListWith, windowedLists } from "./data.js";
 import { aggregatedLists, formulasModule, formulasName } from "./formulas.js";
 import { nameColumns, nameFunction } from "./names.js";
@@ -504,9 +505,7 @@ ${sentFields(model)
     o.where
       ? `(r) => ${Object.entries(o.where)
           .map(([k, v]) =>
-            Array.isArray(v)
-              ? `${literal(v)}.includes(r.${k} as string)`
-              : `r.${k} === ${JSON.stringify(v)}`,
+            Array.isArray(v) ? `${literal(v)}.includes(r.${k} as string)` : wantedCode(`r.${k}`, v),
           )
           .join(" && ")}`
       : undefined;

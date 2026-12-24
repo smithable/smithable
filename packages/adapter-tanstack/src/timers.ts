@@ -13,6 +13,7 @@ import {
   type TimerIR,
 } from "@smithable/core";
 import { actionNames } from "./actions.js";
+import { wantedCode, wantedSql } from "./data/helpers.js";
 import {
   dataKey,
   HEADER,
@@ -511,12 +512,11 @@ function conditionCode(
   drizzle: Set<string>,
 ): string[] {
   return Object.entries(where ?? {}).map(([key, value]) => {
-    const column = `${table}.${dataKey(model.fields.find((f) => f.name === key) as FieldIR)}`;
-    if (Array.isArray(value)) {
-      drizzle.add("inArray");
-      return `inArray(${column}, ${JSON.stringify(value)})`;
-    }
-    return `eq(${column}, ${JSON.stringify(value)})`;
+    const field = model.fields.find((f) => f.name === key) as FieldIR;
+    const code = wantedSql(`${table}.${dataKey(field)}`, value, field);
+    for (const name of ["inArray", "isNull", "or"])
+      if (code.includes(`${name}(`)) drizzle.add(name);
+    return code;
   });
 }
 
@@ -526,7 +526,7 @@ function fitsCode(where: Condition, row: string): string {
     .map(([key, value]) =>
       Array.isArray(value)
         ? `${JSON.stringify(value)}.includes(String(${row}.${key}))`
-        : `${row}.${key} === ${JSON.stringify(value)}`,
+        : wantedCode(`${row}.${key}`, value),
     )
     .join(" && ");
 }

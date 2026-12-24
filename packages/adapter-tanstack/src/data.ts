@@ -104,7 +104,7 @@ export { trashModule } from "./data/trash-module.js";
 // modules import one another, and a part loaded first would reach them in another order.
 import { rootInTrashFunction, TRASH_CONSTANTS, usedByFunction } from "./data/delete-together.js";
 import { fieldUi, isMarkdown, refinement } from "./data/fields.js";
-import { firstPart, fits, namedThrough, withClause, wordFits } from "./data/helpers.js";
+import { firstPart, fits, namedThrough, wantedCode, withClause, wordFits } from "./data/helpers.js";
 import { lockOf, systemKeys, withoutSystem } from "./data/record-rules.js";
 import {
   cancelNames,
@@ -953,7 +953,7 @@ export function dataModule(
   const capacityCounted = capacity
     ? [
         `eq(${n.table}.${capacity.per}Id, values.${capacity.per}Id)`,
-        ...Object.entries(capacity.where ?? {}).map((entry) => fits(n.table, entry)),
+        ...Object.entries(capacity.where ?? {}).map((entry) => fits(n.table, entry, model)),
         // What is in the trash holds no place.
         ...(model.trash ? [`isNull(${n.table}.deletedAt)`] : []),
       ]
@@ -1165,6 +1165,15 @@ export function dataModule(
   if (sequencePerOwner(model, auth)) drizzle.push("eq", "isNull");
   if (threadTarget?.trash) drizzle.push("isNull");
   if (reads) drizzle.push("count", "gt", "inArray", "isNotNull", "isNull", "ne", "or");
+  // A condition that wants no takes an empty yes/no too (wantedSql).
+  const wanted = [
+    ...Object.entries(access.read.where ?? {}).map((entry) => fits(n.table, entry, model)),
+    ...Object.entries(occ?.occupies.while ?? {}).map((entry) => fits(n.table, entry, model)),
+    ...[...(capacity ? [model] : []), ...holds].flatMap((m) =>
+      Object.entries(m.capacity?.where ?? {}).map((entry) => fits(tableRef(m), entry, m)),
+    ),
+  ];
+  if (wanted.some((c) => c.startsWith("or("))) drizzle.push("isNull", "or");
   if (articleDates.length) drizzle.push("and", "eq", "gt", "isNotNull", "isNull", "lt", "or");
   if (group.length) drizzle.push("count");
   if ((group.length && [...members, ...loose].some((m) => m.trash)) || roots.length)
@@ -2366,7 +2375,7 @@ function readFunctions(c: ReadBlock): string {
   // condition fits; an owner reads their own too.
   const publicWhere = access.read.where
     ? `and(${Object.entries(access.read.where)
-        .map((entry) => fits(n.table, entry))
+        .map((entry) => fits(n.table, entry, model))
         .join(", ")})`
     : undefined;
   // What the viewer reads as their own: through the record one step away for a through owner
@@ -3179,7 +3188,7 @@ function writeChecksFunction(c: WriteChecksBlock): string {
     const field = c.max.split(".")[1];
     const conditions = [
       `eq(${tn.table}.${c.per}Id, id)`,
-      ...Object.entries(c.where ?? {}).map((entry) => fits(tn.table, entry)),
+      ...Object.entries(c.where ?? {}).map((entry) => fits(tn.table, entry, m)),
       ...(m.trash ? [`isNull(${tn.table}.deletedAt)`] : []),
     ];
     return `
@@ -3209,13 +3218,9 @@ function writeChecksFunction(c: WriteChecksBlock): string {
   const countedJs = capacity?.where
     ? Object.entries(capacity.where)
         .map(([field, wanted]) =>
-          typeof wanted === "boolean"
-            ? wanted
-              ? `r.${field} === true`
-              : `!r.${field}`
-            : Array.isArray(wanted)
-              ? `${JSON.stringify(wanted)}.includes(String(r.${field}))`
-              : `r.${field} === ${JSON.stringify(wanted)}`,
+          Array.isArray(wanted)
+            ? `${JSON.stringify(wanted)}.includes(String(r.${field}))`
+            : wantedCode(`r.${field}`, wanted),
         )
         .join(" && ")
     : "true";
