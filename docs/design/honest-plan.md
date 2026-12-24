@@ -46,8 +46,8 @@ Every answer with operations gains one field the model must fill: `leaves`, what
 
 **Work says which part it is for** (T5217). Where a coder can write the code, each piece of work carries `for`: the places, from 1, of its parts in the same answer's `leaves`. A left-out action gets its own. No words are compared to tell whose a piece is:
 
-- What a later model names for a part takes the place of the earlier work for that part. A part it names no work for keeps its own, one that is done takes its own away, and a part said in other words is one more part, so both keep theirs.
-- *Build the rest* is offered when every part left has work with its number, however many parts there are. A part without any, or a number that points at no part, withholds it.
+- What a later model names for a part takes the place of the earlier work for that part. A part it names no work for keeps its own, one that is done takes its own away, and a part said in other words is one more part, so both keep theirs. Where a later answer makes two parts of one, the earlier work is sure for neither: the plan still tells it, and the offer waits until each of the two has work of its own.
+- *Build the rest* is offered when every part left has work with its number, however many parts there are. A part without any, or a number that points at no part, withholds it. The numbers are read against the leaves as the model gave them, before a left-out action adds its own.
 - One piece without a number, and none of the answer's numbers is read. No rule can tell afterwards what such a piece is for, so its plan is offered to build only where one part is left alone, or where the earlier work still stands for every part.
 
 ```ts
