@@ -41,7 +41,8 @@ function fieldValue<R extends Row>(
 /** The rows as CSV text, a header line first; with a BOM so spreadsheets read it as UTF-8. */
 export function csvOf<R extends Row>(ui: RecordUi<R>, rows: R[], timeZone?: string): string {
   const fields = ui.fields.filter((f) => !SKIPPED.has(f.kind));
-  const shown = ui.compute ? rows.map((row) => ({ ...row, ...ui.compute?.(row) }) as R) : rows;
+  // What the server worked out is kept: a total's related records are not here to add up again.
+  const shown = ui.compute ? rows.map((row) => ({ ...ui.compute?.(row), ...row }) as R) : rows;
   const lines = [
     fields.map((f) => cell(f.label)).join(","),
     ...shown.map((row) => fields.map((f) => cell(fieldValue(f, row, timeZone))).join(",")),
