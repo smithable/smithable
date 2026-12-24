@@ -196,8 +196,12 @@ function SpecEditor({
     return range && jump ? { from: range[0], to: range[1], at: jump.at } : undefined;
   }, [jump]);
   const { diagnostics, roles } = useMemo(
-    () => checkFile(project.files, file, text, plugins, project.ownThemes),
-    [project.files, file, text, plugins, project.ownThemes],
+    () =>
+      plugins
+        ? checkFile(project.files, file, text, plugins, project.ownThemes)
+        : // Not in yet, or one did not load: that is said, not that its section is unknown.
+          { diagnostics: spec.diagnostics ?? [], roles: undefined },
+    [project.files, file, text, plugins, project.ownThemes, spec.diagnostics],
   );
   const errors = diagnostics.filter((d) => d.severity === "error");
   // The problems shown: a new one once typing pauses, so a line half written is not called
