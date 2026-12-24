@@ -244,6 +244,8 @@ function testValue(
     case "file":
       // A stored document's record: the file need not exist for the access rules.
       return `{ file: \`${kebab(model.name)}/\${String(n).padStart(24, "0")}.pdf\`, name: "test.pdf", type: "application/pdf", size: 4, ...receipt(by, "${kebab(model.name)}", "${field.name}", \`${kebab(model.name)}/\${String(n).padStart(24, "0")}.pdf\`) }`;
+    case "sound":
+      return `{ file: \`${kebab(model.name)}/\${String(n).padStart(24, "0")}.mp3\`, name: "test.mp3", type: "audio/mpeg", size: 4, ...receipt(by, "${kebab(model.name)}", "${field.name}", \`${kebab(model.name)}/\${String(n).padStart(24, "0")}.mp3\`) }`;
     case "picture":
       // A stored picture's record: the receipt helper puts its bytes in test storage.
       return `{ file: \`${kebab(model.name)}/\${String(n).padStart(24, "0")}.webp\`, alt: "A test picture", width: 4, height: 3, ...receipt(by, "${kebab(model.name)}", "${field.name}", \`${kebab(model.name)}/\${String(n).padStart(24, "0")}.webp\`) }`;

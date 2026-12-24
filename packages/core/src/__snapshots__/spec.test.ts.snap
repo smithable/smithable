@@ -8862,6 +8862,15 @@ exports[`valid specs > ../../../examples/ultra/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "name": "welcome",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "sound",
+          },
+          "unique": false,
+        },
+        {
           "name": "bookings",
           "required": false,
           "type": {

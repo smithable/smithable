@@ -2,6 +2,7 @@ import {
   type AuthIR,
   emptyContent,
   emptyUx,
+  isSound,
   isUpload,
   kebab,
   partSections,
@@ -594,7 +595,7 @@ function uploadsModule(ir: SpecIR, t: Texts): string {
       .filter(isUpload)
       .map(
         (f) =>
-          `    ${JSON.stringify(f.name)}: { kind: "${storesFiles(f) ? "file" : "picture"}", data: ${n.data}, access: ${n.access}, key: ${JSON.stringify(dataKey(f))}${model.window ? ", windowed: true" : ""} },`,
+          `    ${JSON.stringify(f.name)}: { kind: "${storesFiles(f) ? "file" : "picture"}"${isSound(f) ? ", sound: true" : ""}, data: ${n.data}, access: ${n.access}, key: ${JSON.stringify(dataKey(f))}${model.window ? ", windowed: true" : ""} },`,
       );
     return `  ${JSON.stringify(kebab(model.name))}: {\n${fields.join("\n")}\n  },`;
   });
@@ -604,6 +605,8 @@ ${models.map((m) => `import { ${names(m, t).access}, ${names(m, t).data} } from 
 
 export interface UploadField {
   kind: "picture" | "file";
+  /** It takes sounds, and no documents. */
+  sound?: true;
   data: { get(viewer: Viewer | null, id: number): Promise<unknown>; uses(file: string): boolean };
   access: ModelAccess;
   /** The field's key in a record. */
@@ -1092,6 +1095,10 @@ const SECTION_GENERATORS: SectionGenerator[] = [
           "src/routes/files/$model.$id.$field.$n.ts",
         ],
         used: ({ ir }) => hasUploads(ir),
+      },
+      {
+        files: ["src/kit/SoundInput.tsx"],
+        used: ({ ir }) => ir.models.some((m) => m.fields.some(isSound)),
       },
     ],
     files: ({ ir, t, auth, ux, options }) => [

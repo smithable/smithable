@@ -5075,7 +5075,7 @@ export const invoiceSettable = createInsertSchema(schema.invoices, {
   dueOn: (s) => s.regex(/^\\d{4}-\\d{2}-\\d{2}$/, w.enterValidDate),
   deliveryDate: (s) => s.regex(/^\\d{4}-\\d{2}-\\d{2}$/, w.enterValidDate),
   vatNote: (s) => s.max(10000, w.atMostCharacters(10000)),
-  contract: z.object({ file: z.string().regex(/^invoice\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), receipt: z.string().max(64).optional() }).nullish(),
+  contract: z.object({ file: z.string().regex(/^invoice\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), generated: z.literal(true).optional(), receipt: z.string().max(64).optional() }).nullish(),
 }).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true, deletedAt: true, deletedBy: true, deletedWith: true }).partial({ status: true, sentAt: true });
 /** What a invoice's form sends, checked: never what the app fills. */
 export const invoiceSchema = invoiceSettable.omit({ status: true, sentAt: true });
@@ -9905,7 +9905,7 @@ import { w } from "#/kit/words";
 /** What a tenant may be given: a form's values and what the app fills (an action's set). */
 export const tenantSettable = createInsertSchema(schema.tenants, {
   name: (s) => s.trim().min(1, w.required).max(200, w.atMostCharacters(200)),
-  contract: z.object({ file: z.string().regex(/^tenant\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), receipt: z.string().max(64).optional() }).nullish(),
+  contract: z.object({ file: z.string().regex(/^tenant\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), generated: z.literal(true).optional(), receipt: z.string().max(64).optional() }).nullish(),
 }).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true });
 /** What a tenant's form sends, checked. */
 export const tenantSchema = tenantSettable;

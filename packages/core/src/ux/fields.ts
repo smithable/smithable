@@ -19,7 +19,10 @@ export function inlineFields(target: ModelIR, parent: string): FieldIR[] {
       !f.byApp &&
       f.name !== target.ownedBy &&
       !(f.type.kind === "relation" && f.type.many) &&
-      !(f.type.kind === "scalar" && ["file", "files", "picture", "pictures"].includes(f.type.name)),
+      !(
+        f.type.kind === "scalar" &&
+        ["file", "files", "picture", "pictures", "sound"].includes(f.type.name)
+      ),
   );
 }
 

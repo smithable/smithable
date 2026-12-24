@@ -19,9 +19,11 @@ import { ParseContext } from "./context.js";
 import type { Diagnostic } from "./diagnostics.js";
 import {
   type FieldIR,
+  isSound,
   type ModelIR,
   PICTURES_MAX,
   type SpecIR,
+  storesFiles,
   titleField,
   USER_MODEL,
 } from "./ir.js";
@@ -416,12 +418,12 @@ function sampleValue(
     );
     return undefined;
   }
-  // A document is sent by someone: sample data has none, and a `files` field starts empty.
-  if (field.type.kind === "scalar" && (field.type.name === "file" || field.type.name === "files")) {
+  // A document or a sound is sent by someone: sample data has none, and the field starts empty.
+  if (storesFiles(field)) {
     ctx.error(
       node,
       "invalid-value",
-      `${record}: "${field.name}" is a document, which sample data does not have: leave it out.`,
+      `${record}: "${field.name}" is a ${isSound(field) ? "sound" : "document"}, which sample data does not have: leave it out.`,
     );
     return undefined;
   }

@@ -80,6 +80,7 @@ The byte-identity test over the examples is the guard when these change.
 
 ```ts
 export interface SpecPlugin {
+  for?: number;                                                  // the version of this interface
   key: string;
   description: string;
   schema: JsonSchema;
@@ -140,6 +141,6 @@ Each step is one change with a guard that must be green before and after. The gu
 
 ## 6. Open questions
 
-- Plugin versioning: the version of the interface a plugin is made for, and a `follow` for plugins, are designed in [plugin-version-and-follow.md](plugin-version-and-follow.md), not built. The version of the plugin itself: a taught plugin is pinned by its file in the project; an npm plugin would need `smithable.lock` to record its version. Later.
+- Plugin versioning: the version of the interface a plugin is made for, and a `follow` for plugins, are designed in [plugin-version-and-follow.md](plugin-version-and-follow.md). The version (`for`) is built, `follow` is not. The version of the plugin itself: a taught plugin is pinned by its file in the project; an npm plugin would need `smithable.lock` to record its version. Later.
 - Should `PageIR.pattern` become `{ kind: string; [key: string]: unknown }` for plugin patterns, or stay a closed union with a registry for behaviour? Leaning: closed union until a plugin pattern exists.
 - Hooks in the preview: `daily` needs a scheduler in the dev server. A "run now" button in Studio may be enough; not built.
