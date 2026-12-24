@@ -4921,7 +4921,7 @@ async function marketplaceFlow(dir, base) {
 
     await signInAs(page, base, "admin");
     await open(page, `${base}/?q=Test%20lamp`);
-    await page.getByRole("button", { name: "Test lamp" }).filter({ visible: true }).first().click();
+    await page.getByRole("link", { name: "Test lamp" }).filter({ visible: true }).first().click();
     await page.waitForURL(/\/\d+$/);
     const before = existsSync(outbox)
       ? readdirSync(outbox).filter((f) => !f.startsWith(".")).length
@@ -5112,6 +5112,24 @@ async function painterFlow(dir, base) {
         .first(),
     );
     await page.getByRole("button", { name: "Send enquiry", exact: true }).waitFor();
+
+    // Each job in the page as the server sends it is a link to its own, for whoever follows links
+    // (a search engine), and a click on one opens it without a new document (T5330).
+    const served = await (await fetch(`${base}/jobs`)).text();
+    const linked = (served.match(/<a\b[^>]*>/g) ?? []).filter(
+      (tag) => tag.includes('data-part="record-open"') && /\bhref="\/jobs\/\d+"/.test(tag),
+    );
+    const listed = query(dir, "SELECT count(*) AS n FROM jobs")[0].n;
+    if (new Set(linked.map((tag) => tag.match(/\/jobs\/\d+/)[0])).size !== listed)
+      throw new Error(`/jobs is served with ${linked.length} links to its ${listed} jobs`);
+    await open(page, `${base}/jobs`);
+    await page.evaluate(() => {
+      window.sameDocument = true;
+    });
+    await page.locator('a[data-part="record-open"]:visible').first().click();
+    await page.waitForURL(/\/jobs\/\d+$/);
+    if (!(await page.evaluate(() => window.sameDocument)))
+      throw new Error("a job's link loads a new document");
 
     // open: picture: a card's picture opens whole, steps to the next record's, and closes.
     await open(page, `${base}/jobs`);
