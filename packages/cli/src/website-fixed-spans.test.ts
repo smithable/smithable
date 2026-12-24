@@ -255,6 +255,25 @@ test("beside such a word, a name in the draft or in a changed file still stops (
   }
 });
 
+test("the draft's check says which kind of place stopped it (T5341)", async () => {
+  // "Row Rose" stops where Ask's file reads the field as row.rose: a word of it is the draft's.
+  const rose = await held("Row Rose");
+  expect(draftedIdentityProblem(sources({ field: "rose" }), rose)).toMatch(
+    /^The drafted app names a kind of record/,
+  );
+  for (const change of [{ field: "showId" }, { choice: "show" }, { page: "show" }])
+    expect(draftedIdentityProblem(sources(change), await held()), JSON.stringify(change)).toMatch(
+      /^The drafted app names/,
+    );
+  // The hooks file's own "Daily jobs": beside a field called job its origin is unsure, so it stops,
+  // and no name of the draft is to blame.
+  const said = draftedIdentityProblem(sources({ field: "job" }), await held("Daily Jobs"));
+  expect(said).toMatch(
+    /^Words in a generated file \(src\/generated\/hooks\.ts\) read like a person/,
+  );
+  expect(said).not.toMatch(/daily|jobs/i);
+});
+
 test("a word left unswapped is never proven", () => {
   const inputs = { incoming: "a showroom" };
   const probe = wordProbe(["Com", "Show", "Mark"], inputs, (word) =>
