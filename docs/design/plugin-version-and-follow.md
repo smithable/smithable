@@ -1,6 +1,6 @@
 # A version on the plugin interface, and `follow` for a plugin (design)
 
-Status: 2026-12-23, a design; nothing here is built. It adds two members to `SpecPlugin`, `for` and `follow`. The interface as it is stands in [plugin-interface.md](plugin-interface.md) and is not repeated here. What §1 says happens today was run against the engine of that day, except where it says "read".
+Status: 2026-12-24, a design; of its build steps (§4) step 1 is built, and §1 says how it was before that. It adds two members to `SpecPlugin`, `for` and `follow`. The interface as it is stands in [plugin-interface.md](plugin-interface.md) and is not repeated here. What §1 says happens today was run against the engine of that day, except where it says "read".
 
 **Checkout only.** Both members are read where a plugin is loaded: the CLI, the MCP server and local Studio. Hosted workspaces stay without plugins: they load none, so nothing here runs there, and nothing here is a step towards it.
 
