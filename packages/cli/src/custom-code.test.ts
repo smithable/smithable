@@ -327,6 +327,10 @@ test("src/custom as a link, and a drawing component or a file of types that uses
   renameSync(join(dir, "src/custom"), join(dir, "elsewhere"));
   symlinkSync(join(dir, "elsewhere"), join(dir, "src/custom"));
   expect(news(dir)).toEqual(["link"]);
+  // The drawing components folder as a link is one too.
+  renameSync(join(dir, "src/components/ui"), join(dir, "components"));
+  symlinkSync(join(dir, "components"), join(dir, "src/components/ui"));
+  expect(news(dir)).toEqual(["link", "link"]);
 });
 
 test("what an app had where the first check did not read is written down once, and stays allowed", async () => {
