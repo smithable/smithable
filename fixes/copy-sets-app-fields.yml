@@ -2,7 +2,7 @@ id: copy-sets-app-fields
 title: What a copy action sets on a field the app fills (by app) was left out without a word, so the copy had the field's default.
 severity: fix
 exposure: none
-introduced: unknown
+introduced: d88286a3d
 affects:
   features: [section:actions]
 migration: none

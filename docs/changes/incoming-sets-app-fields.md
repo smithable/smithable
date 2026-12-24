@@ -1,3 +1,0 @@
-### Fixes
-
-- An incoming call or mail that sets a field with `by: app` now stores the value, on the record it makes, on a reply and on the reply's record (`then`). It was left out without a word and the call was answered as made, so the field kept its default. Such a value is now held to the field's type and rules, as on any other field: a call or mail with one that does not fit is refused (422) where it used to be accepted without it, and a `then` that a `locked` or `required` condition refuses is logged and changes nothing on the record. Records made before keep what they have (fix `incoming-sets-app-fields`).

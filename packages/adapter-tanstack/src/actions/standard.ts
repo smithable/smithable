@@ -77,7 +77,7 @@ export function standardActionModule(
     ),
   );
   // The timers load it while the model's own module still loads: its fields are read when asked for.
-  const timed = ir.timers.some((x) => x.run === action.name);
+  const byTimer = timed(action, ir);
   // The ordinary form omits by-app fields. The action can ask for them using the same
   // column refinements on the settable schema, which makes them optional for ordinary writes.
   const asks = asked.length
@@ -93,9 +93,9 @@ export const ${a.askUi}: ModelUi = {
   pluralLabel: ${JSON.stringify(t.action(action))},
   titleField: "id",
   columns: [],
-  ${timed ? "get fields() { return" : "fields:"} [
+  ${byTimer ? "get fields() { return" : "fields:"} [
 ${asked.map((x) => `    ...${named(x.model).ui}.fields.filter((f) => f.name === ${JSON.stringify(x.field)}).map((f) => ({ ...f, ${x.key === x.field ? (x.model === action.on && action.set.some((v) => [v.field, dataKey(modelNamed(ir, action.on).fields.find((f) => f.name === v.field) as FieldIR)].includes(x.field)) ? "locked: undefined, " : "") : `name: ${JSON.stringify(x.key)}, `}${x.fieldSpec.byApp ? "byApp: false, " : ""}text: ${JSON.stringify(labelText(x))} }))${required.has(x.key) ? ".map((f) => ({ ...f, required: true }))" : ""},`).join("\n")}
-  ]${timed ? "; }" : ""},
+  ]${byTimer ? "; }" : ""},
   sections: ${literal(
     [...new Set(asked.filter((x) => x.key !== x.field).map((x) => x.model))].map((m) => ({
       name: m,
@@ -203,15 +203,11 @@ export function standardActionServer(
     const scalar = field.type.kind === "scalar" ? field.type.name : field.type.kind;
     if ("asked" in v) {
       const stored = dataKey(field);
-      const own = key === v.field;
-      const name = JSON.stringify(own ? stored : `${target.name}.${stored}`);
+      const name = JSON.stringify(key === v.field ? stored : `${target.name}.${stored}`);
       if (!timed(action, ir)) return `${stored}: asked[${name}],`;
       // Nobody asked: as if the action did not name it, so no key at all (an empty one would hide a
-      // default from the rules). A copy carries over what copies do, and an edit needs something to save.
-      const kept = action.copy
-        ? !field.byApp && copied(model).includes(stored)
-        : action.set.every((x) => "asked" in x);
-      return own && kept
+      // default from the rules). A copy carries over what copies do.
+      return action.copy && !field.byApp && copied(model).includes(stored)
         ? `${stored}: asked ? asked[${name}] : row.${stored},`
         : `...(asked && { ${stored}: asked[${name}] }),`;
     }

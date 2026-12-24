@@ -2,7 +2,7 @@ id: timer-asked-values
 title: A timer that ran an action whose dialog asks for something was refused where the value is required, although the record had it, and could act without checking that the run was still its own.
 severity: fix
 exposure: none
-introduced: unknown
+introduced: 365c50b07
 affects:
   features: [section:timers]
 migration: none

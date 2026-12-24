@@ -450,8 +450,6 @@ test("a locked field an action asks for only because its change makes it require
   expect(close("src/generated/actions/close.ts")).not.toContain("locked: undefined");
 });
 
-// T3261: the people a User field can hold go only to a role that may change everyone's records;
-// a customer gets none from the server, as page, filter, form or action input.
 test("an action that only adds a record still has something to save on its own", () => {
   const change = (spec: string) =>
     /const checked = (.*)/.exec(
@@ -470,6 +468,8 @@ test("an action that only adds a record still has something to save on its own",
   );
 });
 
+// T3261: the people a User field can hold go only to a role that may change everyone's records;
+// a customer gets none from the server, as page, filter, form or action input.
 test("a role that may not change everyone's records gets no names for a User field", () => {
   const file = generate(
     "assign",
