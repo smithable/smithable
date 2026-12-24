@@ -478,7 +478,8 @@ export const UX_SCHEMA: JsonSchema = {
             type: "object",
             description:
               "A landing page's sections' looks, by section name: a hero's layout, a feature list's columns.",
-            additionalProperties: { oneOf: Object.values(look) },
+            // Not a oneOf: a look several section kinds take (a band, columns) fits several of these.
+            additionalProperties: { anyOf: Object.values(look) },
           },
           header: {
             type: "object",
