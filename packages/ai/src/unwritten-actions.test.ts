@@ -121,11 +121,19 @@ describe("an action whose code nobody has written", () => {
     expect(rest(operations(owner, check, fax), later)).toBeUndefined();
     const spoken = { ...later, leaves: [left, { part: 1 }] };
     expect(rest(operations(owner, check), spoken)).toBeUndefined();
-    expect(rest(operations(owner, check), { ...spoken, work: [faxed, faxed] })).toBeUndefined();
     const placed = { does: "Ask.", place: "action", at: "action:checkWebsites", steps: [check] };
-    expect(
-      rest(operations(owner, check), { ...spoken, work: [faxed, placed] })?.places,
-    ).toHaveLength(2);
+    // A part that is new beside it: which of the two the places are for is not said.
+    expect(rest(operations(owner, check), { ...spoken, work: [faxed, placed] })).toBeUndefined();
+    // Two parts by number: two places may both be for the first, and are sure only when kept.
+    const numbered = { ...operations(owner), leaves: [{ part: 1 }, { part: 2 }] };
+    const log = step("addAction", { action: "logChecks", intent: "Keep each check." });
+    const logged = { does: "Log.", place: "action", at: "action:logChecks", steps: [log] };
+    const two = (...work: unknown[]) =>
+      rest(operations(owner, check, fax), { ...numbered, work })?.places.map(({ at }) => at);
+    expect(two(placed, logged)).toBeUndefined();
+    expect(two(faxed, faxed)).toBeUndefined();
+    expect(two(placed, faxed)).toEqual(["action:checkWebsites", "action:sendFax"]);
+    expect(two(placed, logged, faxed)).toHaveLength(3);
     // One answer that names the part itself, in the action's own words.
     const once = { ...both, leaves: [{ wants, why: "It needs code." }, left], work: [faxed] };
     expect(rest(once)).toBeUndefined();
@@ -186,6 +194,20 @@ describe("an action whose code nobody has written", () => {
       faxed,
       ask,
     ]);
+  });
+
+  test("is not built alone where a part beside it has no work, or may have none", () => {
+    const siren = { wants: "a siren", why: "Nothing makes a sound." };
+    const horn = { does: "Sound it.", place: "action", at: "action:siren" };
+    const sound = { ...horn, steps: [step("addAction", { action: "siren", intent: "Sound." })] };
+    const places = (leaves: unknown[], work: unknown[]) =>
+      rest({ ...operations(owner, check), leaves, work })?.places.map(({ at }) => at);
+    expect(places([siren], [])).toBeUndefined();
+    expect(places([siren], [sound])).toEqual(["action:siren", "action:checkWebsites"]);
+    expect(places([siren, { wants: "a flag", why: "No." }], [sound])).toBeUndefined();
+    const named = { wants: "whether they answer", why: "checkWebsites needs code." };
+    expect(places([siren, named], [])).toBeUndefined();
+    expect(places([named], [])).toEqual(["action:checkWebsites"]);
   });
 
   test("settles nothing, though a step of the same kind stays", () => {

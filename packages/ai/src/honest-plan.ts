@@ -145,13 +145,20 @@ export function namedAfter(before: Named, answer: PlanAnswer, steps: readonly st
   if (!gaps.length) return NOTHING_NAMED;
   const work = workOf(answer);
   // This answer's work takes the place of the earlier one's, so a part it does not speak of has lost
-  // its own, and so has one it leaves when it names fewer places than parts: building the rest would
-  // leave that part out.
+  // its own. And no work says which part it is for: with several left, two places may both serve the
+  // first, so they are sure to be covered only when every earlier place is kept and no part is new.
+  const among = (parts: readonly { wants: string }[], wants: string) =>
+    parts.some((part) => sameWords(part.wants, wants));
   const lost =
     work.length > 0 &&
     before.work.length > 0 &&
-    (new Set(work.map(({ at, does }) => at ?? does)).size < left.length ||
-      silent.some((gap) => !left.some(({ wants }) => sameWords(gap.wants, wants))));
+    (silent.some(({ wants }) => !among(left, wants)) ||
+      (left.length > 1 &&
+        !(
+          new Set(before.work.map(({ at }) => at)).size >= before.gaps.length &&
+          before.work.every((old) => old.at && work.some(({ at }) => at === old.at)) &&
+          left.every(({ part, wants }) => part || among(before.gaps, wants))
+        )));
   // It stands while any part is left: which of them a later answer means is not sure from its words.
   const short = before.short || lost || list(answer.leaves).some((item) => fields(item).short);
   const lacks = short ? { short: true as const } : {};

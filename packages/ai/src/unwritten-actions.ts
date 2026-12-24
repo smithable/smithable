@@ -94,6 +94,11 @@ export function withoutUnwritten<
   });
   const homeless = parts.filter((part) => !placed.some((names) => names.includes(part)));
   const unnamed = work.filter(({ at }, i) => !at && !placed[i]?.length);
+  // A part of its own beside the actions needs work of its own, and with more than one of them no
+  // work says which it is for: then the actions would be built and that part left out.
+  const others = own.filter(({ names }) => !names.length).length;
+  const elsewhere = work.filter((_, i) => !placed[i]?.length).length;
+  const uncovered = others > 1 || elsewhere < others;
   const enough = unnamed.length >= homeless.filter((part) => !unsaid.includes(part)).length;
   const gone = new Set([...actions, ...dropped.map(({ step }) => step)].map(({ op }) => op));
   return {
@@ -109,7 +114,7 @@ export function withoutUnwritten<
     leaves: [
       ...own.map(({ leaf, names }) => {
         const lost = names.map((part) => part.with).join("");
-        return lost
+        return lost || (uncovered && names.length)
           ? {
               ...(leaf as object),
               why: `${(leaf as { why?: unknown }).why ?? ""}${lost}`,
@@ -121,7 +126,7 @@ export function withoutUnwritten<
         wants: part.wants,
         why: `It needs code that nobody has written yet: Smithable has no step of its own for it.${part.with}`,
         // Built alone, the action would have nothing that runs it.
-        ...(part.with ? { short: true } : {}),
+        ...(part.with || uncovered ? { short: true } : {}),
       })),
     ],
     work: [
