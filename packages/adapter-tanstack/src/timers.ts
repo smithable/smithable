@@ -276,7 +276,7 @@ const ${camel(timer.name)}Timer: ClockTimer = {
   return `${HEADER}import { ${[...drizzle].sort().join(", ")} } from "drizzle-orm";${aliased ? '\nimport { alias } from "drizzle-orm/sqlite-core";' : ""}
 import { db } from "#/db";
 ${SCHEMA_IMPORT}
-import type { Viewer } from "#/kit/access";
+import { Conflict, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
 import { log } from "#/kit/log.server";
 import { now as clockNow } from "#/kit/now";
@@ -334,8 +334,8 @@ function take(run: Due, model: string | undefined): Date | undefined {
     : undefined;
 }
 
-/** Thrown inside a timer's write when its run is no longer its own (T2245). Exported for the app's own tests. */
-export class NotOurs extends Error {}
+/** Thrown inside a timer's write when its run is no longer its own (T2245); a Conflict, which the write passes on as it is. Exported for the app's own tests. */
+export class NotOurs extends Conflict {}
 /** The check a timer's write makes first, inside its own transaction. */
 type Owned = (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void;
 
