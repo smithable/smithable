@@ -1,0 +1,8 @@
+id: role-mail-nobody
+title: A mail for a role that no user has yet was dropped without a word in Activity.
+severity: fix
+exposure: An enquiry that came in before anybody had the role was saved, but nobody was told and nothing said so.
+introduced: unknown
+affects:
+  features: [section:outgoing]
+migration: none
