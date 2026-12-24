@@ -93,7 +93,7 @@ const sameWording = (said: string, earlier: string) => {
   return now.length > 0 && places.has(now.length);
 };
 
-const sameWords = (one: string, other: string) =>
+export const sameWords = (one: string, other: string) =>
   wordsOf(one).join(" ") === wordsOf(other).join(" ");
 
 /** The work an answer names. A line that says nothing, or no place code can go, is none. */
@@ -144,14 +144,15 @@ export function namedAfter(before: Named, answer: PlanAnswer, steps: readonly st
       gaps.push({ wants, why: why || NO_REASON });
   if (!gaps.length) return NOTHING_NAMED;
   const work = workOf(answer);
-  // This answer's work takes the place of the earlier one's, so a part it does not speak of has lost
-  // its own. And no work says which part it is for: with several left, two places may both serve the
-  // first, so they are sure to be covered only when every earlier place is kept and no part is new.
+  // This answer's work takes the place of the earlier one's, if it had any, so a part it does not
+  // speak of has none. And no work says which part it is for: with several left, two places may both
+  // serve the first, so they are sure to be covered only when every earlier place is kept and no part
+  // is new.
   const among = (parts: readonly { wants: string }[], wants: string) =>
     parts.some((part) => sameWords(part.wants, wants));
   const lost =
     work.length > 0 &&
-    before.work.length > 0 &&
+    before.gaps.length > 0 &&
     (silent.some(({ wants }) => !among(left, wants)) ||
       (left.length > 1 &&
         !(

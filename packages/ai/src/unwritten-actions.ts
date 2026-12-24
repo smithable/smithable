@@ -4,7 +4,7 @@
 // needs custom code, by what the action is in the app and never by its words.
 import { applyOperation, type ProjectFiles, validateSpec } from "@smithable/core";
 import { operationsOf } from "./answer-operations.js";
-import { type PlanAnswer, workOf } from "./honest-plan.js";
+import { type PlanAnswer, sameWords, workOf } from "./honest-plan.js";
 
 const customActions = (files: ProjectFiles) => {
   const { ir } = validateSpec(
@@ -75,31 +75,34 @@ export function withoutUnwritten<
       step: { op: action.op, args: action.args },
     };
   });
-  // A part the answer itself leaves to the action, by its name, is not said a second time.
+  // A part the answer itself leaves to the action, by its name, is not said a second time. It is
+  // that action and nothing else only by its name alone or in its own words.
   const own = list(answer.leaves).map((leaf) => {
     const { wants, why } = (leaf ?? {}) as { wants?: unknown; why?: unknown };
     const words = wordsOf(`${wants} ${why}`);
-    return { leaf, names: parts.filter(({ name }) => words.includes(name)) };
+    const same = parts.filter((part) => wants === part.name || sameWords(`${wants}`, part.wants));
+    const itself = same.length > 0;
+    return {
+      leaf,
+      itself,
+      names: itself ? same : parts.filter(({ name }) => words.includes(name)),
+    };
   });
   const unsaid = parts.filter((part) => !own.some(({ names }) => names.includes(part)));
   // Its work for one action is no work for another it leaves. What is built goes by "at" (buildOf),
-  // so that says which one it is for; without it the steps do, and only then the words. Work that
-  // says no place and names none may be for the ones left over, if there is enough of it.
+  // so that says which one it is for, and without it the steps do: its words may only mention one.
   const work = workOf(answer);
-  const placed = work.map(({ does, at, steps = [] }) => {
-    if (at) return parts.filter((part) => at === part.at || at === part.name);
-    const makes = parts.filter(({ name }) => steps.some(({ args }) => args.action === name));
-    const words = wordsOf(does);
-    return makes.length ? makes : parts.filter(({ name }) => words.includes(name));
-  });
+  const placed = work.map(({ at, steps = [] }) =>
+    parts.filter(({ at: place, name }) =>
+      at ? at === place || at === name : steps.some(({ args }) => args.action === name),
+    ),
+  );
   const homeless = parts.filter((part) => !placed.some((names) => names.includes(part)));
-  const unnamed = work.filter(({ at }, i) => !at && !placed[i]?.length);
-  // A part of its own beside the actions needs work of its own, and with more than one of them no
-  // work says which it is for: then the actions would be built and that part left out.
-  const others = own.filter(({ names }) => !names.length).length;
-  const elsewhere = work.filter((_, i) => !placed[i]?.length).length;
-  const uncovered = others > 1 || elsewhere < others;
-  const enough = unnamed.length >= homeless.filter((part) => !unsaid.includes(part)).length;
+  // Work that says no place is for the action only where nothing else is left.
+  const told =
+    parts.length === 1 && !unsaid.length && work.some(({ at }, i) => !at && !placed[i]?.length);
+  // No work says it is for a part beside the actions: they would be built and that part left out.
+  const uncovered = own.some(({ itself }) => !itself);
   const gone = new Set([...actions, ...dropped.map(({ step }) => step)].map(({ op }) => op));
   return {
     ...answer,
@@ -132,14 +135,12 @@ export function withoutUnwritten<
     work: [
       ...work,
       // Where its code goes and the step that adds it are for building the rest.
-      ...(enough ? homeless.filter((part) => unsaid.includes(part)) : homeless).map(
-        ({ wants, at, step }) => ({
-          does: wants,
-          place: "action",
-          at,
-          steps: [step],
-        }),
-      ),
+      ...(told ? [] : homeless).map(({ wants, at, step }) => ({
+        does: wants,
+        place: "action",
+        at,
+        steps: [step],
+      })),
     ],
   };
 }

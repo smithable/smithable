@@ -133,6 +133,15 @@ describe("an action whose code nobody has written", () => {
     expect(two(placed, logged)).toBeUndefined();
     expect(two(faxed, faxed)).toBeUndefined();
     expect(two(placed, faxed)).toEqual(["action:checkWebsites", "action:sendFax"]);
+    // Nor when the earlier answer had no work at all.
+    const bare = { ...operations(owner), leaves: [{ wants: "a siren" }, { wants: "a flag" }] };
+    expect(rest(bare, { ...numbered, work: [logged] })).toBeUndefined();
+    expect(
+      rest(
+        { ...bare, leaves: [{ wants: "a siren" }] },
+        { ...numbered, leaves: [{ part: 1 }], work: [logged] },
+      )?.places,
+    ).toHaveLength(1);
     expect(two(placed, logged, faxed)).toHaveLength(3);
     // One answer that names the part itself, in the action's own words.
     const once = { ...both, leaves: [{ wants, why: "It needs code." }, left], work: [faxed] };
@@ -156,13 +165,20 @@ describe("an action whose code nobody has written", () => {
     const answer = {
       ...operations(owner, check, fax),
       leaves: [
-        { wants: "whether they answer", why: "checkWebsites needs code." },
-        { wants: "a fax", why: "sendFax needs code." },
+        { wants: "checkWebsites", why: "It needs code." },
+        { wants: "sendFax", why: "It needs code." },
       ],
     };
     const places = (work: unknown[]) => rest({ ...answer, work })?.places.map(({ at }) => at);
     const both = ["action:sendFax", "action:checkWebsites"];
     expect(places([faxed])).toEqual(both);
+    // A reason that speaks of the other action does not leave that one out of the parts.
+    const first = { ...answer.leaves[0], why: "It needs code, as sendFax does." };
+    const parts = withoutUnwritten(files("status"), { ...answer, leaves: [first] }).leaves;
+    expect(parts).toHaveLength(2);
+    // Named only in the reason, it may be another part that is meant.
+    const reason = { ...answer.leaves[0], wants: "an export", why: "After checkWebsites." };
+    expect(rest({ ...answer, leaves: [reason, answer.leaves[1]], work: [faxed] })).toBeUndefined();
     // Where it goes says which one it is for, whatever its words mention.
     const after = { ...faxed, does: "Fax owners after checkWebsites runs." };
     expect(places([after])).toEqual(both);
@@ -188,26 +204,29 @@ describe("an action whose code nobody has written", () => {
       work: [{ does: "Ask each address.", place: "action" }],
     });
     expect(one.work).toHaveLength(3);
-    // Work that names no action is taken for the one left over.
+    // Work that says no place may be for either: only with one part left is it sure whose it is.
     const ask = { does: "Ask each address.", place: "action" };
-    expect(withoutUnwritten(files("status"), { ...answer, work: [faxed, ask] }).work).toEqual([
-      faxed,
-      ask,
-    ]);
+    const work = [faxed, ask];
+    expect(withoutUnwritten(files("status"), { ...answer, work }).work).toHaveLength(3);
+    const alone = { ...operations(owner, check), leaves: [answer.leaves[0]], work: [ask] };
+    expect(withoutUnwritten(files("status"), alone).work).toEqual([ask]);
   });
 
-  test("is not built alone where a part beside it has no work, or may have none", () => {
+  test("is not built where another part is left beside it", () => {
     const siren = { wants: "a siren", why: "Nothing makes a sound." };
     const horn = { does: "Sound it.", place: "action", at: "action:siren" };
     const sound = { ...horn, steps: [step("addAction", { action: "siren", intent: "Sound." })] };
     const places = (leaves: unknown[], work: unknown[]) =>
       rest({ ...operations(owner, check), leaves, work })?.places.map(({ at }) => at);
     expect(places([siren], [])).toBeUndefined();
-    expect(places([siren], [sound])).toEqual(["action:siren", "action:checkWebsites"]);
-    expect(places([siren, { wants: "a flag", why: "No." }], [sound])).toBeUndefined();
-    const named = { wants: "whether they answer", why: "checkWebsites needs code." };
-    expect(places([siren, named], [])).toBeUndefined();
-    expect(places([named], [])).toEqual(["action:checkWebsites"]);
+    expect(places([siren], [sound])).toBeUndefined();
+    // Its reason, or its own words, may speak of the action and mean something else.
+    expect(places([{ wants: "an export", why: "checkWebsites comes first." }], [])).toBeUndefined();
+    expect(places([{ wants: "an export after checkWebsites", why: "" }], [])).toBeUndefined();
+    // The action itself, by its name or in its own words, is no other part.
+    const built = ["action:checkWebsites"];
+    expect(places([{ wants: "checkWebsites", why: "Code." }], [])).toEqual(built);
+    expect(places([{ wants: check.args.intent, why: "Code." }], [])).toEqual(built);
   });
 
   test("settles nothing, though a step of the same kind stays", () => {
