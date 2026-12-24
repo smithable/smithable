@@ -14,6 +14,7 @@ import {
   type Provider,
   parsePolicy,
   partOf,
+  proposeByRule,
   proposeChange,
   type ResponseStore,
   route,
@@ -329,7 +330,10 @@ export function folderStore(folder: string, from?: string): FolderStore {
   };
 }
 
-/** The model's proposal for a request, dry-run against the project; nothing is applied. */
+/**
+ * The proposal for a request, dry-run against the project; nothing is applied. With `rulesOnly` no
+ * model is asked: undefined, and nothing logged, when the rules do not settle it.
+ */
 export async function proposeFor(
   dir: string,
   io: Io,
@@ -338,7 +342,7 @@ export async function proposeFor(
   around: Pick<
     Parameters<typeof proposeChange>[0],
     "conversation" | "docs" | "dictated" | "onCloser"
-  > = {},
+  > & { rulesOnly?: boolean } = {},
 ): Promise<Proposal | undefined> {
   const { ir, auth, content, ux } = loadSpec(dir, io);
   if (!ir || !auth) return undefined;
@@ -364,7 +368,8 @@ export async function proposeFor(
   const held = heldBack(configured, parsePolicy(process.env.SMITHABLE_AI_POLICY));
   const irOf = (text: string) =>
     validateSpec({ path: "smithable.yml", text }, { plugins: files.plugins }).ir;
-  const proposal = await proposeChange({
+  const { rulesOnly, ...rest } = around;
+  const options: Parameters<typeof proposeChange>[0] = {
     request,
     files,
     context,
@@ -375,13 +380,15 @@ export async function proposeFor(
     kit: kitSummary(),
     app,
     builds: canBuild(),
-    ...around,
+    ...rest,
     // What only the project's data can tell: a new required field on a table with rows.
     check: (before, after, effects) => {
       const [was, will] = [irOf(before.spec), irOf(after.spec)];
       return was && will ? requiredButEmpty(dir, was, will, effects) : undefined;
     },
-  });
+  };
+  const proposal = rulesOnly ? proposeByRule(options) : await proposeChange(options);
+  if (!proposal) return undefined;
   const steps =
     proposal.kind === "change"
       ? proposal.operations

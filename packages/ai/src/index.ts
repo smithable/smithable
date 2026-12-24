@@ -39,7 +39,7 @@ export type { PickedPictures, PictureCredit, PictureEntry } from "./pictures.js"
 export { eligiblePictures, pickPictures } from "./pictures.js";
 export { A_FORM, photosToAdd, type Unkept, unkeptPromises } from "./promises.js";
 export type { Proposal, ProposedOperation } from "./propose.js";
-export { type BuildSteps, buildOf, plainSchema, proposeChange } from "./propose.js";
+export { type BuildSteps, buildOf, plainSchema, proposeByRule, proposeChange } from "./propose.js";
 export type {
   Completion,
   CompletionRequest,
