@@ -1,4 +1,7 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+
+// csv-read.ts is core's csv.ts, copied into each app (scripts/embed.mjs).
+vi.mock("./csv-read", () => import("../../core/src/csv.js"));
 
 // The kit's csv.ts, as the generated apps get it (a path the build does not follow).
 const path: string = "../templates/src/kit/csv.ts";

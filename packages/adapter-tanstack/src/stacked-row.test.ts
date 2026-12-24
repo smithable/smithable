@@ -2,6 +2,9 @@
 // or it rearranges the page the server sent and React draws it again.
 import { expect, test, vi } from "vitest";
 
+// csv-read.ts is core's csv.ts, copied into each app (scripts/embed.mjs).
+vi.mock("./csv-read", () => import("../../core/src/csv.js"));
+
 type Props = Record<string, unknown>;
 type Element = { type: unknown; props: Props };
 

@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { validateContent } from "./content.js";
+import { guarded } from "./csv.js";
 import { parseCsv, readRecords } from "./records.js";
 import { validateSpec } from "./spec.js";
 
@@ -129,4 +130,20 @@ models:
     { name: "Bike", addedOn: "2026-11-30", dueOn: "2026-12-06" },
     { name: "Rack", addedOn: "2026-12-04", dueOn: "2026-12-06" },
   ]);
+});
+
+test.each([
+  "=1+1",
+  "+358 40 123 4567",
+  "- call back",
+  "@handle",
+  "  +123",
+  "'+123",
+  "'abc",
+  "-12.50",
+])("%j comes back from an app's export as it was (T5336)", (text) => {
+  // As the app's export writes it: one apostrophe more where unguard takes one off.
+  const cell = guarded(text) ? `'${text}` : text;
+  const read = readRecords(`name\r\n"${cell}"\r\n`, customer as NonNullable<typeof customer>);
+  expect(read.rows).toEqual([{ name: text }]);
 });
