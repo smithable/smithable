@@ -34,6 +34,17 @@ const holds = (outer: HTMLElement, inner: HTMLElement) => {
   return false;
 };
 
+/**
+ * Labels only a screen reader says ("Close", "Show more"), kept apart as buttons are (T5341): two
+ * of them in a row are two controls. Other attributes, and a label after one, are read as before.
+ */
+export const separatedLabels = (attributes: { key: string; value: string }[]): string[] =>
+  attributes.map(({ key, value }, i) =>
+    key === "aria-label" && attributes[i - 1]?.key === key && opensLabel(value)
+      ? `${MARK} ${value}`
+      : value,
+  );
+
 /** The page's text with the marks in; the tree is left as it was. */
 export function separatedText(
   root: HTMLElement,
