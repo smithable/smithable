@@ -131,15 +131,15 @@ test("where people make their own account, an enquiry may be theirs once signed 
   expect(names(open, "Neighbours sell things. Visitors send us an enquiry.")).toEqual([FORM]);
 });
 
-test("the app's own description is a promise too, whatever was asked", () => {
-  const says = SPEC.replace(
-    "  name: Bare",
-    "  name: Bare\n  description: Our work, with a contact form.",
-  );
-  expect(names({ ...bare, "smithable.yml": says }, "A site for boats.")).toEqual([FORM]);
-  // Unless the person kept that form to some.
+test("the app's own description is a promise too, but never of a form: a model wrote it", () => {
+  const says = (description: string) => ({
+    ...bare,
+    "smithable.yml": SPEC.replace("  name: Bare", `  name: Bare\n  description: ${description}`),
+  });
+  expect(names(says("Our work, with photos."), "A site for boats.")).toEqual([PHOTOS]);
+  expect(names(says("Our work, with a contact form."), "A site for boats.")).toEqual([]);
   const members = "A site for boats. The contact form is for members.";
-  expect(names({ ...bare, "smithable.yml": says }, members)).toEqual([]);
+  expect(names(says("Our work, with a contact form."), members)).toEqual([]);
 });
 
 test.each([
@@ -163,6 +163,12 @@ test.each([
   "A site with a contact form. Staff edit the news.",
   "A site for our firm. Visitors send an enquiry. The team signs in to read what came.",
   "Staff fill in a feedback form. There is also a contact form.",
+  "Staff fill in a feedback form, and visitors get a contact form.",
+  "Visitors get a contact form, and staff fill in a feedback form.",
+  "Members have a feedback form, staff an enquiry form, and visitors a contact form.",
+  "Visitors can send an enquiry if they need help from our team.",
+  "Visitors can send an enquiry, if they need help from our team.",
+  "Visitors use the contact form when they want our crew to call.",
   "Personalen loggar in. Besökare skickar en förfrågan, och personalen svarar.",
 ])("a word for the team silences only its own clause: %s", (text) => {
   expect(names(bare, text)).toEqual([FORM]);
@@ -173,6 +179,9 @@ test.each([
   "A public site for a club. Add a contact form, members only.",
   "A public site for a club. Add a contact form, which only staff may open.",
   "Once signed in, visitors can send an enquiry.",
+  "A public site for a club. Staff fill in a feedback form, and members get a contact form.",
+  "A public site for a club. People can send an enquiry if they are on our team.",
+  "When staff fill in the contact form, visitors read our news.",
   "Members can log in, read the news, and send an enquiry.",
   "Members get a calendar, a price list and a contact form.",
   "Visitors read our news. Add a contact form. Photos of boats too. The contact form is for members.",
@@ -898,11 +907,8 @@ test("what visitors are promised is there only on a page they may open", () => {
 });
 
 test("a long description hides nothing that comes after it", () => {
-  const says = SPEC.replace(
-    "  name: Bare",
-    "  name: Bare\n  description: Our work, with a contact form.",
-  );
-  const long = `${"We build roofs. ".repeat(5000)}\n\nAnswers:\n- Should it show photos? Yes\n- And? ${"roofs ".repeat(5000)}`;
+  const says = SPEC.replace("  name: Bare", "  name: Bare\n  description: Our work, with photos.");
+  const long = `${"We build roofs. ".repeat(5000)}\n\nAnswers:\n- Should visitors get a contact form? Yes\n- And? ${"roofs ".repeat(5000)}`;
   expect(names({ ...bare, "smithable.yml": says }, long)).toEqual([FORM, PHOTOS]);
 });
 
