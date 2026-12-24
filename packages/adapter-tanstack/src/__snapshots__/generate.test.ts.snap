@@ -15056,7 +15056,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Keys.tsx": "ef953ff5 kit",
   "src/kit/ModelForm.tsx": "94f1263b kit",
-  "src/kit/ModelTable.tsx": "d40cd535 kit",
+  "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -24027,7 +24027,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/ModelForm.tsx": "94f1263b kit",
-  "src/kit/ModelTable.tsx": "d40cd535 kit",
+  "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -41035,7 +41035,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
   "src/kit/ModelForm.tsx": "94f1263b kit",
-  "src/kit/ModelTable.tsx": "d40cd535 kit",
+  "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -48893,6 +48893,7 @@ function ProjectsPage() {
         emptyMessage={q || Object.values(values).some(Boolean) ? "No projects match the search and filters." : undefined}
         emptyAction={newButton || undefined}
         onOpen={(row) => navigate({ to: "/projects/$id", params: { id: String(row.id) } })}
+        href={(row) => \`/projects/\${row.id}\`}
       />
     </>
   );
@@ -50384,7 +50385,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/ModelForm.tsx": "94f1263b kit",
-  "src/kit/ModelTable.tsx": "d40cd535 kit",
+  "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -50474,7 +50475,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/index.tsx": "9b0e63e8 generated",
   "src/routes/privacy/index.tsx": "6d5d532b generated",
   "src/routes/projects/$id.tsx": "6f15bf32 generated",
-  "src/routes/projects/index.tsx": "6a1457ce generated",
+  "src/routes/projects/index.tsx": "6f0bd5e9 generated",
   "src/routes/projects/new.tsx": "3bbf2923 generated",
   "src/routes/robots[.]txt.ts": "11965935 generated",
   "src/routes/services/$id.tsx": "e03608a3 generated",
@@ -55659,6 +55660,7 @@ function PeoplePage() {
         emptyMessage={q || Object.values(values).some(Boolean) ? "No employees match the search and filters." : undefined}
         emptyAction={newButton || undefined}
         onOpen={(row) => navigate({ to: "/people/$id", params: { id: String(row.id) } })}
+        href={(row) => \`/people/\${row.id}\`}
       />
     </>
   );
@@ -56831,7 +56833,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/ModelForm.tsx": "94f1263b kit",
-  "src/kit/ModelTable.tsx": "d40cd535 kit",
+  "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -56914,7 +56916,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/messages/index.tsx": "a9b121f1 generated",
   "src/routes/messages/new.tsx": "09a8fde8 generated",
   "src/routes/people/$id.tsx": "d65c9f36 generated",
-  "src/routes/people/index.tsx": "e79c8c74 generated",
+  "src/routes/people/index.tsx": "3c6e9178 generated",
   "src/routes/people/new.tsx": "9be71cdd generated",
   "src/routes/privacy/index.tsx": "6fe857b5 generated",
   "src/routes/robots[.]txt.ts": "2a450a7d generated",
@@ -67643,7 +67645,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/MergeDialog.tsx": "9794e745 kit",
   "src/kit/ModelForm.tsx": "94f1263b kit",
-  "src/kit/ModelTable.tsx": "d40cd535 kit",
+  "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -79046,7 +79048,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/ModelForm.tsx": "94f1263b kit",
-  "src/kit/ModelTable.tsx": "d40cd535 kit",
+  "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Onboarding.tsx": "b68216f0 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -90947,6 +90949,7 @@ function StopsPage() {
         emptyMessage={q || Object.values(values).some(Boolean) ? "No stops match the search and filters." : undefined}
         emptyAction={newButton || undefined}
         onOpen={(row) => navigate({ to: "/stops/$id", params: { id: String(row.id) } })}
+        href={(row) => \`/stops/\${row.id}\`}
       />
     </>
   );
@@ -92028,7 +92031,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/ModelForm.tsx": "94f1263b kit",
-  "src/kit/ModelTable.tsx": "d40cd535 kit",
+  "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/OrderPage.tsx": "6b58f0ca kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -92137,7 +92140,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/sign-in.tsx": "11f3b277 generated",
   "src/routes/sitemap[.]xml.ts": "2e83acd6 generated",
   "src/routes/stops/$id.tsx": "857c7cd6 generated",
-  "src/routes/stops/index.tsx": "a68ea293 generated",
+  "src/routes/stops/index.tsx": "348966c5 generated",
   "src/routes/stops/new.tsx": "18b933d1 generated",
   "src/routes/team/activity.tsx": "fbc125ec generated",
   "src/routes/team/index.tsx": "d0aa5bca generated",
@@ -96457,6 +96460,7 @@ function CatalogPage() {
         emptyMessage={q || Object.values(values).some(Boolean) ? "No items match the search and filters." : view === "saved" ? "No saved items yet: the heart on one saves it." : undefined}
         emptyAction={newButton || undefined}
         onOpen={(row) => navigate({ to: "/$id", params: { id: String(row.id) } })}
+        href={(row) => \`/\${row.id}\`}
       />
     </>
   );
@@ -97982,7 +97986,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/ModelForm.tsx": "94f1263b kit",
-  "src/kit/ModelTable.tsx": "d40cd535 kit",
+  "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -98076,7 +98080,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/files/$model.$id.$field.$n.ts": "b0179832 kit",
   "src/routes/files/$model.$id.$field.ts": "15dfae02 kit",
   "src/routes/health.ts": "362c9904 kit",
-  "src/routes/index.tsx": "efad08ad generated",
+  "src/routes/index.tsx": "91bc7735 generated",
   "src/routes/my-items/$id.tsx": "28cd403a generated",
   "src/routes/my-items/index.tsx": "131555d3 generated",
   "src/routes/my-items/new.tsx": "d513e438 generated",
@@ -104935,6 +104939,7 @@ function JobsPage() {
         emptyMessage={q || Object.values(values).some(Boolean) ? "No jobs match the search and filters." : undefined}
         emptyAction={newButton || undefined}
         onOpen={(row) => navigate({ to: "/jobs/$id", params: { id: String(row.id) } })}
+        href={(row) => \`/jobs/\${row.id}\`}
       />
     </>
   );
@@ -106171,7 +106176,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/ModelForm.tsx": "94f1263b kit",
-  "src/kit/ModelTable.tsx": "d40cd535 kit",
+  "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -106264,7 +106269,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/health.ts": "0fd7a064 kit",
   "src/routes/index.tsx": "a010abf6 generated",
   "src/routes/jobs/$id.tsx": "a53291ed generated",
-  "src/routes/jobs/index.tsx": "f572964f generated",
+  "src/routes/jobs/index.tsx": "920f1df2 generated",
   "src/routes/jobs/new.tsx": "2bba833f generated",
   "src/routes/privacy/index.tsx": "a6f55d13 generated",
   "src/routes/robots[.]txt.ts": "e65ef773 generated",
@@ -107497,7 +107502,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/ModelForm.tsx": "94f1263b kit",
-  "src/kit/ModelTable.tsx": "d40cd535 kit",
+  "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -111350,6 +111355,7 @@ function ItemsPage() {
         emptyMessage={q || Object.values(values).some(Boolean) ? "No items match the search and filters." : undefined}
         emptyAction={newButton || undefined}
         onOpen={(row) => navigate({ to: "/items/$id", params: { id: String(row.id) } })}
+        href={(row) => \`/items/\${row.id}\`}
       />
     </>
   );
@@ -112132,7 +112138,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/ModelForm.tsx": "94f1263b kit",
-  "src/kit/ModelTable.tsx": "d40cd535 kit",
+  "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -112223,7 +112229,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/index.tsx": "d1b8d3ba generated",
   "src/routes/items/$id.tsx": "90120f55 generated",
-  "src/routes/items/index.tsx": "50f460fc generated",
+  "src/routes/items/index.tsx": "6196a873 generated",
   "src/routes/items/new.tsx": "a6974492 generated",
   "src/routes/robots[.]txt.ts": "472c1e51 generated",
   "src/routes/sign-in.tsx": "563d1820 generated",
@@ -120478,7 +120484,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/ModelForm.tsx": "94f1263b kit",
-  "src/kit/ModelTable.tsx": "d40cd535 kit",
+  "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -136162,7 +136168,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
   "src/kit/ModelForm.tsx": "94f1263b kit",
-  "src/kit/ModelTable.tsx": "d40cd535 kit",
+  "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -145117,7 +145123,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/ModelForm.tsx": "94f1263b kit",
-  "src/kit/ModelTable.tsx": "d40cd535 kit",
+  "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -178824,6 +178830,7 @@ function KitsPage() {
         emptyMessage={q || Object.values(values).some(Boolean) ? "No repair kits match the search and filters." : undefined}
         emptyAction={newButton || undefined}
         onOpen={(row) => navigate({ to: "/kits/$id", params: { id: String(row.id) } })}
+        href={(row) => \`/kits/\${row.id}\`}
       />
     </>
   );
@@ -179441,6 +179448,7 @@ function EmployeePage() {
           rows={row.sessions}
           hide={["mentorId"]}
           onOpen={(item) => navigate({ to: "/sessions/$id", params: { id: String(item.id) } })}
+          href={(item) => \`/sessions/\${item.id}\`}
           emptyAction={canAdd?.sessions && allows(pageAccess["sessions"], viewer) && (
               <Link to="/sessions/new" search={{ mentor: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne("session")}
@@ -179586,6 +179594,7 @@ function PeoplePage() {
         emptyMessage={q || Object.values(values).some(Boolean) ? "No employees match the search and filters." : undefined}
         emptyAction={newButton || undefined}
         onOpen={(row) => navigate({ to: "/people/$id", params: { id: String(row.id) } })}
+        href={(row) => \`/people/\${row.id}\`}
       />
     </>
   );
@@ -181150,6 +181159,7 @@ function SessionsPage() {
         emptyMessage={q || Object.values(values).some(Boolean) ? "No sessions match the search and filters." : view === "saved" ? "No saved sessions yet: the heart on one saves it." : undefined}
         emptyAction={newButton || undefined}
         onOpen={(row) => navigate({ to: "/sessions/$id", params: { id: String(row.id) } })}
+        href={(row) => \`/sessions/\${row.id}\`}
       />
     </>
   );
@@ -186389,7 +186399,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
   "src/kit/ModelForm.tsx": "94f1263b kit",
-  "src/kit/ModelTable.tsx": "d40cd535 kit",
+  "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Onboarding.tsx": "b68216f0 kit",
   "src/kit/OrderPage.tsx": "6b58f0ca kit",
@@ -186540,7 +186550,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/kit-orders/index.tsx": "692fef23 generated",
   "src/routes/kit-orders/new.tsx": "064d8087 generated",
   "src/routes/kits/$id.tsx": "a456f315 generated",
-  "src/routes/kits/index.tsx": "f5db5b64 generated",
+  "src/routes/kits/index.tsx": "bdda75e6 generated",
   "src/routes/kits/new.tsx": "370dda6e generated",
   "src/routes/mcp.ts": "7c8c0be0 generated",
   "src/routes/messages/$id.tsx": "e675aff8 generated",
@@ -186549,8 +186559,8 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/payments/$id.back.tsx": "689c9cf2 generated",
   "src/routes/payments/fake.$id.tsx": "f8e46614 generated",
   "src/routes/payments/index.tsx": "edae8a1f generated",
-  "src/routes/people/$id.tsx": "488358b7 generated",
-  "src/routes/people/index.tsx": "e79c8c74 generated",
+  "src/routes/people/$id.tsx": "696f06dd generated",
+  "src/routes/people/index.tsx": "3c6e9178 generated",
   "src/routes/people/new.tsx": "9be71cdd generated",
   "src/routes/privacy/index.tsx": "8a2f1408 generated",
   "src/routes/profile/index.tsx": "4e2668cb generated",
@@ -186566,7 +186576,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/saved-sessions/new.tsx": "26e410c5 generated",
   "src/routes/services/index.tsx": "39452879 generated",
   "src/routes/sessions/$id.tsx": "63163c69 generated",
-  "src/routes/sessions/index.tsx": "e4af712d generated",
+  "src/routes/sessions/index.tsx": "67124bc7 generated",
   "src/routes/sessions/new.tsx": "2381ea0f generated",
   "src/routes/sign-in.tsx": "1dedd1c4 generated",
   "src/routes/sitemap[.]xml.ts": "d693fe98 generated",

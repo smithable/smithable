@@ -1,0 +1,8 @@
+id: public-list-links
+title: A list on a page visitors may open led to its records by buttons, so a search engine that follows links did not find the records' own pages; each record's name is now a link.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/ModelTable.tsx]
+migration: none

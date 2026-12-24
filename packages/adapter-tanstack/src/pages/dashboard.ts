@@ -26,6 +26,7 @@ import {
   literal,
   modelNamed,
   names,
+  opensAt,
   shownTitle,
   type Texts,
   titleField,
@@ -165,7 +166,7 @@ export function dashboardParts(
           rows={data.${item.name}}${
             target
               ? `
-          onOpen={(row) => navigate({ to: ${JSON.stringify(join(target.route, "$id"))}, params: { id: String(row.id) } })}`
+          ${opensAt(target.route, "row", model, auth, [page, target]).join("\n          ")}`
               : ""
           }
         />

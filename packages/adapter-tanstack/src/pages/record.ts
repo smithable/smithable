@@ -51,6 +51,7 @@ import {
   mergeActions,
   modelNamed,
   names,
+  opensAt,
   optionsFor,
   ownerArg,
   ownerKey,
@@ -446,13 +447,14 @@ export function detailRoute(
       .filter((f) => f.type.model === model.name)
       .map(dataKey);
     // A related record opens on its own page; inside a data page, in the data page.
-    const targetRoute = within
-      ? within.models.includes(target.name)
-        ? dataRoute(within, target.name)
-        : undefined
-      : ir.pages.find((p) => pageModel(p) === target.name)?.route;
+    const targetPage = within ? undefined : ir.pages.find((p) => pageModel(p) === target.name);
+    const targetRoute = within?.models.includes(target.name)
+      ? dataRoute(within, target.name)
+      : targetPage?.route;
     const open = targetRoute
-      ? `\n          onOpen={(item) => navigate({ to: ${JSON.stringify(join(targetRoute, "$id"))}, params: { id: String(item.id) } })}`
+      ? opensAt(targetRoute, "item", target, auth, targetPage && [page, targetPage])
+          .map((line) => `\n          ${line}`)
+          .join("")
       : "";
     const label = t.field(model, field).label ?? humanize(field.name);
     // "Add line" on an invoice, for whoever may create one: the new form with this record filled

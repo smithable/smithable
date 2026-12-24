@@ -24,6 +24,7 @@ import {
 } from "#/components/ui/table";
 import { cn } from "#/lib/utils";
 import { AiMarked, type PictureKind } from "./AiMark";
+import { AppLink } from "./AppLink";
 import { csvName, csvOf, download } from "./csv";
 import { pictureSet, versioned } from "./file-address";
 import { displayValue, formatValue, numberText } from "./format";
@@ -39,6 +40,11 @@ interface ModelTableProps<R extends Row> {
   rows: R[];
   /** Opens a row; without it rows are not clickable. */
   onOpen?: (row: R) => void;
+  /**
+   * The address a row opens at, on a page visitors see: its name is then a real link in the served
+   * page, so that whoever follows links, as a search engine does, finds the record.
+   */
+  href?: (row: R) => string;
   /** Columns to leave out, e.g. the reference back to the record a list belongs to. */
   hide?: (keyof R & string)[];
   /** Shown when there are no records, e.g. a "New …" button. */
@@ -205,6 +211,7 @@ export function ModelTable<R extends Row>({
   app,
   rows,
   onOpen,
+  href,
   hide = [],
   emptyAction,
   emptyMessage,
@@ -468,24 +475,37 @@ export function ModelTable<R extends Row>({
     const tone = field.choices?.find((c) => c.value === displayValue(field, row))?.tone;
     return <Badge variant={tone}>{text}</Badge>;
   };
-  // Opening a record is a real button (keyboard and screen readers), stretched over the row.
-  const open = (row: R, children: React.ReactNode, className?: string) =>
-    onOpen ? (
+  // Opening a record is a real button or link (keyboard and screen readers), stretched over the row.
+  const open = (row: R, children: React.ReactNode, className?: string) => {
+    const look = cn(
+      "cursor-pointer text-left font-semibold outline-none after:absolute after:inset-0 focus-visible:after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring",
+      className,
+    );
+    if (href)
+      return (
+        <AppLink
+          href={href(row)}
+          data-part="record-open"
+          data-record-id={String(row.id)}
+          className={cn("inline-block", look)}
+        >
+          {children}
+        </AppLink>
+      );
+    return onOpen ? (
       <button
         type="button"
         data-part="record-open"
         data-record-id={String(row.id)}
         onClick={() => onOpen(row)}
-        className={cn(
-          "cursor-pointer text-left font-semibold outline-none after:absolute after:inset-0 focus-visible:after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring",
-          className,
-        )}
+        className={look}
       >
         {children}
       </button>
     ) : (
       children
     );
+  };
   // A record's checkbox; shift-click sets the range from the last one clicked to its state. On a
   // card its label is the 44 by 44 a finger needs, and the box keeps its size.
   const check = (row: R, index: number, size = "size-4", target = "contents") =>

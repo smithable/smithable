@@ -662,6 +662,27 @@ export function closedToVisitors(page: PageIR, model: ModelIR, auth: AuthIR | un
 }
 
 /**
+ * How a table's rows open their records at `route`: by its onOpen and, where visitors may open both
+ * the page that shows the table and the record's own (`pages`; a data page has none), by a real
+ * link too (ModelTable's href).
+ */
+export function opensAt(
+  route: string,
+  row: string,
+  model: ModelIR,
+  auth: AuthIR | undefined,
+  pages: PageIR[] | undefined,
+): string[] {
+  const visitors = pages?.every(
+    (p) => !auth || (pageAccess(p, auth).public && !closedToVisitors(p, model, auth)),
+  );
+  return [
+    `onOpen={(${row}) => navigate({ to: ${JSON.stringify(join(route, "$id"))}, params: { id: String(${row}.id) } })}`,
+    ...(visitors ? [`href={(${row}) => \`${templateText(join(route, ""))}\${${row}.id}\`}`] : []),
+  ];
+}
+
+/**
  * A text as a JSX attribute's value: a plain one as a string, as always; one with quotes, a
  * backslash or a line break in braces, since an attribute string keeps escapes as written.
  */

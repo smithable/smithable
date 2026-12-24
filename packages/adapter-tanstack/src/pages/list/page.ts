@@ -42,6 +42,7 @@ import {
   longTitle,
   mergeActions,
   names,
+  opensAt,
   ownerArg,
   paramsUsed,
   quotedText,
@@ -648,7 +649,7 @@ ${
               : ""
         }
         emptyAction={newButton || undefined}
-        onOpen={(row) => navigate({ to: ${JSON.stringify(join(page.route, "$id"))}, params: { id: String(row.id) } })}
+        ${opensAt(page.route, "row", model, auth, within ? undefined : [page]).join("\n        ")}
       />${
         trash
           ? `
