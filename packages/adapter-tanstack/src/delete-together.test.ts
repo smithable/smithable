@@ -270,6 +270,8 @@ test("in a trash it holds the record, what goes along with it, and both for good
   // Several at once: the held stay, and what went to the trash with them.
   at("const deleted = customerData.eraseFree(viewer, rows.map((row) => row.id));");
   at("return customerData.eraseFree(null, old, true);");
+  // All the held at once, not one a try: a trash with many of them is still emptied in a moment.
+  at("![...customerData.goesWith(id)].some((record) => held.has(record))");
   expect(file("src/generated/order.server.ts")).toContain(
     ".filter((row) => !(row.deletedWith && rootInTrash(row.deletedWith)))",
   );
@@ -298,6 +300,6 @@ test("without such a reference nothing of it is written", () => {
   const file = generate("trash: true");
   expect(file("src/generated/needed.server.ts")).toBe("");
   expect(file("src/generated/customer.server.ts")).not.toMatch(
-    /keepNeeded|whatNeeds|inUseFacts|[hH]eldBy/,
+    /keepNeeded|whatNeeds|StillNeeded|[hH]eldBy/,
   );
 });

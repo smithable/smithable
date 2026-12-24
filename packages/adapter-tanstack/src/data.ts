@@ -3923,7 +3923,7 @@ ${traceImports(model, ir)}${((composedName(model) || lined) && referenced) || by
   )
   .join(
     "",
-  )}${longTitle(model) ? 'import { titleOf } from "#/kit/format";\n' : ""}${mails ? `${OUTGOING_IMPORT}\n` : ""}${filteredBy || ((referenced || paged) && titleColumn !== "id") || (paged && (searched.length || nameSearch.some((c) => c.includes("contains(")))) ? `import { contains } from "#/kit/search";\n` : ""}import { BadInput${needed.length && trashing ? ", inUseFacts" : ""} } from "#/kit/refusal";
+  )}${longTitle(model) ? 'import { titleOf } from "#/kit/format";\n' : ""}${mails ? `${OUTGOING_IMPORT}\n` : ""}${filteredBy || ((referenced || paged) && titleColumn !== "id") || (paged && (searched.length || nameSearch.some((c) => c.includes("contains(")))) ? `import { contains } from "#/kit/search";\n` : ""}import { BadInput } from "#/kit/refusal";
 ${fitting ? 'import { fits } from "#/kit/model";\n' : ""}${paged ? 'import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";\n' : ""}import { w } from "#/kit/words";
 ${pictures.length ? `import { ${[...(singles.length || pictureLists.length ? ["deletePicture", "dropCopies"] : []), ...(docSingles.length || docLists.length ? ["deleteFile"] : [])].join(", ")} } from "#/kit/uploads";\n` : ""}${model.fields.some(isUpload) ? 'import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";\n' : ""}${model.review && signedIn ? 'import { tellReviewers } from "#/kit/review-mail.server";\n' : ""}${capacity?.closes || capacity?.cancelUntil ? 'import { now } from "#/kit/now";\n' : ""}${payEntry ? 'import { askPayment } from "#/kit/payments.server";\n' : ""}${sends ? `import { ${trashing ? "endLinks, " : ""}removeCopies } from "#/kit/view.server";\n` : ""}${userFields(model).some((f) => f.name !== model.ownedBy) ? 'import { userChoices } from "./user-choices.server";\n' : ""}import { afterChange, afterDelete } from "./hooks";
 ${occ ? occupiesImports() : ""}${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model.name)}.closes";\n` : ""}${unmerge ? unmergeImports(ir, model, t, sending) : ""}${[
@@ -3941,7 +3941,7 @@ ${formulas ? `import { ${[...(formulaDefaults.length ? [defaultsName(model)] : [
   .map((m) => `import { ${formulasName(m)} } from "${formulasModule(m)}";\n`)
   .join(
     "",
-  )}${counted.length ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${needed.length ? `import { ${trashing ? `holders, keepFilled, ${needed.includes(model) || together ? "keepNeeded, " : ""}whatHolds, whatNeeds` : "keepFilled, whatNeeds"} } from "./needed.server";\n` : ""}${trashing ? 'import "./trash.server";\n' : ""}${ir.timers.length ? 'import "./timers.server";\n' : ""}`;
+  )}${counted.length ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${needed.length ? `import { ${trashing ? `holders, keepFilled, ${needed.includes(model) || together ? "keepNeeded, " : ""}StillNeeded, whatHolds, whatNeeds` : "keepFilled, whatNeeds"} } from "./needed.server";\n` : ""}${trashing ? 'import "./trash.server";\n' : ""}${ir.timers.length ? 'import "./timers.server";\n' : ""}`;
 }
 
 /** count: how many records the viewer may read, for a data page's overview. */
@@ -4086,24 +4086,23 @@ ${members
 ${
   needed.length
     ? `
+  /** What is removed for good when this is, itself among them ("${model.name}:12"): it holds nothing. */
+  goesWith(id: number): Set<string> {${members.some((m) => m.trash) ? "\n    const ids = [id];" : ""}
+    return new Set([\`${model.name}:\${id}\`${members
+      .filter((m) => m.trash)
+      .map((m) => {
+        const tm = tableRef(m);
+        return `, ...db.select({ id: ${tm}.id }).from(${tm}).where(and(isNotNull(${tm}.deletedAt), ${pointsAt(m.name, [m.name])})).all().map((r) => \`${m.name}:\${r.id}\`)`;
+      })
+      .join("")}]);
+  },
+
   /** What requires each of these in the trash, or what would go with it, as it is now ("2 invoices"): it stays past its thirty days. */
   heldBy(shown: number[]): Map<number, string> {
     const holding = db.transaction((tx) => whatHolds(tx, [${needed.map((m) => (m === model ? `[${JSON.stringify(m.name)}, shown]` : inTrash(m))).join(", ")}]));
     const held = new Map<number, string>();
     for (const id of holding.length ? shown : []) {
-      ${
-        members.some((m) => m.trash)
-          ? `const ids = [id];
-      // What goes when it does holds nothing.
-      const goes = new Set([\`${model.name}:\${id}\`${members
-        .filter((m) => m.trash)
-        .map((m) => {
-          const tm = tableRef(m);
-          return `, ...db.select({ id: ${tm}.id }).from(${tm}).where(and(isNotNull(${tm}.deletedAt), ${pointsAt(m.name, [m.name])})).all().map((r) => \`${m.name}:\${r.id}\`)`;
-        })
-        .join("")}]);`
-          : `const goes = new Set([\`${model.name}:\${id}\`]);`
-      }
+      const goes = ${self}.goesWith(id);
       const its = holding.filter((x) => goes.has(\`\${x.need.model}:\${x.id}\`) && !goes.has(\`\${x.need.by}:\${x.record}\`));
       if (its.length) held.set(id, holders(its));
     }
@@ -4174,25 +4173,15 @@ ${
     ? `
   /** erase, without those a record still requires, which stay: how many went; refused when none can. */
   eraseFree(viewer: Viewer | null, ids: number[], app = false): number {
-    // Whether erasing these takes the record along.
-    const takes: Record<string, (ids: number[], id: number) => boolean> = {
-${needed
-  .map((m) => {
-    const tm = tableRef(m);
-    return m === model
-      ? `      ${m.name}: (ids, id) => ids.includes(id),`
-      : `      ${m.name}: (ids, id) => !!db.select({ id: ${tm}.id }).from(${tm}).where(and(eq(${tm}.id, id), ${pointsAt(m.name, [m.name])})).get(),`;
-  })
-  .join("\n")}
-    };
     let left = ids;
     for (;;)
       try {
         ${self}.erase(viewer, left, app);
         return left.length;
       } catch (error) {
-        const held = inUseFacts(error);
-        const free = held ? left.filter((id) => !takes[held.model]?.([id], held.id)) : left;
+        // All that is held at once: what holds it stays, whatever else goes.
+        const held = error instanceof StillNeeded ? error.records : new Set<string>();
+        const free = held.size ? left.filter((id) => ![...${self}.goesWith(id)].some((record) => held.has(record))) : left;
         if (!free.length || free.length === left.length) throw error;
         left = free;
       }
@@ -4265,7 +4254,7 @@ ${
     ? `    try {
       return ${self}.eraseFree(null, old, true);
     } catch (error) {
-      if (!inUseFacts(error)) throw error;
+      if (!(error instanceof StillNeeded)) throw error;
       return 0;
     }`
     : `    ${self}.erase(null, old, true);

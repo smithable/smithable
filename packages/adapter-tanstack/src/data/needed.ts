@@ -159,14 +159,30 @@ function byKind(its: Pointed[]) {
   }));
 }
 
-/** Refuses with the facts when any of these records requires what it pointed to, naming the first of those. */
+${
+  trashing
+    ? `/** A refusal for what is still required, with each such record ("Customer:12"), for a removal of several to leave them. */
+export class StillNeeded extends Conflict {
+  readonly #records: Set<string>;
+  constructor(message: string, records: Set<string>) {
+    super(message);
+    this.#records = records;
+  }
+  get records(): Set<string> {
+    return this.#records;
+  }
+}
+
+`
+    : ""
+}/** Refuses with the facts when any of these records requires what it pointed to, naming the first of those. */
 function refuse(tx: Tx, pointed: Pointed[], which: Which): void {
   const left = required(tx, pointed, which);
   const first = left[0];
   if (!first) return;
   const { need: { model }, id, title } = first;
   const by = byKind(left.filter((x) => x.need.model === model && x.id === id)).map((e) => ({ ...e, from: model, depth: 1 }));
-  throw new Conflict(\`in-use:\${JSON.stringify({ id, title, model, label: uiOf(model)?.label, with: by, loose: [], together: false, missing: [] })}\`);
+  throw new ${trashing ? "StillNeeded" : "Conflict"}(\`in-use:\${JSON.stringify({ id, title, model, label: uiOf(model)?.label, with: by, loose: [], together: false, missing: [] })}\`${trashing ? `, new Set(left.map((x) => \`\${x.need.model}:\${x.id}\`))` : ""});
 }
 
 const pointing = (tx: Tx, model: string, ids: Ids, by?: string[]): Pointed[] =>
