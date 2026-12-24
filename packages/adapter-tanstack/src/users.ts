@@ -43,6 +43,14 @@ function userUses(ir: SpecIR, auth: AuthIR, t: Texts) {
   });
 }
 
+/** Whether giving a person's records to someone can meet a unique value they already have. */
+function heldOnce(ir: SpecIR, auth: AuthIR, t: Texts): boolean {
+  const held = new Set(userUses(ir, auth, t).map((u) => u.model));
+  return ir.models.some(
+    (m) => held.has(m.name) && (m.unique?.length || m.fields.some((f) => f.unique || f.sequence)),
+  );
+}
+
 /** The users page's id (there is one). */
 function usersPage(ir: SpecIR): string {
   const page = ir.pages.find((p) => p.pattern.kind === "users");
@@ -345,7 +353,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
-  const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
+  const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
@@ -356,7 +364,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   mayGrant(by, target.role);
   if (target.role === "admin" && admins() === 1)
     throw new Error("The last administrator cannot be removed.");
-  try {
+  ${heldOnce(ir, auth, t) ? 'let giving = "";\n  ' : ""}try {
     db.transaction((tx) => {${
       hasKeys(ir, auth)
         ? `
@@ -373,7 +381,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
 ${uses
   .map(
     (u) => `
-      {
+      {${heldOnce(ir, auth, t) ? `\n        giving = ${JSON.stringify(u.noun[1])};` : ""}
         const moved = ${u.required ? "heir ? " : ""}tx.update(${u.table}).set({ ${u.column}: ${u.required ? "heir.id" : "heir?.id ?? null"} }).where(eq(${u.table}.${u.column}, userId)).returning({ id: ${u.table}.id }).all()${u.required ? " : []" : ""};
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: ${JSON.stringify(u.model)}, details: { column: ${JSON.stringify(u.column)}, user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }`,
@@ -387,7 +395,13 @@ ${uses
     });
   } catch (error) {
     if (error instanceof Error && error.message.includes("FOREIGN KEY constraint failed"))
-      throw new Error(\`\${target.name} is still named in records: choose someone to give them to.\`);
+      throw new Error(\`\${target.name} is still named in records: choose someone to give them to.\`);${
+        heldOnce(ir, auth, t)
+          ? `
+    if (heir && error instanceof Error && error.message.includes("UNIQUE constraint failed"))
+      throw new Error(\`\${heir.name} cannot take over the \${giving}: a value that must be unique would be there twice. Choose someone else, or change it first.\`);`
+          : ""
+      }
     throw error;
   }
 }
