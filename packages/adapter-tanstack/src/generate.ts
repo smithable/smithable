@@ -519,6 +519,10 @@ if (typeof document !== "undefined") languageFrom(() => shown);`,
     // The recipients are the group's (above), never none; the mail and the push are sent inside
     // its language. A `continue` would now be inside the callback.
     [
+      /( {4}for \(const \[spoken, to\] of groups\)\n[\s\S]*?) {4}\/\/ Whom it goes to, first: .*\n {4}const to = .*\n {4}if \(!to\.length && (.*\n) {4}if \(!to\.length\) continue;\n/,
+      "    if (!groups.size && $2$1",
+    ],
+    [
       "    // Whom it goes to, first: with nobody to send to, a value that cannot be worked out refuses nothing.\n    const to = entry.to(tx, record);\n    if (!to.length) continue;\n",
       "",
     ],
