@@ -163,7 +163,8 @@ export function refusalText(refusals: ImportRefusal[]): string {
 
 /**
  * Adds the prepared records in one transaction, owned by `owner`; on the first that the
- * database refuses (a unique value taken), none, with that record's line.
+ * database refuses (a unique value taken), none, with that record's line. Every record is
+ * added and last changed at `now`, by which undo knows them (ImportedRows).
  */
 function insertImportHere(
   dir: string,
@@ -171,9 +172,9 @@ function insertImportHere(
   ir: SpecIR,
   auth: AuthIR,
   owner: string | null,
+  now = Date.now(),
 ): void {
   const db = new DatabaseSync(databasePath(dir), { timeout: BUSY_MS });
-  const now = Date.now();
   db.exec("BEGIN");
   try {
     prepared.rows.forEach((row, i) => {

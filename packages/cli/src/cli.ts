@@ -166,20 +166,17 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
   }
   // Records from a CSV file (A 238): the importRecords operation, as one would say it.
   if (command === "import") {
-    if (!args[0] || !args[1]) {
+    const { model, file, rest } = importWords(argv);
+    if (!model || !file) {
       io.err(
         "import takes the kind of record and the file: smithable import Customer customers.csv\n",
       );
       return 2;
     }
-    return op(
-      values.dir ?? ".",
-      io,
-      "importRecords",
-      // After "import <model> <file>", wherever --dir and the like stand.
-      [args[0], "--from", args[1], ...operationWords(argv.slice(argv.indexOf(args[1]) + 1))],
-      { yes: values.yes === true, verify: "change" },
-    );
+    return op(values.dir ?? ".", io, "importRecords", [model, "--from", file, ...rest], {
+      yes: values.yes === true,
+      verify: "change",
+    });
   }
   if (command === "op") {
     const depth = values.verify ?? "change";
@@ -810,10 +807,51 @@ function parse(argv: string[]) {
   ) as ReturnType<typeof parseArgs<typeof CONFIG>>;
 }
 
-/** The words after `op`, without the options every command has (--yes, --setup, --dir, --help). */
+/** The words after `op`, without the options every command has. */
 function operationWords(argv: string[]): string[] {
+  return withoutCommon(argv.slice(argv.indexOf("op") + 1));
+}
+
+/**
+ * What `import` was given: the kind of record, the file, and everything else as the operation
+ * takes it. Its options may stand anywhere, also before the names (`import --dry-run Customer
+ * c.csv`), so they are told from the names here, and none is dropped: the operation refuses one it
+ * does not know. They go last, where one without a value cannot take a name for its value.
+ */
+function importWords(argv: string[]): { model?: string; file?: string; rest: string[] } {
+  const words = withoutCommon(argv);
+  const names: string[] = [];
+  const options: string[] = [];
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i] as string;
+    if (word === "--") {
+      names.push(...words.slice(i + 1));
+      break;
+    }
+    if (!word.startsWith("--")) {
+      names.push(word);
+      continue;
+    }
+    options.push(word);
+    const next = words[i + 1];
+    if (next === undefined || next.startsWith("--")) continue;
+    if (
+      ["--map", "--from", "--text"].includes(word) ||
+      (word === "--dry-run" && ["true", "false"].includes(next))
+    ) {
+      options.push(next);
+      i++;
+    }
+  }
+  // The first name is the command itself.
+  const [, model, file, ...more] = names;
+  return { model, file, rest: [...more, ...options] };
+}
+
+/** Words without the options every command has (--yes, --setup, --dir, --help). */
+function withoutCommon(argv: string[]): string[] {
   const words: string[] = [];
-  for (let i = argv.indexOf("op") + 1; i < argv.length; i++) {
+  for (let i = 0; i < argv.length; i++) {
     const word = argv[i] as string;
     if (word === "--dir" || word === "--verify") i++;
     else if (!/^(--yes|--setup|--json|--help|-h|--dir=.*|--verify=.*)$/.test(word))
