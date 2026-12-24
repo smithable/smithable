@@ -486,7 +486,12 @@ test("a sound field: stored as a document is, with its own input and player, and
   const plain = app("paper: file");
   expect(plain("src/kit/SoundInput.tsx")).toBeUndefined();
   expect(plain("src/generated/uploads.ts")).not.toContain("sound: true");
-  expect(plain("src/generated/stop.schema.ts")).not.toContain("generated: z.literal(true)");
+  // The two store the same, so that a field changed from one to the other loses nothing at a save.
+  const rule = (code?: string) => /(?:voice|paper): (z\.object.*)/.exec(code ?? "")?.[1];
+  expect(rule(plain("src/generated/stop.schema.ts"))).toBeDefined();
+  expect(rule(plain("src/generated/stop.schema.ts"))).toBe(
+    rule(at("src/generated/stop.schema.ts")),
+  );
 });
 
 test("a required picture's sample rows are inserted only with their picture", () => {

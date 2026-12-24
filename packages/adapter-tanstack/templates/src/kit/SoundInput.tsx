@@ -1,6 +1,6 @@
-// Smithable app kit: a sound on a record (a voice, a tune): chosen and stored as a document is
-// (src/kit/FileInput.tsx, src/kit/uploads.ts), and played by the browser's own player from the
-// record's address, so it is heard exactly by whoever may read the record.
+// Smithable app kit: a sound on a record, chosen as a document is and played on its page. It is
+// stored as one too (src/kit/FileInput.tsx, src/kit/uploads.ts), and the browser's own player takes
+// it from the record's address, so it is heard exactly by whoever may read the record.
 import { FileInput, type FileValue } from "./FileInput";
 import { versioned } from "./file-address";
 import { fileSize } from "./format";
