@@ -49,6 +49,32 @@ test("a change of everyone's records leaves out a reference the role may not rea
   );
 });
 
+test("a person whom only one record may name is another one for each", () => {
+  const { ir } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Desks }
+models:
+  Desk: { fields: { name: string!, person: { type: User, required: true, unique: app } } }
+  Profile: { ownedBy: person, fields: { person: { type: User, required: true, unique: app }, about: text } }
+  Note: { fields: { name: string!, person: User! } }
+`,
+  });
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: shared\n",
+    },
+    ir as SpecIR,
+  ).auth as AuthIR;
+  const source = accessTestSource(ir as SpecIR, auth, [], emptyUx());
+  const values = (model: string) => source.split(`function ${model}Values(`)[1]?.split("\n}")[0];
+  expect(values("desk")).toContain('personId: signedIn("member").id');
+  expect(values("note")).toContain("personId: owner ?? stranger.id");
+  // One record of an owner at a time.
+  expect(source.split('describe("Profile"')[1]).toContain("await isolatedFixture(");
+});
+
 test("the same where records are unique by more than one field", () => {
   const unique = visits.replace("Visit: {", "Visit: { unique: [[what, pet]],");
   const roles = "  staff: { read: [Visit], write: [Visit] }\n";
