@@ -23,7 +23,13 @@ import {
   YamlEditor,
 } from "@smithable/core";
 import { answerOf, operationsOf } from "./answer-operations.js";
-import { type Assumption, type Draft, type SpecFiles, themeGuidance } from "./draft.js";
+import {
+  type Assumption,
+  checkSpecFiles,
+  type Draft,
+  type SpecFiles,
+  themeGuidance,
+} from "./draft.js";
 import {
   closeShared,
   dropClosedShortcuts,
@@ -57,7 +63,7 @@ import {
 import { untranslated } from "./draft-translations.js";
 import { languageNote, otherLanguages, textLanguage } from "./language.js";
 import { A_FORM, REACHES, unkeptPromises } from "./promises.js";
-import { type Provider, REPAIRS, type Usage } from "./provider.js";
+import { ModelTimeoutError, type Provider, REPAIRS, type Usage } from "./provider.js";
 
 export {
   closeShared,
@@ -699,6 +705,50 @@ const toFiles = (files: ProjectFiles): SpecFiles => ({
   ),
 });
 
+/**
+ * Whether a failed call may well succeed when it is made again: the service answered with a fault
+ * of its own (5xx), the connection dropped, or the model took too long.
+ */
+function passing(error: unknown): boolean {
+  if (error instanceof ModelTimeoutError) return true;
+  if (!(error instanceof Error)) return false;
+  if (error.name === "TimeoutError") return true;
+  // Every provider says a refusal as "<name> answered <status>: <body>"; the first is its own.
+  const status = / answered (\d{3})\b/.exec(error.message)?.[1];
+  if (status) return status.startsWith("5");
+  const { code, cause } = error as { code?: unknown; cause?: { code?: unknown } };
+  return (
+    // What fetch says of a connection that failed, and of one that dropped during the answer.
+    (error instanceof TypeError && /^(?:fetch failed|terminated)$/.test(error.message)) ||
+    / stopped sending before its answer was finished/.test(error.message) ||
+    [code, cause?.code].some((c) =>
+      /^(?:ECONNRESET|ECONNREFUSED|EPIPE|ETIMEDOUT|UND_ERR_SOCKET|UND_ERR_CONNECT_TIMEOUT)$/.test(
+        String(c),
+      ),
+    )
+  );
+}
+
+/** Refused steps as a model is told of them, with the arguments of those it has only seen named. */
+const refusalsText = (refused: Refusal[], unshown: AnyOperation[]) =>
+  `These operations were refused:\n${refused.map((r) => `${JSON.stringify(r.step)}\n  Reason: ${r.message}`).join("\n")}${unshown.length ? `\n\nTheir arguments:\n${unshown.map((op) => `- ${op.name}: ${argumentsOf(op)}`).join("\n")}` : ""}`;
+
+/** What a step was about, for the person who is told that it was left out. */
+const droppedText = ({ step, message }: Refusal) => {
+  const { action, model, field, page } = step.args;
+  const what = action ?? page ?? (model ? (field ? `${model}.${field}` : model) : "");
+  return `${step.op} ${String(what)}: ${message}`;
+};
+
+/** What a model had applied when its calls failed: the next one goes on from there. */
+interface Unfinished {
+  files: ProjectFiles;
+  done: Step[];
+  refused: Refusal[];
+  unsent: Refusal[];
+  assumptions: Assumption[];
+}
+
 /** At most this many operations in one draft. */
 const MAX_OPERATIONS = 160;
 
@@ -713,7 +763,8 @@ export type DraftHarness = "critique" | "vote3";
 /**
  * Drafts a project as operations from the description, with the strongest allowed model
  * first. An operation that cannot be applied goes back to the model with its reason and what
- * was applied before it; the model answers with that one corrected and the rest.
+ * was applied before it; the model answers with that one corrected and the rest. When a later
+ * call fails, what was applied is kept: returned when it is a valid app, else the next model's start.
  */
 export async function draftProjectByOperations(options: {
   description: string;
@@ -767,18 +818,31 @@ export async function draftProjectByOperations(options: {
   const shape = example
     ? `\n\nThe ${options.starter?.name} starter, the example for this kind of app:${example}${fence("smithable.auth.yml")}`
     : "";
+  /** The listed-only operations refused for their arguments, which this model has not been sent. */
+  const unshownIn = (refused: Refusal[], shown: Set<string>) =>
+    operations.filter(
+      (op) =>
+        !detailed.has(op.name) &&
+        !shown.has(op.name) &&
+        refused.some(
+          (r) => r.step.op === op.name && checkJson(op.schema, r.step.args, "").length > 0,
+        ),
+    );
+  let unfinished: Unfinished | undefined;
   for (const provider of [...options.providers].reverse()) {
     /** The listed-only operations whose arguments a correction round has sent this provider. */
     const shown = new Set<string>();
-    let files = toProject(blankFor(options.starter?.files));
-    const done: Step[] = [];
-    if (preset) files = applyAll(files, done, [{ op: "setTheme", args: { preset } }]).files;
+    let files = unfinished?.files ?? toProject(blankFor(options.starter?.files));
+    const done: Step[] = [...(unfinished?.done ?? [])];
+    if (preset && !unfinished)
+      files = applyAll(files, done, [{ op: "setTheme", args: { preset } }]).files;
     // A description in a language the kit has words in sets the app's language before the model
     // says anything (the model is told, and a repeat is skipped as any step already done).
     const language = options.language ?? textLanguage(options.description);
-    if (language && language !== "en")
+    if (language && language !== "en" && !unfinished)
       files = applyAll(files, done, [{ op: "setLanguage", args: { language } }]).files;
-    // A seeded theme or language alone cannot turn an empty answer into a draft.
+    // A seeded theme or language alone cannot turn an empty answer into a draft, nor can what the
+    // model before left unfinished.
     const seeded = done.length;
     const wording = languageNote(options.description, language, options.preserveSourceCopy);
     const landing = options.fullWebsiteImport
@@ -787,9 +851,16 @@ export async function draftProjectByOperations(options: {
         ? HERO_TARGET
         : "";
     let prompt = `${options.attempt ? `(${options.attempt}.) ` : ""}Description: ${options.description}${wording}${landing}${done.length ? `\n\nApplied so far (do not repeat them):\n${JSON.stringify(done)}` : ""}${shape}`;
+    if (unfinished) {
+      const unshown = unshownIn(unfinished.refused, shown);
+      for (const op of unshown) shown.add(op.name);
+      prompt += `${unfinished.refused.length ? `\n\n${refusalsText(unfinished.refused, unshown)}` : ""}\n\nThe app is not finished. Go on from what is applied: answer with corrected versions of the refused operations (leave out any that are not needed) and the operations the app still lacks, in order.`;
+    }
     let round = 0;
-    let assumptions: Assumption[] = [];
-    let refused: { step: Step; message: string }[] = [];
+    let assumptions: Assumption[] = unfinished?.assumptions ?? [];
+    let refused: Refusal[] = [];
+    // Whether a call was made again after a passing failure: once for each model.
+    let again = false;
     // A valid draft's flaws for visitors go back once each (a remedy may bring a new one: a
     // model closed to visitors leaves its landing section empty); what those rounds drop is
     // still named.
@@ -817,7 +888,7 @@ export async function draftProjectByOperations(options: {
     };
     // Notices refused and not set up since (T4806): each goes back once with the draft's flaws, and
     // is named when it is still missing.
-    let unsent: Refusal[] = [];
+    let unsent: Refusal[] = unfinished?.unsent ?? [];
     const unsentNames = () =>
       unsent.map(({ step, message }) => `addOutgoing ${step.args.outgoing}: ${message}`);
     // The best the draft has been, by its flaws: a remedy that makes it worse (personal details
@@ -849,9 +920,16 @@ export async function draftProjectByOperations(options: {
     while (round < MAX_ROUNDS) {
       round += 1;
       let answer: { operations?: unknown; assumptions?: unknown };
+      const ask = () => completeDraftJson(provider, { system, user: prompt, schema }, usage);
       try {
         answer = answerOf(
-          await completeDraftJson(provider, { system, user: prompt, schema }, usage),
+          await ask().catch((error) => {
+            // Only while something applied would be lost: a valid draft is returned as it is.
+            const applied = done.length > seeded || unfinished !== undefined;
+            if (again || told.size > 0 || !applied || !passing(error)) throw error;
+            again = true;
+            return ask();
+          }),
         ) as {
           operations?: unknown;
           assumptions?: unknown;
@@ -864,6 +942,21 @@ export async function draftProjectByOperations(options: {
         // lacks is still to be added.
         if (nextWaiting()) continue;
         if (told.size > 0 && done.length > seeded) return draftOf(droppedBefore);
+        if (done.length > seeded) {
+          const applied = { files, done: [...done], refused, unsent, assumptions };
+          if (!best) files = mended(files, done);
+          // An app has a page at least, beside the team page a mend adds: a name and records nobody
+          // can open are no draft yet.
+          const { ir } = validateSpec({ path: "smithable.yml", text: files.spec });
+          const opens = ir?.pages.some((p) => p.pattern.kind !== "users");
+          if (opens && !checkSpecFiles(toFiles(files)).length) {
+            // A refused notice is named by draftOf.
+            const left = refused.filter((r) => !isNotice(r.step)).map(droppedText);
+            const draft = draftOf([...droppedBefore, ...left]);
+            if (draft.kind === "draft") return draft;
+          }
+          unfinished = applied;
+        }
         break;
       }
       const read = operationsOf(answer);
@@ -920,16 +1013,7 @@ export async function draftProjectByOperations(options: {
       // After the flaws went back, the draft was already valid: a refused remedy is left out.
       // A listed-only operation refused for its arguments (not for what it names) is asked for
       // once more, now with them; one refused for anything else is an extra, as before.
-      const unshown = last
-        ? []
-        : operations.filter(
-            (op) =>
-              !detailed.has(op.name) &&
-              !shown.has(op.name) &&
-              refused.some(
-                (r) => r.step.op === op.name && checkJson(op.schema, r.step.args, "").length > 0,
-              ),
-          );
+      const unshown = last ? [] : unshownIn(refused, shown);
       const essential = told.size
         ? []
         : refused.filter(
@@ -942,13 +1026,7 @@ export async function draftProjectByOperations(options: {
         // action or formula field still refused after the last round is named.
         const dropped = [
           ...droppedBefore,
-          ...refused
-            .filter((r) => lastRoundDrops(r.step))
-            .map((r) => {
-              const { action, model, field } = r.step.args;
-              const what = action ?? (model ? (field ? `${model}.${field}` : model) : "");
-              return `${r.step.op} ${String(what)}: ${r.message}`;
-            }),
+          ...refused.filter((r) => lastRoundDrops(r.step)).map(droppedText),
         ];
         if (done.length > seeded) {
           files = mended(files, done);
@@ -1046,7 +1124,7 @@ export async function draftProjectByOperations(options: {
         problem = essential.map((r) => `${r.step.op}: ${r.message}`).join("\n");
         break;
       }
-      prompt = `Description: ${options.description}${wording}\n\nApplied so far (do not repeat them):\n${JSON.stringify(done)}\n\nThese operations were refused:\n${refused.map((r) => `${JSON.stringify(r.step)}\n  Reason: ${r.message}`).join("\n")}${unshown.length ? `\n\nTheir arguments:\n${unshown.map((op) => `- ${op.name}: ${argumentsOf(op)}`).join("\n")}` : ""}\n\nAnswer with corrected versions of the refused operations only (leave out any that are not needed), in order.`;
+      prompt = `Description: ${options.description}${wording}\n\nApplied so far (do not repeat them):\n${JSON.stringify(done)}\n\n${refusalsText(refused, unshown)}\n\nAnswer with corrected versions of the refused operations only (leave out any that are not needed), in order.`;
       for (const op of unshown) shown.add(op.name);
     }
   }
