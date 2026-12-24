@@ -257,12 +257,52 @@ test("beside such a word, a name in the draft or in a changed file still stops (
 
 test("a word left unswapped is never proven", () => {
   const inputs = { incoming: "a showroom" };
-  const probe = wordProbe(["Com", "Show", "Mark"], inputs, (word) => word !== "com");
+  const probe = wordProbe(["Com", "Show", "Mark"], inputs, (word) =>
+    word === "com" ? "none" : "all",
+  );
   if (!probe) throw new Error("no probe");
   const probed = probe.copy(inputs);
   expect(Object.keys(probed)).toEqual(["incoming"]);
   expect(probe.proven(probed)).toEqual(new Set(["show", "mark"]));
   expect(probe.ownWords(probed)("Com")).toBe(false);
+});
+
+test("a word may stay inside a longer word of a key, and is still found anywhere else", () => {
+  const left = (inputs: unknown) => {
+    const probe = wordProbe(["The", "Mark"], inputs, () => "not-in-keys");
+    if (!probe) throw new Error("no probe");
+    // As a stand-in would be looked for: what the copy still holds, in the inputs as they were.
+    const probed = probe.copy(inputs);
+    return {
+      keys: Object.keys(probed as object),
+      proven: probe.proven(probed),
+      as: probe.proven(inputs),
+    };
+  };
+  for (const key of ["theme", "themes", "other", "bookmark", "marked"]) {
+    const { keys, proven, as } = left({ [key]: "x" });
+    expect(keys, key).toEqual([key]);
+    expect(proven, key).toEqual(new Set(["the", "mark"]));
+    expect(as, key).toEqual(new Set(["the", "mark"]));
+  }
+  // The word itself, a plural, a part of a name run together, and any value: swapped, and held.
+  for (const inputs of [
+    { mark: "x" },
+    { marks: "x" },
+    { markId: "x" },
+    { bookMark: "x" },
+    { a_mark: "x" },
+    { MARKER: "x" },
+    { a: "bookmark" },
+    { a: ["marked"] },
+    { a: new Map([["bookmark", 1]]) },
+    { a: new Set(["bookmark"]) },
+  ]) {
+    const { keys, proven, as } = left(inputs);
+    expect(JSON.stringify(keys).toLowerCase(), JSON.stringify(inputs)).not.toContain("mark");
+    expect(proven.has("mark"), JSON.stringify(inputs)).toBe(true);
+    expect(as.has("mark"), JSON.stringify(inputs)).toBe(false);
+  }
 });
 
 test("only plain words the engine wrote are its own, each of them", () => {

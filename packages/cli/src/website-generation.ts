@@ -23,7 +23,7 @@ import {
   proofOnDisk,
   withoutLibraryWords,
 } from "./website-library.js";
-import { serialized, wordProbe } from "./website-probe.js";
+import { type Swap, serialized, wordProbe } from "./website-probe.js";
 
 export { prepareWebsiteContext, type WebsiteContext } from "./website-context.js";
 export { replaceWebsitePersonalFiles } from "./website-personal-files.js";
@@ -189,29 +189,33 @@ function probeCompile(
   args: Readonly<Parameters<typeof generateApp>>,
 ) {
   const words = personalWords(map);
-  const compile = (swaps?: (word: string) => boolean) => {
-    const probe = wordProbe(words, args, swaps);
+  const compile = (how?: (word: string) => Swap) => {
+    const probe = wordProbe(words, args, how);
     if (!probe) return undefined;
     const probedArgs = probe.copy(args);
     return { probe, probedArgs, files: generateApp(...probedArgs) };
   };
   /**
-   * A held word can stand in the inputs' own keys and kinds too ("com" of an address, in
-   * `incoming`), and the compiler stops at a stand-in there. Such a word is left as it is, and so
-   * is checked as ever (T5340); the proof of the others does not end with it.
+   * A held word can stand in the inputs' own keys and kinds too ("com" of an address in
+   * `incoming`), and the compiler stops at a stand-in there (T5340). Such a word stays inside those
+   * keys, or, where that is not enough, everywhere, and is then checked as ever. The proof of the
+   * others does not end with it.
    */
   const withoutBreaking = () => {
-    const breaks = new Set(
-      wordProbe(words, args)?.swapped.filter((word) => {
-        try {
-          compile((other) => other === word);
-          return false;
-        } catch {
-          return true;
-        }
-      }),
-    );
-    return compile((word) => !breaks.has(word));
+    const how = new Map<string, Swap>();
+    for (const word of wordProbe(words, args)?.swapped ?? [])
+      how.set(
+        word,
+        (["all", "not-in-keys"] as const).find((swap) => {
+          try {
+            compile((other) => (other === word ? swap : "none"));
+            return true;
+          } catch {
+            return false;
+          }
+        }) ?? "none",
+      );
+    return compile((word) => how.get(word) ?? "all");
   };
   try {
     let compiled: ReturnType<typeof compile>;
