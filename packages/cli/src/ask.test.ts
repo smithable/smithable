@@ -289,6 +289,7 @@ test("the stronger model behind the Smithable model's address is named by the se
     providersFor({
       ...env,
       ...named,
+      SMITHABLE_MODEL_LOCATION: "eu",
       SMITHABLE_MODEL_STRONGER_LOCATION: location,
       SMITHABLE_AI_POLICY: "eu-only",
     })[0]?.stronger;

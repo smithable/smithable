@@ -2,7 +2,14 @@ import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { draftSamples, type Provider } from "@smithable/ai";
 import { remapSampleReferences, type SamplesIR, type SpecIR, titleField } from "@smithable/core";
-import { applyProposal, pausedText, proposeFor, providersFor, usageLine } from "./ask.js";
+import {
+  applyProposal,
+  pausedText,
+  proposeFor,
+  providersFor,
+  unsaidLocations,
+  usageLine,
+} from "./ask.js";
 import { missedSlots, readDraft } from "./content-draft.js";
 import { generate } from "./generate.js";
 import { discardChanges, ensureRepository, git, ownRepository, uncommittedRefusal } from "./git.js";
@@ -391,7 +398,10 @@ export async function reloadSamples(
   }
   const providers = deps.providers ?? providersFor();
   if (!providers.length) {
-    io.err("No model is allowed by the AI policy, so no records can be written.\n");
+    const unsaid = unsaidLocations();
+    io.err(
+      `No model is allowed by the AI policy, so no records can be written.${unsaid ? ` ${unsaid}` : ""}\n`,
+    );
     return 1;
   }
   const drafted = await draftSamples({
