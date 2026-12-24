@@ -3,7 +3,7 @@
 // The host loads the module; the engine only calls it, so this stays pure and browser-safe.
 import { type Document, isMap, isSeq, type ParsedNode, visit } from "yaml";
 import type { Entry, ParseContext } from "./context.js";
-import type { SpecIR } from "./ir.js";
+import type { FieldIR, SpecIR } from "./ir.js";
 import { identifier, kebab } from "./naming.js";
 import { type AnyOperation, OperationError, refTo } from "./operation.js";
 import type { JsonSchema } from "./section.js";
@@ -112,16 +112,58 @@ export function refuseUnchecked(schema: unknown, at: string): void {
 const EXPANDABLE = ["models", "actions", "queries", "pages"];
 
 /**
+ * What the plugins added to the spec, by place: an entry ("models.Point"), a field on a model of
+ * smithable.yml ("models.Customer.points") or a section on one of its landing pages
+ * ("pages.home.subscribe").
+ */
+export type PluginAdditions = ReadonlySet<string>;
+
+/**
+ * The spec as smithable.yml writes it, for the sections' `follow`: what a plugin added is not in
+ * the text, so nothing there can be edited, and the plugin's own section answers for it. Its
+ * pages, landing sections and actions are left out; its models and fields stay by name and type,
+ * since what is written may name them (a capacity per a field the plugin added).
+ */
+export function writtenSpec(ir: SpecIR, added: PluginAdditions): SpecIR {
+  if (!added.size) return ir;
+  const bare = ({ name, type, required, unique }: FieldIR): FieldIR => ({
+    name,
+    type,
+    required,
+    unique,
+  });
+  return {
+    ...ir,
+    models: ir.models.map((m) =>
+      added.has(`models.${m.name}`)
+        ? { name: m.name, fields: m.fields.map(bare) }
+        : {
+            ...m,
+            fields: m.fields.map((f) => (added.has(`models.${m.name}.${f.name}`) ? bare(f) : f)),
+          },
+    ),
+    actions: ir.actions.filter((a) => !added.has(`actions.${a.name}`)),
+    pages: ir.pages
+      .filter((p) => !added.has(`pages.${p.id}`))
+      .map((p) => ({
+        ...p,
+        sections: p.sections.filter((s) => !added.has(`pages.${p.id}.${s.name}`)),
+      })),
+  };
+}
+
+/**
  * Checks each plugin section against its schema and merges its expansion into the document's
- * sections. Returns the sections' values, by key, for the IR's `extensions`.
+ * sections. Returns the sections' values, by key, for the IR's `extensions`, and what was added.
  */
 export function applyPlugins(
   ctx: ParseContext,
   doc: Document.Parsed,
   byKey: Map<string, Entry>,
   plugins: SpecPlugin[],
-): Record<string, unknown> {
+): { extensions: Record<string, unknown>; added: PluginAdditions } {
   const extensions: Record<string, unknown> = {};
+  const added = new Set<string>();
   for (const plugin of plugins) {
     const entry = byKey.get(plugin.key);
     if (!entry) continue;
@@ -170,11 +212,12 @@ export function applyPlugins(
         // Problems inside the expansion point at the plugin's section.
         visit(pair as never, {
           Node(_, node) {
-            (node as { range?: unknown }).range = entry.keyNode.range;
+            ctx.placeAtPlugin(node, entry.keyNode);
           },
         });
-        (pair.key as { range?: unknown }).range = entry.keyNode.range;
+        ctx.placeAtPlugin(pair.key as object, entry.keyNode);
         map.add(pair);
+        added.add(`${section}.${name}`);
       }
     }
     let patches: Patch[] = [];
@@ -188,9 +231,9 @@ export function applyPlugins(
       );
       continue;
     }
-    for (const patch of patches) applyPatch(ctx, doc, byKey, plugin.key, entry, patch);
+    for (const patch of patches) applyPatch(ctx, doc, byKey, plugin.key, entry, patch, added);
   }
-  return extensions;
+  return { extensions, added };
 }
 
 /** Adds what a patch asks for to an entry smithable.yml has; a missing target or a clash is an error at the plugin's section. */
@@ -201,6 +244,7 @@ function applyPatch(
   key: string,
   entry: Entry,
   patch: Patch,
+  added: Set<string>,
 ): undefined {
   const fail = (message: string) => {
     ctx.error(entry.keyNode, "plugin-conflict", `The ${key} plugin ${message}`);
@@ -210,7 +254,7 @@ function applyPatch(
   const attribute = (node: unknown) => {
     visit(node as never, {
       Node(_, n) {
-        (n as { range?: unknown }).range = entry.keyNode.range;
+        ctx.placeAtPlugin(n, entry.keyNode);
       },
     });
     return node;
@@ -228,6 +272,7 @@ function applyPatch(
     if (fields.has(patch.field))
       return fail(`adds ${patch.model}.${patch.field}, which smithable.yml already has.`);
     fields.add(attribute(doc.createPair(patch.field, patch.type)));
+    added.add(`models.${patch.model}.${patch.field}`);
   } else if (patch.add === "section") {
     const landing = mapAt(["pages", patch.page, "landing"]);
     if (!landing)
@@ -237,6 +282,7 @@ function applyPatch(
     if (landing.has(patch.section))
       return fail(`adds the ${patch.section} section to ${patch.page}, which already has one.`);
     landing.add(attribute(doc.createPair(patch.section, patch.value ?? null)));
+    added.add(`pages.${patch.page}.${patch.section}`);
   } else if (patch.add === "menu") {
     const navigation = byKey.get("navigation")?.value;
     // Without a navigation key every page is in the main menu by default; nothing to add.
