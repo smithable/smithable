@@ -12,7 +12,7 @@
 // - an origin looked up with `includes` in a text, where a part of an address is enough: the scanner
 //   does not know a text from a list;
 // - an origin given back, with credentials, in the very answer that turns it away, where that is in
-//   an `else`, or where the origin is looked at twice.
+//   an `else`, or where the origin is looked at twice or is also put in a variable.
 
 type Pattern =
   | { pattern: string }
@@ -282,6 +282,8 @@ export const CODE_RULES: Rule[] = [
               // To the scanner `{ ... }` is also a lone statement without braces.
               `${ORIGIN_READ} { ... ${ORIGIN_READ} { ... } ... }`,
               `${ORIGIN_READ} { ... }\n...\n${ORIGIN_READ} { ... }`,
+              "const $KEPT = <... $REQUEST.headers.get($NAME) ...>;\n...",
+              "let $KEPT = <... $REQUEST.headers.get($NAME) ...>;\n...",
             ].map((pattern) => ({ "pattern-not-inside": pattern })),
           ],
         },

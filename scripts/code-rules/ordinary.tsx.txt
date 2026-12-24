@@ -131,3 +131,15 @@ export const twoSitesThrown = (request: Request) => {
   }
   return new Response("x");
 };
+export const twoListsKept = (request: Request, readers: string[], writers: string[]) => {
+  const origin = request.headers.get("origin") ?? "";
+  if (!readers.includes(origin)) return new Response(null, { status: 403 });
+  if (!writers.includes(request.headers.get("origin") ?? "")) return new Response("read only", { status: 403, headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } });
+  return new Response("x");
+};
+export const twoListsKeptLet = (request: Request, readers: string[], writers: string[]) => {
+  let origin = request.headers.get("origin") ?? "";
+  if (!readers.includes(origin)) return new Response(null, { status: 403 });
+  if (!writers.includes(request.headers.get("origin") ?? "")) return new Response("read only", { status: 403, headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } });
+  return new Response("x");
+};
