@@ -17273,7 +17273,7 @@ export const appointmentData = {
     const values = given;
     checkReferences(viewer, values);
 
-    checkTime(tx, { status: "requested", ...values });
+    checkTime(tx, { status: "requested", ...Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined)) });
     return values;
   },
 
@@ -17298,9 +17298,9 @@ export const appointmentData = {
     checkReferences(viewer, updated);
 
     // A change that moves the time it takes (or takes time again) is checked like a new one.
-    const moving: Record<string, unknown> = updated;
+    const moving: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
     if (!holdsTime(before) || ["barberId", "startsAt", "serviceId", "status"].some((k) => k in moving && JSON.stringify(moving[k]) !== JSON.stringify(before[k as keyof typeof before])))
-      checkTime(tx, { ...before, ...updated }, id);
+      checkTime(tx, { ...before, ...moving }, id);
     return updated;
   },
 
@@ -24169,7 +24169,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/appointment.import.server.ts": "1abcc278 generated",
   "src/generated/appointment.import.ts": "f0eeac85 generated",
   "src/generated/appointment.schema.ts": "bf958be1 generated",
-  "src/generated/appointment.server.ts": "9d894f08 generated",
+  "src/generated/appointment.server.ts": "3325b8e3 generated",
   "src/generated/appointment.ts": "caad1682 generated",
   "src/generated/barber.import.server.ts": "81979e64 generated",
   "src/generated/barber.import.ts": "01285ddc generated",
@@ -53369,7 +53369,7 @@ export const messageData = {
     const updated = given;
 
       if (before) {
-        const given: Record<string, unknown> = updated;
+        const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
         if ((what === "changed" || !frees.includes("name")) && "name" in given && JSON.stringify(given.name ?? null) !== JSON.stringify(before.name ?? null)) throw new BadInput(w.cannotChangeNow("Name"));
         if ((what === "changed" || !frees.includes("email")) && "email" in given && JSON.stringify(given.email ?? null) !== JSON.stringify(before.email ?? null)) throw new BadInput(w.cannotChangeNow("Email"));
         if ((what === "changed" || !frees.includes("phone")) && "phone" in given && JSON.stringify(given.phone ?? null) !== JSON.stringify(before.phone ?? null)) throw new BadInput(w.cannotChangeNow("Phone"));
@@ -57294,7 +57294,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/message.import.server.ts": "0f94b4e0 generated",
   "src/generated/message.import.ts": "ed18e31f generated",
   "src/generated/message.schema.ts": "7cfa9968 generated",
-  "src/generated/message.server.ts": "9fd08454 generated",
+  "src/generated/message.server.ts": "75f9a46c generated",
   "src/generated/message.ts": "1e5ba764 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/pages.ts": "913c179a generated",
@@ -74091,7 +74091,7 @@ export const invoiceData = {
     checkReferences(viewer, updated);
 
       if (before) {
-        const given: Record<string, unknown> = updated;
+        const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
         const was: Record<string, unknown> = before;
         if ((what === "changed" || !frees.includes("number")) && "number" in given && JSON.stringify(given.number ?? null) !== JSON.stringify(before.number ?? null) && fits({ status: ["sent", "paid", "overdue"] }, was)) throw new BadInput(w.cannotChangeNow("Number"));
         if ((what === "changed" || !frees.includes("clientId")) && "clientId" in given && JSON.stringify(given.clientId ?? null) !== JSON.stringify(before.clientId ?? null) && fits({ status: ["sent", "paid", "overdue"] }, was)) throw new BadInput(w.cannotChangeNow("Client"));
@@ -79704,7 +79704,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/invoice.import.server.ts": "6b9f8ed3 generated",
   "src/generated/invoice.import.ts": "972b2177 generated",
   "src/generated/invoice.schema.ts": "cccbda8a generated",
-  "src/generated/invoice.server.ts": "7a4606ce generated",
+  "src/generated/invoice.server.ts": "782d138e generated",
   "src/generated/invoice.ts": "cf661d8c generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "8a4f3007 generated",
@@ -101766,7 +101766,7 @@ export const enquiryData = {
     checkReferences(viewer, updated);
 
       if (before) {
-        const given: Record<string, unknown> = updated;
+        const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
         if ((what === "changed" || !frees.includes("jobId")) && "jobId" in given && JSON.stringify(given.jobId ?? null) !== JSON.stringify(before.jobId ?? null)) throw new BadInput(w.cannotChangeNow("Job"));
         if ((what === "changed" || !frees.includes("name")) && "name" in given && JSON.stringify(given.name ?? null) !== JSON.stringify(before.name ?? null)) throw new BadInput(w.cannotChangeNow("Name"));
         if ((what === "changed" || !frees.includes("email")) && "email" in given && JSON.stringify(given.email ?? null) !== JSON.stringify(before.email ?? null)) throw new BadInput(w.cannotChangeNow("Email"));
@@ -107046,7 +107046,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/enquiry.import.server.ts": "d8694334 generated",
   "src/generated/enquiry.import.ts": "f07dd5b3 generated",
   "src/generated/enquiry.schema.ts": "6f9d158b generated",
-  "src/generated/enquiry.server.ts": "a7984817 generated",
+  "src/generated/enquiry.server.ts": "275b2b37 generated",
   "src/generated/enquiry.ts": "2206cd79 generated",
   "src/generated/hooks.ts": "bc42fa22 generated",
   "src/generated/icons.png.ts": "bffd6657 generated",
@@ -116128,7 +116128,7 @@ export const menuData = {
    */
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: MenuSettable): MenuSettable {
     const values = given;
-    const next: Record<string, unknown> = { kind: "regular", status: "draft", ...values };
+    const next: Record<string, unknown> = { kind: "regular", status: "draft", ...Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined)) };
     if (fits({ kind: "seasonal" }, next) && (next.startsOn ?? "") === "") throw new BadInput(w.requiredNow("Starts on"));
     if (fits({ kind: "seasonal" }, next) && (next.endsOn ?? "") === "") throw new BadInput(w.requiredNow("Ends on"));
 
@@ -116144,7 +116144,7 @@ export const menuData = {
     const updated = given;
 
       if (before) {
-        const given: Record<string, unknown> = updated;
+        const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
         const was: Record<string, unknown> = before;
         const next: Record<string, unknown> = { ...was, ...given };
         if (fits({ kind: "seasonal" }, next) && (next.startsOn ?? "") === "") throw new BadInput(w.requiredNow("Starts on"));
@@ -121661,7 +121661,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/menu.import.server.ts": "73d38a4c generated",
   "src/generated/menu.import.ts": "dee34d2f generated",
   "src/generated/menu.schema.ts": "018a735f generated",
-  "src/generated/menu.server.ts": "9b30f729 generated",
+  "src/generated/menu.server.ts": "61bc910f generated",
   "src/generated/menu.ts": "55e3c9ac generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/pages.ts": "b1c929dd generated",
@@ -141023,7 +141023,8 @@ export const messageData = {
    * references, its rules, its capacity and time. create() and an action that adds one call it.
    */
   checkCreate(_tx: Tx, viewer: Viewer | null, given: MessageSettable): MessageSettable {
-    let values = given;
+    let values = { ...given };
+    if (values.agentId === undefined) values.agentId = personOf(viewer);
     values = checkFiles(viewer, values);
     checkReferences(viewer, values);
     // The side of the thread (conversation.md §2): anyone else writes on the other side.
@@ -142182,7 +142183,7 @@ export const supportCaseData = {
   checkCreate(_tx: Tx, viewer: Viewer | null, given: SupportCaseSettable): SupportCaseSettable {
     let values = given;
     values = checkFiles(viewer, values);
-    const next: Record<string, unknown> = { status: "open", ...values };
+    const next: Record<string, unknown> = { status: "open", ...Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined)) };
     if (fits({ status: ["inProgress", "closed"] }, next) && (next.assigneeId ?? "") === "") throw new BadInput(w.requiredNow("Assignee"));
 
     return values;
@@ -142197,7 +142198,7 @@ export const supportCaseData = {
     const updated = checkFiles(viewer, given, before);
 
       if (before) {
-        const given: Record<string, unknown> = updated;
+        const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
         const was: Record<string, unknown> = before;
         if ((what === "changed" || !frees.includes("customerEmail")) && "customerEmail" in given && JSON.stringify(given.customerEmail ?? null) !== JSON.stringify(before.customerEmail ?? null)) throw new BadInput(w.cannotChangeNow("Customer email"));
         const next: Record<string, unknown> = { ...was, ...given };
@@ -146502,7 +146503,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/hooks.ts": "aa34203b generated",
   "src/generated/icons.png.ts": "b2347c4b generated",
   "src/generated/message.schema.ts": "4261619c generated",
-  "src/generated/message.server.ts": "2df31c6c generated",
+  "src/generated/message.server.ts": "a9aedce2 generated",
   "src/generated/message.ts": "c911af8e generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "c2c3f44b generated",
@@ -146511,7 +146512,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/support-case.import.server.ts": "bdc78941 generated",
   "src/generated/support-case.import.ts": "739c0ebe generated",
   "src/generated/support-case.schema.ts": "da32d7c9 generated",
-  "src/generated/support-case.server.ts": "7e9c5230 generated",
+  "src/generated/support-case.server.ts": "15dd24ca generated",
   "src/generated/support-case.ts": "76ebb21d generated",
   "src/generated/uploads.ts": "6450cbe6 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
@@ -153561,10 +153562,10 @@ export const appointmentData = {
   checkCreate(tx: Tx, viewer: Viewer | null, given: AppointmentSettable): AppointmentSettable {
     const values = given;
     checkReferences(viewer, values);
-    const next: Record<string, unknown> = { status: "booked", ...values };
+    const next: Record<string, unknown> = { minutes: 60, status: "booked", ...Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined)) };
     if (fits({ status: "booked" }, next) && (next.project ?? "") === "") throw new BadInput(w.requiredNow("Project"));
 
-    checkTime(tx, { status: "booked", ...values });
+    checkTime(tx, { minutes: 60, status: "booked", ...Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined)) });
     return values;
   },
 
@@ -153578,16 +153579,16 @@ export const appointmentData = {
     checkReferences(viewer, updated);
 
       if (before) {
-        const given: Record<string, unknown> = updated;
+        const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
         const was: Record<string, unknown> = before;
         if ((what === "changed" || !frees.includes("benchId")) && "benchId" in given && JSON.stringify(given.benchId ?? null) !== JSON.stringify(before.benchId ?? null)) throw new BadInput(w.cannotChangeNow("Bench"));
         const next: Record<string, unknown> = { ...was, ...given };
         if (fits({ status: "booked" }, next) && (next.project ?? "") === "") throw new BadInput(w.requiredNow("Project"));
       }
     // A change that moves the time it takes (or takes time again) is checked like a new one.
-    const moving: Record<string, unknown> = updated;
+    const moving: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
     if (!holdsTime(before) || ["benchId", "startsAt", "minutes", "status"].some((k) => k in moving && JSON.stringify(moving[k]) !== JSON.stringify(before[k as keyof typeof before])))
-      checkTime(tx, { ...before, ...updated }, id);
+      checkTime(tx, { ...before, ...moving }, id);
     return updated;
   },
 
@@ -158215,7 +158216,7 @@ export const bookingData = {
         }
       }
       if (before) {
-        const given: Record<string, unknown> = updated;
+        const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
         if ((what === "changed" || !frees.includes("sessionId")) && "sessionId" in given && JSON.stringify(given.sessionId ?? null) !== JSON.stringify(before.sessionId ?? null)) throw new BadInput(w.cannotChangeNow("Session"));
       }
     return updated;
@@ -168543,9 +168544,10 @@ export const repairData = {
    * references, its rules, its capacity and time. create() and an action that adds one call it.
    */
   checkCreate(_tx: Tx, viewer: Viewer | null, given: RepairSettable): RepairSettable {
-    let values = withFormulaDefaults(given);
+    let values = { ...withFormulaDefaults(given) };
+    if (values.assigneeId === undefined) values.assigneeId = personOf(viewer);
     values = checkFiles(viewer, values);
-    const next: Record<string, unknown> = { status: "received", ...values };
+    const next: Record<string, unknown> = { status: "received", ...Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined)) };
     if (fits({ status: "ready" }, next) && (next.estimate ?? "") === "") throw new BadInput(w.requiredNow("Estimate"));
 
     return values;
@@ -168560,7 +168562,7 @@ export const repairData = {
     const updated = checkFiles(viewer, given, before);
 
       if (before) {
-        const given: Record<string, unknown> = updated;
+        const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
         const was: Record<string, unknown> = before;
         if ((what === "changed" || !frees.includes("condition")) && "condition" in given && JSON.stringify(given.condition ?? null) !== JSON.stringify(before.condition ?? null) && fits({ status: "collected" }, was)) throw new BadInput(w.cannotChangeNow("Condition"));
         const next: Record<string, unknown> = { ...was, ...given };
@@ -170455,7 +170457,7 @@ export const repairUpdateData = {
     checkReferences(viewer, updated);
 
       if (before) {
-        const given: Record<string, unknown> = updated;
+        const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
         if ((what === "changed" || !frees.includes("repairId")) && "repairId" in given && JSON.stringify(given.repairId ?? null) !== JSON.stringify(before.repairId ?? null)) throw new BadInput(w.cannotChangeNow("Repair"));
       }
     return updated;
@@ -187787,7 +187789,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/appointment.import.ts": "f0eeac85 generated",
   "src/generated/appointment.name.ts": "c4618f7a generated",
   "src/generated/appointment.schema.ts": "8064c91e generated",
-  "src/generated/appointment.server.ts": "b4e55b0b generated",
+  "src/generated/appointment.server.ts": "fd879896 generated",
   "src/generated/appointment.ts": "24448fe6 generated",
   "src/generated/ask.server.ts": "b5854abc generated",
   "src/generated/bench-maintenance.import.server.ts": "45142018 generated",
@@ -187804,7 +187806,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/booking.import.ts": "14147db7 generated",
   "src/generated/booking.name.ts": "aba5786c generated",
   "src/generated/booking.schema.ts": "0560a9bc generated",
-  "src/generated/booking.server.ts": "e9151c36 generated",
+  "src/generated/booking.server.ts": "dd1e4878 generated",
   "src/generated/booking.ts": "eb65b6e9 generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "aecb18cf generated",
@@ -187859,7 +187861,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/repair-kit.server.ts": "2be34396 generated",
   "src/generated/repair-kit.ts": "a5d477bd generated",
   "src/generated/repair-update.schema.ts": "187a6312 generated",
-  "src/generated/repair-update.server.ts": "6ffb3a05 generated",
+  "src/generated/repair-update.server.ts": "75501565 generated",
   "src/generated/repair-update.ts": "cd264125 generated",
   "src/generated/repair.document.server.ts": "0586d523 generated",
   "src/generated/repair.formulas.ts": "49bbd193 generated",
@@ -187867,7 +187869,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/repair.import.ts": "919aeb91 generated",
   "src/generated/repair.name.ts": "ef1376a9 generated",
   "src/generated/repair.schema.ts": "9dc40a82 generated",
-  "src/generated/repair.server.ts": "3e22b904 generated",
+  "src/generated/repair.server.ts": "469e47f0 generated",
   "src/generated/repair.ts": "af5d5b81 generated",
   "src/generated/review.server.ts": "0b14deb2 generated",
   "src/generated/review.ts": "52d4fb9b generated",

@@ -69,9 +69,12 @@ test("the time a record takes is checked in its write's transaction, and a move 
   expect(data).toMatch(
     /row = db\.transaction\(\(tx\) => \{\n(?:\s+guard\?\.\(tx\);\n)?\s+values = \w+\.checkCreate\(tx, viewer, values\);/,
   );
-  expect(data).toContain('checkTime(tx, { status: "requested", ...values });');
+  // What is given as undefined is stored as the default, so that is what is checked.
+  expect(data).toContain(
+    'checkTime(tx, { status: "requested", ...Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined)) });',
+  );
   expect(data).toContain('["barberId", "startsAt", "serviceId", "status"].some((k) => k in moving');
-  expect(data).toContain("checkTime(tx, { ...before, ...updated }, id);");
+  expect(data).toContain("checkTime(tx, { ...before, ...moving }, id);");
   expect(data).toContain("throw new Conflict(`not-free:");
 });
 
