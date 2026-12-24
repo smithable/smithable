@@ -67,6 +67,8 @@ export interface GenerateFlags {
   mayInstall?: () => boolean;
   /** Move the app to this Smithable's stack profile (`smithable upgrade`, which checks it). */
   upgrade?: boolean;
+  /** Statements for a migration of their own, before what the schema needs (carried-names.ts). */
+  carried?: string[];
   /**
    * The packages are in place already and are not this project's to install: its node_modules
    * is a link to another project's with the same packages (an app made beside the one it will
@@ -293,6 +295,7 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
     flags.installed,
     flags.writes,
     flags.mayInstall,
+    flags.carried,
   );
 }
 
@@ -379,6 +382,7 @@ export async function runTools(
   installed = false,
   writes?: ProjectWrites,
   mayInstall?: () => boolean,
+  carried?: string[],
 ): Promise<number> {
   const needs = (test: (path: string) => boolean) => !changed || changed.some(test);
   const reason = installed
@@ -447,7 +451,7 @@ export async function runTools(
       }
       const made = await steps.createMigration(migration);
       if (made === undefined) {
-        if (!migrate(dir, migration, run)) return 1;
+        if (!migrate(dir, migration, run, carried)) return 1;
         // drizzle-kit stamps the clock, which may have been put back since the last migration.
         try {
           raiseJournalTimes(journal, known);
@@ -545,7 +549,16 @@ function migrate(
   dir: string,
   migration: MigrationPlan | undefined,
   run: (args: string[]) => boolean,
+  carried: string[] = [],
 ): boolean {
+  if (carried.length) {
+    if (!run(["exec", "drizzle-kit", "generate", "--custom", "--name", "carry_names"]))
+      return false;
+    writeTreeFile(
+      join(dir, "drizzle", `${latestMigration(dir)}.sql`),
+      carried.join("\n--> statement-breakpoint\n"),
+    );
+  }
   // A renamed model becomes a custom migration with RENAME TABLE (and its indexes under their
   // new names), the snapshot describing the renamed tables, so drizzle-kit never sees a dropped
   // table and a new one.
@@ -578,22 +591,17 @@ function migrate(
     const snapshot = join(dir, "drizzle", "meta", `${tag.slice(0, 4)}_snapshot.json`);
     // A rename back onto a name a newer column has taken drops that column first.
     const taken = dropTakenColumn(treeText(snapshot), rename.model, rename.to, rename.reference);
+    const before = taken?.snapshot ?? treeText(snapshot);
     writeTreeFile(
       join(dir, "drizzle", `${tag}.sql`),
       [
         ...(taken?.sql ?? []),
-        renameColumnSql(rename.model, rename.from, rename.to, rename.reference),
+        ...renameColumnSql(before, rename.model, rename.from, rename.to, rename.reference),
       ].join("--> statement-breakpoint\n"),
     );
     writeTreeFile(
       snapshot,
-      renameInSnapshot(
-        taken?.snapshot ?? treeText(snapshot),
-        rename.model,
-        rename.from,
-        rename.to,
-        rename.reference,
-      ),
+      renameInSnapshot(before, rename.model, rename.from, rename.to, rename.reference),
     );
   }
   const name = migration ? ["--name", migration.name] : [];

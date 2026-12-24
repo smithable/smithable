@@ -4764,6 +4764,106 @@ async function reviewFlow(dir, base) {
   }
 }
 
+/**
+ * What the kit keeps about a record goes by its kind's and its field's name, so a rename carries it
+ * along: an item's photo that waits for its review still waits, and is in the queue, once the item
+ * is a lot and its photos are pictures. An app renamed before renames did that gets the same from
+ * its next upgrade.
+ */
+async function renamedFlow(dir, port) {
+  const id = query(dir, "select id from items where title = 'Reviewed lamp'")[0].id;
+  const reviews = () =>
+    query(
+      dir,
+      `select model, field, state from file_reviews where record_id = ${id} and state = 'pending'`,
+    );
+  /** Asked of the app itself: the photo's answer to a visitor, waiting and then approved. */
+  const waits = async () => {
+    const stop = await serve(dir, port + APP_PORT.dev, "dev", { DEV_DOOR_SECRET: DOOR_SECRET });
+    const browser = await chromium.launch();
+    try {
+      const base = `http://localhost:${port + APP_PORT.dev}`;
+      const photo = async () => (await fetch(`${base}/files/lot/${id}/pictures/0`)).status;
+      const held = reviews();
+      if (JSON.stringify(held) !== '[{"model":"Lot","field":"pictures","state":"pending"}]')
+        throw new Error(`the kit's rows: ${JSON.stringify(held)}`);
+      if ((await photo()) !== 404) throw new Error(`a visitor's answer is ${await photo()}`);
+      const admin = await browser.newPage();
+      await signInAs(admin, base, "admin");
+      await open(admin, `${base}/review`);
+      await admin
+        .locator('[data-part="waiting"]', { hasText: "Reviewed lamp" })
+        .getByRole("button", { name: "Approve" })
+        .click();
+      await admin
+        .locator('[data-part="waiting"]', { hasText: "Reviewed lamp" })
+        .waitFor({ state: "detached", timeout: 10000 * P });
+      if ((await photo()) !== 200)
+        throw new Error(`once approved a visitor's answer is ${await photo()}`);
+    } finally {
+      await browser.close();
+      stop();
+    }
+  };
+  const wait = "state = 'pending', decided_at = null, decided_by = null";
+  const last = `id = (select max(id) from file_reviews where record_id = ${id})`;
+  await asyncStep(
+    "a renamed model's photo, its field renamed too, still waits for its review and is in the queue",
+    async () => {
+      write(dir, `update file_reviews set ${wait} where ${last}`);
+      for (const op of [
+        ["renameField", "Item", "photos", "pictures"],
+        ["renameModel", "Item", "Lot"],
+      ]) {
+        const done = smithable(dir, "op", ...op);
+        if (done.code !== 0) throw new Error(done.out);
+      }
+      await waits();
+    },
+  );
+  await asyncStep(
+    "an app renamed before renames carried the kit's rows gets them carried by its upgrade, once",
+    async () => {
+      // As those renames were written: the tables' own statements and the audit log's model.
+      const folder = join(dir, "drizzle");
+      const files = readdirSync(folder).filter((f) => f.endsWith(".sql"));
+      for (const file of files.slice(-2)) {
+        const sql = readFileSync(join(folder, file), "utf8");
+        const older = sql
+          .replace(/^-- The rows the app keeps about it follow\.\n/m, "")
+          .split("--> statement-breakpoint")
+          .filter(
+            (part) =>
+              !/^\s*(?:UPDATE|INSERT|DELETE)/.test(part) ||
+              (/SET `model` = 'Lot' WHERE `model` = 'Item'/.test(part) &&
+                part.includes("`audit_log`")),
+          )
+          .join("--> statement-breakpoint");
+        if (older === sql) throw new Error(`${file} carries nothing:\n${sql}`);
+        writeFileSync(join(folder, file), older);
+        const hash = (text) => createHash("sha256").update(text).digest("hex");
+        write(
+          dir,
+          `update __drizzle_migrations set hash = '${hash(older)}' where hash = '${hash(sql)}'`,
+        );
+      }
+      write(
+        dir,
+        `update file_reviews set ${wait} where ${last}; update file_reviews set model = 'Item', field = 'photos' where model = 'Lot'`,
+      );
+      ownEdits(dir);
+      const upgraded = smithable(dir, "upgrade");
+      if (upgraded.code !== 0 || !upgraded.out.includes("only adds")) throw new Error(upgraded.out);
+      const added = readdirSync(folder).filter((f) => f.endsWith(".sql") && !files.includes(f));
+      if (added.length !== 1) throw new Error(`the upgrade added ${added.join() || "nothing"}`);
+      // The app applies it as it starts.
+      await waits();
+      const again = smithable(dir, "upgrade");
+      if (again.code !== 0 || !again.out.includes("Already up to date")) throw new Error(again.out);
+    },
+  );
+}
+
 async function marketplaceFlow(dir, base) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
@@ -13342,6 +13442,7 @@ test("the session cookie's name and attributes", async () => {
       const out = run("node", [cli, "generate", dir], repo);
       if (!out.includes("(0 changed, 0 removed)")) throw new Error(out);
     });
+    if (example === "marketplace") await renamedFlow(dir, port);
     if (example === "booking") await teachFlow(dir);
     if (example === "crm") {
       await mcpFlow(dir);
