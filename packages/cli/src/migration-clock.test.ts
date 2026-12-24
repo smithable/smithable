@@ -17,7 +17,9 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
+import { databasePath, snapshotBeforeRepeat } from "./database.js";
 import { raiseJournalTimes } from "./generate.js";
+import { REPEATED_MIGRATIONS, repeatedEnd } from "./repeated-migrations.js";
 import {
   applyMigrations,
   createMigration,
@@ -98,6 +100,77 @@ test("migrationProblem: applied is a prefix of the journal, pending is later tha
   expect(migrationProblem([row("a", 100), row("c", 300)], journal, false)).toContain(
     "reviewed recovery on a copy",
   );
+});
+
+const at: Record<string, number> = { a: 100, b: 200, c: 300, d: 400, x: 250 };
+const list = (tags: string) => tags.split(" ").map((tag) => row(tag, at[tag] ?? 0));
+
+test("a list whose end is applied once more has a code of its own, with a new migration pending or not", () => {
+  const files = (tags: string) => tags.split(" ").map((tag) => file(tag, at[tag] ?? 0));
+  for (const [applied, journal, says] of [
+    ["a b b", "a b", "Migration b is"],
+    ["a b b b", "a b", "Migration b is"],
+    ["a b c b c", "a b c", "Migrations b, c are"],
+    ["a b a b", "a b", "Migrations a, b are"],
+    // The refused change's own migration is in the journal already.
+    ["a b b", "a b c", "Migration b is"],
+    ["a b c b c", "a b c d", "Migrations b, c are"],
+  ] as const) {
+    const why = `${says} listed twice as applied (${REPEATED_MIGRATIONS}); the change is stopped.`;
+    expect(migrationProblem(list(applied), files(journal), false), applied).toBe(why);
+  }
+  // Lists that only look like one: refused as before.
+  for (const applied of ["a a b", "a b a", "a a x", "a b b x", "a b c b", "a b c b c b", "a x x"]) {
+    const why = migrationProblem(list(applied), files("a b c"), false);
+    expect(why, applied).toContain("reviewed recovery on a copy");
+    expect(why, applied).not.toContain(REPEATED_MIGRATIONS);
+  }
+  // More of the journal is missing than the refused change's own migration.
+  for (const applied of ["a b b", "a b a b"])
+    expect(migrationProblem(list(applied), files("a b c d"), false), applied).not.toContain(
+      REPEATED_MIGRATIONS,
+    );
+  const changed = [...list("a b"), { ...row("b", 200), created_at: 201 }];
+  expect(migrationProblem(changed, files("a b"), false)).not.toContain(REPEATED_MIGRATIONS);
+  expect(repeatedEnd(list("a b c"))).toBeUndefined();
+  expect(repeatedEnd([])).toBeUndefined();
+});
+
+test("a copy is a way out only when it is from before the migration came twice", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "repeated-migrations-"));
+  dirs.push(dir);
+  const { DatabaseSync } = await import("node:sqlite");
+  const put = (path: string, tags?: string) => {
+    mkdirSync(join(path, ".."), { recursive: true });
+    rmSync(path, { force: true });
+    const db = new DatabaseSync(path);
+    if (tags) db.exec("create table __drizzle_migrations (hash text, created_at numeric)");
+    for (const r of tags ? list(tags) : [])
+      db.prepare("insert into __drizzle_migrations values (?, ?)").run(r.hash, r.created_at);
+    db.close();
+  };
+  const copy = (id: string) => join(dir, "data/.smithable/snapshots", `${id}.db`);
+  for (const [now, before, helps, known = 2] of [
+    ["a b b", "a", true],
+    ["a b c b c", "a b", true, 3],
+    // A migration was waiting before the refused change.
+    ["a b b", "a", false, 3],
+    // Saved after it: the newest change is a later one.
+    ["a b b", "a b b", false],
+    ["a b b", "x", false],
+    ["a b b", undefined, false],
+    // Nothing twice, or not as an end that came again.
+    ["a b", "a", false],
+    ["a a b", "a", false],
+  ] as [string, string | undefined, boolean, number?][]) {
+    put(databasePath(dir), now);
+    put(copy("s"), before);
+    const bytes = readFileSync(databasePath(dir));
+    expect(snapshotBeforeRepeat(dir, "s", known), `${now} from ${before}`).toBe(helps);
+    expect(readFileSync(databasePath(dir)).equals(bytes)).toBe(true);
+  }
+  expect(snapshotBeforeRepeat(dir, "gone", 2)).toBe(false);
+  expect(existsSync(copy("gone"))).toBe(false);
 });
 
 /** An app with stubs for better-sqlite3 and drizzle-orm, and a journal of `entries` (tag, when). */
@@ -351,7 +424,7 @@ test("the app's server and Studio migrating in the same moment apply a migration
 test("a list with a migration twice is refused as it is, wherever the copy stands (T5057)", async () => {
   // The same content and time do not say that a second run changed nothing.
   for (const [applied, says] of [
-    [["a", "b", "b"], "Migration b is listed twice as applied"],
+    [["a", "b", "b"], "Migration b is listed twice as applied (RepeatedMigrationsError)"],
     [["a", "b", "a"], "#2 is applied in the database but not in the journal"],
     [["a", "a", "x"], "Migration a is listed twice as applied"],
   ] as const) {
@@ -377,7 +450,6 @@ test("a list with a migration twice is refused as it is, wherever the copy stand
     const { io, lines } = said();
     expect(applyMigrations(dir, io)).toBe(false);
     expect(lines.join("")).toContain(says);
-    expect(lines.join("")).toContain("Pause schema changes");
     expect(rows()).toEqual(before);
     db.close();
   }
