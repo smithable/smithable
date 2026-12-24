@@ -1071,9 +1071,20 @@ try {
         .waitFor({ timeout: 60000 * P });
       // The first read after the removal fails; Studio reads again, and the badge still goes (T1752).
       let failed = 0;
-      await page.route("**/api/people", (route) =>
-        failed++ ? route.continue() : route.fulfill({ status: 503, body: "" }),
-      );
+      const readAgain = Promise.withResolvers();
+      await page.route("**/api/people", (route) => {
+        if (!failed++) return route.fulfill({ status: 503, body: "" });
+        readAgain.resolve();
+        return route.continue();
+      });
+      // Her session ends with the removal, and a preview that has come to its sign-in page clears the
+      // badge before Studio reads again (T5056): the app's answers wait for that second read.
+      const ofTheApp = (url) =>
+        url.protocol.startsWith("http") && url.origin !== new URL(base).origin;
+      await page.route(ofTheApp, async (route) => {
+        await readAgain.promise;
+        await route.continue().catch(() => {});
+      });
       try {
         await op("removeSampleUser", { name: "Maja" });
         // Gone from the sample users, the preview no longer says it is signed in as them.
@@ -1085,6 +1096,8 @@ try {
         if (failed < 2)
           throw new Error(`${failed} people reads after the removal; the retry was not seen`);
       } finally {
+        readAgain.resolve();
+        await page.unroute(ofTheApp);
         await page.unroute("**/api/people");
       }
       // The preview is the owner's again by itself, nobody signed out: an administrator's session,
