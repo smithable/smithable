@@ -61,7 +61,9 @@ test("a mail that says {pay} makes the pay page, a link per recipient and the bo
   // The amount the invoice asks for now, worked out from its lines.
   const entries = file("src/generated/payments.server.ts");
   expect(entries).toContain("due(tx, record) {");
-  expect(entries).toMatch(/due\(tx, record\) \{[\s\S]*?fits\([\s\S]*?Formulas\(/);
+  expect(entries).toMatch(
+    /due\(tx, record\) \{[\s\S]*?const now = with\w+Formulas\([\s\S]*?fits\(.*, now\)/,
+  );
   // The mail: a link of its own per recipient, bound to the entry and the amount.
   const outgoing = [...files.values()].find((c) => c.includes("PAY_MARK"));
   expect(outgoing).toContain('pay: "invoicePayment",');

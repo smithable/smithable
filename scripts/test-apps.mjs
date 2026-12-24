@@ -2521,7 +2521,7 @@ async function barbersFlow(dir, base) {
       throw new Error("the shop's map should show the area without publishing a street address");
     const shopPage = await shop.newPage();
     await signInAs(shopPage, base, "admin");
-    const streaming = shopPage.waitForResponse((r) => new URL(r.url()).pathname === "/events", {
+    const streaming = shopPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/live", {
       timeout: 20000 * P,
     });
     await open(shopPage, `${base}/appointments`);
@@ -4764,6 +4764,106 @@ async function reviewFlow(dir, base) {
   }
 }
 
+/**
+ * What the kit keeps about a record goes by its kind's and its field's name, so a rename carries it
+ * along: an item's photo that waits for its review still waits, and is in the queue, once the item
+ * is a lot and its photos are pictures. An app renamed before renames did that gets the same from
+ * its next upgrade.
+ */
+async function renamedFlow(dir, port) {
+  const id = query(dir, "select id from items where title = 'Reviewed lamp'")[0].id;
+  const reviews = () =>
+    query(
+      dir,
+      `select model, field, state from file_reviews where record_id = ${id} and state = 'pending'`,
+    );
+  /** Asked of the app itself: the photo's answer to a visitor, waiting and then approved. */
+  const waits = async () => {
+    const stop = await serve(dir, port + APP_PORT.dev, "dev", { DEV_DOOR_SECRET: DOOR_SECRET });
+    const browser = await chromium.launch();
+    try {
+      const base = `http://localhost:${port + APP_PORT.dev}`;
+      const photo = async () => (await fetch(`${base}/files/lot/${id}/pictures/0`)).status;
+      const held = reviews();
+      if (JSON.stringify(held) !== '[{"model":"Lot","field":"pictures","state":"pending"}]')
+        throw new Error(`the kit's rows: ${JSON.stringify(held)}`);
+      if ((await photo()) !== 404) throw new Error(`a visitor's answer is ${await photo()}`);
+      const admin = await browser.newPage();
+      await signInAs(admin, base, "admin");
+      await open(admin, `${base}/review`);
+      await admin
+        .locator('[data-part="waiting"]', { hasText: "Reviewed lamp" })
+        .getByRole("button", { name: "Approve" })
+        .click();
+      await admin
+        .locator('[data-part="waiting"]', { hasText: "Reviewed lamp" })
+        .waitFor({ state: "detached", timeout: 10000 * P });
+      if ((await photo()) !== 200)
+        throw new Error(`once approved a visitor's answer is ${await photo()}`);
+    } finally {
+      await browser.close();
+      stop();
+    }
+  };
+  const wait = "state = 'pending', decided_at = null, decided_by = null";
+  const last = `id = (select max(id) from file_reviews where record_id = ${id})`;
+  await asyncStep(
+    "a renamed model's photo, its field renamed too, still waits for its review and is in the queue",
+    async () => {
+      write(dir, `update file_reviews set ${wait} where ${last}`);
+      for (const op of [
+        ["renameField", "Item", "photos", "pictures"],
+        ["renameModel", "Item", "Lot"],
+      ]) {
+        const done = smithable(dir, "op", ...op);
+        if (done.code !== 0) throw new Error(done.out);
+      }
+      await waits();
+    },
+  );
+  await asyncStep(
+    "an app renamed before renames carried the kit's rows gets them carried by its upgrade, once",
+    async () => {
+      // As those renames were written: the tables' own statements and the audit log's model.
+      const folder = join(dir, "drizzle");
+      const files = readdirSync(folder).filter((f) => f.endsWith(".sql"));
+      for (const file of files.slice(-2)) {
+        const sql = readFileSync(join(folder, file), "utf8");
+        const older = sql
+          .replace(/^-- The rows the app keeps about it follow\.\n/m, "")
+          .split("--> statement-breakpoint")
+          .filter(
+            (part) =>
+              !/^\s*(?:UPDATE|INSERT|DELETE)/.test(part) ||
+              (/SET `model` = 'Lot' WHERE `model` = 'Item'/.test(part) &&
+                part.includes("`audit_log`")),
+          )
+          .join("--> statement-breakpoint");
+        if (older === sql) throw new Error(`${file} carries nothing:\n${sql}`);
+        writeFileSync(join(folder, file), older);
+        const hash = (text) => createHash("sha256").update(text).digest("hex");
+        write(
+          dir,
+          `update __drizzle_migrations set hash = '${hash(older)}' where hash = '${hash(sql)}'`,
+        );
+      }
+      write(
+        dir,
+        `update file_reviews set ${wait} where ${last}; update file_reviews set model = 'Item', field = 'photos' where model = 'Lot'`,
+      );
+      ownEdits(dir);
+      const upgraded = smithable(dir, "upgrade");
+      if (upgraded.code !== 0 || !upgraded.out.includes("only adds")) throw new Error(upgraded.out);
+      const added = readdirSync(folder).filter((f) => f.endsWith(".sql") && !files.includes(f));
+      if (added.length !== 1) throw new Error(`the upgrade added ${added.join() || "nothing"}`);
+      // The app applies it as it starts.
+      await waits();
+      const again = smithable(dir, "upgrade");
+      if (again.code !== 0 || !again.out.includes("Already up to date")) throw new Error(again.out);
+    },
+  );
+}
+
 async function marketplaceFlow(dir, base) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
@@ -4921,7 +5021,7 @@ async function marketplaceFlow(dir, base) {
 
     await signInAs(page, base, "admin");
     await open(page, `${base}/?q=Test%20lamp`);
-    await page.getByRole("button", { name: "Test lamp" }).filter({ visible: true }).first().click();
+    await page.getByRole("link", { name: "Test lamp" }).filter({ visible: true }).first().click();
     await page.waitForURL(/\/\d+$/);
     const before = existsSync(outbox)
       ? readdirSync(outbox).filter((f) => !f.startsWith(".")).length
@@ -5112,6 +5212,31 @@ async function painterFlow(dir, base) {
         .first(),
     );
     await page.getByRole("button", { name: "Send enquiry", exact: true }).waitFor();
+
+    // Each job in the page as the server sends it is a link to its own, for whoever follows links
+    // (a search engine), and a click on one opens it without a new document (T5330).
+    const served = await (await fetch(`${base}/jobs`)).text();
+    const linked = (served.match(/<a\b[^>]*>/g) ?? [])
+      .filter((tag) => tag.includes('data-part="record-open"'))
+      .map((tag) => [
+        tag.match(/\bdata-record-id="(\d+)"/)?.[1],
+        tag.match(/\bhref="\/jobs\/(\d+)"/)?.[1],
+      ]);
+    const jobs = query(dir, "SELECT id FROM jobs ORDER BY id").map((job) => String(job.id));
+    const reached = [...new Set(linked.map(([, to]) => to))].sort((a, b) => a - b);
+    if (linked.some(([id, to]) => id !== to) || reached.join() !== jobs.join())
+      throw new Error(`/jobs is served with links to ${reached} for the jobs ${jobs}`);
+    await open(page, `${base}/jobs`);
+    await page.evaluate(() => {
+      window.sameDocument = true;
+    });
+    const job = page.locator('a[data-part="record-open"]:visible').first();
+    const [jobId, jobName] = [await job.getAttribute("data-record-id"), await job.innerText()];
+    await job.click();
+    await page.waitForURL(`${base}/jobs/${jobId}`);
+    await page.getByRole("heading", { name: jobName, exact: true }).first().waitFor();
+    if (!(await page.evaluate(() => window.sameDocument)))
+      throw new Error("a job's link loads a new document");
 
     // open: picture: a card's picture opens whole, steps to the next record's, and closes.
     await open(page, `${base}/jobs`);
@@ -8513,6 +8638,114 @@ async function documentFlow(dir, base) {
       `  ✗ browser: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
     );
     failures.push("document flow");
+  } finally {
+    await browser.close();
+  }
+}
+
+/**
+ * Sounds (docs/design/sound.md): one chosen in a class's form is played on its page by a visitor who
+ * may read the class, and jumped in; what is no sound is refused; a visitor who may not read it gets
+ * neither the sound nor its name; removing it removes its file.
+ */
+async function soundFlow(dir, base) {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  // A minute of silence: 2300 frames of MPEG-1 Layer III, 64 kbit/s at 44.1 kHz, 208 bytes each.
+  const frame = Buffer.concat([Buffer.from([0xff, 0xfb, 0x50, 0xc4]), Buffer.alloc(204)]);
+  const mp3 = Buffer.concat(Array(2300).fill(frame));
+  const stored = `session/${createHash("sha256").update(mp3).digest("hex").slice(0, 24)}.mp3`;
+  const [{ id }] = query(dir, "select id from sessions where listed = 1 order by id limit 1");
+  const address = `${base}/files/session/${id}/welcome`;
+  const input = () => page.locator('input[type="file"][accept*=".mp3"]').first();
+  try {
+    await signInAs(page, base, "admin");
+    await open(page, `${base}/sessions/${id}`);
+    await input().setInputFiles({
+      name: "voice.mp3",
+      mimeType: "audio/mpeg",
+      buffer: Buffer.from("<html>not a sound</html>"),
+    });
+    await page
+      .getByRole("alert")
+      .filter({ hasText: "Choose a sound" })
+      .waitFor({ timeout: 10000 * P });
+    await input().setInputFiles({ name: "Welcome.mp3", mimeType: "audio/mpeg", buffer: mp3 });
+    await page
+      .getByText("Welcome.mp3")
+      .first()
+      .waitFor({ timeout: 10000 * P });
+    // The class's picture has a mark of the same name.
+    await page.getByRole("checkbox", { name: "AI-generated" }).check();
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await page.waitForURL(/\/sessions$/);
+    const [{ welcome }] = query(dir, `select welcome from sessions where id = ${id}`);
+    if (JSON.parse(welcome).generated !== true) throw new Error(`the record keeps ${welcome}`);
+    // A visitor, signed in nowhere: plays it, and jumps in it.
+    const visitor = await (await browser.newContext()).newPage();
+    const answers = [];
+    visitor.on("response", (r) => {
+      if (r.url().startsWith(address)) answers.push(r.status());
+    });
+    await open(visitor, `${base}/sessions/${id}`);
+    const player = visitor.locator('[data-part="sound"] audio');
+    await player.waitFor({ timeout: 10000 * P });
+    await visitor.locator('[data-part="sound"]').getByText("AI-generated").waitFor();
+    const at = await player.evaluate(async (audio) => {
+      audio.muted = true;
+      await audio.play();
+      await new Promise((done) => {
+        audio.addEventListener("seeked", done, { once: true });
+        audio.currentTime = 45;
+      });
+      const reached = audio.currentTime;
+      audio.pause();
+      return reached;
+    });
+    if (at < 44 || !answers.includes(206))
+      throw new Error(`a jump to 0:45 came to ${at} (answers ${answers.join(", ")})`);
+    const served = await visitor.request.get(address);
+    const headers = served.headers();
+    if (
+      headers["content-type"] !== "audio/mpeg" ||
+      !headers["content-disposition"]?.startsWith("attachment;") ||
+      headers["content-security-policy"] !== "sandbox" ||
+      !(await served.body()).equals(mp3)
+    )
+      throw new Error(`the sound is served as ${served.status()} ${JSON.stringify(headers)}`);
+    // The class no longer listed: neither a part of the sound nor its name.
+    write(dir, `update sessions set listed = 0 where id = ${id}`);
+    try {
+      const part = await visitor.request.get(address, { headers: { range: "bytes=0-99" } });
+      if (part.status() !== 404) throw new Error(`a part of a hidden sound gets ${part.status()}`);
+      const hidden = await visitor.request.get(`${base}/sessions/${id}`);
+      if ((await hidden.text()).includes("Welcome.mp3"))
+        throw new Error("a hidden class's page names its sound");
+    } finally {
+      write(dir, `update sessions set listed = 1 where id = ${id}`);
+    }
+    if (!existsSync(join(dir, "data", "uploads", stored)))
+      throw new Error("the sound was not stored");
+    await open(page, `${base}/sessions/${id}`);
+    await page.locator("audio").first().waitFor();
+    await page
+      .locator("div", { has: input() })
+      .getByRole("button", { name: "Remove" })
+      .last()
+      .click();
+    await page.getByRole("button", { name: "Save changes" }).click();
+    for (let i = 0; existsSync(join(dir, "data", "uploads", stored)); i++) {
+      if (i === 50 * P) throw new Error("the removed sound's file is still there");
+      await page.waitForTimeout(100);
+    }
+    console.log(
+      "  ✓ browser: a sound chosen in a class's form is played and jumped in by a visitor, marked AI-generated; what is no sound is refused, a hidden class's sound is nobody's, and removing it removes its file",
+    );
+  } catch (error) {
+    console.log(
+      `  ✗ browser: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
+    );
+    failures.push("sound flow");
   } finally {
     await browser.close();
   }
@@ -13102,6 +13335,7 @@ test("the session cookie's name and attributes", async () => {
         await pictureDialogFlow(base);
         await heroLabelFlow(dir, base);
         await cardWordsFlow(base);
+        await soundFlow(dir, base);
       }
       if (example === "restaurant") await restaurantFlow(base);
       if (example === "painter") await painterFlow(dir, base);
@@ -13208,6 +13442,7 @@ test("the session cookie's name and attributes", async () => {
       const out = run("node", [cli, "generate", dir], repo);
       if (!out.includes("(0 changed, 0 removed)")) throw new Error(out);
     });
+    if (example === "marketplace") await renamedFlow(dir, port);
     if (example === "booking") await teachFlow(dir);
     if (example === "crm") {
       await mcpFlow(dir);

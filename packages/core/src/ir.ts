@@ -225,6 +225,7 @@ export const SCALAR_TYPES = [
   "pictures",
   "file",
   "files",
+  "sound",
 ] as const;
 
 export type ScalarType = (typeof SCALAR_TYPES)[number];
@@ -1124,13 +1125,16 @@ export const isFile = (f: FieldIR): boolean => f.type.kind === "scalar" && f.typ
 /** A field that stores several documents (up to FILES_MAX). */
 export const isFiles = (f: FieldIR): boolean => f.type.kind === "scalar" && f.type.name === "files";
 
-/** A field that stores one document or several. */
-export const storesFiles = (f: FieldIR): boolean => isFile(f) || isFiles(f);
+/** A field that stores one sound (docs/design/sound.md): a file as a document is, played on its page. */
+export const isSound = (f: FieldIR): boolean => f.type.kind === "scalar" && f.type.name === "sound";
+
+/** A field that stores a file sent as it is: a document or a sound, one or several. */
+export const storesFiles = (f: FieldIR): boolean => isFile(f) || isFiles(f) || isSound(f);
 
 /** How many documents a `files` field holds at most. */
 export const FILES_MAX = 10;
 
-/** A field whose value is an uploaded file: a picture or a document, one or several. */
+/** A field whose value is an uploaded file: a picture, a document or a sound, one or several. */
 export const isUpload = (f: FieldIR): boolean => storesPictures(f) || storesFiles(f);
 
 // Payments (docs/design/payments.md §3, §4.3).

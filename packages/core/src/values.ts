@@ -69,6 +69,8 @@ export function convertValue(
     case "file":
     case "files":
       return { expected: "a document" };
+    case "sound":
+      return { expected: "a sound" };
     default:
       return typeof value === "string" || typeof value === "number"
         ? { value: String(value) }

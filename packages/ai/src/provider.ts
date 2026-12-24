@@ -4,8 +4,8 @@
 /** Tier 1 runs on the user's machine, tier 2 is the Smithable model, tier 3 a frontier model. */
 export type Tier = "local" | "smithable" | "frontier";
 
-/** Where a model runs: what the AI policy decides on. */
-export type Location = "local" | "eu" | "elsewhere";
+/** Where a model runs: what the AI policy decides on; "unknown" when nothing says. */
+export type Location = "local" | "eu" | "elsewhere" | "unknown";
 
 export interface CompletionRequest {
   system: string;
@@ -318,7 +318,7 @@ export function listPrice(model: string): { input: number; output: number } | un
 
 export interface OpenAICompatibleOptions {
   name: string;
-  /** E.g. http://localhost:11434/v1 for Ollama, https://api.mistral.ai/v1 for Mistral. */
+  /** E.g. http://localhost:11434/v1 for Ollama, https://api.eu.mistral.ai/v1 for Mistral. */
   baseUrl: string;
   model: string;
   apiKey?: string;
@@ -520,10 +520,12 @@ export function openAICompatible(options: OpenAICompatibleOptions): Provider {
  */
 export type Policy = "local-only" | "eu-only" | "best-available" | { allow: string[] };
 
+/** A model whose location is unknown is allowed only where any model is. */
 export function allowedBy(policy: Policy, provider: Provider): boolean {
+  if (policy === "best-available") return true;
+  if (provider.location === "unknown") return false;
   if (policy === "local-only") return provider.location === "local";
   if (policy === "eu-only") return provider.location !== "elsewhere";
-  if (policy === "best-available") return true;
   return policy.allow.includes(provider.name);
 }
 

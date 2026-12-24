@@ -7,6 +7,7 @@ import {
   FILES_MAX,
   isFiles,
   isPictures,
+  isSound,
   isUpload,
   kebab,
   PICTURES_MAX,
@@ -134,7 +135,6 @@ ${
   },
 });
 `;
-    // The same list as CSV, for a spreadsheet: every record that fits, at most 10,000.
     // An import taken back (A 238): by the key that made it, within a day.
     files[`src/routes/api/v1/${path}/imports.$id.ts`] =
       `${HEADER}// An import of ${inert(n.pluralLabel.toLowerCase())} taken back, by the key that made it, within a day (A 238).
@@ -151,6 +151,8 @@ export const Route = createFileRoute("/api/v1/${path}/imports/$id")({
   },
 });
 `;
+    // The same list as CSV, for a spreadsheet: every record that fits, at most 10,000.
+    // A list cut there says so in the file's name and the headers.
     files[`src/routes/api/v1/${path}[.]csv.ts`] =
       `${HEADER}// ${inert(n.pluralLabel)} as CSV for programs with a key: the same filters, search and sort as the JSON list.
 import { createFileRoute } from "@tanstack/react-router";
@@ -167,16 +169,21 @@ export const Route = createFileRoute("/api/v1/${path}.csv")({
       GET: ({ request }) =>
         ${reads}(request, async (viewer) => {
           const query = new URL(request.url).searchParams;
-          const { items } = await ${n.data}.find(viewer, {
+          const { items, total } = await ${n.data}.find(viewer, {
             where: whereFromQuery(query, ["search", "sort"]),
             search: query.get("search") ?? undefined,
             sort: query.get("sort") ?? undefined,
             limit: 10_000,
           });
+          // Cut at the cap: the file's name says so, as the app's export does, and X-Rows of
+          // X-Total-Count tells a program. The paged JSON list gives every record.
+          const cut = total > items.length ? { shown: items.length, total } : undefined;
           return new Response(csvOf(${n.ui}, items as never, app.timeZone), {
             headers: {
               "Content-Type": "text/csv; charset=utf-8",
-              "Content-Disposition": \`attachment; filename="\${csvName(${JSON.stringify(path)}, app.timeZone)}"\`,
+              "Content-Disposition": \`attachment; filename="\${csvName(${JSON.stringify(path)}, app.timeZone, cut)}"\`,
+              "X-Total-Count": String(total),
+              "X-Rows": String(items.length),
             },
           });
         }),
@@ -297,8 +304,8 @@ import {
   uploadResponse,
 } from "#/kit/uploads";
 
-const FIELDS: Record<string, { kind: "picture" | "file"; key: string; many: boolean; max: number }> = {
-${uploads.map((f) => `  ${JSON.stringify(f.name)}: { kind: "${storesFiles(f) ? "file" : "picture"}", key: ${JSON.stringify(dataKey(f))}, many: ${isFiles(f) || isPictures(f)}, max: ${isFiles(f) ? FILES_MAX : (f.max ?? PICTURES_MAX)} },`).join("\n")}
+const FIELDS: Record<string, { kind: "picture" | "file"; key: string; many: boolean; max: number${uploads.some(isSound) ? "; sound?: true" : ""} }> = {
+${uploads.map((f) => `  ${JSON.stringify(f.name)}: { kind: "${storesFiles(f) ? "file" : "picture"}", key: ${JSON.stringify(dataKey(f))}, many: ${isFiles(f) || isPictures(f)}, max: ${isFiles(f) ? FILES_MAX : (f.max ?? PICTURES_MAX)}${isSound(f) ? ", sound: true" : ""} },`).join("\n")}
 };
 
 async function target(viewer: Parameters<typeof ${n.data}.get>[0], id: string, name: string) {
@@ -362,7 +369,7 @@ export const Route = createFileRoute("/api/v1/${path}/$id/$field")({
             };
             try {
               stored = storeUpload(viewer?.id ?? null, ${JSON.stringify(kebab(model.name))}, params.field, ${n.data}.uses,
-                () => field.kind === "file" ? saveFile(${JSON.stringify(kebab(model.name))}, bytes, named("x-file-name"), held) : savePicture(${JSON.stringify(kebab(model.name))}, bytes, named("x-alt"), false, held));
+                () => field.kind === "file" ? saveFile(${JSON.stringify(kebab(model.name))}, bytes, named("x-file-name"), held${uploads.some(isSound) ? ", field.sound" : ""}) : savePicture(${JSON.stringify(kebab(model.name))}, bytes, named("x-alt"), false, held));
             } catch (error) {
               if (error instanceof BadFile || error instanceof BadPicture) throw new BadInput(error.message);
               throw error;

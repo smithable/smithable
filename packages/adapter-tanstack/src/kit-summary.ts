@@ -8,7 +8,7 @@ import { TEMPLATES } from "./templates.gen.js";
 export function kitSummary(): string[] {
   return Object.entries(TEMPLATES)
     .filter(([path]) => /^src\/kit\/[^/]+\.tsx$/.test(path))
-    .sort(([a], [b]) => a.localeCompare(b))
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .flatMap(([path, source]) => {
       const comment = /^(?:\/\/.*\n)+/.exec(source)?.[0] ?? "";
       // Without the design notes it names, which Smith has no use for.

@@ -1,6 +1,7 @@
 // The operations on pages of every pattern (../page-operations.ts): renaming and removing a page,
 // and the menus' pages.
 import { LANGUAGES } from "../../content.js";
+import { kebab } from "../../naming.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../../operation.js";
 import { byDefault } from "../../site-menu.js";
 import { NAME_PATTERN, nameRule } from "../names.js";
@@ -66,13 +67,56 @@ const renamePage: Operation<{ from: string; to: string }> = {
     if (!NAME_PATTERN.test(to)) throw new OperationError(nameRule("page", to));
     if (to === from) throw new OperationError(`The page is already called ${from}.`);
     if (ir.pages.some((p) => p.id === to)) throw new OperationError(`Page "${to}" already exists.`);
-    const ownRoute = spec.has(["pages", from, "route"]);
+    const now = spec.has(["pages", from, "route"]) ? page.route : `/${kebab(to)}`;
     // The key, the menus and the landing links are rewritten by applyOperation from the effect,
     // and the companions follow it (companion.ts).
     return [
       { kind: "rename-page", from, to },
-      ...(ownRoute ? [] : [{ note: `its address is now /${to}` }]),
+      ...(now === page.route ? [] : moved(page.route, now)),
     ];
+  },
+};
+
+/** A page at another address: what is written of the old one follows, what is outside cannot. */
+const moved = (was: string, now: string) => [
+  { kind: "move-page" as const, was, now },
+  { note: `its address is now ${now}, and links from elsewhere to ${was} no longer find it` },
+];
+
+const setRoute: Operation<{ page: string; route?: string }> = {
+  name: "setRoute",
+  sets: ["smithable.yml:pages.*.route"],
+  summary:
+    "Set a page's address, like /contact, or let it follow the page's name again (no address). Links to it in the app follow; the old address stops working.",
+  schema: {
+    type: "object",
+    required: ["page"],
+    additionalProperties: false,
+    properties: {
+      page: refTo({ ref: "page", label: "Page" }),
+      route: {
+        type: "string",
+        description: "Its address, e.g. /contact; left out, / plus the page name.",
+      },
+    },
+  },
+  positional: ["page", "route"],
+  describe: ({ page, route }) => `Set page ${page}'s address to ${route ?? `/${kebab(page)}`}`,
+  destructive: () => false,
+  apply({ spec }, { page: id, route }, ir) {
+    const page = ir.pages.find((p) => p.id === id);
+    if (!page) throw new OperationError(`There is no page named "${id}".`);
+    const now = route ?? `/${kebab(id)}`;
+    const own = ["pages", id, "route"];
+    // The address its name gives may be said, so that a later rename keeps it.
+    if (now === page.route && spec.has(own) === (route !== undefined))
+      throw new OperationError(`The page is already at ${now}.`);
+    const other = ir.pages.find((p) => p.route === now && p.id !== id);
+    if (other) throw new OperationError(`The address ${now} is the page "${other.id}"'s.`);
+    // The app's own addresses and those a page's records take are refused by the spec's check.
+    if (route === undefined) spec.removeAndPrune(own, 0);
+    else spec.put(own, route);
+    return now === page.route ? [] : moved(page.route, now);
   },
 };
 
@@ -205,7 +249,7 @@ const setSiteNavigation: Operation<{ menu: string; pages?: string[] }> = {
 };
 
 /** Operations on pages of every pattern. */
-export const pageOperations: AnyOperation[] = [renamePage, removePage];
+export const pageOperations: AnyOperation[] = [renamePage, setRoute, removePage];
 
 export const navigationOperations: AnyOperation[] = [setNavigation];
 

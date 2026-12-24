@@ -1,5 +1,6 @@
 // Part of the TanStack adapter's generator (generate.ts), split out by concern (C7).
 import type { DashboardItem, SpecIR } from "@smithable/core";
+import { wantedCode } from "../data/helpers.js";
 import { attr, type importList, literal, modelNamed, names, type Texts } from "../shared.js";
 
 type Imports = ReturnType<typeof importList>;
@@ -9,7 +10,7 @@ export function whereRows(rows: string, where: DashboardItem["where"]): string {
   const conditions = Object.entries(where ?? {}).map(([key, value]) =>
     Array.isArray(value)
       ? `${JSON.stringify(value)}.includes(row.${key})`
-      : `row.${key} === ${JSON.stringify(value)}`,
+      : wantedCode(`row.${key}`, value),
   );
   return conditions.length ? `${rows}.filter((row) => ${conditions.join(" && ")})` : rows;
 }

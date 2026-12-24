@@ -78,7 +78,7 @@ What this costs, for the same CRM:
 | "How many customers are enterprise?" | pages of 7,900 tokens | `{"total":37}`, 3 tokens |
 | "How many per segment?" | the same pages | one answer, about 26 tokens |
 
-**What `where` can say.** The spec's own condition (integrations and actions use it already: a choice field's value or a list of them, a yes/no field), and three things a question needs: a number or date range (`{ "from": …, "to": … }`), a reference by id or by the referred record's title, and `mine` for the caller's own records. Text is `search`, which is the list page's search.
+**What `where` can say.** The spec's own condition (integrations and actions use it already: a choice field's value or a list of them, a yes/no field, one left empty being no), and three things a question needs: a number or date range (`{ "from": …, "to": … }`), a reference by id or by the referred record's title, and `mine` for the caller's own records. Text is `search`, which is the list page's search.
 
 **What comes back.** Rows as `{ columns, rows, total }` (the keys once, not on every row), the id and the title always, other fields only when asked for, no empty values, a reference as its title and id. Ten rows of id, title and one field are about 100 tokens; today one record is about 80.
 

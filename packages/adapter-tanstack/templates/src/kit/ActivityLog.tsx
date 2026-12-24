@@ -192,7 +192,9 @@ export function ActivityLog({
                     ? w.skippedInPreview
                     : line.action === "calls waiting"
                       ? w.callsWaitForAddress
-                      : words(line.action)}
+                      : line.action === "mail to nobody"
+                        ? w.mailToNobody
+                        : words(line.action)}
               </span>
               {line.record && <span className="font-medium">{line.record}</span>}
               {line.fields?.length ? (

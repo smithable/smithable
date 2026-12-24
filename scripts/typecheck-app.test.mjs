@@ -70,6 +70,7 @@ test("the default app checks cover product and keep booking as the lockfile samp
     "test custom-code",
     "generate recipes",
     "typecheck recipes",
+    "test recipes",
     "new product",
     "typecheck product",
   ]);

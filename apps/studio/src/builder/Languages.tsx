@@ -13,12 +13,12 @@ import {
 import { useMemo, useState } from "react";
 import { api } from "../api";
 import type { Spec } from "../engine";
-import { Button, cx, Input, Label, Select } from "../ui";
+import { Button, cx, Label, Select } from "../ui";
 import type { Run } from "./ChangeForms";
 import { AppLanguage } from "./Look";
 import { usePendingEdit } from "./pending-edit";
 import { schemaAt } from "./spec-schema";
-import { box } from "./TextBox";
+import { TextBox } from "./TextBox";
 
 /** A language's name in English (the maker's tool stays English): "Swedish". */
 const nameOf = (code: string) =>
@@ -215,18 +215,6 @@ function Row({
   language: string;
   run: Run;
 }) {
-  const [value, setValue] = useState(said);
-  usePendingEdit(value.trim() !== said.trim());
-  // A translation saved (here or elsewhere): shown in place, the row kept (A 121).
-  const [seen, setSeen] = useState(said);
-  if (said !== seen) {
-    setSeen(said);
-    setValue(said);
-  }
-  const save = () => {
-    if (value.trim() !== said.trim())
-      void run("setText", { path: path.split("."), text: value.trim(), language });
-  };
   return (
     <tr className="border-t border-line align-top" data-path={path}>
       <td className="py-1.5 pr-3">
@@ -234,29 +222,25 @@ function Row({
         <code className="text-xs text-quiet">{path}</code>
       </td>
       <td className="py-1.5">
-        {lines || text.includes("\n") || said.includes("\n") ? (
-          <textarea
-            aria-label={`${text} in ${nameOf(language)}`}
-            rows={Math.max(2, text.split("\n").length, said.split("\n").length)}
-            value={value}
-            placeholder="Not translated"
-            onChange={(e) => setValue(e.target.value)}
-            onBlur={save}
-            className={cx(box, "h-auto py-1", !said.trim() && "border-dashed")}
-          />
-        ) : (
-          <Input
-            aria-label={`${text} in ${nameOf(language)}`}
-            value={value}
-            placeholder="Not translated"
-            onChange={(e) => setValue(e.target.value)}
-            onBlur={save}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") save();
-            }}
-            className={cx(!said.trim() && "border-dashed")}
-          />
-        )}
+        <TextBox
+          label={`${text} in ${nameOf(language)}`}
+          value={said}
+          numeric={false}
+          lines={lines || text.includes("\n")}
+          rows={Math.max(2, text.split("\n").length)}
+          placeholder="Not translated"
+          className={cx(!said.trim() && "border-dashed")}
+          onCommit={(next, onRead) =>
+            run(
+              "setText",
+              { path: path.split("."), text: String(next ?? ""), language },
+              undefined,
+              undefined,
+              undefined,
+              { onRead },
+            )
+          }
+        />
       </td>
     </tr>
   );

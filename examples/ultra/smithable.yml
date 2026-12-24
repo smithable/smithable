@@ -45,6 +45,7 @@ models:
       listed: { type: bool, default: true }
       mentor: Employee
       photos: pictures
+      welcome: sound                    # the mentor says what the class is about
       bookings: Booking[]
 
   Booking:

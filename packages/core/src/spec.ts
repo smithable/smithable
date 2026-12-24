@@ -3,7 +3,7 @@ import { advise } from "./advice.js";
 import { checkKeys, mapEntries, type NameReference, ParseContext } from "./context.js";
 import { type Diagnostic, hasErrors } from "./diagnostics.js";
 import type { SpecIR } from "./ir.js";
-import { applyPlugins, type SpecPlugin } from "./plugin.js";
+import { applyPlugins, type PluginAdditions, type SpecPlugin } from "./plugin.js";
 import type { SpecSection } from "./section.js";
 import { actionsSection } from "./sections/actions.js";
 import { appSection } from "./sections/app.js";
@@ -47,6 +47,8 @@ export interface ValidateResult {
   diagnostics: Diagnostic[];
   /** Where the spec names its models and pages, for a rename to follow (also with errors). */
   references: NameReference[];
+  /** What the project's plugins added, which smithable.yml does not say itself. */
+  added: PluginAdditions;
 }
 
 export interface ValidateOptions {
@@ -65,9 +67,11 @@ export function validateSpec(file: SpecFile, options: ValidateOptions = {}): Val
     prettyErrors: false,
   });
   const ctx = new ParseContext(file.path, lines);
+  let added: PluginAdditions = new Set();
   const done = () => ({
     diagnostics: sortDiagnostics(ctx.diagnostics),
     references: ctx.nameReferences(),
+    added,
   });
 
   for (const error of doc.errors) {
@@ -121,7 +125,8 @@ export function validateSpec(file: SpecFile, options: ValidateOptions = {}): Val
     "smithable.yml",
     { allowed, later: ["jobs"] },
   );
-  const extensions = applyPlugins(ctx, doc, byKey, plugins);
+  const { extensions, ...plugged } = applyPlugins(ctx, doc, byKey, plugins);
+  added = plugged.added;
   const parsed: Partial<SpecIR> = {};
   for (const role of options.roles ?? []) ctx.define("role", role);
   for (const section of SECTIONS) {
@@ -142,7 +147,7 @@ export function validateSpec(file: SpecFile, options: ValidateOptions = {}): Val
   if (hasErrors(ctx.diagnostics)) return done();
   const ir = { specVersion: SPEC_VERSION, ...parsed, extensions } as SpecIR;
   advise(ctx, ir);
-  return { ir, diagnostics: sortDiagnostics(ctx.diagnostics), references: ctx.nameReferences() };
+  return { ir, ...done() };
 }
 
 function reportVersion(ctx: ParseContext, at: ParsedNode | null, found: string): void {

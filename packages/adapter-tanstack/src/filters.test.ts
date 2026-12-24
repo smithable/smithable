@@ -474,3 +474,32 @@ test("a date filter has no Custom chip or Reset date, one Apply, and an open sid
   // The filter's name sits on a row of its own above its choices in the phone's sheet.
   expect(filters).toContain('grouped ? "flex-col"');
 });
+
+test("a yes/no filter's No takes the empty ones on a calendar and one reference away (T5313)", () => {
+  const of = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Studio }
+models:
+  Session: { fields: { title: string!, listed: bool, startsAt: datetime, endsAt: datetime } }
+  Seat: { fields: { name: string!, session: Session } }
+pages:
+  seats: { crud: Seat, filters: [session.listed] }
+  week: { calendar: { model: Session, starts: startsAt }, filters: [listed] }
+`,
+  });
+  expect(of.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const files = generateApp(of.ir as SpecIR, {
+    smithableVersion: "0.0.0",
+    auth,
+    content: emptyContent(),
+  });
+  for (const path of ["src/routes/seats/index.tsx", "src/routes/week/index.tsx"]) {
+    const route = files.find((f) => f.path === path)?.content ?? "";
+    expect(route).toContain(
+      "or(eq(schema.sessions.listed, false), isNull(schema.sessions.listed))",
+    );
+    const drizzle = /import \{ (.*) \} from "drizzle-orm"/.exec(route)?.[1]?.split(", ");
+    expect(drizzle).toEqual(expect.arrayContaining(["eq", "isNull", "or"]));
+  }
+});

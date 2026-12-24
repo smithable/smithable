@@ -52,6 +52,8 @@ export type Effect =
   | { kind: "rename-model"; from: string; to: string }
   /** A page renamed: the companions' entries for it follow; its default address changes. */
   | { kind: "rename-page"; from: string; to: string }
+  /** A page's address changed (its route, or its name without one): links written to it follow. */
+  | { kind: "move-page"; was: string; now: string }
   | { kind: "rename-field"; model: string; from: string; to: string; storage: Storage }
   | { kind: "remove-field"; model: string; field: string; storage: Storage }
   /** A field's type changed; `choices` are its choice values now (none if not a choice). */

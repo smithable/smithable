@@ -17,15 +17,20 @@ export { fieldColumn, insertRecord, recordTable, type StoredValue } from "./impo
 export { KEPT_CONFIG, KEPT_REACHED, KEPT_REPORT, keptRunFiles } from "./kept-test.js";
 export { kitSummary } from "./kit-summary.js";
 export {
+  CARRIED,
+  carryFieldSql,
+  carryModelSql,
   choiceValueSql,
   columnOf,
   copyKeptColumns,
   dropTakenColumn,
   dropTakenTables,
   dropTakenTablesSql,
+  endLeftLinksSql,
   goneFirst,
   inSnapshot,
   inTurn,
+  NAMING_TABLES,
   quoteReferences,
   renameColumnSql,
   renameInSnapshot,

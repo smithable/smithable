@@ -62,6 +62,7 @@ import {
   setMenuTone,
 } from "./ux-operations/menu.js";
 import {
+  setListRead,
   setRecordEmphasis,
   setRecordFirst,
   setRecordLines,
@@ -91,6 +92,7 @@ export const uxOperations: AnyOperation[] = [
   setRecordFirst,
   setRecordPictures,
   setRecordRead,
+  setListRead,
   setRecordLines,
   setFieldOrder,
   setTone,

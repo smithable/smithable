@@ -4,7 +4,7 @@
 // dry run shows exactly what would land. References come out as titles for the host to look up.
 
 import type { ContentIR } from "./content.js";
-import { parseCsv } from "./csv.js";
+import { parseCsv, unguard } from "./csv.js";
 import type { FieldIR, ModelIR } from "./ir.js";
 import { isUpload } from "./ir.js";
 import { humanize } from "./naming.js";
@@ -81,7 +81,10 @@ export function readRecords(
     const field = named
       ? model.fields.find((f) => f.name === named)
       : model.fields.find((f) =>
-          [f.name, humanize(f.name), label(f)].some((n) => n && loose(n) === loose(column)),
+          // A label like "+Phone" comes from an app's export with the apostrophe, as a value does.
+          [f.name, humanize(f.name), label(f)].some(
+            (n) => n && loose(n) === loose(unguard(column)),
+          ),
         );
     if (named && !field) {
       refusals.push({ line: 1, column, message: `${model.name} has no field "${named}".` });
@@ -126,7 +129,11 @@ export function readRecords(
     const row: Record<string, ImportValue> = Object.fromEntries(dateDefaults);
     for (const { column, field: name, at } of columns) {
       const field = model.fields.find((f) => f.name === name) as FieldIR;
-      const cell = (cells[at] ?? "").trim();
+      // Before trimming: an app's export puts its apostrophe first in the cell, and what follows
+      // it is kept as it was, spaces and tabs included.
+      const given = cells[at] ?? "";
+      const raw = unguard(given);
+      const cell = raw.trim();
       // An empty cell is no value: the field's default, or nothing.
       if (cell === "") {
         if (field.default !== undefined || dateDefaults.has(name)) continue;
@@ -138,7 +145,8 @@ export function readRecords(
         row[name] = { title: cell };
         continue;
       }
-      const converted = convertValue(model, field, cell, content);
+      // A text keeps what followed the apostrophe; every other kind trims in convertValue.
+      const converted = convertValue(model, field, raw === given ? cell : raw, content);
       if ("value" in converted) row[name] = converted.value;
       else refusals.push({ line, column, message: `"${cell}" is not ${converted.expected}.` });
     }

@@ -20,9 +20,9 @@ test("columns follow the generated schema's naming", () => {
     table: "class_types",
     column: "duration_minutes",
   });
-  expect(renameColumnSql("Customer", "creditLimit", "maxCredit")).toBe(
-    "ALTER TABLE `customers` RENAME COLUMN `credit_limit` TO `max_credit`;\n",
-  );
+  expect(renameColumnSql('{"tables":{}}', "Customer", "creditLimit", "maxCredit")).toEqual([
+    "ALTER TABLE `customers` RENAME COLUMN `credit_limit` TO `max_credit`;",
+  ]);
 });
 
 test("a rename moves the column and its indexes in the snapshot, keeping order", () => {
@@ -313,6 +313,7 @@ test("a model's rename renames its tables and their indexes, and the audit log's
     "DROP INDEX IF EXISTS `customers_live`;",
     "CREATE INDEX `clients_live` ON `clients` (`owner_id`);",
     "ALTER TABLE `customers_favorites` RENAME TO `clients_favorites`;",
+    "-- The rows the app keeps about it follow.\nUPDATE `audit_log` SET `model` = 'Client (removed)' WHERE `model` = 'Client';",
     "UPDATE `audit_log` SET `model` = 'Client' WHERE `model` = 'Customer';",
   ]);
 });

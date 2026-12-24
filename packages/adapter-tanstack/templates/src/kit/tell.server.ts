@@ -11,7 +11,7 @@ import { TARGETS, type Target } from "#/generated/outgoing.server";
 import { currentViewer } from "#/lib/viewer.server";
 import type { Viewer } from "./access";
 import { audit } from "./audit.server";
-import { queueCall, queueMail, type Recipient } from "./outgoing.server";
+import { mailedNobody, queueCall, queueMail, type Recipient } from "./outgoing.server";
 
 /**
  * Who it is done for: the signed-in person or a visitor in a request, or the app's own work (a
@@ -49,14 +49,10 @@ export async function tellMail(to: string, subject: string, body: string): Promi
   const recipients: Recipient[] = address
     ? [{ email: to }]
     : db.select({ id: user.id, email: user.email }).from(user).where(eq(user.role, to)).all();
+  const about = { entry: "tellMail", model: null, record: null };
   db.transaction((tx) => {
-    queueMail(
-      tx,
-      viewer,
-      { entry: "tellMail", model: null, record: null, subject, text: body, fields: [] },
-      recipients,
-      true,
-    );
+    if (!recipients.length) return mailedNobody(tx, viewer, about, to);
+    queueMail(tx, viewer, { ...about, subject, text: body, fields: [] }, recipients, true);
     audit(tx, viewer, { action: "mailed", details: { to: address ? "an address" : to } });
   });
 }

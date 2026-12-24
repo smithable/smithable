@@ -51,7 +51,11 @@ import {
 import { placeholderIn } from "./placeholder.js";
 import { planWarnings } from "./plan-checks.js";
 import {
+  CutOffAnswerError,
   completeJson,
+  FailedAnswerError,
+  JsonAnswerError,
+  ModelTimeoutError,
   type Paused,
   PausedError,
   type Provider,
@@ -59,6 +63,7 @@ import {
   type Usage,
 } from "./provider.js";
 import { smallTalk } from "./small-talk.js";
+import { withoutUnwritten } from "./unwritten-actions.js";
 import { visitorGap, withoutGapAnswer } from "./visitor-gaps.js";
 
 export interface ProposedOperation {
@@ -293,7 +298,7 @@ export function answerSchema(operations: AnyOperation[], strict = true, builds =
  * it gets only the operations that fit the request, after the context.
  */
 export function promptFor(
-  provider: Pick<Provider, "location">,
+  provider: Pick<Provider, "tier">,
   context: ContextSlice,
   plugins?: readonly SpecPlugin[],
   kit: readonly string[] = [],
@@ -308,7 +313,7 @@ export function promptFor(
   const system = kit.length
     ? `${base}\n\nWhat every app does by itself (its kit, the same in every app; no operation changes it):\n${kit.map((line) => `- ${line}`).join("\n")}`
     : base;
-  if (provider.location === "local") {
+  if (provider.tier === "local") {
     return {
       system: `${system}\n\nOperation arguments:\n${proposable(plugins).map(signature).join("\n")}`,
       user: `${context.text}\n\nOperations that fit this request: ${operations.map((o) => o.name).join(", ")}.`,
@@ -375,6 +380,8 @@ export const DICTATED =
  * answer that does not apply a few times (`REPAIRS`); after that, or when it gives up (it says no
  * operation can do it, changes nothing or something else, or fills in a stand-in for a text), the
  * next step gets the request: the stronger model behind the same address, then the next provider.
+ * An answer that was cut off or cannot be read is giving up too, and where no other model is left
+ * the same one is asked once more.
  * Every tier gets the same semantic context.
  */
 export async function proposeChange(options: {
@@ -385,6 +392,8 @@ export async function proposeChange(options: {
   providers: Provider[];
   /** Whether any model is set up at all, so an empty list is the policy's doing, not a missing setup. */
   anyConfigured?: boolean;
+  /** What to set for a model the policy keeps out because nothing says where it runs. */
+  unsaid?: string | undefined;
   /**
    * What only the host can check, e.g. that a new required field has no existing rows to
    * fill. A message sends the proposal back for repair like any other error.
@@ -478,13 +487,15 @@ export async function proposeChange(options: {
     return {
       kind: "failed",
       message: options.anyConfigured
-        ? "No model is available under the AI policy: the models set up run where the policy does not allow. Change the policy (SMITHABLE_AI_POLICY) or set up one that fits; see AI setup (docs.smithable.ai/ai.html)."
+        ? `No model is available under the AI policy: ${options.unsaid ? `${options.unsaid} See` : "the models set up run where the policy does not allow. Change the policy (SMITHABLE_AI_POLICY) or set up one that fits; see"} AI setup (docs.smithable.ai/ai.html).`
         : "This needs an AI model, and none is set up yet: see AI setup (docs.smithable.ai/ai.html). A local model, the Smithable model or Claude Code can do it.",
       usage,
     };
   let problem = "";
   // What the model before said when it gave up: the next one gets it as a claim to check.
   let claim = "";
+  // Said to every model asked after an answer that was cut off or could not be read.
+  let terse = "";
   // The parts of the request a model named as not to be done, and the last plan for the rest that
   // passed every check (docs/design/honest-plan.md §3).
   let named: Named = NOTHING_NAMED;
@@ -544,6 +555,8 @@ export async function proposeChange(options: {
   // and the docs, with no operations to choose from (most of a change's prompt). When it is a
   // change after all, the model says so and the normal path below runs.
   const first = providers[0];
+  // The first model's timeout on a question: it is not waited for a second time.
+  let waited: ModelTimeoutError | undefined;
   if (
     first &&
     !looksLikeInstruction(options.request) &&
@@ -563,16 +576,23 @@ export async function proposeChange(options: {
         return { kind: "answer", text: answer.text, concepts: context.concepts, usage };
     } catch (error) {
       if (error instanceof PausedError) return { kind: "paused", paused: error.paused, usage };
-      // Unreachable or not JSON: the normal path gets it.
+      // Unreachable or not JSON: the normal path gets it, from the next model after a timeout.
+      if (error instanceof ModelTimeoutError) waited = error;
     }
   }
   for (const [index, provider] of providers.entries()) {
+    if (waited && index === 0) {
+      problem = waited.message;
+      continue;
+    }
     // Whether this model was told its plan takes access away (T3269): its next such plan is asked.
     let lossTold = false;
     // Whether this model was told its plan changes nothing the request names (T4660).
     let astrayTold = false;
     // Whether this model was told a text of its change is only a stand-in (T4771).
     let hollowTold = false;
+    // Whether this model was asked again after an answer that could not be read.
+    let unreadTold = false;
     const prompted = promptFor(provider, context, files.plugins, options.kit, options.builds);
     const { system, operations } = prompted;
     // A model that gave up is followed by the stronger one behind its address, when the host names
@@ -581,7 +601,8 @@ export async function proposeChange(options: {
     const last = index === providers.length - 1;
     const climbs = (attempt: number) => provider.stronger !== undefined && attempt === 0;
     const climbed = (attempt: number) => provider.stronger !== undefined && attempt > 0;
-    const asked = () => `${prompted.user}${aroundChange}${claim ? `${claim}${now}` : ""}`;
+    const asked = () =>
+      `${prompted.user}${aroundChange}${claim || terse ? `${claim}${terse}${now}` : ""}`;
     let user = asked();
     const schema = answerSchema(operations, true, options.builds);
     const fallbackSchema = answerSchema(operations, false, options.builds);
@@ -613,12 +634,20 @@ export async function proposeChange(options: {
       } catch (error) {
         // Paused: no other model on the same service would answer; said as such, not as a fault.
         if (error instanceof PausedError) return { kind: "paused", paused: error.paused, usage };
-        // Unreachable or not JSON: the next tier gets the request.
-        problem = error instanceof Error ? error.message : String(error);
+        const unread = unreadAnswer(error);
+        problem = unread?.problem ?? (error instanceof Error ? error.message : String(error));
         held = "";
         reached = false;
         strongest ||= top && usage.length > calls;
-        break;
+        // Unreachable or too slow: the next tier gets the request.
+        if (!unread) break;
+        // Cut off or not JSON is giving up: the stronger model gets the request, or the next
+        // provider, and the last model there is a second round.
+        terse = `\n\n${unread.terse}`;
+        if (!climbs(attempt) && (!last || unreadTold || climbed(attempt))) break;
+        unreadTold = true;
+        prompt = `${prompt}${terse}${now}`;
+        continue;
       }
       held = options.heldBack ? ` ${options.heldBack}` : "";
       reached = true;
@@ -637,6 +666,9 @@ export async function proposeChange(options: {
           options: answer.options ?? [],
           usage,
         };
+      // An action nobody has written the code of does no part of the request yet.
+      const wrote = answer;
+      if (answer.kind === "operations") answer = withoutUnwritten(files, answer);
       // No operation at all beside a named part is a "cannot", whatever it calls itself.
       if (
         answer.kind === "operations" &&
@@ -654,7 +686,7 @@ export async function proposeChange(options: {
       const hollow =
         answer.kind === "none"
           ? undefined
-          : placeholderIn(answer.note, "problem" in read ? [] : read.operations, options.request);
+          : placeholderIn(wrote.note, "problem" in read ? [] : read.operations, options.request);
       if (hollow) {
         problem = hollow;
         hear(answer);
@@ -666,7 +698,7 @@ export async function proposeChange(options: {
           if (hollowTold || climbed(attempt) || attempt === REPAIRS) return ended(UNFINISHED);
         }
         hollowTold = true;
-        again(answer);
+        again(wrote);
         continue;
       }
       if (answer.kind === "style") {
@@ -699,10 +731,12 @@ export async function proposeChange(options: {
         // "Already done" may be said of the one half only: what was named before it is accounted for
         // by its number here too.
         const known = named.gaps.length;
+        const more = namedAfter(named, wrote, [ALREADY]).gaps.length > known;
         named = namedAfter(named, answer, [ALREADY]);
         // The checked plan for the rest stands, unless this answer speaks of the rest too: as so
-        // already, or as one more part that cannot be done.
-        if (/^already done\b/i.test(none) || named.gaps.length > known) partial = undefined;
+        // already, or as one more part that cannot be done, in its own words: a part named for it, for
+        // an action it proposed and nobody has written, says nothing of the rest.
+        if (/^already done\b/i.test(none) || more) partial = undefined;
         if (last && !climbs(attempt))
           return named.gaps.length
             ? {
@@ -829,6 +863,23 @@ export async function proposeChange(options: {
   // A model that could not be reached has checked nothing: he did not manage it, and what a smaller
   // one named is no gap yet.
   return reached ? ended(message) : { kind: "failed", message, usage, ...tries(), ...unreached() };
+}
+
+/**
+ * An answer that came but was cut off or is not JSON: what the person is told, without the
+ * parser's words, and what the next round is told. Undefined for any other failure.
+ */
+function unreadAnswer(error: unknown): { problem: string; terse: string } | undefined {
+  const ask =
+    "Return the complete answer as valid JSON only, and keep it short: no more operations and no longer texts than the request needs.";
+  if (error instanceof CutOffAnswerError)
+    return { problem: error.message, terse: `An earlier answer was cut off. ${ask}` };
+  if (error instanceof JsonAnswerError || (error instanceof FailedAnswerError && error.malformed))
+    return {
+      problem: "The model's answer could not be read.",
+      terse: `An earlier answer could not be read. ${ask}`,
+    };
+  return undefined;
 }
 
 /** Said when even the last model left a stand-in: he did not manage it, which is not that it cannot be done. */

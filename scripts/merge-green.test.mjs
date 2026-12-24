@@ -103,16 +103,19 @@ case "$a" in
   *"--json baseRefName,labels"*".baseRefName, .labels[].name"*) printf '%s\\n' "\${BASE_REF:-main}"; printf '%s\\n' "$LABELS" | tr ',' '\\n' ;;
   "workflow run"*) touch "$d/dispatched" ;;
   # Which run each check is of: asked last before the merge.
-  *"--json statusCheckRollup"*detailsUrl*) [ -z "$ROLLUP_FAIL" ] || exit 1; printf '%b' "\${RUNS_CHECKS:-1\\tcheck\\tSUCCESS\\n1\\tsite\\tSUCCESS\\n}" ;;
+  *"--json statusCheckRollup"*detailsUrl*) [ -z "$ROLLUP_FAIL" ] || exit 1; [ -z "$LATER" ] || echo "$LATER" >> "$d/reads/o__r/new"; [ -z "$REPLACED" ] || echo "$REPLACED" > "$d/reads/o__r/new"; printf '%b' "\${RUNS_CHECKS:-1\\tcheck\\tSUCCESS\\n1\\tsite\\tSUCCESS\\n}" ;;
   *"--json statusCheckRollup"*) touch "$d/waiting"; printf 'check\\tCOMPLETED\\tSUCCESS\\n' ;;
   "api repos/o/r/actions/variables/WIDE_LANE --jq .value") [ -n "$WIDE_LANE" ] && echo "$WIDE_LANE" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
   *"--json state "*|*"--json state") landed && [ -z "$UNSAID" ] && echo MERGED || echo OPEN ;;
   *"--json headRefName,baseRefName"*) echo "false c/x main" ;;
-  *"--json baseRefName -q"*) echo main ;;
+  *"--json baseRefName -q"*) [ -z "$BASE_FAILS" ] || exit 1; echo main ;;
   *"--json headRefName -q"*) echo "\${HEAD_REF:-c/x}" ;;
   # The sensitive list (T2529): none on main unless the test gives one.
+  "api repos/o/r/contents?ref=main --silent") [ -z "$HIDDEN" ] || exit 1 ;;
   "api -H "*"/contents/scripts/sensitive-paths.txt"*)
-    [ -n "$SENSITIVE" ] && printf '%s\\n' "$SENSITIVE" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
+    [ -z "$LIST_FAILS" ] || { echo "$LIST_FAILS" >&2; exit 1; }
+    [ ! -e "$d/waiting" ] || SENSITIVE=\${SENSITIVE_LATER:-$SENSITIVE}
+    [ -n "$SENSITIVE" ] && printf '%s\\n' "$SENSITIVE" || { printf '{"status":"404"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
   "api --paginate repos/o/r/pulls/587/files -q .[] | .filename, "*)
     [ -z "$FILES_FAIL" ] || exit 1
     printf '%s\\n' "\${CHANGED:-docs/a.md}" $PREV ;;
@@ -139,6 +142,22 @@ esac
 // Only to end a run that hangs: a loaded machine must never reach it (T3050; 20 and 60 s were
 // reached). The waits inside a run are on what they wait for, never on a count of turns.
 const HANG = 300_000;
+/** A stand-in for the script that says which reads still count (T4975): all, or none once $STALE_AFTER has happened. */
+const readBase = (dir) => {
+  const path = join(dir, "read-base");
+  writeFileSync(
+    path,
+    `#!/usr/bin/env bash
+echo "$*" >> "$FAKE_GH/standing"
+if [ -n "$STALE_AFTER" ] && [ -e "$FAKE_GH/$STALE_AFTER" ]; then echo "the read reader1@x saw another change" >&2; exit 1; fi
+[ -z "$EMPTY" ] || exit 0
+[ -z "$LATE" ] || [ ! -e "$FAKE_GH/waiting" ] || echo "$LATE" >> "$SMITHABLE_READS/\${1//\\//__}/$3"
+grep -v "\${LEFT_OUT:-^$}" "$SMITHABLE_READS/\${1//\\//__}/$3"
+`,
+  );
+  chmodSync(path, 0o755);
+  return path;
+};
 const fakeEnv = (dir) => ({
   ...process.env,
   PATH: `${dir}:${process.env.PATH}`,
@@ -148,6 +167,7 @@ const fakeEnv = (dir) => ({
   SESSION: "test",
   // Never the machine's own recorder.
   RECORD_MERGE: join(dir, "none"),
+  READ_BASE: readBase(dir),
 });
 // The reader's record for o/r's head "old" (what read-record.sh leaves), as a merge needs one (T2231).
 const withRead = (dir, head = "old") => {
@@ -171,12 +191,12 @@ function mergeGreen(env = {}) {
     join(dir, "sleep"),
     '#!/usr/bin/env bash\necho "sleep $*" >> "$FAKE_GH/calls"\nexec /bin/sleep 0.01\n',
   );
-  // $TRIES: how often a round tries to merge, in place of the script's 24. Each try starts many programs,
-  // and eight rounds of 24 took longer than HANG on a loaded machine (T5034).
+  // $TRIES: how often a round tries to merge, in place of the script's 8. Each try starts many programs,
+  // and eight rounds of them all took longer than HANG on a loaded machine (T5034).
   if (env.TRIES)
     writeFileSync(
       join(dir, "seq"),
-      '#!/usr/bin/env bash\n[ "$*" != 24 ] || set -- "$TRIES"\nexec /usr/bin/seq "$@"\n',
+      '#!/usr/bin/env bash\n[ "$*" != 8 ] || set -- "$TRIES"\nexec /usr/bin/seq "$@"\n',
     );
   for (const f of ["gh", "sleep", ...(env.TRIES ? ["seq"] : [])]) chmodSync(join(dir, f), 0o755);
   if (!env.NO_READ) for (const h of ["old", "new"]) withRead(dir, h);
@@ -200,6 +220,123 @@ test("merge-green waits for the new head's checks after updating the branch (clo
   assert.equal(readFileSync(join(dir, "asked"), "utf8").trim(), "2");
   assert.ok(!existsSync(join(dir, "lock")));
   assert.ok(!existsSync(join(dir, "disarmed")), "a merged run disarms nothing");
+});
+
+// T4975: main can take in commits the head already holds, and the merge then brings in another change than was read.
+test("a read that saw another change than the merge would bring in now does not count", () => {
+  const all = mergeGreen();
+  assert.match(
+    readFileSync(join(all.dir, "standing"), "utf8"),
+    /^o\/r 587 old\n(o\/r 587 new\n){2,}$/,
+  );
+  for (const [name, env, said] of [
+    ["from the start", { STALE_AFTER: "calls" }, /head old: the read reader1@x saw another change/],
+    [
+      "since the checks",
+      { STALE_AFTER: "waiting" },
+      /head new: the read reader1@x saw another change/,
+    ],
+    [
+      "its path put on the sensitive list meanwhile",
+      { SENSITIVE_LATER: "docs/**" },
+      /head new: .*sensitive/,
+    ],
+    [
+      "its record replaced meanwhile",
+      { SENSITIVE: "x/**", REPLACED: "o/r #587 new other 2026-12-05T00:00:00Z verdict=none" },
+      /head new: its record of reads changed/,
+    ],
+    [
+      "no such script",
+      { READ_BASE: "/nonexistent/read-base" },
+      /head old: .*(nonexistent|No such file)/,
+    ],
+    [
+      "an empty answer",
+      { EMPTY: "1" },
+      /head old: which reads of it still count was answered with nothing/,
+    ],
+    [
+      "a finding while it is asked",
+      { LATE: "o/r #587 new late 2026-12-04T03:00:00Z verdict=high found late" },
+      /head new: .*found late/s,
+    ],
+    [
+      "a finding while the lane is asked, the last thing before the merge",
+      { LATER: "o/r #587 new late 2026-12-24T00:00:00Z verdict=reject found later" },
+      /head new: .*found later/s,
+    ],
+  ]) {
+    const { run, dir } = mergeGreen(env);
+    assert.equal(run.status, 1, name);
+    assert.match(run.stdout, said, name);
+    assert.ok(!existsSync(join(dir, "merging")), name);
+  }
+});
+
+test("a sensitive-list check that says ok and then fails is no pass", () => {
+  const f = mergeGreen({ NOT_RUN: "1" });
+  writeFileSync(
+    join(f.dir, "node"),
+    `#!/bin/sh\ncase "$1" in */sensitive-read.mjs) echo ok; exit 1 ;; esac\nexec "${process.execPath}" "$@"\n`,
+  );
+  chmodSync(join(f.dir, "node"), 0o755);
+  const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+    encoding: "utf8",
+    timeout: HANG,
+    env: { ...fakeEnv(f.dir), SENSITIVE: "docs/**" },
+  });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout, /head old: ok/);
+});
+
+test("a sensitive list is missing only when GitHub says so, for a branch that is known", () => {
+  for (const [env, said] of [
+    [
+      { LIST_FAILS: "gh: Server Error, request 7404:Not Found (HTTP 502)" },
+      /the sensitive list could not be read: gh: Server Error/,
+    ],
+    [{ BASE_FAILS: "1" }, /the branch it goes into could not be read/],
+    [{ HIDDEN: "1" }, /the sensitive list could not be read: gh: Not Found/],
+  ]) {
+    const { run, dir } = mergeGreen(env);
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.match(run.stdout, said);
+    assert.ok(!existsSync(join(dir, "merging")));
+  }
+});
+
+test("a read left out approves no sensitive path and gives no word on the revert", () => {
+  const sensitive = (env) => {
+    const f = mergeGreen({ NOT_RUN: "1" });
+    writeFileSync(
+      join(f.dir, "reads", "reader-families"),
+      "reader1 q\nfable p\nsonnet p\n@approver fable\n@default p\n",
+    );
+    for (const h of ["old", "new"])
+      writeFileSync(
+        join(f.dir, "reads", "o__r", h),
+        `o/r #587 ${h} fable 2026-12-07T00:00:00Z verdict=approve\no/r #587 ${h} reader1 2026-12-07T00:00:00Z verdict=low x\n`,
+      );
+    return spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+      encoding: "utf8",
+      timeout: HANG,
+      env: { ...fakeEnv(f.dir), SENSITIVE: "docs/**", ...env },
+    });
+  };
+  assert.equal(sensitive({}).status, 0);
+  const left = sensitive({ LEFT_OUT: " fable " });
+  assert.equal(left.status, 1);
+  assert.match(left.stdout, /docs\/a\.md is on the sensitive list/);
+  const short = {
+    RUNS_CHECKS: "1\\tcheck\\tSUCCESS\\n",
+    WIDE_LANE: "true",
+    REVERT_LINE: WHOLE_LINE,
+  };
+  assert.equal(mergeGreen({ ...short }).run.status, 0);
+  const word = mergeGreen({ ...short, LEFT_OUT: "revert=whole" }).run;
+  assert.equal(word.status, 1);
+  assert.match(word.stdout, /only the short checks have run/);
 });
 
 // merge-green in the background, in a process group of its own; `then` runs once it watches the checks

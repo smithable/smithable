@@ -5,7 +5,8 @@ export const LOOK_FRAME_BODY = String.raw`
   const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2,"0")).join("");
   const chosen = new URL(location.href).searchParams.get("__sm_parent");
   const targets = lookConfig.parentOrigins.includes(chosen) ? [chosen] : lookConfig.parentOrigins;
-  let challenge="",navigation=0;
+  // navigation counts this document's answers; told is the last one the editor was given.
+  let challenge="",navigation=0,told=0;
   let binding = null, ticket = null, generation = "unavailable", epoch = 0, work = 0;
   let generationRead;
   let deadline = 0;
@@ -84,6 +85,7 @@ export const LOOK_FRAME_BODY = String.raw`
       state="error";generation="unavailable";
     }
     if (mine !== epoch || (detail.phase === "generation-timeout" && !challenge)) return;
+    told=turn;
     for (const target of targets) window.parent.postMessage({source:"smithable-preview",version:1,
       type:"look-ready",challenge,navigation:turn,project:lookConfig.project,document:nonce,page:path(),generation,status:state,detail},target);
   };
@@ -154,6 +156,8 @@ export const LOOK_FRAME_BODY = String.raw`
     if (m?.type === "look-bind") {
       if (m.version !== 1 || m.document !== nonce || m.project !== lookConfig.project || typeof m.ticket !== "string" || m.ticket.length>4096 || typeof m.session !== "string" || !Number.isSafeInteger(m.revision) || m.revision<0) return;
       if (binding?.session === m.session && ticket === m.ticket && deadline>performance.now()) {tell("look-bound",m.revision);return;}
+      // This ticket is for an answer that a newer one is about to replace: the editor binds again on that.
+      if (told !== navigation) return;
       const mine=++epoch, verificationStarted=performance.now();
       generationRead?.abort();
       try {
@@ -167,7 +171,7 @@ export const LOOK_FRAME_BODY = String.raw`
         if (mine !== epoch || checked.version !== 1 || checked.session !== m.session || checked.project !== lookConfig.project || checked.document !== nonce || checked.parentOrigin !== event.origin || typeof checked.ttl !== "number" || checked.ttl<=0 || checked.ttl>120000 || checked.generation !== generation) return;
         binding=checked;deadline=verificationStarted+checked.ttl;ticket=m.ticket;highest=-1;inputRevision=0;lastCommand="";applied=null;
         tell("look-bound",m.revision);
-      } catch {for(const target of targets) window.parent.postMessage({source:"smithable-preview",version:1,type:"look-ready",challenge,navigation:++navigation,project:lookConfig.project,document:nonce,page:path(),generation,status:"error",detail:{phase:"verify",hydrated:true,css:generation,endpoint:""}},target);}
+      } catch {if (mine !== epoch) return;told=++navigation;for(const target of targets) window.parent.postMessage({source:"smithable-preview",version:1,type:"look-ready",challenge,navigation,project:lookConfig.project,document:nonce,page:path(),generation,status:"error",detail:{phase:"verify",hydrated:true,css:generation,endpoint:""}},target);}
       return;
     }
     const command=parseLookCommand(m);
