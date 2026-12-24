@@ -75,8 +75,8 @@ import {
 } from "./ux/contrast.js";
 import { type Control, type RecordList, recordPicture } from "./ux/fields.js";
 import type { Icon } from "./ux/icons.js";
-import type { ReadIR } from "./ux/read.js";
 import { readMenu, readPages } from "./ux/pages.js";
+import type { ReadIR } from "./ux/read.js";
 import { dropUndrawnCards, headerPair, inheritPageCards, inheritPageField } from "./ux/sections.js";
 import { readTheme } from "./ux/theme.js";
 
