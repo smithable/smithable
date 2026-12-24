@@ -71,6 +71,12 @@ exports.migrate = (db, c) => {
 exports.generateSQLiteDrizzleJson = async (s, prevId) => ({ version: "6", dialect: "sqlite", id: "id" + ++n, prevId, tables: s.tables, views: {}, enums: {}, _meta: { tables: {}, columns: {} }, internal: {} });
 exports.generateSQLiteMigration = async (from, to) => Object.entries(to.tables).flatMap(([t, { columns }]) => {
   const had = from.tables[t].columns;
+  const list = Object.keys(columns);
+  if (list.some((c) => had[c] && had[c].notNull !== columns[c].notNull)) {
+    const cols = list.map((c) => '"' + c + '"').join(", ");
+    return ["CREATE TABLE \`__new_" + t + "\` (\\n" + list.map((c) => "\\t\`" + c + "\` " + (c === "id" ? "integer PRIMARY KEY NOT NULL" : "text" + (columns[c].notNull ? " NOT NULL" : ""))).join(",\\n") + "\\n);\\n",
+      "INSERT INTO \`__new_" + t + "\`(" + cols + ") SELECT " + cols + " FROM \`" + t + "\`;", "DROP TABLE \`" + t + "\`;", "ALTER TABLE \`__new_" + t + "\` RENAME TO \`" + t + "\`;"];
+  }
   return [
     ...Object.keys(had).filter((c) => !columns[c]).map((c) => "ALTER TABLE \`" + t + "\` DROP COLUMN \`" + c + "\`;"),
     ...Object.values(columns).filter((c) => !had[c.name]).map((c) => "ALTER TABLE \`" + t + "\` ADD \`" + c.name + "\` text" + (c.notNull ? " NOT NULL" : "") + ";"),
@@ -123,14 +129,14 @@ function sql<T>(file: string, text: string): T[] {
 }
 
 /** An app with its first migration, and one record in development. */
-async function project(): Promise<string> {
+async function project(start = START): Promise<string> {
   const dir = mkdtempSync(join(tmpdir(), "smithable-undo-forward-"));
   roots.push(dir);
   const index = readFileSync(
     new URL("../../adapter-tanstack/templates/src/db/index.ts", import.meta.url),
     "utf8",
   );
-  const first = app(START);
+  const first = app(start);
   write(dir, {
     ...first,
     ...Object.fromEntries(Object.entries(STUBS).map(([p, t]) => [`node_modules/${p}`, t])),
@@ -141,8 +147,11 @@ async function project(): Promise<string> {
     "src/db/index.ts": index.replace('"./schema"', '"./schema.ts"'),
     "src/kit/visitor.ts":
       'export const dataDir = process.env.DATA_DIR ?? "data", demo = false, visitor = () => undefined;\n',
-    "drizzle/0000_start.sql":
-      "CREATE TABLE `dishes` (`id` integer PRIMARY KEY, `name` text NOT NULL, `allergens` text);",
+    "drizzle/0000_start.sql": `CREATE TABLE \`dishes\` (\`id\` integer PRIMARY KEY, ${Object.entries(
+      start,
+    )
+      .map(([name, type]) => `\`${name}\` text${type.endsWith("!") ? " NOT NULL" : ""}`)
+      .join(", ")});`,
     "drizzle/meta/_journal.json": JSON.stringify({
       version: "7",
       dialect: "sqlite",
@@ -155,7 +164,7 @@ async function project(): Promise<string> {
   });
   ensureRepository(dir);
   expect(publish(dir, "data")).toBe("");
-  sql(databasePath(dir), "INSERT INTO dishes VALUES (1, 'Soup', 'fish')");
+  sql(databasePath(dir), `INSERT INTO dishes VALUES (1, 'Soup', '${start.due ? "5" : "fish"}')`);
   return dir;
 }
 
@@ -253,6 +262,37 @@ test("a required field that comes back is filled where a published app's records
   expect(await undoLatest(dir, captureIo())).toBe(0);
   expect(publish(dir)).toBe("");
   expect(live(dir)).toEqual([{ id: 1, name: "Soup", allergens: "" }]);
+});
+
+test("a required date that came back empty stays so when a later change rebuilds its table", async () => {
+  const fields: Fields = { name: "string!", due: "datetime!" };
+  const dir = await project(fields);
+  cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+  await change(
+    dir,
+    { name: "string!" },
+    { op: "removeField", args: { model: "Dish", field: "due" } },
+  );
+  expect(publish(dir)).toBe("");
+  expect(await undoLatest(dir, captureIo())).toBe(0);
+  expect(publish(dir)).toBe("");
+  expect(live(dir)).toEqual([{ id: 1, name: "Soup", due: null }]);
+  // Renamed, then its table rebuilt twice, since the name may now be left out and then not.
+  const until: Fields = { name: "string!", until: "datetime!" };
+  await change(
+    dir,
+    until,
+    { op: "renameField", args: { model: "Dish", from: "due", to: "until" } },
+    [{ model: "Dish", from: "due", to: "until", reference: false }],
+  );
+  await change(dir, { ...until, name: "string" }, { op: "editSpec", args: {} });
+  expect(publish(dir)).toBe("");
+  await change(dir, until, { op: "editSpec", args: {} });
+  expect(publish(dir)).toBe("");
+  expect(live(dir)).toEqual([{ id: 1, name: "Soup", until: null }]);
+  expect(sql(databasePath(dir), "SELECT * FROM dishes")).toEqual([
+    { id: 1, name: "Soup", until: "5" },
+  ]);
 });
 
 test("an earlier rename undone after another change is a rename back, and asks nothing", async () => {

@@ -25,6 +25,7 @@ import { installing as installBecause } from "./change-timing.js";
 import { CUSTOM_CODE, customCodeText, customOutside } from "./custom-code.js";
 import { readGenerationLock, recordedStackPins, stackPinsNotice } from "./generation-lock.js";
 import { exec, execQuiet, type Io, lap, note, tool } from "./io.js";
+import { looseColumns } from "./loose-columns.js";
 import { runtimeUpgradeInstruction, templateKitRevision } from "./maintenance.js";
 import { taggedContent } from "./picture-style.js";
 import { contextFacts } from "./privacy-review.js";
@@ -617,13 +618,11 @@ function migrate(
     const file = join(dir, "drizzle", `${tag}.sql`);
     const from = before && join(dir, "drizzle", "meta", `${before.slice(0, 4)}_snapshot.json`);
     const sql = quoteReferences(treeText(file));
-    writeTreeFile(
-      file,
-      fillColumns(
-        from && existsSync(from) ? copyKeptColumns(sql, treeText(from)) : sql,
-        migration?.fill,
-      ),
-    );
+    const base = from && existsSync(from) ? treeText(from) : undefined;
+    const fills = [...(migration?.fill ?? [])];
+    if (base && sql.includes("`__new_"))
+      fills.push(...looseColumns(dir, journalTags(dir).slice(0, -1), base));
+    writeTreeFile(file, fillColumns(base ? copyKeptColumns(sql, base) : sql, fills));
   }
   // Records holding a choice value that goes get the new one: in the new migration, or in one of
   // its own when the schema did not change (a choice is stored as text).
@@ -670,12 +669,16 @@ export function declaredPackages(dir: string): Record<string, string> | string {
 
 /** The tag of the newest migration, e.g. "0003_rename_notes". */
 function latestMigration(dir: string): string {
+  const last = journalTags(dir).at(-1);
+  if (!last) throw new Error("No migrations found.");
+  return last;
+}
+
+function journalTags(dir: string): string[] {
   const journal = JSON.parse(treeText(join(dir, "drizzle", "meta", "_journal.json"))) as {
     entries: { tag: string }[];
   };
-  const last = journal.entries[journal.entries.length - 1];
-  if (!last) throw new Error("No migrations found.");
-  return last.tag;
+  return journal.entries.map((e) => e.tag);
 }
 
 /** The app card's server function as it was written before it moved to src/lib (T1236). */
