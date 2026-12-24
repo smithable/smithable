@@ -132,6 +132,7 @@ export const w = {
   checkFailedTryAgain: "What is theirs could not be checked. Close and try again.",
   checkingTheirRecords: "Checking what is theirs…",
   chooseFile: "Choose a file",
+  chooseSound: "Choose a sound",
   chooseHeirFirst: "Choose who takes these over, then remove.",
   choosePicture: "Choose a picture",
   choosePictures: "Choose pictures",
@@ -422,6 +423,8 @@ export const w = {
     /\b(?:none|nothing|no such|not any|zero|there (?:are|is|were|was) no)\b|(?:^|[.!?]\s+)no \p{L}+(?: \p{L}+)?s\b|\bno \p{L}+(?: \p{L}+)? (?:found|matches|match)\b/imu,
   notConfirmed:
     "This answer could not be confirmed from the app's records: check it against the results below.",
+  soundAsItIs: "Sent as it is, with what the file says of itself.",
+  soundKinds: "Choose a sound: MP3, M4A or Ogg.",
   soundOn: "Sound on",
   soundOff: "Sound off",
   turnOnSound: "Turn on sound",

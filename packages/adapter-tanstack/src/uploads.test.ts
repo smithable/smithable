@@ -5,7 +5,11 @@ const path: string = "../templates/src/kit/uploads.ts";
 const kit = (await import(path)) as {
   webpSize(bytes: Uint8Array): { width: number; height: number } | undefined;
   pictureTag(picture: { file: string }): string;
-  fileKind(bytes: Uint8Array, name: string): { ext: string; type: string } | undefined;
+  fileKind(
+    bytes: Uint8Array,
+    name: string,
+    sound?: boolean,
+  ): { ext: string; type: string } | undefined;
   fileHeaders(stored: { file: string; name: string; type: string }): Record<string, string>;
   savePicture(model: string, bytes: Uint8Array, alt: string, ours?: boolean): unknown;
   roomFor(bytes: number): unknown;
@@ -261,4 +265,78 @@ test("an address carries its content's tag as the cache asks for it (T812)", asy
     kit.pictureTag(stored),
   );
   expect(address.versioned("/files/post/1/picture", null)).toBe("/files/post/1/picture");
+});
+
+const latin = (text: string) => Uint8Array.from(text, (c) => c.charCodeAt(0));
+// The first bytes of real sounds: a frame (MPEG-1 Layer III, 64 kbit/s, 44.1 kHz), a tag before it.
+const FRAME = "\xff\xfb\x50\xc4";
+const tagged = (foot: number) =>
+  `ID3\x04\0${String.fromCharCode(foot)}\0\0\x01\x02${"t".repeat(130)}${foot ? "3DI\x04\0\x10\0\0\x01\x02" : ""}`;
+const box = (brands: string) =>
+  `\0\0\0${String.fromCharCode(16 + brands.length - 4)}ftyp${brands.slice(0, 4)}\0\0\x02\0${brands.slice(4)}`;
+const page = (starts: string, flag = 2) =>
+  `OggS\0${String.fromCharCode(flag)}${"\0".repeat(20)}\x01\x1e${starts}`;
+
+test.each([
+  ["mp3 without a tag", FRAME, "a.mp3", "mp3", "audio/mpeg"],
+  ["mp3 after a tag", tagged(0) + FRAME, "A.MP3", "mp3", "audio/mpeg"],
+  [
+    "mp3 after a tag with a foot, and another",
+    tagged(16) + tagged(0) + FRAME,
+    "a.mp3",
+    "mp3",
+    "audio/mpeg",
+  ],
+  ["m4a by its main brand", box("M4A isom"), "a.m4a", "m4a", "audio/mp4"],
+  ["m4a by another of its brands", box("mp42isomM4A "), "a.m4a", "m4a", "audio/mp4"],
+  ["ogg with vorbis", page("\x01vorbis"), "a.ogg", "ogg", "audio/ogg"],
+  ["ogg by its other name", page("\x01vorbis"), "a.oga", "ogg", "audio/ogg"],
+  ["opus", page("OpusHead"), "a.opus", "ogg", "audio/ogg"],
+])("a sound's kind by its first bytes: %s (T5064)", (_what, text, name, ext, type) => {
+  expect(kit.fileKind(latin(text), name, true)).toEqual({ ext, type });
+  // A document's field takes no sound.
+  expect(kit.fileKind(latin(text), name)).toBeUndefined();
+});
+
+test.each([
+  ["a page behind a tag", `${tagged(0)}<html><script>`, "a.mp3"],
+  ["a tag and nothing after it", tagged(0), "a.mp3"],
+  ["a tag longer than the file", "ID3\x04\0\0\x7f\x7f\x7f\x7f", "a.mp3"],
+  ["a tag cut short", "ID3\x04", "a.mp3"],
+  ["AAC", "\xff\xf1\x50\x80", "a.mp3"],
+  ["a layer II frame", "\xff\xfd\x50\xc4", "a.mp3"],
+  ["a version that is not one", "\xff\xeb\x50\xc4", "a.mp3"],
+  ["no bit rate", "\xff\xfb\x00\xc4", "a.mp3"],
+  ["a bit rate that is not one", "\xff\xfb\xf0\xc4", "a.mp3"],
+  ["a sample rate that is not one", "\xff\xfb\x5c\xc4", "a.mp3"],
+  ["a film", box("isomiso2avc1mp41"), "a.mp3"],
+  ["a film without the brand", box("isomiso2avc1mp41"), "a.m4a"],
+  ["the brand after the first box", `${box("isommp41")}M4A `, "a.m4a"],
+  ["the brand as the version", "\0\0\0\x14ftypisomM4A mp41", "a.m4a"],
+  ["a first box longer than the file", "\0\0\x01\0ftypisom\0\0\0\0M4A ", "a.m4a"],
+  ["ogg with a film", page("\x80theora"), "a.ogg"],
+  ["ogg from its middle", page("\x01vorbis", 0), "a.ogg"],
+  ["wav", "RIFF\x24\0\0\0WAVEfmt ", "a.wav"],
+  ["wav by another name", "RIFF\x24\0\0\0WAVEfmt ", "a.mp3"],
+  ["text", "just text", "a.mp3"],
+  ["another kind's name", FRAME, "a.ogg"],
+  ["a document", "%PDF-1.7\n…", "a.pdf"],
+  ["no name", FRAME, ""],
+  ["a name every object has", FRAME, "a.constructor"],
+])("no sound: %s (T5064)", (_what, text, name) => {
+  expect(kit.fileKind(latin(text), name, true)).toBeUndefined();
+});
+
+test("a sound is sent as every download is, by its stored file and not by what its record says (T5064)", () => {
+  const headers = kit.fileHeaders({
+    file: "stop/0123456789abcdef01234567.mp3",
+    name: "voice.mp3",
+    type: "text/html",
+  });
+  expect(headers).toEqual({
+    "Content-Type": "audio/mpeg",
+    "Content-Disposition": "attachment; filename*=UTF-8''voice.mp3",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "sandbox",
+  });
 });

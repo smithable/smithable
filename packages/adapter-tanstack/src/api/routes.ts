@@ -7,6 +7,7 @@ import {
   FILES_MAX,
   isFiles,
   isPictures,
+  isSound,
   isUpload,
   kebab,
   PICTURES_MAX,
@@ -297,8 +298,8 @@ import {
   uploadResponse,
 } from "#/kit/uploads";
 
-const FIELDS: Record<string, { kind: "picture" | "file"; key: string; many: boolean; max: number }> = {
-${uploads.map((f) => `  ${JSON.stringify(f.name)}: { kind: "${storesFiles(f) ? "file" : "picture"}", key: ${JSON.stringify(dataKey(f))}, many: ${isFiles(f) || isPictures(f)}, max: ${isFiles(f) ? FILES_MAX : (f.max ?? PICTURES_MAX)} },`).join("\n")}
+const FIELDS: Record<string, { kind: "picture" | "file"; key: string; many: boolean; max: number${uploads.some(isSound) ? "; sound?: true" : ""} }> = {
+${uploads.map((f) => `  ${JSON.stringify(f.name)}: { kind: "${storesFiles(f) ? "file" : "picture"}", key: ${JSON.stringify(dataKey(f))}, many: ${isFiles(f) || isPictures(f)}, max: ${isFiles(f) ? FILES_MAX : (f.max ?? PICTURES_MAX)}${isSound(f) ? ", sound: true" : ""} },`).join("\n")}
 };
 
 async function target(viewer: Parameters<typeof ${n.data}.get>[0], id: string, name: string) {
@@ -362,7 +363,7 @@ export const Route = createFileRoute("/api/v1/${path}/$id/$field")({
             };
             try {
               stored = storeUpload(viewer?.id ?? null, ${JSON.stringify(kebab(model.name))}, params.field, ${n.data}.uses,
-                () => field.kind === "file" ? saveFile(${JSON.stringify(kebab(model.name))}, bytes, named("x-file-name"), held) : savePicture(${JSON.stringify(kebab(model.name))}, bytes, named("x-alt"), false, held));
+                () => field.kind === "file" ? saveFile(${JSON.stringify(kebab(model.name))}, bytes, named("x-file-name"), held${uploads.some(isSound) ? ", field.sound" : ""}) : savePicture(${JSON.stringify(kebab(model.name))}, bytes, named("x-alt"), false, held));
             } catch (error) {
               if (error instanceof BadFile || error instanceof BadPicture) throw new BadInput(error.message);
               throw error;

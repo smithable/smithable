@@ -206,6 +206,7 @@ export {
   isMoney,
   isPicture,
   isPictures,
+  isSound,
   isUpload,
   mergeAsked,
   mergedFields,

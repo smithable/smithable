@@ -26,7 +26,8 @@ export function fieldUi(model: ModelIR, field: FieldIR, t: Texts, ir: SpecIR, ux
   return {
     name: dataKey(field),
     label: own.label ?? humanize(field.name),
-    kind,
+    // A sound is a file to lists, forms and CSV alike; its own input and player come below.
+    kind: kind === "sound" ? "file" : kind,
     required: field.required,
     ...(field.formula ? { computed: true } : {}),
     // Its rules on the record (record-rules.md §1–3); a condition names choice and yes/no fields,
@@ -80,6 +81,14 @@ export function fieldUi(model: ModelIR, field: FieldIR, t: Texts, ir: SpecIR, ux
           input: code(
             `bindFile(${JSON.stringify(kebab(model.name))}, ${JSON.stringify(field.name)})`,
           ),
+        }
+      : {}),
+    ...(kind === "sound"
+      ? {
+          input: code(
+            `bindSound(${JSON.stringify(kebab(model.name))}, ${JSON.stringify(field.name)})`,
+          ),
+          stored: code("Sound"),
         }
       : {}),
     ...(kind === "files"
@@ -152,6 +161,9 @@ export function refinement(field: FieldIR, visitors = false, folder = ""): strin
       // What src/kit/uploads.ts returned for a document. Its type is shown, never served: the
       // file is sent with the type of its extension (fileHeaders).
       return `z.object({ file: ${stored("[a-z0-9]{2,4}")}, name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), receipt: z.string().max(64).optional() })${optional}`;
+    case "sound":
+      // The same, and whether a person said an AI made it.
+      return `z.object({ file: ${stored("[a-z0-9]{2,4}")}, name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), generated: z.literal(true).optional(), receipt: z.string().max(64).optional() })${optional}`;
     case "files":
       return `z.array(z.object({ file: ${stored("[a-z0-9]{2,4}")}, name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), receipt: z.string().max(64).optional() })).max(${FILES_MAX})${optional}`;
     default:

@@ -55,7 +55,7 @@ export function threadBindings(model: ModelIR): ThreadBindings {
       ? { field: sideField, ours: given.side?.ours ?? (sideField.type.values[0] as string) }
       : undefined;
   const files = model.fields.filter((f) =>
-    ["file", "files", "picture", "pictures"].includes(kind(f)),
+    ["file", "files", "picture", "pictures", "sound"].includes(kind(f)),
   );
   const badges = model.fields.filter((f) => f.type.kind === "choice" && f !== sideField);
   return { body, author, side, files, badges, ambiguous };

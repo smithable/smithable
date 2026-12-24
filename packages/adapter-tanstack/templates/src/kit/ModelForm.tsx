@@ -1143,6 +1143,7 @@ function shown(ui: ModelUi, field: FieldUi, record: Record<string, unknown>, app
       "—"
     );
   }
+  if (field.stored && value) return field.stored({ value, href: base });
   // A document is a link to it, with its size; several, a list of them.
   if (field.kind === "file" || field.kind === "files") {
     const list = (

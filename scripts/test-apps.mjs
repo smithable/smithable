@@ -8519,6 +8519,114 @@ async function documentFlow(dir, base) {
 }
 
 /**
+ * Sounds (docs/design/sound.md): one chosen in a class's form is played on its page by a visitor who
+ * may read the class, and jumped in; what is no sound is refused; a visitor who may not read it gets
+ * neither the sound nor its name; removing it removes its file.
+ */
+async function soundFlow(dir, base) {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  // A minute of silence: 2300 frames of MPEG-1 Layer III, 64 kbit/s at 44.1 kHz, 208 bytes each.
+  const frame = Buffer.concat([Buffer.from([0xff, 0xfb, 0x50, 0xc4]), Buffer.alloc(204)]);
+  const mp3 = Buffer.concat(Array(2300).fill(frame));
+  const stored = `session/${createHash("sha256").update(mp3).digest("hex").slice(0, 24)}.mp3`;
+  const [{ id }] = query(dir, "select id from sessions where listed = 1 order by id limit 1");
+  const address = `${base}/files/session/${id}/welcome`;
+  const input = () => page.locator('input[type="file"][accept*=".mp3"]').first();
+  try {
+    await signInAs(page, base, "admin");
+    await open(page, `${base}/sessions/${id}`);
+    await input().setInputFiles({
+      name: "voice.mp3",
+      mimeType: "audio/mpeg",
+      buffer: Buffer.from("<html>not a sound</html>"),
+    });
+    await page
+      .getByRole("alert")
+      .filter({ hasText: "Choose a sound" })
+      .waitFor({ timeout: 10000 * P });
+    await input().setInputFiles({ name: "Welcome.mp3", mimeType: "audio/mpeg", buffer: mp3 });
+    await page
+      .getByText("Welcome.mp3")
+      .first()
+      .waitFor({ timeout: 10000 * P });
+    // The class's picture has a mark of the same name.
+    await page.getByRole("checkbox", { name: "AI-generated" }).check();
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await page.waitForURL(/\/sessions$/);
+    const [{ welcome }] = query(dir, `select welcome from sessions where id = ${id}`);
+    if (JSON.parse(welcome).generated !== true) throw new Error(`the record keeps ${welcome}`);
+    // A visitor, signed in nowhere: plays it, and jumps in it.
+    const visitor = await (await browser.newContext()).newPage();
+    const answers = [];
+    visitor.on("response", (r) => {
+      if (r.url().startsWith(address)) answers.push(r.status());
+    });
+    await open(visitor, `${base}/sessions/${id}`);
+    const player = visitor.locator('[data-part="sound"] audio');
+    await player.waitFor({ timeout: 10000 * P });
+    await visitor.locator('[data-part="sound"]').getByText("AI-generated").waitFor();
+    const at = await player.evaluate(async (audio) => {
+      audio.muted = true;
+      await audio.play();
+      await new Promise((done) => {
+        audio.addEventListener("seeked", done, { once: true });
+        audio.currentTime = 45;
+      });
+      const reached = audio.currentTime;
+      audio.pause();
+      return reached;
+    });
+    if (at < 44 || !answers.includes(206))
+      throw new Error(`a jump to 0:45 came to ${at} (answers ${answers.join(", ")})`);
+    const served = await visitor.request.get(address);
+    const headers = served.headers();
+    if (
+      headers["content-type"] !== "audio/mpeg" ||
+      !headers["content-disposition"]?.startsWith("attachment;") ||
+      headers["content-security-policy"] !== "sandbox" ||
+      !(await served.body()).equals(mp3)
+    )
+      throw new Error(`the sound is served as ${served.status()} ${JSON.stringify(headers)}`);
+    // The class no longer listed: neither a part of the sound nor its name.
+    write(dir, `update sessions set listed = 0 where id = ${id}`);
+    try {
+      const part = await visitor.request.get(address, { headers: { range: "bytes=0-99" } });
+      if (part.status() !== 404) throw new Error(`a part of a hidden sound gets ${part.status()}`);
+      const hidden = await visitor.request.get(`${base}/sessions/${id}`);
+      if ((await hidden.text()).includes("Welcome.mp3"))
+        throw new Error("a hidden class's page names its sound");
+    } finally {
+      write(dir, `update sessions set listed = 1 where id = ${id}`);
+    }
+    if (!existsSync(join(dir, "data", "uploads", stored)))
+      throw new Error("the sound was not stored");
+    await open(page, `${base}/sessions/${id}`);
+    await page.locator("audio").first().waitFor();
+    await page
+      .locator("div", { has: input() })
+      .getByRole("button", { name: "Remove" })
+      .last()
+      .click();
+    await page.getByRole("button", { name: "Save changes" }).click();
+    for (let i = 0; existsSync(join(dir, "data", "uploads", stored)); i++) {
+      if (i === 50 * P) throw new Error("the removed sound's file is still there");
+      await page.waitForTimeout(100);
+    }
+    console.log(
+      "  ✓ browser: a sound chosen in a class's form is played and jumped in by a visitor, marked AI-generated; what is no sound is refused, a hidden class's sound is nobody's, and removing it removes its file",
+    );
+  } catch (error) {
+    console.log(
+      `  ✗ browser: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
+    );
+    failures.push("sound flow");
+  } finally {
+    await browser.close();
+  }
+}
+
+/**
  * The invoice mail names the invoice's total, a worked-out field (record-documents.md §3): it
  * carries the total as the page writes it, summed from the lines in the action's transaction, not
  * zero; and when the total has no value, Send invoice is refused and nothing changes or is sent.
@@ -13055,6 +13163,7 @@ test("the session cookie's name and attributes", async () => {
         await pictureDialogFlow(base);
         await heroLabelFlow(dir, base);
         await cardWordsFlow(base);
+        await soundFlow(dir, base);
       }
       if (example === "restaurant") await restaurantFlow(base);
       if (example === "painter") await painterFlow(dir, base);
