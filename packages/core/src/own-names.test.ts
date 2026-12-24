@@ -136,14 +136,14 @@ const usedBy = (name: string) =>
 test.each([
   ..."row viewer db eq download count back user".split(" "),
   ..."getDoor updateDoor deleteDoor deleteDoors listDoors importDoors".split(" "),
-  ..."doorAccess doorData doorDeleteRule".split(" "),
+  ..."doorAccess doorDeleteRule".split(" "),
 ])("an action named %s is refused where a page lists it, and only there", (name) => {
   expect(door(name, true)).toEqual([usedBy(name)]);
   expect(door(`${name}Door`, true)).toEqual([]);
   expect(door(name, false)).toEqual([]);
 });
 
-test.each("page writer z doorUi doorSchema".split(" "))(
+test.each("page writer z doorUi doorSchema doorData".split(" "))(
   "an action named %s is refused wherever it is",
   (name) => {
     expect(door(name, true)).toEqual([usedBy(name)]);

@@ -147,7 +147,8 @@ const IN_ACTION_PAGE = list(
 );
 
 /**
- * Whether the app uses this action's name itself: in the action's own file (`model` what it is on),
+ * Whether the app uses this action's name itself: in the action's own file or the access tests
+ * (`model` what it is on),
  * or, `onPage`, in a page of the model's records that lists it.
  */
 export function ownActionName(
@@ -158,7 +159,7 @@ export function ownActionName(
   if (IN_ACTION_FILE.has(name) || (onPage && IN_ACTION_PAGE.has(name))) return true;
   if (!model) return false;
   const one = camel(model.name);
-  if (name === `${one}Ui` || name === `${one}Schema`) return true;
+  if ([`${one}Ui`, `${one}Schema`, `${one}Data`].includes(name)) return true;
   const many = pascal(plural(model.name));
   return (
     onPage &&
@@ -166,7 +167,7 @@ export function ownActionName(
       ...["get", "update", "delete"].map((verb) => `${verb}${model.name}`),
       ...["list", "delete", "import"].map((verb) => `${verb}${many}`),
       ...(model.trash ? [`restore${many}`] : []),
-      ...["Access", "Data", "DeleteRule"].map((what) => `${one}${what}`),
+      ...["Access", "DeleteRule"].map((what) => `${one}${what}`),
     ].includes(name)
   );
 }
