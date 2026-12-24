@@ -1254,7 +1254,7 @@ ${reviewFunctions({ model, n, signedIn, appName: ir.app.name, veils, owner })}${
 ${ownedAuto ? shownToFunction({ n }) : ""}
 ${paged ? pagedConstants({ model, n, ir, t, stored }) : ""}
 ${ownersAndReferences({ model, n, signedIn, ir, t, ownerField, ownerRequired, ownerLabel, uploadFields, refs })}
-${trashing ? TRASH_CONSTANTS : ""}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined, signedIn })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ closes, keeps, model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, choiceDefaults, needs, namesComputed, ruled, holds, closedCheck, capacityCheck, deadlineOf, sided })}
+${trashing ? TRASH_CONSTANTS : ""}${refs.length || veils.length ? BY_PARTS : ""}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined, signedIn })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ closes, keeps, model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, choiceDefaults, needs, namesComputed, ruled, holds, closedCheck, capacityCheck, deadlineOf, sided })}
 ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
 ${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, args: listArguments(model, ir), ownedAuto, listWith, asListed })}${looks(ir) ? previewFunctions({ model, n, ownedAuto, veils }) : ""}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, hasOwner: signedIn, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
 ${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
@@ -1296,13 +1296,21 @@ ${referenced ? optionsFunctions({ model, n, ir, ux, titleColumn, lined }) : ""}$
 `;
 }
 
+/** byParts, for what a whole list is asked by id. */
+const BY_PARTS = `/** What \`read\` gives for all of \`ids\`, asked five hundred at a time: a query takes only so many values. */
+function byParts<T>(ids: number[], read: (ids: number[]) => T[]): T[] {
+  return Array.from({ length: Math.ceil(ids.length / 500) }, (_, i) => read(ids.slice(i * 500, (i + 1) * 500))).flat() as T[];
+}
+
+`;
+
 /** hideRefs, for a model with references: it reads nothing of the model. */
 const HIDE_REFS = `/** \`rows\` with each \`field\` reference \`readable\` leaves out set to nothing (only its id stays). */
 function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, readable: (ids: number[]) => number[]): R[] {
   const idOf = (row: R) => (row[field] as { id?: unknown } | null | undefined)?.id;
   const ids = [...new Set(rows.map(idOf).filter((id): id is number => typeof id === "number"))];
   if (!ids.length) return rows;
-  const shown = new Set(readable(ids));
+  const shown = new Set(byParts(ids, readable));
   return rows.map((row) => {
     const id = idOf(row);
     return typeof id === "number" && !shown.has(id) ? { ...row, [field]: null } : row;
@@ -1508,23 +1516,29 @@ ${
  */
 function veiled<R extends { id: number }>(viewer: Viewer | null, rows: R[]): R[] {
   if (!rows.length || (viewer && REVIEWERS.includes(viewer.role))) return rows;
-  const waiting = db
+  const waiting = byParts(rows.map((r) => r.id), (ids) => db
     .select({ recordId: schema.fileReviews.recordId, field: schema.fileReviews.field, file: schema.fileReviews.file })
     .from(schema.fileReviews)
-    .where(and(eq(schema.fileReviews.model, ${JSON.stringify(model.name)}), inArray(schema.fileReviews.recordId, rows.map((r) => r.id)), inArray(schema.fileReviews.state, ["pending", "rejected"]), inArray(schema.fileReviews.field, ${JSON.stringify(veils)})))
-    .all();
-  if (!waiting.length) return rows;${
+    .where(and(eq(schema.fileReviews.model, ${JSON.stringify(model.name)}), inArray(schema.fileReviews.recordId, ids), inArray(schema.fileReviews.state, ["pending", "rejected"]), inArray(schema.fileReviews.field, ${JSON.stringify(veils)})))
+    .all());
+  if (!waiting.length) return rows;
+  const byRecord = new Map<number, typeof waiting>();
+  for (const w of waiting) {
+    const mine = byRecord.get(w.recordId);
+    if (mine) mine.push(w);
+    else byRecord.set(w.recordId, [w]);
+  }${
     signedIn
       ? `
   const owners = new Map(
-    db.select({ id: ${n.table}.id, ${addressOwned(model) ? owner : "owner"}: ${n.table}.${owner} }).from(${n.table}).where(inArray(${n.table}.id, [...new Set(waiting.map((w) => w.recordId))])).all().map((o) => [o.id, ${addressOwned(model) ? ownerOf(model, n, "o") : "o.owner"}]),
+    byParts([...byRecord.keys()], (ids) => db.select({ id: ${n.table}.id, ${addressOwned(model) ? owner : "owner"}: ${n.table}.${owner} }).from(${n.table}).where(inArray(${n.table}.id, ids)).all()).map((o) => [o.id, ${addressOwned(model) ? ownerOf(model, n, "o") : "o.owner"}]),
   );`
       : ""
   }
   const keys: Record<string, string> = ${JSON.stringify(Object.fromEntries(veils.map((f) => [f, dataKey(model.fields.find((x) => x.name === f) as FieldIR)])))};
   return rows.map((row) => {
-    const mine = waiting.filter((w) => w.recordId === row.id);
-    if (!mine.length${signedIn ? " || (viewer && owners.get(row.id) === viewer.id)" : ""}) return row;
+    const mine = byRecord.get(row.id);
+    if (!mine${signedIn ? " || (viewer && owners.get(row.id) === viewer.id)" : ""}) return row;
     const shown: Record<string, unknown> = { ...row };
     for (const w of mine) {
       const key = keys[w.field] as string;
@@ -2611,17 +2625,11 @@ function sortedFunction(c: PageBlock): string {
    */
   async sorted(viewer: Viewer | null, where: SQL | undefined, { by, descending }: { by: string; descending?: boolean }) {
     if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const all = await db.query.${n.tableKey}.findMany({
+    const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
       where: and(${self}.readable(viewer), where),${withClause(listWith, "      ")}
       orderBy: (t, { desc }) => desc(t.id),
-    });
-    // Some at a time: what the viewer may see of them is asked by id, and a query takes only so many.
-    const some = Array.from({ length: Math.ceil(all.length / 500) }, (_, i) => all.slice(i * 500, (i + 1) * 500));
-    const listed = some.flatMap((batch) => {
-      const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, batch);${ownedAuto ? "\n      const rows = found.map((row) => shownTo(viewer, row));" : ""}
-      ${asListed("rows", "return ")}
-    });
-    return sortRows(listed, by, descending);
+    }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
+    ${asListed("rows", "return sortRows(", ", by, descending)")}
   },
 `;
 }

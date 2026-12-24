@@ -1,7 +1,7 @@
 // The records around one in its list (docs/design/reading-view.md §5): the list's own order, filter,
 // search and rule, whichever record is asked about.
 import { and, eq, gt, like, type SQL, sql } from "drizzle-orm";
-import { beforeAll, expect, onTestFinished, test } from "vitest";
+import { beforeAll, expect, onTestFinished, test, vi } from "vitest";
 import { db } from "#/db";
 import { fileReviews, recipes, steps, user } from "#/db/schema";
 import { recipeData } from "#/generated/recipe.server";
@@ -16,6 +16,10 @@ const member = {
 } as Viewer;
 /** The order the list has with `sort: place`: the empty ones last. */
 const byPlace = sql`${steps.place} is null, ${steps.place}`;
+
+// Hundreds of reads in one test, and five of 33,000 records at a second or two each: more than the
+// usual five seconds on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
 
 beforeAll(() => {
   db.insert(user)
@@ -217,6 +221,12 @@ test("a long list by a text, each record of another recipe: a visitor's page and
     const published = (row.recipeId - 1_000_000) % 3 !== 0;
     expect(Boolean(row.recipe)).toBe(published);
   }
+  // The whole list, with no page: the same titles hidden.
+  const all = (await stepData.list(null)).filter((row) => row.recipeId > 1_000_000);
+  expect(all.length).toBe(many);
+  expect(all.every((row) => Boolean(row.recipe) === ((row.recipeId - 1_000_000) % 3 !== 0))).toBe(
+    true,
+  );
   const named = await stepData.around(null, last.rows.at(-1)?.id, words, order);
   expect(named?.rows.at(-1)?.text).toBe(`Word ${many - 1}`);
 });
@@ -251,6 +261,13 @@ test("a list by a text whose records have many files waiting for a reviewer: eac
   expect(shown(rows)).toEqual(Array.from({ length: 50 }, (_, i) => [`seen-${i}-1`]));
   const view = await stepData.around(null, undefined, papers, order);
   expect(shown(view?.rows ?? [])).toEqual(shown(rows).slice(0, 21));
+  const all = (await stepData.list(null)).filter((row) => row.text?.startsWith("Paper "));
+  expect(all.length).toBe(500);
+  expect(
+    shown(all)
+      .flat()
+      .every((file) => file?.startsWith("seen-")),
+  ).toBe(true);
   // Whose files they are sees them all.
   const own = await stepData.around(member, undefined, papers, order);
   expect(own?.rows[0]?.papers?.map((paper) => paper.file)).toEqual(["wait-0-1", "seen-0-1"]);

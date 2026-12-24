@@ -7,12 +7,27 @@ import { isoIn, wallTime } from "./zoned";
 
 const SKIPPED = new Set(["picture", "pictures", "file", "files"]);
 
+/**
+ * Whether the export writes an apostrophe before this text: it starts like a formula, even after
+ * spaces, or with a tab or return. A number stays a number (-12.50). Apostrophes already there do
+ * not count, so the import can take exactly the added one off again.
+ */
+function guarded(text: string): boolean {
+  const rest = text.replace(/^'+/, "");
+  return (
+    !/^-?\d+(\.\d+)?$/.test(rest) && (/^[\t\r]/.test(rest) || /^[=+\-@]/.test(rest.trimStart()))
+  );
+}
+
+/** A cell of an exported file as the text it was: cell()'s apostrophe taken off. */
+export function unguard(text: string): string {
+  return text.startsWith("'") && guarded(text.slice(1)) ? text.slice(1) : text;
+}
+
 /** One cell: quoted when it must be, and never read as a formula by a spreadsheet. */
 export function cell(value: unknown): string {
   let text = value == null ? "" : String(value);
-  // A number stays a number (-12.50); anything else that starts like a formula, even after
-  // spaces, is written as text.
-  if (!/^-?\d+(\.\d+)?$/.test(text) && /^[=+\-@\t\r]/.test(text.trimStart())) text = `'${text}`;
+  if (guarded(text)) text = `'${text}`;
   return /[",\r\n;]/.test(text) || text !== text.trim() ? `"${text.replace(/"/g, '""')}"` : text;
 }
 

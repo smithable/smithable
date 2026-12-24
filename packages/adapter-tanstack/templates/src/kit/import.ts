@@ -2,6 +2,7 @@
 // or its name, loosely), and each cell as the form would store it: a choice by its label or value,
 // a reference by the title of the record it names, a date in any plain form, a number with a
 // decimal comma or point. Pure, so the Import panel's preview and the server read a file alike.
+import { unguard } from "./csv";
 import { fromInput, readNumber } from "./format";
 import type { FieldUi, ModelUi } from "./model";
 import { w } from "./words";
@@ -132,7 +133,10 @@ export function convertCell(
   lookup: Lookup,
   timeZone?: string,
 ): { value: unknown } | { problem: string } {
-  const text = cell.trim();
+  // Before trimming: the export's apostrophe is the cell's first character, and what follows it
+  // is kept as it was, spaces and tabs included.
+  const raw = unguard(cell);
+  const text = raw.trim();
   if (text === "") return { value: null };
   switch (field.kind) {
     case "choice": {
@@ -182,6 +186,6 @@ export function convertCell(
       return { value: fromInput(field, text) };
     }
     default:
-      return { value: text };
+      return { value: raw === cell ? text : raw };
   }
 }
