@@ -23,7 +23,7 @@ import {
   proofOnDisk,
   withoutLibraryWords,
 } from "./website-library.js";
-import { serialized, wordProbe } from "./website-probe.js";
+import { type Swap, serialized, wordProbe } from "./website-probe.js";
 
 export { prepareWebsiteContext, type WebsiteContext } from "./website-context.js";
 export { replaceWebsitePersonalFiles } from "./website-personal-files.js";
@@ -188,11 +188,45 @@ function probeCompile(
   map: WebsiteContext["personalMap"],
   args: Readonly<Parameters<typeof generateApp>>,
 ) {
-  try {
-    const probe = wordProbe(personalWords(map), args);
+  const words = personalWords(map);
+  const compile = (how?: (word: string) => Swap) => {
+    const probe = wordProbe(words, args, how);
     if (!probe) return undefined;
     const probedArgs = probe.copy(args);
-    const files = new Map(generateApp(...probedArgs).map((file) => [file.path, file.content]));
+    return { probe, probedArgs, files: generateApp(...probedArgs) };
+  };
+  /**
+   * A held word can stand in the inputs' own keys and kinds too ("com" of an address in
+   * `incoming`), and the compiler stops at a stand-in there (T5340). Such a word stays inside those
+   * keys, or, where that is not enough, everywhere, and is then checked as ever. The proof of the
+   * others does not end with it.
+   */
+  const withoutBreaking = () => {
+    const how = new Map<string, Swap>();
+    for (const word of wordProbe(words, args)?.swapped ?? [])
+      how.set(
+        word,
+        (["all", "not-in-keys"] as const).find((swap) => {
+          try {
+            compile((other) => (other === word ? swap : "none"));
+            return true;
+          } catch {
+            return false;
+          }
+        }) ?? "none",
+      );
+    return compile((word) => how.get(word) ?? "all");
+  };
+  try {
+    let compiled: ReturnType<typeof compile>;
+    try {
+      compiled = compile();
+    } catch {
+      compiled = withoutBreaking();
+    }
+    if (!compiled) return undefined;
+    const { probe, probedArgs } = compiled;
+    const files = new Map(compiled.files.map((file) => [file.path, file.content]));
     const proven = probe.proven(probedArgs);
     return {
       files,
