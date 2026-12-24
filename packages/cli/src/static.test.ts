@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
@@ -201,7 +202,14 @@ export const chromium = {
 
   test("a file put into an earlier export keeps that export, wherever it lies", async () => {
     expect(await save("pages")).toBe(0);
-    for (const file of ["notes.md", "frames/notes.html", "frames/assets/photo.png"]) {
+    for (const file of [
+      "notes.md",
+      "frames/notes.html",
+      "frames/assets/photo.png",
+      // Named like the export's own, but not by their content.
+      "frames/assets/202612241200.jpg",
+      "frames/app-123456789012.css",
+    ]) {
       writeFileSync(join(app, "pages", file), "mine");
       writeFileSync(join(app, "page.txt"), "second");
       expect(await save("pages")).toBe(1);
@@ -271,6 +279,13 @@ export const chromium = {
     // Only the Finder's file is passed over, not a folder by its name.
     expect(inTheWay({ ".DS_Store": "" })).toBeUndefined();
     expect(inTheWay({ ".DS_Store/notes.md": "mine" })).toBe(".DS_Store");
+  });
+
+  test("a picture named by its content is the export's", () => {
+    // The first twelve hex digits of the SHA-256 of "picture".
+    const name = createHash("sha256").update("picture").digest("hex").slice(0, 12);
+    expect(inTheWay({ [`frames/assets/${name}.jpg`]: "picture" })).toBeUndefined();
+    expect(inTheWay({ [`frames/assets/${name}.jpg`]: "mine" })).toBeDefined();
   });
 
   test("without its runtime a folder is no export", () => {

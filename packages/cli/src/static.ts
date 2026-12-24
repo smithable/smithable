@@ -42,6 +42,10 @@ export interface Frame {
 /** How every saved page calls its runtime, and so what says a file is one. */
 const RUNTIME_TAG = '<script src="frame.js" defer></script>';
 
+/** What a saved sheet or picture is named by: its content. */
+const contentName = (body: string | Buffer) =>
+  createHash("sha256").update(body).digest("hex").slice(0, 12);
+
 /** A search no record matches, for the list with nothing found. */
 const NOTHING = "smithable-static-nothing";
 
@@ -149,7 +153,7 @@ export async function savePages(
       /^(?:image|font)\/(\w+)/.exec(response.headers()["content-type"] ?? "")?.[1] ??
       "bin"
     ).toLowerCase();
-    const name = `${createHash("sha256").update(body).digest("hex").slice(0, 12)}.${ext}`;
+    const name = `${contentName(body)}.${ext}`;
     writeFileSync(join(out, "frames", "assets", name), body);
     assets.set(url, `assets/${name}`);
     return `assets/${name}`;
@@ -282,7 +286,7 @@ export async function savePages(
     // The browser writes some rules with a space before the line ends ("{ " after a keyframes name): trimmed, so the
     // saved sheet passes git diff --check (T4214).
     const sheet = await localize(css.replace(/[ \t]+$/gm, ""), /url\("?([^")]+)"?\)/g);
-    const hash = createHash("sha256").update(sheet).digest("hex").slice(0, 12);
+    const hash = contentName(sheet);
     if (!sheets.has(hash)) {
       sheets.set(hash, `app-${hash}.css`);
       writeFileSync(join(out, "frames", `app-${hash}.css`), sheet);
@@ -472,11 +476,15 @@ export function notAnExport(out: string): string | undefined {
   if (!existsSync(out)) return undefined;
   if (!statSync(out).isDirectory()) return out;
   const pages = exportedPages(out);
+  /** A sheet or picture an export wrote: its name is its content's, not only shaped like it. */
+  const written = (path: string) => {
+    const name = /^frames\/(?:app-([0-9a-f]{12})\.css|assets\/([0-9a-f]{12})\.\w+)$/.exec(path);
+    return name !== null && contentName(readFileSync(join(out, path))) === (name[1] ?? name[2]);
+  };
   // In a folder that is not shown to be an export, no file is known to be one's.
   const own = (path: string) =>
     pages !== undefined &&
-    (["index.html", "start.json", "frames/frame.js", ...pages].includes(path) ||
-      /^frames\/(app-[0-9a-f]{12}\.css|assets\/[0-9a-f]{12}\.\w+)$/.test(path));
+    (["index.html", "start.json", "frames/frame.js", ...pages].includes(path) || written(path));
   const look = (folder: string): string | undefined => {
     for (const entry of readdirSync(join(out, folder), { withFileTypes: true })) {
       const path = folder ? `${folder}/${entry.name}` : entry.name;
