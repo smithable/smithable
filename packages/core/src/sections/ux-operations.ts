@@ -67,6 +67,7 @@ import {
   setRecordLines,
   setRecordList,
   setRecordPictures,
+  setRecordRead,
   setRecordSummary,
 } from "./ux-operations/record.js";
 import { addTheme, applyTheme, resetThemeOverride, setTheme } from "./ux-operations/theme.js";
@@ -89,6 +90,7 @@ export const uxOperations: AnyOperation[] = [
   setRecordEmphasis,
   setRecordFirst,
   setRecordPictures,
+  setRecordRead,
   setRecordLines,
   setFieldOrder,
   setTone,

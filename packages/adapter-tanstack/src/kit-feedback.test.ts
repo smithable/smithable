@@ -45,11 +45,17 @@ vi.mock("react/jsx-runtime", () => ({ jsx: element, jsxs: element, Fragment: "fr
 vi.mock("react/jsx-dev-runtime", () => ({ jsxDEV: element, Fragment: "fragment" }));
 vi.mock("lucide-react", () => ({
   ChevronDown: "i",
+  ChevronLeft: "i",
+  ChevronRight: "i",
   ChevronUp: "i",
   FilePlus: "i",
   FileText: "i",
+  ImagePlus: "i",
   X: "i",
 }));
+// An app has core's reader as this file (scripts/embed.mjs copies it); named as the kit imports it.
+vi.mock("./csv-read", () => import("../../core/src/csv.js"));
+vi.mock("@tanstack/react-router", () => ({ useRouter: () => ({ invalidate() {} }) }));
 vi.mock("#/components/ui/button", () => ({ Button: "button" }));
 vi.mock("#/components/ui/card", () => ({ Card: "section" }));
 vi.mock("#/components/ui/input", () => ({ Input: "input", Label: "label", fieldClassName: "" }));
@@ -322,4 +328,102 @@ test("documents on their way hold the save, join the list as it is by then, and 
   expect(byRole(draw(), "alert")[0]?.props.children).toBe(
     "bad.pdf: Not a document. At most 2 files; the rest were left out.",
   );
+});
+
+/** Chooses a file as a browser does: no change event for the one the input already holds. */
+function filePicker(draw: () => Element) {
+  let held = "";
+  return (file: { name: string }) => {
+    if (held === file.name) return;
+    held = file.name;
+    const files = [file];
+    const target = {
+      files,
+      set value(_: string) {
+        held = "";
+        files.length = 0;
+      },
+    };
+    const [input] = childrenMatching(draw(), (e) => e.props.type === "file");
+    if (!input) throw new Error("the file picker is missing");
+    (input.props.onChange as (e: unknown) => void)({ target });
+  };
+}
+
+test("an import file mended and saved under its name is read when it is chosen again (T5167)", async () => {
+  const path: string = "../templates/src/kit/ImportDialog.tsx";
+  const { ImportDialog } = (await import(path)) as { ImportDialog: Component };
+  const run = vi.fn(async ({ rows }: { rows: string[][] }) => {
+    const refused = rows[1]?.[0] === "";
+    return {
+      columns: [],
+      ignored: [],
+      refusals: refused ? [{ line: 2, column: "Name", message: "Name is missing." }] : [],
+      mapping: ["name", "city"],
+      count: refused ? 0 : 1,
+    };
+  });
+  const draw = () =>
+    render(ImportDialog, { ui: { pluralLabel: "People", fields: [] }, run, undo: vi.fn() });
+  const refusals = () => childrenMatching(draw(), (e) => e.type === "li");
+  const choose = filePicker(draw);
+  const csv = (text: string) => ({ name: "people.csv", text: async () => text });
+
+  choose(csv("Name,City\n,Lund\n"));
+  await vi.waitFor(() => expect(refusals()).toHaveLength(1));
+  choose(csv("Name,City\nAda,Lund\n"));
+  await vi.waitFor(() => expect(refusals()).toHaveLength(0));
+  expect(run).toHaveBeenCalledTimes(2);
+  expect(run).toHaveBeenLastCalledWith({
+    file: "people.csv",
+    rows: [
+      ["Name", "City"],
+      ["Ada", "Lund"],
+    ],
+    dryRun: true,
+  });
+});
+
+test("a picture that failed or was removed can be chosen again (T5167)", async () => {
+  const path: string = "../templates/src/kit/PictureInput.tsx";
+  const { PictureInput } = (await import(path)) as { PictureInput: Component };
+  const stored = { file: "f-1", width: 10, height: 10 };
+  const fetched = vi
+    .fn()
+    .mockResolvedValueOnce({ ok: false, text: async () => "Try again." })
+    .mockResolvedValue({ ok: true, json: async () => stored });
+  vi.stubGlobal("fetch", fetched);
+  vi.stubGlobal("createImageBitmap", async () => ({ width: 10, height: 10, close() {} }));
+  vi.stubGlobal("document", {
+    createElement: () => ({
+      getContext: () => null,
+      toBlob: (done: (blob: Blob) => void) => done(new Blob()),
+    }),
+  });
+  let value = "";
+  const draw = () =>
+    render(PictureInput, {
+      id: "picture",
+      name: "picture",
+      model: "job",
+      field: "picture",
+      value,
+      onChange: (next: string) => {
+        value = next;
+      },
+    });
+  const choose = filePicker(draw);
+  const picture = { name: "cat.jpg" };
+
+  choose(picture);
+  await vi.waitFor(() => expect(byRole(draw(), "alert")).toHaveLength(1));
+  choose(picture);
+  await vi.waitFor(() => expect(value).toBe(JSON.stringify({ ...stored, alt: "" })));
+  expect(byRole(draw(), "alert")).toHaveLength(0);
+
+  // Remove, then the same one again.
+  value = "";
+  choose(picture);
+  await vi.waitFor(() => expect(value).toBe(JSON.stringify({ ...stored, alt: "" })));
+  expect(fetched).toHaveBeenCalledTimes(3);
 });

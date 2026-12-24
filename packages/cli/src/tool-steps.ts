@@ -20,6 +20,7 @@ import {
   renameModelSql,
 } from "@smithable/adapter-tanstack";
 import type { MigrationPlan } from "./generate.js";
+import { REPEATED_MIGRATIONS, repeatedEnd } from "./repeated-migrations.js";
 
 /** Where a step says why it failed. */
 export interface Say {
@@ -231,7 +232,9 @@ const RECOVERY =
  * applied. A ledger longer than the journal (an older build started again on the database a newer
  * one migrated, which the hosting allows after an additive migration) is refused here, in
  * development, and allowed with `longerOk`, as the app's startup does: the journal's own entries
- * must still be its first ones. Nothing is replayed, adjusted or edited. The app's startup (templates/src/db/index.ts)
+ * must still be its first ones. A list whose end is applied once more has a code of its own, and no
+ * recovery is named for it: there is none but Undo (op-apply.ts says when). Nothing is replayed,
+ * adjusted or edited. The app's startup (templates/src/db/index.ts)
  * carries the same rule.
  */
 export function migrationProblem(
@@ -244,12 +247,22 @@ export function migrationProblem(
     `Migration ${tag} ${why}; the change is stopped. ${RECOVERY}`;
   for (const [i, row] of rows.entries()) {
     const file = files[i];
-    if (!file) {
-      if (longerOk) break;
-      return stop(`#${i}`, "is applied in the database but not in the journal");
+    if (!file && longerOk) break;
+    if (file && row.hash === file.hash && Number(row.created_at) === file.folderMillis) continue;
+    const again = repeatedEnd(rows);
+    // Only the refused change's own migration may be waiting, not more of the journal.
+    if (again?.length === i && files.length - i <= 1) {
+      const tags = files.slice(again.from, i).map((f) => f.tag);
+      const what =
+        tags.length > 1 ? `Migrations ${tags.join(", ")} are` : `Migration ${tags[0]} is`;
+      return `${what} listed twice as applied (${REPEATED_MIGRATIONS}); the change is stopped.`;
     }
-    if (row.hash !== file.hash || Number(row.created_at) !== file.folderMillis)
-      return stop(file.tag, "is not what the database applied at its place in the journal");
+    // Refused either way; the same row again has a plainer name (T5057).
+    const last = rows[i - 1];
+    if (last && row.hash === last.hash && Number(row.created_at) === Number(last.created_at))
+      return stop(files[i - 1]?.tag ?? `#${i - 1}`, "is listed twice as applied");
+    if (!file) return stop(`#${i}`, "is applied in the database but not in the journal");
+    return stop(file.tag, "is not what the database applied at its place in the journal");
   }
   const newest = Math.max(-Infinity, ...rows.map((r) => Number(r.created_at)));
   for (const file of files.slice(rows.length))
@@ -282,6 +295,7 @@ interface Snapshot {
  */
 export function applyMigrations(dir: string, io: Say): boolean | undefined {
   let sqlite: { pragma(s: string): unknown; close(): void } | undefined;
+  let turn: { exec(s: string): unknown; close(): void } | undefined;
   try {
     const load = createRequire(join(resolve(dir), "package.json"));
     const Database = load("better-sqlite3");
@@ -304,6 +318,9 @@ export function applyMigrations(dir: string, io: Say): boolean | undefined {
         tags,
         complete,
       );
+    // The app's server may start in this moment and migrate too: one at a time, as it does itself.
+    turn = new Database(join(data, "db", "migrating.lock"), { timeout: 60_000 });
+    turn?.exec("BEGIN EXCLUSIVE");
     // Before any migration SQL runs, and after: a refusal is final, the app's own startup does not retry it.
     const before = check(false);
     if (before) {
@@ -332,6 +349,7 @@ export function applyMigrations(dir: string, io: Say): boolean | undefined {
   } finally {
     sqlite?.pragma("foreign_keys = ON");
     sqlite?.close();
+    turn?.close();
   }
 }
 

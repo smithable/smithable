@@ -62,6 +62,17 @@ export function withoutGone(dir: string): { path: string; data: string }[] {
   return [{ path, data: listText(own, before) }];
 }
 
+/** The list with what a file had before under the file's new path: the same code, moved. */
+export function movedInList(
+  dir: string,
+  moved: ReadonlyMap<string, string>,
+): { path: string; data: string }[] {
+  const before = Object.entries(outsideBefore(dir) ?? {});
+  if (!before.some(([file]) => moved.has(file))) return [];
+  const now = before.map(([file, uses]): [string, string[]] => [moved.get(file) ?? file, uses]);
+  return [{ path: join(dir, CUSTOM_CODE), data: listText(ownFiles(dir), now) }];
+}
+
 /** What undoing a change would make the owner's own again. */
 export function ownAgain(dir: string, change: string): string[] {
   const at = (revision: string) => {
@@ -117,6 +128,15 @@ function customSources(dir: string, all = false): { files: SourceText[]; links: 
     walk("src/custom");
   files.sort((a, b) => (a.path < b.path ? -1 : 1));
   return { files, links: links.sort() };
+}
+
+/** The files of code in src/custom/ that the code scan is to read, so not its tests, and the links there. */
+export function ownSources(dir: string): { files: string[]; links: string[] } {
+  const { files, links } = customSources(dir, true);
+  return {
+    files: files.map((f) => f.path).filter((path) => !/\.test\.([jt]sx?|[cm][jt]s)$/.test(path)),
+    links,
+  };
 }
 
 /** What each customized page's starting file imports: that page's own file may too. */

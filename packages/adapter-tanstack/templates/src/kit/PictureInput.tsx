@@ -225,7 +225,11 @@ export function PictureInput({
         accept="image/*"
         className="sr-only"
         tabIndex={-1}
-        onChange={(e) => choose(e.target.files?.[0])}
+        onChange={(e) => {
+          void choose(e.target.files?.[0]);
+          // Emptied, so the same picture can be chosen again.
+          e.target.value = "";
+        }}
       />
       {failure && (
         <p role="alert" className="text-sm text-destructive">

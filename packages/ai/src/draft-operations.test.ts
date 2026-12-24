@@ -1,6 +1,7 @@
-import { applyOperation, type ProjectFiles } from "@smithable/core";
+import { applyOperation, type ProjectFiles, validateSpec } from "@smithable/core";
 import { expect, test } from "vitest";
 import { checkSpecFiles } from "./draft.js";
+import { openButtons } from "./draft-access.js";
 import {
   appStages,
   BLANK,
@@ -658,6 +659,141 @@ test("a public landing page's button to a list of public records opens that list
   expect(visitorFlaws(tidied)).toEqual([]);
   // Nothing to take off: the files are the same.
   expect(dropClosedShortcuts(tidied, [])).toBe(tidied);
+});
+
+test("no button of a public page leads to one visitors cannot open: to their form, or none", () => {
+  const spec = (contact: string) => `smithable: 0.1
+app:
+  name: Roofs
+models:
+  Work:
+    fields:
+      name: string!
+  Letter:
+    fields:
+      email: email!
+      message: text!
+pages:
+  front:
+    route: /
+    landing:
+      hero:
+        button: works
+        secondButton: works
+      half:
+        mediaText:
+        button: works
+      callToAction:
+        button: works
+${contact}      footer:
+  works:
+    crud: Work
+  letters:
+    crud: Letter
+  crew:
+    users: manage
+`;
+  const form = "      contact:\n        form: Letter\n";
+  const auth = (pages: string, signUp = false) => `smithableAuth: 0.1
+signIn:
+  providers: [email]
+  selfSignUp: ${signUp}
+defaultAccess: ${signUp ? "own" : "shared"}
+roles:
+  admin:
+  member:
+defaultRole: member
+admins: [owner@roofs.example]
+public:
+  pages: [${pages}]
+  read: [Work]
+  create: [Letter]
+`;
+  const content = `smithableContent: 0.1
+pages:
+  front:
+    hero:
+      title: Roofs that last
+      button: See our work
+    callToAction:
+      title: Ready?
+      button: See our work
+`;
+  const parts = (files: { spec: string }) =>
+    Object.fromEntries(
+      (
+        validateSpec({ path: "smithable.yml", text: files.spec }).ir?.pages.find(
+          (p) => p.id === "front",
+        )?.sections ?? []
+      ).map((s) => [
+        s.name,
+        [s.hideButton ? "none" : s.button, s.buttonSection, s.secondButton].filter(Boolean),
+      ]),
+    );
+  const files = (contact: string, pages = "front", signUp = false) => ({
+    spec: spec(contact),
+    auth: auth(pages, signUp),
+    content,
+  });
+
+  // A form visitors can send: each first button leads there, with no words of the closed page's.
+  const done: { op: string; args: Record<string, unknown> }[] = [];
+  const led = openButtons(files(form), done);
+  expect(parts(led)).toEqual({
+    hero: ["front", "contact"],
+    half: ["front", "contact"],
+    callToAction: ["front", "contact"],
+    contact: [],
+    footer: [],
+  });
+  expect(led.content).not.toContain("See our work");
+  expect(led.content).toContain("Roofs that last");
+  expect(led.content?.match(/button: Contact us/g)?.length).toBe(3);
+  const swedish = { ...files(form), content: content.replace("0.1\n", "0.1\nlanguage: sv\n") };
+  expect(openButtons(swedish, []).content).toContain("button: Kontakta oss");
+  expect(done.every((step) => ["setHeroButtons", "setTexts"].includes(step.op))).toBe(true);
+  expect(led.auth).toBe(files(form).auth);
+  expect(openButtons(led, [])).toBe(led);
+
+  // A second button goes only where the first leads to that same form, not to one of its name elsewhere.
+  const two = (first: string) =>
+    parts(
+      openButtons(
+        {
+          ...files(form, "front, about"),
+          spec: spec(form)
+            .replace(/^( +)button: works\n/m, `$1button: ${first}\n`)
+            .concat("  about:\n    landing:\n      contact:\n        form: Letter\n"),
+        },
+        [],
+      ),
+    ).hero;
+  expect(two("{ page: about, section: contact }")).toEqual(["about", "contact", "front"]);
+  expect(two("{ section: contact }")).toEqual(["front", "contact"]);
+  // Nor beside a first button moved to that form: one that named no page, or one the second was there before.
+  const hero = (from: RegExp, to: string) =>
+    parts(openButtons({ ...files(form), spec: spec(form).replace(from, to) }, [])).hero;
+  expect(hero(/^ +button: works\n/m, "")).toEqual(["front", "contact"]);
+  expect(hero(/secondButton: works/, "secondButton: { section: contact }")).toEqual([
+    "front",
+    "contact",
+  ]);
+
+  // None: the buttons are left out, and a call to action, which is nothing without one.
+  const bare = openButtons(files(""), []);
+  expect(parts(bare)).toEqual({ hero: ["none"], half: [], footer: [] });
+  expect(bare.content).not.toContain("See our work");
+
+  // A button that names no page opens the app's first, closed too.
+  const unsaid = openButtons(
+    { ...files(""), spec: spec("").replace(/^ +(?:button|secondButton): works\n/gm, "") },
+    [],
+  );
+  expect(parts(unsaid)).toEqual({ hero: ["none"], half: [], footer: [] });
+
+  // The page is open, or opens for whoever makes an account: nothing to mend.
+  for (const as of [files("", "front, works"), files("", "front", true)])
+    expect(openButtons(as, [])).toBe(as);
 });
 
 // A tool library whose public landing page shows tools, and a fake model answering in turn.

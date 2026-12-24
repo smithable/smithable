@@ -12,10 +12,10 @@ import {
   type SpecIR,
   type StandardActionIR,
   storageOf,
+  titleField,
   USER_MODEL,
 } from "./ir.js";
 import { humanize, plural } from "./naming.js";
-import { titleField } from "./samples.js";
 import type { JsonSchema } from "./section.js";
 
 /** Who asks: someone (or a key) with a role, or a visitor without a key. */

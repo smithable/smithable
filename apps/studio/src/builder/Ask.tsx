@@ -11,7 +11,7 @@ import {
   type StyleProposal,
   type TraceEntry,
 } from "../api";
-import { boxTakesAsked } from "../asked";
+import { boxTakesAsked, nextWaiting } from "../asked";
 import { ChatLog } from "../chat/Chat";
 import { useCloser } from "../closer";
 import { type ReportOf, ReportThis } from "../Feedback";
@@ -243,6 +243,8 @@ export function Ask({
     if (draft && (draft.key === draftKey || draft.key === draftFrom)) return draft.text;
     return readAskDraft(draftFrom ?? draftKey);
   });
+  const requestNow = useRef(request);
+  requestNow.current = request;
   const draftRevision = useRef(0);
   // The words heard so far and not final yet, shown at the end of the box (T4350), followed through typed edits.
   const interimNow = useRef<Interim>(noInterim());
@@ -326,19 +328,29 @@ export function Ask({
   // The next waiting request, once the app is in place and the box is free: out of the list
   // first, so another page does not take it too.
   const taking = useRef(false);
-  // Only a page someone is looking at takes it, so two open tabs do not both take the first.
-  const next =
-    !guiding && !making && !busy && !proposal && document.visibilityState === "visible"
-      ? waiting[0]
-      : undefined;
+  /** The waiting request that could not be taken: left alone until the person sends something. */
+  const notTaken = useRef<string>(undefined);
   useEffect(() => {
+    // Only a page someone is looking at takes it, so two open tabs do not both take the first.
+    if (guiding || making || busy || proposal || document.visibilityState !== "visible") return;
+    const next = nextWaiting(waiting, requestNow.current, notTaken.current);
     if (next === undefined || taking.current) return;
     taking.current = true;
+    requestNow.current = next;
     setRequest(next);
     const revision = draftRevision.current;
     void api
       .waiting({ remove: 0 })
-      .then(() => propose(next, revision))
+      .then(
+        () => propose(next, revision),
+        (error: Error) => {
+          notTaken.current = next;
+          clearRequest(revision);
+          setOutput(
+            `I could not start on your waiting request "${next}" (${error.message}). I try it again after the next thing you send me, or when you reload the page.`,
+          );
+        },
+      )
       .finally(() => {
         taking.current = false;
       });
@@ -516,8 +528,6 @@ export function Ask({
   // Speech (smith-speech.md, step 1): what is heard goes into the box, and is sent a moment
   // after listening ends during a call unless the box is touched meanwhile.
   const sendLater = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const requestNow = useRef(request);
-  requestNow.current = request;
   const sendNow = useRef<() => void>(() => {});
   const guidingNow = useRef(guiding);
   guidingNow.current = guiding;
@@ -835,6 +845,7 @@ export function Ask({
   const holding = busy || history.busy;
   const send = () => {
     if (guiding || holding || !request.trim()) return;
+    notTaken.current = undefined;
     clearTimeout(sendLater.current);
     speech.stopSpeaking();
     if (proposal?.kind === "question") {
@@ -1156,8 +1167,15 @@ export function Ask({
                   speech.stopSpeaking();
                   last.current = undefined;
                   setRequest("");
-                } else if (trace)
-                  say(request.trim(), proposal.kind === "plan" ? leftOut(proposal) : "Discarded.");
+                } else {
+                  if (trace)
+                    say(
+                      request.trim(),
+                      proposal.kind === "plan" ? leftOut(proposal) : "Discarded.",
+                    );
+                  // The discarded request's own words do not hold up the ones that wait.
+                  if (waiting.length > 0) clearRequest(proposalRevision.current);
+                }
                 setProposal(undefined);
               }}
               onPart={() => void takePart()}
@@ -1281,8 +1299,7 @@ export function Ask({
           </p>
         )}
         <div className="flex items-end gap-2">
-          {/* Made anew when the face changes, so it bounces (smith-first.md §12.2). */}
-          <SmithFace key={mood} mood={mood} explaining={Boolean(presenting)} />
+          <SmithFace mood={mood} explaining={Boolean(presenting)} />
           {overlay ? (
             // While Smith presents (the overlay), no box, mic, call or chips: they come with the
             // app, after Show me the app (Johan, 2026-12-05).
