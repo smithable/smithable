@@ -377,6 +377,23 @@ export function detailRoute(
     const cn = names(splitList(ir, action).child, t);
     imports.set(cn.module, [...new Set([...(imports.get(cn.module) ?? []), cn.ui])]);
   }
+  // Its parts read one at a time (docs/design/reading-view.md): the rows the page has read already.
+  const read = within ? undefined : ux.pages[page.id]?.recordRead;
+  if (read) {
+    imports.set("#/kit/Reading", ["Reading"]);
+    if (read.model) {
+      const part = names(modelNamed(ir, read.model), t);
+      imports.set(part.module, [...(imports.get(part.module) ?? []), part.ui]);
+    }
+  }
+  const reading = read
+    ? `<Reading
+              key={row.id}
+              title={String(${heading})}
+              ui={${read.model ? names(modelNamed(ir, read.model), t).ui : n.ui}}
+              ${read.model ? `rows={row.${read.parts}}` : `rows={[row]}\n              pictures="${read.parts}"`}${read.order ? `\n              order="${read.order.field}"${read.order.descending ? "\n              descending" : ""}` : ""}${read.text ? `\n              text="${read.text}"` : ""}${read.picture ? `\n              picture="${read.picture}"` : ""}${read.picture || !read.model ? `\n              files="/files/${kebab(read.model ?? model.name)}"` : ""}${read.opens === "page" ? "\n              atOnce={!canWrite}" : ""}${read.turn === "timed" ? `\n              timed\n              seconds={${read.seconds}}` : ""}${read.fade ? "\n              fade" : ""}${read.awake ? "" : "\n              awake={false}"}
+            />`
+    : undefined;
   const contact =
     page.contact && auth && hasSignIn(auth) && !within
       ? contactParts(page, model, t, ir)
@@ -649,6 +666,7 @@ export function detailRoute(
     merges.length > 0 ||
     splits.length > 0;
   const buttons = [
+    ...(reading ? [reading] : []),
     ...offered.map(
       (a) =>
         `{allows(${a.name}Access, viewer${ownerArg(Boolean(auth && hasSignIn(auth)), model, n)}) && ${a.name}Fits(row, viewer)${keeps && actionGivesUp(a, model) ? ` && !(closed && !${byRole(`${a.name}Access`)})` : ""} && (

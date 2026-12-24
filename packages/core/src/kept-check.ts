@@ -11,8 +11,7 @@ import {
   noDeadline,
   readMoment,
 } from "./kept-rules.js";
-import { humanize } from "./naming.js";
-import { article } from "./sections/timers.js";
+import { article, humanize } from "./naming.js";
 import type { Check, CheckState } from "./verification.js";
 
 // What a run says of the rules the owner asked to keep checked (docs/design/keep-checking.md §5).

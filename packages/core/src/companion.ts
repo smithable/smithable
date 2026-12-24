@@ -428,6 +428,30 @@ const ux: Companion = {
         }
       }
     }
+    // A reading view (docs/design/reading-view.md §3.1): its parts are a field of the page's model,
+    // the rest fields of the parts' own. Without its list the view has nothing to read, and goes.
+    for (const page of ir.pages) {
+      const at = ["pages", page.id, "record", "read"];
+      const read = editor.has(at) ? editor.get(at) : undefined;
+      if (read === undefined || read === null) continue;
+      const short = typeof read === "string";
+      const said = (short ? { parts: read } : read) as Record<string, unknown>;
+      const parts = ir.models
+        .find((x) => x.name === pageModel(page))
+        ?.fields.find((f) => f.name === said.parts);
+      if (parts?.type.kind === "relation" && parts.type.model === m)
+        for (const key of ["order", "text", "picture"]) {
+          const named = said[key];
+          if (typeof named !== "string") continue;
+          const name = key === "order" ? named.replace(/^-/, "") : named;
+          if (name !== from) continue;
+          if (to) editor.set([...at, key], named.slice(0, named.length - name.length) + to);
+          else editor.removeAndPrune([...at, key], 0);
+        }
+      if (pageModel(page) !== m || said.parts !== from) continue;
+      if (to) editor.set(short ? at : [...at, "parts"], to);
+      else editor.removeAndPrune(at, 0);
+    }
     for (const page of ir.pages.filter((p) => pageModel(p) === m)) {
       // A list shown as a thread follows its field, and goes with it.
       const listed = ["pages", page.id, "record", "lists", from];

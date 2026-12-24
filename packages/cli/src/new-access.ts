@@ -2,6 +2,7 @@ import {
   type Assumption,
   closestStarter,
   noticeMissing,
+  openButtons,
   ownWords,
   readDescription,
   readSharing,
@@ -461,6 +462,25 @@ export function keptPrivate(
       chosen: `Nobody: kept private until you choose to show them. To open them: Who can, under No code.${opened ? ` ${opened}` : ""}`,
       options: [`Visitors may read the ${kinds} records`],
     },
+  };
+}
+
+/** A first build's files with no button of a public page to a page visitors cannot open (openButtons). */
+export function withOpenButtons(files: Record<string, string>): Record<string, string> {
+  const project = {
+    spec: files["smithable.yml"] ?? "",
+    auth: files["smithable.auth.yml"],
+    content: files["smithable.content.yml"],
+    ux: files["smithable.ux.yml"],
+  };
+  const led = openButtons(project, []);
+  if (led === project) return files;
+  return {
+    ...files,
+    "smithable.yml": led.spec,
+    ...(led.auth !== undefined ? { "smithable.auth.yml": led.auth } : {}),
+    ...(led.content !== undefined ? { "smithable.content.yml": led.content } : {}),
+    ...(led.ux !== undefined ? { "smithable.ux.yml": led.ux } : {}),
   };
 }
 

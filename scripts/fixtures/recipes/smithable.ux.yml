@@ -1,0 +1,8 @@
+smithableUx: 0.1
+pages:
+  recipes:
+    record:
+      read: { parts: steps, order: place, turn: timed, seconds: 45, opens: page, fade: true }
+  albums:
+    record:
+      read: photos

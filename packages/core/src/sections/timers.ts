@@ -17,7 +17,7 @@ import {
   type TimerIR,
   type TimerScheduleIR,
 } from "../ir.js";
-import { capitalize, humanize, plural } from "../naming.js";
+import { article, capitalize, humanize, plural } from "../naming.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../operation.js";
 import type { SpecSection } from "../section.js";
 import { didYouMean } from "../suggest.js";
@@ -384,6 +384,19 @@ function readTimer(
         );
         return undefined;
       }
+      const needs = action.input.filter((f) => f.required).map((f) => f.name);
+      if (needs.length) {
+        ctx.error(
+          at("run"),
+          "invalid-timer",
+          `${capitalize(where)} runs "${run}", which cannot run without its ${needs.map((n) => `"${n}"`).join(" and ")}; a timer has nobody to ask. Let it run a custom action that requires no input.`,
+          undefined,
+          plain(
+            `cannot run ${run}, because it asks for something first and a timer has nobody to ask; choose an action that needs no input.`,
+          ),
+        );
+        return undefined;
+      }
     } else if (!model) {
       ctx.error(
         at("run"),
@@ -491,10 +504,6 @@ const EVERY_WORDS: Record<TimerEvery, string> = {
  * confirmed: runs “Remind”." The model's word comes from `label` when the summary has the
  * content file's labels.
  */
-/** "a session", "an invoice": a "u" that sounds like "you" takes "a". */
-export const article = (word: string) =>
-  `${/^[aeiou]/i.test(word) && !/^u(ni|s[eu])/i.test(word) ? "an" : "a"} ${word}`;
-
 /** A clock schedule in words, lowercase: "every day at 06:30", "at 06:00 on the 25th of every month". */
 export function clockText(s: Exclude<TimerScheduleIR, { kind: "record" }>): string {
   return s.kind === "every" ? `${EVERY_WORDS[s.every]} at ${s.at}` : cronText(s.cron);

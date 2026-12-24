@@ -1,6 +1,7 @@
 import {
   type AuthIR,
   apiOffers,
+  article,
   type CapacityIR,
   type ContentIR,
   capitalize,
@@ -957,11 +958,6 @@ export function whoCan(roles: string[], verb: string, things: string): string {
 export function list(items: string[], last = "and"): string {
   if (items.length <= 1) return items[0] ?? "";
   return `${items.slice(0, -1).join(", ")} ${last} ${items.at(-1)}`;
-}
-
-function article(word: string): string {
-  // "a unit price", "a user": a "u" that sounds like "you" takes "a".
-  return `${/^[aeiou]/i.test(word) && !/^u(ni|s[eu])/i.test(word) ? "an" : "a"} ${word}`;
 }
 
 /** What each page pattern is, in the summary's words (a crud page says what it lists instead). */

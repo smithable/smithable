@@ -69,3 +69,8 @@ export function plural(name: string): string {
   if (/(s|x|z|ch|sh)$/i.test(name)) return `${name}es`;
   return `${name}s`;
 }
+
+/** A word with its article: "an enquiry", "a user" (a "u" that sounds like "you" takes "a"). */
+export function article(word: string): string {
+  return `${/^[aeiou]/i.test(word) && !/^u(ni|s[eu])/i.test(word) ? "an" : "a"} ${word}`;
+}

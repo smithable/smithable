@@ -179,6 +179,27 @@ function restoreDatabaseHere(dir: string, id: string): boolean {
 }
 
 /**
+ * Ends every session of these users in the dev database: the app answers their next request as
+ * nobody's. Their user rows stay, since records may name them. Returns how many sessions ended.
+ */
+function endSessionsHere(dir: string, users: string[]): number {
+  if (!users.length || !existsSync(databasePath(dir))) return 0;
+  const db = new DatabaseSync(databasePath(dir), { timeout: BUSY_MS });
+  try {
+    // An app without sign-in has no such table.
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session'").get())
+      return 0;
+    return Number(
+      db
+        .prepare(`DELETE FROM session WHERE user_id IN (${users.map(() => "?").join(", ")})`)
+        .run(...users).changes,
+    );
+  } finally {
+    db.close();
+  }
+}
+
+/**
  * Deletes the snapshots undo can no longer reach: all but those `keep` names (the snapshots of
  * the latest changes). The one kept while a held fix is open (fix-open.ts) is never one of them:
  * it is what the dev data goes back to. Returns how many it deleted.
@@ -272,6 +293,7 @@ export const snapshotDatabase = asProject("snapshotDatabase", snapshotDatabaseHe
 export const snapshotRows = asProject("snapshotRows", snapshotRowsHere);
 export const snapshotBeforeRepeat = asProject("snapshotBeforeRepeat", snapshotBeforeRepeatHere);
 export const restoreDatabase = asProject("restoreDatabase", restoreDatabaseHere);
+export const endSessions = asProject("endSessions", endSessionsHere);
 export const pruneSnapshots = asProject("pruneSnapshots", pruneSnapshotsHere);
 export const countValue = asProject("countValue", countValueHere);
 export const countValues = asProject("countValues", countValuesHere);

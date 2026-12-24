@@ -501,6 +501,43 @@ test("opened for the owner after a followed sample user was removed, the sign-in
   expect(elsewhere.clicked).toEqual([]);
 });
 
+test("a sign-in press that came to nothing is made again, three times in all (T5056)", () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const wait = (p: ReturnType<typeof page>, ms: number) => {
+      vi.setSystemTime(Date.now() + ms);
+      p.tick();
+    };
+    const lost = page("/sign-in", {}, false, [], "?__sm_owner=1");
+    lost.tick();
+    wait(lost, 2900);
+    expect(lost.clicked).toHaveLength(1);
+    wait(lost, 200);
+    expect(lost.clicked).toHaveLength(2);
+    wait(lost, 11_900);
+    expect(lost.clicked).toHaveLength(2);
+    for (let i = 0; i < 5; i++) wait(lost, 12_100);
+    expect(lost.clicked).toHaveLength(3);
+    // A sign-in under way is waited for, and one that worked has left the page.
+    const slow = page("/sign-in", {}, false, [], "?__sm_owner=1");
+    slow.tick();
+    slow.signingIn(true);
+    wait(slow, 10_000);
+    slow.navigate("/customers");
+    slow.signingIn(false);
+    wait(slow, 3100);
+    expect(slow.clicked).toHaveLength(1);
+    // Never after Sign out was pressed.
+    const out = page("/sign-in");
+    out.tick();
+    out.signOut();
+    wait(out, 3100);
+    expect(out.clicked).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("sent to sign-in by the app itself, the preview signs in again (T3621)", () => {
   const p = page("/customers");
   p.tick();

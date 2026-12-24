@@ -30,6 +30,11 @@ actions:
     input: { order: 'Order!' }
     touches: { writes: [Order] }
     intent: Replace an order by an empty one.
+  countOrders:
+    custom: true
+    input: { note: string }
+    output: { orders: 'int!' }
+    intent: Count the orders.
 queries:
   openOrders:
     custom: true
@@ -48,6 +53,12 @@ outgoing:
     when: Order created
     to: mail
     recipient: admin
+  counted:
+    when: countOrders
+    to: mail
+    recipient: admin
+timers:
+  morning: { every: day, at: "06:30", run: countOrders }
 pages:
   overview:
     dashboard:

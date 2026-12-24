@@ -2,6 +2,7 @@ import { strings, text } from "./companion-schema-fields.js";
 import { CARDS_LOOKS, FIELD_LOOKS, HEADER_MATERIALS } from "./look-plugins.js";
 import type { JsonSchema } from "./section.js";
 import { FONTS } from "./theme.js";
+import { READ_OPENS, READ_SECONDS, READ_TURNS } from "./ux/read.js";
 import {
   CONTROLS,
   HEADER_LOOKS,
@@ -278,6 +279,67 @@ export const UX_SCHEMA: JsonSchema = {
                 enum: ["form", "thread"],
                 description:
                   "What the page shows first: form (the default), or thread, the lists shown as conversations before the form.",
+              },
+              read: {
+                description:
+                  "The record's parts read one at a time, a picture, a text or both filling the window: the list whose records are the parts, e.g. steps, or { parts: steps, order: place, turn: timed }.",
+                anyOf: [
+                  { type: "string" },
+                  {
+                    type: "object",
+                    additionalProperties: false,
+                    required: ["parts"],
+                    properties: {
+                      parts: {
+                        type: "string",
+                        description:
+                          "A list field of the page's model, or its pictures field: each picture is a part.",
+                      },
+                      order: {
+                        type: "string",
+                        description:
+                          "The parts' number, date or date-time field that orders them, - before it for the largest or latest first; unsaid, the order they were added in.",
+                      },
+                      text: {
+                        anyOf: [{ type: "string" }, { enum: [false] }],
+                        description:
+                          "The parts' text field, or false for no text; unsaid, their one text or markdown field.",
+                      },
+                      picture: {
+                        anyOf: [{ type: "string" }, { enum: [false] }],
+                        description:
+                          "The parts' picture field, or false for no picture; unsaid, their one picture field.",
+                      },
+                      turn: {
+                        enum: [...READ_TURNS],
+                        description:
+                          "hand (the default), or timed: the view also offers Play, and the parts then turn by themselves.",
+                      },
+                      seconds: {
+                        type: "integer",
+                        minimum: READ_SECONDS.min,
+                        maximum: READ_SECONDS.max,
+                        description:
+                          "How long a part stays with turn: timed, until the reader picks another pace; 20 unsaid.",
+                      },
+                      opens: {
+                        enum: [...READ_OPENS],
+                        description:
+                          "button (the default): a Read button in the title row; page: the page opens in the view for whoever may not change the record.",
+                      },
+                      fade: {
+                        type: "boolean",
+                        description:
+                          "Whether the view offers to go dark when nobody has touched it for a while; false unsaid.",
+                      },
+                      awake: {
+                        type: "boolean",
+                        description:
+                          "Whether the screen is kept on while someone reads; true unsaid.",
+                      },
+                    },
+                  },
+                ],
               },
               subtitle: {
                 type: "string",
