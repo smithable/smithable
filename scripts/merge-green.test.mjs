@@ -246,7 +246,11 @@ test("a read that saw another change than the merge would bring in now does not 
       { SENSITIVE: "x/**", REPLACED: "o/r #587 new other 2026-12-05T00:00:00Z verdict=none" },
       /head new: its record of reads changed/,
     ],
-    ["no such script", { READ_BASE: "/nonexistent/read-base" }, /head old: .*(nonexistent|No such file)/],
+    [
+      "no such script",
+      { READ_BASE: "/nonexistent/read-base" },
+      /head old: .*(nonexistent|No such file)/,
+    ],
     [
       "an empty answer",
       { EMPTY: "1" },
