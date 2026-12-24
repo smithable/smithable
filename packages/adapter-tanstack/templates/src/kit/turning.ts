@@ -102,10 +102,8 @@ export function turning({
     due = setTimeout(() => {
       due = undefined;
       sign();
-      if (now.at >= count - 1) set({ playing: false, over: true });
-      else if (has(now.at + 1)) turn(now.at + 1);
-      // The next is still on its way: this one stays for its time once more.
-      else anew();
+      if (now.at < count - 1) turn(now.at + 1);
+      else set({ playing: false, over: true });
     }, left);
   }
   function anew() {
@@ -113,8 +111,15 @@ export function turning({
     left = seconds * 1000;
     run();
   }
+  /** One turn, on or back, to a part still on its way: made when it comes. */
+  let owed = 0;
   function turn(to: number) {
-    if (closed || to < 0 || to >= count || to === now.at || !has(to)) return;
+    owed = 0;
+    if (closed || to < 0 || to >= count || to === now.at) return;
+    if (!has(to)) {
+      owed = Math.sign(to - now.at);
+      return;
+    }
     set({ at: to, over: false });
     anew();
   }
@@ -207,6 +212,7 @@ export function turning({
     pause() {
       if (closed || !now.playing) return;
       stop();
+      owed = 0;
       set({ playing: false });
     },
     next: () => turn(now.at + 1),
@@ -227,6 +233,7 @@ export function turning({
       if (closed) return;
       count = parts;
       if (to !== now.at) set({ at: to });
+      if (owed) turn(now.at + owed);
     },
     /** The browser's tab is hidden or shown again; hidden, it loses the screen by itself. */
     setShown(is: boolean) {

@@ -1,7 +1,7 @@
 # Reading view: a record's parts, or a list's records, one screen at a time
 
-Status: step 1 of §7 (a record's parts, `record.read`) is built. `table.read` and Studio's rows are not: each
-is a task of its own.
+Status: steps 1 and 2 of §7 (`record.read` and `table.read`) are built. Studio's rows are not: they are a task
+of their own.
 
 ## 1 What changes for the user
 
@@ -107,7 +107,10 @@ pages:
   record's page, at that record, in the list as it is unfiltered. With `opens: page` the list page opens
   in the view, at the first record, for everyone who may not add to the list. Closing it shows the list.
 - A page may have both keys. The list's view turns from record to record and never goes into a record's
-  parts.
+  parts. A record's page then has one Read button, for its parts: two of the same name would not say
+  which is which.
+- A list page the app has made its own (custom code) places the view itself, as it does the rest of the
+  page.
 - `setListRead <page>` takes the options of `setRecordRead` that apply, and `--off`.
 
 ### 3.3 The five questions (ARCHITECTURE §2.4)
@@ -142,9 +145,12 @@ page. The colours are the theme's.
 no whole number, or is outside the parts, opens the first. Turning replaces the address, so Back leaves
 the view instead of leafing through it.
 
-In a list the address is the list's own, with its filters, search and order, and the record: `&_read=41`.
-A record that is not in that list, or that the viewer may not read, gives the list page, and says nothing
-of why.
+In a list the address is the list's own, with its filters, search and order, and the record: `&_read=41`. A
+record that is not in that list, or that the viewer may not read, gives the list page, and says nothing of
+why. What is no record's number is as if it was not said. The view follows the records as they stand: the
+one shown may move in the list meanwhile, and when it is taken away its neighbours lead on. Records come
+some at a time. A turn to one that is still on its way is made when it comes, once, however often it was
+asked for.
 
 Both keys begin with an underscore because a list's filters stand in the address under their fields' own
 names, and no field's name can begin with one: a yes/no field called `read` keeps `?read=true`. The
@@ -228,7 +234,8 @@ there the screen is not kept on.
   they may not read is not there, and is not counted in "3 of 12".
 - **A list is asked one thing it is not asked today:** the records after and before a given one. It is
   the list's own read, with the same rule for this viewer and the same filters and order, equal values as
-  the list has them, twenty at a time. A record is never looked up first and checked afterwards, so the
+  the list has them, twenty at a time. Records without a value come last when the list goes from the
+  smallest, in the view and in the table alike. A record is never looked up first and checked afterwards, so the
   answer for one the viewer may not read is the same as for one that does not exist. The count is the
   list's own.
 - The view holds on to the record, not to its number in the list: one that is added or taken away

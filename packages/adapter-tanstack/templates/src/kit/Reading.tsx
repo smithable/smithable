@@ -214,6 +214,11 @@ interface Window<R> {
   from: number;
   total: number;
 }
+/** The part to stand on, from 0, and whether they turn by themselves from there. */
+interface Asked {
+  at: number;
+  play?: boolean;
+}
 /** How near the end of what is loaded the reader comes before more is asked for. */
 const NEAR = 5;
 
@@ -248,7 +253,7 @@ export function ListReading<R extends Row>({
   fade?: boolean;
   awake?: boolean;
 }) {
-  const [open, setOpen] = useState<{ list: Window<R>; asked: { at: number } }>();
+  const [open, setOpen] = useState<{ list: Window<R>; asked: Asked }>();
   const [ready, setReady] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const own = useRef(false);
@@ -368,6 +373,13 @@ export function ListReading<R extends Row>({
             address("_read", id);
             void more();
           }}
+          onAgain={async () => {
+            const mine = ++turn.current;
+            const found = await load().catch(() => undefined);
+            if (mine !== turn.current || !found?.rows.length) return;
+            place.current = 0;
+            setOpen({ list: found, asked: { at: 0, play: true } });
+          }}
           onClose={() => {
             if (own.current) history.back();
             else address("_read", undefined);
@@ -426,6 +438,7 @@ function View({
   fade = false,
   awake = true,
   onShown,
+  onAgain,
   onClose,
 }: {
   title: string;
@@ -436,13 +449,15 @@ function View({
   total?: number;
   /** How the text's own field is shown, when plain text does not do (Markdown). */
   shown: FieldUi["view"];
-  asked: { at: number };
+  asked: Asked;
   timed?: boolean;
   seconds?: number;
   fade?: boolean;
   awake?: boolean;
   /** Another part is shown: where it stands, and its number. */
   onShown: (at: number, id: number) => void;
+  /** Play from the first again, where the first is no longer here. */
+  onAgain?: () => void;
   onClose: () => void;
 }) {
   const [now, setNow] = useState<Turned>({
@@ -459,6 +474,8 @@ function View({
   const words = useRef<HTMLDivElement>(null);
   const first = useRef<HTMLButtonElement>(null);
   const teller = useRef<ReturnType<typeof turning>>(null);
+  /** Where the teller is, a drawing ahead of `now`. */
+  const place = useRef(now.at);
   /**
    * The finger or key whose own click is not meant: it lit the page, or has done its part. Any other
    * click counts, such as a screen reader's, which comes with neither finger nor key.
@@ -473,7 +490,8 @@ function View({
   const has = useEffectEvent((at: number) => {
     const there = parts[at - start] !== undefined;
     // Held up by one that has not come: it is asked for again.
-    if (!there && part) onShown(now.at, part.id);
+    const here = parts[place.current - start];
+    if (!there && here) onShown(place.current, here.id);
     return there;
   });
 
@@ -484,7 +502,10 @@ function View({
       has: (at) => has(at),
       seconds: pace,
       askForScreen: awake && "wakeLock" in navigator ? askForScreen : null,
-      changed: setNow,
+      changed: (next) => {
+        place.current = next.at;
+        setNow(next);
+      },
     }),
   );
   useEffect(() => {
@@ -519,20 +540,27 @@ function View({
     };
   }, []);
 
-  // The address names another part: Back, Forward or a link.
-  useEffect(() => teller.current?.show(asked.at), [asked]);
-
   // The parts may be read again meanwhile: the view stays on the one shown, wherever it stands now.
+  // Unless another is asked for: by the address (Back, Forward or a link), or from the first again.
   const held = useRef({ ids: parts.map((p) => p.id), start });
+  const answered = useRef(asked);
   const recount = useEffectEvent(() => {
-    const id = held.current.ids[now.at - held.current.start];
+    const id = held.current.ids[place.current - held.current.start];
     held.current = { ids: parts.map((p) => p.id), start };
+    if (answered.current !== asked) {
+      answered.current = asked;
+      teller.current?.recount(total, place.current);
+      teller.current?.show(asked.at);
+      if (asked.play) teller.current?.play();
+      return;
+    }
     const at = held.current.ids.findIndex((p) => p === id);
-    const nearest = Math.max(start, Math.min(now.at, start + parts.length - 1));
+    const nearest = Math.max(start, Math.min(place.current, start + parts.length - 1));
     teller.current?.recount(total, at < 0 ? nearest : start + at);
   });
+  // Before anything is drawn: other parts at the old place would be another part.
   // biome-ignore lint/correctness/useExhaustiveDependencies: other parts are why it counts again
-  useEffect(() => recount(), [parts]);
+  useLayoutEffect(() => recount(), [parts, asked]);
 
   const id = part?.id;
   const before = useRef({ id, at: now.at });
@@ -541,11 +569,12 @@ function View({
   // biome-ignore lint/correctness/useExhaustiveDependencies: the part's place, or another part
   useLayoutEffect(() => {
     const { current } = before;
+    if (now.at !== place.current) return;
     if (id === current.id && now.at === current.at) return;
     if (id !== current.id) words.current?.scrollTo(0, 0);
     before.current = { id, at: now.at };
     tell();
-  }, [id, now.at]);
+  }, [id, now.at, parts]);
 
   // The next picture, so that it is there at the turn.
   useEffect(() => {
@@ -564,7 +593,11 @@ function View({
   const goFull = () => {
     if (full === "off") screen.current?.requestFullscreen().catch(() => {});
   };
-  const playOrPause = () => (now.playing ? teller.current?.pause() : teller.current?.play());
+  const playOrPause = () => {
+    if (now.playing) teller.current?.pause();
+    else if (now.over && start > 0) onAgain?.();
+    else teller.current?.play();
+  };
   /** Forward is to the left where the text is written from right to left. */
   const mirrored = () =>
     dialog.current !== null && getComputedStyle(dialog.current).direction === "rtl";

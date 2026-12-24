@@ -23,6 +23,7 @@ const { inOrder, paces, partAt, turning } = (await import(path)) as {
     at: number;
     seconds: number;
     askForScreen: (() => Promise<Lock>) | null;
+    has?: (at: number) => boolean;
     changed: (now: Turned) => void;
   }) => {
     touch: () => boolean;
@@ -52,10 +53,12 @@ function reading({
   count = 3,
   at = 0,
   ask = null,
+  has,
 }: {
   count?: number;
   at?: number;
   ask?: (() => Promise<Lock>) | null;
+  has?: (at: number) => boolean;
 } = {}) {
   let now: Turned = { at, playing: false, over: false, fade: false, dark: false };
   const teller = turning({
@@ -63,6 +66,7 @@ function reading({
     at,
     seconds: 20,
     askForScreen: ask,
+    has,
     changed: (next) => {
       now = next;
     },
@@ -159,6 +163,40 @@ test("there is no way past the first or the last part", () => {
   expect(r.now().at).toBe(1);
   r.show(7);
   expect(r.now().at).toBe(1);
+});
+
+test("a turn to a part still on its way is made once, when the part comes", async () => {
+  let here = 1;
+  const r = reading({ count: 9, has: (at) => at <= here });
+  r.next();
+  r.next();
+  r.next();
+  expect(r.now().at).toBe(1);
+  // More have come, and one was added before the part shown.
+  here = 6;
+  r.recount(10, 2);
+  expect(r.now().at).toBe(3);
+  r.recount(10, 3);
+  expect(r.now().at).toBe(3);
+  // By itself too, with its whole time from there; a pause or a turn back means it no longer.
+  here = 3;
+  r.play();
+  await seconds(50);
+  expect(r.now()).toMatchObject({ at: 3, playing: true, over: false });
+  here = 4;
+  r.recount(10, 3);
+  expect(r.now().at).toBe(4);
+  await seconds(20);
+  r.pause();
+  here = 6;
+  r.recount(10, 4);
+  expect(r.now()).toMatchObject({ at: 4, playing: false });
+  here = 4;
+  r.next();
+  r.previous();
+  here = 6;
+  r.recount(10, 3);
+  expect(r.now().at).toBe(3);
 });
 
 test("a hidden tab pauses the part's time", async () => {

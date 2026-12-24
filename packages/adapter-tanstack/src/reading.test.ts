@@ -131,3 +131,48 @@ test("an app without a view, and one whose view was taken away, is generated as 
   if (!off.ok) throw new Error(off.message);
   expect(app(off.files.ux as string)).toEqual(before);
 });
+
+const list = "src/routes/steps/index.tsx";
+const plain = (keys = "") =>
+  `smithableUx: 0.1\npages:\n  steps: { table: { sort: place${keys} } }\n`;
+
+test("a list's page asks for the records around the one shown, by its own question", () => {
+  const files = app(fixture("smithable.ux.yml"));
+  const content = file(files, list) ?? "";
+  // The same filters, search and order as the list has, and the viewer's own rule in both.
+  expect(content).toContain(
+    "load={async (id) => (await searchSteps({ data: { q, sort, f: values, around: true, at: id } })).reading}",
+  );
+  const order = /stepData\.around\(viewer, data\.at, where, (.*)\) : undefined/.exec(content)?.[1];
+  expect(order).toContain("schema.steps.place");
+  expect(content).toContain(`stepData.page(viewer, where, ${order}, `);
+  const server = file(files, "src/generated/step.server.ts") ?? "";
+  expect(server.slice(server.indexOf("around(")).slice(0, 1500)).toContain("readable(viewer)");
+  // The record's key is the page's own, never one of the filters, though a field is called read.
+  expect(content).toContain("read: text(s.read), page: count(s.page), _read: count(s._read)");
+  expect(content).toContain("loaderDeps: ({ search: { _read, ...search } }) => search");
+  // Another list, another place in it: no change of the list keeps the record.
+  const changes = content.match(/page: undefined/g)?.length;
+  expect(changes).toBeGreaterThan(0);
+  expect(content.match(/page: undefined, _read: undefined/g)?.length).toBe(changes);
+  expect(content).toContain("page: next > 1 ? next : undefined, _read: undefined");
+  // From the record's own page into the view.
+  expect(file(files, "src/routes/steps/$id.tsx")).toContain('<ReadFrom to="/steps" id={row.id} />');
+});
+
+test("a list without a view is generated as before", () => {
+  const before = app(plain());
+  expect(before.some((f) => /\b_read\b|\.around\(|\baround:/.test(f.content))).toBe(false);
+  const files = app(plain(", read: { text: text }"));
+  // Its page, its records' page, its question and the view's own code differ; nothing else does.
+  const known = [list, "src/routes/steps/$id.tsx", "src/generated/step.server.ts"];
+  const others = (all: typeof files) =>
+    all.filter((f) => !known.includes(f.path) && !/kit\/(Reading|turning)\./.test(f.path));
+  expect(others(files)).toEqual(others(before));
+  const off = applyOperation({ spec, ux: plain(", read: { text: text }") }, "setListRead", {
+    page: "steps",
+    off: true,
+  });
+  if (!off.ok) throw new Error(off.message);
+  expect(app(off.files.ux as string)).toEqual(before);
+});
