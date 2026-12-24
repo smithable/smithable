@@ -1,0 +1,97 @@
+// An edit of the whole spec, or of one part of it, gives the effects its own operations give.
+import { expect, test } from "vitest";
+import { applyOperation, type ProjectFiles } from "./apply.js";
+
+const spec = `smithable: 0.1
+app: { name: Shared }
+models:
+  Customer:
+    trash: true
+    fields:
+      name: string!
+      notes: text
+      level: low | mid | high
+pages:
+  customers:
+    crud: Customer
+    filters: [level]
+    defaultFilter: { level: high }
+`;
+const files: ProjectFiles = {
+  spec,
+  content:
+    "smithableContent: 0.1\nmodels:\n  Customer:\n    fields:\n      level:\n        values: { low: Low, high: Very high }\n",
+  ux: "smithableUx: 0.1\ntones:\n  Customer.level: { low: success, high: warning }\n",
+};
+const edit = (text: string, given = files) => applyOperation(given, "editSpec", { text });
+/** The spec without the filter that names the value "high". */
+const unfiltered = spec.replace("    defaultFilter: { level: high }\n", "");
+
+test("an edit gives a changed field's effect, and asks only when its type changes", () => {
+  const given = { ...files, spec: unfiltered };
+  for (const [field, was, type, destructive] of [
+    ["notes", "text", "int", true],
+    ["notes", "text", "low | mid", true],
+    ["level", "low | mid | high", "low | mid", false],
+    ["level", "low | mid | high", "low | mid | high | top", false],
+  ] as const) {
+    const own = applyOperation(given, "changeField", { model: "Customer", field, type });
+    const path = ["models", "Customer", "fields", field];
+    const part = applyOperation(given, "editSpec", { path, value: type });
+    const whole = edit(unfiltered.replace(`${field}: ${was}`, `${field}: ${type}`), given);
+    if (!own.ok) throw new Error(own.message);
+    expect(own.destructive).toBe(destructive);
+    const { effects, files: after } = own;
+    for (const edited of [part, whole])
+      expect(edited).toMatchObject({ ok: true, destructive, effects, files: after });
+  }
+});
+
+test("a trash turned off by an edit asks, as setTrash does; turned on it does not", () => {
+  const effects = [{ kind: "remove-trash", model: "Customer" }];
+  const off = spec.replace("    trash: true\n", "");
+  const asks = { ok: true, destructive: true, effects };
+  expect(applyOperation(files, "setTrash", { model: "Customer", trash: false })).toMatchObject(
+    asks,
+  );
+  expect(edit(off)).toMatchObject(asks);
+  const path = ["models", "Customer", "trash"];
+  expect(applyOperation(files, "editSpec", { path, value: null })).toMatchObject(asks);
+  expect(edit(spec, { ...files, spec: off })).toMatchObject({ destructive: false, effects: [] });
+});
+
+test("texts and tones follow a value an edit takes away; what the same edit mended stays", () => {
+  const narrowed = spec.replace("low | mid | high", "low | mid");
+  // The page's filter still names it: the spec's own check says so.
+  expect(edit(narrowed)).toMatchObject({ ok: false });
+  for (const mended of [
+    narrowed.replace("level: high }", "level: mid }"),
+    narrowed.replace("    defaultFilter: { level: high }\n", ""),
+  ]) {
+    const done = edit(mended);
+    if (!done.ok) throw new Error(done.message);
+    expect(done.files.spec).toBe(mended);
+    expect(done.files.content).not.toContain("Very high");
+    expect(done.files.content).toContain("low: Low");
+    expect(done.files.ux).not.toContain("high");
+  }
+});
+
+test("a project with a plugin's section gets the effects too", () => {
+  const greeting = {
+    key: "greeting",
+    description: "A greeting.",
+    schema: { type: "string" },
+    expand: () => ({}),
+  };
+  const given = {
+    ...files,
+    spec: `${unfiltered}greeting: Hello\n`,
+    plugins: [greeting],
+  };
+  expect(edit(given.spec.replace("notes: text", "notes: int"), given)).toMatchObject({
+    ok: true,
+    destructive: true,
+    effects: [{ kind: "change-field", model: "Customer", field: "notes" }],
+  });
+});

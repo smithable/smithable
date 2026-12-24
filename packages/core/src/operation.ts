@@ -1,5 +1,6 @@
 import type { YamlEditor } from "./edit.js";
-import type { SpecIR, Storage } from "./ir.js";
+import { type SpecIR, type Storage, typeKey } from "./ir.js";
+import type { SpecPlugin } from "./plugin.js";
 import type { JsonSchema } from "./section.js";
 import type { ThemeIR } from "./theme.js";
 
@@ -33,6 +34,8 @@ export interface Editors {
   translations: TranslationFiles;
   /** The paths of the actions' and queries' written code (ProjectFiles.written). */
   written?: readonly string[];
+  /** The project's plugins, for an operation that reads a whole new spec (editSpec). */
+  plugins?: SpecPlugin[];
 }
 
 /** The project's language files, one editor each; an operation may add or take one away. */
@@ -64,6 +67,8 @@ export type Effect =
       /** The field is a picture or pictures field after the change. */
       picture: boolean;
     }
+  /** A model's trash turned off: what is in it goes for good. */
+  | { kind: "remove-trash"; model: string }
   | { kind: "remove-page"; page: string }
   | { kind: "remove-section"; page: string; section: string }
   /** An action or a query gone; `code` is what was written for it, which the host removes. */
@@ -96,6 +101,23 @@ export type Effect =
    * (public/images/pictures.json) is one (docs/design/picture-kinds.md §3).
    */
   | { kind: "ai-badge-off" };
+
+/**
+ * Whether a changed field's values are converted to another type, rather than the choices or a
+ * flag changed within it. A field not found under its name in both (renamed too) counts as converted.
+ */
+export function convertsField(
+  effect: Extract<Effect, { kind: "change-field" }>,
+  before: SpecIR,
+  after: SpecIR | undefined,
+): boolean {
+  const [was, is] = [before, after].map(
+    (ir) =>
+      ir?.models.find((m) => m.name === effect.model)?.fields.find((f) => f.name === effect.field)
+        ?.type,
+  );
+  return !was || !is || typeKey(was) !== typeKey(is);
+}
 
 export type OperationArgs = { [key: string]: unknown };
 
