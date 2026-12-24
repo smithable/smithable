@@ -229,6 +229,10 @@ serve({
           response.headers.set("Cache-Control", "no-store");
       }
 
+      // The static files' types do not know this one.
+      if (response.ok && new URL(request.url).pathname === "/manifest.webmanifest")
+        response.headers.set("Content-Type", "application/manifest+json");
+
       // A picture opened on its own runs nothing: an SVG with a script in it is only a picture.
       const path = new URL(request.url).pathname;
       if (

@@ -1,6 +1,7 @@
 export { humanize, kebab, plural } from "@smithable/core";
 export { type SampleUser, samplePeople } from "./dev-door.js";
 export { FONT_ASSET_VERSION, FONT_ASSETS, fontImportRuntime, fontImportUrls } from "./fonts.js";
+export { appMark } from "./generate/app-files.js";
 export type { GeneratedFile, GenerateOptions, Zone } from "./generate.js";
 export {
   customPageFromEdit,
@@ -37,7 +38,7 @@ export {
   renameModelInSnapshot,
   renameModelSql,
 } from "./migrations.js";
-export { marksExplained, payLinksExplained } from "./outgoing.js";
+export { marksExplained, payLinksExplained, pushEntries } from "./outgoing.js";
 export type { PrivacyFactKey } from "./pages/legal.js";
 export { dataKey, pageTitle, tableNames, titleField } from "./shared.js";
 export {
