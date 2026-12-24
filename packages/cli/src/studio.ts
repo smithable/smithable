@@ -64,7 +64,7 @@ import { previewProcess } from "./preview-process.js";
 import { ProjectBusyError } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
 import { warmTools } from "./project-worker.js";
-import { redoTarget } from "./redo.js";
+import { canRedo } from "./redo.js";
 import {
   type AskingStage,
   DESCRIBED,
@@ -754,8 +754,8 @@ export async function studio(
       // Made from a website: what was measured to be better (from-website-looks.md §3).
       ...(better ? { improvements: better } : {}),
       revision: projectRevision(dir),
-      // Whether Redo has a change it would make again.
-      canRedo: Boolean(redoTarget(dir)),
+      // Whether Redo has a change it can make again.
+      canRedo: canRedo(dir),
       // The Look entry shows only where its tickets can be minted: on a host, that needs a valid
       // STUDIO_ORIGIN for the parent origin.
       ...(lookOrigins.length ? { lookProject: ctx.lookProject } : {}),
