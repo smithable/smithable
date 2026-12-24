@@ -235,6 +235,11 @@ export function calendarRoute(page: CalendarPage, ctx: GenContext): string {
     ? `and(gte(${n.table}.${starts.name}, data.from.slice(0, 10)), lt(${n.table}.${starts.name}, data.to.slice(0, 10)))`
     : `and(gte(${n.table}.${starts.name}, new Date(data.from)), lt(${n.table}.${starts.name}, new Date(data.to)))`;
   const start = dateOnly ? `new Date(\`\${row.${starts.name}}T00:00:00Z\`)` : `row.${starts.name}`;
+  // The range finds no record without a start; where one may be empty, the types are told so (T5321).
+  const [eachRow, eachDone] =
+    starts.required || dateOnly
+      ? ["rows.map((row) => ({", "}))"]
+      : [`rows.flatMap((row) => !row.${starts.name} ? [] : [{`, "}])"];
   const itemEnd = dateOnly ? `new Date(\`\${row.${starts.name}}T23:59:00Z\`)` : end;
 
   return `${HEADER}${imports.render()}
@@ -251,7 +256,7 @@ const getRange = createServerFn()
     const viewer = await currentViewer();${filtering ? filtering.prelude.map((line) => `\n    ${line}`).join("") : ""}
     const rows = ${previewing ? `${n.data}.asVisitors(viewer, ` : ""}await ${n.data}.list(viewer, ${filtering || shown.length ? `and(${[range, ...shown, ...(filtering?.conditions ?? [])].join(", ")})` : range})${previewing ? ")" : ""};${lengths}${colorLoad}
     return {
-      items: rows.map((row) => ({
+      items: ${eachRow}
         id: row.id,
         start: ${start},
         end: ${itemEnd},
@@ -261,7 +266,7 @@ const getRange = createServerFn()
         lane: row.${dataKey(laneRef)},`
             : ""
         }
-      })),${lanes}
+      ${eachDone},${lanes}
 ${filtering?.options.length ? `      options: { ${filtering.options.join(", ")} },\n` : ""}      // Records are made on their page: the viewer must be able to open it, too.
       canCreate: ${opens && opensId ? `allows(${n.access}.create, viewer) && allows(pageAccess[${JSON.stringify(opensId)}], viewer)` : "false"},
       canOpen: ${opensId ? `allows(pageAccess[${JSON.stringify(opensId)}], viewer)` : "false"},
