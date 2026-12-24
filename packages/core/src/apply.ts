@@ -18,6 +18,7 @@ import {
   type TranslationFiles,
 } from "./operation.js";
 import { checkJson, type SpecPlugin, writtenSpec } from "./plugin.js";
+import { followWithPlugin, pluginStorageRefusal } from "./plugin-follow.js";
 import { renameReferences } from "./rename.js";
 import type { JsonSchema } from "./section.js";
 import { accessOperations } from "./sections/access-operations.js";
@@ -343,6 +344,7 @@ function readSpec(files: ProjectFiles) {
     );
   return {
     ir: before.ir,
+    added: before.added,
     written: writtenSpec(before.ir, before.added),
     references: before.references,
     roles,
@@ -415,6 +417,8 @@ function runOperation(
   let effects: Effect[];
   const notes: string[] = [];
   const lost: MediaSlot[] = [];
+  /** The plugins whose follow changed their section. */
+  const followedPlugins = new Set<string>();
   try {
     // What the operation says for the person (a note) is not something the others follow.
     const done = op.apply(editors, args, before.ir);
@@ -444,6 +448,12 @@ function runOperation(
         if (followed && "refusal" in followed) return fail(followed.refusal);
         if (followed) notes.push(followed.note);
       }
+      for (const plugin of files.plugins ?? []) {
+        const followed = followWithPlugin(plugin, editors.spec, effect);
+        if (followed && "refusal" in followed) return fail(followed.refusal);
+        if (followed?.wrote) followedPlugins.add(plugin.key);
+        if (followed?.note) notes.push(followed.note);
+      }
       for (const c of COMPANIONS) {
         const editor = editors[c.key];
         const followed = editor && c.follow?.(editor, effect, before.ir);
@@ -466,7 +476,7 @@ function runOperation(
     if (error instanceof OperationError || error instanceof EditError) return fail(error.message);
     throw error;
   }
-  return { effects, notes, lost };
+  return { effects, notes, lost, followedPlugins };
 }
 
 type Run = Exclude<ReturnType<typeof runOperation>, Refusal>;
@@ -477,7 +487,7 @@ function checkSpec(
   files: ProjectFiles,
   editors: Editors,
   before: Before,
-  { effects, notes }: Run,
+  { effects, notes, followedPlugins }: Run,
 ) {
   // The roles the spec may name are the auth file's as it is now: an operation may have changed them.
   const rolesAfter = editors.auth ? roleNames(editors.auth.text) : before.roles;
@@ -486,6 +496,14 @@ function checkSpec(
     { ...before.options, ...(rolesAfter ? { roles: rolesAfter } : {}) },
   );
   if (!after.ir) return fail(`${name} would make smithable.yml invalid.`, after.diagnostics);
+  const refusal = pluginStorageRefusal(
+    name,
+    followedPlugins,
+    before,
+    { ir: after.ir, added: after.added },
+    effects,
+  );
+  if (refusal) return fail(refusal);
   // A kept rule whose role, model or date is not the one the owner said yes about asks again
   // (docs/design/keep-checking.md §6). Here, so no operation has to remember.
   if (editors.kept)

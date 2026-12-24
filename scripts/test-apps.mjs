@@ -13719,7 +13719,7 @@ async function teachFlow(dir) {
   const specPath = join(dir, "smithable.yml");
   writeFileSync(
     specPath,
-    `${readFileSync(specPath, "utf8")}\nnewsletter:\n  from: hello@stillwater.ax\n  lists: [classes, offers]\n`,
+    `${readFileSync(specPath, "utf8")}\nnewsletter:\n  from: hello@stillwater.ax\n  lists: [classes, offers]\n  sends: Post # what goes out\n`,
   );
   // A person edits the spec and commits, as in any project under Git.
   if (spawnSync("git", ["rev-parse"], { cwd: dir }).status !== 0) run("git", ["init", "-q"], dir);

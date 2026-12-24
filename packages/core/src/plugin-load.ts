@@ -68,12 +68,16 @@ export function resolvePlugin(
   // Before anything else is asked of it: another version's plugin may have another shape.
   if (p && typeof p === "object") {
     const key = typeof p.key === "string" ? p.key : folder;
-    const refusal = versionRefusal(p.for, key === undefined ? where : `The ${key} plugin`);
+    const name = key === undefined ? where : `The ${key} plugin`;
+    const refusal = versionRefusal(p.for, name);
     if (refusal) throw new Error(refusal);
+    // An engine of version 1 would load it and never call its follow.
+    if (p.follow !== undefined && (p.for ?? 1) < 2)
+      throw new Error(`${name}: \`follow\` needs \`for: 2\`.`);
   }
   if (!p || typeof p !== "object" || typeof p.key !== "string" || !p.schema)
     throw new Error(
-      `${where} must export default { for?, key, description, schema, expand?, patch?, generate?, operations?, summarize? }, or a function of the plugin API returning it.`,
+      `${where} must export default { for?, key, description, schema, expand?, patch?, generate?, operations?, follow?, summarize? }, or a function of the plugin API returning it.`,
     );
   for (const op of p.operations ?? [])
     if (typeof op.name !== "string" || !op.schema || typeof op.apply !== "function")
