@@ -12,6 +12,7 @@ import {
 } from "@smithable/core";
 import { ask } from "./ask.js";
 import { backup, restore } from "./backup.js";
+import { backupMisuse, namesIn, restoreMisuse } from "./backup-options.js";
 import { build } from "./build.js";
 import { card } from "./card.js";
 import { writeCode } from "./code.js";
@@ -612,6 +613,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         ...(values.url ? { url: values.url } : {}),
       });
     case "backup":
+      if (refused(backupMisuse(values), io)) return 2;
       if (values.continuous && values.to)
         return backupContinuous(values.dir ?? dir, io, {
           to: values.to,
@@ -624,22 +626,17 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
       return backup(values.dir ?? dir, io, {
         to: values.to,
         ...(values.container ? { container: values.container } : {}),
+        ...(values.data ? { data: values.data } : {}),
       });
     case "restore":
+      if (refused(restoreMisuse(values), io)) return 2;
       if (!values.from) {
         io.err("restore needs --from <folder or s3://bucket/prefix>\n");
         return 2;
       }
       if (values.at) {
-        const list = (v?: string) =>
-          v
-            ? v
-                .split(",")
-                .map((m) => m.trim())
-                .filter(Boolean)
-            : undefined;
-        const bringBack = list(values["bring-back"]);
-        const undoChanges = list(values["undo-changes"]);
+        const bringBack = namesIn(values["bring-back"]);
+        const undoChanges = namesIn(values["undo-changes"]);
         return restoreAt(values.dir ?? dir, io, {
           at: values.at,
           from: values.from,
@@ -785,6 +782,12 @@ const CONFIG = {
     ai: { type: "string" },
   },
 } as const;
+
+/** Says why a command is not run as written, if it is not. */
+function refused(why: string | undefined, io: Io): boolean {
+  if (why) io.err(`${why}\n`);
+  return why !== undefined;
+}
 
 function parse(argv: string[]) {
   // An operation's own arguments may be given by name (--output, --intent): `op` (and `import`,

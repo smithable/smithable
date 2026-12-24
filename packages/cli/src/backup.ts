@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { type SpawnSyncReturns, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,
@@ -15,8 +15,9 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { CAPTURE_MS, captureProgram, stopCaptureProgram } from "./backup-capture.js";
+import { KEPT, KEPT_UPLOADS, replaceProgram, UNTOUCHED } from "./backup-replace.js";
 import { appName } from "./build.js";
 import type { Io } from "./io.js";
 import { S3 } from "./s3.js";
@@ -199,7 +200,6 @@ function target(spec: string): Target {
 
 const stamp = () => new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
 
-/** `smithable backup [dir] --to <folder|s3://…> [--container <name>]`. */
 /**
  * A key from a bucket as a path under the restore folder: a bucket's listing is not trusted,
  * so ".." or an absolute path, which would write elsewhere, is refused.
@@ -211,10 +211,14 @@ export function safeRelative(key: string): string {
   return parts.join("/");
 }
 
+/**
+ * `smithable backup [dir] --to <folder|s3://…> [--container <name> | --data <dir>]`: the data in the
+ * project, in the container, or in the data folder named.
+ */
 export async function backup(
   dir: string,
   io: Io,
-  options: { to: string; container?: string },
+  options: { to: string; container?: string; data?: string },
 ): Promise<number> {
   const app = appName(dir);
   // The snapshot child writes in `out` as the project's user; this process keeps its own copy in `local`.
@@ -313,7 +317,8 @@ export async function backup(
       }
       if (failure) throw failure;
     } else {
-      const db = join(dir, "data", "db", "app.db");
+      const data = resolve(options.data ?? join(dir, "data"));
+      const db = join(data, "db", "app.db");
       if (!existsSync(db)) throw new Error(`There is no database at ${db}.`);
       const snap = spawnSync(
         "node",
@@ -322,7 +327,7 @@ export async function backup(
           captureProgram({
             from: db,
             to: join(out, "app.db"),
-            uploads: join(dir, "data", "uploads"),
+            uploads: join(data, "uploads"),
             toUploads: join(out, "uploads"),
           }),
         ],
@@ -353,9 +358,10 @@ export async function backup(
 
 /**
  * `smithable restore [dir] --from <folder|s3://…> [--backup <time>] [--container <name>]`:
- * the newest backup (or the one named) replaces the data. A container is stopped, its volume
- * is filled by a one-off container of the same image (the same user owns the files), and it
- * starts again.
+ * the newest backup (or the one named) replaces the data, and the database that was there is kept
+ * beside it under a name of its own. A container is stopped, its volume is filled by a one-off
+ * container of the same image (the same user owns the files), and it is started again whatever
+ * happened in between.
  */
 export async function restore(
   dir: string,
@@ -364,6 +370,27 @@ export async function restore(
 ): Promise<number> {
   const app = appName(dir);
   const local = scratchDir("smithable-restore-");
+  const kept = `before-${new Date().toISOString().replace(/[-:.]/g, "").slice(0, 18)}`;
+  const data = options.container ? "/data" : join(dir, "data");
+  const where = options.container ? ` in ${options.container}` : "";
+  const database = `${join(data, "db", "app.db")}.${kept}${where}`;
+  let state: "untouched" | "unsure" | "replaced" = "untouched";
+  const replace = (command: string, args: string[], step: string) => {
+    state = "unsure";
+    const result = spawnSync(command, args, {
+      ...(options.container ? childOptions() : {}),
+      encoding: "utf8",
+    });
+    const said = (result.stdout ?? "").split("\n");
+    if (!result.error && !result.signal && result.status === 0) {
+      state = "replaced";
+      return said;
+    }
+    // Docker's 126 and 127: the program was never started.
+    const never = options.container && (result.status === 126 || result.status === 127);
+    if (said.includes(UNTOUCHED) || never) state = "untouched";
+    throw new Error(failed(step, result));
+  };
   try {
     const source = target(options.from);
     // Only the backups' own folders (named by their time); anything else under the app's
@@ -383,62 +410,100 @@ export async function restore(
       throw new Error("Versioned backup manifest is missing.");
     if (!verifyBackup(local))
       io.err("Legacy backup: no manifest or checksum verification is available.\n");
-    if (options.container) {
-      const docker = (args: string[]) => {
-        const result = spawnSync("docker", args, { ...childOptions(), encoding: "utf8" });
-        if (result.error || result.signal || result.status !== 0)
-          throw new Error(
-            `Docker ${args[0]} failed: ${result.error?.message || result.stderr || result.signal || `exit status ${result.status}`}`,
-          );
-        return result;
-      };
-      const inspect = docker([
-        "inspect",
-        "-f",
-        '{{.Config.Image}}|{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}',
-        options.container,
-      ]);
-      const [image, volume] = inspect.stdout.trim().split("|");
-      if (!image || !volume)
-        throw new Error(`${options.container} is not a container with a /data volume.`);
-      docker(["stop", options.container]);
-      // Root in this one-off container reads the private restore folder; the files then go
-      // to the image's own user (distroless nonroot, 65532), so the app can write them.
-      const copy = docker([
-        "run",
-        "--rm",
-        "--user",
-        "0",
-        "-v",
-        `${volume}:/data`,
-        "-v",
-        `${local}:/restore:ro`,
-        "--entrypoint",
-        "/nodejs/bin/node",
-        image,
-        "-e",
-        `const fs=require("fs");fs.mkdirSync("/data/db",{recursive:true});for(const f of ["app.db-wal","app.db-shm"])fs.rmSync("/data/db/"+f,{force:true});fs.copyFileSync("/restore/app.db","/data/db/app.db");if(fs.existsSync("/restore/uploads"))fs.cpSync("/restore/uploads","/data/uploads",{recursive:true});const own=(p)=>{fs.chownSync(p,65532,65532);if(fs.statSync(p).isDirectory())for(const e of fs.readdirSync(p))own(p+"/"+e)};own("/data");`,
-      ]);
-      if (copy.status !== 0) throw new Error(`Copying into the volume failed: ${copy.stderr}`);
-      docker(["start", options.container]);
-    } else {
-      const db = join(dir, "data", "db");
-      mkdirSync(db, { recursive: true });
-      for (const f of ["app.db-wal", "app.db-shm"]) rmSync(join(db, f), { force: true });
-      cpSync(join(local, "app.db"), join(db, "app.db"));
-      if (existsSync(join(local, "uploads")))
-        cpSync(join(local, "uploads"), join(dir, "data", "uploads"), { recursive: true });
-    }
-    io.out(
-      `Restored ${app}/${chosen} (${files(local).map((f) => relative(local, join(local, f))).length} file(s)).\n`,
-    );
+    const said = options.container
+      ? inContainer(options.container, (image, volume) =>
+          // Root in this one-off container reads the private restore folder; the files then go
+          // to the image's own user (distroless nonroot, 65532), so the app can write them.
+          replace(
+            "docker",
+            [
+              "run",
+              "--rm",
+              "--user",
+              "0",
+              "-v",
+              `${volume}:/data`,
+              "-v",
+              `${local}:/restore:ro`,
+              "--entrypoint",
+              "/nodejs/bin/node",
+              image,
+              "-e",
+              replaceProgram({ data, from: "/restore", kept, owner: 65532 }),
+            ],
+            "Docker run",
+          ),
+        )
+      : replace(
+          process.execPath,
+          ["-e", replaceProgram({ data: resolve(data), from: local, kept })],
+          "Putting the backup in place",
+        );
+    io.out(`Restored ${app}/${chosen} (${files(local).length} file(s)).\n`);
+    if (said.includes(KEPT)) io.out(`The data from just before is in ${database}.\n`);
+    if (said.includes(KEPT_UPLOADS))
+      io.out(`Uploads that were replaced are in ${join(data, `uploads.${kept}`)}${where}.\n`);
+    if (!options.container) io.out("If the app is running, stop it and start it again.\n");
     return 0;
   } catch (error) {
-    io.err(
-      `${error instanceof Error ? error.message : String(error)}\nRestore did not finish; data may already have been replaced.\n`,
-    );
+    const outcome = {
+      untouched: "Nothing was replaced.",
+      unsure: `Restore did not finish; data may already have been replaced. If it was, the data from just before is in ${database}.`,
+      replaced: `The backup is in place all the same; the data from just before, if there was any, is in ${database}.`,
+    }[state];
+    io.err(`${error instanceof Error ? error.message : String(error)}\n${outcome}\n`);
     return 1;
   } finally {
     rmSync(local, { recursive: true, force: true });
   }
+}
+
+const failed = (step: string, result: SpawnSyncReturns<string>) =>
+  `${step} failed: ${result.error?.message || result.stderr || result.signal || `exit status ${result.status}`}`;
+
+/** Does the work with the container stopped, and starts it again on every way out. */
+function inContainer(name: string, work: (image: string, volume: string) => string[]): string[] {
+  const docker = (args: string[]) => {
+    const result = spawnSync("docker", args, { ...childOptions(), encoding: "utf8" });
+    if (result.error || result.signal || result.status !== 0)
+      throw new Error(failed(`Docker ${args[0]}`, result));
+    return result.stdout;
+  };
+  const [image, volume] = docker([
+    "inspect",
+    "-f",
+    '{{.Config.Image}}|{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}',
+    name,
+  ])
+    .trim()
+    .split("|");
+  if (!image || !volume) throw new Error(`${name} is not a container with a /data volume.`);
+  // Ctrl-C ends the Docker command that runs, not this process, which has the app to start again.
+  const stay = () => {};
+  for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, stay);
+  let said: string[] = [];
+  const failures: string[] = [];
+  const attempt = (step: () => void) => {
+    try {
+      step();
+    } catch (error) {
+      failures.push(error instanceof Error ? error.message : String(error));
+    }
+  };
+  attempt(() => {
+    docker(["stop", name]);
+    said = work(image, volume);
+  });
+  attempt(() => {
+    try {
+      docker(["start", name]);
+    } catch (error) {
+      throw new Error(
+        `${error instanceof Error ? error.message : String(error)}\nThe app is stopped: start it with docker start ${name}.`,
+      );
+    }
+  });
+  for (const signal of ["SIGINT", "SIGTERM"] as const) process.off(signal, stay);
+  if (failures.length) throw new Error(failures.join("\n"));
+  return said;
 }
