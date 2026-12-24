@@ -24,39 +24,13 @@ export function teach(
   return projectCommand(dir, io, (root) => teachLocked(root, io, key, coder));
 }
 
-async function teachLocked(
-  dir: string,
-  io: Io,
-  key: string | undefined,
-  coder: Coder | undefined,
-): Promise<number> {
-  if (loadsNoProjectCode()) {
-    io.err(`${NO_PLUGINS_HERE}\n`);
-    return 1;
-  }
-  if (!key || !PLUGIN_NAME.test(key)) {
-    io.err(
-      `teach needs a section name with letters, numbers, and dashes, like: smithable teach newsletter\n`,
-    );
-    return 2;
-  }
-  const specText = readFileSync(join(dir, "smithable.yml"), "utf8");
-  const spec = new YamlEditor(specText);
-  if (!spec.has([key])) {
-    io.err(`There is no ${key}: section in smithable.yml to teach.\n`);
-    return 2;
-  }
-  if (builtInKey(key)) {
-    io.err(`"${key}" is built into Smithable.\n`);
-    return 1;
-  }
-  if (declaredPlugins(dir).includes(key)) {
-    io.err(`"${key}" already has a plugin: ${pluginPath(dir, key)}.\n`);
-    return 1;
-  }
-  const area = `smithable/plugins/${key}`;
-  const section = specText.slice(specText.search(new RegExp(`^${key}:`, "m"))).split(/\n(?=\S)/)[0];
-  const prompt = `You teach Smithable a new section of smithable.yml by writing a project plugin. Smithable generates whole web apps from smithable.yml; it does not know the section "${key}" yet.
+/** What the coder is asked. Its `for` is the version of the plugin interface described here. */
+export const teachPrompt = (
+  key: string,
+  area: string,
+  section: string | undefined,
+  specText: string,
+): string => `You teach Smithable a new section of smithable.yml by writing a project plugin. Smithable generates whole web apps from smithable.yml; it does not know the section "${key}" yet.
 
 The section:
 \`\`\`yaml
@@ -66,6 +40,7 @@ ${section}
 Write ${area}/plugin.mjs: one self-contained ES module without imports (it also runs in the browser), exporting
 
 export default {
+  for: 1, // the version of the plugin interface it is written for
   key: "${key}",
   description: "<what the section means, in one sentence>",
   schema: { /* JSON Schema of the section's value: type, properties, required, additionalProperties, items, enum */ },
@@ -99,6 +74,40 @@ ${REFERENCE["smithable.yml"]}\`\`\`
 The app's smithable.yml:
 \`\`\`yaml
 ${specText}\`\`\``;
+
+async function teachLocked(
+  dir: string,
+  io: Io,
+  key: string | undefined,
+  coder: Coder | undefined,
+): Promise<number> {
+  if (loadsNoProjectCode()) {
+    io.err(`${NO_PLUGINS_HERE}\n`);
+    return 1;
+  }
+  if (!key || !PLUGIN_NAME.test(key)) {
+    io.err(
+      `teach needs a section name with letters, numbers, and dashes, like: smithable teach newsletter\n`,
+    );
+    return 2;
+  }
+  const specText = readFileSync(join(dir, "smithable.yml"), "utf8");
+  const spec = new YamlEditor(specText);
+  if (!spec.has([key])) {
+    io.err(`There is no ${key}: section in smithable.yml to teach.\n`);
+    return 2;
+  }
+  if (builtInKey(key)) {
+    io.err(`"${key}" is built into Smithable.\n`);
+    return 1;
+  }
+  if (declaredPlugins(dir).includes(key)) {
+    io.err(`"${key}" already has a plugin: ${pluginPath(dir, key)}.\n`);
+    return 1;
+  }
+  const area = `smithable/plugins/${key}`;
+  const section = specText.slice(specText.search(new RegExp(`^${key}:`, "m"))).split(/\n(?=\S)/)[0];
+  const prompt = teachPrompt(key, area, section, specText);
   const code = await runCoderLocked(dir, io, coder, {
     parts: [() => ({ prompt })],
     area,

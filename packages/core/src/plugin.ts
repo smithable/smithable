@@ -20,6 +20,8 @@ export type Patch =
   | { add: "menu"; page: string; menu?: string; position?: number };
 
 export interface SpecPlugin {
+  /** The version of the plugin interface it is written for (PLUGIN_INTERFACE). Missing is 1. */
+  for?: number;
   /** The top-level key of smithable.yml it handles, e.g. "newsletter". */
   key: string;
   /** What the section means, for people and for AI. */
@@ -58,6 +60,19 @@ export interface PluginApi {
 }
 
 export const PLUGIN_API: PluginApi = { OperationError, didYouMean, identifier, kebab, refTo };
+
+/**
+ * The version of the plugin interface, which a plugin's `for` names: a number of its own, neither
+ * the engine's version nor the spec's. It goes up by one with every change a plugin can notice, an
+ * addition too. docs/spec/v0.1.md says what it promises.
+ */
+export const PLUGIN_INTERFACE = 1;
+
+/**
+ * The oldest version the engine still runs. It moves only when something a plugin used is taken
+ * away or changes its meaning, which is a Breaking changelog entry.
+ */
+export const PLUGIN_INTERFACE_OLDEST = 1;
 
 /** What a plugin module exports: the plugin, or a factory given the API. */
 export type PluginModule = SpecPlugin | ((api: PluginApi) => SpecPlugin);

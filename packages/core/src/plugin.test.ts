@@ -1,7 +1,13 @@
 import { expect, test } from "vitest";
 import { applyOperation, operationsFor } from "./apply.js";
-import { checkJson, type PluginApi, type SpecPlugin } from "./plugin.js";
-import { resolvePlugin } from "./plugin-load.js";
+import {
+  checkJson,
+  PLUGIN_INTERFACE,
+  PLUGIN_INTERFACE_OLDEST,
+  type PluginApi,
+  type SpecPlugin,
+} from "./plugin.js";
+import { resolvePlugin, versionRefusal } from "./plugin-load.js";
 import { validateSpec } from "./spec.js";
 
 /** A newsletter section: who it is from, and its lists; it stands for a Subscriber model. */
@@ -255,6 +261,56 @@ test("a plugin module is the plugin, or a function of the plugin API returning i
   );
   expect(() => resolvePlugin({ ...newsletter, operations: [{ name: "a" }] } as never)).toThrow(
     "needs a name, a schema and apply()",
+  );
+});
+
+test("a plugin made for a version from the oldest to the current one is loaded", () => {
+  for (let v = PLUGIN_INTERFACE_OLDEST; v <= PLUGIN_INTERFACE; v++)
+    expect(resolvePlugin({ ...newsletter, for: v }).for).toBe(v);
+  for (const version of [2, 3, 4]) expect(versionRefusal(version, "It", 4, 2)).toBeUndefined();
+});
+
+test("a plugin made for a newer version is refused, whatever else it has", () => {
+  const next = PLUGIN_INTERFACE + 1;
+  const refusal = `The newsletter plugin is made for version ${next} of the plugin interface; this Smithable has version ${PLUGIN_INTERFACE}. Update Smithable.`;
+  expect(() => resolvePlugin({ ...newsletter, for: next }, "x.mjs")).toThrow(refusal);
+  expect(() => resolvePlugin(() => ({ ...newsletter, for: next }), "x.mjs")).toThrow(refusal);
+  // Its shape and its schema's keywords may be the newer version's: the version is what is wrong.
+  expect(() => resolvePlugin({ key: "newsletter", for: next }, "x.mjs")).toThrow(refusal);
+  expect(() => resolvePlugin({ for: next }, "x.mjs", "newsletter")).toThrow(refusal);
+  expect(() =>
+    resolvePlugin({ ...newsletter, for: next, schema: { minLength: 1 } }, "x.mjs"),
+  ).toThrow(refusal);
+});
+
+test("a plugin made for a version before the oldest is refused, with where to read on", () => {
+  const refusal = versionRefusal(1, "The loyalty plugin", 3, 2);
+  expect(refusal).toContain(
+    "The loyalty plugin is made for version 1 of the plugin interface; this Smithable runs version 2 and later.",
+  );
+  expect(refusal).toContain(
+    "under Breaking in Smithable's changelog, in the entry for version 2 of the plugin interface",
+  );
+});
+
+test("a plugin without a version is read as made for version 1", () => {
+  expect(newsletter.for).toBeUndefined();
+  expect(resolvePlugin(newsletter).key).toBe("newsletter");
+  expect(versionRefusal(undefined, "It", 3, 1)).toBeUndefined();
+  expect(versionRefusal(undefined, "It", 3, 2)).toBe(versionRefusal(1, "It", 3, 2));
+});
+
+test("a version that is not a whole number from 1 up is refused", () => {
+  for (const version of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, "1", null, true])
+    expect(() => resolvePlugin({ ...newsletter, for: version }, "x.mjs")).toThrow(
+      "The newsletter plugin has a `for` that is not a version of the plugin interface. It must be a whole number from 1 up",
+    );
+});
+
+test("a plugin's function that throws is refused with the version this Smithable has", () => {
+  const factory = (api: PluginApi) => (api as unknown as { gone(): SpecPlugin }).gone();
+  expect(() => resolvePlugin(factory, "x.mjs")).toThrow(
+    /^x\.mjs: the plugin's function failed: .*gone is not a function.*version 1 of the plugin interface/,
   );
 });
 

@@ -35,6 +35,8 @@ So `follow` alone is not enough. The first and the last row fail before any plug
 
 ## 2. `for`: the version a plugin is made for
 
+**Built** (step 2 of §4), except the last row of the table below, which comes with `follow`.
+
 ```ts
 /** The version of the plugin interface this plugin is written for. */
 for?: number;
