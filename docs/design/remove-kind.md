@@ -1,152 +1,136 @@
 # Removing a kind of record
 
-Design, 2026-12-24 (T5350). Nothing here is built. What it says about today's code is read in the code, not run; §4's statements were tried on a small SQLite database.
+Design, 2026-12-24 (T5350), second version. Nothing here is built. What it says about today's code is read in the code, not run; §4's statements were tried on a small SQLite database.
 
 ## 1. What is missing
 
 No operation removes a kind of record. One nobody uses stays in the app, with its table, its place in the data page and its access rules. The ways round are worse:
 
-- Taking it out of `smithable.yml` by hand (`editSpec`) works once nothing names it. It is a removal of each field, and drizzle-kit writes `DROP TABLE`.
-- That migration is part of the app. The published app runs it when the new version starts, with nobody there to ask. The review before publishing says "its records may be lost"; nothing asks for a yes to it.
+- Taking it out of `smithable.yml` by hand (`editSpec`) works once nothing names it, and drizzle-kit writes `DROP TABLE`.
+- That migration is part of the app. The published app runs it when the new version starts, with nobody there to ask.
 - Undo of a change that is no longer the newest makes the table again, **empty**.
 
-So the operation is small, and what happens to the records is the design.
+## 2. Two versions, and the one recommended
 
-## 2. In short
+**Narrow.** `removeModel` is offered only for a kind that nothing else in the app names and that has no files, numbers, payments or mail. Its table stays in the database under a retired name. Undo is a rename back.
 
-- `removeModel <Kind>` takes the kind out of the app and **sets its records aside**. No migration deletes them, in development or in a published app.
-- **Undo brings them back**, however old the change is and also after it was published.
-- **Erasing them for good is a step of its own**, taken by an administrator in the database it concerns. Until then they stay.
-- It refuses while something else in the app names the kind, and lists everything that does, at once.
+**Wide.** It takes any kind, copies its records to an archive, brings them back on undo, and has a step that erases them for good. The first version of this note proposed it.
 
-## 3. What refuses, and what goes with it
+**The narrow one is recommended.**
 
-The parser records every place that names a kind (`ctx.reference("model", …)`), which is how a rename finds them all. The removal reads the same list, so a construct added later cannot be forgotten.
+- It is the case that was met: a kind left over, with nothing pointing to it.
+- Nothing is copied, so nothing can be copied wrongly. A kind with files or numbers shares tables, stored files and counters with the others, and an archive has to get each of them right on the way out, on the way back, and when the same name is used again in between (§7).
+- It is built from what a rename of a kind already does, with one new part: the kind goes from the spec in place of getting a new name.
+- What it refuses is no worse off than today, and is told why. The wide version can be built on it later, a condition at a time.
 
-| What names the kind | What happens |
+What it costs: the operation says no more often, and there is no button that erases the records (§6).
+
+## 3. When it is offered
+
+The parser records every place that names a kind (`ctx.reference("model", …)`), which is how a rename finds them all. The removal reads the same list, so a construct added later refuses by itself.
+
+| What the app has | What happens |
 |---|---|
-| A field of another kind that points to it, an owner or a rule through it | Refused |
-| A page about it: a list, a calendar, a blog, an order or account page; a section, a dashboard's tile or a contact form that uses it | Refused |
-| An action on it, or one that makes, merges or splits into it; a query that returns it; a timer; an `outgoing`, `incoming` or `payments` entry | Refused |
-| A plugin's section | Refused by the plugin's `follow`, which gets a new effect, `remove-model` (the plugin interface goes up by one). Without a `follow`, the spec no longer validates and the change is refused, as today. A kind a plugin adds is removed with the plugin's section, not here. |
-| A file in `src/custom/` that imports the kind's generated code | Refused, naming the files. Nobody but the owner edits them, and the app would not build. |
-| A data page's list, a role's grants, `public`, `api` | Goes with it, and is said. Refused where the list would be left empty: an empty or missing list can mean another access than the one that was chosen. |
+| Anything that names the kind: a field of another kind, a page, a landing section, a dashboard's tile, a query, an action of another kind, a timer, an `outgoing`, `incoming` or `payments` entry, a schedule's `away`, a page's `review` list, a plugin's section | Refused |
+| On the kind itself: a file or picture field, `review`, a number counting up (`sequence`), an action, a rule that sends or books something | Refused |
+| A **required** reference from the kind to another | Refused: the retired rows would stop the other record from being deleted. An optional one, the owner and a reference to its own kind are fine (§4). |
+| Code in `src/custom/` that imports the kind's generated code | Refused, naming the files |
+| A role's grants, `public`, `api`, a data page's list | Goes with it, and is said. Refused where the list would be left empty: an empty or missing list can mean another access than the one that was chosen, and the last kind under `api` takes the keys' table with it. |
 | Its fields, rules and examples; its texts in every language; its look; its sample records | Goes with it |
-| A rule the owner keeps checked ([keep-checking.md](keep-checking.md)) | Stays, and asks to be confirmed again, as that note says |
+| A rule the owner keeps checked ([keep-checking.md](keep-checking.md)) | Stays, and asks to be confirmed again |
 
 Taking a grant away for something that no longer exists widens nobody's access.
 
+**One more test, on the result:** the app without the kind must have every table of the kit's that it had with it. The kit makes several of them only while some kind needs them, so the last one that does would take a whole table along. The conditions above should make this impossible; the test refuses if one of them is ever wrong.
+
 **The refusal is one answer**, with every place and the operation that clears it:
 
-> Invoice cannot be removed yet. The page invoices lists it (removePage invoices). Payment.invoice points to it (removeField Payment invoice). The timer remindUnpaid runs on it (removeTimer remindUnpaid).
+> Note cannot be removed yet. The page notes lists it (removePage notes). Task.note points to it (removeField Task note, which deletes those links).
 
-Studio offers those steps and the removal as one change, each named in the preview, with one undo. The operation has no "remove everything" of its own: a page or a field someone forgot about must be seen before it goes.
+Studio shows the steps and **does not offer them as one change** with the removal. `removeField` deletes what the field holds, in the published app too, so it must be its own choice with its own warning.
 
 ## 4. The table and its rows
 
-The removal writes one ordinary, new migration. No earlier one is touched. For the kind's own table and the two the kit may keep beside it (`_favorites`, `_reads`):
+One ordinary, new migration. No earlier one is touched:
 
 ```sql
-CREATE TABLE `__removed_0012_invoices` (…);  -- the same columns; no references, no unique rules
-INSERT INTO `__removed_0012_invoices` SELECT … FROM `invoices`;
-UPDATE `sqlite_sequence` SET `seq` = (…) WHERE `name` = '__removed_0012_invoices';
-DROP TABLE `invoices`;
+DROP INDEX `notes_title_unique`;
+ALTER TABLE `notes` RENAME TO `__removed_0012_notes`;
+UPDATE `audit_log` SET `model` = 'Note (removed 0012)' WHERE `model` = 'Note';
 ```
 
-- **A copy, not a rename.** A renamed table keeps its references, so an invoice nobody can see would stop its customer from being deleted (tried: `FOREIGN KEY constraint failed`).
 - **The name** has the migration's number, so the same name can be removed twice. No kind's table can begin with `__`.
+- **The indexes** go, since a new kind of the same name would want theirs. The rows cannot change while they are retired, so a unique index fits them again on the way back.
+- **The kit's rows** that go by the kind's name follow to the retired name, by the list a rename uses. A new kind called Note therefore starts at 1 with an activity of its own, and never shows the old one's.
+- **Its references** stay. An optional one, and the owner, are emptied when the other record is deleted, as for any record (tried: the customer and the user could be deleted, and nothing was broken when the table came back).
+- **The numbers** follow the table: SQLite keeps the counter with the renamed table, so after an undo the next record continues after the last one, also when the last was deleted (tried).
 - **The schema snapshot** no longer has the table, so `drizzle-kit generate` sees no difference, before and after a detach. `drizzle-kit push`, which reads the database itself, would offer to drop it; the detach guide says so.
-- **Any way out sets aside.** The host compares the kinds before and after a change, with recorded renames counted, so a kind that goes by `editSpec` or by applying an older version is set aside in the same way.
 
-**What else the database holds about the kind:**
-
-| Rows | What happens |
-|---|---|
-| Activity, sent mail, payments | Stay. They are history. |
-| Files waiting for review | Set aside with the kind, by the name in their `model` column, and back with it |
-| Upload receipts | Deleted. Otherwise the hourly sweep finds no kind for them and deletes the files. |
-| Links to a sent document | Ended, as when a record is removed. An ended link never opens again, also after an undo. |
-| Stored files (`uploads/Invoice/`) | Stay on disk and are served to nobody |
-
-A new kind with the same name starts empty, and **its numbers go on after the old one's last**. The history rows name a record by kind and number, and would otherwise show an old invoice's activity on a new one.
-
-**While they are aside** no generated code reads the rows: no list, search, API, tool or export. Backups hold them, as they hold the whole database.
+While it is retired no generated code reads the table: no list, search, API, tool or export. Backups hold it, as they hold the whole database.
 
 ## 5. Undo
 
-**Undo of a removal always goes forward**, as a new change, also when it is the newest. Today's undo of the newest change reverts the commit, its migration included, and puts the development database's copy back. After a publish that is not enough: the published database has run the migration, and the reverted app would look for a table that is not there.
+A new migration with the three statements turned round: the table gets its name, its indexes and its kit rows back. Nothing is made anew or moved, so there is nothing to lose on the way, and records made since in other kinds stay.
 
-The new change has the files back by the usual three-way merge and a new migration that:
+**It always goes forward**, as a new change, also when the removal is the newest. A published database has run the removal, and an app whose migration was taken out of the list would look for a table that is not there. The same holds for the undo of that undo. T5353 is about this for every change with a migration, and **the removal is built after it, on its road**.
 
-1. makes the table as it was, with its references, rules and indexes;
-2. moves the rows back from `__removed_0012_invoices` with their numbers, and continues the numbering;
-3. leaves an optional reference empty when what it pointed to is gone, the owner too;
-4. **leaves a row aside** when a required reference has lost its target, or a unique rule no longer lets it in. Those rows are still listed as set aside (§6). A row that broke a reference would stop the app from starting.
+Undo is refused, with the validator's words, when the app has moved on: a new kind has the name, or one it points to is gone or renamed.
 
-Records made since the removal, in other kinds, stay. That is better than the copy of the database, which would lose them.
+**Applying an older version** that has the kind makes it again, empty, as today, and says that undoing the removal is what brings the records back.
 
-Undo is refused, with the validator's words, when the app has moved on: a new kind has the name, or a kind it points to is gone or renamed.
+## 6. Erasing, and personal data
 
-**Applying an older version** that has the kind brings it back empty, and says so. The version may have the kind in another shape, and that change does not touch records. To have the records back, undo the removal.
+The narrow version has no erasing. What it says instead, in the confirmation and in the review before publishing:
 
-**After erasing**, undo still works and brings the kind back without records. So erasing empties the set-aside table and never drops it: the migration above names the table, and an app whose migration fails does not start.
+> The records are kept in the database, where the app no longer shows them. To delete them, delete them before you remove the kind, or undo the removal, delete them and remove it again.
 
-## 6. Erasing for good
+That way uses the ordinary deletion, with its rights, its activity lines and its thirty days in the trash where the kind has one. A person who asks to be forgotten is answered the same way.
 
-An administrator does it, in each database for itself.
+**A kind that holds personal data** is therefore the one to think about: a retired table is easy to forget. The confirmation names it when the kind has personal fields, and §8 asks whether to refuse it there while it has records.
 
-- **In the app:** the data page lists what is set aside: "Invoice, removed 24 December: 37 records, 12 files". **Erase for good** asks with the kind's name typed in.
-- **For an app without a data page:** `smithable removed [dir]` lists it, and `--erase <Kind>` erases, asking first. It takes the same target as `smithable backup`.
-- **What goes:** the rows, the files they name, their reviews, the copies kept of documents sent about them, and `db/before-migration.db`, which can hold the same rows. The question says that backups keep them until they run out.
-- **What stays:** one line in the activity: who erased what, and how many.
+## 7. What the wide version would have to solve
 
-**There is no time limit.** The trash empties after thirty days, since a person put each record there. Here a change in Studio did it to records its maker may never have seen.
+From the read of the first version. Each is why it is not proposed now:
 
-**Personal data.** What is set aside is still held. The confirmation says so, and so does the review before publishing, when the kind has personal fields. A person who asks to be forgotten may be in it, and the way to answer is to erase the kind.
+- **Files.** Two records with the same file share it on disk, by kind and content. A new kind of the old name would have its cleaning-up delete the archive's files, and erasing the archive could delete a live one's. Every place that deletes a file would have to know every archive.
+- **Shared tables.** Counters, reviews, sent documents, mail and payments each go when the last kind that needs them does.
+- **Coming back whole.** A row whose target is gone, or was made again with the same number, cannot simply return, nor can the hearts and read marks on it.
+- **Links that pointed to it.** Removing the field deletes them, and no undo brings them back in a published app.
+- **Erasing.** Copies of the database taken before a later change still have the rows, and an undo of that change brings them back. The activity's titles and the text of sent mail name them too.
 
-## 7. What the person sees first
-
-The removal asks for confirmation, like a removed field. In Studio, in the command line and through MCP:
-
-> **Remove Invoice**
-> Its 14 fields go, with its texts, its look and its 6 sample records.
-> 37 records and 12 files in this project are set aside, not deleted. Undo brings them back.
-> Sales can no longer read or change invoices. Programs are no longer offered them.
-> 3 links to sent invoices stop working, also after an undo.
-> The rule "Invoices can be cancelled for a day" asks to be confirmed again.
-
-The counts are the development database's. What the published app holds is not known here, and is not guessed: the review before publishing says "Removed the Invoice kind of record. The published app's invoices are set aside when this version starts, and stay until an administrator erases them."
-
-## 8. Checkout and hosted
-
-**Both the same.** The migration, the undo, the data page's list and the command are the engine's. A published app's records survive the publish wherever it runs, since setting aside needs nobody to be asked. They go only when its administrator erases them there.
-
-On the hosted service, an app without a data page needs the list on the owner's page for the app's data. That is a change of the service's, and the operation is not offered there before it is in.
-
-## 9. Open choices
+## 8. Open choices
 
 | Choice | Proposed | Instead |
 |---|---|---|
-| 1. The published records | Set aside, erased by a step of its own | The publish waits for a yes with the live counts, and then drops the table. Fewer parts, but an app started by `compose` or by hand has nobody to ask, and undo has nothing to bring back. |
-| 2. Pages and references | Refused, with the steps offered as one change | `removeModel` takes them along on request |
-| 3. Grants, `public`, `api` and data page lists | Go with it, refused where a list would be left empty | Refused always: more steps, no more safety |
-| 4. How long | Until erased | A limit, such as the trash's thirty days |
-| 5. Removed **fields** | A task of its own. They have the fault of §1 today: a published app drops the column at its start, and a later undo brings it back empty. | The same build. It is larger: a column has no table to set aside. |
+| 1. Which version | Narrow | Wide, with §7 designed first |
+| 2. A kind with personal fields | Removed, with the warning of §6 | Refused while it has records here. What the published app holds is not known, so it is no full protection. |
+| 3. A required reference out | Refused | The table is copied without its references: the first step of the wide version |
+| 4. Taken out by hand (`editSpec`), or by an older version | Retired in the same way when it meets §3, else dropped after today's warning | Left as it is today |
+| 5. A page that lists what is retired | None | A line on the data page: "Note, removed 24 December: 37 records" |
 
-## 10. Build steps
+## 9. What the person sees first
 
-Each is one change with its tests, in this order, with every example app checked. An app that has removed nothing generates the same bytes, except for the data page's list in step 4.
+The removal asks for confirmation, like a removed field. In Studio, in the command line and through MCP:
+
+> **Remove Note**
+> Its 4 fields go, with its texts, its look and its 6 sample records.
+> 37 records in this project are kept in the database, where the app no longer shows them. Undo brings them back.
+> Sales can no longer read or change notes.
+
+The count is the development database's. What the published app holds is not known here, and is not guessed: the review before publishing says "Removed the Note kind of record. The published app keeps its notes in the database and no longer shows them."
+
+## 10. Checkout and hosted
+
+**Both the same.** The migration and the undo are the engine's, and a published app's records survive the publish wherever it runs, since nobody has to be asked. The hosted service's check of a new version counts a renamed table as a change the version before cannot run on, as it does for a renamed kind today.
+
+## 11. Build steps
+
+After T5353. An app that has removed nothing generates the same bytes.
 
 | Step | Change | Done when |
 |---|---|---|
-| 1 | Setting aside, in the host's migration step, for a kind that goes by any way there is today | On a database with rows: none lost, their numbers kept, another kind's record can be deleted, the next `drizzle-kit generate` writes nothing, a new kind with the name starts after the old numbers. The same for a kind that never had a record, which SQLite keeps no number for. |
-| 2 | Undo of it, always forward | The rows are back after an undo as the newest change, after ten later changes, and in a second database that ran both migrations as a published app does. Rows with a lost target stay aside, and the app starts. |
-| 3 | `removeModel` in core: the refusals of §3, what goes with it, the effect for the companions and plugins, the preview | A test for each row of §3's table; one refusal names three places; each role and visitors can do no more than before; what it leaves is valid in every example app |
-| 4 | The data page's list, `smithable removed` and erasing | Only an administrator can; the rows and the files are gone, the copy too; undo afterwards starts the app with the kind empty |
-| 5 | Studio's one change of several steps, the publish review's words, the spec reference, ARCHITECTURE §6.4 and §8 | The browser test removes a kind with its page, undoes it and sees the records |
+| 1 | `removeModel` in core: §3's conditions, what goes with it, the effect for the companions and plugins, the preview | A test for each row of §3's table; one refusal names three places; each role and visitors can do no more than before |
+| 2 | Retiring in the migration step, and the undo | On a database with rows: none lost, numbers continued, another kind's record can be deleted, the next `drizzle-kit generate` writes nothing, a new kind of the name starts without the old one's activity. The rows are back after an undo as the newest change, after ten later ones, and in a second database that ran both migrations as a published app does. |
+| 3 | Studio, the publish review's words, the spec reference, ARCHITECTURE | The browser test removes a kind, undoes it and sees the records |
 
-Step 1 is worth having alone: it ends the loss for a kind taken out by hand.
-
-## 11. Not in this note
-
-Taking a record out of what is set aside one at a time; showing the set-aside rows; erasing a person's rows inside a set-aside kind; setting aside across databases other than SQLite.
+Steps 1 and 2 ship together: the operation is not offered before the undo is.
