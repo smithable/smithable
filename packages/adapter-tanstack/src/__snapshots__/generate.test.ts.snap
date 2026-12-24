@@ -1603,7 +1603,7 @@ export const OPENAPI = {
     "/api/v1/projects": {
       "get": {
         "summary": "Projects the key's role may read",
-        "description": "The same list as CSV is at /api/v1/projects.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
+        "description": "The same list as CSV is at /api/v1/projects.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them. The CSV puts an apostrophe before text a spreadsheet could read as a formula; JSON is the exact form.",
         "parameters": [
           {
             "name": "page",
@@ -1827,7 +1827,7 @@ export const OPENAPI = {
     "/api/v1/tasks": {
       "get": {
         "summary": "Tasks the key's role may read",
-        "description": "The same list as CSV is at /api/v1/tasks.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
+        "description": "The same list as CSV is at /api/v1/tasks.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them. The CSV puts an apostrophe before text a spreadsheet could read as a formula; JSON is the exact form.",
         "parameters": [
           {
             "name": "page",
@@ -2051,7 +2051,7 @@ export const OPENAPI = {
     "/api/v1/notes": {
       "get": {
         "summary": "Notes the key's role may read",
-        "description": "The same list as CSV is at /api/v1/notes.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
+        "description": "The same list as CSV is at /api/v1/notes.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them. The CSV puts an apostrophe before text a spreadsheet could read as a formula; JSON is the exact form.",
         "parameters": [
           {
             "name": "page",
@@ -2566,7 +2566,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/projects": {
           "get": {
             "summary": "Projects the key's role may read",
-            "description": "The same list as CSV is at /api/v1/projects.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
+            "description": "The same list as CSV is at /api/v1/projects.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them. The CSV puts an apostrophe before text a spreadsheet could read as a formula; JSON is the exact form.",
             "parameters": [
               {
                 "name": "page",
@@ -2790,7 +2790,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/tasks": {
           "get": {
             "summary": "Tasks the key's role may read",
-            "description": "The same list as CSV is at /api/v1/tasks.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
+            "description": "The same list as CSV is at /api/v1/tasks.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them. The CSV puts an apostrophe before text a spreadsheet could read as a formula; JSON is the exact form.",
             "parameters": [
               {
                 "name": "page",
@@ -3014,7 +3014,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/notes": {
           "get": {
             "summary": "Notes the key's role may read",
-            "description": "The same list as CSV is at /api/v1/notes.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
+            "description": "The same list as CSV is at /api/v1/notes.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them. The CSV puts an apostrophe before text a spreadsheet could read as a formula; JSON is the exact form.",
             "parameters": [
               {
                 "name": "page",
@@ -3495,7 +3495,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/projects": {
           "get": {
             "summary": "Projects the key's role may read",
-            "description": "The same list as CSV is at /api/v1/projects.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
+            "description": "The same list as CSV is at /api/v1/projects.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them. The CSV puts an apostrophe before text a spreadsheet could read as a formula; JSON is the exact form.",
             "parameters": [
               {
                 "name": "page",
@@ -3719,7 +3719,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/tasks": {
           "get": {
             "summary": "Tasks the key's role may read",
-            "description": "The same list as CSV is at /api/v1/tasks.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
+            "description": "The same list as CSV is at /api/v1/tasks.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them. The CSV puts an apostrophe before text a spreadsheet could read as a formula; JSON is the exact form.",
             "parameters": [
               {
                 "name": "page",
@@ -3943,7 +3943,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/notes": {
           "get": {
             "summary": "Notes the key's role may read",
-            "description": "The same list as CSV is at /api/v1/notes.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
+            "description": "The same list as CSV is at /api/v1/notes.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them. The CSV puts an apostrophe before text a spreadsheet could read as a formula; JSON is the exact form.",
             "parameters": [
               {
                 "name": "page",
@@ -4424,7 +4424,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/projects": {
           "get": {
             "summary": "Projects the key's role may read",
-            "description": "The same list as CSV is at /api/v1/projects.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
+            "description": "The same list as CSV is at /api/v1/projects.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them. The CSV puts an apostrophe before text a spreadsheet could read as a formula; JSON is the exact form.",
             "parameters": [
               {
                 "name": "page",
@@ -4594,7 +4594,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/tasks": {
           "get": {
             "summary": "Tasks the key's role may read",
-            "description": "The same list as CSV is at /api/v1/tasks.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
+            "description": "The same list as CSV is at /api/v1/tasks.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them. The CSV puts an apostrophe before text a spreadsheet could read as a formula; JSON is the exact form.",
             "parameters": [
               {
                 "name": "page",
@@ -4818,7 +4818,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/notes": {
           "get": {
             "summary": "Notes the key's role may read",
-            "description": "The same list as CSV is at /api/v1/notes.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
+            "description": "The same list as CSV is at /api/v1/notes.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them. The CSV puts an apostrophe before text a spreadsheet could read as a formula; JSON is the exact form.",
             "parameters": [
               {
                 "name": "page",
@@ -14992,7 +14992,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/actions/reopen.server.ts": "3e08eb91 generated",
   "src/generated/actions/reopen.ts": "3317e68c generated",
   "src/generated/activity.server.ts": "3bfe13cf generated",
-  "src/generated/api.server.ts": "ae6bf2d0 generated",
+  "src/generated/api.server.ts": "967a7056 generated",
   "src/generated/app.ts": "547ab03a generated",
   "src/generated/ask.server.ts": "e2a697b2 generated",
   "src/generated/custom.ts": "5801b2b0 generated",
@@ -15073,7 +15073,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "50e84af3 kit",
+  "src/kit/csv.ts": "faba2c79 kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/dictation.ts": "b6c2894e kit",
   "src/kit/drawn-path.ts": "15964342 kit",
@@ -15083,7 +15083,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
   "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "385d1205 kit",
+  "src/kit/import.ts": "61585262 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "6a1ddbd4 kit",
@@ -24025,7 +24025,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "50e84af3 kit",
+  "src/kit/csv.ts": "faba2c79 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/drawn-path.ts": "15964342 kit",
@@ -24035,7 +24035,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "385d1205 kit",
+  "src/kit/import.ts": "61585262 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "474834ab kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -41022,7 +41022,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "50e84af3 kit",
+  "src/kit/csv.ts": "faba2c79 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/dictation.ts": "b6c2894e kit",
@@ -41034,7 +41034,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
   "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "385d1205 kit",
+  "src/kit/import.ts": "61585262 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "474834ab kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -50360,7 +50360,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/contact.server.ts": "e8ab0f9d kit",
   "src/kit/contact.test.ts": "0395c6f6 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "50e84af3 kit",
+  "src/kit/csv.ts": "faba2c79 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/drawn-path.ts": "15964342 kit",
@@ -50370,7 +50370,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "385d1205 kit",
+  "src/kit/import.ts": "61585262 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "6a1ddbd4 kit",
@@ -56802,7 +56802,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "50e84af3 kit",
+  "src/kit/csv.ts": "faba2c79 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/drawn-path.ts": "15964342 kit",
@@ -56812,7 +56812,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "385d1205 kit",
+  "src/kit/import.ts": "61585262 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "6a1ddbd4 kit",
@@ -67609,7 +67609,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "50e84af3 kit",
+  "src/kit/csv.ts": "faba2c79 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/dictation.ts": "b6c2894e kit",
@@ -67621,7 +67621,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
   "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "385d1205 kit",
+  "src/kit/import.ts": "61585262 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "6a1ddbd4 kit",
@@ -79004,7 +79004,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "50e84af3 kit",
+  "src/kit/csv.ts": "faba2c79 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/dictation.ts": "b6c2894e kit",
@@ -79016,7 +79016,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
   "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "385d1205 kit",
+  "src/kit/import.ts": "61585262 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "474834ab kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -91973,7 +91973,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "50e84af3 kit",
+  "src/kit/csv.ts": "faba2c79 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/drawn-path.ts": "15964342 kit",
@@ -91984,7 +91984,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/hours.ts": "fac9ba0f kit",
   "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "385d1205 kit",
+  "src/kit/import.ts": "61585262 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "474834ab kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -97930,7 +97930,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/contact.server.ts": "e8ab0f9d kit",
   "src/kit/contact.test.ts": "0395c6f6 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "50e84af3 kit",
+  "src/kit/csv.ts": "faba2c79 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/dictation.ts": "b6c2894e kit",
@@ -97942,7 +97942,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
   "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "385d1205 kit",
+  "src/kit/import.ts": "61585262 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "6a1ddbd4 kit",
@@ -106108,7 +106108,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/contact.server.ts": "e8ab0f9d kit",
   "src/kit/contact.test.ts": "0395c6f6 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "50e84af3 kit",
+  "src/kit/csv.ts": "faba2c79 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/drawn-path.ts": "15964342 kit",
@@ -106118,7 +106118,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "385d1205 kit",
+  "src/kit/import.ts": "61585262 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "474834ab kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -107426,7 +107426,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "50e84af3 kit",
+  "src/kit/csv.ts": "faba2c79 kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
@@ -107434,7 +107434,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "385d1205 kit",
+  "src/kit/import.ts": "61585262 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "6a1ddbd4 kit",
@@ -112068,7 +112068,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "50e84af3 kit",
+  "src/kit/csv.ts": "faba2c79 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/dictation.ts": "b6c2894e kit",
@@ -112080,7 +112080,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
   "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "385d1205 kit",
+  "src/kit/import.ts": "61585262 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "6a1ddbd4 kit",
@@ -120405,7 +120405,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "50e84af3 kit",
+  "src/kit/csv.ts": "faba2c79 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/drawn-path.ts": "15964342 kit",
@@ -120415,7 +120415,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "385d1205 kit",
+  "src/kit/import.ts": "61585262 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "6a1ddbd4 kit",
@@ -122379,7 +122379,7 @@ export const OPENAPI = {
     "/api/v1/components": {
       "get": {
         "summary": "Components the key's role may read",
-        "description": "The same list as CSV is at /api/v1/components.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
+        "description": "The same list as CSV is at /api/v1/components.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them. The CSV puts an apostrophe before text a spreadsheet could read as a formula; JSON is the exact form.",
         "parameters": [
           {
             "name": "page",
@@ -122603,7 +122603,7 @@ export const OPENAPI = {
     "/api/v1/incidents": {
       "get": {
         "summary": "Incidents the key's role may read",
-        "description": "The same list as CSV is at /api/v1/incidents.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
+        "description": "The same list as CSV is at /api/v1/incidents.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them. The CSV puts an apostrophe before text a spreadsheet could read as a formula; JSON is the exact form.",
         "parameters": [
           {
             "name": "page",
@@ -123011,7 +123011,7 @@ export const VISITOR_OPENAPI = {
     "/api/v1/components": {
       "get": {
         "summary": "Components anyone may read",
-        "description": "The same list as CSV is at /api/v1/components.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
+        "description": "The same list as CSV is at /api/v1/components.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them. The CSV puts an apostrophe before text a spreadsheet could read as a formula; JSON is the exact form.",
         "parameters": [
           {
             "name": "page",
@@ -123088,7 +123088,7 @@ export const VISITOR_OPENAPI = {
     "/api/v1/incidents": {
       "get": {
         "summary": "Incidents anyone may read",
-        "description": "The same list as CSV is at /api/v1/incidents.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
+        "description": "The same list as CSV is at /api/v1/incidents.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them. The CSV puts an apostrophe before text a spreadsheet could read as a formula; JSON is the exact form.",
         "parameters": [
           {
             "name": "page",
@@ -123290,7 +123290,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/components": {
           "get": {
             "summary": "Components the key's role may read",
-            "description": "The same list as CSV is at /api/v1/components.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
+            "description": "The same list as CSV is at /api/v1/components.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them. The CSV puts an apostrophe before text a spreadsheet could read as a formula; JSON is the exact form.",
             "parameters": [
               {
                 "name": "page",
@@ -123514,7 +123514,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/incidents": {
           "get": {
             "summary": "Incidents the key's role may read",
-            "description": "The same list as CSV is at /api/v1/incidents.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
+            "description": "The same list as CSV is at /api/v1/incidents.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them. The CSV puts an apostrophe before text a spreadsheet could read as a formula; JSON is the exact form.",
             "parameters": [
               {
                 "name": "page",
@@ -123923,7 +123923,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/components": {
           "get": {
             "summary": "Components the key's role may read",
-            "description": "The same list as CSV is at /api/v1/components.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
+            "description": "The same list as CSV is at /api/v1/components.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them. The CSV puts an apostrophe before text a spreadsheet could read as a formula; JSON is the exact form.",
             "parameters": [
               {
                 "name": "page",
@@ -124147,7 +124147,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/incidents": {
           "get": {
             "summary": "Incidents the key's role may read",
-            "description": "The same list as CSV is at /api/v1/incidents.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
+            "description": "The same list as CSV is at /api/v1/incidents.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them. The CSV puts an apostrophe before text a spreadsheet could read as a formula; JSON is the exact form.",
             "parameters": [
               {
                 "name": "page",
@@ -135987,7 +135987,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/actions/resolve.server.ts": "b7ab2596 generated",
   "src/generated/actions/resolve.ts": "ff4366e0 generated",
   "src/generated/activity.server.ts": "dc01d286 generated",
-  "src/generated/api.server.ts": "cfc34226 generated",
+  "src/generated/api.server.ts": "df1e5a78 generated",
   "src/generated/app.ts": "c7fc730f generated",
   "src/generated/ask.server.ts": "f0e2653c generated",
   "src/generated/component.import.server.ts": "ed7a7b38 generated",
@@ -136080,7 +136080,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "50e84af3 kit",
+  "src/kit/csv.ts": "faba2c79 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/dictation.ts": "b6c2894e kit",
@@ -136092,7 +136092,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
   "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "385d1205 kit",
+  "src/kit/import.ts": "61585262 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "6a1ddbd4 kit",
@@ -145030,7 +145030,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "50e84af3 kit",
+  "src/kit/csv.ts": "faba2c79 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/dictation.ts": "b6c2894e kit",
@@ -145042,7 +145042,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
   "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "385d1205 kit",
+  "src/kit/import.ts": "61585262 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "474834ab kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -149903,7 +149903,7 @@ export const OPENAPI = {
     "/api/v1/sessions": {
       "get": {
         "summary": "Sessions the key's role may read",
-        "description": "The same list as CSV is at /api/v1/sessions.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
+        "description": "The same list as CSV is at /api/v1/sessions.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them. The CSV puts an apostrophe before text a spreadsheet could read as a formula; JSON is the exact form.",
         "parameters": [
           {
             "name": "page",
@@ -150229,7 +150229,7 @@ export const VISITOR_OPENAPI = {
     "/api/v1/sessions": {
       "get": {
         "summary": "Sessions anyone may read",
-        "description": "The same list as CSV is at /api/v1/sessions.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
+        "description": "The same list as CSV is at /api/v1/sessions.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them. The CSV puts an apostrophe before text a spreadsheet could read as a formula; JSON is the exact form.",
         "parameters": [
           {
             "name": "page",
@@ -150399,7 +150399,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/sessions": {
           "get": {
             "summary": "Sessions the key's role may read",
-            "description": "The same list as CSV is at /api/v1/sessions.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
+            "description": "The same list as CSV is at /api/v1/sessions.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them. The CSV puts an apostrophe before text a spreadsheet could read as a formula; JSON is the exact form.",
             "parameters": [
               {
                 "name": "page",
@@ -150726,7 +150726,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/sessions": {
           "get": {
             "summary": "Sessions the key's role may read",
-            "description": "The same list as CSV is at /api/v1/sessions.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
+            "description": "The same list as CSV is at /api/v1/sessions.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them. The CSV puts an apostrophe before text a spreadsheet could read as a formula; JSON is the exact form.",
             "parameters": [
               {
                 "name": "page",
@@ -151053,7 +151053,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/sessions": {
           "get": {
             "summary": "Sessions the key's role may read",
-            "description": "The same list as CSV is at /api/v1/sessions.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
+            "description": "The same list as CSV is at /api/v1/sessions.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them. The CSV puts an apostrophe before text a spreadsheet could read as a formula; JSON is the exact form.",
             "parameters": [
               {
                 "name": "page",
@@ -151380,7 +151380,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/sessions": {
           "get": {
             "summary": "Sessions the key's role may read",
-            "description": "The same list as CSV is at /api/v1/sessions.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
+            "description": "The same list as CSV is at /api/v1/sessions.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them. The CSV puts an apostrophe before text a spreadsheet could read as a formula; JSON is the exact form.",
             "parameters": [
               {
                 "name": "page",
@@ -186071,7 +186071,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/actions/record-collection.server.ts": "0a426750 generated",
   "src/generated/actions/record-collection.ts": "07868952 generated",
   "src/generated/activity.server.ts": "8429d119 generated",
-  "src/generated/api.server.ts": "2df4f94c generated",
+  "src/generated/api.server.ts": "9b4b27d2 generated",
   "src/generated/app.ts": "9c6df4b4 generated",
   "src/generated/appointment.import.server.ts": "4fc0336d generated",
   "src/generated/appointment.import.ts": "f0eeac85 generated",
@@ -186263,7 +186263,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "50e84af3 kit",
+  "src/kit/csv.ts": "faba2c79 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/dictation.ts": "b6c2894e kit",
@@ -186276,7 +186276,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/grounded.ts": "5513d9ac kit",
   "src/kit/hours.ts": "fac9ba0f kit",
   "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "385d1205 kit",
+  "src/kit/import.ts": "61585262 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "474834ab kit",
   "src/kit/log.server.ts": "4d493425 kit",
