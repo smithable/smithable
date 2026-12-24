@@ -2756,22 +2756,23 @@ export function App() {
                               />
                             </ProjectRead.Provider>
                           ) : w === "code" ? (
-                            <Suspense
-                              key={w}
-                              fallback={<p className="p-3 text-sm text-quiet">Opening Code…</p>}
-                            >
-                              <Code
-                                project={project}
-                                spec={spec}
-                                run={run}
-                                place={place.code}
-                                onPlace={codePlace}
-                                jumpTo={codeJump}
-                                onJumped={forgetJump}
-                                refresh={refresh}
-                                onLook={openLook}
-                              />
-                            </Suspense>
+                            <ProjectRead.Provider key={w} value={project.readAfterTextSave ?? 0}>
+                              <Suspense
+                                fallback={<p className="p-3 text-sm text-quiet">Opening Code…</p>}
+                              >
+                                <Code
+                                  project={project}
+                                  spec={spec}
+                                  run={run}
+                                  place={place.code}
+                                  onPlace={codePlace}
+                                  jumpTo={codeJump}
+                                  onJumped={forgetJump}
+                                  refresh={refresh}
+                                  onLook={openLook}
+                                />
+                              </Suspense>
+                            </ProjectRead.Provider>
                           ) : w === "smith" ? (
                             <Panel
                               key={w}
