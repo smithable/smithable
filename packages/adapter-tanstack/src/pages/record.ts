@@ -725,6 +725,11 @@ export function detailRoute(
         ]
       : []),
   ];
+  // The form's choices bring their own imports: a name they bring is not taken twice.
+  const importLines = [...imports].flatMap(([module, fns]) => {
+    const taken = [...new Set(fns)].filter((name) => !options?.names.includes(name)).sort();
+    return taken.length ? [`import { ${taken.join(", ")} } from "${module}";`] : [];
+  });
   return `${HEADER}import { createFileRoute, ${links || document ? "Link, " : ""}notFound, useNavigate${router ? ", useRouter" : ""}, useRouterState } from "@tanstack/react-router";
 ${
   // The contact block imports some of the same: each name once.
@@ -740,7 +745,7 @@ ${
     : ""
 }import { app } from "#/generated/app";
 import { pageAccess } from "#/generated/pages";
-${[...imports].map(([module, fns]) => `import { ${[...new Set(fns)].sort().join(", ")} } from "${module}";`).join("\n")}
+${importLines.join("\n")}
 ${options ? `${options.imports.join("\n")}\n` : ""}${offered.length || merges.length || splits.length || gated ? `import { ${[...(offered.length && model.ownerKind === "address" ? ["addressOwner"] : []), "allows"].join(", ")} } from "#/kit/access";\n` : ""}import { guardPage } from "#/kit/page-guard";${offered.length ? '\nimport { ActionButton } from "#/kit/ActionButton";' : ""}
 ${history ? 'import { ActivityLog } from "#/kit/ActivityLog";\n' : ""}import { ${within ? "" : "BackTo, "}LastChange, PageHeader } from "#/kit/AppShell";
 import { ModelForm } from "#/kit/ModelForm";
