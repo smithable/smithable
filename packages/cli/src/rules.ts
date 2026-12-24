@@ -7,7 +7,7 @@ import { treeText } from "./secrets.js";
 import { writeTreeFile } from "./tree-files.js";
 
 /** Where the texts of rules are recorded when they get an id; committed with the project. */
-const BASELINE = ".smithable/rules.json";
+export const RULE_BASELINE = ".smithable/rules.json";
 /** The last `smithable test` results; local, like the rest of data/. */
 export const TEST_RESULTS = "data/.smithable/test-results.json";
 
@@ -22,10 +22,10 @@ export const STATUS_TEXT: Record<RuleStatus, string> = {
 
 /** Records a rule's text when it gets an id, so later edits show as "changed". */
 export function recordRule(dir: string, id: string, text: string): void {
-  const baseline = readJson<Record<string, string>>(join(dir, BASELINE)) ?? {};
+  const baseline = readJson<Record<string, string>>(join(dir, RULE_BASELINE)) ?? {};
   baseline[id] = hashRule(text);
   const sorted = Object.fromEntries(Object.entries(baseline).sort(([a], [b]) => (a < b ? -1 : 1)));
-  writeTreeFile(join(dir, BASELINE), `${JSON.stringify(sorted, null, 2)}\n`);
+  writeTreeFile(join(dir, RULE_BASELINE), `${JSON.stringify(sorted, null, 2)}\n`);
 }
 
 /**
@@ -41,7 +41,7 @@ export function projectIndex(dir: string, ir: SpecIR, auth: AuthIR): ProjectInde
       path: relative(dir, file),
       text: treeText(file),
     })),
-    ruleBaseline: readJson<Record<string, string>>(join(dir, BASELINE)) ?? {},
+    ruleBaseline: readJson<Record<string, string>>(join(dir, RULE_BASELINE)) ?? {},
     testResults: testResults(dir),
   });
 }
