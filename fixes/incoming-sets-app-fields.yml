@@ -1,0 +1,8 @@
+id: incoming-sets-app-fields
+title: What an incoming call or mail sets on a field the app fills (by app) was left out without a word, so the record kept the field's default.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [section:incoming]
+migration: none
