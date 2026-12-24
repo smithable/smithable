@@ -66010,7 +66010,7 @@ const getStart = createServerFn().handler(async () => {
   return {
     customers: customers.length,
     openOrders: orders.filter((row) => ["draft","placed"].includes(row.status)).length,
-    followUpsDue: due(followUps.filter((row) => row.done === false), (row) => row.dueOn, { amount: 2, unit: "week" }, "Europe/Mariehamn").slice(0, 5).map(({ row, day, overdue }) => ({ id: row.id, title: titleOf(row.note), day, overdue })),
+    followUpsDue: due(followUps.filter((row) => !row.done), (row) => row.dueOn, { amount: 2, unit: "week" }, "Europe/Mariehamn").slice(0, 5).map(({ row, day, overdue }) => ({ id: row.id, title: titleOf(row.note), day, overdue })),
     recent: viewer?.role === "admin" ? describeActivity(db.select().from(auditLog).orderBy(desc(auditLog.id)).limit(8).all()).lines.map(({ id, at, who, action, record }) => ({ id, at, who, action, record })) : null,
     empty: customers.length === 0 && orders.length === 0 && followUps.length === 0,
   };
@@ -67665,7 +67665,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/follow-ups/new.tsx": "e6b35f58 generated",
   "src/routes/follow-ups/trash.tsx": "182e9c79 generated",
   "src/routes/health.ts": "362c9904 kit",
-  "src/routes/index.tsx": "7f70752a generated",
+  "src/routes/index.tsx": "2331ca33 generated",
   "src/routes/orders/$id.tsx": "b6da0225 generated",
   "src/routes/orders/index.tsx": "8fcb07df generated",
   "src/routes/orders/new.tsx": "c9d034f0 generated",
@@ -166257,8 +166257,8 @@ export const PAYMENT_ENTRIES: Record<string, PaymentEntry> = {
     paid(tx, record, amount) {
       const before = tx.select().from(schema.repairs).where(eq(schema.repairs.id, record)).get();
       if (!before) return "the record is gone";
-      if (!fits({"status":"ready"}, before)) return "the record no longer asks";
       const now = before;
+      if (!fits({"status":"ready"}, now)) return "the record no longer asks";
       if (Math.round(Number(now.estimate ?? 0)) !== amount) return "amount differs";
       tx
         .update(schema.repairs)
@@ -166274,8 +166274,9 @@ export const PAYMENT_ENTRIES: Record<string, PaymentEntry> = {
     },
     due(tx, record) {
       const before = tx.select().from(schema.repairs).where(eq(schema.repairs.id, record)).get();
-      if (!before || !fits({"status":"ready"}, before)) return undefined;
+      if (!before) return undefined;
       const now = before;
+      if (!fits({"status":"ready"}, now)) return undefined;
       return Math.round(Number(now.estimate ?? 0));
     },
   },
@@ -186105,7 +186106,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "f8c39f42 generated",
   "src/generated/pages.ts": "73637ae5 generated",
-  "src/generated/payments.server.ts": "2c5bd1b5 generated",
+  "src/generated/payments.server.ts": "8779d5fe generated",
   "src/generated/payments.ts": "4ae58fa7 generated",
   "src/generated/repair-estimate-calculator.formulas.test.ts": "75bb87d0 generated",
   "src/generated/repair-estimate-calculator.formulas.ts": "0b107c4f generated",
@@ -186257,7 +186258,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/payments-providers.server.ts": "a5e5be72 kit",
-  "src/kit/payments.server.ts": "f97dd771 kit",
+  "src/kit/payments.server.ts": "3c6ba4c7 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "78a1bc4e kit",

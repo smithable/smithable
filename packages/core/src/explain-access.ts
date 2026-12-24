@@ -25,7 +25,8 @@ export interface AccessScenario {
   record?: "own" | "another's" | "ownerless";
   /**
    * The record's values a condition may read (a public `where`, an action's `when`); a field
-   * left out is unknown, and the answer is then conditional on it.
+   * left out is unknown, and the answer is then conditional on it. A reference is null when empty,
+   * "ME()" when it is the person asking, else anything else (an id).
    */
   values?: Record<string, string | boolean | null | undefined>;
 }
@@ -169,11 +170,23 @@ function whose(model: ModelIR, kind: NonNullable<AccessScenario["record"]>): Acc
   return inSpec(path, `This ${record(model.name)} has no owner.`);
 }
 
+/** Whether a reference is what a condition wants of it: empty, set, the asker's own, or not theirs. */
+const refers = (wanted: Condition[string], value: string | boolean | null) =>
+  wanted === "none"
+    ? value === null
+    : wanted === "any"
+      ? value !== null
+      : (value === "ME()") === (wanted === "ME()");
+
 /**
  * Whether the values fit the condition, as the generated app tests a stored row (a yes/no field
- * that is false or empty is no); undefined while a field it reads is unknown.
+ * that is false or empty is no, no value is empty text); undefined while a field it reads is unknown.
  */
-function fits(condition: Condition, values: AccessScenario["values"]): boolean | undefined {
+function fits(
+  condition: Condition,
+  values: AccessScenario["values"],
+  model: ModelIR,
+): boolean | undefined {
   let unknown = false;
   for (const [field, wanted] of Object.entries(condition)) {
     const value = values?.[field];
@@ -182,13 +195,11 @@ function fits(condition: Condition, values: AccessScenario["values"]): boolean |
       continue;
     }
     const ok =
-      typeof wanted === "boolean"
-        ? wanted
-          ? value === true
-          : !value
-        : Array.isArray(wanted)
-          ? wanted.includes(String(value))
-          : value === wanted;
+      model.fields.find((f) => f.name === field)?.type.kind === "relation"
+        ? refers(wanted, value)
+        : typeof wanted === "boolean"
+          ? (value === true) === wanted
+          : [wanted].flat().includes(String(value ?? ""));
     if (!ok) return false;
   }
   return unknown ? undefined : true;
@@ -199,18 +210,18 @@ function onCondition(
   reasons: AccessReason[],
   condition: Condition,
   scenario: AccessScenario,
-  model: string,
+  model: ModelIR,
   at: AccessReason["at"],
   only: string,
 ): AccessExplanation {
-  const fit = fits(condition, scenario.values);
+  const fit = fits(condition, scenario.values, model);
   const text = conditionText(condition);
   if (fit === true)
-    return allowed(...reasons, { at, text: `This ${record(model)} fits: ${text}.` });
+    return allowed(...reasons, { at, text: `This ${record(model.name)} fits: ${text}.` });
   if (fit === false)
     return denied(...reasons, {
       at,
-      text: `This ${record(model)} does not fit: ${only} only where ${text}.`,
+      text: `This ${record(model.name)} does not fit: ${only} only where ${text}.`,
     });
   return conditional(...reasons, { at, text: `${capitalize(only)} only where ${text}.` });
 }
@@ -307,7 +318,7 @@ function explainRead(
       `Anyone may read ${what} without signing in: public.read names ${model.name}${a.where ? ", with a condition" : ""}.`,
     );
     return a.where
-      ? onCondition([open], a.where, scenario, model.name, whereAt, `anyone reads ${what}`)
+      ? onCondition([open], a.where, scenario, model, whereAt, `anyone reads ${what}`)
       : allowed(open);
   }
   if (a.roles.includes(role.name)) {
@@ -340,7 +351,7 @@ function explainRead(
         "public.read",
         `Also the ${what} anyone may read, where ${conditionText(a.where)}.`,
       );
-      if (fits(a.where, scenario.values) === true)
+      if (fits(a.where, scenario.values, model) === true)
         return allowed(own, open, {
           at: whereAt,
           text: `This ${record(model.name)} fits: ${conditionText(a.where)}.`,
@@ -351,7 +362,7 @@ function explainRead(
   }
   const reasons = [own, whose(model, scenario.record)];
   if (a.where)
-    return onCondition(reasons, a.where, scenario, model.name, whereAt, `anyone reads ${what}`);
+    return onCondition(reasons, a.where, scenario, model, whereAt, `anyone reads ${what}`);
   return denied(...reasons);
 }
 
@@ -610,7 +621,7 @@ function onWhen(
 ): AccessExplanation {
   if (!action.when) return allowed(...reasons);
   const at = { file: "smithable.yml" as const, path: `actions.${action.name}.when` };
-  const fit = fits(action.when, scenario.values);
+  const fit = fits(action.when, scenario.values, model);
   const text = conditionText(action.when);
   if (fit === true)
     return allowed(...reasons, { at, text: `This ${record(model.name)} fits: ${text}.` });
