@@ -1,6 +1,6 @@
 # Removing a kind of record
 
-Design, 2026-12-24 (T5350), second version. Nothing here is built. What it says about today's code is read in the code, not run; §4's statements were tried on a small SQLite database.
+Design, 2026-12-24 (T5350), third version. Nothing here is built. What it says about today's code is read in the code, not run; §4's statements were tried on a small SQLite database.
 
 ## 1. What is missing
 
@@ -12,16 +12,16 @@ No operation removes a kind of record. One nobody uses stays in the app, with it
 
 ## 2. Two versions, and the one recommended
 
-**Narrow.** `removeModel` is offered only for a kind that nothing else in the app names and that has no files, numbers, payments or mail. Its table stays in the database under a retired name. Undo is a rename back.
+**Narrow.** `removeModel` is offered only for a kind that nothing else in the app names and that has no files, numbers, payments, mail, trash or references of its own to other kinds. Its table stays in the database under a retired name. Undo is a rename back.
 
 **Wide.** It takes any kind, copies its records to an archive, brings them back on undo, and has a step that erases them for good. The first version of this note proposed it.
 
 **The narrow one is recommended.**
 
-- It is the case that was met: a kind left over, with nothing pointing to it.
+- It is the case that was met: a kind left over, with nothing pointing to it and nothing it points to.
 - Nothing is copied, so nothing can be copied wrongly. A kind with files or numbers shares tables, stored files and counters with the others, and an archive has to get each of them right on the way out, on the way back, and when the same name is used again in between (§7).
 - It is built from what a rename of a kind already does, with one new part: the kind goes from the spec in place of getting a new name.
-- What it refuses is no worse off than today, and is told why. The wide version can be built on it later, a condition at a time.
+- What it refuses is told why, and keeps its records. The wide version can be built on it later, a condition at a time.
 
 What it costs: the operation says no more often, and there is no button that erases the records (§6).
 
@@ -33,7 +33,10 @@ The parser records every place that names a kind (`ctx.reference("model", …)`)
 |---|---|
 | Anything that names the kind: a field of another kind, a page, a landing section, a dashboard's tile, a query, an action of another kind, a timer, an `outgoing`, `incoming` or `payments` entry, a schedule's `away`, a page's `review` list, a plugin's section | Refused |
 | On the kind itself: a file or picture field, `review`, a number counting up (`sequence`), an action, a rule that sends or books something | Refused |
-| A **required** reference from the kind to another | Refused: the retired rows would stop the other record from being deleted. An optional one, the owner and a reference to its own kind are fine (§4). |
+| A reference from the kind to **another kind**, required or optional | Refused. The retired rows would still point there. When that other kind is removed later, the app's check of its references would find them and the app would not start; if it is made anew, they would point at the wrong records. |
+| A required reference to a user | Refused: the retired rows would stop the user from being deleted. An optional one, the owner and a reference to its own kind are fine (§4). |
+| `trash: true` | Refused. The daily emptying knows only the kinds the app has, so what was in the trash would stay for ever. |
+| A personal field, as the app's card names them (`personalFields`: an e-mail address, a phone number, a reference to a person) | Refused (§6) |
 | Code in `src/custom/` that imports the kind's generated code | Refused, naming the files |
 | A role's grants, `public`, `api`, a data page's list | Goes with it, and is said. Refused where the list would be left empty: an empty or missing list can mean another access than the one that was chosen, and the last kind under `api` takes the keys' table with it. |
 | Its fields, rules and examples; its texts in every language; its look; its sample records | Goes with it |
@@ -62,7 +65,8 @@ UPDATE `audit_log` SET `model` = 'Note (removed 0012)' WHERE `model` = 'Note';
 - **The name** has the migration's number, so the same name can be removed twice. No kind's table can begin with `__`.
 - **The indexes** go, since a new kind of the same name would want theirs. The rows cannot change while they are retired, so a unique index fits them again on the way back.
 - **The kit's rows** that go by the kind's name follow to the retired name, by the list a rename uses. A new kind called Note therefore starts at 1 with an activity of its own, and never shows the old one's.
-- **Its references** stay. An optional one, and the owner, are emptied when the other record is deleted, as for any record (tried: the customer and the user could be deleted, and nothing was broken when the table came back).
+- **Its references** are to its own kind and to users only. One to a user is emptied when the user is deleted, as for any record (tried).
+- **When sign-in is taken away** the users' table goes, and a retired row that still named its owner would stop the app from starting (tried: the check reports it). So the migration that drops the users' table first empties those columns in every retired table (tried: nothing is reported, also when sign-in comes back). Which tables are retired is read from the app's own migrations.
 - **The numbers** follow the table: SQLite keeps the counter with the renamed table, so after an undo the next record continues after the last one, also when the last was deleted (tried).
 - **The schema snapshot** no longer has the table, so `drizzle-kit generate` sees no difference, before and after a detach. `drizzle-kit push`, which reads the database itself, would offer to drop it; the detach guide says so.
 
@@ -74,19 +78,22 @@ A new migration with the three statements turned round: the table gets its name,
 
 **It always goes forward**, as a new change, also when the removal is the newest. A published database has run the removal, and an app whose migration was taken out of the list would look for a table that is not there. The same holds for the undo of that undo. T5353 is about this for every change with a migration, and **the removal is built after it, on its road**.
 
-Undo is refused, with the validator's words, when the app has moved on: a new kind has the name, or one it points to is gone or renamed.
+**Undo can be refused later, and is refused up front**, before any file or row is touched:
+
+- a new kind has the name;
+- **the table would no longer be the same.** Some of a kind's columns and rules come from the app's access and not from the kind: the owner's column, and whether a unique value is unique per owner or in the whole app. Two people may each have a note with the same title while records are private, and the rule for shared records would not let both in. So the undo compares the table as the app would make it now with the table as it was retired (the schema snapshot before the removal has it). What only adds an optional column or a plain index is added in the same migration. Any other difference refuses, and names it: "Records are shared now, so a note's title must be unique in the whole app. Take that change back first."
 
 **Applying an older version** that has the kind makes it again, empty, as today, and says that undoing the removal is what brings the records back.
 
 ## 6. Erasing, and personal data
 
-The narrow version has no erasing. What it says instead, in the confirmation and in the review before publishing:
+The narrow version has no erasing, and **deleting for good is something to do before the removal**. The confirmation and the review before publishing say:
 
-> The records are kept in the database, where the app no longer shows them. To delete them, delete them before you remove the kind, or undo the removal, delete them and remove it again.
+> The records are kept in the database, where the app no longer shows them and nobody can delete them, with all that people wrote in them. If some of them must go for good, delete them first. Undo brings the kind back, but a later change to the app can stand in its way.
 
-That way uses the ordinary deletion, with its rights, its activity lines and its thirty days in the trash where the kind has one. A person who asks to be forgotten is answered the same way.
+A deletion before the removal is the ordinary one, with its rights and its activity line. A kind with a trash is refused (§3), so nothing waits there unseen. The note does not count undo as a way to erase, since it can be refused.
 
-**A kind that holds personal data** is therefore the one to think about: a retired table is easy to forget. The confirmation names it when the kind has personal fields, and §8 asks whether to refuse it there while it has records.
+**A kind that holds personal data** is therefore refused while it has personal fields (§8, choice 2): a person who asks to be forgotten could not be answered from the app. `personalFields` does not see a name typed in a text field, so the confirmation says for every kind that what people wrote is kept.
 
 ## 7. What the wide version would have to solve
 
@@ -103,9 +110,9 @@ From the read of the first version. Each is why it is not proposed now:
 | Choice | Proposed | Instead |
 |---|---|---|
 | 1. Which version | Narrow | Wide, with §7 designed first |
-| 2. A kind with personal fields | Removed, with the warning of §6 | Refused while it has records here. What the published app holds is not known, so it is no full protection. |
-| 3. A required reference out | Refused | The table is copied without its references: the first step of the wide version |
-| 4. Taken out by hand (`editSpec`), or by an older version | Retired in the same way when it meets §3, else dropped after today's warning | Left as it is today |
+| 2. A kind with personal fields | Refused | Removed, with the warning of §6. More kinds can go, and what is kept is easy to forget. |
+| 3. References to other kinds | Refused | The app keeps a list of what retired tables point to, and every later migration that touches one of those tables is checked against it: the first step of the wide version |
+| 4. Taken out by hand (`editSpec`), or by applying an older version | Retired in the same way when it meets §3. Else **refused**, saying why and that the way out today deletes the records, in the published app too, where nobody has counted them | A confirmation of its own that says so, and then the table is dropped |
 | 5. A page that lists what is retired | None | A line on the data page: "Note, removed 24 December: 37 records" |
 
 ## 9. What the person sees first
@@ -130,7 +137,7 @@ After T5353. An app that has removed nothing generates the same bytes.
 | Step | Change | Done when |
 |---|---|---|
 | 1 | `removeModel` in core: §3's conditions, what goes with it, the effect for the companions and plugins, the preview | A test for each row of §3's table; one refusal names three places; each role and visitors can do no more than before |
-| 2 | Retiring in the migration step, and the undo | On a database with rows: none lost, numbers continued, another kind's record can be deleted, the next `drizzle-kit generate` writes nothing, a new kind of the name starts without the old one's activity. The rows are back after an undo as the newest change, after ten later ones, and in a second database that ran both migrations as a published app does. |
+| 2 | Retiring in the migration step, and the undo | On a database with rows: none lost, numbers continued, a user who owned some can be deleted, the next `drizzle-kit generate` writes nothing, a new kind of the name starts without the old one's activity. The app starts after sign-in is taken away, and after it comes back. An undo after a change from private to shared records is refused before anything is written. The rows are back after an undo as the newest change, after ten later ones, and in a second database that ran both migrations as a published app does. |
 | 3 | Studio, the publish review's words, the spec reference, ARCHITECTURE | The browser test removes a kind, undoes it and sees the records |
 
 Steps 1 and 2 ship together: the operation is not offered before the undo is.
