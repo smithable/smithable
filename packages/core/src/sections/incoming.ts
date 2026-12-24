@@ -311,6 +311,7 @@ function readIncoming(
     );
   else if (replyEntry && create !== undefined)
     reply = readReply(ctx, replyEntry.value, create, models, where);
+  if (!byKey.has("id") && !isMail) warnRepeat(ctx, keyNode, where, signed);
   return {
     name,
     ...(create !== undefined ? { create } : {}),
@@ -325,6 +326,29 @@ function readIncoming(
     ...(mail ? { mail } : {}),
     ...(reply ? { reply } : {}),
   };
+}
+
+/**
+ * Without "id" (a mail has its Message-ID) a call is known only by its signature, or unsigned by
+ * the caller's Idempotency-Key header: a service's retry that changes it is acted on again.
+ */
+function warnRepeat(
+  ctx: ParseContext,
+  at: ParsedNode,
+  where: string,
+  signed: IncomingIR["signed"],
+): void {
+  const when = !signed
+    ? "a call sent again without an Idempotency-Key header is acted on twice"
+    : signed.timestamp
+      ? "a repeat signed with a new time is acted on twice"
+      : "a repeat whose body differs at all is acted on twice, and two calls with the same body are one";
+  ctx.warning(
+    at,
+    "incoming-no-id",
+    `${where.charAt(0).toUpperCase()}${where.slice(1)} has no "id", so ${when}.`,
+    `Name the call's own id, a {path} in its JSON: id: "{event.id}".`,
+  );
 }
 
 /**

@@ -408,3 +408,20 @@ pages:
   if (!added.ok) throw new Error(added.message);
   expect(added.files.spec).toMatch(/title: "\{task\.title\}"\n {6}done: false\n {6}points: 3\n/);
 });
+
+test("an entry that cannot tell a repeat from a new call is warned about, until it names an id", () => {
+  const said = (block: string) =>
+    read(`  x: ${block}\n`).diagnostics.filter((d) => d.code === "incoming-no-id");
+  const [unsigned] = said("{ create: Incident }");
+  expect([unsigned?.severity, unsigned?.message]).toEqual([
+    "warning",
+    'Incoming "x" has no "id", so a call sent again without an Idempotency-Key header is acted on twice.',
+  ]);
+  expect(said("{ custom: true, signed: sha256 }")[0]?.message).toContain("body differs at all");
+  expect(
+    said('{ custom: true, signed: { sha256: "{timestamp}:{body}", timestamp: X-Time } }')[0]
+      ?.message,
+  ).toContain("signed with a new time");
+  expect(said('{ create: Incident, id: "{event.id}" }')).toEqual([]);
+  expect(said('{ custom: true, id: "{event.id}" }')).toEqual([]);
+});

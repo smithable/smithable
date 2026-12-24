@@ -97,6 +97,7 @@ incoming:
   chatCommand:
     create: Incident
     set: { title: "{text}", status: investigating, detectedAt: NOW() }
+    id: "{trigger_id}"
     body: form
     signed: { sha256: "v0:{timestamp}:{body}", prefix: "v0=", timestamp: X-Slack-Request-Timestamp }
     header: X-Slack-Signature
