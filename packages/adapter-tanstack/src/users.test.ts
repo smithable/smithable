@@ -88,6 +88,20 @@ test("without a users page nothing of it is generated", () => {
   expect(file(app, "src/lib/auth.ts")).not.toContain("invitation");
 });
 
+test("a member who takes over what each may have only one of is refused in words", () => {
+  const said = "a value that must be unique would be there twice.";
+  const usersOf = (text: string) => {
+    const other = validateSpec({ path: "smithable.yml", text }).ir as SpecIR;
+    const auth = validateAuth({ path: "smithable.auth.yml", text: OPEN }, other).auth as AuthIR;
+    const app = generateApp(other, { smithableVersion: "0.0.0", auth, content: emptyContent() });
+    return file(app, "src/generated/users.server.ts");
+  };
+  expect(usersOf(spec)).not.toContain(said);
+  expect(usersOf(spec.replace("manager: User", "manager: { type: User, unique: app }"))).toContain(
+    said,
+  );
+});
+
 test("a model named Item with the API on: find() never shadows its table, items", () => {
   const itemIr = validateSpec({
     path: "smithable.yml",

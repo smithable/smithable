@@ -1,0 +1,8 @@
+id: takeover-already-has-one
+title: Removing a member showed a database error when the person chosen to take over already had a record that each may have only one of.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [page:users]
+migration: none
