@@ -949,6 +949,7 @@ export function dataModule(
     ...(model.trash ? ["desc", "isNotNull", "isNull"] : []),
     ...(model.window ? ["and", "gt", "isNull", "lte", "or", "sql"] : []),
     ...(holds.some((m) => m.trash) ? ["isNull"] : []),
+    ...(readsList(model, ir, ux) ? ["desc", "eq", "sql"] : []),
   ];
   const capacityCounted = capacity
     ? [
@@ -2541,6 +2542,41 @@ function pageFunction(c: PageBlock): string {
       offset: (at - 1) * size,
     }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
     ${asListed("rows", "return { rows: ", `, total, page: at, size${totals.length ? ", totals: { count: total, sums }" : ""} }`)}
+  },
+${readsList(model, ir, ux) ? aroundFunction(c) : ""}`;
+}
+
+/** Whether a page lets the model's list be read one record after another (`table.read`). */
+const readsList = (model: ModelIR, ir: SpecIR, ux: UxIR) =>
+  ir.pages.some(
+    (p) => p.pattern.kind === "crud" && p.pattern.model === model.name && ux.pages[p.id]?.listRead,
+  );
+
+/** around: a list's records before and after one, for its reading view (docs/design/reading-view.md §5). */
+function aroundFunction(c: PageBlock): string {
+  const { n, ownedAuto, listWith, asListed } = c;
+  const self = n.data;
+  return `
+  /**
+   * The ${inert(n.pluralLabel.toLowerCase())} around one of them in the list \`page\` gives for the same \`where\` and
+   * \`order\`, and the place of the first, from 0; around the list's first when none is named. Nothing when
+   * that list has no such record for the viewer, whatever the reason.
+   */
+  async around(viewer: Viewer | null, id: number | undefined, where?: SQL, order?: SQL, size = 20) {
+    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
+    const condition = and(${self}.readable(viewer), where);
+    const by = order ? sql\`\${order}, \${desc(${n.table}.id)}\` : desc(${n.table}.id);
+    const listed = db.select({ id: ${n.table}.id, place: sql<number>\`row_number() over (order by \${by})\`.as("place"), total: sql<number>\`count(*) over ()\`.as("total") }).from(${n.table}).where(condition).as("listed");
+    const named = db.select().from(listed).where(id === undefined ? eq(listed.place, 1) : eq(listed.id, id)).get();
+    if (!named) return undefined;
+    const from = Math.max(0, named.place - 1 - Math.floor(size / 2));
+    const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
+      where: condition,${withClause(listWith, "      ")}
+      orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
+      limit: size + 1,
+      offset: from,
+    }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
+    ${asListed("rows", "return { rows: ", ", total: named.total, from }")}
   },
 `;
 }
