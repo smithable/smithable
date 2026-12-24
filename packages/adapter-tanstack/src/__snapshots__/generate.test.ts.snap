@@ -1603,6 +1603,7 @@ export const OPENAPI = {
     "/api/v1/projects": {
       "get": {
         "summary": "Projects the key's role may read",
+        "description": "The same list as CSV is at /api/v1/projects.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
         "parameters": [
           {
             "name": "page",
@@ -1826,6 +1827,7 @@ export const OPENAPI = {
     "/api/v1/tasks": {
       "get": {
         "summary": "Tasks the key's role may read",
+        "description": "The same list as CSV is at /api/v1/tasks.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
         "parameters": [
           {
             "name": "page",
@@ -2049,6 +2051,7 @@ export const OPENAPI = {
     "/api/v1/notes": {
       "get": {
         "summary": "Notes the key's role may read",
+        "description": "The same list as CSV is at /api/v1/notes.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
         "parameters": [
           {
             "name": "page",
@@ -2563,6 +2566,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/projects": {
           "get": {
             "summary": "Projects the key's role may read",
+            "description": "The same list as CSV is at /api/v1/projects.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -2786,6 +2790,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/tasks": {
           "get": {
             "summary": "Tasks the key's role may read",
+            "description": "The same list as CSV is at /api/v1/tasks.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -3009,6 +3014,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/notes": {
           "get": {
             "summary": "Notes the key's role may read",
+            "description": "The same list as CSV is at /api/v1/notes.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -3489,6 +3495,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/projects": {
           "get": {
             "summary": "Projects the key's role may read",
+            "description": "The same list as CSV is at /api/v1/projects.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -3712,6 +3719,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/tasks": {
           "get": {
             "summary": "Tasks the key's role may read",
+            "description": "The same list as CSV is at /api/v1/tasks.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -3935,6 +3943,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/notes": {
           "get": {
             "summary": "Notes the key's role may read",
+            "description": "The same list as CSV is at /api/v1/notes.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -4415,6 +4424,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/projects": {
           "get": {
             "summary": "Projects the key's role may read",
+            "description": "The same list as CSV is at /api/v1/projects.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -4584,6 +4594,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/tasks": {
           "get": {
             "summary": "Tasks the key's role may read",
+            "description": "The same list as CSV is at /api/v1/tasks.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -4807,6 +4818,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/notes": {
           "get": {
             "summary": "Notes the key's role may read",
+            "description": "The same list as CSV is at /api/v1/notes.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -13485,16 +13497,21 @@ export const Route = createFileRoute("/api/v1/notes.csv")({
       GET: ({ request }) =>
         apiCall(request, async (viewer) => {
           const query = new URL(request.url).searchParams;
-          const { items } = await noteData.find(viewer, {
+          const { items, total } = await noteData.find(viewer, {
             where: whereFromQuery(query, ["search", "sort"]),
             search: query.get("search") ?? undefined,
             sort: query.get("sort") ?? undefined,
             limit: 10_000,
           });
+          // Cut at the cap: the file's name says so, as the app's export does, and X-Rows of
+          // X-Total-Count tells a program. The paged JSON list gives every record.
+          const cut = total > items.length ? { shown: items.length, total } : undefined;
           return new Response(csvOf(noteUi, items as never, app.timeZone), {
             headers: {
               "Content-Type": "text/csv; charset=utf-8",
-              "Content-Disposition": \`attachment; filename="\${csvName("notes", app.timeZone)}"\`,
+              "Content-Disposition": \`attachment; filename="\${csvName("notes", app.timeZone, cut)}"\`,
+              "X-Total-Count": String(total),
+              "X-Rows": String(items.length),
             },
           });
         }),
@@ -13664,16 +13681,21 @@ export const Route = createFileRoute("/api/v1/projects.csv")({
       GET: ({ request }) =>
         apiCall(request, async (viewer) => {
           const query = new URL(request.url).searchParams;
-          const { items } = await projectData.find(viewer, {
+          const { items, total } = await projectData.find(viewer, {
             where: whereFromQuery(query, ["search", "sort"]),
             search: query.get("search") ?? undefined,
             sort: query.get("sort") ?? undefined,
             limit: 10_000,
           });
+          // Cut at the cap: the file's name says so, as the app's export does, and X-Rows of
+          // X-Total-Count tells a program. The paged JSON list gives every record.
+          const cut = total > items.length ? { shown: items.length, total } : undefined;
           return new Response(csvOf(projectUi, items as never, app.timeZone), {
             headers: {
               "Content-Type": "text/csv; charset=utf-8",
-              "Content-Disposition": \`attachment; filename="\${csvName("projects", app.timeZone)}"\`,
+              "Content-Disposition": \`attachment; filename="\${csvName("projects", app.timeZone, cut)}"\`,
+              "X-Total-Count": String(total),
+              "X-Rows": String(items.length),
             },
           });
         }),
@@ -13847,16 +13869,21 @@ export const Route = createFileRoute("/api/v1/tasks.csv")({
       GET: ({ request }) =>
         apiCall(request, async (viewer) => {
           const query = new URL(request.url).searchParams;
-          const { items } = await taskData.find(viewer, {
+          const { items, total } = await taskData.find(viewer, {
             where: whereFromQuery(query, ["search", "sort"]),
             search: query.get("search") ?? undefined,
             sort: query.get("sort") ?? undefined,
             limit: 10_000,
           });
+          // Cut at the cap: the file's name says so, as the app's export does, and X-Rows of
+          // X-Total-Count tells a program. The paged JSON list gives every record.
+          const cut = total > items.length ? { shown: items.length, total } : undefined;
           return new Response(csvOf(taskUi, items as never, app.timeZone), {
             headers: {
               "Content-Type": "text/csv; charset=utf-8",
-              "Content-Disposition": \`attachment; filename="\${csvName("tasks", app.timeZone)}"\`,
+              "Content-Disposition": \`attachment; filename="\${csvName("tasks", app.timeZone, cut)}"\`,
+              "X-Total-Count": String(total),
+              "X-Rows": String(items.length),
             },
           });
         }),
@@ -14964,7 +14991,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/actions/reopen.server.ts": "3e08eb91 generated",
   "src/generated/actions/reopen.ts": "3317e68c generated",
   "src/generated/activity.server.ts": "3bfe13cf generated",
-  "src/generated/api.server.ts": "c927ab08 generated",
+  "src/generated/api.server.ts": "ae6bf2d0 generated",
   "src/generated/app.ts": "547ab03a generated",
   "src/generated/ask.server.ts": "e2a697b2 generated",
   "src/generated/custom.ts": "5801b2b0 generated",
@@ -15117,17 +15144,17 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/api/v1/notes/$id.ts": "8d8c3986 generated",
   "src/routes/api/v1/notes/imports.$id.ts": "ce608828 generated",
   "src/routes/api/v1/notes/index.ts": "6b48f6f2 generated",
-  "src/routes/api/v1/notes[.]csv.ts": "78146a92 generated",
+  "src/routes/api/v1/notes[.]csv.ts": "32e98f13 generated",
   "src/routes/api/v1/openapi[.]json.ts": "ed462bec generated",
   "src/routes/api/v1/projects/$id.ts": "8d2154b5 generated",
   "src/routes/api/v1/projects/imports.$id.ts": "537b11a5 generated",
   "src/routes/api/v1/projects/index.ts": "043d4826 generated",
-  "src/routes/api/v1/projects[.]csv.ts": "f598199b generated",
+  "src/routes/api/v1/projects[.]csv.ts": "fde01f42 generated",
   "src/routes/api/v1/tasks/$id.actions.$action.ts": "3afab909 generated",
   "src/routes/api/v1/tasks/$id.ts": "fa58523b generated",
   "src/routes/api/v1/tasks/imports.$id.ts": "0a104a2f generated",
   "src/routes/api/v1/tasks/index.ts": "da35c448 generated",
-  "src/routes/api/v1/tasks[.]csv.ts": "b9d31159 generated",
+  "src/routes/api/v1/tasks[.]csv.ts": "bdf4b7bc generated",
   "src/routes/api/v1/users.ts": "0798ee24 generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/files/$model.$field.ts": "3be903c8 kit",
@@ -122286,6 +122313,7 @@ export const OPENAPI = {
     "/api/v1/components": {
       "get": {
         "summary": "Components the key's role may read",
+        "description": "The same list as CSV is at /api/v1/components.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
         "parameters": [
           {
             "name": "page",
@@ -122509,6 +122537,7 @@ export const OPENAPI = {
     "/api/v1/incidents": {
       "get": {
         "summary": "Incidents the key's role may read",
+        "description": "The same list as CSV is at /api/v1/incidents.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
         "parameters": [
           {
             "name": "page",
@@ -122916,6 +122945,7 @@ export const VISITOR_OPENAPI = {
     "/api/v1/components": {
       "get": {
         "summary": "Components anyone may read",
+        "description": "The same list as CSV is at /api/v1/components.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
         "parameters": [
           {
             "name": "page",
@@ -122992,6 +123022,7 @@ export const VISITOR_OPENAPI = {
     "/api/v1/incidents": {
       "get": {
         "summary": "Incidents anyone may read",
+        "description": "The same list as CSV is at /api/v1/incidents.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
         "parameters": [
           {
             "name": "page",
@@ -123193,6 +123224,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/components": {
           "get": {
             "summary": "Components the key's role may read",
+            "description": "The same list as CSV is at /api/v1/components.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -123416,6 +123448,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/incidents": {
           "get": {
             "summary": "Incidents the key's role may read",
+            "description": "The same list as CSV is at /api/v1/incidents.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -123824,6 +123857,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/components": {
           "get": {
             "summary": "Components the key's role may read",
+            "description": "The same list as CSV is at /api/v1/components.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -124047,6 +124081,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/incidents": {
           "get": {
             "summary": "Incidents the key's role may read",
+            "description": "The same list as CSV is at /api/v1/incidents.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -132751,16 +132786,21 @@ export const Route = createFileRoute("/api/v1/components.csv")({
       GET: ({ request }) =>
         openApiCall(request, async (viewer) => {
           const query = new URL(request.url).searchParams;
-          const { items } = await componentData.find(viewer, {
+          const { items, total } = await componentData.find(viewer, {
             where: whereFromQuery(query, ["search", "sort"]),
             search: query.get("search") ?? undefined,
             sort: query.get("sort") ?? undefined,
             limit: 10_000,
           });
+          // Cut at the cap: the file's name says so, as the app's export does, and X-Rows of
+          // X-Total-Count tells a program. The paged JSON list gives every record.
+          const cut = total > items.length ? { shown: items.length, total } : undefined;
           return new Response(csvOf(componentUi, items as never, app.timeZone), {
             headers: {
               "Content-Type": "text/csv; charset=utf-8",
-              "Content-Disposition": \`attachment; filename="\${csvName("components", app.timeZone)}"\`,
+              "Content-Disposition": \`attachment; filename="\${csvName("components", app.timeZone, cut)}"\`,
+              "X-Total-Count": String(total),
+              "X-Rows": String(items.length),
             },
           });
         }),
@@ -132931,16 +132971,21 @@ export const Route = createFileRoute("/api/v1/incidents.csv")({
       GET: ({ request }) =>
         openApiCall(request, async (viewer) => {
           const query = new URL(request.url).searchParams;
-          const { items } = await incidentData.find(viewer, {
+          const { items, total } = await incidentData.find(viewer, {
             where: whereFromQuery(query, ["search", "sort"]),
             search: query.get("search") ?? undefined,
             sort: query.get("sort") ?? undefined,
             limit: 10_000,
           });
+          // Cut at the cap: the file's name says so, as the app's export does, and X-Rows of
+          // X-Total-Count tells a program. The paged JSON list gives every record.
+          const cut = total > items.length ? { shown: items.length, total } : undefined;
           return new Response(csvOf(incidentUi, items as never, app.timeZone), {
             headers: {
               "Content-Type": "text/csv; charset=utf-8",
-              "Content-Disposition": \`attachment; filename="\${csvName("incidents", app.timeZone)}"\`,
+              "Content-Disposition": \`attachment; filename="\${csvName("incidents", app.timeZone, cut)}"\`,
+              "X-Total-Count": String(total),
+              "X-Rows": String(items.length),
             },
           });
         }),
@@ -135875,7 +135920,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/actions/resolve.server.ts": "b7ab2596 generated",
   "src/generated/actions/resolve.ts": "ff4366e0 generated",
   "src/generated/activity.server.ts": "dc01d286 generated",
-  "src/generated/api.server.ts": "612331e0 generated",
+  "src/generated/api.server.ts": "cfc34226 generated",
   "src/generated/app.ts": "c7fc730f generated",
   "src/generated/ask.server.ts": "f0e2653c generated",
   "src/generated/component.import.server.ts": "ed7a7b38 generated",
@@ -136027,12 +136072,12 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/api/v1/components/$id.ts": "cc2ea80b generated",
   "src/routes/api/v1/components/imports.$id.ts": "3f0d0d7b generated",
   "src/routes/api/v1/components/index.ts": "2eeded62 generated",
-  "src/routes/api/v1/components[.]csv.ts": "304e2fb5 generated",
+  "src/routes/api/v1/components[.]csv.ts": "a7517ca4 generated",
   "src/routes/api/v1/incidents/$id.actions.$action.ts": "b5414452 generated",
   "src/routes/api/v1/incidents/$id.ts": "10f4197a generated",
   "src/routes/api/v1/incidents/imports.$id.ts": "a4277996 generated",
   "src/routes/api/v1/incidents/index.ts": "df4858f4 generated",
-  "src/routes/api/v1/incidents[.]csv.ts": "766067c0 generated",
+  "src/routes/api/v1/incidents[.]csv.ts": "e4368ac9 generated",
   "src/routes/api/v1/openapi[.]json.ts": "ed462bec generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/components/$id.tsx": "1bd32eec generated",
@@ -149788,6 +149833,7 @@ export const OPENAPI = {
     "/api/v1/sessions": {
       "get": {
         "summary": "Sessions the key's role may read",
+        "description": "The same list as CSV is at /api/v1/sessions.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
         "parameters": [
           {
             "name": "page",
@@ -150113,6 +150159,7 @@ export const VISITOR_OPENAPI = {
     "/api/v1/sessions": {
       "get": {
         "summary": "Sessions anyone may read",
+        "description": "The same list as CSV is at /api/v1/sessions.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
         "parameters": [
           {
             "name": "page",
@@ -150282,6 +150329,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/sessions": {
           "get": {
             "summary": "Sessions the key's role may read",
+            "description": "The same list as CSV is at /api/v1/sessions.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -150608,6 +150656,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/sessions": {
           "get": {
             "summary": "Sessions the key's role may read",
+            "description": "The same list as CSV is at /api/v1/sessions.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -150934,6 +150983,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/sessions": {
           "get": {
             "summary": "Sessions the key's role may read",
+            "description": "The same list as CSV is at /api/v1/sessions.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -151260,6 +151310,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/sessions": {
           "get": {
             "summary": "Sessions the key's role may read",
+            "description": "The same list as CSV is at /api/v1/sessions.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -175487,16 +175538,21 @@ export const Route = createFileRoute("/api/v1/sessions.csv")({
       GET: ({ request }) =>
         openApiCall(request, async (viewer) => {
           const query = new URL(request.url).searchParams;
-          const { items } = await sessionData.find(viewer, {
+          const { items, total } = await sessionData.find(viewer, {
             where: whereFromQuery(query, ["search", "sort"]),
             search: query.get("search") ?? undefined,
             sort: query.get("sort") ?? undefined,
             limit: 10_000,
           });
+          // Cut at the cap: the file's name says so, as the app's export does, and X-Rows of
+          // X-Total-Count tells a program. The paged JSON list gives every record.
+          const cut = total > items.length ? { shown: items.length, total } : undefined;
           return new Response(csvOf(sessionUi, items as never, app.timeZone), {
             headers: {
               "Content-Type": "text/csv; charset=utf-8",
-              "Content-Disposition": \`attachment; filename="\${csvName("sessions", app.timeZone)}"\`,
+              "Content-Disposition": \`attachment; filename="\${csvName("sessions", app.timeZone, cut)}"\`,
+              "X-Total-Count": String(total),
+              "X-Rows": String(items.length),
             },
           });
         }),
@@ -185943,7 +185999,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/actions/record-collection.server.ts": "0a426750 generated",
   "src/generated/actions/record-collection.ts": "07868952 generated",
   "src/generated/activity.server.ts": "8429d119 generated",
-  "src/generated/api.server.ts": "a8c07040 generated",
+  "src/generated/api.server.ts": "2df4f94c generated",
   "src/generated/app.ts": "9c6df4b4 generated",
   "src/generated/appointment.import.server.ts": "4fc0336d generated",
   "src/generated/appointment.import.ts": "f0eeac85 generated",
@@ -186209,7 +186265,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/api/v1/sessions/$id.ts": "56ae2808 generated",
   "src/routes/api/v1/sessions/imports.$id.ts": "83a8e73a generated",
   "src/routes/api/v1/sessions/index.ts": "09b974c2 generated",
-  "src/routes/api/v1/sessions[.]csv.ts": "d8e61020 generated",
+  "src/routes/api/v1/sessions[.]csv.ts": "86310d71 generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/appointments/$id.tsx": "8390eb2c generated",
   "src/routes/appointments/index.tsx": "aeeba468 generated",
