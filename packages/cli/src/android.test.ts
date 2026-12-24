@@ -55,16 +55,16 @@ test.each([false, true])(
       ...(push ? [`${res}/drawable/ic_notification.xml`] : []),
     ]) {
       const open: string[] = [];
-      const rest = read(path).replace(
-        /<(\/?)([\w-]+)((?:\s+[\w:-]+="[^"<]*")*)\s*(\/?)>|<!--.*?-->|<\?xml .*?\?>/gs,
-        (_, end, tag, _attributes, self) => {
-          if (end) expect(open.pop(), path).toBe(tag);
-          else if (tag && !self) open.push(tag);
-          return "";
-        },
+      // The file piece by piece: a comment or the first line, a tag, text, or a stray < or >.
+      const pieces = read(path).matchAll(
+        /<!--.*?-->|<\?xml .*?\?>|<(\/?)([\w-]+)(?:\s+[\w:-]+="[^"<]*")*\s*(\/?)>|[^<>]+|[<>]/gs,
       );
+      for (const [piece, end, tag, self] of pieces) {
+        expect(piece, path).not.toMatch(/^[<>]$/);
+        if (end) expect(open.pop(), path).toBe(tag);
+        else if (tag && !self) open.push(tag);
+      }
       expect(open, path).toEqual([]);
-      expect(rest, path).not.toMatch(/[<>]/);
     }
 
     const again = await android("--url", "https://other.example.com");
