@@ -2,9 +2,11 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import {
+  type ColumnFill,
   copyKeptColumns,
   dropTakenColumn,
   dropTakenTablesSql,
+  fillColumns,
   generateApp,
   inTurn,
   quoteReferences,
@@ -95,6 +97,8 @@ export interface MigrationPlan {
   models?: { from: string; to: string }[];
   /** A choice field's values that go, and what the records holding them get ("" clears). */
   values?: { model: string; field: string; from: string; to: string }[];
+  /** An undo's required columns, and what records without a value get (fillColumns). */
+  fill?: ColumnFill[];
   /** Apply the migration to the dev database now. */
   apply: boolean;
   /** Set by the tools: the migration was applied to the dev database, or applying it failed. */
@@ -613,7 +617,13 @@ function migrate(
     const file = join(dir, "drizzle", `${tag}.sql`);
     const from = before && join(dir, "drizzle", "meta", `${before.slice(0, 4)}_snapshot.json`);
     const sql = quoteReferences(treeText(file));
-    writeTreeFile(file, from && existsSync(from) ? copyKeptColumns(sql, treeText(from)) : sql);
+    writeTreeFile(
+      file,
+      fillColumns(
+        from && existsSync(from) ? copyKeptColumns(sql, treeText(from)) : sql,
+        migration?.fill,
+      ),
+    );
   }
   // Records holding a choice value that goes get the new one: in the new migration, or in one of
   // its own when the schema did not change (a choice is stored as text).

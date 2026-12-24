@@ -1,4 +1,4 @@
-import { plural, snake } from "@smithable/core";
+import { type FieldIR, plural, snake } from "@smithable/core";
 
 /**
  * The SQL table and column of a model's field, as the generated Drizzle schema names them.
@@ -49,6 +49,84 @@ export function copyKeptColumns(sql: string, before: string): string {
       return `INSERT INTO \`__new_${table}\`(${kept.join(", ")}) SELECT ${kept.join(", ")} FROM \`${table}\`;`;
     },
   );
+}
+
+/** A required column of an undo, and the SQL value records without one get; none: they stay empty. */
+export interface ColumnFill {
+  table: string;
+  column: string;
+  value?: string;
+}
+
+/**
+ * What a record without a value gets in a required column that comes back, as SQL: the field's
+ * default, else an empty text, 0, no, an empty list. Undefined where nothing stands for "empty" (a date, a picture, a reference)
+ * or two records may not hold the same: the column then lets records be without one.
+ */
+export function emptyValue(field: FieldIR): string | undefined {
+  if (field.type.kind === "relation" || field.unique || field.sequence) return undefined;
+  const type = field.type.kind === "choice" ? "choice" : field.type.name;
+  if (field.default !== undefined) {
+    if (type === "datetime") return String(Date.parse(String(field.default)));
+    if (type === "money") return String(Math.round(Number(field.default) * 100));
+    return typeof field.default === "string"
+      ? `'${field.default.replaceAll("'", "''")}'`
+      : String(Number(field.default));
+  }
+  switch (type) {
+    case "int":
+    case "money":
+    case "decimal":
+    case "bool":
+      return "0";
+    case "pictures":
+    case "files":
+      return "'[]'";
+    case "date":
+    case "datetime":
+    case "picture":
+    case "file":
+    case "sound":
+      return undefined;
+    default:
+      return "''";
+  }
+}
+
+/**
+ * drizzle-kit's SQL with the required columns of an undo filled where a record has no value: a
+ * published app's records lost theirs, or were made without, and SQLite stops at a required
+ * column with none. The development database never shows it: its values come back from its copy.
+ */
+export function fillColumns(sql: string, fills: ColumnFill[] = []): string {
+  let filled = sql;
+  for (const { table, column, value } of fills) {
+    filled = filled.replace(
+      new RegExp(`(ALTER TABLE \`${table}\` ADD \`${column}\` \\w+) NOT NULL`, "g"),
+      (_, add: string) => (value === undefined ? add : `${add} DEFAULT ${value} NOT NULL`),
+    );
+    if (value === undefined)
+      filled = filled.replace(
+        new RegExp(
+          `(CREATE TABLE \`__new_${table}\` \\([^;]*?\\t\`${column}\` \\w+) NOT NULL`,
+          "g",
+        ),
+        (_, before: string) => before,
+      );
+    else
+      filled = filled.replace(
+        new RegExp(
+          `(INSERT INTO \`__new_${table}\`\\([^)]*\\) SELECT )([^;]*?)( FROM \`${table}\`;)`,
+          "g",
+        ),
+        (_, into: string, select: string, from: string) =>
+          `${into}${select
+            .split(", ")
+            .map((c) => (c === `"${column}"` ? `coalesce(${c}, ${value})` : c))
+            .join(", ")}${from}`,
+      );
+  }
+  return filled;
 }
 
 /**

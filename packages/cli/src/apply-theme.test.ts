@@ -103,7 +103,7 @@ test("create/use is one checkpoint; retry, no-op and one-step undo preserve tran
   ).toBe(0);
   expect(head(dir)).toBe(committed);
   expect(vi.mocked(generate)).toHaveBeenCalledTimes(1);
-  expect(undo(dir, captureIo())).toBe(0);
+  expect(await undo(dir, captureIo())).toBe(0);
   expect(existsSync(join(dir, "themes", "paper.yml"))).toBe(false);
   expect(readFileSync(join(dir, "smithable.ux.yml"), "utf8")).toContain("preset: modern");
   const redoIo = captureIo();
@@ -257,7 +257,7 @@ test("a fresh generated project initializes history only for a real Apply", asyn
   expect(projectRevision(dir)).not.toBe(before);
   expect(git(dir, ["rev-list", "--count", "HEAD"]).out).toBe("2");
   expect(readFileSync(join(dir, "smithable.ux.yml"), "utf8")).toContain("preset: paper");
-  expect(undo(dir, captureIo())).toBe(0);
+  expect(await undo(dir, captureIo())).toBe(0);
   expect(existsSync(join(dir, "themes/paper.yml"))).toBe(false);
 });
 
@@ -374,7 +374,7 @@ test("a look's guarded undo goes through after a sign-in, and keeps the records 
   signedIn.close();
   const io = captureIo();
   const guard = { change: head(dir), revision: projectRevision(dir) };
-  expect(undo(dir, io, guard, { requirePreview: true }), io.stderr).toBe(0);
+  expect(await undo(dir, io, guard, { requirePreview: true }), io.stderr).toBe(0);
   expect(readFileSync(join(dir, "smithable.ux.yml"), "utf8")).toContain("modern");
   const kept = new DatabaseSync(path);
   expect(kept.prepare("SELECT id FROM sessions").all()).toEqual([

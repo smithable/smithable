@@ -11,11 +11,15 @@ import {
 import {
   databasePath,
   hasSnapshot,
+  restoreApplied,
   restoreDatabase,
   type SnapshotRows,
+  snapshotDatabase,
   snapshotRows,
 } from "./database.js";
+import { runTools } from "./generate.js";
 import {
+  discardChanges,
   git,
   gitRead,
   nextChangeNumber,
@@ -29,7 +33,6 @@ import { isManaged, managedOnDisk, SPEC_FILES, showAt, validateManaged } from ".
 import {
   type FilesPlan,
   type LockedOperation,
-  lostFields,
   type Outcome,
   runFilesChange,
   withOperationMutation,
@@ -42,11 +45,12 @@ import {
   runtimeDependencyBackup,
 } from "./op-recovery.js";
 import { loadPlugins } from "./plugins.js";
-import { ProjectBusyError, ProjectLockError, withProjectMutationSync } from "./project-mutation.js";
+import { ProjectBusyError, ProjectLockError, withProjectMutation } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
 import { mayBeAnother, undoneNames } from "./recorded-steps.js";
 import { reopenScratchForCleanup, scratchDir, sealScratch, treeText } from "./secrets.js";
 import { changeTree, copyCoderPackages, removeTree } from "./tree-files.js";
+import { carriesMigration, takenBack, undoMigration } from "./undo-forward.js";
 import { undoLookFields } from "./undo-look-fields.js";
 import { installing } from "./vite-cache.js";
 
@@ -309,7 +313,7 @@ async function undoChangeLocked(
   const kept = keptAfter(dir, files, target.sha);
   if (kept !== undefined) files[SPEC_FILES.kept] = kept;
   const spec = files["smithable.yml"];
-  const lost = spec === undefined || spec === null ? [] : lostFieldsOf(dir, spec);
+  const { effects, lost } = recordsAfter(dir, target.sha, spec);
   if (flags.check) {
     io.out(
       `Safe to undo "${target.subject}".${lost.length ? ` It deletes the ${lost.join(", ")} ${lost.length === 1 ? "column" : "columns"} and the values in ${lost.length === 1 ? "it" : "them"}, so it asks first.` : ""}\n`,
@@ -321,6 +325,8 @@ async function undoChangeLocked(
     io,
     {
       files,
+      effects,
+      lost,
       subject: `Revert "smithable: ${target.subject}"`,
       body: `This reverts commit ${target.sha}.`,
       description: `Undid: ${target.subject}`,
@@ -422,24 +428,34 @@ export function revertedFiles(
   return { files };
 }
 
-/** The stored fields the project has now that the text has not. */
-function lostFieldsOf(dir: string, text: string): string[] {
+/** What the records go through when a change is taken back and the spec is this text (takenBack). */
+function recordsAfter(
+  dir: string,
+  sha: string,
+  text: string | null | undefined,
+): ReturnType<typeof takenBack> {
+  const none = { effects: [], lost: [] };
+  if (text === undefined || text === null) return none;
   const plugins = loadPlugins(dir);
   const now = validateSpec(
     { path: "smithable.yml", text: treeText(join(dir, "smithable.yml")) },
     { plugins },
   ).ir;
   const then = validateSpec({ path: "smithable.yml", text }, { plugins }).ir;
-  return now && then ? lostFields(now, then) : [];
+  return now && then ? takenBack(dir, sha, now, then) : none;
 }
 
 /**
  * Whether the change is taken out as a new change even when it is the newest: a version applied
  * whose copy of the database is gone, or that had none to copy and has a database now
  * (apply-old-version.md §6). Reverting its commit would put
- * back the code and migrations from before it over a database migrated past them.
+ * back the code and migrations from before it over a database migrated past them. So is any
+ * operation with a migration whose copy is gone: the values it deletes are asked about there.
  */
 function forwardOnly(dir: string, change: Change): boolean {
+  const copied = change.snapshot !== undefined && hasSnapshot(dir, change.snapshot);
+  if (change.op && !copied && existsSync(databasePath(dir)) && carriesMigration(dir, change.sha))
+    return true;
   if (change.op !== "restoreVersion") return false;
   // No database when it was applied, and one since: it was made on the applied schema.
   if (change.snapshot === undefined) return existsSync(databasePath(dir));
@@ -459,23 +475,24 @@ export async function undoLatest(dir: string, io: Io, flags: UndoFlags = {}): Pr
 /**
  * `smithable undo`: reverts the most recent operation that is not undone yet. The revert is
  * a new commit, so an undo can itself be undone with Git. The dev database goes back to
- * its snapshot from before the operation.
+ * its snapshot from before the operation. The operation's migration stays, with one after it that
+ * takes it back (revertForward).
  */
-export function undo(
+export async function undo(
   dir: string,
   io: Io,
   guard?: { change: string; revision: string; onResult?: (revision: string) => void },
   flags: UndoFlags = {},
   expectedChange?: string,
-): number {
+): Promise<number> {
   try {
-    return withProjectMutationSync(dir, (root) => {
+    return await withProjectMutation(dir, async (root) => {
       if (!recoverRuntime(root, io)) return 1;
       if (guard && projectRevision(root) !== guard.revision) {
         io.err("Another change came between. The look picker's changes were left in history.\n");
         return 1;
       }
-      const result = undoLocked(root, io, flags, guard?.change ?? expectedChange);
+      const result = await undoLocked(root, io, flags, guard?.change ?? expectedChange);
       if (result === 0 && !flags.check) guard?.onResult?.(projectRevision(root));
       return result;
     });
@@ -486,7 +503,12 @@ export function undo(
   }
 }
 
-function undoLocked(dir: string, io: Io, flags: UndoFlags, expectedChange?: string): number {
+async function undoLocked(
+  dir: string,
+  io: Io,
+  flags: UndoFlags,
+  expectedChange?: string,
+): Promise<number> {
   if (!ownRepository(dir)) {
     io.err("There is nothing to undo: this project has no history yet.\n");
     return 1;
@@ -570,9 +592,12 @@ function undoLocked(dir: string, io: Io, flags: UndoFlags, expectedChange?: stri
     return 1;
   }
   const touched = git(dir, ["show", "--name-only", "--format=", target.sha]).out.split("\n");
+  const forward = !target.runtime && carriesMigration(dir, target.sha);
   const packages = touched.includes("package.json") || touched.includes("pnpm-lock.yaml");
   if (target.runtime && (packages || touched.includes("pnpm-workspace.yaml"))) {
     if (!undoRuntimePackages(dir, io, target)) return 1;
+  } else if (forward) {
+    if (!(await revertForward(dir, io, target, touched.filter(Boolean)))) return 1;
   } else {
     // Git's own message for the revert, with the change number its commit takes like any other.
     const number = nextChangeNumber(dir);
@@ -589,7 +614,10 @@ function undoLocked(dir: string, io: Io, flags: UndoFlags, expectedChange?: stri
     if (packages && installing(dir, () => exec("pnpm", ["install", "--silent"], dir)) !== 0)
       io.err("Reinstalling the packages failed: run pnpm install.\n");
   }
-  const restored = target.snapshot ? restoreDatabase(dir, target.snapshot) : false;
+  // Forward, it is back already, with the undo's migration in its list.
+  const restored =
+    target.snapshot !== undefined &&
+    (forward ? hasSnapshot(dir, target.snapshot) : restoreDatabase(dir, target.snapshot));
   if (restored) flags.onRestored?.();
   if (flags.outcome) flags.outcome.summary = `Undid: ${target.subject}.`;
   io.out(
@@ -597,6 +625,65 @@ function undoLocked(dir: string, io: Io, flags: UndoFlags, expectedChange?: stri
       (restored ? "Restart the dev server if it is running.\n" : ""),
   );
   return 0;
+}
+
+/**
+ * Reverts the newest change's files but not its migration, which a published app may have applied: a
+ * new one takes it back. In development it runs on the copy from before the change, after
+ * the change's own, so it has run on real records before anyone publishes it; then the copy is put
+ * back once more with both listed as applied, and no value is lost here. All of it or nothing.
+ */
+async function revertForward(
+  dir: string,
+  io: Io,
+  target: Change,
+  touched: string[],
+): Promise<boolean> {
+  const id = randomUUID();
+  const database = existsSync(databasePath(dir));
+  const copy = target.snapshot && hasSnapshot(dir, target.snapshot) ? target.snapshot : undefined;
+  const snapshot = database && snapshotDatabase(dir, id);
+  const fail = (why: string) => {
+    git(dir, ["revert", "--quit"]);
+    const back = discardChanges(dir);
+    if (snapshot) restoreDatabase(dir, id);
+    io.err(
+      `${why} ${back ? "Nothing was undone." : "Its files could not all be put back: look at git status, then commit or discard them."}\n`,
+    );
+    return false;
+  };
+  if (!beginOp(dir, { id, snapshot, importing: false })) {
+    io.err("The undo could not start: the project changed. Nothing was undone.\n");
+    return false;
+  }
+  try {
+    const revert = git(dir, ["revert", "--no-commit", target.sha]);
+    if (!revert.ok)
+      return fail(
+        `Cannot undo "${target.subject}": a later change edited the same part. Undo that one first.`,
+      );
+    if (!git(dir, ["revert", "--quit"]).ok || !git(dir, ["checkout", "HEAD", "--", "drizzle"]).ok)
+      return fail("The change's migration could not be kept.");
+    if (copy) restoreDatabase(dir, copy);
+    const name = `undo_${target.sha.slice(0, 7)}`;
+    const plan = undoMigration(dir, target.sha, name, database);
+    if ((await runTools(dir, io, plan, [...touched, "src/db/schema.ts"])) !== 0)
+      return fail("The migration that takes the change back failed.");
+    if (copy && !restoreApplied(dir, copy))
+      return fail("The development database could not be put back.");
+    git(dir, ["add", "-A"]);
+    const commit = git(dir, [
+      "commit",
+      "-q",
+      "-m",
+      `Revert "smithable: ${target.subject}"\n\nThis reverts commit ${target.sha}.\n`,
+    ]);
+    return commit.ok || fail(`Could not commit the undo: ${commit.out}`);
+  } catch (error) {
+    return fail(`The undo stopped (${error instanceof Error ? error.message : String(error)}).`);
+  } finally {
+    endOp(dir);
+  }
 }
 
 /** Stage the revert under the mutation lock, retaining the current runtime until commit. */

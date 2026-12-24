@@ -10,6 +10,7 @@ import {
   copyKeptColumns,
   dropTakenColumn,
   dropTakenTables,
+  fillColumns,
   goneFirst,
   inSnapshot,
   inTurn,
@@ -152,7 +153,7 @@ export async function createMigration(
     let base = JSON.stringify(prev);
     const diff = async (from: string, to: Snapshot) =>
       (await api.generateSQLiteMigration(JSON.parse(from) as Snapshot, to)).map((s) =>
-        copyKeptColumns(quoteReferences(s), from),
+        fillColumns(copyKeptColumns(quoteReferences(s), from), migration.fill),
       );
     const first = base;
     for (const m of inTurn(migration.models ?? [], undefined, (name) => inSnapshot(first, name))) {
