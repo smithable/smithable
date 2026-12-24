@@ -84,10 +84,10 @@ export const pagesSection: SpecSection<"pages"> = {
     ...pageOperations,
     ...PATTERN_KINDS.flatMap((k) => PAGE_PATTERNS[k].operations ?? []),
   ],
-  follow(spec, effect, ir) {
+  follow(spec, effect, ir, written) {
     // Each page follows through its pattern: a search, a tile, an onboarding step.
     const notes: string[] = [];
-    for (const page of ir.pages) {
+    for (const page of written.pages) {
       const followed = patternInfo(page).follow(spec, effect, ir);
       if (followed && "refusal" in followed) return followed;
       if (followed) notes.push(followed.note);

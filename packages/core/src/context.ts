@@ -37,6 +37,8 @@ export class ParseContext {
   private readonly symbols = new Map<SymbolKind, Set<string>>();
   private readonly references: Reference[] = [];
   private readonly marks = new Map<string, At>();
+  /** Where the plugins' keys start: what a plugin added carries the place of its key. */
+  private readonly pluginKeys = new Set<number>();
   /** A language file's texts may be empty: not translated yet (docs/design/languages.md §2). */
   emptyTexts = false;
 
@@ -100,14 +102,21 @@ export class ParseContext {
 
   /**
    * Every reference written as a scalar of its own (a key, a list item, a value), with its place
-   * in the text: what a rename of a model or a page rewrites (rename.ts).
+   * in the text: what a rename of a model or a page rewrites (rename.ts). Not those in what a
+   * plugin added, which the text does not hold.
    */
   nameReferences(): NameReference[] {
     const found: NameReference[] = [];
     for (const { kind, name, at } of this.references)
-      if (isScalar(at) && at.range)
+      if (isScalar(at) && at.range && !this.pluginKeys.has(at.range[0]))
         found.push({ kind, name, start: at.range[0], end: at.range[1] });
     return found;
+  }
+
+  /** Gives a node a plugin added the place of the plugin's key: its problems are reported there. */
+  placeAtPlugin(node: { range?: unknown }, key: Scalar.Parsed): void {
+    node.range = key.range;
+    this.pluginKeys.add(key.range[0]);
   }
 
   /** Remembers where something was written, for checks that run after parsing. */

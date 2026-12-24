@@ -1,6 +1,6 @@
 # A version on the plugin interface, and `follow` for a plugin (design)
 
-Status: 2026-12-23, a design; nothing here is built. It adds two members to `SpecPlugin`, `for` and `follow`. The interface as it is stands in [plugin-interface.md](plugin-interface.md) and is not repeated here. What §1 says happens today was run against the engine of that day, except where it says "read".
+Status: 2026-12-24, a design; of its build steps (§4) step 1 is built, and §1 says how it was before that. It adds two members to `SpecPlugin`, `for` and `follow`. The interface as it is stands in [plugin-interface.md](plugin-interface.md) and is not repeated here. What §1 says happens today was run against the engine of that day, except where it says "read".
 
 **Checkout only.** Both members are read where a plugin is loaded: the CLI, the MCP server and local Studio. Hosted workspaces stay without plugins: they load none, so nothing here runs there, and nothing here is a step towards it.
 
@@ -34,6 +34,8 @@ The person cannot get round the refused rename one step at a time: with the sect
 So `follow` alone is not enough. The first and the last row fail before any plugin would be asked, and need step 1 of §4.
 
 ## 2. `for`: the version a plugin is made for
+
+**Built** (step 2 of §4), except the last row of the table below, which comes with `follow`.
 
 ```ts
 /** The version of the plugin interface this plugin is written for. */
@@ -110,7 +112,7 @@ Each is one change with its own tests, in this order. Steps 1 and 3 mend faults 
 |---|---|---|
 | 1 | What a plugin added is not looked for in the text. `applyPlugins` reports the entries and fields it added; a reference inside them is left out of what `renameReferences` rewrites, and a built-in `follow` may look them up in the IR but does not edit them or refuse for them. | In §1's example `renameModel` no longer says `Could not rename`: it is refused at the plugin's section, as in the `patch` row. `renameField` with the expanded action is refused there too, not with `is not a mapping`. A plugin whose key is also the name of a model keeps its key when that model is renamed. |
 | 2 | `for`, `PLUGIN_INTERFACE` and `PLUGIN_INTERFACE_OLDEST`, both 1, and the refusals of §2 but the last, in `resolvePlugin`. `smithable teach` asks for `for: 1`. The spec document says what the number promises. | A test for each row of the table in §2 but the last; a plugin without `for` still loads. |
-| 3 | Studio's tab says why a plugin did not load. Today the import in `usePlugins` (`apps/studio/src/engine.ts`) has no answer to a failure, so the tab waits for its plugins for ever (read, not run). | A plugin that is refused shows its message in the tab, the same as in the CLI. |
+| 3 | **Built.** Studio's tab says why a plugin did not load. Before, the import in `usePlugins` (`apps/studio/src/engine.ts`) had no answer to a failure, so the tab waited for its plugins for ever (read, not run). | A plugin that is refused shows its message in the tab, the same as in the CLI. |
 | 4 | A function in core that writes a changed value into a section only where it differs (§3, point 3). Nothing calls it yet. | Tests for a text, a renamed key, a list item, a key added and one removed, in block and in flow style; every comment outside the changed place is kept. |
 | 5 | A function in core that compares what plugins store before and after, with an operation's renames counted (§3, point 5). Nothing calls it yet. | Tests: a renamed target with a fixed model name passes, a name made from the value is reported, and so is a dropped field. |
 | 6 | `follow` and `PluginEffect`, called from `runOperation` with steps 4 and 5; `PLUGIN_INTERFACE` becomes 2, and the last row of §2's table. | §1's example with a `follow`: both renames go through with the section in step and its comments kept, the removal is refused with the plugin's words, and `CustomerPoint` is refused. A `follow` that throws refuses the operation. A plugin with `for: 1` behaves as before. |

@@ -27,7 +27,14 @@ export interface SpecSection<K extends SectionKey = SectionKey> {
   operations?: AnyOperation[];
   /**
    * Keeps this section in step with what an operation did elsewhere (a field renamed or
-   * removed), or refuses the change when something here still needs what went away.
+   * removed), or refuses the change when something here still needs what went away. It goes
+   * through the entries of `written`, the spec without what plugins added (writtenSpec): `ir` has
+   * those too, to look a name up in, but they are not in the text to edit or refuse for.
    */
-  follow?(spec: YamlEditor, effect: Effect, ir: SpecIR): Refusal | Note | undefined;
+  follow?(
+    spec: YamlEditor,
+    effect: Effect,
+    ir: SpecIR,
+    written: SpecIR,
+  ): Refusal | Note | undefined;
 }

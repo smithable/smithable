@@ -5533,6 +5533,7 @@ try {
         const stages = new Set();
         let drafted = false;
         let refused = false;
+        let asked = [];
         for (let i = 0; ; i++) {
           const project = await (await fetch(`${other}/api/project`)).json();
           const making = project.making;
@@ -5548,6 +5549,7 @@ try {
           )
             throw new Error(`making says ${JSON.stringify(making).slice(0, 200)}`);
           stages.add(making.stage);
+          if (making.assumptions?.length) asked = making.assumptions.map((a) => a.question);
           // Once the model has answered, the draft's files are there for "What it does".
           if (making.files?.spec?.includes("Lotus Pilates")) drafted = true;
           if (!refused) {
@@ -5563,7 +5565,24 @@ try {
         if (!stages.size) throw new Error("Studio never said the app was being made");
         if (!drafted) throw new Error("the draft's files were never shown while it was built");
         if (!refused) throw new Error("a change was let through while the app was being made");
-        await seen.finally(() => watcher.close());
+        try {
+          await seen;
+          // The draft's questions are the finished app's, not the placeholder's (T5222).
+          if (!asked.length) throw new Error("the draft left nothing for Smith to ask");
+          await watcher.waitForFunction(
+            (want) => {
+              const kept = JSON.parse(sessionStorage.getItem("smithable:assumptions") ?? "null");
+              return (
+                kept?.app === "Lotus Pilates" &&
+                JSON.stringify(kept.assumptions.map((a) => a.question)) === want
+              );
+            },
+            JSON.stringify(asked),
+            { timeout: 15000 * P },
+          );
+        } finally {
+          await watcher.close();
+        }
         await notStartedAgain(other, pool);
       },
     );
