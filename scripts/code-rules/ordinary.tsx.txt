@@ -119,3 +119,15 @@ export const twoSites = (request: Request) => {
   }
   return new Response("x");
 };
+export const twoListsThrown = (request: Request, readers: string[], writers: string[]) => {
+  if (!readers.includes(request.headers.get("origin") ?? "")) throw new Error("unknown site");
+  if (!writers.includes(request.headers.get("origin") ?? "")) return new Response("read only", { status: 403, headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } });
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } });
+};
+export const twoSitesThrown = (request: Request) => {
+  if (request.headers.get("origin") !== "https://example.com") {
+    if (request.headers.get("origin") !== "https://example.org") throw new Error("unknown site");
+    return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } });
+  }
+  return new Response("x");
+};

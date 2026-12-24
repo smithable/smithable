@@ -279,13 +279,9 @@ export const CODE_RULES: Rule[] = [
             },
             ...[
               `${ORIGIN_READ} { ... } else { ... }`,
+              // To the scanner `{ ... }` is also a lone statement without braces.
               `${ORIGIN_READ} { ... ${ORIGIN_READ} { ... } ... }`,
-              `${ORIGIN_READ} { ... ${ORIGIN_READ} return ...; ... }`,
-              ...["return ...;", "{ ... }"].flatMap((then) =>
-                ["return ...;", "{ ... }"].map(
-                  (next) => `${ORIGIN_READ} ${then}\n...\n${ORIGIN_READ} ${next}`,
-                ),
-              ),
+              `${ORIGIN_READ} { ... }\n...\n${ORIGIN_READ} { ... }`,
             ].map((pattern) => ({ "pattern-not-inside": pattern })),
           ],
         },
