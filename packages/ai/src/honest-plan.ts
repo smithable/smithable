@@ -147,10 +147,16 @@ export function namedAfter(before: Named, answer: PlanAnswer, steps: readonly st
   // Every part left must be sure to have its place, and no work says which part it is for. Work named
   // now takes the place of the earlier work: a part this answer does not speak of has lost its own,
   // and of several left each keeps its own only where every earlier place is kept. A part that is new
-  // beside another has none that is sure to be its own.
+  // beside another has none that is sure to be its own, nor have two that one earlier part became.
   const among = (parts: readonly { wants: string }[], wants: string) =>
     parts.some((part) => sameWords(part.wants, wants));
-  const fresh = left.some(({ part, wants }) => !part && !among(before.gaps, wants));
+  const earlier = ({ part, wants }: (typeof left)[number]) =>
+    part ? Number(part) - 1 : before.gaps.findIndex((gap) => sameWords(gap.wants, wants));
+  const fresh = left.some(
+    (one) =>
+      earlier(one) < 0 ||
+      left.some((two) => earlier(two) === earlier(one) && !sameWords(two.wants, one.wants)),
+  );
   const kept =
     new Set(before.work.map(({ at }) => at)).size >= before.gaps.length &&
     before.work.every((old) => old.at && work.some(({ at }) => at === old.at));

@@ -144,6 +144,14 @@ describe("an action whose code nobody has written", () => {
     expect(rest(operations(owner, check), { ...adds, leaves: [{ part: 1 }] })?.places).toHaveLength(
       1,
     );
+    // Nor when two parts now both say they are the one before.
+    const them = step("addAction", { action: "sendFax", intent: "Fax them." });
+    const parts = ["Fax owners", "Fax customers"].map((wants) => ({ part: 1, wants }));
+    const split = { ...operations(owner), leaves: parts, work: [] };
+    expect(rest(operations(owner, them), split)).toBeUndefined();
+    expect(rest(operations(owner, them), { ...split, work: [faxed] })).toBeUndefined();
+    const same = { ...split, leaves: [parts[0], parts[0]] };
+    expect(rest(operations(owner, them), same)?.places).toHaveLength(1);
     // Nor when the earlier answer had no work at all.
     const bare = { ...operations(owner), leaves: [{ wants: "a siren" }, { wants: "a flag" }] };
     expect(rest(bare, { ...numbered, work: [logged] })).toBeUndefined();
