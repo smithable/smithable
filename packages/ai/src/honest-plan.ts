@@ -145,9 +145,9 @@ export function namedAfter(before: Named, answer: PlanAnswer, steps: readonly st
   if (!gaps.length) return NOTHING_NAMED;
   const work = workOf(answer);
   // Every part left must be sure to have its place, and no work says which part it is for. Work named
-  // now takes the place of the earlier work: a part this answer does not speak of has lost its own,
-  // and of several left each keeps its own only where every earlier place is kept. A part that is new
-  // beside another has none that is sure to be its own, nor have two that one earlier part became.
+  // now takes the place of the earlier work, so it is sure only for one part that is left alone.
+  // Several keep the earlier work where this answer names none, but a part that is new beside another
+  // has none there, nor have two that one earlier part became.
   const among = (parts: readonly { wants: string }[], wants: string) =>
     parts.some((part) => sameWords(part.wants, wants));
   const earlier = ({ part, wants }: (typeof left)[number]) =>
@@ -157,14 +157,9 @@ export function namedAfter(before: Named, answer: PlanAnswer, steps: readonly st
       earlier(one) < 0 ||
       left.some((two) => earlier(two) === earlier(one) && !sameWords(two.wants, one.wants)),
   );
-  const kept =
-    new Set(before.work.map(({ at }) => at)).size >= before.gaps.length &&
-    before.work.every((old) => old.at && work.some(({ at }) => at === old.at));
   const unspoken = silent.some(({ wants }) => !among(left, wants));
   const several = before.gaps.length > 0 && gaps.length > 1;
-  const lost = work.length
-    ? unspoken || (several && (fresh || !kept))
-    : several && fresh && before.work.length > 0;
+  const lost = work.length ? unspoken || several : several && fresh && before.work.length > 0;
   // It stands while any part is left: which of them a later answer means is not sure from its words.
   const short = before.short || lost || list(answer.leaves).some((item) => fields(item).short);
   const lacks = short ? { short: true as const } : {};

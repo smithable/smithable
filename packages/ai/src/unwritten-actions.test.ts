@@ -124,7 +124,7 @@ describe("an action whose code nobody has written", () => {
     const placed = { does: "Ask.", place: "action", at: "action:checkWebsites", steps: [check] };
     // A part that is new beside it: which of the two the places are for is not said.
     expect(rest(operations(owner, check), { ...spoken, work: [faxed, placed] })).toBeUndefined();
-    // Two parts by number: two places may both be for the first, and are sure only when kept.
+    // Two parts by number: two places may both be for the first, whatever they are called.
     const numbered = { ...operations(owner), leaves: [{ part: 1 }, { part: 2 }] };
     const log = step("addAction", { action: "logChecks", intent: "Keep each check." });
     const logged = { does: "Log.", place: "action", at: "action:logChecks", steps: [log] };
@@ -132,7 +132,9 @@ describe("an action whose code nobody has written", () => {
       rest(operations(owner, check, fax), { ...numbered, work })?.places.map(({ at }) => at);
     expect(two(placed, logged)).toBeUndefined();
     expect(two(faxed, faxed)).toBeUndefined();
-    expect(two(placed, faxed)).toEqual(["action:checkWebsites", "action:sendFax"]);
+    expect(two(placed, { ...faxed, does: "Ask each website." })).toBeUndefined();
+    // Named by the answer that left them out, and no other work since: that is sure.
+    expect(two()).toEqual(["action:checkWebsites", "action:sendFax"]);
     // Nor when it does the one part and does not speak of the other, whose work it replaces.
     const settled = [{ part: 2, by: ["addField"] }];
     const silent = { ...operations(owner), settled, work: [logged] };
@@ -161,7 +163,6 @@ describe("an action whose code nobody has written", () => {
         { ...numbered, leaves: [{ part: 1 }], work: [logged] },
       )?.places,
     ).toHaveLength(1);
-    expect(two(placed, logged, faxed)).toHaveLength(3);
     // One answer that names the part itself, in the action's own words.
     const once = { ...both, leaves: [{ wants, why: "It needs code." }, left], work: [faxed] };
     expect(rest(once)).toBeUndefined();
