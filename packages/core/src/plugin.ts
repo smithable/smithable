@@ -19,6 +19,31 @@ export type Patch =
   | { add: "section"; page: string; section: string; value?: unknown }
   | { add: "menu"; page: string; menu?: string; position?: number };
 
+/**
+ * What an operation did elsewhere in the spec, as a plugin's `follow` is told it: the renames and
+ * removals its section may name. Not an operation's own Effect, which also has what is meant for
+ * the host or for a migration. A kind added here puts PLUGIN_INTERFACE up by one.
+ */
+export type PluginEffect =
+  | {
+      kind: "rename-model" | "rename-page" | "rename-action" | "rename-query";
+      from: string;
+      to: string;
+    }
+  | { kind: "rename-field"; model: string; from: string; to: string }
+  | { kind: "remove-field"; model: string; field: string }
+  | { kind: "remove-page"; page: string }
+  | { kind: "remove-section"; page: string; section: string }
+  | { kind: "remove-action"; action: string }
+  | { kind: "remove-query"; query: string };
+
+/**
+ * A plugin's answer to an effect: its section's new value, with a note for the confirmation if
+ * there is something to say; why the change cannot be made; or nothing, when it is no concern of
+ * the section's.
+ */
+export type PluginFollowed = { value: unknown; note?: string } | { refusal: string } | undefined;
+
 export interface SpecPlugin {
   /** The version of the plugin interface it is written for (PLUGIN_INTERFACE). Missing is 1. */
   for?: number;
@@ -43,6 +68,12 @@ export interface SpecPlugin {
    * prefixed with the plugin's key ("newsletter:addList").
    */
   operations?: AnyOperation[];
+  /**
+   * Keeps the section's value in step with a rename or a removal elsewhere in the spec (since
+   * version 2). Pure, like `expand`. The value is a copy; what comes back is written only where
+   * it differs.
+   */
+  follow?(value: unknown, effect: PluginEffect): PluginFollowed;
   /** The section in plain language for Builder's "Your app", one sentence per item. */
   summarize?(value: unknown): string[];
 }
@@ -64,9 +95,9 @@ export const PLUGIN_API: PluginApi = { OperationError, didYouMean, identifier, k
 /**
  * The version of the plugin interface, which a plugin's `for` names: a number of its own, neither
  * the engine's version nor the spec's. It goes up by one with every change a plugin can notice, an
- * addition too. docs/spec/v0.1.md says what it promises.
+ * addition too. docs/spec/v0.1.md says what it promises. 2 added `follow`.
  */
-export const PLUGIN_INTERFACE = 1;
+export const PLUGIN_INTERFACE = 2;
 
 /**
  * The oldest version the engine still runs. It moves only when something a plugin used is taken
