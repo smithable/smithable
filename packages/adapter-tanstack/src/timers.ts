@@ -12,6 +12,7 @@ import {
   type SpecIR,
   type TimerIR,
 } from "@smithable/core";
+import { askedFields } from "./actions/asked.js";
 import { actionNames } from "./actions.js";
 import { wantedCode, wantedSql } from "./data/helpers.js";
 import {
@@ -559,7 +560,7 @@ function recordRun(
     return "skipped";
   }
   // The claim and the due time checked again inside the action's own write (T2245).
-  await ${a.run}(${actor}, id, owned);`);
+  await ${a.run}(${actor}, id, ${!run.custom && askedFields(run).length ? "null, " : ""}owned);`);
   }
   if (told)
     steps.push(`  db.transaction((tx) => {

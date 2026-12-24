@@ -39,6 +39,7 @@ import {
   askedKeys,
   askOptions,
   fitsCode,
+  timed,
   whenKeys,
   whenNamesViewer,
 } from "./asked.js";
@@ -75,6 +76,8 @@ export function standardActionModule(
       dataKey(modelNamed(ir, action.on).fields.find((f) => f.name === name) as FieldIR),
     ),
   );
+  // The timers load it while the model's own module still loads: its fields are read when asked for.
+  const timed = ir.timers.some((x) => x.run === action.name);
   // The ordinary form omits by-app fields. The action can ask for them using the same
   // column refinements on the settable schema, which makes them optional for ordinary writes.
   const asks = asked.length
@@ -90,9 +93,9 @@ export const ${a.askUi}: ModelUi = {
   pluralLabel: ${JSON.stringify(t.action(action))},
   titleField: "id",
   columns: [],
-  fields: [
+  ${timed ? "get fields() { return" : "fields:"} [
 ${asked.map((x) => `    ...${named(x.model).ui}.fields.filter((f) => f.name === ${JSON.stringify(x.field)}).map((f) => ({ ...f, ${x.key === x.field ? (x.model === action.on && action.set.some((v) => [v.field, dataKey(modelNamed(ir, action.on).fields.find((f) => f.name === v.field) as FieldIR)].includes(x.field)) ? "locked: undefined, " : "") : `name: ${JSON.stringify(x.key)}, `}${x.fieldSpec.byApp ? "byApp: false, " : ""}text: ${JSON.stringify(labelText(x))} }))${required.has(x.key) ? ".map((f) => ({ ...f, required: true }))" : ""},`).join("\n")}
-  ],
+  ]${timed ? "; }" : ""},
   sections: ${literal(
     [...new Set(asked.filter((x) => x.key !== x.field).map((x) => x.model))].map((m) => ({
       name: m,
@@ -200,7 +203,17 @@ export function standardActionServer(
     const scalar = field.type.kind === "scalar" ? field.type.name : field.type.kind;
     if ("asked" in v) {
       const stored = dataKey(field);
-      return `${stored}: asked[${JSON.stringify(key === v.field ? stored : `${target.name}.${stored}`)}],`;
+      const own = key === v.field;
+      const name = JSON.stringify(own ? stored : `${target.name}.${stored}`);
+      if (!timed(action, ir)) return `${stored}: asked[${name}],`;
+      // Nobody asked: as if the action did not name it, so no key at all (an empty one would hide a
+      // default from the rules). A copy carries over what copies do, and an edit needs something to save.
+      const kept = action.copy
+        ? !field.byApp && copied(model).includes(stored)
+        : action.set.every((x) => "asked" in x);
+      return own && kept
+        ? `${stored}: asked ? asked[${name}] : row.${stored},`
+        : `...(asked && { ${stored}: asked[${name}] }),`;
     }
     // ME(): the signed-in person who pressed the button (an action is never a visitor's).
     if ("me" in v) return `${field.name}Id: personOf(viewer),`;
@@ -237,15 +250,18 @@ export function standardActionServer(
   const usesF = all.some((v) => v.includes("F."));
   const asked = askedFields(action).length > 0;
   const askedParam = asked ? `, asked: z.output<typeof ${a.asks}>` : "";
+  const askedOrNobody = `${askedParam}${asked && timed(action, ir) ? " | null" : ""}`;
   const askedArg = asked ? ", asked" : "";
   const label = inert(n.label.toLowerCase());
   const title = titleField(model);
   // The writes of one record's plan, inside a transaction ("tx"), each with its audit line,
   // returning what was written.
-  const setFields = JSON.stringify([
+  const given = JSON.stringify(action.set.filter((v) => !("asked" in v)).map((v) => v.field));
+  const allSet = JSON.stringify([
     ...action.set.map((v) => v.field),
     ...(action.asksRequired ?? []),
   ]);
+  const setFields = timed(action, ir) && given !== allSet ? `asked ? ${allSet} : ${given}` : allSet;
   // Who is told (outgoing mail, integrations.md §4.1b), in the same transaction.
   const tell = (m: string, what: string, record: string, before = "") =>
     toldAbout(ir, m)
@@ -310,7 +326,7 @@ ${asked ? 'import type { z } from "zod";\n' : ""}
 type Row = NonNullable<Awaited<ReturnType<typeof ${n.data}.get>>>;
 ${UNCHANGED}
 /** The ${label}'s new values (only the fields the action sets${asked ? " and asks for" : ""})${adds.length ? " and the records it adds" : ""}, worked out on it as it was. */
-function plan(${all.some((v) => v.includes("viewer")) ? "viewer" : "_viewer"}: Viewer | null, row: Row${askedParam}) {
+function plan(${all.some((v) => v.includes("viewer")) ? "viewer" : "_viewer"}: Viewer | null, row: Row${askedOrNobody}) {
   return {
     id: row.id,${checksLoaded(model) ? "\n    // As the page loads it, its formulas worked out: what a rule on a computed field reads.\n    loaded: row as Record<string, unknown>," : ""}${adds.length && addressOwned(model) ? `\n    // Whose the records it adds are: this record's address (support-portal-path.md §2).\n    source: row.${model.ownedBy},` : ""}
     values: ${n.settable}.partial().parse({
@@ -331,7 +347,7 @@ ${adds[i]?.values.map((v) => `      ${v}`).join("\n")}
 }
 
 /** Runs the "${action.name}" action on the ${label} as the viewer${asked ? ", with what was asked" : ""}. */
-export async function ${a.run}(viewer: Viewer | null, id: number${askedParam}, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+export async function ${a.run}(viewer: Viewer | null, id: number${askedOrNobody}, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
   // The record as stored before it is read: a change from here to the write refuses the action.
   const seen = db.select().from(${n.table}).where(eq(${n.table}.id, id)).get();
   const row = await ${n.data}.get(viewer, id);
@@ -587,7 +603,7 @@ ${lists.map((l) => `import { ${l.ln.schema} } from "${l.ln.module}.schema";\n${l
 ${asked ? 'import type { z } from "zod";\n' : ""}
 ${UNCHANGED}
 /** Makes a copy of the ${inert(n.label.toLowerCase())} as the viewer${asked ? ", with what was asked" : ""}; returns the copy's id. */
-export async function ${a.run}(viewer: Viewer | null, id: number${asked ? `, asked: z.output<typeof ${a.asks}>` : ""}, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void): Promise<number> {
+export async function ${a.run}(viewer: Viewer | null, id: number${asked ? `, asked: z.output<typeof ${a.asks}>${timed(action, ir) ? " | null" : ""}` : ""}, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void): Promise<number> {
   // The record as stored before it is read: a change from here to the write refuses the copy.
   const seen = db.select().from(${n.table}).where(eq(${n.table}.id, id)).get();${lists
     .map(
