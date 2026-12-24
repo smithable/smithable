@@ -24,7 +24,7 @@ import {
   type Within,
 } from "../../shared.js";
 import { type Favorites, filterCode } from "./filters.js";
-import { listed, PAGE, pagedArgs, queryOf, READ_KEY, readingOf } from "./rows.js";
+import { listed, PAGE, pagedArgs, pageOrder, queryOf, READ_KEY, readingOf } from "./rows.js";
 
 /** A searchable list's server function and route options: the search text is in the URL. */
 export function searchCode(
@@ -118,7 +118,7 @@ export function searchCode(
       : "undefined";
     const view = favorites === "all";
     const by = ordered ? (order ? `order ?? ${order}` : "order") : (order ?? "undefined");
-    const paged = `await ${n.data}.page(viewer, where, ${by}, ${pagedArgs(reads)})`;
+    const paged = `await ${n.data}.page(viewer, where, ${pageOrder(by)}, ${pagedArgs(reads)})`;
     const keys = ["q", "sort", ...filtering.names];
     return {
       fn: `

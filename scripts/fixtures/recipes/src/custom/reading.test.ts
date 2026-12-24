@@ -1,7 +1,7 @@
 // The records around one in its list (docs/design/reading-view.md §5): the list's own order, filter,
 // search and rule, whichever record is asked about.
-import { and, eq, like, type SQL, sql } from "drizzle-orm";
-import { beforeAll, expect, test } from "vitest";
+import { and, eq, gt, like, type SQL, sql } from "drizzle-orm";
+import { beforeAll, expect, onTestFinished, test } from "vitest";
 import { db } from "#/db";
 import { recipes, steps, user } from "#/db/schema";
 import { recipeData } from "#/generated/recipe.server";
@@ -187,4 +187,36 @@ test("a list by a text: the table and the view in one order, as people sort it, 
   // With the list's own filter off, as Read on its page has it: there for the member, not a visitor.
   const theirs = await recipeData.around(member, draft?.id, undefined, order);
   expect(theirs?.rows.some((row) => row.id === draft?.id)).toBe(true);
+});
+
+test("a long list by a text, each record of another recipe: a visitor's page and view, one order", async () => {
+  // More records than a query takes ids (32,766): each names its own recipe, every third a draft.
+  const many = 33_000;
+  // The other tests share the database.
+  onTestFinished(() => {
+    db.delete(steps).where(gt(steps.recipeId, 1_000_000)).run();
+    db.delete(recipes).where(gt(recipes.id, 1_000_000)).run();
+  });
+  db.run(sql`with recursive n(i) as (select 1 union all select i + 1 from n where i < ${many})
+    insert into ${recipes} (id, title, status, owner_id, created_at, updated_at) select 1000000 + i, 'Long ' || i, iif(i % 3, 'published', 'draft'), ${member.id}, 0, 0 from n`);
+  db.run(sql`with recursive n(i) as (select 1 union all select i + 1 from n where i < ${many})
+    insert into ${steps} (recipe_id, owner_id, text, ready, created_at, updated_at) select 1000000 + i, ${member.id}, 'Word ' || cast(${many} - i as integer), 1, 0, 0 from n`);
+  const words = like(steps.text, "Word %");
+  const order = { by: "text" };
+  const first = await stepData.page(null, words, order);
+  expect(first.total).toBe(many);
+  expect(first.rows.map((row) => row.text)).toEqual(
+    Array.from({ length: 50 }, (_, i) => `Word ${i}`),
+  );
+  const view = await stepData.around(null, undefined, words, order);
+  expect(view?.total).toBe(many);
+  expect(view?.rows.map((row) => row.id)).toEqual(first.rows.slice(0, 21).map((row) => row.id));
+  // The last page is of the last batch: a draft's title is hidden there as on the first.
+  const last = await stepData.page(null, words, order, many / 50);
+  for (const row of [...first.rows, ...last.rows]) {
+    const published = (row.recipeId - 1_000_000) % 3 !== 0;
+    expect(Boolean(row.recipe)).toBe(published);
+  }
+  const named = await stepData.around(null, last.rows.at(-1)?.id, words, order);
+  expect(named?.rows.at(-1)?.text).toBe(`Word ${many - 1}`);
 });

@@ -2583,11 +2583,17 @@ function sortedFunction(c: PageBlock): string {
    */
   async sorted(viewer: Viewer | null, where: SQL | undefined, { by, descending }: { by: string; descending?: boolean }) {
     if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
-    const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
+    const all = await db.query.${n.tableKey}.findMany({
       where: and(${self}.readable(viewer), where),${withClause(listWith, "      ")}
       orderBy: (t, { desc }) => desc(t.id),
-    }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
-    ${asListed("rows", "return sortRows(", ", by, descending)")}
+    });
+    // Some at a time: what the viewer may see of them is asked by id, and a query takes only so many.
+    const some = Array.from({ length: Math.ceil(all.length / 500) }, (_, i) => all.slice(i * 500, (i + 1) * 500));
+    const listed = some.flatMap((batch) => {
+      const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, batch);${ownedAuto ? "\n      const rows = found.map((row) => shownTo(viewer, row));" : ""}
+      ${asListed("rows", "return ")}
+    });
+    return sortRows(listed, by, descending);
   },
 `;
 }

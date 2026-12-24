@@ -237,8 +237,9 @@ there the screen is not kept on.
   the list's own read, with the same rule for this viewer and the same filters and order, equal values as
   the list has them, twenty at a time. The table and the view have one order, the server's: the table does not
   sort its page once more. Records without a value come last. A list by a text or a computed field, which no
-  query sorts as people do ("Part 2" before "Part 10"), is sorted whole on the server, for each page and each
-  twenty. A record is never looked up first and checked afterwards, so the
+  query sorts as people do ("Part 2" before "Part 10"), is sorted whole on the server, once for each page and each
+  twenty; what the viewer may see of its records is asked some hundreds at a time, however long the list
+  is. A record is never looked up first and checked afterwards, so the
   answer for one the viewer may not read is the same as for one that does not exist. The count is the
   list's own.
 - The view holds on to the record, not to its number in the list: one that is added or taken away

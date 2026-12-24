@@ -180,7 +180,10 @@ test("a list without a view is generated as before", () => {
 test("a list sorted by a text has one order, the server's, for its table and its view", () => {
   const files = app(fixture("smithable.ux.yml"));
   const content = file(files, "src/routes/shelf/index.tsx") ?? "";
-  expect(content).toMatch(/recipeData\.page\(viewer, where, \{ by: "title" \}, /);
+  expect(content).toContain(
+    // The view's own call sorts the list once, in `around`.
+    'recipeData.page(viewer, where, data.around ? undefined : { by: "title" }, ',
+  );
   expect(content).toContain('recipeData.around(viewer, data.at, where, { by: "title" })');
   // The table shows the rows as they came; without a view it sorts its page itself, as before.
   expect(content).toContain("rows={rows}");
@@ -194,7 +197,10 @@ test("a list sorted by a text has one order, the server's, for its table and its
   const steps = file(files, list) ?? "";
   expect(steps).toContain("rows={rows}");
   expect(steps).not.toContain("sortRows");
-  expect(file(files, "src/generated/step.server.ts")).not.toContain("async sorted(");
+  const plain = app(
+    "smithableUx: 0.1\npages:\n  steps: { table: { sort: place, read: { text: text } } }\n",
+  );
+  expect(file(plain, "src/generated/step.server.ts")).not.toContain("async sorted(");
 });
 
 test("a list sorted by a computed field is sorted by the server too, the largest first when said", () => {

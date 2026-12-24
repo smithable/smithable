@@ -4,7 +4,7 @@ defaultAccess: shared
 roles:
   member: { pages: all }
 public:
-  pages: [recipes, albums, steps, shelf]
+  pages: [recipes, albums, steps, shelf, words]
   read:
     - Recipe: { where: { status: published } }
     - Step: { where: { ready: true } }
