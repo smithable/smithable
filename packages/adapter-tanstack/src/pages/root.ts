@@ -180,6 +180,8 @@ export function rootRoute(
   const live = liveModels(ir, auth).length > 0;
   // Browser push (notifications.md §4): the Notifications part under the person's name.
   const pushing = pushEntries(ir, auth).length > 0;
+  // The manifest is asked for with the page's cookies: a browser leaves them out otherwise, and a
+  // demo would count each page load as a new visitor (server.mjs).
   // A home screen's icon: a raster logo as it is, else the tile's PNG (an SVG is not taken there).
   const touchIcon =
     t.logoSrc && !/\.svg(\?|$)/.test(t.logoSrc) ? t.logoSrc : "/apple-touch-icon.png";
@@ -397,7 +399,7 @@ export const Route = createRootRoute({
     ],
     links: [
       { rel: "stylesheet", href: appCss },
-      { rel: "manifest", href: "/manifest.webmanifest" },
+      { rel: "manifest", href: "/manifest.webmanifest", crossOrigin: "use-credentials" },
       { rel: "apple-touch-icon", href: ${JSON.stringify(touchIcon)} },
       ${literal(t.icon)},
     ],

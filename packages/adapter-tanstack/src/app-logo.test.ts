@@ -154,7 +154,7 @@ test("every app has a manifest and home screen icons; without a logo the tile is
   expect(made.background_color).toMatch(/^#[0-9a-f]{6}$/);
   expect(made.icons.at(-1)).toMatchObject({ src: "/icon-512.png", purpose: "maskable" });
   expect(file("src/routes/__root.tsx")).toContain(
-    '{ rel: "manifest", href: "/manifest.webmanifest" }',
+    '{ rel: "manifest", href: "/manifest.webmanifest", crossOrigin: "use-credentials" }',
   );
   expect(file("src/routes/icon-512[.]png.ts")).toContain("iconResponse");
   // The worker is push's alone.

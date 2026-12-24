@@ -188,7 +188,7 @@ $ smithable android --url https://crm.example.com
 Wrote android/, an Android project named com.example.crm that opens https://crm.example.com. The name cannot change once the app is in Google Play.
 ```
 
-It opens the app full screen in the phone's own browser (a Trusted Web Activity), so what people see is always the published app, and it needs a connection as the app does. `--package` gives it another name. The project is an ordinary one for Android Studio, written once and then yours; its `README.md` says how to build and sign it.
+It opens the app full screen in the phone's own browser (a Trusted Web Activity), so what people see is always the published app, and it needs a connection as the app does. `--package` gives it another name. It asks to show notifications only when the app sends push notifications at that time. The project is an ordinary one for Android Studio, written once and then yours; its `README.md` says how to build and sign it.
 
 The phone shows an address bar until the site names the certificate the Android app is signed with. Write that file with the certificate's SHA-256 fingerprint, commit it and publish the app again:
 

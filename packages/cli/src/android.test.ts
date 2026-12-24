@@ -5,15 +5,17 @@ import { run } from "./cli.js";
 import { tempDir } from "./test-dir.js";
 
 /** Runs `smithable android` in an app of this name; what it said, and its files. */
-function project(name = "Harbour Kiosk") {
+function project(name = "Harbour Kiosk", push = false) {
   const dir = tempDir("android-");
   writeFileSync(
     join(dir, "smithable.yml"),
-    `smithable: 0.1\napp: { name: ${JSON.stringify(name)} }\nmodels:\n  Item: { fields: { name: string! } }\npages:\n  items: { crud: Item }\n`,
+    `smithable: 0.1\napp: { name: ${JSON.stringify(name)} }\nmodels:\n  Item: { fields: { name: string! } }\npages:\n  items: { crud: Item }\n${push ? "outgoing:\n  itemIn: { when: Item created, to: push, recipient: admin }\n" : ""}`,
   );
   writeFileSync(
     join(dir, "smithable.auth.yml"),
-    "smithableAuth: 0.1\nsignIn: none\npublic: { pages: [items], read: [Item] }\n",
+    push
+      ? "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\nroles: { admin: {} }\n"
+      : "smithableAuth: 0.1\nsignIn: none\npublic: { pages: [items], read: [Item] }\n",
   );
   const android = async (...args: string[]) => {
     const said: string[] = [];
@@ -30,42 +32,64 @@ const FIRST = Array(32).fill("AB").join(":");
 const SECOND = Array(32).fill("0C").join(":");
 const LINKS = "public/.well-known/assetlinks.json";
 
-test("writes a project that opens the app's address, named from it, once", async () => {
-  const { android, read } = project(`Anna's "Fish & Chips"`);
-  expect((await android("--url", "https://app.my-shop.com/")).status).toBe(0);
-  expect(read("android/app/build.gradle.kts")).toContain('applicationId = "com.my_shop.app"');
-  const manifest = read("android/app/src/main/AndroidManifest.xml");
-  expect(manifest).toContain('android:value="https://app.my-shop.com/"');
-  expect(manifest).toContain('android:host="app.my-shop.com"');
-  const strings = read("android/app/src/main/res/values/strings.xml");
-  expect(strings).toContain(">Anna\\'s \\&quot;Fish &amp; Chips\\&quot;<");
-  expect(read("android/.gitignore")).toContain("*.jks");
-  // Every tag that opens closes, in each XML file.
-  const res = "android/app/src/main/res";
-  for (const path of [
-    "android/app/src/main/AndroidManifest.xml",
-    ...["strings", "colors", "styles"].map((f) => `${res}/values/${f}.xml`),
-    `${res}/mipmap-anydpi/ic_launcher.xml`,
-    `${res}/drawable/ic_foreground.xml`,
-    `${res}/drawable/ic_notification.xml`,
-  ]) {
-    const open: string[] = [];
-    const rest = read(path).replace(
-      /<(\/?)([\w-]+)((?:\s+[\w:-]+="[^"<]*")*)\s*(\/?)>|<!--.*?-->|<\?xml .*?\?>/gs,
-      (_, end, tag, _attributes, self) => {
-        if (end) expect(open.pop(), path).toBe(tag);
-        else if (tag && !self) open.push(tag);
-        return "";
-      },
-    );
-    expect(open, path).toEqual([]);
-    expect(rest, path).not.toMatch(/[<>]/);
-  }
+test.each([false, true])(
+  "writes a project that opens the app's address, named from it, once (push: %s)",
+  async (push) => {
+    const { android, read } = project(`Anna's "Fish & Chips"`, push);
+    const first = await android("--url", "https://app.my-shop.com/");
+    expect(first.status, first.said).toBe(0);
+    expect(read("android/app/build.gradle.kts")).toContain('applicationId = "com.my_shop.app"');
+    const manifest = read("android/app/src/main/AndroidManifest.xml");
+    expect(manifest).toContain('android:value="https://app.my-shop.com/"');
+    expect(manifest).toContain('android:host="app.my-shop.com"');
+    const strings = read("android/app/src/main/res/values/strings.xml");
+    expect(strings).toContain(">Anna\\'s \\&quot;Fish &amp; Chips\\&quot;<");
+    expect(read("android/.gitignore")).toContain("*.jks");
+    // Every tag that opens closes, in each XML file.
+    const res = "android/app/src/main/res";
+    for (const path of [
+      "android/app/src/main/AndroidManifest.xml",
+      ...["strings", "colors", "styles"].map((f) => `${res}/values/${f}.xml`),
+      `${res}/mipmap-anydpi/ic_launcher.xml`,
+      `${res}/drawable/ic_foreground.xml`,
+      ...(push ? [`${res}/drawable/ic_notification.xml`] : []),
+    ]) {
+      const open: string[] = [];
+      const rest = read(path).replace(
+        /<(\/?)([\w-]+)((?:\s+[\w:-]+="[^"<]*")*)\s*(\/?)>|<!--.*?-->|<\?xml .*?\?>/gs,
+        (_, end, tag, _attributes, self) => {
+          if (end) expect(open.pop(), path).toBe(tag);
+          else if (tag && !self) open.push(tag);
+          return "";
+        },
+      );
+      expect(open, path).toEqual([]);
+      expect(rest, path).not.toMatch(/[<>]/);
+    }
 
-  const again = await android("--url", "https://other.example.com");
-  expect(again.status).toBe(1);
-  expect(again.said).toContain("yours to change");
-  expect(read("android/app/src/main/AndroidManifest.xml")).toBe(manifest);
+    const again = await android("--url", "https://other.example.com");
+    expect(again.status).toBe(1);
+    expect(again.said).toContain("yours to change");
+    expect(read("android/app/src/main/AndroidManifest.xml")).toBe(manifest);
+  },
+);
+
+test("the project asks to show notifications only when the app sends any", async () => {
+  const parts = [
+    "POST_NOTIFICATIONS",
+    "DelegationService",
+    "NotificationPermissionRequestActivity",
+  ];
+  for (const push of [false, true]) {
+    const { dir, android, read } = project("Harbour", push);
+    const made = await android("--url", "https://app.example.com");
+    expect(made.status, made.said).toBe(0);
+    const manifest = read("android/app/src/main/AndroidManifest.xml");
+    for (const part of parts) expect(manifest.includes(part), part).toBe(push);
+    const icon = "android/app/src/main/res/drawable/ic_notification.xml";
+    expect(existsSync(join(dir, icon))).toBe(push);
+    expect(read("android/README.md").includes("push notifications later")).toBe(!push);
+  }
 });
 
 test("a package takes no word of Java's and starts no part with a digit; its own name is checked", async () => {

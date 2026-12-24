@@ -5,7 +5,7 @@
 // proof, public/.well-known/assetlinks.json, which goes out with the next publish.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { appMark } from "@smithable/adapter-tanstack";
+import { appMark, pushEntries } from "@smithable/adapter-tanstack";
 import type { Io } from "./io.js";
 import { changeTree } from "./tree-files.js";
 import { loadSpec } from "./validate.js";
@@ -52,7 +52,7 @@ export function android(
     io.err("android/ is there already, and is yours to change. Remove it to have it made again.\n");
     return 1;
   }
-  const { ir, ux, content, themes } = loadSpec(dir, io);
+  const { ir, auth, ux, content, themes } = loadSpec(dir, io);
   if (!ir) return 1;
   const mark = appMark(ir, {
     ...(ux ? { ux } : {}),
@@ -60,11 +60,9 @@ export function android(
     ...(themes ? { themes } : {}),
   });
   changeTree(
-    Object.entries(androidProject(ir.app.name, site, id, mark)).map(([path, data]) => ({
-      path: join(dir, "android", path),
-      data,
-      fresh: true,
-    })),
+    Object.entries(
+      androidProject(ir.app.name, site, id, mark, pushEntries(ir, auth).length > 0),
+    ).map(([path, data]) => ({ path: join(dir, "android", path), data, fresh: true })),
   );
   io.out(
     `Wrote android/, an Android project named ${id} that opens ${site.origin}. The name cannot change once the app is in Google Play.\n\nandroid/README.md says how to build and sign it. Then, with the signing certificate's SHA-256:\n\n  smithable android --fingerprint <SHA-256>\n`,
@@ -192,6 +190,8 @@ export function androidProject(
   site: URL,
   id: string,
   mark: ReturnType<typeof appMark>,
+  /** Whether the app sends push notifications: only then does the project ask to show them. */
+  push: boolean,
 ): Record<string, string> {
   const statement = JSON.stringify([
     {
@@ -259,10 +259,14 @@ dependencies {
 `,
     "app/src/main/AndroidManifest.xml": `<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-
+${
+  push
+    ? `
     <!-- Asked for only when someone turns a notification on in the app. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-
+`
+    : ""
+}
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
@@ -304,7 +308,9 @@ dependencies {
                 <data android:scheme="https" android:host="${site.hostname}" />
             </intent-filter>
         </activity>
-
+${
+  push
+    ? `
         <!-- The site's push notifications, shown as the app's own. -->
         <service
             android:name="com.google.androidbrowserhelper.trusted.DelegationService"
@@ -318,7 +324,9 @@ dependencies {
             </intent-filter>
         </service>
         <activity android:name="com.google.androidbrowserhelper.trusted.NotificationPermissionRequestActivity" />
-    </application>
+`
+    : ""
+}    </application>
 </manifest>
 `,
     "app/src/main/res/values/strings.xml": `<?xml version="1.0" encoding="utf-8"?>
@@ -348,7 +356,11 @@ dependencies {
 `,
     // Of 108, a launcher shows the middle 72 and promises only a circle of 66.
     "app/src/main/res/drawable/ic_foreground.xml": vector(108, mark.path(108, 44), mark.ink),
-    "app/src/main/res/drawable/ic_notification.xml": vector(24, mark.path(24, 20), "#ffffff"),
+    ...(push
+      ? {
+          "app/src/main/res/drawable/ic_notification.xml": vector(24, mark.path(24, 20), "#ffffff"),
+        }
+      : {}),
     "README.md": `# ${name} for Android
 
 This project opens ${site.origin} full screen in the phone's own browser (a Trusted Web Activity). What people see is the published app, so a change to it needs no new Android version. The project is an ordinary one and yours to change; nothing writes to it again.
@@ -378,7 +390,15 @@ It writes \`${LINKS}\`. Commit it and publish the app. Which fingerprint:
 
 Several are given with a comma between, or one run at a time: each is added to those there.
 
-## Before Google Play
+${
+  push
+    ? ""
+    : `## If the app sends push notifications later
+
+It sent none when this project was made, so the project does not ask to show any. Move \`android/\` aside and run \`smithable android --url ${site.origin} --package ${id}\` again: the new project has the notification permission and the parts that show them, to copy over.
+
+`
+}## Before Google Play
 
 - Publish from your own developer account.
 - A new personal account needs a closed test first, with 12 testers for 14 days.
