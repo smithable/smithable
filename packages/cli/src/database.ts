@@ -135,9 +135,11 @@ function snapshotRowsHere(dir: string, id: string): SnapshotRows {
 
 /**
  * Whether the dev database's list of applied migrations has its end once more and the snapshot's list
- * is the whole beginning of it: putting that snapshot back is a way out. Reads both, changes neither.
+ * is the whole beginning of it: putting that snapshot back is a way out. Not when one of the `known`
+ * migrations was never applied: it was added by hand since, and Undo of the change would clash with it.
+ * Reads both, changes neither.
  */
-function snapshotBeforeRepeatHere(dir: string, id: string): boolean {
+function snapshotBeforeRepeatHere(dir: string, id: string, known: number): boolean {
   const applied = (path: string) => {
     const db = new DatabaseSync(path, { readOnly: true, timeout: BUSY_MS });
     try {
@@ -154,6 +156,7 @@ function snapshotBeforeRepeatHere(dir: string, id: string): boolean {
     const again = repeatedEnd(now);
     return (
       again !== undefined &&
+      known <= again.length &&
       before.length <= again.length &&
       before.every(
         (row, i) =>

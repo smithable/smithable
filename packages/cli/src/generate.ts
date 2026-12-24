@@ -99,8 +99,11 @@ export interface MigrationPlan {
   apply: boolean;
   /** Set by the tools: the migration was applied to the dev database, or applying it failed. */
   outcome?: "applied" | "failed";
-  /** Set by the tools: refused since the applied list has its end twice (repeated-migrations.ts). */
-  repeated?: boolean;
+  /**
+   * Set by the tools when the refusal is that the applied list has its end twice
+   * (repeated-migrations.ts): how many migrations the journal had before this change.
+   */
+  repeated?: number;
 }
 
 /** `smithable generate [dir]`: writes the app for the spec in `dir`. */
@@ -396,9 +399,10 @@ export async function runTools(
     return code === 0;
   };
   // In this process, or in the project worker when this one holds a secret (T991).
+  let known = 0;
   const steps = stepsFor(dir, {
     err: (text) => {
-      if (migration && text.includes(`(${REPEATED_MIGRATIONS})`)) migration.repeated = true;
+      if (migration && text.includes(`(${REPEATED_MIGRATIONS})`)) migration.repeated = known;
       io.err(text);
     },
   });
@@ -433,7 +437,6 @@ export async function runTools(
       ...migrationOutputs(dir, journal).filter((path) => !existing?.has(path)),
     ]);
     try {
-      let known: number;
       try {
         known = journalEntries(journal).length;
       } catch (error) {

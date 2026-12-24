@@ -150,9 +150,11 @@ test("a copy is a way out only when it is from before the migration came twice",
     db.close();
   };
   const copy = (id: string) => join(dir, "data/.smithable/snapshots", `${id}.db`);
-  for (const [now, before, helps] of [
+  for (const [now, before, helps, known = 2] of [
     ["a b b", "a", true],
-    ["a b c b c", "a b", true],
+    ["a b c b c", "a b", true, 3],
+    // A migration was waiting before the refused change.
+    ["a b b", "a", false, 3],
     // Saved after it: the newest change is a later one.
     ["a b b", "a b b", false],
     ["a b b", "x", false],
@@ -160,14 +162,14 @@ test("a copy is a way out only when it is from before the migration came twice",
     // Nothing twice, or not as an end that came again.
     ["a b", "a", false],
     ["a a b", "a", false],
-  ] as const) {
+  ] as [string, string | undefined, boolean, number?][]) {
     put(databasePath(dir), now);
     put(copy("s"), before);
     const bytes = readFileSync(databasePath(dir));
-    expect(snapshotBeforeRepeat(dir, "s"), `${now} from ${before}`).toBe(helps);
+    expect(snapshotBeforeRepeat(dir, "s", known), `${now} from ${before}`).toBe(helps);
     expect(readFileSync(databasePath(dir)).equals(bytes)).toBe(true);
   }
-  expect(snapshotBeforeRepeat(dir, "gone")).toBe(false);
+  expect(snapshotBeforeRepeat(dir, "gone", 2)).toBe(false);
   expect(existsSync(copy("gone"))).toBe(false);
 });
 
