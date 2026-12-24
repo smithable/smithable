@@ -54,6 +54,7 @@ export function git(
   dir: string,
   args: string[],
   extraEnv?: NodeJS.ProcessEnv,
+  input?: Uint8Array,
 ): { ok: boolean; out: string } {
   const who = ["commit", "commit-tree", "revert", "tag"].includes(args[0] ?? "")
     ? identity(dir)
@@ -66,6 +67,7 @@ export function git(
   const result = spawnSync("git", [...SAFE_CONFIG, ...who, ...args], {
     cwd: dir,
     encoding: "utf8",
+    ...(input ? { input } : {}),
     ...childOptions({ ...process.env, GIT_CONFIG_NOSYSTEM: "1" }, extraEnv),
   });
   return { ok: result.status === 0, out: `${result.stdout}${result.stderr}`.trim() };
@@ -137,7 +139,7 @@ export function ensureRepository(dir: string): void {
   git(dir, ["commit", "-q", "-m", "smithable: start of history"]);
 }
 
-const ROUTE_TREE = "src/routeTree.gen.ts";
+export const ROUTE_TREE = "src/routeTree.gen.ts";
 
 /** Uncommitted changes, as `git status --short` lines. */
 export function uncommitted(dir: string): string[] {

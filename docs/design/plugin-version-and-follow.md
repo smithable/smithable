@@ -1,10 +1,10 @@
 # A version on the plugin interface, and `follow` for a plugin (design)
 
-Status: 2026-12-24, a design; of its build steps (§4) step 1 is built, and §1 says how it was before that. It adds two members to `SpecPlugin`, `for` and `follow`. The interface as it is stands in [plugin-interface.md](plugin-interface.md) and is not repeated here. What §1 says happens today was run against the engine of that day, except where it says "read".
+Status: 2026-12-24, built: every step of §4. §1 says how it was before that. It adds two members to `SpecPlugin`, `for` and `follow`. The interface as it is stands in [plugin-interface.md](plugin-interface.md) and is not repeated here. What §1 says was run against the engine of that day, except where it says "read".
 
 **Checkout only.** Both members are read where a plugin is loaded: the CLI, the MCP server and local Studio. Hosted workspaces stay without plugins: they load none, so nothing here runs there, and nothing here is a step towards it.
 
-## 1. What fails today
+## 1. What failed before
 
 A project has a plugin of its own, for a section that names a model and one of its fields:
 
@@ -35,7 +35,7 @@ So `follow` alone is not enough. The first and the last row fail before any plug
 
 ## 2. `for`: the version a plugin is made for
 
-**Built** (step 2 of §4), except the last row of the table below, which comes with `follow`.
+**Built** (steps 2 and 6 of §4).
 
 ```ts
 /** The version of the plugin interface this plugin is written for. */
@@ -63,17 +63,24 @@ It refuses and never only warns. A plugin's output is the spec's models and the 
 
 ## 3. `follow`: a plugin's value kept in step
 
+**Built** (step 6 of §4), in `packages/core/src/plugin-follow.ts`.
+
 ```ts
 /** Keeps the section's value in step with a rename or a removal elsewhere in the spec. */
 follow?(value: unknown, effect: PluginEffect): { value: unknown; note?: string } | { refusal: string } | undefined;
 
 export type PluginEffect =
-  | { kind: "rename-model" | "rename-page"; from: string; to: string }
+  | {
+      kind: "rename-model" | "rename-page" | "rename-action" | "rename-query";
+      from: string;
+      to: string;
+    }
   | { kind: "rename-field"; model: string; from: string; to: string }
   | { kind: "remove-field"; model: string; field: string }
   | { kind: "remove-page"; page: string }
   | { kind: "remove-section"; page: string; section: string }
-  | { kind: "remove-action"; action: string };
+  | { kind: "remove-action"; action: string }
+  | { kind: "remove-query"; query: string };
 ```
 
 The three answers are: here is the new value, with a note for the confirmation if there is something to say; the change cannot be made, and why; or nothing, when the effect does not concern the plugin. For the example:
@@ -102,7 +109,7 @@ It differs from a built-in section's `follow(spec, effect, ir)` in three ways, a
 
 - A plugin without `follow` works as today: a rename that breaks its expansion is refused at its section, and one that only its generated files notice goes through unseen. The teach prompt therefore asks for `follow` whenever the section names something in the spec.
 - A whole model taken out by an edit of the file gives no effect for the model itself. The spec is read again, and an expansion that names the model is an error at the plugin's section, as today.
-- An effect that does not exist yet, such as the rename of an action, reaches plugins when it is added to `PluginEffect`, which puts the version up by one.
+- An effect that does not exist yet reaches plugins when it is added to `PluginEffect`, which puts the version up by one.
 
 ## 4. Build steps
 
@@ -110,13 +117,13 @@ Each is one change with its own tests, in this order. Steps 1 and 3 mend faults 
 
 | Step | Change | Done when |
 |---|---|---|
-| 1 | What a plugin added is not looked for in the text. `applyPlugins` reports the entries and fields it added; a reference inside them is left out of what `renameReferences` rewrites, and a built-in `follow` may look them up in the IR but does not edit them or refuse for them. | In §1's example `renameModel` no longer says `Could not rename`: it is refused at the plugin's section, as in the `patch` row. `renameField` with the expanded action is refused there too, not with `is not a mapping`. A plugin whose key is also the name of a model keeps its key when that model is renamed. |
-| 2 | `for`, `PLUGIN_INTERFACE` and `PLUGIN_INTERFACE_OLDEST`, both 1, and the refusals of §2 but the last, in `resolvePlugin`. `smithable teach` asks for `for: 1`. The spec document says what the number promises. | A test for each row of the table in §2 but the last; a plugin without `for` still loads. |
+| 1 | **Built.** What a plugin added is not looked for in the text. `applyPlugins` reports the entries and fields it added; a reference inside them is left out of what `renameReferences` rewrites, and a built-in `follow` may look them up in the IR but does not edit them or refuse for them. | In §1's example `renameModel` no longer says `Could not rename`: it is refused at the plugin's section, as in the `patch` row. `renameField` with the expanded action is refused there too, not with `is not a mapping`. A plugin whose key is also the name of a model keeps its key when that model is renamed. |
+| 2 | **Built.** `for`, `PLUGIN_INTERFACE` and `PLUGIN_INTERFACE_OLDEST`, both 1, and the refusals of §2 but the last, in `resolvePlugin`. `smithable teach` asks for `for: 1`. The spec document says what the number promises. | A test for each row of the table in §2 but the last; a plugin without `for` still loads. |
 | 3 | **Built.** Studio's tab says why a plugin did not load. Before, the import in `usePlugins` (`apps/studio/src/engine.ts`) had no answer to a failure, so the tab waited for its plugins for ever (read, not run). | A plugin that is refused shows its message in the tab, the same as in the CLI. |
-| 4 | A function in core that writes a changed value into a section only where it differs (§3, point 3). Nothing calls it yet. | Tests for a text, a renamed key, a list item, a key added and one removed, in block and in flow style; every comment outside the changed place is kept. |
-| 5 | A function in core that compares what plugins store before and after, with an operation's renames counted (§3, point 5). Nothing calls it yet. | Tests: a renamed target with a fixed model name passes, a name made from the value is reported, and so is a dropped field. |
-| 6 | `follow` and `PluginEffect`, called from `runOperation` with steps 4 and 5; `PLUGIN_INTERFACE` becomes 2, and the last row of §2's table. | §1's example with a `follow`: both renames go through with the section in step and its comments kept, the removal is refused with the plugin's words, and `CustomerPoint` is refused. A `follow` that throws refuses the operation. A plugin with `for: 1` behaves as before. |
-| 7 | `smithable teach` asks for `for: 2`, and for a `follow` when the section names something in the spec, with the example here. The spec document, plugin-interface.md and the changelog say what is built. | A test finds both in the prompt, and a plugin with a `follow` passes the teach step of `scripts/test-apps.mjs`. |
+| 4 | **Built.** A function in core that writes a changed value into a section only where it differs (§3, point 3). | Tests for a text, a renamed key, a list item, a key added and one removed, in block and in flow style; every comment outside the changed place is kept. |
+| 5 | **Built.** A function in core that compares what plugins store before and after, with an operation's renames counted (§3, point 5). | Tests: a renamed target with a fixed model name passes, a name made from the value is reported, and so is a dropped field. |
+| 6 | **Built.** `follow` and `PluginEffect`, called from `runOperation` with steps 4 and 5; `PLUGIN_INTERFACE` becomes 2, and the last row of §2's table. | §1's example with a `follow`: both renames go through with the section in step and its comments kept, the removal is refused with the plugin's words, and `CustomerPoint` is refused. A `follow` that throws refuses the operation. A plugin with `for: 1` behaves as before. |
+| 7 | **Built.** `smithable teach` asks for `for: 2`, and for a `follow` when the section names something in the spec, with the example here. The spec document, plugin-interface.md and the changelog say what is built. | A test finds both in the prompt, and a plugin with a `follow` passes the teach step of `scripts/test-apps.mjs`. |
 
 ## 5. Open questions
 

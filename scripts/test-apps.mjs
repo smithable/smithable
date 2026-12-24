@@ -9,13 +9,13 @@ import { createDecipheriv, createECDH, createHash, createHmac, hkdfSync } from "
 import {
   appendFileSync,
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
-  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -47,6 +47,7 @@ import { APP_OFFSETS, APP_PORT, checkPorts, claimPort, devServerArgs } from "./p
 import { checkSignInButtons } from "./sign-in-checks.mjs";
 import { commitIn } from "./test-apps-commit.mjs";
 import { networkOnly, RETRIED, retriedNote } from "./test-apps-first-load.mjs";
+import { sweepKeptApps } from "./test-apps-sweep.mjs";
 import { upgradeFlow } from "./upgrade-flow.mjs";
 import { walkRecord } from "./walk-record.mjs";
 import { focusOn, wholeInWindow } from "./whole-in-window.mjs";
@@ -74,14 +75,7 @@ process.env.INCOMING_THREADS_SECRET = "threads-secret";
 process.env.INCOMING_THREADS_ADDRESS = "help@studio.example";
 /** Apps under test; removed at the end, kept for inspection only with SMITHABLE_KEEP_FAILED=1. */
 const dirs = [];
-// Apps kept by failed runs, once a day old: each failure keeps its app to look at, and they add up.
-for (const entry of readdirSync(tmpdir()).filter((e) => /^smithable-/.test(e))) {
-  const path = join(tmpdir(), entry);
-  try {
-    if (Date.now() - statSync(path).mtimeMs > 86400_000)
-      rmSync(path, { recursive: true, force: true });
-  } catch {}
-}
+sweepKeptApps();
 
 function step(name, fn) {
   try {
@@ -2818,6 +2812,49 @@ async function supportFlow(dir, base) {
     await works.first().waitFor({ timeout: 10000 * P });
     if ((await works.count()) !== 1)
       throw new Error(`the reply is in the conversation ${await works.count()} times`);
+    // Removing an agent: an open case may lose its assignee, a closed one needs somebody.
+    await signInAs(page, base, "agent");
+    await signInAs(page, base, "admin");
+    const [agent] = query(dir, "select id from user where name = 'Dev agent'");
+    const removing = page.getByRole("dialog");
+    const removeUser = removing.getByRole("button", { name: "Remove user" });
+    const assigned = async (status) => {
+      write(dir, `update support_cases set assignee_id = null where assignee_id = '${agent.id}'`);
+      write(
+        dir,
+        `update support_cases set status = '${status}', assignee_id = '${agent.id}' where id = ${id}`,
+      );
+      await open(page, `${base}/team`);
+      await page
+        .locator("tr", { hasText: "Dev agent" })
+        .getByRole("button", { name: "Remove" })
+        .filter({ visible: true })
+        .click();
+      await removing.getByText("1 case has Dev agent as assignee.").waitFor();
+    };
+    const waits = removing.getByText("Choose who takes these over, then remove.");
+    await assigned("open");
+    if ((await removeUser.isDisabled()) || (await waits.isVisible()))
+      throw new Error("removing an agent waits for someone to take an open case");
+    await assigned("closed");
+    if (!(await removeUser.isDisabled()) || !(await waits.isVisible()))
+      throw new Error("removing an agent does not wait for someone to take a closed case");
+    await removing
+      .getByRole("combobox", { name: "Give them to" })
+      .selectOption({ label: "Dev admin" });
+    await removeUser.click();
+    await page
+      .locator("tr", { hasText: "Dev agent" })
+      .waitFor({ state: "detached", timeout: 10000 * P });
+    const [taken] = query(
+      dir,
+      `select c.status, u.name from support_cases c left join user u on u.id = c.assignee_id where c.id = ${id}`,
+    );
+    if (taken.status !== "closed" || taken.name !== "Dev admin")
+      throw new Error(`the closed case after its agent was removed: ${JSON.stringify(taken)}`);
+    console.log(
+      "  ✓ support: removing an agent waits for someone to take their closed case, not an open one, and the case is theirs",
+    );
     console.log(
       "  ✓ support: a mail becomes a case and is acknowledged with its number, its attachment read by an agent alone; a delivery again, or two at once, makes one case; an agent's reply from the conversation, which the case page leads with, reaches the customer alone, in the thread; the customer's answer joins the case, once",
     );
@@ -12015,6 +12052,25 @@ for (const [index, example] of examples.entries()) {
         if (found.length) throw new Error(`a font as data in ${found.join(", ")}`);
       },
     );
+    step("the production build carries the validation library's messages in English only", () => {
+      // Each other language is known by its longest quoted text, as the library's own file has it.
+      const locales = join(dir, "node_modules/zod/v4/locales");
+      const texts = readdirSync(locales)
+        .filter((file) => /^[\w-]+\.js$/.test(file) && !/^(en|index)\.js$/.test(file))
+        .map((file) => {
+          const quoted = readFileSync(join(locales, file), "utf8").match(/"[^"\\\n]+"/g) ?? [];
+          const text = quoted.sort((a, b) => b.length - a.length)[0]?.slice(1, -1) ?? "";
+          return { file, text };
+        })
+        .filter(({ text }) => text.length > 11);
+      if (texts.length < 20) throw new Error(`only ${texts.length} languages to look for`);
+      const assets = join(dir, "dist/client/assets");
+      for (const asset of readdirSync(assets).filter((file) => file.endsWith(".js"))) {
+        const built = readFileSync(join(assets, asset), "utf8");
+        const found = texts.filter(({ text }) => built.includes(text)).map(({ file }) => file);
+        if (found.length) throw new Error(`${asset} has ${found.join(", ")}`);
+      }
+    });
     step("the production build carries no recorded sample picture that nothing in it names", () => {
       // Only pictures.json's samples may go; an app without that record keeps them all. The
       // examples have none, so the kiosk (whose /where page names one sample) gets the record
@@ -13255,6 +13311,42 @@ test("a key adding a posting names its poster, or is told to", async () => {
           }
         },
       );
+    // In a copy, which shares the packages: the app itself stays as the flows below expect it.
+    if (example === "support")
+      step(
+        "removing a member and merging records keep what a record requires as it is, in an app with a few kinds more",
+        () => {
+          const more = `${dir}-members`;
+          const own = join(repo, "scripts/fixtures/members-and-merge");
+          try {
+            cpSync(dir, more, {
+              recursive: true,
+              filter: (path) =>
+                !["node_modules", "data", ".git"].some((n) => path === join(dir, n)),
+            });
+            symlinkSync(join(dir, "node_modules"), join(more, "node_modules"));
+            const spec = join(more, "smithable.yml");
+            const kinds = readFileSync(join(own, "models.yml"), "utf8");
+            const asked = readFileSync(spec, "utf8")
+              .replace(/^models:\n/m, () => `models:\n${kinds}`)
+              .replace(
+                /^pages:\n/m,
+                "pages:\n  folders: { crud: Folder }\n  desks: { crud: Desk }\n  bills: { crud: Bill }\n",
+              )
+              .replace(/^actions:\n/m, "actions:\n  join: { merge: Folder }\n");
+            writeFileSync(spec, asked);
+            run("node", [cli, "generate", more], repo);
+            cpSync(
+              join(own, "members-and-merge.app-test.ts"),
+              join(more, "src/generated/members-and-merge.test.ts"),
+            );
+            run("pnpm", ["typecheck"], more);
+            run("pnpm", ["exec", "vitest", "run", "src/generated/members-and-merge.test.ts"], more);
+          } finally {
+            rmSync(more, { recursive: true, force: true });
+          }
+        },
+      );
     if (example === "records")
       step("an API in an app without a users page type-checks", () => {
         const done = smithable(dir, "op", "setApi", "all");
@@ -13627,7 +13719,7 @@ async function teachFlow(dir) {
   const specPath = join(dir, "smithable.yml");
   writeFileSync(
     specPath,
-    `${readFileSync(specPath, "utf8")}\nnewsletter:\n  from: hello@stillwater.ax\n  lists: [classes, offers]\n`,
+    `${readFileSync(specPath, "utf8")}\nnewsletter:\n  from: hello@stillwater.ax\n  lists: [classes, offers]\n  sends: Post # what goes out\n`,
   );
   // A person edits the spec and commits, as in any project under Git.
   if (spawnSync("git", ["rev-parse"], { cwd: dir }).status !== 0) run("git", ["init", "-q"], dir);

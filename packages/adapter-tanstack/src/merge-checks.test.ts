@@ -140,3 +140,32 @@ pages:
   );
   expect(merge).not.toContain("values as never, kept, {}");
 });
+
+test("a merge checks the kept record when it clears a reference a state may require", () => {
+  const joined = (parent: string) => {
+    const cases = validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1
+app: { name: Cases }
+models:
+  Case:
+    fields:
+      name: string!
+      state: { type: open | linked, default: open }
+      parent: ${parent}
+actions:
+  join: { merge: Case }
+pages:
+  cases: { crud: Case, actions: [join] }
+`,
+    }).ir as SpecIR;
+    return (
+      generateApp(cases, { smithableVersion: "0.0.0", auth, content: emptyContent() }).find((f) =>
+        f.path.endsWith("actions/join.server.ts"),
+      )?.content ?? ""
+    );
+  };
+  const check = 'if (fits({ state: "linked" }, now)) throw new BadInput(w.requiredNow("Parent"));';
+  expect(joined("{ type: Case, required: { state: linked } }")).toContain(check);
+  expect(joined("Case")).not.toContain(check);
+});

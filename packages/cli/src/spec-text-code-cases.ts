@@ -13,19 +13,26 @@ import {
   sectionImages,
   validateAuth,
   validateContent,
+  validateContext,
   validateSpec,
   validateUx,
   YamlEditor,
 } from "@smithable/core";
 import { describe, expect, test } from "vitest";
+import { contextFacts } from "./privacy-review.js";
 
 const EXAMPLES = join(import.meta.dirname, "../../../examples");
-// smithable.context.yml is left out: no example has one, and its free texts (adapter, database,
-// conventions, guidance) are read by models, never written into the app. What the generator takes
-// from it is held to a pattern or a list: exact package versions, an analytics id, the payment
-// provider, and the AI policy the app card reads. When an example gets one, add it here and pass
-// those options to generateApp, so the values validation lets through are checked as well.
-const FILES = ["smithable.yml", "smithable.auth.yml", "smithable.content.yml", "smithable.ux.yml"];
+// The free texts of smithable.context.yml (adapter, database, conventions, guidance) are read by
+// models, never written into the app. What the generator takes from it is held to a pattern or a
+// list: exact package versions, an analytics id, the payment provider, and the AI policy the app
+// card reads.
+const FILES = [
+  "smithable.yml",
+  "smithable.auth.yml",
+  "smithable.content.yml",
+  "smithable.ux.yml",
+  "smithable.context.yml",
+];
 const MARK = "zq9x";
 // Three: one that may stand on one line, one with line breaks (for the texts that allow them),
 // and a short one for the texts with a length limit, which the long ones would not reach.
@@ -45,6 +52,7 @@ const SCHEMAS: Record<string, string> = {
   "smithable.auth.yml": "smithable.auth.schema.json",
   "smithable.content.yml": "smithable.content.schema.json",
   "smithable.ux.yml": "smithable.ux.schema.json",
+  "smithable.context.yml": "smithable.context.schema.json",
 };
 
 /** The paths a schema takes free text at ("*" a name, "[]" an item): no enum or pattern. */
@@ -176,7 +184,7 @@ const authOf = memo<ReturnType<typeof validateAuth>>(8);
 const contentOf = memo<ReturnType<typeof validateContent>>(8);
 const uxOf = memo<ReturnType<typeof validateUx>>(8);
 
-/** The four files read as the CLI reads them, with the lines of their errors. */
+/** The files read as the CLI reads them, with the lines of their errors. */
 function read(texts: Record<string, string>): Read {
   const errorsOf = (file: string, ds: { severity: string; line: number }[]) =>
     ds.filter((d) => d.severity === "error").map((d) => ({ file, line: d.line }));
@@ -206,6 +214,14 @@ function read(texts: Record<string, string>): Read {
       )
     : undefined;
   if (ux) errors.push(...errorsOf("smithable.ux.yml", ux.diagnostics));
+  const x = texts["smithable.context.yml"];
+  if (x)
+    errors.push(
+      ...errorsOf(
+        "smithable.context.yml",
+        validateContext({ path: "smithable.context.yml", text: x }),
+      ),
+    );
   return { ir, auth: a.auth as AuthIR, content: content?.content, ux: ux?.ux, errors };
 }
 
@@ -524,6 +540,9 @@ export function checkSpecText(example: string) {
           auth: spec.auth,
           content: spec.content,
           ux: spec.ux,
+          ...contextFacts(texts["smithable.context.yml"]),
+          packages: written["smithable.context.yml"]?.packages,
+          cardFiles: Object.entries(texts).map(([name, text]) => ({ name, text })),
         });
         const problems = files.flatMap((f) =>
           markerOutOfPlace(f.path, f.content).map((p) => `${f.path} ${p}`),

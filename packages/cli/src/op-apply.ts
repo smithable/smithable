@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { samplePeople } from "@smithable/adapter-tanstack";
+import { recordTable, samplePeople } from "@smithable/adapter-tanstack";
 import {
   AI_BADGE_OFF_REFUSAL,
   applyOperation,
@@ -34,6 +34,7 @@ import {
 import { movedInList, ownTaken } from "./custom-code.js";
 import {
   endSessions,
+  type ImportedRows,
   pruneSnapshots,
   restoreDatabase,
   snapshotBeforeRepeat,
@@ -45,6 +46,7 @@ import {
   ensureRepository,
   git,
   ownRepository,
+  ROUTE_TREE,
   trailer,
   uncommittedRefusal,
 } from "./git.js";
@@ -69,12 +71,13 @@ import {
 import { AUTH, CONTENT, projectFiles, queryRemovalArgs, SPEC, UX } from "./op-files.js";
 import type { OpFlags } from "./op-flags.js";
 import { type FilesPlan, type PlanBuilder, planResult } from "./op-plan.js";
-import { beginOp, endOp, recoverCutOff } from "./op-recovery.js";
+import { beginOp, endOp, keepFailed, recoverCutOff } from "./op-recovery.js";
 import { followInSamples } from "./op-samples.js";
 import { currentHashes, placedRealistic, placeStyle, reseedPictures } from "./picture-style.js";
 import { loadPlugins } from "./plugins.js";
 import { projectRevision, sourceDigests } from "./project-revision.js";
-import { recordRule } from "./rules.js";
+import { ProjectWrites } from "./project-writes.js";
+import { RULE_BASELINE, recordRule } from "./rules.js";
 import { runtimeContinues, runtimeMatches, runtimePreflight } from "./runtime-preflight.js";
 import { themeTransaction } from "./theme-transaction.js";
 import { changeTree, type TreeChange } from "./tree-files.js";
@@ -632,10 +635,21 @@ export async function applyAndCheckpoint(
       return ["(the source files could not be read)"];
     }
   };
+  /** A failed change left its files, so its marker stays: the next change tries to put it back. */
+  let leftAsIs = false;
   const fail = (message: string) => {
     if (name === "applyTheme" && sourceMoved()) {
       io.err(
         `${message} While Apply ran, these files were changed by something else: ${movedFiles().join(", ")}. They were kept as they are now, so what Apply wrote before it failed was not rolled back. Operations are refused until the project's files are committed or discarded: look at the working diff (git status, git diff), keep or drop the changes, then continue.\n`,
+      );
+      return FAILED;
+    }
+    // Everything not committed goes, whoever wrote it: kept on a ref first, or left where it is.
+    const kept = keepFailed(dir, id);
+    if (kept === undefined) {
+      leftAsIs = true;
+      io.err(
+        `${message} Its files could not be kept aside, so nothing was put back: look at git status, then commit or discard them.${snapshot ? ` The development database from before the change is the snapshot ${id}.` : ""}\n`,
       );
       return FAILED;
     }
@@ -644,6 +658,11 @@ export async function applyAndCheckpoint(
     if (snapshot) restoreDatabase(dir, id);
     if (prepared) dropImport(dir, id);
     if (discarded && flags.outcome) flags.outcome.rolledBack = true;
+    // Before the failure's own line, which stays the last: a report takes that one.
+    if (kept)
+      io.err(
+        `The project's files as they were when the change failed, with anything else written meanwhile, are kept in ${kept} (git show ${kept}:<file>).\n`,
+      );
     io.err(
       discarded
         ? `${message} Nothing was changed.\n`
@@ -671,6 +690,8 @@ export async function applyAndCheckpoint(
   // Not for a theme Apply: it may run on a tree with edits, and never touches another's marker.
   const began =
     startedClean && name !== "applyTheme" && beginOp(dir, { id, snapshot, importing: !!prepared });
+  // What the change writes, so that its commit takes that and nothing else; a theme Apply has its own.
+  const writes = themeWrites ? undefined : new ProjectWrites(dir);
   try {
     // A fresh file the change brings goes first: one that is there by now stops it before any other write.
     const changes: TreeChange[] = (flags.files ?? []).map((file) => ({
@@ -697,7 +718,8 @@ export async function applyAndCheckpoint(
     for (const file of placed?.texts ?? [])
       changes.push({ path: join(dir, file.path), data: file.text || null });
     // One child for all of them where the project has its own user.
-    changeTree(changes);
+    if (writes) writes.change(changes);
+    else changeTree(changes);
     if (placed) {
       const reseeded = reseedPictures(dir, placed.swaps);
       if (placed.asDrawn) io.out(`${placed.asDrawn}\n`);
@@ -706,7 +728,14 @@ export async function applyAndCheckpoint(
       );
     }
     // A plan's files are written as they are: its samples already follow its own names.
-    if (!plan) followInSamples(dir, result.effects);
+    if (!plan) {
+      const samples = result.effects.flatMap((e) =>
+        e.kind === "rename-model" ? [e.from, e.to] : "model" in e ? [e.model] : [],
+      );
+      const finish = writes?.watch(() => samples.map((m) => join(dir, "samples", `${m}.yml`)));
+      followInSamples(dir, result.effects);
+      finish?.();
+    }
     // The imported file is kept beside the checkpoint; the log names it instead of holding it.
     const recordedArgs = plan
       ? plan.recorded.args
@@ -761,6 +790,7 @@ export async function applyAndCheckpoint(
       onlyChanged: true,
       force: false,
       migration,
+      ...(writes ? { writes } : {}),
     });
     if (code !== 0 && migration.outcome === "failed") {
       setCheck(v, "generate", "passed", "The app was regenerated.");
@@ -828,9 +858,11 @@ export async function applyAndCheckpoint(
     }
     lap("data and type check");
 
+    const finishRules = writes?.watch(() => [join(dir, RULE_BASELINE)]);
     for (const effect of result.effects) {
       if (effect.kind === "rule-identified") recordRule(dir, effect.rule, effect.text);
     }
+    finishRules?.();
     // A sample user who is gone is signed out of the preview with the change that removed them.
     if (auth && files.people !== result.files.people) {
       const listed = (text = "") =>
@@ -845,11 +877,15 @@ export async function applyAndCheckpoint(
           gone.map((person) => person.id),
         );
     }
-    if (prepared && auth) insertImport(dir, prepared, before, auth, owner?.id ?? null);
+    let imported: ImportedRows | undefined;
+    if (prepared && auth) {
+      imported = { table: recordTable(prepared.model), at: Date.now() };
+      insertImport(dir, prepared, before, auth, owner?.id ?? null, imported.at);
+    }
     if (themeWrites) {
       if (!themeWrites.stage()) return fail("Could not stage the theme change.");
       if (sourceMoved()) return fail("The project changed while its checkpoint was staged.");
-    } else git(dir, ["add", "-A"]);
+    }
     // A whole edited spec is in the diff; the trailer stays short.
     const recorded = recordedArgs;
     // A theme Apply's request id and the source revision it was made against: the host's
@@ -861,8 +897,12 @@ export async function applyAndCheckpoint(
     // A look is presentation only: its snapshot rolls back a failed apply, but its undo puts no
     // database back and asks nothing about records added since, a sign-in among them (T2846).
     const lookOnly = name === "applyTheme" || name === "removeLookOverride";
-    const message = `${plan ? plan.subject : `smithable: ${result.description}`}\n\n${plan ? `${plan.body}\n\n` : ""}Smithable-Op: ${JSON.stringify({ op: recordedName, args: recorded })}\n${applied}Smithable-Snapshot: ${snapshot && !lookOnly ? id : "none"}\nSmithable-Duration: ${Date.now() - started} ms\n${flags.setup ? "Smithable-Setup: yes\n" : ""}${flags.trailer ? `${flags.trailer}\n` : ""}`;
-    const commit = git(dir, ["commit", "-q", "-m", message]);
+    const message = `${plan ? plan.subject : `smithable: ${result.description}`}\n\n${plan ? `${plan.body}\n\n` : ""}Smithable-Op: ${JSON.stringify({ op: recordedName, args: recorded })}\n${applied}Smithable-Snapshot: ${snapshot && !lookOnly ? id : "none"}\n${imported ? `Smithable-Imported: ${JSON.stringify(imported)}\n` : ""}Smithable-Duration: ${Date.now() - started} ms\n${flags.setup ? "Smithable-Setup: yes\n" : ""}${flags.trailer ? `${flags.trailer}\n` : ""}`;
+    // The log is only ever added to, and the route tree is Studio's generated file, which the
+    // preview may have written first (uncommittedRefusal): both as they are now.
+    const commit = writes
+      ? writes.commitWritten(message, [OPLOG, ROUTE_TREE])
+      : git(dir, ["commit", "-q", "-m", message]);
     if (!commit.ok) return fail(`Could not commit the change: ${commit.out}`);
     committed = true;
     v.revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
@@ -922,7 +962,7 @@ export async function applyAndCheckpoint(
       `The change stopped halfway (${why}), so it is rolled back${snapshot ? ` to the database snapshot ${id}` : ""}.`,
     );
   } finally {
-    if (began) endOp(dir);
+    if (began && !leftAsIs) endOp(dir);
   }
 }
 

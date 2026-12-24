@@ -423,7 +423,10 @@ export async function runTools(
   }
   // A failed install is timed too: the change that is put back says how long it tried.
   const finishInstall =
-    install && writes ? writes.watch(() => [join(dir, "pnpm-lock.yaml")]) : undefined;
+    install && writes
+      ? // pnpm may edit the workspace file as well (applyOverrides).
+        writes.watch(() => ["pnpm-lock.yaml", "pnpm-workspace.yaml"].map((f) => join(dir, f)))
+      : undefined;
   let ok: boolean;
   try {
     if (!install) ok = true;

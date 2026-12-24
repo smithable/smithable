@@ -140,6 +140,39 @@ test("the user table is imported only where a test changes a user's row", () => 
   expect(shown).toMatch(/import \{ (auditLog, )?user \} from "#\/db\/schema";/);
 });
 
+test.each([
+  ["a role that reads and changes only its own", "Pet: {", "defaultAccess: private"],
+  ["the same with room for one record", "Pet: { unique: [[kind, size]],", "defaultAccess: private"],
+  ["a role that reads all and changes its own", "Pet: {", "defaultAccess: shared"],
+  [
+    "a role that reads its own and changes none",
+    "Pet: {",
+    "defaultAccess: private\ndefaultRole: guest\nroles:\n  guest: { create: [Pet] }",
+  ],
+])("a test of a show window names only the times it uses: %s", (_, model, access) => {
+  const { ir, diagnostics } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1\napp: { name: Small }\nmodels:\n  ${model} window: true, fields: { name: string!, kind: cat | dog, size: small | big } }\n`,
+  });
+  expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const checked = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: `smithableAuth: 0.1\nsignIn: { providers: [email] }\n${access}\n`,
+    },
+    ir as SpecIR,
+  );
+  expect(checked.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const source = accessTestSource(ir as SpecIR, checked.auth as AuthIR, [], emptyUx());
+  const shown = source.split('describe("Pet: on show between its times"')[1] ?? "";
+  expect(shown.includes("isolatedFixture(")).toBe(model.includes("unique"));
+  const tests = shown.split("\n  test(").slice(1);
+  expect(tests.length).toBeGreaterThan(1);
+  for (const one of tests)
+    for (const name of ["earlier", "later"])
+      expect(one.includes(`const ${name} =`), one).toBe(new RegExp(`: ${name}\\b`).test(one));
+});
+
 test("other tests on the records need no file an app made before does not have", () => {
   const { ir } = validateSpec({
     path: "smithable.yml",

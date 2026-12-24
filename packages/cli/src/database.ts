@@ -49,11 +49,18 @@ export interface SnapshotRows {
   reshaped: string[];
 }
 
+/** The records an import added: those in `table` added, and not changed since, at `at`. */
+export interface ImportedRows {
+  table: string;
+  at: number;
+}
+
 /**
  * Counts live primary keys absent from the saved copy, and live rows that were there with other
- * values, without returning any row values.
+ * values, without returning any row values. The `imported` rows are the change's own, not
+ * someone's work since: they are not counted, unless edited after the import.
  */
-function snapshotRowsHere(dir: string, id: string): SnapshotRows {
+function snapshotRowsHere(dir: string, id: string, imported?: ImportedRows): SnapshotRows {
   const result: SnapshotRows = { tables: [], unknown: [], reshaped: [] };
   const path = databasePath(dir);
   const snapshot = snapshotPath(dir, id);
@@ -82,7 +89,8 @@ function snapshotRowsHere(dir: string, id: string): SnapshotRows {
           .prepare("SELECT name FROM pragma_table_info(?, ?) WHERE pk > 0 ORDER BY pk")
           .all(table, schema) as { name: string }[]
       ).map(({ name }) => name);
-    const count = (sql: string) => (db.prepare(sql).get() as { n: number }).n;
+    const count = (sql: string, ...params: number[]) =>
+      (db.prepare(sql).get(...params) as { n: number }).n;
     const columns = (schema: "main" | "past", table: string) =>
       (
         db.prepare("SELECT name FROM pragma_table_info(?, ?) ORDER BY cid").all(table, schema) as {
@@ -109,10 +117,9 @@ function snapshotRowsHere(dir: string, id: string): SnapshotRows {
           continue;
         }
         const same = primary.map((key) => `old.${quote(key)} IS live.${quote(key)}`).join(" AND ");
-        added = count(
-          `SELECT count(*) AS n FROM ${current} AS live
-           WHERE NOT EXISTS (SELECT 1 FROM past.${quote(table)} AS old WHERE ${same})`,
-        );
+        const isNew = `SELECT count(*) AS n FROM ${current} AS live
+           WHERE NOT EXISTS (SELECT 1 FROM past.${quote(table)} AS old WHERE ${same})`;
+        added = count(isNew);
         // The same columns in the same order: a row there before whose values differ now is an
         // edit the undo takes back. Otherwise those edits cannot be told apart, only said.
         const names = columns("main", table);
@@ -124,6 +131,15 @@ function snapshotRowsHere(dir: string, id: string): SnapshotRows {
                EXCEPT SELECT ${list} FROM past.${quote(table)})`,
             ) - added;
         } else if (count(`SELECT count(*) AS n FROM ${current}`)) result.reshaped.push(table);
+        if (
+          imported?.table === table &&
+          ["created_at", "updated_at"].every((c) => names.includes(c))
+        )
+          added -= count(
+            `${isNew} AND live.created_at = ? AND live.updated_at = ?`,
+            imported.at,
+            imported.at,
+          );
       }
       if (added || changed) result.tables.push({ table, added, changed });
     }

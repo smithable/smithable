@@ -60,6 +60,10 @@ export function askedFields(
   ];
 }
 
+/** Whether a timer runs the action, which then has nobody to ask: it is given null for the asked values. */
+export const timed = (action: StandardActionIR, ir: SpecIR) =>
+  ir.timers.some((timer) => timer.run === action.name);
+
 /**
  * The asked values under the keys their forms and schemas use: a reference's is its stored key
  * (assigneeId), a plain field's its name; an added record's keeps its model in front.

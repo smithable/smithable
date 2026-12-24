@@ -11316,7 +11316,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
-  const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
+  const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
@@ -15132,7 +15132,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/use/task.server.ts": "bf6d0425 generated",
   "src/generated/use/together.server.ts": "2d3d121c generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "05164b50 generated",
+  "src/generated/users.server.ts": "430996fd generated",
   "src/generated/users.test.ts": "1b241b8a generated",
   "src/kit/ActivityLog.tsx": "c35240f4 kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
@@ -15161,7 +15161,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/SearchBox.tsx": "044824dc kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
-  "src/kit/Together.tsx": "66a45263 kit",
+  "src/kit/Together.tsx": "28b48a15 kit",
   "src/kit/Users.tsx": "4b9863a4 kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
@@ -15202,7 +15202,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "e7a22bdc kit",
+  "src/kit/refusal.ts": "abb77a43 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -15220,7 +15220,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "90fe3a0c kit",
+  "src/kit/words/en.ts": "b0d938a6 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "9b4d94be generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -15284,7 +15284,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "tests/smoke.spec.ts": "846c722d generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "55bce4f3 kit",
+  "vite.config.ts": "392c5af4 kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -24232,7 +24232,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/SelectionBar.tsx": "7037878c kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Slots.tsx": "2dc8163f kit",
-  "src/kit/Together.tsx": "66a45263 kit",
+  "src/kit/Together.tsx": "28b48a15 kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
@@ -24271,7 +24271,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "e7a22bdc kit",
+  "src/kit/refusal.ts": "abb77a43 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -24285,7 +24285,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "90fe3a0c kit",
+  "src/kit/words/en.ts": "b0d938a6 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "5ed656f4 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -24333,7 +24333,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "tests/smoke.spec.ts": "5e89f745 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "55bce4f3 kit",
+  "vite.config.ts": "392c5af4 kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -33912,7 +33912,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
 import { and, eq, gt, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
-import type { Viewer } from "#/kit/access";
+import { Conflict, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
 import { log } from "#/kit/log.server";
 import { now as clockNow } from "#/kit/now";
@@ -33979,8 +33979,8 @@ function take(run: Due, model: string | undefined): Date | undefined {
     : undefined;
 }
 
-/** Thrown inside a timer's write when its run is no longer its own (T2245). Exported for the app's own tests. */
-export class NotOurs extends Error {}
+/** Thrown inside a timer's write when its run is no longer its own (T2245); a Conflict, which the write passes on as it is. Exported for the app's own tests. */
+export class NotOurs extends Conflict {}
 /** The check a timer's write makes first, inside its own transaction. */
 type Owned = (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void;
 
@@ -41290,7 +41290,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/session.server.ts": "6bbe71ea generated",
   "src/generated/session.ts": "0993355d generated",
   "src/generated/site.ts": "8c9e5581 generated",
-  "src/generated/timers.server.ts": "63dcf160 generated",
+  "src/generated/timers.server.ts": "c76e457a generated",
   "src/generated/timers.test.ts": "8ca4c71c generated",
   "src/generated/uploads.ts": "91fca544 generated",
   "src/generated/use/booking.server.ts": "3da2c741 generated",
@@ -41340,7 +41340,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/SelectionBar.tsx": "7037878c kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
-  "src/kit/Together.tsx": "66a45263 kit",
+  "src/kit/Together.tsx": "28b48a15 kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
@@ -41385,7 +41385,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "e7a22bdc kit",
+  "src/kit/refusal.ts": "abb77a43 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -41404,7 +41404,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "90fe3a0c kit",
+  "src/kit/words/en.ts": "b0d938a6 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "72496fa8 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -41486,7 +41486,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "tests/smoke.spec.ts": "c0b731fd generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "55bce4f3 kit",
+  "vite.config.ts": "392c5af4 kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -47178,7 +47178,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
-  const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
+  const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
@@ -50756,7 +50756,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/use/project.server.ts": "f3606912 generated",
   "src/generated/use/service.server.ts": "4342fd09 generated",
   "src/generated/use/together.server.ts": "a57401cf generated",
-  "src/generated/users.server.ts": "e4665064 generated",
+  "src/generated/users.server.ts": "d10cf8fd generated",
   "src/generated/users.test.ts": "13c9a6d3 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "c35240f4 kit",
@@ -50788,7 +50788,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/SelectionBar.tsx": "7037878c kit",
   "src/kit/ShowWindow.tsx": "bdad6100 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
-  "src/kit/Together.tsx": "66a45263 kit",
+  "src/kit/Together.tsx": "28b48a15 kit",
   "src/kit/Users.tsx": "4b9863a4 kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
@@ -50830,7 +50830,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "e7a22bdc kit",
+  "src/kit/refusal.ts": "abb77a43 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -50842,7 +50842,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "90fe3a0c kit",
+  "src/kit/words/en.ts": "b0d938a6 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f5223564 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -50888,7 +50888,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "tests/smoke.spec.ts": "98150a9b generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "55bce4f3 kit",
+  "vite.config.ts": "392c5af4 kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -51954,7 +51954,7 @@ export async function runWriteNoteMany(viewer: Viewer | null, ids: number[], ask
       const before = tx.select().from(schema.messages).where(eq(schema.messages.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, p.seen);
-      const checked = messageData.checkUpdate(tx, viewer, p.id, p.values, before, "writeNote", ["note"]);
+      const checked = { updatedAt: new Date(), ...messageData.checkUpdate(tx, viewer, p.id, p.values, before, "writeNote", ["note"]) };
       const changed = tx.update(schema.messages).set(checked).where(eq(schema.messages.id, p.id)).returning().get();
       audit(tx, viewer, { action: "writeNote", model: "Message", record: changed.id, fields: ["note"] });
       const inserted = [
@@ -54393,7 +54393,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
-  const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
+  const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
@@ -57278,7 +57278,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/access.test.ts": "2c3fa986 generated",
   "src/generated/actions/answered.server.ts": "22a1f5fe generated",
   "src/generated/actions/answered.ts": "05fad648 generated",
-  "src/generated/actions/write-note.server.ts": "86b1265a generated",
+  "src/generated/actions/write-note.server.ts": "9c2d545f generated",
   "src/generated/actions/write-note.ts": "de92feb4 generated",
   "src/generated/activity.server.ts": "04f365e0 generated",
   "src/generated/app.ts": "c1c059ca generated",
@@ -57305,7 +57305,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/use/employee.server.ts": "98493ad7 generated",
   "src/generated/use/message.server.ts": "13f8ebcd generated",
   "src/generated/use/together.server.ts": "43ab12b6 generated",
-  "src/generated/users.server.ts": "6433a732 generated",
+  "src/generated/users.server.ts": "ec12fba5 generated",
   "src/generated/users.test.ts": "4c412bdf generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "c35240f4 kit",
@@ -57334,7 +57334,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/SearchBox.tsx": "044824dc kit",
   "src/kit/SelectionBar.tsx": "7037878c kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
-  "src/kit/Together.tsx": "66a45263 kit",
+  "src/kit/Together.tsx": "28b48a15 kit",
   "src/kit/Users.tsx": "4b9863a4 kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
@@ -57370,7 +57370,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "e7a22bdc kit",
+  "src/kit/refusal.ts": "abb77a43 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -57382,7 +57382,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "90fe3a0c kit",
+  "src/kit/words/en.ts": "b0d938a6 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "c893d5b5 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -57426,7 +57426,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "tests/smoke.spec.ts": "1dff9eea generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "55bce4f3 kit",
+  "vite.config.ts": "392c5af4 kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -64523,7 +64523,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
-  const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
+  const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
@@ -64534,18 +64534,22 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   mayGrant(by, target.role);
   if (target.role === "admin" && admins() === 1)
     throw new Error("The last administrator cannot be removed.");
+  let giving = "";
   try {
     db.transaction((tx) => {
 
       {
+        giving = "customers";
         const moved = tx.update(schema.customers).set({ accountManagerId: heir?.id ?? null }).where(eq(schema.customers.accountManagerId, userId)).returning({ id: schema.customers.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Customer", details: { column: "accountManagerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "orders";
         const moved = tx.update(schema.orders).set({ ownerId: heir?.id ?? null }).where(eq(schema.orders.ownerId, userId)).returning({ id: schema.orders.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Order", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "follow ups";
         const moved = tx.update(schema.followUps).set({ ownerId: heir?.id ?? null }).where(eq(schema.followUps.ownerId, userId)).returning({ id: schema.followUps.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "FollowUp", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
@@ -64558,6 +64562,8 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   } catch (error) {
     if (error instanceof Error && error.message.includes("FOREIGN KEY constraint failed"))
       throw new Error(\`\${target.name} is still named in records: choose someone to give them to.\`);
+    if (heir && error instanceof Error && error.message.includes("UNIQUE constraint failed"))
+      throw new Error(\`\${heir.name} cannot take over the \${giving}: a value that must be unique would be there twice. Choose someone else, or change it first.\`);
     throw error;
   }
 }
@@ -68213,7 +68219,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/use/order.server.ts": "a48e1617 generated",
   "src/generated/use/together.server.ts": "c70188c7 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "d1908575 generated",
+  "src/generated/users.server.ts": "a3e1c122 generated",
   "src/generated/users.test.ts": "d528ed0e generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "c35240f4 kit",
@@ -68245,8 +68251,8 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/SelectionBar.tsx": "7037878c kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
-  "src/kit/Together.tsx": "66a45263 kit",
-  "src/kit/Trash.tsx": "c61d3858 kit",
+  "src/kit/Together.tsx": "28b48a15 kit",
+  "src/kit/Trash.tsx": "824f4cf7 kit",
   "src/kit/Users.tsx": "4b9863a4 kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
@@ -68287,7 +68293,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
-  "src/kit/refusal.ts": "e7a22bdc kit",
+  "src/kit/refusal.ts": "abb77a43 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -68304,7 +68310,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "90fe3a0c kit",
+  "src/kit/words/en.ts": "b0d938a6 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "a5f24452 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -68351,7 +68357,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "tests/smoke.spec.ts": "8e5d220f generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "55bce4f3 kit",
+  "vite.config.ts": "392c5af4 kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -75818,7 +75824,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
 import { and, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
-import type { Viewer } from "#/kit/access";
+import { Conflict, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
 import { log } from "#/kit/log.server";
 import { now as clockNow } from "#/kit/now";
@@ -75882,8 +75888,8 @@ function take(run: Due, model: string | undefined): Date | undefined {
     : undefined;
 }
 
-/** Thrown inside a timer's write when its run is no longer its own (T2245). Exported for the app's own tests. */
-export class NotOurs extends Error {}
+/** Thrown inside a timer's write when its run is no longer its own (T2245); a Conflict, which the write passes on as it is. Exported for the app's own tests. */
+export class NotOurs extends Conflict {}
 /** The check a timer's write makes first, inside its own transaction. */
 type Owned = (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void;
 
@@ -79705,7 +79711,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/pages.ts": "97850e87 generated",
   "src/generated/roles.ts": "d284ad2a generated",
   "src/generated/site.ts": "97fb8041 generated",
-  "src/generated/timers.server.ts": "6058e339 generated",
+  "src/generated/timers.server.ts": "d6a8d2d7 generated",
   "src/generated/timers.test.ts": "8ca4c71c generated",
   "src/generated/uploads.ts": "18d8ccdd generated",
   "src/generated/use/business-profile.server.ts": "e988ad95 generated",
@@ -79749,7 +79755,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/SelectionBar.tsx": "7037878c kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
-  "src/kit/Together.tsx": "66a45263 kit",
+  "src/kit/Together.tsx": "28b48a15 kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "e8f82a44 kit",
@@ -79795,7 +79801,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "e7a22bdc kit",
+  "src/kit/refusal.ts": "abb77a43 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -79814,7 +79820,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "90fe3a0c kit",
+  "src/kit/words/en.ts": "b0d938a6 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "b135197f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -79860,7 +79866,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "tests/smoke.spec.ts": "a4ddbbfb generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "55bce4f3 kit",
+  "vite.config.ts": "392c5af4 kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -88461,7 +88467,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
-  const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
+  const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
@@ -88472,26 +88478,32 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   mayGrant(by, target.role);
   if (target.role === "admin" && admins() === 1)
     throw new Error("The last administrator cannot be removed.");
+  let giving = "";
   try {
     db.transaction((tx) => {
 
       {
+        giving = "dishes";
         const moved = tx.update(schema.dishes).set({ ownerId: heir?.id ?? null }).where(eq(schema.dishes.ownerId, userId)).returning({ id: schema.dishes.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Dish", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "orders";
         const moved = tx.update(schema.orders).set({ ownerId: heir?.id ?? null }).where(eq(schema.orders.ownerId, userId)).returning({ id: schema.orders.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Order", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "order lines";
         const moved = tx.update(schema.orderLines).set({ ownerId: heir?.id ?? null }).where(eq(schema.orderLines.ownerId, userId)).returning({ id: schema.orderLines.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "OrderLine", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "stops";
         const moved = tx.update(schema.stops).set({ ownerId: heir?.id ?? null }).where(eq(schema.stops.ownerId, userId)).returning({ id: schema.stops.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Stop", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "catering enquiries";
         const moved = tx.update(schema.cateringEnquiries).set({ ownerId: heir?.id ?? null }).where(eq(schema.cateringEnquiries.ownerId, userId)).returning({ id: schema.cateringEnquiries.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "CateringEnquiry", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
@@ -88504,6 +88516,8 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   } catch (error) {
     if (error instanceof Error && error.message.includes("FOREIGN KEY constraint failed"))
       throw new Error(\`\${target.name} is still named in records: choose someone to give them to.\`);
+    if (heir && error instanceof Error && error.message.includes("UNIQUE constraint failed"))
+      throw new Error(\`\${heir.name} cannot take over the \${giving}: a value that must be unique would be there twice. Choose someone else, or change it first.\`);
     throw error;
   }
 }
@@ -92714,7 +92728,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/use/order.server.ts": "ed0d187a generated",
   "src/generated/use/stop.server.ts": "eb7ff757 generated",
   "src/generated/use/together.server.ts": "c7b1a180 generated",
-  "src/generated/users.server.ts": "b6c3d09c generated",
+  "src/generated/users.server.ts": "68623151 generated",
   "src/generated/users.test.ts": "bbe41681 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "c35240f4 kit",
@@ -92745,7 +92759,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/SearchBox.tsx": "044824dc kit",
   "src/kit/SelectionBar.tsx": "7037878c kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
-  "src/kit/Together.tsx": "66a45263 kit",
+  "src/kit/Together.tsx": "28b48a15 kit",
   "src/kit/Users.tsx": "4b9863a4 kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
@@ -92790,7 +92804,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/push-crypto.server.ts": "5d88f4a0 kit",
   "src/kit/push.server.ts": "38f4b235 kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "e7a22bdc kit",
+  "src/kit/refusal.ts": "abb77a43 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/sequence.server.ts": "89a0dd0d kit",
@@ -92804,7 +92818,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "90fe3a0c kit",
+  "src/kit/words/en.ts": "b0d938a6 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "75666ed2 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -92854,7 +92868,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "tests/smoke.spec.ts": "56fa5a9f generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "55bce4f3 kit",
+  "vite.config.ts": "392c5af4 kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -98796,7 +98810,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/SelectionBar.tsx": "7037878c kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
-  "src/kit/Together.tsx": "66a45263 kit",
+  "src/kit/Together.tsx": "28b48a15 kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
@@ -98838,7 +98852,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "e7a22bdc kit",
+  "src/kit/refusal.ts": "abb77a43 kit",
   "src/kit/review-mail.server.ts": "653c32e5 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
@@ -98857,7 +98871,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "90fe3a0c kit",
+  "src/kit/words/en.ts": "b0d938a6 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f87d436f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -98902,7 +98916,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "tests/smoke.spec.ts": "a5fd9026 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "55bce4f3 kit",
+  "vite.config.ts": "392c5af4 kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -100806,7 +100820,7 @@ export async function runWriteNoteMany(viewer: Viewer | null, ids: number[], ask
       const before = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, p.seen);
-      const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before, "writeNote", ["note"]);
+      const checked = { updatedAt: new Date(), ...enquiryData.checkUpdate(tx, viewer, p.id, p.values, before, "writeNote", ["note"]) };
       const changed = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "writeNote", model: "Enquiry", record: changed.id, fields: ["note"] });
       outgoing(tx, viewer, "Enquiry", "writeNote", changed, before);
@@ -103764,7 +103778,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
-  const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
+  const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
@@ -107022,7 +107036,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/actions/visited.ts": "15b11a8d generated",
   "src/generated/actions/won.server.ts": "59dbb4ed generated",
   "src/generated/actions/won.ts": "27ec39e2 generated",
-  "src/generated/actions/write-note.server.ts": "495e72d7 generated",
+  "src/generated/actions/write-note.server.ts": "c0ed8ff0 generated",
   "src/generated/actions/write-note.ts": "d983567c generated",
   "src/generated/activity.server.ts": "73501bf0 generated",
   "src/generated/app.ts": "4ee03e5c generated",
@@ -107051,7 +107065,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/use/enquiry.server.ts": "7c212464 generated",
   "src/generated/use/job.server.ts": "e10821b2 generated",
   "src/generated/use/together.server.ts": "755d886f generated",
-  "src/generated/users.server.ts": "2b6a940e generated",
+  "src/generated/users.server.ts": "c2757d41 generated",
   "src/generated/users.test.ts": "cce68f5b generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "c35240f4 kit",
@@ -107083,7 +107097,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/SearchBox.tsx": "044824dc kit",
   "src/kit/SelectionBar.tsx": "7037878c kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
-  "src/kit/Together.tsx": "66a45263 kit",
+  "src/kit/Together.tsx": "28b48a15 kit",
   "src/kit/Users.tsx": "4b9863a4 kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
@@ -107126,7 +107140,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "e7a22bdc kit",
+  "src/kit/refusal.ts": "abb77a43 kit",
   "src/kit/reply-to.test.ts": "9a55dda8 kit",
   "src/kit/reply-to.ts": "0a272d05 kit",
   "src/kit/search.ts": "080eb55b kit",
@@ -107141,7 +107155,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "90fe3a0c kit",
+  "src/kit/words/en.ts": "b0d938a6 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "99098064 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -107185,7 +107199,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "tests/smoke.spec.ts": "542bac0a generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "55bce4f3 kit",
+  "vite.config.ts": "392c5af4 kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -108505,7 +108519,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
-  "src/kit/Together.tsx": "66a45263 kit",
+  "src/kit/Together.tsx": "28b48a15 kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
@@ -108537,7 +108551,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
-  "src/kit/refusal.ts": "e7a22bdc kit",
+  "src/kit/refusal.ts": "abb77a43 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -108547,7 +108561,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "90fe3a0c kit",
+  "src/kit/words/en.ts": "b0d938a6 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "481d8250 generated",
@@ -108571,7 +108585,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "tests/smoke.spec.ts": "2b88b7a9 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "55bce4f3 kit",
+  "vite.config.ts": "392c5af4 kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -113244,7 +113258,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/SelectionBar.tsx": "7037878c kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
-  "src/kit/Together.tsx": "66a45263 kit",
+  "src/kit/Together.tsx": "28b48a15 kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
@@ -113284,7 +113298,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "e7a22bdc kit",
+  "src/kit/refusal.ts": "abb77a43 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -113302,7 +113316,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "90fe3a0c kit",
+  "src/kit/words/en.ts": "b0d938a6 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "851ce62b generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -113339,7 +113353,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "tests/smoke.spec.ts": "117de35c generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "55bce4f3 kit",
+  "vite.config.ts": "392c5af4 kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -117967,7 +117981,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
-  const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
+  const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
@@ -117978,22 +117992,27 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   mayGrant(by, target.role);
   if (target.role === "admin" && admins() === 1)
     throw new Error("The last administrator cannot be removed.");
+  let giving = "";
   try {
     db.transaction((tx) => {
 
       {
+        giving = "menus";
         const moved = tx.update(schema.menus).set({ ownerId: heir?.id ?? null }).where(eq(schema.menus.ownerId, userId)).returning({ id: schema.menus.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Menu", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "dishes";
         const moved = tx.update(schema.dishes).set({ ownerId: heir?.id ?? null }).where(eq(schema.dishes.ownerId, userId)).returning({ id: schema.dishes.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Dish", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "service hours";
         const moved = tx.update(schema.serviceHours).set({ ownerId: heir?.id ?? null }).where(eq(schema.serviceHours.ownerId, userId)).returning({ id: schema.serviceHours.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "ServiceHour", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "venues";
         const moved = tx.update(schema.venues).set({ ownerId: heir?.id ?? null }).where(eq(schema.venues.ownerId, userId)).returning({ id: schema.venues.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Venue", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
@@ -118006,6 +118025,8 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   } catch (error) {
     if (error instanceof Error && error.message.includes("FOREIGN KEY constraint failed"))
       throw new Error(\`\${target.name} is still named in records: choose someone to give them to.\`);
+    if (heir && error instanceof Error && error.message.includes("UNIQUE constraint failed"))
+      throw new Error(\`\${heir.name} cannot take over the \${giving}: a value that must be unique would be there twice. Choose someone else, or change it first.\`);
     throw error;
   }
 }
@@ -121658,7 +121679,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/use/service-hour.server.ts": "50900706 generated",
   "src/generated/use/together.server.ts": "1bca6022 generated",
   "src/generated/use/venue.server.ts": "87dfb2f2 generated",
-  "src/generated/users.server.ts": "0d4c6346 generated",
+  "src/generated/users.server.ts": "2576458a generated",
   "src/generated/users.test.ts": "991a5259 generated",
   "src/generated/venue.schema.ts": "14b2684a generated",
   "src/generated/venue.server.ts": "3af27508 generated",
@@ -121687,7 +121708,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/SearchBox.tsx": "044824dc kit",
   "src/kit/SelectionBar.tsx": "7037878c kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
-  "src/kit/Together.tsx": "66a45263 kit",
+  "src/kit/Together.tsx": "28b48a15 kit",
   "src/kit/Users.tsx": "4b9863a4 kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
@@ -121722,7 +121743,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
-  "src/kit/refusal.ts": "e7a22bdc kit",
+  "src/kit/refusal.ts": "abb77a43 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -121733,7 +121754,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "90fe3a0c kit",
+  "src/kit/words/en.ts": "b0d938a6 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "617e4fd1 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -121776,7 +121797,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "tests/smoke.spec.ts": "bbdbe4ab generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "55bce4f3 kit",
+  "vite.config.ts": "392c5af4 kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -132780,7 +132801,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
-  const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
+  const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
@@ -137436,7 +137457,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/use/incident.server.ts": "4d153006 generated",
   "src/generated/use/maintenance.server.ts": "050c81cd generated",
   "src/generated/use/together.server.ts": "bde0a7f7 generated",
-  "src/generated/users.server.ts": "be260ebc generated",
+  "src/generated/users.server.ts": "1ae9bc8b generated",
   "src/generated/users.test.ts": "4e2119d0 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "c35240f4 kit",
@@ -137471,7 +137492,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/SelectionBar.tsx": "7037878c kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
-  "src/kit/Together.tsx": "66a45263 kit",
+  "src/kit/Together.tsx": "28b48a15 kit",
   "src/kit/Users.tsx": "4b9863a4 kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
@@ -137514,7 +137535,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
-  "src/kit/refusal.ts": "e7a22bdc kit",
+  "src/kit/refusal.ts": "abb77a43 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -137531,7 +137552,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "90fe3a0c kit",
+  "src/kit/words/en.ts": "b0d938a6 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "944abfcc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -137591,7 +137612,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "tests/smoke.spec.ts": "95f9fe70 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "55bce4f3 kit",
+  "vite.config.ts": "392c5af4 kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -138771,7 +138792,7 @@ export async function runAssignToMany(viewer: Viewer | null, ids: number[], aske
       const before = tx.select().from(schema.supportCases).where(eq(schema.supportCases.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, p.seen);
-      const checked = supportCaseData.checkUpdate(tx, viewer, p.id, p.values, before, "assignTo", ["assigneeId"]);
+      const checked = { updatedAt: new Date(), ...supportCaseData.checkUpdate(tx, viewer, p.id, p.values, before, "assignTo", ["assigneeId"]) };
       const changed = tx.update(schema.supportCases).set(checked).where(eq(schema.supportCases.id, p.id)).returning().get();
       audit(tx, viewer, { action: "assignTo", model: "SupportCase", record: changed.id, fields: ["assignee"] });
       outgoing(tx, viewer, "SupportCase", "assignTo", changed, before);
@@ -143178,6 +143199,7 @@ import { ROLE_LABELS } from "#/generated/roles";
 import { AccessDenied, check, personOf, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
 import { sendMail } from "#/kit/mail";
+import { fits } from "#/kit/model";
 import { w } from "#/kit/words";
 
 export const ROLES = ["admin", "agent"] as const;
@@ -143379,7 +143401,7 @@ export interface UserUse {
 export function usesOf(viewer: Viewer | null, userId: string): UserUse[] {
   manager(viewer);
   const uses: UserUse[] = [
-    { model: "SupportCase", field: "assignee", noun: ["support case", "support cases"], required: false, count: db.select({ n: count() }).from(schema.supportCases).where(eq(schema.supportCases.assigneeId, userId)).get()?.n ?? 0 },
+    { model: "SupportCase", field: "assignee", noun: ["support case", "support cases"], required: db.query.supportCases.findMany({ where: (t, { eq }) => eq(t.assigneeId, userId) }).sync().some((r) => fits({ status: ["inProgress", "closed"] }, r)), count: db.select({ n: count() }).from(schema.supportCases).where(eq(schema.supportCases.assigneeId, userId)).get()?.n ?? 0 },
     { model: "SupportCase", field: null, noun: ["support case", "support cases"], required: false, count: db.select({ n: count() }).from(schema.supportCases).where(eq(schema.supportCases.ownerId, userId)).get()?.n ?? 0 },
     { model: "Message", field: "agent", noun: ["message", "messages"], required: false, count: db.select({ n: count() }).from(schema.messages).where(eq(schema.messages.agentId, userId)).get()?.n ?? 0 },
     { model: "Message", field: null, noun: ["message", "messages"], required: false, count: db.select({ n: count() }).from(schema.messages).where(eq(schema.messages.ownerId, userId)).get()?.n ?? 0 },
@@ -143391,7 +143413,8 @@ export function usesOf(viewer: Viewer | null, userId: string): UserUse[] {
  * Removes a user: they can no longer sign in and their sessions end. What names them (a
  * reference, the records that are theirs, in the trash too) goes to the heir, another member,
  * in the same transaction; without one, what may be empty is cleared and a required reference
- * (a record they are the account manager of, say) refuses the removal. Never yourself or the
+ * (a record they are the account manager of, say) refuses the removal, also one required as the
+ * record is now. Never yourself or the
  * last administrator.
  */
 export async function removeUser(viewer: Viewer | null, userId: string, heirId?: string): Promise<void> {
@@ -143400,7 +143423,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
-  const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
+  const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
@@ -143413,6 +143436,8 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
     throw new Error("The last administrator cannot be removed.");
   try {
     db.transaction((tx) => {
+      if (!heir && tx.query.supportCases.findMany({ where: (t, { eq }) => eq(t.assigneeId, userId) }).sync().some((r) => fits({ status: ["inProgress", "closed"] }, r)))
+        throw new Error(\`\${target.name} is still named in records: choose someone to give them to.\`);
 
       {
         const moved = tx.update(schema.supportCases).set({ assigneeId: heir?.id ?? null }).where(eq(schema.supportCases.assigneeId, userId)).returning({ id: schema.supportCases.id }).all();
@@ -146461,7 +146486,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/access.test.ts": "2aada3aa generated",
   "src/generated/actions/assign-to-me.server.ts": "53216508 generated",
   "src/generated/actions/assign-to-me.ts": "7f1c30db generated",
-  "src/generated/actions/assign-to.server.ts": "af50fb9b generated",
+  "src/generated/actions/assign-to.server.ts": "8962ad88 generated",
   "src/generated/actions/assign-to.ts": "6eee3bd7 generated",
   "src/generated/actions/close.server.ts": "485702b4 generated",
   "src/generated/actions/close.ts": "1d3e7f21 generated",
@@ -146494,7 +146519,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/use/support-case.server.ts": "df484f3f generated",
   "src/generated/use/together.server.ts": "b446c2f7 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "41f53328 generated",
+  "src/generated/users.server.ts": "3680833f generated",
   "src/generated/users.test.ts": "a153d273 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "c35240f4 kit",
@@ -146526,7 +146551,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/SelectionBar.tsx": "7037878c kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
-  "src/kit/Together.tsx": "66a45263 kit",
+  "src/kit/Together.tsx": "28b48a15 kit",
   "src/kit/Users.tsx": "4b9863a4 kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
@@ -146571,7 +146596,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "e7a22bdc kit",
+  "src/kit/refusal.ts": "abb77a43 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -146590,7 +146615,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "90fe3a0c kit",
+  "src/kit/words/en.ts": "b0d938a6 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "eb1c3b3c generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -146630,7 +146655,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "tests/smoke.spec.ts": "dea679ed generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "55bce4f3 kit",
+  "vite.config.ts": "392c5af4 kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;
@@ -172388,7 +172413,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
 import { and, eq, gt, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
-import type { Viewer } from "#/kit/access";
+import { Conflict, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
 import { log } from "#/kit/log.server";
 import { now as clockNow } from "#/kit/now";
@@ -172450,8 +172475,8 @@ function take(run: Due, model: string | undefined): Date | undefined {
     : undefined;
 }
 
-/** Thrown inside a timer's write when its run is no longer its own (T2245). Exported for the app's own tests. */
-export class NotOurs extends Error {}
+/** Thrown inside a timer's write when its run is no longer its own (T2245); a Conflict, which the write passes on as it is. Exported for the app's own tests. */
+export class NotOurs extends Conflict {}
 /** The check a timer's write makes first, inside its own transaction. */
 type Owned = (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void;
 
@@ -174491,7 +174516,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
-  const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
+  const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
@@ -174502,6 +174527,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   mayGrant(by, target.role);
   if (target.role === "admin" && admins() === 1)
     throw new Error("The last administrator cannot be removed.");
+  let giving = "";
   try {
     db.transaction((tx) => {
       // Their keys go with them: a key outlives nobody who made it.
@@ -174514,58 +174540,72 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
         audit(tx, by, { action: "key revoked", details: { name: key.name, role: key.role, why: "its maker was removed" } });
 
       {
+        giving = "employees";
         const moved = tx.update(schema.employees).set({ ownerId: heir?.id ?? null }).where(eq(schema.employees.ownerId, userId)).returning({ id: schema.employees.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Employee", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "messages";
         const moved = tx.update(schema.messages).set({ ownerId: heir?.id ?? null }).where(eq(schema.messages.ownerId, userId)).returning({ id: schema.messages.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Message", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "sessions";
         const moved = tx.update(schema.sessions).set({ ownerId: heir?.id ?? null }).where(eq(schema.sessions.ownerId, userId)).returning({ id: schema.sessions.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Session", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "bookings";
         const moved = tx.update(schema.bookings).set({ ownerId: heir?.id ?? null }).where(eq(schema.bookings.ownerId, userId)).returning({ id: schema.bookings.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Booking", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "guides";
         const moved = tx.update(schema.guides).set({ ownerId: heir?.id ?? null }).where(eq(schema.guides.ownerId, userId)).returning({ id: schema.guides.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Guide", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "member profiles";
         const moved = tx.update(schema.memberProfiles).set({ ownerId: heir?.id ?? null }).where(eq(schema.memberProfiles.ownerId, userId)).returning({ id: schema.memberProfiles.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "MemberProfile", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "repairs";
         const moved = tx.update(schema.repairs).set({ assigneeId: heir?.id ?? null }).where(eq(schema.repairs.assigneeId, userId)).returning({ id: schema.repairs.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Repair", details: { column: "assigneeId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "repair updates";
         const moved = tx.update(schema.repairUpdates).set({ ownerId: heir?.id ?? null }).where(eq(schema.repairUpdates.ownerId, userId)).returning({ id: schema.repairUpdates.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "RepairUpdate", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "benches";
         const moved = tx.update(schema.benches).set({ ownerId: heir?.id ?? null }).where(eq(schema.benches.ownerId, userId)).returning({ id: schema.benches.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Bench", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "bench maintenances";
         const moved = tx.update(schema.benchMaintenances).set({ ownerId: heir?.id ?? null }).where(eq(schema.benchMaintenances.ownerId, userId)).returning({ id: schema.benchMaintenances.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "BenchMaintenance", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "appointments";
         const moved = tx.update(schema.appointments).set({ ownerId: heir?.id ?? null }).where(eq(schema.appointments.ownerId, userId)).returning({ id: schema.appointments.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Appointment", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "repair kits";
         const moved = tx.update(schema.repairKits).set({ ownerId: heir?.id ?? null }).where(eq(schema.repairKits.ownerId, userId)).returning({ id: schema.repairKits.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "RepairKit", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "kit orders";
         const moved = tx.update(schema.kitOrders).set({ ownerId: heir?.id ?? null }).where(eq(schema.kitOrders.ownerId, userId)).returning({ id: schema.kitOrders.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "KitOrder", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "kit lines";
         const moved = tx.update(schema.kitLines).set({ ownerId: heir?.id ?? null }).where(eq(schema.kitLines.ownerId, userId)).returning({ id: schema.kitLines.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "KitLine", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
@@ -174578,6 +174618,8 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   } catch (error) {
     if (error instanceof Error && error.message.includes("FOREIGN KEY constraint failed"))
       throw new Error(\`\${target.name} is still named in records: choose someone to give them to.\`);
+    if (heir && error instanceof Error && error.message.includes("UNIQUE constraint failed"))
+      throw new Error(\`\${heir.name} cannot take over the \${giving}: a value that must be unique would be there twice. Choose someone else, or change it first.\`);
     throw error;
   }
 }
@@ -187837,7 +187879,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/session.server.ts": "a0a855e1 generated",
   "src/generated/session.ts": "f31462ee generated",
   "src/generated/site.ts": "e02a0cbe generated",
-  "src/generated/timers.server.ts": "bb867bcc generated",
+  "src/generated/timers.server.ts": "87549336 generated",
   "src/generated/timers.test.ts": "8ca4c71c generated",
   "src/generated/trash.server.ts": "431ca16b generated",
   "src/generated/uploads.ts": "6b461a2d generated",
@@ -187858,7 +187900,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/use/session.server.ts": "4f9eb5a5 generated",
   "src/generated/use/together.server.ts": "4a2ef53d generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "c6704daf generated",
+  "src/generated/users.server.ts": "daa481b1 generated",
   "src/generated/users.test.ts": "f52d6da9 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "c35240f4 kit",
@@ -187910,8 +187952,8 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/Slots.tsx": "2dc8163f kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/SoundInput.tsx": "8ae69391 kit",
-  "src/kit/Together.tsx": "66a45263 kit",
-  "src/kit/Trash.tsx": "c61d3858 kit",
+  "src/kit/Together.tsx": "28b48a15 kit",
+  "src/kit/Trash.tsx": "824f4cf7 kit",
   "src/kit/Users.tsx": "4b9863a4 kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
@@ -187963,7 +188005,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "e7a22bdc kit",
+  "src/kit/refusal.ts": "abb77a43 kit",
   "src/kit/review-mail.server.ts": "653c32e5 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
@@ -187985,7 +188027,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "90fe3a0c kit",
+  "src/kit/words/en.ts": "b0d938a6 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "cca83dfb generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -188133,7 +188175,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "tests/smoke.spec.ts": "a5300f26 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
-  "vite.config.ts": "55bce4f3 kit",
+  "vite.config.ts": "392c5af4 kit",
   "vitest.config.ts": "fdf3b985 kit",
 }
 `;

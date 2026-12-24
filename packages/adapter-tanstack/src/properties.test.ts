@@ -138,22 +138,32 @@ function argsFor(
   return args;
 }
 
-/**
- * The runs, and a fixed seed, so a gate always tries the same cases: FC_SEED (with FC_PATH, as a
- * failure prints them) tries others or one again, FC_RUNS more of them.
- */
 /** The weekly long run multiplies every property's cases (and their time) by FC_SCALE. */
 const SCALE = Number(import.meta.env.FC_SCALE) || 1;
-const fcOptions = (runs: number) => ({
-  numRuns: Number(import.meta.env.FC_RUNS ?? runs * SCALE),
-  seed: Number(import.meta.env.FC_SEED ?? 1),
-  ...(import.meta.env.FC_PATH ? { path: import.meta.env.FC_PATH } : {}),
-});
+const { FC_RUNS, FC_SEED, FC_PATH } = import.meta.env;
+/**
+ * The runs, and a fixed seed, so a gate always tries the same cases: FC_SEED tries others, FC_RUNS
+ * more of them. Each example adds a number made from its name, so no two get the same sequences and
+ * a new example leaves the others' as they were. A failure prints its own seed and path: with
+ * FC_PATH, FC_SEED is that seed as it stands (and `-t <example>` the example it failed on).
+ */
+const fcOptions = (example: string, runs: number) => {
+  const own = [...example].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 1_000_003, 0);
+  return {
+    numRuns: Number(FC_RUNS ?? runs * SCALE),
+    seed: Number(FC_SEED ?? 1) + (FC_PATH ? 0 : own),
+    ...(FC_PATH ? { path: FC_PATH } : {}),
+  };
+};
 
 const steps = fc.array(fc.array(fc.nat(), { minLength: 24, maxLength: 24 }), {
   minLength: 1,
   maxLength: 6,
 });
+
+/** The operations the examples' sequences tried, and those that were applied at least once. */
+const tried = new Set<string>();
+const succeeded = new Set<string>();
 
 describe.each(examples)("%s", (example) => {
   const start: ProjectFiles = {
@@ -181,6 +191,7 @@ describe.each(examples)("%s", (example) => {
             const { ir, auth } = irOf(files);
             const args = argsFor(op, ir, names(ir, auth), pick);
             const result = applyOperation(files, op.name, args as never);
+            tried.add(op.name);
             if (result.ok) ops.push(`${op.name} ${JSON.stringify(args)}`);
             if (!result.ok) {
               expect(result.message.length, `${op.name} refused without a reason`).toBeGreaterThan(
@@ -189,6 +200,7 @@ describe.each(examples)("%s", (example) => {
               continue;
             }
             applied++;
+            succeeded.add(op.name);
             files = { ...files, ...result.files };
           }
           if (files !== start) {
@@ -199,7 +211,7 @@ describe.each(examples)("%s", (example) => {
           }
         }),
         // More with FC_RUNS=400 to hunt; a gate's few dozen keep the suite quick.
-        fcOptions(40),
+        fcOptions(example, 40),
       );
       // Some sequences change something, or the property tests nothing.
       expect(applied).toBeGreaterThan(0);
@@ -210,6 +222,21 @@ describe.each(examples)("%s", (example) => {
     180_000 * SCALE,
   );
 });
+
+// The numbers are those of the fixed seed and all the examples above, so not for a hunt.
+test.skipIf(FC_SEED || FC_RUNS || FC_PATH)(
+  "all examples together: every operation is tried, and no fewer succeed than before",
+  () => {
+    const missing = (seen: Set<string>) =>
+      OPERATIONS.flatMap((o) => (seen.has(o.name) ? [] : [o.name])).join(", ");
+    expect(missing(tried), `never tried: ${missing(tried)}`).toBe("");
+    // Raise it when more succeed. Most of the others are refused for an argument that does not fit.
+    expect(
+      succeeded.size,
+      `operations that succeed; never: ${missing(succeeded)}`,
+    ).toBeGreaterThanOrEqual(80);
+  },
+);
 
 test("a hero shortcut to the review page gets its shield icon (found by this test, 2026-10-12)", () => {
   const files: ProjectFiles = {
