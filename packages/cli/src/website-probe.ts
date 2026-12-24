@@ -20,13 +20,18 @@ const cased = (letters: string, like: string) =>
 export const serialized = (value: unknown) =>
   JSON.stringify(value, (_key, v) => (v instanceof Map || v instanceof Set ? [...v] : v));
 
-export function wordProbe(words: Iterable<string>, inputs: unknown) {
+export function wordProbe(
+  words: Iterable<string>,
+  inputs: unknown,
+  /** Which held words to swap: one left out still stands in the inputs, so it is never proven. */
+  swaps: (word: string) => boolean = () => true,
+) {
   const all = [...new Set([...words].map(folded))];
   const held = folded(serialized(inputs));
   // Longest first, so a word inside another is not taken out of it. Under three letters a stand-in
   // would hit too much of the spec: those are checked as ever.
   const swapped = all
-    .filter((word) => /^[a-z]{3,}$/.test(word) && held.includes(word))
+    .filter((word) => /^[a-z]{3,}$/.test(word) && held.includes(word) && swaps(word))
     .sort((a, b) => b.length - a.length);
   // Same length and first letter, so that sorting and line wrapping stay as they were.
   const standIns = swapped.map((word, i) =>
@@ -89,6 +94,7 @@ export function wordProbe(words: Iterable<string>, inputs: unknown) {
         )
       : text;
   return {
+    swapped,
     copy,
     restore,
     /** The words no probed input holds any more: where one stands, the engine wrote it. */

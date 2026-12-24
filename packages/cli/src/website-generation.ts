@@ -188,11 +188,41 @@ function probeCompile(
   map: WebsiteContext["personalMap"],
   args: Readonly<Parameters<typeof generateApp>>,
 ) {
-  try {
-    const probe = wordProbe(personalWords(map), args);
+  const words = personalWords(map);
+  const compile = (swaps?: (word: string) => boolean) => {
+    const probe = wordProbe(words, args, swaps);
     if (!probe) return undefined;
     const probedArgs = probe.copy(args);
-    const files = new Map(generateApp(...probedArgs).map((file) => [file.path, file.content]));
+    return { probe, probedArgs, files: generateApp(...probedArgs) };
+  };
+  /**
+   * A held word can stand in the inputs' own keys and kinds too ("com" of an address, in
+   * `incoming`), and the compiler stops at a stand-in there. Such a word is left as it is, and so
+   * is checked as ever (T5340); the proof of the others does not end with it.
+   */
+  const withoutBreaking = () => {
+    const breaks = new Set(
+      wordProbe(words, args)?.swapped.filter((word) => {
+        try {
+          compile((other) => other === word);
+          return false;
+        } catch {
+          return true;
+        }
+      }),
+    );
+    return compile((word) => !breaks.has(word));
+  };
+  try {
+    let compiled: ReturnType<typeof compile>;
+    try {
+      compiled = compile();
+    } catch {
+      compiled = withoutBreaking();
+    }
+    if (!compiled) return undefined;
+    const { probe, probedArgs } = compiled;
+    const files = new Map(compiled.files.map((file) => [file.path, file.content]));
     const proven = probe.proven(probedArgs);
     return {
       files,

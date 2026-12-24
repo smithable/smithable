@@ -25,9 +25,10 @@ import { wordProbe } from "./website-probe.js";
 const io = { out: () => {}, err: () => {} };
 const address = "https://business.example/";
 
-/** A site with a person whose names are words the engine writes itself. */
-async function held(person = "Close Show") {
-  const html = `<meta property="og:site_name" content="Jane Doe"><script type="application/ld+json">[{"@type":"Person","name":"${person}"},{"@type":"LocalBusiness","name":"Jane Doe","url":"${address}","telephone":"+3581812345","email":"a@example.test"}]</script><a href="tel:+3581812345">Call</a><a href="mailto:a@example.test">Mail</a>`;
+/** A site with a person whose names are words the engine writes itself; its mail address after a "|". */
+async function held(who = "Close Show") {
+  const [person, mail = "a@example.test"] = who.split("|");
+  const html = `<meta property="og:site_name" content="Jane Doe"><script type="application/ld+json">[{"@type":"Person","name":"${person}"},{"@type":"LocalBusiness","name":"Jane Doe","url":"${address}","telephone":"+3581812345","email":"${mail}"}]</script><a href="tel:+3581812345">Call</a><a href="mailto:${mail}">Mail</a>`;
   const value = {
     version: 1 as const,
     facts: extractSiteFacts(html, address),
@@ -49,7 +50,8 @@ async function held(person = "Close Show") {
     [],
     () => {},
   );
-  expect(context.personalMap.entries.some((e) => e.original === person)).toBe(true);
+  for (const original of [person, mail])
+    expect(context.personalMap.entries.some((e) => e.original === original)).toBe(true);
   return context;
 }
 
@@ -219,6 +221,48 @@ test("a whole name of one inserted word and one of the engine's still stops", as
   expect(await built({ field: "rose" }, undefined, "Row Rose")).toThrow("source contact details");
   // The same name passes where neither word was inserted.
   expect(await built({}, undefined, "Row Rose")).not.toThrow();
+});
+
+// "com" of an address is in the key `incoming`, where the compiler takes no stand-in: it is
+// checked as ever, and the engine's own words are still told apart ("its own mark. The ...", "motion-safe:").
+const breaking = ["Mark The", "Gas Safe", "Close Show"].map((name) => `${name}|a@quill.com`);
+
+test("a held word the compiler takes no stand-in for ends no other word's proof (T5340)", async () => {
+  const description = "The shop with a showroom.";
+  for (const people of breaking) {
+    expect(await built({ description }, undefined, people), people).not.toThrow();
+    const context = await held(people);
+    const files = replaceWebsitePersonalFiles(sources({ description }), context);
+    expect(draftedIdentityProblem(files, context), people).toBeUndefined();
+  }
+});
+
+test("beside such a word, a name in the draft or in a changed file still stops (T5340)", async () => {
+  const stops = "source contact details";
+  const description = "The shop with a showroom.";
+  for (const people of breaking) {
+    const [, first, last] = /^(\w+) (\w+)/.exec(people) ?? [];
+    // "Mark" and "The" alone may stand, with such an address or without: ordinary words.
+    for (const word of first === "Mark" ? [] : [first, last].map((w) => String(w).toLowerCase()))
+      for (const change of [{ field: word }, { choice: word }, { page: word }])
+        expect(
+          await built({ description, ...change }, undefined, people),
+          JSON.stringify(change),
+        ).toThrow(stops);
+    const file = "src/generated/hooks.ts";
+    for (const text of [`\n// ${first} ${last}\n`, "\n// a@quill.com\n"])
+      expect(await built({ description }, { file, text }, people), text).toThrow(stops);
+  }
+});
+
+test("a word left unswapped is never proven", () => {
+  const inputs = { incoming: "a showroom" };
+  const probe = wordProbe(["Com", "Show", "Mark"], inputs, (word) => word !== "com");
+  if (!probe) throw new Error("no probe");
+  const probed = probe.copy(inputs);
+  expect(Object.keys(probed)).toEqual(["incoming"]);
+  expect(probe.proven(probed)).toEqual(new Set(["show", "mark"]));
+  expect(probe.ownWords(probed)("Com")).toBe(false);
 });
 
 test("only plain words the engine wrote are its own, each of them", () => {
