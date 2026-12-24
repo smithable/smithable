@@ -10,6 +10,7 @@ import { Select } from "../ui";
 import type { Run } from "./ChangeForms";
 import { StyleRules } from "./StyleRules";
 import { UxLists } from "./UxLists";
+import { UxReading } from "./UxReading";
 import { UxRecords } from "./UxRecords";
 import { PageShell } from "./UxShell";
 import { useUxSource } from "./UxSource";
@@ -186,6 +187,13 @@ export function PageLayout({
                   model={model}
                   ux={ux.pages[page.id] ?? {}}
                   tones={ux.tones}
+                  run={run}
+                />
+                <UxReading
+                  ir={ir}
+                  page={page}
+                  model={model}
+                  ux={ux.pages[page.id] ?? {}}
                   run={run}
                 />
                 {page.pattern.kind !== "landing" && page.pattern.kind !== "onboarding" && (
