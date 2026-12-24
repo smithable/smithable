@@ -104,3 +104,13 @@ test("a chart section's schema takes a chart only: one measure and a by (readSec
   expect(validate(page({ count: "Order" }))).toBe(false);
   expect(validate(page({ count: "Order", sum: "Order.total", by: "placedOn" }))).toBe(false);
 });
+
+test("a field's by takes app and person, as the parser does, and no other word (T5281)", () => {
+  const spec = (by: string) =>
+    parse(
+      `smithable: 0.1\napp: { name: X }\nmodels:\n  A: { fields: { n: { type: string, by: ${by} } } }\n`,
+    );
+  expect(validate(spec("app")), JSON.stringify(validate.errors)).toBe(true);
+  expect(validate(spec("person")), JSON.stringify(validate.errors)).toBe(true);
+  expect(validate(spec("someone"))).toBe(false);
+});
