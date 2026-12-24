@@ -44,15 +44,43 @@ const element = (type: unknown, props: Props) => ({ type, props });
 vi.mock("react/jsx-runtime", () => ({ jsx: element, jsxs: element, Fragment: "fragment" }));
 vi.mock("react/jsx-dev-runtime", () => ({ jsxDEV: element, Fragment: "fragment" }));
 vi.mock("lucide-react", () => ({
+  Calculator: "i",
   ChevronDown: "i",
+  ChevronLeft: "i",
+  ChevronRight: "i",
   ChevronUp: "i",
+  CircleAlert: "i",
   FilePlus: "i",
   FileText: "i",
+  ImagePlus: "i",
   X: "i",
+}));
+// An app has core's reader as this file (scripts/embed.mjs copies it); named as the kit imports it.
+vi.mock("./csv-read", () => import("../../core/src/csv.js"));
+vi.mock("@tanstack/react-router", () => ({
+  useBlocker: () => ({ status: "idle" }),
+  useRouter: () => ({ invalidate() {} }),
+}));
+// Not drawn here: only the page around them is.
+vi.mock("../templates/src/kit/FieldInput.tsx", () => ({ FieldInput: "input" }));
+vi.mock("../templates/src/kit/ModelTable.tsx", () => ({ ModelTable: "table" }));
+vi.mock("#/components/ui/badge", () => ({ Badge: "span" }));
+vi.mock("#/components/ui/table", () => ({
+  Table: "table",
+  TableBody: "tbody",
+  TableCell: "td",
+  TableHead: "th",
+  TableHeader: "thead",
+  TableRow: "tr",
 }));
 vi.mock("#/components/ui/button", () => ({ Button: "button" }));
 vi.mock("#/components/ui/card", () => ({ Card: "section" }));
-vi.mock("#/components/ui/input", () => ({ Input: "input", Label: "label", fieldClassName: "" }));
+vi.mock("#/components/ui/input", () => ({
+  Input: "input",
+  Label: "label",
+  NativeSelect: "select",
+  fieldClassName: "",
+}));
 vi.mock("#/lib/utils", () => ({ cn: () => "" }));
 
 const childrenMatching = (node: unknown, filter: (e: Element) => boolean): Element[] => {
@@ -223,6 +251,128 @@ test("reopening searches immediately and only shows the fresh response", async (
   ]);
 });
 
+const companies = [
+  { value: 1, label: "Aaltonen" },
+  { value: 2, label: "Berg" },
+  { value: 3, label: "Carlsson" },
+  { value: 4, label: "Dahl" },
+];
+
+/** A reference with Carlsson chosen, unless told otherwise. */
+async function companyBox(props: Props = {}, search?: unknown) {
+  const box = await searchCombobox(search, { value: "3", options: companies, ...props });
+  /** Presses a key; true when the form is left to act on it. */
+  const press = (key: string) => {
+    const preventDefault = vi.fn();
+    box.event("onKeyDown", { key, preventDefault });
+    return preventDefault.mock.calls.length === 0;
+  };
+  const marked = () => {
+    const at = box.input()["aria-activedescendant"];
+    const option = box.options().find((e) => e.props.id === at);
+    return (option?.props.children as unknown[] | undefined)?.[0];
+  };
+  return { ...box, press, marked };
+}
+
+test("Enter in an untouched reference field keeps the choice and is left to the form (T5164)", async () => {
+  const box = await companyBox();
+  box.event("onFocus");
+  expect(box.options()).toHaveLength(4);
+  expect(box.marked()).toBeUndefined();
+  expect(box.press("Enter")).toBe(true);
+  expect(box.onChange).not.toHaveBeenCalled();
+  expect(box.input().value).toBe("Carlsson");
+});
+
+test("an untouched reference field that searches the server marks nothing when the rows arrive (T5164)", async () => {
+  const box = await companyBox({}, vi.fn().mockResolvedValue(companies));
+  box.event("onFocus");
+  box.draw();
+  await vi.waitFor(() => expect(box.options()).toHaveLength(4));
+  expect(box.marked()).toBeUndefined();
+  expect(box.press("Enter")).toBe(true);
+  expect(box.onChange).not.toHaveBeenCalled();
+});
+
+test("an arrow starts from the chosen option, or from an end when none is chosen (T5164)", async () => {
+  const box = await companyBox();
+  box.event("onFocus");
+  box.press("ArrowDown");
+  expect(box.marked()).toBe("Carlsson");
+  box.press("ArrowDown");
+  expect(box.marked()).toBe("Dahl");
+  box.press("ArrowDown");
+  expect(box.marked()).toBe("Aaltonen");
+  box.press("ArrowUp");
+  expect(box.marked()).toBe("Dahl");
+  expect(box.press("Enter")).toBe(false);
+  expect(box.onChange).toHaveBeenCalledExactlyOnceWith("4");
+
+  hooks.values.clear();
+  const empty = await companyBox({ value: "" });
+  empty.event("onFocus");
+  empty.press("ArrowUp");
+  expect(empty.marked()).toBe("Dahl");
+  empty.press("Escape");
+  empty.press("ArrowDown");
+  expect(empty.marked()).toBe("Aaltonen");
+});
+
+test("typing marks the first match, and text without a match does not save the form (T5164)", async () => {
+  const box = await companyBox();
+  box.event("onFocus");
+  box.event("onChange", { target: { value: "a" } });
+  expect(box.marked()).toBe("Aaltonen");
+  // Typed back to the chosen name: as if untouched.
+  box.event("onChange", { target: { value: "Carlsson" } });
+  expect(box.marked()).toBeUndefined();
+  box.event("onChange", { target: { value: "zzz" } });
+  expect(box.press("Enter")).toBe(false);
+  expect(box.onChange).not.toHaveBeenCalled();
+  box.event("onChange", { target: { value: "be" } });
+  expect(box.press("Enter")).toBe(false);
+  expect(box.onChange).toHaveBeenCalledExactlyOnceWith("2");
+});
+
+test("the marked option scrolls into view (T5164)", async () => {
+  const box = await companyBox();
+  const scrolled: number[] = [];
+  const children = companies.map((_, i) => ({
+    scrollIntoView: (how: unknown) => {
+      expect(how).toEqual({ block: "nearest" });
+      scrolled.push(i);
+    },
+  }));
+  box.event("onFocus");
+  const [listbox] = byRole(box.draw(), "listbox");
+  if (!listbox) throw new Error("the list is missing");
+  (listbox.props.ref as { current: unknown }).current = { children };
+  box.draw();
+  expect(scrolled).toEqual([]);
+  box.press("ArrowDown");
+  box.draw();
+  box.press("ArrowDown");
+  box.draw();
+  expect(scrolled).toEqual([2, 3]);
+});
+
+test("a click opens the list again after a choice and after Escape (T5164)", async () => {
+  const box = await companyBox();
+  const isOpen = () => box.input()["aria-expanded"];
+  box.event("onFocus");
+  box.press("ArrowDown");
+  box.press("Enter");
+  expect(isOpen()).toBe(false);
+  box.event("onClick");
+  expect(isOpen()).toBe(true);
+  expect(box.marked()).toBeUndefined();
+  box.press("Escape");
+  expect(isOpen()).toBe(false);
+  box.event("onClick");
+  expect(isOpen()).toBe(true);
+});
+
 test("sign-in announces the existing server message once when submission fails", async () => {
   vi.stubGlobal("window", new EventTarget());
   const path: string = "../templates/src/kit/SignIn.tsx";
@@ -322,4 +472,228 @@ test("documents on their way hold the save, join the list as it is by then, and 
   expect(byRole(draw(), "alert")[0]?.props.children).toBe(
     "bad.pdf: Not a document. At most 2 files; the rest were left out.",
   );
+});
+
+/** Chooses a file as a browser does: no change event for the one the input already holds. */
+function filePicker(draw: () => Element) {
+  let held = "";
+  return (file: { name: string }) => {
+    if (held === file.name) return;
+    held = file.name;
+    const files = [file];
+    const target = {
+      files,
+      set value(_: string) {
+        held = "";
+        files.length = 0;
+      },
+    };
+    const [input] = childrenMatching(draw(), (e) => e.props.type === "file");
+    if (!input) throw new Error("the file picker is missing");
+    (input.props.onChange as (e: unknown) => void)({ target });
+  };
+}
+
+test("an import file mended and saved under its name is read when it is chosen again (T5167)", async () => {
+  const path: string = "../templates/src/kit/ImportDialog.tsx";
+  const { ImportDialog } = (await import(path)) as { ImportDialog: Component };
+  const run = vi.fn(async ({ rows }: { rows: string[][] }) => {
+    const refused = rows[1]?.[0] === "";
+    return {
+      columns: [],
+      ignored: [],
+      refusals: refused ? [{ line: 2, column: "Name", message: "Name is missing." }] : [],
+      mapping: ["name", "city"],
+      count: refused ? 0 : 1,
+    };
+  });
+  const draw = () =>
+    render(ImportDialog, { ui: { pluralLabel: "People", fields: [] }, run, undo: vi.fn() });
+  const refusals = () => childrenMatching(draw(), (e) => e.type === "li");
+  const choose = filePicker(draw);
+  const csv = (text: string) => ({ name: "people.csv", text: async () => text });
+
+  choose(csv("Name,City\n,Lund\n"));
+  await vi.waitFor(() => expect(refusals()).toHaveLength(1));
+  choose(csv("Name,City\nAda,Lund\n"));
+  await vi.waitFor(() => expect(refusals()).toHaveLength(0));
+  expect(run).toHaveBeenCalledTimes(2);
+  expect(run).toHaveBeenLastCalledWith({
+    file: "people.csv",
+    rows: [
+      ["Name", "City"],
+      ["Ada", "Lund"],
+    ],
+    dryRun: true,
+  });
+});
+
+test("a picture that failed or was removed can be chosen again (T5167)", async () => {
+  const path: string = "../templates/src/kit/PictureInput.tsx";
+  const { PictureInput } = (await import(path)) as { PictureInput: Component };
+  const stored = { file: "f-1", width: 10, height: 10 };
+  const fetched = vi
+    .fn()
+    .mockResolvedValueOnce({ ok: false, text: async () => "Try again." })
+    .mockResolvedValue({ ok: true, json: async () => stored });
+  vi.stubGlobal("fetch", fetched);
+  vi.stubGlobal("createImageBitmap", async () => ({ width: 10, height: 10, close() {} }));
+  vi.stubGlobal("document", {
+    createElement: () => ({
+      getContext: () => null,
+      toBlob: (done: (blob: Blob) => void) => done(new Blob()),
+    }),
+  });
+  let value = "";
+  const draw = () =>
+    render(PictureInput, {
+      id: "picture",
+      name: "picture",
+      model: "job",
+      field: "picture",
+      value,
+      onChange: (next: string) => {
+        value = next;
+      },
+    });
+  const choose = filePicker(draw);
+  const picture = { name: "cat.jpg" };
+
+  choose(picture);
+  await vi.waitFor(() => expect(byRole(draw(), "alert")).toHaveLength(1));
+  choose(picture);
+  await vi.waitFor(() => expect(value).toBe(JSON.stringify({ ...stored, alt: "" })));
+  expect(byRole(draw(), "alert")).toHaveLength(0);
+
+  // Remove, then the same one again.
+  value = "";
+  choose(picture);
+  await vi.waitFor(() => expect(value).toBe(JSON.stringify({ ...stored, alt: "" })));
+  expect(fetched).toHaveBeenCalledTimes(3);
+});
+
+const recordUi = { label: "Customer", pluralLabel: "Customers", titleField: "name" };
+const twoRows = [
+  { id: 1, name: "Ada" },
+  { id: 2, name: "Bo" },
+];
+
+test.each([
+  {
+    file: "Trash",
+    component: "TrashTable",
+    action: "Empty trash",
+    props: (erase: () => unknown) => ({
+      ui: { ...recordUi, columns: [], fields: [] },
+      app: {},
+      rows: twoRows,
+      restore: vi.fn(),
+      erase,
+      onDone: async () => {},
+      onOpen: vi.fn(),
+    }),
+  },
+  {
+    file: "SelectionBar",
+    component: "SelectionBar",
+    action: "Delete",
+    props: (erase: () => unknown) => ({
+      count: 2,
+      noun: ["customer", "customers"],
+      actions: [],
+      deletable: 2,
+      onDelete: erase,
+      titleOf: String,
+      app: {},
+      onDone: async () => {},
+    }),
+  },
+  {
+    file: "ModelForm",
+    component: "ModelForm",
+    action: "Delete customer",
+    props: (erase: () => unknown) => ({
+      ui: {
+        ...recordUi,
+        fields: [{ name: "name", label: "Name", kind: "string", required: true }],
+      },
+      app: {},
+      schema: {},
+      initial: twoRows[0],
+      submitLabel: "Save",
+      onSubmit: vi.fn(),
+      onDelete: erase,
+    }),
+  },
+  {
+    file: "Users",
+    component: "Users",
+    action: "Remove user",
+    opens: "Remove",
+    props: (erase: () => unknown) => ({
+      roles: [{ value: "staff", label: "Staff" }],
+      users: [{ id: "u1", name: "Ada", email: "ada@example.com", role: "staff" }],
+      invitations: [],
+      onRemove: erase,
+    }),
+  },
+])(
+  "$component asks before it deletes, on Cancel (T5166)",
+  async ({ file, component, action, opens, props }) => {
+    const page = (await import(`../templates/src/kit/${file}.tsx`)) as Record<string, Component>;
+    const kit: string = "../templates/src/kit/ConfirmDialog.tsx";
+    const { ConfirmDialog } = (await import(kit)) as { ConfirmDialog: Component };
+    const erase = vi.fn(async () => ({ deleted: 2, skipped: 0 }));
+    const draw = () => render(page[component] as Component, props(erase));
+    const buttons = (node: unknown) => childrenMatching(node, (e) => e.type === "button");
+    const press = (button?: Element) => {
+      if (!button) throw new Error("the button is missing");
+      return (button.props.onClick as () => unknown)();
+    };
+    // The dialog as a browser has it, its first button the one that gets the focus.
+    const asked = () => {
+      const [confirm, ...more] = childrenMatching(draw(), (e) => e.type === ConfirmDialog);
+      if (!confirm || more.length) throw new Error("not one confirm dialog");
+      return ConfirmDialog(confirm.props);
+    };
+    const native = { showModal: vi.fn(), close: vi.fn() };
+    (asked().props.ref as { current: unknown }).current = native;
+    if (opens) {
+      press(buttons(draw()).find((b) => b.props.children === opens));
+      expect(native.showModal).toHaveBeenCalledOnce();
+    }
+
+    expect(buttons(asked()).map((b) => b.props.children)).toEqual(["Cancel", action]);
+    press(buttons(asked())[0]);
+    expect(native.close).toHaveBeenCalledOnce();
+    expect(erase).not.toHaveBeenCalled();
+
+    await press(buttons(asked())[1]);
+    expect(erase).toHaveBeenCalledOnce();
+    expect(native.close).toHaveBeenCalledTimes(2);
+  },
+);
+
+test("a delete that waits says why and is tied to its reason (T5166)", async () => {
+  const kit: string = "../templates/src/kit/ConfirmDialog.tsx";
+  const { ConfirmDialog } = (await import(kit)) as { ConfirmDialog: Component };
+  const last = (props: Props) => {
+    const node = render(ConfirmDialog, {
+      dialog: { current: null },
+      title: "Remove Ada?",
+      action: "Remove",
+      onConfirm: vi.fn(),
+      ...props,
+    });
+    const button = childrenMatching(node, (e) => e.type === "button").at(-1);
+    const why = button?.props["aria-describedby"];
+    const [reason] = childrenMatching(node, (e) => why !== undefined && e.props.id === why);
+    return { disabled: button?.props.disabled, reason: reason?.props.children };
+  };
+  expect(last({})).toEqual({ disabled: false, reason: undefined });
+  expect(last({ disabled: true })).toEqual({ disabled: true, reason: undefined });
+  expect(last({ waits: "Choose who takes these over." })).toEqual({
+    disabled: true,
+    reason: "Choose who takes these over.",
+  });
 });

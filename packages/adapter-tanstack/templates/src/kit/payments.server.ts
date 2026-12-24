@@ -51,7 +51,7 @@ export interface PaymentEntry {
   paid: (tx: Tx, record: number, amount: number) => true | string;
   /** Removes a held record nobody paid for, its place freed. */
   release: (tx: Tx, record: number) => void;
-  /** The record as stored, read in a transaction (a refund's condition checked again there). */
+  /** The record as a refund's condition reads it, in a transaction, where it is checked again. */
   read: (tx: Tx, record: number) => Record<string, unknown> | undefined;
   /** Pay for an existing record: the amount it asks for now, or undefined when it no longer fits `when`. */
   due?: (tx: Tx, record: number) => number | undefined;

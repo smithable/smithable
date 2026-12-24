@@ -147,8 +147,10 @@ export async function traced(
   try {
     response = await store.run(trace, run);
   } catch (error) {
-    // A request that throws is in the log too, as the 500 it becomes, with the error's kind.
-    line(500, undefined, error instanceof Error ? error.name : typeof error);
+    // A request that throws is in the log too, as the 500 it becomes, with the error's kind; one
+    // the browser left before its answer (another page, a closed tab) is no fault: a 499.
+    if (request.signal.aborted && error === request.signal.reason) line(499);
+    else line(500, undefined, error instanceof Error ? error.name : typeof error);
     throw error;
   }
   const traceparent = `00-${traceId}-${trace.spanId}-01`;

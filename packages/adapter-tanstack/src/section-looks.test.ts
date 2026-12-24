@@ -131,9 +131,11 @@ test("robots.txt lets search engines read the public pages and nothing else", ()
     );
   };
   expect(robots("public: { pages: [home, items], read: [Item] }\n")).toContain(
-    'const ROBOTS = "User-agent: *\\nAllow: /$\\nAllow: /items\\nAllow: /assets/\\nAllow: /images/\\nAllow: /media/\\nAllow: /files/\\nDisallow: /\\n";',
+    'const ROBOTS = "User-agent: *\\nAllow: /$\\nAllow: /items\\nAllow: /assets/\\nAllow: /images/\\nAllow: /media/\\nAllow: /files/\\nAllow: /.well-known/assetlinks.json\\nDisallow: /\\n";',
   );
-  expect(robots("")).toContain('const ROBOTS = "User-agent: *\\nDisallow: /\\n";');
+  expect(robots("")).toContain(
+    'const ROBOTS = "User-agent: *\\nAllow: /.well-known/assetlinks.json\\nDisallow: /\\n";',
+  );
 });
 
 test("a landing page's header look is the layout's header prop; without one the layout has none (sticky, the kit's default)", () => {

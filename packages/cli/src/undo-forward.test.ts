@@ -1,0 +1,364 @@
+// An undo never takes a written migration away: a published app may have applied it. A change is
+// published, undone, published again, followed by another change and published once more; the app's
+// own src/db/index.ts starts each time and has its records. The database packages are stubs
+// (node:sqlite, the migrator's own rule, a drizzle-kit that adds and drops columns).
+import { spawnSync } from "node:child_process";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, expect, test } from "vitest";
+import { databasePath, snapshotDatabase } from "./database.js";
+import { runTools } from "./generate.js";
+import { ensureRepository, git } from "./git.js";
+import { captureIo } from "./test-io.js";
+import { undoChange, undoLatest } from "./undo.js";
+
+const roots: string[] = [];
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+const STUBS: Record<string, string> = {
+  "better-sqlite3/package.json": '{"name":"better-sqlite3","main":"index.js"}',
+  "better-sqlite3/index.js": `const { DatabaseSync } = require("node:sqlite");
+module.exports = class {
+  constructor(file, o = {}) { this.db = new DatabaseSync(file, { readOnly: !!o.readonly, timeout: 5000 }); }
+  pragma(s) { return this.db.prepare("PRAGMA " + s).all(); }
+  exec(s) { this.db.exec(s); return this; }
+  prepare(s) {
+    const q = this.db.prepare(s);
+    return { all: (...a) => q.all(...a), get: (...a) => q.get(...a), run: (...a) => q.run(...a),
+      pluck: () => ({ all: (...a) => q.all(...a).map((r) => Object.values(r)[0]) }) };
+  }
+  close() { this.db.close(); }
+};`,
+  "drizzle-orm/package.json": JSON.stringify({
+    name: "drizzle-orm",
+    exports: {
+      "./better-sqlite3": "./index.js",
+      "./better-sqlite3/migrator": "./migrate.js",
+      "./migrator": "./migrator.js",
+    },
+  }),
+  "drizzle-orm/index.js": "exports.drizzle = (db) => db;",
+  "drizzle-orm/migrator.js": `const fs = require("node:fs"), { createHash } = require("node:crypto");
+exports.readMigrationFiles = ({ migrationsFolder: f }) =>
+  JSON.parse(fs.readFileSync(f + "/meta/_journal.json", "utf8")).entries.map((e) => {
+    const text = fs.readFileSync(f + "/" + e.tag + ".sql", "utf8");
+    return { sql: text.split("--> statement-breakpoint"), folderMillis: e.when, hash: createHash("sha256").update(text).digest("hex") };
+  });`,
+  "drizzle-orm/migrate.js": `const { readMigrationFiles } = require("./migrator.js");
+exports.migrate = (db, c) => {
+  db.exec("create table if not exists __drizzle_migrations (id SERIAL PRIMARY KEY, hash text not null, created_at numeric)");
+  const last = db.prepare("select created_at from __drizzle_migrations order by created_at desc limit 1").get();
+  for (const m of readMigrationFiles(c))
+    if (!last || Number(last.created_at) < m.folderMillis) {
+      for (const s of m.sql) db.exec(s);
+      db.prepare("insert into __drizzle_migrations (hash, created_at) values (?, ?)").run(m.hash, m.folderMillis);
+    }
+};`,
+  "drizzle-kit/package.json": '{"name":"drizzle-kit","exports":{"./api":"./api.js"}}',
+  "drizzle-kit/api.js": `let n = 0;
+exports.generateSQLiteDrizzleJson = async (s, prevId) => ({ version: "6", dialect: "sqlite", id: "id" + ++n, prevId, tables: s.tables, views: {}, enums: {}, _meta: { tables: {}, columns: {} }, internal: {} });
+exports.generateSQLiteMigration = async (from, to) => Object.entries(to.tables).flatMap(([t, { columns }]) => {
+  const had = from.tables[t].columns;
+  const list = Object.keys(columns);
+  if (list.some((c) => had[c] && had[c].notNull !== columns[c].notNull)) {
+    const cols = list.map((c) => '"' + c + '"').join(", ");
+    return ["CREATE TABLE \`__new_" + t + "\` (\\n" + list.map((c) => "\\t\`" + c + "\` " + (c === "id" ? "integer PRIMARY KEY NOT NULL" : "text" + (columns[c].notNull ? " NOT NULL" : ""))).join(",\\n") + "\\n);\\n",
+      "INSERT INTO \`__new_" + t + "\`(" + cols + ") SELECT " + cols + " FROM \`" + t + "\`;", "DROP TABLE \`" + t + "\`;", "ALTER TABLE \`__new_" + t + "\` RENAME TO \`" + t + "\`;"];
+  }
+  return [
+    ...Object.keys(had).filter((c) => !columns[c]).map((c) => "ALTER TABLE \`" + t + "\` DROP COLUMN \`" + c + "\`;"),
+    ...Object.values(columns).filter((c) => !had[c.name]).map((c) => "ALTER TABLE \`" + t + "\` ADD \`" + c.name + "\` text" + (c.notNull ? " NOT NULL" : "") + ";"),
+  ];
+});`,
+  "@tanstack/router-cli/package.json": '{"name":"@tanstack/router-cli"}',
+  "@tanstack/router-generator/package.json":
+    '{"name":"@tanstack/router-generator","type":"module","exports":{".":{"import":"./index.js"},"./package.json":"./package.json"}}',
+  "@tanstack/router-generator/index.js":
+    "export const getConfig = (c) => c;\nexport class Generator { async run() {} }\n",
+};
+
+type Fields = Record<string, string>;
+const START: Fields = { name: "string!", allergens: "string" };
+
+function write(dir: string, files: Record<string, string>): void {
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(join(dir, path, ".."), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  }
+}
+
+/** The spec and the schema of an app with one kind of record. */
+const app = (fields: Fields) => ({
+  "smithable.yml": `smithable: 0.1\napp: { name: Menu }\nmodels:\n  Dish:\n    fields:\n${Object.entries(
+    fields,
+  )
+    .map(([name, type]) => `      ${name}: ${type}\n`)
+    .join("")}pages:\n  dishes: { crud: Dish }\n`,
+  "src/db/schema.ts": `export const tables = ${JSON.stringify({
+    dishes: {
+      name: "dishes",
+      columns: Object.fromEntries(
+        [["id", ""], ...Object.entries(fields)].map(([name, type]) => [
+          name,
+          { name, type: "text", notNull: type?.endsWith("!") },
+        ]),
+      ),
+    },
+  })};\n`,
+});
+
+function sql<T>(file: string, text: string): T[] {
+  const db = new DatabaseSync(file);
+  try {
+    return db.prepare(text).all() as T[];
+  } finally {
+    db.close();
+  }
+}
+
+/** An app with its first migration, and one record in development. */
+async function project(start = START): Promise<string> {
+  const dir = mkdtempSync(join(tmpdir(), "smithable-undo-forward-"));
+  roots.push(dir);
+  const index = readFileSync(
+    new URL("../../adapter-tanstack/templates/src/db/index.ts", import.meta.url),
+    "utf8",
+  );
+  const first = app(start);
+  write(dir, {
+    ...first,
+    ...Object.fromEntries(Object.entries(STUBS).map(([p, t]) => [`node_modules/${p}`, t])),
+    ".gitignore": "node_modules/\ndata/\nlive/\n",
+    "smithable.auth.yml":
+      "smithableAuth: 0.1\nadmins: [owner@example.com]\nsignIn:\n  providers: [email]\ndefaultAccess: shared\ndefaultRole: staff\nroles:\n  admin: all\n  staff:\n    pages: [dishes]\n",
+    "package.json": '{"name":"app","type":"module","imports":{"#/*":"./src/*.ts"}}',
+    "src/db/index.ts": index.replace('"./schema"', '"./schema.ts"'),
+    "src/kit/visitor.ts":
+      'export const dataDir = process.env.DATA_DIR ?? "data", demo = false, visitor = () => undefined;\n',
+    "drizzle/0000_start.sql": `CREATE TABLE \`dishes\` (\`id\` integer PRIMARY KEY, ${Object.entries(
+      start,
+    )
+      .map(([name, type]) => `\`${name}\` text${type.endsWith("!") ? " NOT NULL" : ""}`)
+      .join(", ")});`,
+    "drizzle/meta/_journal.json": JSON.stringify({
+      version: "7",
+      dialect: "sqlite",
+      entries: [{ idx: 0, version: "6", when: 100, tag: "0000_start", breakpoints: true }],
+    }),
+    "drizzle/meta/0000_snapshot.json": JSON.stringify({
+      id: "id0",
+      tables: JSON.parse(/= (.*);/.exec(first["src/db/schema.ts"])?.[1] ?? ""),
+    }),
+  });
+  ensureRepository(dir);
+  expect(publish(dir, "data")).toBe("");
+  sql(databasePath(dir), `INSERT INTO dishes VALUES (1, 'Soup', '${start.due ? "5" : "fish"}')`);
+  return dir;
+}
+
+/** The app's own start on a database of its own; what it said when it stopped. */
+function publish(dir: string, data = "live"): string {
+  const run = spawnSync(process.execPath, ["src/db/index.ts"], {
+    cwd: dir,
+    env: { ...process.env, DATA_DIR: data },
+    encoding: "utf8",
+  });
+  return run.status === 0 ? "" : (/Error: (.*)/.exec(run.stderr)?.[1] ?? run.stderr);
+}
+const live = (dir: string) => sql(join(dir, "live/db/app.db"), "SELECT * FROM dishes");
+
+/** A change as the operation layer makes one: the files, its migration, a copy of the database. */
+async function change(
+  dir: string,
+  fields: Fields,
+  recorded: { op: string; args: Record<string, unknown> },
+  renames: { model: string; from: string; to: string; reference: boolean }[] = [],
+): Promise<string> {
+  const id = `copy-${git(dir, ["rev-parse", "--short", "HEAD"]).out}`;
+  snapshotDatabase(dir, id);
+  write(dir, app(fields));
+  const io = captureIo();
+  const plan = { name: recorded.op, renames, apply: true };
+  expect(await runTools(dir, io, plan, ["src/db/schema.ts"]), io.stderr).toBe(0);
+  git(dir, ["add", "-A"]);
+  git(dir, [
+    "commit",
+    "-q",
+    "-m",
+    `smithable: ${recorded.op}\n\nSmithable-Op: ${JSON.stringify(recorded)}\nSmithable-Snapshot: ${id}\n`,
+  ]);
+  return git(dir, ["rev-parse", "HEAD"]).out;
+}
+const note = (dir: string, fields: Fields) =>
+  change(
+    dir,
+    { ...fields, note: "string" },
+    { op: "addField", args: { model: "Dish", field: "note", type: "string" } },
+  );
+
+const removed = { op: "removeField", args: { model: "Dish", field: "allergens" } };
+const renamed = { op: "renameField", args: { model: "Dish", from: "allergens", to: "contents" } };
+const asRename = [{ model: "Dish", from: "allergens", to: "contents", reference: false }];
+
+test.each([
+  ["a field removed", { name: "string!" }, removed, [], null],
+  ["a field renamed", { name: "string!", contents: "string" }, renamed, asRename, "fish"],
+  [
+    "a field added",
+    { ...START, extra: "string" },
+    { op: "addField", args: { model: "Dish", field: "extra", type: "string" } },
+    [],
+    "fish",
+  ],
+] as [string, Fields, typeof removed, typeof asRename, string | null][])(
+  "%s, published, undone and followed by another change: the app starts with its records",
+  async (_, fields, recorded, renames, allergens) => {
+    const dir = await project();
+    cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+    const before = git(dir, ["rev-parse", "HEAD"]).out;
+    await change(dir, fields, recorded, renames);
+    expect(publish(dir)).toBe("");
+    const written = readdirSync(join(dir, "drizzle"));
+
+    const io = captureIo();
+    expect(await undoLatest(dir, io), io.stderr).toBe(0);
+    // Every migration stays, one more after them; every other file is as it was.
+    expect(readdirSync(join(dir, "drizzle"))).toEqual(expect.arrayContaining(written));
+    expect(git(dir, ["diff", "--name-only", before, "HEAD", "--", ".", ":!drizzle"]).out).toBe("");
+    expect(git(dir, ["status", "--porcelain"]).out).toBe("");
+    // In development nothing is lost.
+    expect(sql(databasePath(dir), "SELECT * FROM dishes")).toEqual([
+      { id: 1, name: "Soup", allergens: "fish" },
+    ]);
+    expect(publish(dir)).toBe("");
+    expect(live(dir)).toEqual([{ id: 1, name: "Soup", allergens }]);
+
+    await note(dir, START);
+    expect(publish(dir)).toBe("");
+    expect(publish(dir, "data")).toBe("");
+    expect(live(dir)).toEqual([{ id: 1, name: "Soup", allergens, note: null }]);
+  },
+);
+
+test("a required field that comes back is filled where a published app's records have none", async () => {
+  const dir = await project();
+  await change(dir, { ...START, allergens: "string!" }, { op: "editSpec", args: {} });
+  // The stub writes no rebuild; the required column is what the removal takes away.
+  cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+  await change(dir, { name: "string!" }, removed);
+  expect(publish(dir)).toBe("");
+  expect(await undoLatest(dir, captureIo())).toBe(0);
+  expect(publish(dir)).toBe("");
+  expect(live(dir)).toEqual([{ id: 1, name: "Soup", allergens: "" }]);
+});
+
+test("a required date that came back empty stays so when a later change rebuilds its table", async () => {
+  const fields: Fields = { name: "string!", due: "datetime!" };
+  const dir = await project(fields);
+  cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+  await change(
+    dir,
+    { name: "string!" },
+    { op: "removeField", args: { model: "Dish", field: "due" } },
+  );
+  expect(publish(dir)).toBe("");
+  expect(await undoLatest(dir, captureIo())).toBe(0);
+  expect(publish(dir)).toBe("");
+  expect(live(dir)).toEqual([{ id: 1, name: "Soup", due: null }]);
+  // Renamed, then its table rebuilt twice, since the name may now be left out and then not.
+  const until: Fields = { name: "string!", until: "datetime!" };
+  await change(
+    dir,
+    until,
+    { op: "renameField", args: { model: "Dish", from: "due", to: "until" } },
+    [{ model: "Dish", from: "due", to: "until", reference: false }],
+  );
+  await change(dir, { ...until, name: "string" }, { op: "editSpec", args: {} });
+  expect(publish(dir)).toBe("");
+  await change(dir, until, { op: "editSpec", args: {} });
+  expect(publish(dir)).toBe("");
+  expect(live(dir)).toEqual([{ id: 1, name: "Soup", until: null }]);
+  expect(sql(databasePath(dir), "SELECT * FROM dishes")).toEqual([
+    { id: 1, name: "Soup", until: "5" },
+  ]);
+});
+
+test("changes undone one after the other each follow in a published app", async () => {
+  const dir = await project();
+  cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+  const before = git(dir, ["rev-parse", "HEAD"]).out;
+  await change(dir, { name: "string!", contents: "string" }, renamed, asRename);
+  await note(dir, { name: "string!", contents: "string" });
+  await change(
+    dir,
+    { name: "string!", contents: "string" },
+    {
+      op: "removeField",
+      args: { model: "Dish", field: "note" },
+    },
+  );
+  expect(publish(dir)).toBe("");
+  for (const _ of [1, 2, 3]) {
+    const io = captureIo();
+    expect(await undoLatest(dir, io), io.stderr).toBe(0);
+    expect(publish(dir)).toBe("");
+    expect(publish(dir, "data")).toBe("");
+  }
+  expect(git(dir, ["diff", "--name-only", before, "HEAD", "--", ".", ":!drizzle"]).out).toBe("");
+  const rows = [{ id: 1, name: "Soup", allergens: "fish" }];
+  expect(live(dir)).toEqual(rows);
+  expect(sql(databasePath(dir), "SELECT * FROM dishes")).toEqual(rows);
+  expect(git(dir, ["status", "--porcelain"]).out).toBe("");
+});
+
+test("an earlier rename undone after another change is a rename back, and asks nothing", async () => {
+  const dir = await project();
+  cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+  const fields: Fields = { name: "string!", contents: "string" };
+  const sha = await change(dir, fields, renamed, asRename);
+  await change(
+    dir,
+    { note: "string", ...fields },
+    { op: "addField", args: { model: "Dish", field: "note", type: "string" } },
+  );
+  const io = captureIo();
+  expect(await undoChange(dir, io, sha, { check: true }), io.stderr).toBe(0);
+  expect(io.stdout).toBe('Safe to undo "renameField".\n');
+});
+
+test("an undo whose migration fails leaves the files, the history and the database as they were", async () => {
+  const dir = await project();
+  await change(dir, { name: "string!" }, removed);
+  const head = git(dir, ["rev-parse", "HEAD"]).out;
+  // The copy from before the change is not one its migrations can go on from.
+  const copies = join(dir, "data/.smithable/snapshots");
+  for (const copy of readdirSync(copies))
+    sql(join(copies, copy), "UPDATE __drizzle_migrations SET hash = 'another'");
+  const io = captureIo();
+  expect(await undoLatest(dir, io)).toBe(1);
+  expect(io.stderr).toContain("Nothing was undone.");
+  expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(head);
+  expect(git(dir, ["status", "--porcelain"]).out).toBe("");
+  expect(sql(databasePath(dir), "SELECT * FROM dishes")).toEqual([{ id: 1, name: "Soup" }]);
+});
+
+test("an app whose undo of before took the migration away says at its start what is missing", async () => {
+  const dir = await project();
+  cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+  await change(dir, { name: "string!" }, removed);
+  expect(publish(dir)).toBe("");
+  expect(git(dir, ["revert", "--no-edit", "HEAD"]).ok).toBe(true);
+  expect(publish(dir)).toContain("no longer has dishes.allergens, which this version reads");
+});

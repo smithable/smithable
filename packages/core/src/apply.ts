@@ -17,7 +17,7 @@ import {
   type ThemeFiles,
   type TranslationFiles,
 } from "./operation.js";
-import { checkJson, type SpecPlugin } from "./plugin.js";
+import { checkJson, type SpecPlugin, writtenSpec } from "./plugin.js";
 import { renameReferences } from "./rename.js";
 import type { JsonSchema } from "./section.js";
 import { accessOperations } from "./sections/access-operations.js";
@@ -341,7 +341,13 @@ function readSpec(files: ProjectFiles) {
       "smithable.yml has errors; fix them before applying operations.",
       before.diagnostics,
     );
-  return { ir: before.ir, references: before.references, roles, options };
+  return {
+    ir: before.ir,
+    written: writtenSpec(before.ir, before.added),
+    references: before.references,
+    roles,
+    options,
+  };
 }
 
 /** What the operation edits, and what it adds or takes away. */
@@ -381,6 +387,7 @@ function openEditors(files: ProjectFiles) {
   };
   const editors = {
     ...(files.written ? { written: files.written } : {}),
+    ...(files.plugins ? { plugins: files.plugins } : {}),
     spec: new YamlEditor(files.spec),
     themes,
     translations,
@@ -428,8 +435,12 @@ function runOperation(
     // The other sections and the companions follow what the operation did (a field renamed, a
     // page removed); one of them may refuse, when something it owns still needs what went away.
     for (const effect of effects) {
-      for (const s of SECTIONS) {
-        const followed = s.follow?.(editors.spec, effect, before.ir);
+      // An edited spec says itself what its other sections now name, and is checked as a whole:
+      // following a changed field from the spec before it would refuse, or write back, what the
+      // same edit mended. The companions, which it does not touch, do follow.
+      const edited = op.name === "editSpec" && effect.kind === "change-field";
+      for (const s of edited ? [] : SECTIONS) {
+        const followed = s.follow?.(editors.spec, effect, before.ir, before.written);
         if (followed && "refusal" in followed) return fail(followed.refusal);
         if (followed) notes.push(followed.note);
       }

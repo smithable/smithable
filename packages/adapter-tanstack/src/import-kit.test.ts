@@ -3,6 +3,9 @@
 // left out, and the request without a choice reading the headers as before.
 import { expect, test, vi } from "vitest";
 
+// csv-read.ts is core's csv.ts, copied into each app (scripts/embed.mjs).
+vi.mock("./csv-read", () => import("../../core/src/csv.js"));
+
 // The kit as the generated apps get it: a template file, outside this package's build.
 const path: string = "../templates/src/kit/import.ts";
 type Field = { name: string; label: string; kind: string; required: boolean; computed?: boolean };

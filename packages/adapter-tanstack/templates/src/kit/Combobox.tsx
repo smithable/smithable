@@ -1,5 +1,6 @@
 // Smithable app kit: a searchable choice of a related record (the WAI-ARIA combobox pattern).
-// Type to filter, arrow keys to move, Enter to choose, Escape to close. With `search`, the choices
+// Type to filter, arrow keys to move, Enter to choose, Escape to close. Until one of the first two,
+// no option is marked and Enter is the form's, so passing through never changes the choice. With `search`, the choices
 // are found on the server as the person types (too many records to list, A 208).
 import { ChevronDown, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
@@ -50,7 +51,8 @@ export function Combobox({
     setClearOnBlur(false);
   }
   const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(0);
+  // The option Enter chooses; null until the person types or uses an arrow key.
+  const [active, setActive] = useState<number | null>(null);
   const typed = text !== labelOf(value);
   const query = typed ? text.trim() : "";
   // Asked once typing pauses; an answer to an older text is dropped. The page may hand a new
@@ -66,7 +68,7 @@ export function Combobox({
         const rows = await searching.current?.(query);
         if (current && rows) {
           setFound({ query, rows, failed: false });
-          setActive(0);
+          setActive((i) => (i === null ? null : 0));
         }
       } catch {
         if (current) setFound((previous) => ({ query, rows: previous?.rows ?? [], failed: true }));
@@ -91,6 +93,14 @@ export function Combobox({
           `${o.label} ${o.detail ?? ""}`.toLowerCase().includes(text.trim().toLowerCase()),
         )
       : options;
+  const marked = active === null ? undefined : shown[active];
+
+  const rows = useRef<HTMLDivElement>(null);
+  const markedValue = marked?.value;
+  useEffect(() => {
+    if (!open || active === null || markedValue === undefined) return;
+    rows.current?.children[active]?.scrollIntoView({ block: "nearest" });
+  }, [open, active, markedValue]);
 
   const show = () => {
     if (open) return;
@@ -101,6 +111,7 @@ export function Combobox({
     onChange(v);
     setText(labelOf(v));
     setClearOnBlur(false);
+    setActive(null);
     setOpen(false);
   };
   const close = (commitClear: boolean) => {
@@ -109,6 +120,7 @@ export function Combobox({
       choose("");
       return;
     }
+    setActive(null);
     setOpen(false);
     setText(labelOf(value));
     setClearOnBlur(false);
@@ -118,11 +130,21 @@ export function Combobox({
       event.preventDefault();
       show();
       const step = event.key === "ArrowDown" ? 1 : -1;
-      setActive((i) => (shown.length ? (i + step + shown.length) % shown.length : 0));
-    } else if (event.key === "Enter" && open) {
+      if (!shown.length) return;
+      const last = shown.length - 1;
+      if (active === null) {
+        // The first press marks the chosen one, and the next ones move from it.
+        const chosen = shown.findIndex((o) => String(o.value) === value);
+        setActive(chosen >= 0 ? chosen : step > 0 ? 0 : last);
+      } else {
+        const next = active + step;
+        setActive(next < 0 ? last : next > last ? 0 : next);
+      }
+    } else if (event.key === "Enter" && open && active !== null) {
+      // Also when the typed text has no match, or none yet: saving then would keep the old choice
+      // without a word.
       event.preventDefault();
-      const option = shown[active];
-      if (option) choose(String(option.value));
+      if (marked) choose(String(marked.value));
     } else if (event.key === "Escape" && open) {
       event.preventDefault();
       close(false);
@@ -137,7 +159,7 @@ export function Combobox({
         aria-expanded={open}
         aria-controls={list}
         aria-autocomplete="list"
-        aria-activedescendant={open && shown[active] ? `${list}-${active}` : undefined}
+        aria-activedescendant={open && marked ? `${list}-${active}` : undefined}
         aria-invalid={invalid || undefined}
         aria-describedby={describedBy}
         autoComplete="off"
@@ -147,33 +169,33 @@ export function Combobox({
         onChange={(e) => {
           setText(e.target.value);
           setClearOnBlur(e.target.value.trim() === "");
-          setActive(0);
+          // Back at the chosen one's name, nothing is typed: the list is whole again.
+          setActive(e.target.value === labelOf(value) ? null : 0);
           show();
         }}
         onFocus={show}
+        // The focus stays here after a choice or Escape, so a click has to open the list too.
+        onClick={show}
         onBlur={() => close(true)}
         onKeyDown={onKeyDown}
       />
-      <div className="absolute inset-y-0 right-1 flex items-center">
+      <div className="pointer-events-none absolute inset-y-0 right-1 flex items-center">
         {value && !required && (
           <button
             type="button"
             aria-label={w.clear}
-            className="flex size-9 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
+            className="pointer-events-auto flex size-9 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => choose("")}
           >
             <X aria-hidden className="size-4" />
           </button>
         )}
-        <ChevronDown
-          aria-hidden
-          className="pointer-events-none mr-2 size-4 text-muted-foreground"
-        />
+        <ChevronDown aria-hidden className="mr-2 size-4 text-muted-foreground" />
       </div>
       {open && (
         <div className="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-md border bg-card py-1 shadow-lg">
-          <div id={list} role="listbox" aria-label={w.options}>
+          <div ref={rows} id={list} role="listbox" aria-label={w.options}>
             {shown.map((option, i) => (
               <div
                 key={option.value}

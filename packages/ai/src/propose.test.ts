@@ -10,7 +10,16 @@ import {
   relevantOperations,
   withoutOperations,
 } from "./propose.js";
-import { allowedBy, heldBack, type Provider, parsePolicy, route } from "./provider.js";
+import {
+  allowedBy,
+  CutOffAnswerError,
+  FailedAnswerError,
+  heldBack,
+  ModelTimeoutError,
+  type Provider,
+  parsePolicy,
+  route,
+} from "./provider.js";
 
 const spec = Object.values(
   import.meta.glob("../../../examples/crm/smithable.yml", {
@@ -391,20 +400,20 @@ describe("what a model is offered", () => {
       text: `Request: ${request}`,
       tokens: { semantic: 5, implementation: 0, total: 5 },
     });
-    const hosted = promptFor({ location: "eu" }, slice(["page:orders"], "Show orders first"));
-    const local = promptFor({ location: "local" }, slice(["page:orders"], "Show orders first"));
+    const hosted = promptFor({ tier: "smithable" }, slice(["page:orders"], "Show orders first"));
+    const local = promptFor({ tier: "local" }, slice(["page:orders"], "Show orders first"));
     expect(hosted.user).toContain("- setNavigation {");
     expect(hosted.user).not.toContain("- addField {");
     expect(local.system).toContain("- addField {");
     expect(local.user).not.toContain("- addField {");
     expect(local.system).toBe(
-      promptFor({ location: "local" }, slice(["model:Customer"], "Customers need a fax")).system,
+      promptFor({ tier: "local" }, slice(["model:Customer"], "Customers need a fax")).system,
     );
     // The kit's own words go in the stable prefix, for every provider (A 163).
     const kit = ["AppShell: the menu stays in view while the page scrolls."];
-    for (const location of ["eu", "local"] as const)
+    for (const tier of ["smithable", "local"] as const)
       expect(
-        promptFor({ location }, slice(["page:orders"], "Sticky menu"), undefined, kit).system,
+        promptFor({ tier }, slice(["page:orders"], "Sticky menu"), undefined, kit).system,
       ).toContain("- AppShell: the menu stays in view");
   });
 });
@@ -418,6 +427,13 @@ describe("the AI policy", () => {
     expect(parsePolicy(undefined)).toBe("best-available");
     expect(parsePolicy("eu-only")).toBe("eu-only");
     expect(route([us, eu, local], "eu-only").map((p) => p.name)).toEqual(["ollama", "mistral"]);
+  });
+
+  test("a model whose location is unknown is allowed only under best-available", () => {
+    const unsaid = scripted([], { name: "mistral", tier: "smithable", location: "unknown" });
+    for (const policy of ["eu-only", "local-only", { allow: ["mistral"] }] as const)
+      expect(route([unsaid], policy as Parameters<typeof route>[1])).toEqual([]);
+    expect(route([unsaid], "best-available")).toHaveLength(1);
   });
 
   test("local-only, best-available and an allowlist", () => {
@@ -459,7 +475,7 @@ describe("small talk (A 151)", () => {
   });
 
   test("the models are told to answer small talk, never to refuse it", () => {
-    const { system } = promptFor({ location: "local" }, buildContext(index, "hi"));
+    const { system } = promptFor({ tier: "local" }, buildContext(index, "hi"));
     expect(system).toContain("also for a greeting, thanks or other small talk");
     expect(system).toContain('Never answer "none" to small talk.');
   });
@@ -1149,5 +1165,133 @@ ${actions}`;
     );
     const ops = await planned(before, [{ op: "removeAction", args: { action: "answer" } }]);
     expect(ops).toEqual(["removeAction"]);
+  });
+});
+
+describe("an answer that was cut off or cannot be read", () => {
+  const request = "Sales people keep asking where to put a customer's mobile";
+  const used = (text: string) => ({ text, model: "m", inputTokens: 1000, outputTokens: 50 });
+  const whole = JSON.stringify(addPhone);
+  // As each arrives: cut off at the output limit, words around the JSON, a run that says so itself.
+  const cutOff = () => new CutOffAnswerError(used(whole.slice(0, 60)));
+  const prose = `Sure! ${whole}`;
+  const malformed = () => new FailedAnswerError("Unexpected token", "malformed", used("{no"), true);
+  const timeout = () => new ModelTimeoutError("smithable", "m", 180, false);
+  const parserWords = /JSON|token|position|Unexpected/i;
+
+  /** A model that answers with these in turn; an error is thrown. */
+  function recorded(answers: (string | Error)[], over: Partial<Provider> = {}) {
+    const asked: { repair: boolean; prompt: string }[] = [];
+    const provider: Provider = {
+      name: "hosted",
+      tier: "smithable",
+      location: "eu",
+      price: { input: 0, output: 0 },
+      async complete({ user, repair }) {
+        asked.push({ repair: repair === true, prompt: user });
+        const answer = answers.shift();
+        if (answer === undefined) throw new Error("no more answers");
+        if (typeof answer !== "string") throw answer;
+        return used(answer);
+      },
+      ...over,
+    };
+    return { asked, provider };
+  }
+  const stronger = { stronger: { model: "strong", location: "eu" as const } };
+  const unread: [string, () => string | Error, string][] = [
+    ["cut off", cutOff, "The model's answer was cut off."],
+    ["not JSON", () => prose, "The model's answer could not be read."],
+    ["reported as malformed", malformed, "The model's answer could not be read."],
+  ];
+
+  test.each(unread)("%s: the stronger model behind the address is asked once", async (_w, bad) => {
+    const { asked, provider } = recorded([bad(), whole], stronger);
+    let closer = 0;
+    const result = await proposeChange({
+      request,
+      files: { spec },
+      context: buildContext(index, request),
+      providers: [provider],
+      onCloser: () => closer++,
+    });
+    expect(result.kind).toBe("change");
+    expect(result.usage).toHaveLength(2);
+    expect(asked.map(({ repair }) => repair)).toEqual([false, true]);
+    expect(asked[1]?.prompt).toContain("keep it short");
+    expect(closer).toBe(1);
+  });
+
+  test.each(unread)(
+    "%s: with no stronger model, the same one is asked once more",
+    async (_w, bad) => {
+      const { asked, provider } = recorded([bad(), whole]);
+      expect((await propose(request, [provider])).kind).toBe("change");
+      expect(asked.map(({ repair }) => repair)).toEqual([false, true]);
+      expect(asked[1]?.prompt).toContain("keep it short");
+    },
+  );
+
+  test.each(unread)("%s: the next provider is the one more call", async (_w, bad) => {
+    const small = recorded([bad(), whole]);
+    const next = recorded([whole], { name: "next", tier: "frontier" });
+    expect((await propose(request, [small.provider, next.provider])).kind).toBe("change");
+    expect(small.asked).toHaveLength(1);
+    expect(next.asked).toHaveLength(1);
+    expect(next.asked[0]?.prompt).toContain("keep it short");
+  });
+
+  test.each(unread)("%s twice: it ends there, in plain words", async (_w, bad, said) => {
+    for (const over of [stronger, {}]) {
+      const { asked, provider } = recorded([bad(), bad(), whole], over);
+      const result = await propose(request, [provider]);
+      expect(asked).toHaveLength(2);
+      expect(result).toMatchObject({
+        kind: "failed",
+        message: `No model found a change that applies. ${said}`,
+      });
+      expect((result as { message: string }).message).not.toMatch(parserWords);
+      expect(result.usage).toHaveLength(2);
+    }
+  });
+
+  test("in a repair round, the next one still hears why the answer before did not apply", async () => {
+    const wrong = {
+      kind: "operations",
+      operations: [{ op: "addField", args: { model: "Client", field: "mobile", type: "phone" } }],
+    };
+    const { asked, provider } = recorded([JSON.stringify(wrong), cutOff(), whole]);
+    expect((await propose(request, [provider])).kind).toBe("change");
+    expect(asked[2]?.prompt).toContain("It cannot be applied: addField:");
+    expect(asked[2]?.prompt).toContain("keep it short");
+  });
+
+  test("a timeout is not asked again", async () => {
+    for (const over of [stronger, {}]) {
+      const { asked, provider } = recorded([timeout(), whole], over);
+      const result = await propose(request, [provider]);
+      expect(asked).toHaveLength(1);
+      expect(result).toMatchObject({ kind: "failed", unreached: true });
+      expect((result as { message: string }).message).toContain("within 3 minutes");
+    }
+  });
+
+  test("a question that timed out is not waited for twice, and the next provider gets it", async () => {
+    const question = "Can you show examples of publishing?";
+    for (const over of [stronger, {}]) {
+      const { asked, provider } = recorded([timeout(), whole], over);
+      const result = await propose(question, [provider]);
+      expect(asked).toHaveLength(1);
+      expect(result).toMatchObject({ kind: "failed", unreached: true });
+      expect((result as { message: string }).message).toContain("within 3 minutes");
+    }
+    const slow = recorded([timeout(), whole]);
+    const next = recorded([JSON.stringify({ kind: "answer", text: "Use Review and publish." })], {
+      name: "next",
+      tier: "frontier",
+    });
+    expect((await propose(question, [slow.provider, next.provider])).kind).toBe("answer");
+    expect(slow.asked).toHaveLength(1);
+    expect(next.asked).toHaveLength(1);
   });
 });

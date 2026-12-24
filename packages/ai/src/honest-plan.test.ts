@@ -435,7 +435,7 @@ describe("building the rest (honest-plan.md §3)", () => {
   test("he is asked where the code goes only where a coder can write it", () => {
     const slice = buildContext(index, ask);
     const prompt = (builds?: boolean) =>
-      promptFor({ location: "eu" }, slice, undefined, undefined, builds);
+      promptFor({ tier: "smithable" }, slice, undefined, undefined, builds);
     expect(prompt().system).not.toContain('"at"');
     expect(prompt(true).system).toContain('"at"');
     expect(prompt(true).operations.map(({ name }) => name)).toContain("addCustomPage");

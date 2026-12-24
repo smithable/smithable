@@ -144,6 +144,7 @@ Backed up to ../backups/acme-crm/20261003-094216 (1 file(s)).
 
 $ smithable restore --container acme-crm --from ../backups
 Restored acme-crm/20261003-094216 (1 file(s)).
+The data from just before is in /data/db/app.db.before-20261003T094301507 in acme-crm.
 ```
 
 To an S3-compatible bucket (AWS S3, Scaleway, Backblaze B2, MinIO, SeaweedFS…), with its credentials in the usual variables:
@@ -155,9 +156,10 @@ Backed up to s3://backups/acme-crm/20261003-094317 (1 file(s)).
 
 $ smithable restore --container acme-crm --from s3://backups
 Restored acme-crm/20261003-094317 (1 file(s)).
+The data from just before is in /data/db/app.db.before-20261003T094502118 in acme-crm.
 ```
 
-The app's name is added to the path, so one bucket holds several apps. A backup is a consistent copy taken while the app runs; `restore` brings back the newest one (or `--backup <time>`, a backup folder's name such as `20261003-094216`) and restarts the app. Run the backup from cron for a nightly copy. Smithable does not encrypt the copies: a folder's permissions, or the bucket's own encryption at rest and its access policy, are what protect them, so keep the folder or the bucket private. For every change as it happens, `smithable backup --continuous` streams the database with [Litestream](https://litestream.io) (installed separately), and `smithable restore --at <time>` then reaches any second of the last 30 days.
+The app's name is added to the path, so one bucket holds several apps. A backup is a consistent copy taken while the app runs; `restore` brings back the newest one (or `--backup <time>`, a backup folder's name such as `20261003-094216`) and restarts the app. It replaces all data, not some kinds of record; the database from just before stays beside the new one, as `app.db.before-<time>`, and `restore` says where. Remove it when you no longer need it. Run the backup from cron for a nightly copy. Smithable does not encrypt the copies: a folder's permissions, or the bucket's own encryption at rest and its access policy, are what protect them, so keep the folder or the bucket private. For every change as it happens, `smithable backup --continuous` streams the database with [Litestream](https://litestream.io) (installed separately), and `smithable restore --at <time>` then reaches any second of the last 30 days: it shows what is new, changed and removed since, and with `--bring-back Order --yes` or `--undo-changes Order --yes` writes only those records back. An app whose data is not in the project's own `data/` is named with `--data <folder>`, for `backup` too.
 
 ## With Docker Compose
 
@@ -178,6 +180,26 @@ $ docker compose up -d
 ```
 
 Compose names the volume and the container after the folder (`my-crm_data`, `my-crm-app-1`); back it up with `smithable backup --container my-crm-app-1 --to ../backups`.
+
+## An Android app
+
+Every app can be added to a phone's home screen from the browser's menu, where it opens like an app of its own. To have it in Google Play too, or as a file to install, write an Android project for the published app:
+
+```console
+$ smithable android --url https://crm.example.com
+Wrote android/, an Android project named com.example.crm that opens https://crm.example.com. The name cannot change once the app is in Google Play.
+```
+
+It opens the app full screen in the phone's own browser (a Trusted Web Activity), so what people see is always the published app, and it needs a connection as the app does. `--package` gives it another name. It asks to show notifications only when the app sends push notifications at that time. The project is an ordinary one for Android Studio, written once and then yours; its `README.md` says how to build and sign it.
+
+The phone shows an address bar until the site names the certificate the Android app is signed with. Write that file with the certificate's SHA-256 fingerprint, commit it and publish the app again:
+
+```console
+$ smithable android --fingerprint 14:6D:E9:83:…
+Wrote public/.well-known/assetlinks.json for com.example.crm. Commit it and publish the app: the phone reads it there.
+```
+
+Google Play signs an app with a key of its own, so use the fingerprint Play Console shows; for a file you install yourself, your own key's. Several can be given, with a comma between. The Android project belongs to one address: if the app moves to another domain, change the address in `android/` too and send out a new version.
 
 ## Update
 

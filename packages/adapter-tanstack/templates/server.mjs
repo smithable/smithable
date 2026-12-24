@@ -165,12 +165,23 @@ function overHttps(request) {
   );
 }
 
+/**
+ * A request the browser left before its answer (another page, a closed tab) is no fault of the
+ * app's: its error says 499, or the framework prints it with its stack like one without a status.
+ */
+function markLeft({ signal }) {
+  const mark = () => Object.assign(signal.reason, { status: 499 });
+  if (signal.aborted) mark();
+  else signal.addEventListener("abort", mark, { once: true });
+}
+
 serve({
   port: Number(process.env.PORT ?? 3000),
   gracefulShutdown: true,
   fetch: app.fetch,
   middleware: [
     async (request, next) => {
+      markLeft(request);
       if (!allowed(request))
         return new Response("Too many requests; try again in a moment.", {
           status: 429,
@@ -217,6 +228,10 @@ serve({
         else if (response.headers.get("Content-Type")?.startsWith("text/html"))
           response.headers.set("Cache-Control", "no-store");
       }
+
+      // The static files' types do not know this one.
+      if (response.ok && new URL(request.url).pathname === "/manifest.webmanifest")
+        response.headers.set("Content-Type", "application/manifest+json");
 
       // A picture opened on its own runs nothing: an SVG with a script in it is only a picture.
       const path = new URL(request.url).pathname;

@@ -81,9 +81,9 @@ const fieldSchema: JsonSchema = {
           additionalProperties: conditionValueSchema,
         },
         by: {
-          enum: ["app"],
+          enum: ["app", "person"],
           description:
-            "app: the form never shows it; its default (a value, or ME()), an action, an incoming entry or code fills it.",
+            "app: the form never shows it; its default (a value, or ME()), an action, an incoming entry or code fills it. person: the one who adds the record picks it.",
         },
         sequence: {
           type: "boolean",
@@ -141,7 +141,8 @@ export const modelsSection: SpecSection<"models"> = {
   key: "models",
   required: false,
   operations: modelOperations,
-  follow(spec, effect, ir) {
+  // Every model by name and type, a plugin's without what only the plugin can change.
+  follow(spec, effect, _, ir) {
     const scheduled = followSchedules(spec, effect, ir.models);
     if (scheduled) return scheduled;
     // Formulas (and their examples) and an owner field follow a renamed field.

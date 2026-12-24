@@ -398,7 +398,7 @@ function isBlock(value: YamlValue): value is { [key: string]: YamlValue } {
 }
 
 /** A value on one line: a scalar, [a, b] or { k: v }. */
-function flow(value: YamlValue): string {
+export function flow(value: YamlValue): string {
   if (Array.isArray(value)) return `[${value.map(flow).join(", ")}]`;
   if (isBlock(value)) {
     return `{ ${Object.entries(value)
@@ -437,7 +437,7 @@ function render(value: YamlValue, indent: string): string {
  * one line however long or with line breaks, since it goes after "key:" where anything spanning
  * lines would break.
  */
-function scalar(value: string | number | boolean | null): string {
+export function scalar(value: string | number | boolean | null): string {
   if (value === null) return "null";
   // A line break would make a block scalar ("|-"), which cannot follow "key:" on its line or
   // start a list item: such a text is double-quoted, which JSON writes as valid YAML.

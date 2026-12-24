@@ -120,7 +120,7 @@ Starting the app at http://localhost:41283…
 Saved 22 pages and 14 files into …/data/static (as admin). Open …/data/static/index.html.
 ```
 
-`--states` adds a list with nothing found, a form with its errors and a record's delete dialog. The pages are the look only: their links and forms lead nowhere. The command needs Playwright, which the app's own smoke test has.
+`--states` adds a list with nothing found, a form with its errors and a record's delete dialog. `--out` names another folder: a new or an empty one, or an earlier export, which is replaced; a folder with other files in it is refused. The pages are the look only: their links and forms lead nowhere. The command needs Playwright, which the app's own smoke test has.
 
 ## 5. A theme for the landing page alone
 

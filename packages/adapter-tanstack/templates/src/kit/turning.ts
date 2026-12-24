@@ -58,11 +58,31 @@ export interface Lock {
   onRelease(done: () => void): void;
 }
 
+/**
+ * Questions of which only the last one's answer counts, and that only while `here`: an answer that
+ * comes after the reader has closed the view, asked again or gone to another page is dropped.
+ */
+export function lastAsked(here: () => boolean) {
+  let last = 0;
+  const from = (mine: number) => () => mine === last && here();
+  return {
+    /** A new question: whether its answer still counts, when it comes. */
+    ask: () => from(++last),
+    /** The same, for a question that leaves the last one's answer to count too. */
+    beside: () => from(last),
+    /** No answer to anything asked before now counts. */
+    drop() {
+      last++;
+    },
+  };
+}
+
 export function turning({
   count,
   at,
   seconds,
   askForScreen,
+  has = () => true,
   changed,
 }: {
   count: number;
@@ -72,6 +92,8 @@ export function turning({
   seconds: number;
   /** Asks the browser to keep the screen on; null where it cannot, or is not to. */
   askForScreen: (() => Promise<Lock>) | null;
+  /** Whether a part is there to be shown: a long list comes some records at a time. */
+  has?: (at: number) => boolean;
   changed: (now: Turned) => void;
 }) {
   let now: Turned = { at, playing: false, over: false, fade: false, dark: false };
@@ -108,8 +130,15 @@ export function turning({
     left = seconds * 1000;
     run();
   }
+  /** One turn, on or back, to a part still on its way: made when it comes. */
+  let owed = 0;
   function turn(to: number) {
+    owed = 0;
     if (closed || to < 0 || to >= count || to === now.at) return;
+    if (!has(to)) {
+      owed = Math.sign(to - now.at);
+      return;
+    }
     set({ at: to, over: false });
     anew();
   }
@@ -202,6 +231,7 @@ export function turning({
     pause() {
       if (closed || !now.playing) return;
       stop();
+      owed = 0;
       set({ playing: false });
     },
     next: () => turn(now.at + 1),
@@ -222,6 +252,7 @@ export function turning({
       if (closed) return;
       count = parts;
       if (to !== now.at) set({ at: to });
+      if (owed) turn(now.at + owed);
     },
     /** The browser's tab is hidden or shown again; hidden, it loses the screen by itself. */
     setShown(is: boolean) {

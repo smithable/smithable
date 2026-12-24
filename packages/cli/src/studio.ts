@@ -51,7 +51,7 @@ import { starterFor } from "./new-access.js";
 import { closeOldVersion, OLD_HOST, oldVersionsOffered } from "./old-version.js";
 import { projectFiles } from "./op.js";
 import type { RuntimeStage } from "./op-flags.js";
-import { declaredPlugins, loadPlugins, pluginPath } from "./plugins.js";
+import { declaredPlugins, loadPlugins, pluginFile, pluginPath } from "./plugins.js";
 import {
   PREVIEW_TOKEN_DIGEST,
   PREVIEW_TOKEN_HEADER,
@@ -64,7 +64,7 @@ import { previewProcess } from "./preview-process.js";
 import { ProjectBusyError } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
 import { warmTools } from "./project-worker.js";
-import { redoTarget } from "./redo.js";
+import { canRedo } from "./redo.js";
 import {
   type AskingStage,
   DESCRIBED,
@@ -201,13 +201,24 @@ export const projectPlugin = (dir: string, name: string): Buffer | undefined => 
     : code;
 };
 
-/** The plugins the tab imports, with a version for its module cache; none where projectPlugin serves none. */
-export const tabPlugins = (dir: string): { name: string; version: number }[] =>
+/** A declared plugin as the tab is told of it: what to import, or why it is not loaded. */
+export type TabPlugin = { name: string; path: string; version: number } | { refused: string };
+
+/**
+ * The declared plugins for the tab, each with a version for its module cache and its path for what
+ * is said of it, or refused in the CLI's words; none where projectPlugin serves none.
+ */
+export const tabPlugins = (dir: string): TabPlugin[] =>
   loadsNoProjectCode()
     ? []
-    : declaredPlugins(dir)
-        .filter((name) => existsSync(pluginPath(dir, name)))
-        .map((name) => ({ name, version: statSync(pluginPath(dir, name)).mtimeMs }));
+    : declaredPlugins(dir).map((name, i, names) => {
+        try {
+          const path = pluginFile(dir, name, names.slice(0, i));
+          return { name, path, version: statSync(path).mtimeMs };
+        } catch (error) {
+          return { refused: (error as Error).message };
+        }
+      });
 
 export async function studio(
   dir: string,
@@ -743,8 +754,8 @@ export async function studio(
       // Made from a website: what was measured to be better (from-website-looks.md §3).
       ...(better ? { improvements: better } : {}),
       revision: projectRevision(dir),
-      // Whether Redo has a change it would make again.
-      canRedo: Boolean(redoTarget(dir)),
+      // Whether Redo has a change it can make again.
+      canRedo: canRedo(dir),
       // The Look entry shows only where its tickets can be minted: on a host, that needs a valid
       // STUDIO_ORIGIN for the parent origin.
       ...(lookOrigins.length ? { lookProject: ctx.lookProject } : {}),

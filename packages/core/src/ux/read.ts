@@ -1,5 +1,5 @@
-// A record's parts read one at a time (`record.read`, docs/design/reading-view.md §3.1): the list or
-// the pictures that are the parts, what each shows, and how they turn.
+// The reading view (docs/design/reading-view.md §3), one screen at a time: a record's parts
+// (`record.read`), or a list's records (`table.read`). What a screen shows, and how they turn.
 import { isScalar, type ParsedNode } from "yaml";
 import type { AuthIR } from "../auth.js";
 import {
@@ -25,19 +25,17 @@ export const READ_KEYS = [
   "awake",
 ] as const;
 export type ReadKey = (typeof READ_KEYS)[number];
+/** The keys of `table.read`: the records are the list's, in the list's own order. */
+export const LIST_READ_KEYS = READ_KEYS.filter(
+  (key): key is Exclude<ReadKey, "parts" | "order"> => key !== "parts" && key !== "order",
+);
 export const READ_TURNS = ["hand", "timed"] as const;
 export const READ_OPENS = ["button", "page"] as const;
 /** How long a part may stay, in seconds, and how long it does when nothing is said. */
 export const READ_SECONDS = { min: 5, max: 120, unsaid: 20 } as const;
 
-/** A page's reading view, each key settled: what the file says, else its default. */
-export interface ReadIR {
-  /** The field that holds the parts: a list of related records, or the record's own pictures. */
-  parts: string;
-  /** The parts' model; none when the parts are the record's own pictures. */
-  model?: string;
-  /** The parts' field that puts them in order; unsaid, the order they were added in. */
-  order?: { field: string; descending?: true };
+/** A list's reading view, each key settled: what the file says, else its default. */
+export interface ListReadIR {
   text?: string;
   picture?: string;
   turn: (typeof READ_TURNS)[number];
@@ -47,6 +45,15 @@ export interface ReadIR {
   awake: boolean;
   /** The keys the file says, for `--explain`. */
   said: ReadKey[];
+}
+/** A record's reading view: its parts, and the same keys. */
+export interface ReadIR extends ListReadIR {
+  /** The field that holds the parts: a list of related records, or the record's own pictures. */
+  parts: string;
+  /** The parts' model; none when the parts are the record's own pictures. */
+  model?: string;
+  /** The parts' field that puts them in order; unsaid, the order they were added in. */
+  order?: { field: string; descending?: true };
 }
 
 const scalar = (f: FieldIR, ...types: ScalarType[]) =>
@@ -59,6 +66,163 @@ export const readableParts = (model: ModelIR | undefined): FieldIR[] =>
   (model?.fields ?? []).filter(
     (f) => (f.type.kind === "relation" && f.type.many) || scalar(f, "pictures"),
   );
+
+/**
+ * The fields of a model that a screen's `text` and `picture` may name, and the ones taken when
+ * they are unsaid (only a single one is); and the fields that may order parts.
+ */
+export function screenFields(model: ModelIR) {
+  const of = (types: ScalarType[]) => model.fields.filter((f) => scalar(f, ...types));
+  const pictures = of(["picture"]);
+  return {
+    text: { may: of(TEXTS), unsaid: of(["text", "markdown"]) },
+    picture: { may: pictures, unsaid: pictures },
+    order: of(ORDERS).filter((f) => !f.formula),
+  };
+}
+
+/** What both keys say alike, read from the entries under one of them. */
+interface Said {
+  ctx: ParseContext;
+  /** The key and its page, as a message names them. */
+  what: string;
+  /** One screen, as a message names it: a part, or a record. */
+  one: string;
+  has(key: ReadKey): boolean;
+  at(key: ReadKey): ParsedNode | undefined;
+}
+const saying = (
+  ctx: ParseContext,
+  entries: ReturnType<typeof checkKeys>,
+  what: string,
+  one: string,
+): Said => ({
+  ctx,
+  what,
+  one,
+  has: (key) => entries.some((e) => e.key === key),
+  at: (key) => entries.find((e) => e.key === key)?.value ?? undefined,
+});
+
+/** How the screens turn, how the view opens, and what it does with the device's screen. */
+function readTurning({ ctx, what, one, has, at }: Said) {
+  const read = {
+    turn: "hand" as (typeof READ_TURNS)[number],
+    seconds: READ_SECONDS.unsaid as number,
+    opens: "button" as (typeof READ_OPENS)[number],
+    fade: false,
+    awake: true,
+  };
+  const word = <T extends string>(key: ReadKey, values: readonly T[]): T | undefined => {
+    if (!has(key)) return undefined;
+    const value = readString(ctx, at(key) ?? null, `"${key}" of ${what}`);
+    if (value === undefined || (values as readonly string[]).includes(value)) return value as T;
+    ctx.error(at(key), "invalid-value", `"${key}" of ${what} is ${values.join(" or ")}.`);
+    return undefined;
+  };
+  read.turn = word("turn", READ_TURNS) ?? read.turn;
+  read.opens = word("opens", READ_OPENS) ?? read.opens;
+  for (const key of ["fade", "awake"] as const)
+    if (has(key)) read[key] = readBoolean(ctx, at(key) ?? null, `"${key}" of ${what}`) ?? read[key];
+  if (has("seconds")) {
+    const seconds = readNumber(ctx, at("seconds") ?? null, `"seconds" of ${what}`);
+    if (seconds !== undefined) {
+      if (!Number.isInteger(seconds) || seconds < READ_SECONDS.min || seconds > READ_SECONDS.max)
+        ctx.error(
+          at("seconds"),
+          "invalid-value",
+          `"seconds" of ${what} is a whole number from ${READ_SECONDS.min} to ${READ_SECONDS.max}.`,
+        );
+      else read.seconds = seconds;
+    }
+    if (read.turn !== "timed")
+      ctx.error(
+        at("seconds"),
+        "invalid-value",
+        `"seconds" of ${what} is how long a ${one} stays when the ${one}s turn by themselves: write "turn: timed" too.`,
+      );
+  }
+  return read;
+}
+
+/** What one screen shows of a model's record: the field named, none for false, else the one of the kind. */
+function readShown(
+  { ctx, what, one, has, at }: Said,
+  target: ModelIR,
+  whole: ParsedNode | null,
+): Pick<ListReadIR, "text" | "picture"> {
+  const fields = screenFields(target);
+  const shown = (key: "text" | "picture", types: string) => {
+    const node = at(key);
+    if (has(key)) {
+      if (isScalar(node) && node.value === false) return undefined;
+      const name = isScalar(node) && typeof node.value === "string" ? node.value : undefined;
+      const found = fields[key].may.find((f) => f.name === name);
+      if (!found)
+        ctx.error(
+          node,
+          name !== undefined && !target.fields.some((f) => f.name === name)
+            ? "unknown-field"
+            : "invalid-value",
+          `"${key}" of ${what} is a ${types} field of ${target.name}, or false for no ${key}.`,
+          name === undefined
+            ? undefined
+            : didYouMean(
+                name,
+                fields[key].may.map((f) => f.name),
+              ),
+        );
+      return found?.name;
+    }
+    const found = fields[key].unsaid;
+    if (found.length > 1)
+      ctx.error(
+        whole,
+        "invalid-value",
+        `${target.name} has ${found.length} fields that could be the ${key} of a ${one} (${found.map((f) => f.name).join(", ")}): say which with "${key}" in ${what}, or "${key}: false" for none.`,
+      );
+    return found[0]?.name;
+  };
+  const errors = ctx.diagnostics.length;
+  const text = shown("text", "string, text or markdown");
+  const picture = shown("picture", "picture");
+  if (!text && !picture && ctx.diagnostics.length === errors)
+    ctx.error(
+      whole,
+      "invalid-value",
+      `A ${one} of ${what} would have nothing to show: ${target.name} needs a text or a picture field, named with "text" or "picture".`,
+    );
+  return { ...(text ? { text } : {}), ...(picture ? { picture } : {}) };
+}
+
+/** `table.read`: the list's records, in the list's own order, filters and search. */
+export function readListReading(
+  ctx: ParseContext,
+  node: ParsedNode | null,
+  model: ModelIR | undefined,
+  where: string,
+): ListReadIR | undefined {
+  const what = `"read" of the table of ${where}`;
+  if (!model) {
+    ctx.error(node, "invalid-value", `${what} is for a page that lists a model's records.`);
+    return undefined;
+  }
+  // `read: true` leaves every key unsaid.
+  const short = isScalar(node) && node.value === true;
+  if (isScalar(node) && !short) {
+    ctx.error(node, "invalid-value", `${what} is true, or what a record shows: { text: … }.`);
+    return undefined;
+  }
+  const entries = short
+    ? []
+    : checkKeys(ctx, mapEntries(ctx, node, what) ?? [], what, { allowed: [...LIST_READ_KEYS] });
+  const said = saying(ctx, entries, what, "record");
+  return {
+    ...readShown(said, model, node),
+    ...readTurning(said),
+    said: LIST_READ_KEYS.filter(said.has),
+  };
+}
 
 export function readReading(
   ctx: ParseContext,
@@ -74,8 +238,8 @@ export function readReading(
   const entries = short
     ? []
     : checkKeys(ctx, mapEntries(ctx, node, what) ?? [], what, { allowed: [...READ_KEYS] });
-  const at = (key: ReadKey) => entries.find((e) => e.key === key)?.value ?? undefined;
-  const has = (key: ReadKey) => entries.some((e) => e.key === key);
+  const said = saying(ctx, entries, what, "part");
+  const { at, has } = said;
   if (!short && !has("parts")) {
     // Without entries the node itself was refused above.
     if (entries.length)
@@ -102,43 +266,9 @@ export function readReading(
 
   const read: ReadIR = {
     parts,
-    turn: "hand",
-    seconds: READ_SECONDS.unsaid,
-    opens: "button",
-    fade: false,
-    awake: true,
+    ...readTurning(said),
     said: short ? ["parts"] : READ_KEYS.filter(has),
   };
-  const word = <T extends string>(key: ReadKey, values: readonly T[]): T | undefined => {
-    if (!has(key)) return undefined;
-    const value = readString(ctx, at(key), `"${key}" of ${what}`);
-    if (value === undefined || (values as readonly string[]).includes(value)) return value as T;
-    ctx.error(at(key), "invalid-value", `"${key}" of ${what} is ${values.join(" or ")}.`);
-    return undefined;
-  };
-  read.turn = word("turn", READ_TURNS) ?? read.turn;
-  read.opens = word("opens", READ_OPENS) ?? read.opens;
-  for (const key of ["fade", "awake"] as const)
-    if (has(key)) read[key] = readBoolean(ctx, at(key), `"${key}" of ${what}`) ?? read[key];
-  if (has("seconds")) {
-    const seconds = readNumber(ctx, at("seconds"), `"seconds" of ${what}`);
-    if (seconds !== undefined) {
-      if (!Number.isInteger(seconds) || seconds < READ_SECONDS.min || seconds > READ_SECONDS.max)
-        ctx.error(
-          at("seconds"),
-          "invalid-value",
-          `"seconds" of ${what} is a whole number from ${READ_SECONDS.min} to ${READ_SECONDS.max}.`,
-        );
-      else read.seconds = seconds;
-    }
-    if (read.turn !== "timed")
-      ctx.error(
-        at("seconds"),
-        "invalid-value",
-        `"seconds" of ${what} is how long a part stays when the parts turn by themselves: write "turn: timed" too.`,
-      );
-  }
-
   if (field.type.kind !== "relation") {
     for (const key of ["order", "text", "picture"] as const)
       if (has(key))
@@ -157,7 +287,7 @@ export function readReading(
   if (has("order")) {
     const said = readString(ctx, at("order"), `"order" of ${what}`);
     const name = said?.replace(/^-/, "");
-    const orders = target.fields.filter((f) => !f.formula && scalar(f, ...ORDERS));
+    const orders = screenFields(target).order;
     if (name !== undefined && !orders.some((f) => f.name === name))
       ctx.error(
         at("order"),
@@ -171,49 +301,7 @@ export function readReading(
     else if (name !== undefined)
       read.order = { field: name, ...(said?.startsWith("-") ? { descending: true as const } : {}) };
   }
-  // What a part shows: the field named, none for false, else the one field of the kind.
-  const shown = (key: "text" | "picture", named: ScalarType[], unsaid: ScalarType[]) => {
-    const node = at(key);
-    if (has(key)) {
-      if (isScalar(node) && node.value === false) return undefined;
-      const name = isScalar(node) && typeof node.value === "string" ? node.value : undefined;
-      const found = target.fields.find((f) => f.name === name && scalar(f, ...named));
-      if (!found)
-        ctx.error(
-          node,
-          name !== undefined && !target.fields.some((f) => f.name === name)
-            ? "unknown-field"
-            : "invalid-value",
-          `"${key}" of ${what} is a ${named.join(", ").replace(/, ([^,]*)$/, " or $1")} field of ${target.name}, or false for no ${key}.`,
-          name === undefined
-            ? undefined
-            : didYouMean(
-                name,
-                target.fields.filter((f) => scalar(f, ...named)).map((f) => f.name),
-              ),
-        );
-      return found?.name;
-    }
-    const found = target.fields.filter((f) => scalar(f, ...unsaid));
-    if (found.length > 1)
-      ctx.error(
-        partsAt,
-        "invalid-value",
-        `${target.name} has ${found.length} fields that could be the ${key} of a part (${found.map((f) => f.name).join(", ")}): say which with "${key}" in ${what}, or "${key}: false" for none.`,
-      );
-    return found[0]?.name;
-  };
-  const errors = ctx.diagnostics.length;
-  const text = shown("text", TEXTS, ["text", "markdown"]);
-  const picture = shown("picture", ["picture"], ["picture"]);
-  if (text) read.text = text;
-  if (picture) read.picture = picture;
-  if (!text && !picture && ctx.diagnostics.length === errors)
-    ctx.error(
-      partsAt,
-      "invalid-value",
-      `A part of ${what} would have nothing to show: ${target.name} needs a text or a picture field, named with "text" or "picture".`,
-    );
+  Object.assign(read, readShown(said, target, partsAt));
 
   // A part follows its own model's rule, not its record's (docs/design/reading-view.md §5).
   if (

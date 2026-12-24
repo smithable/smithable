@@ -22,7 +22,7 @@ All three are the app's own: they work the same self-hosted and hosted, and noth
 
 ### 3.1 Access log: every request
 
-One line per request, as JSON on the app's standard output (where a container's logs are collected; no files inside the app): the time, the trace id, the method and path, the answer's status and how long it took, who asked (the user's id, a key's name, or "visitor"), their role, the client's address and browser, and the size of the answer. Not logged: cookies, keys, bodies, and the values in the address's query (a search may be a person's name); the query's names are.
+One line per request, as JSON on the app's standard output (where a container's logs are collected; no files inside the app): the time, the trace id, the method and path, the answer's status and how long it took, who asked (the user's id, a key's name, or "visitor"), their role, the client's address and browser, and the size of the answer. Not logged: cookies, keys, bodies, and the values in the address's query (a search may be a person's name); the query's names are. A request the browser left before its answer (another page, a closed tab) has the status 499 and no error; one that fails before the browser leaves is a 500 with the error's kind.
 
 ### 3.2 App log: what the app says about itself
 

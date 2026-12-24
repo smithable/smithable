@@ -584,6 +584,8 @@ test("in an app of several languages each person's own is kept, and their mails 
   const inside = closed[0] ?? "";
   expect(inside).toContain("queueMail(");
   expect(inside).not.toMatch(/\bcontinue\b/);
+  // Nobody in the role is no language to send in: the line in Activity comes before the loop.
+  expect(opened[0]).toContain("if (!groups.size && entry.role) mailedNobody(");
   // An app in one language is as it was: no column, no switch to keep.
   const one = generateApp(ir(path, examples[path] as string), { ...options, auth });
   expect(one.find((f) => f.path === "src/db/schema.ts")?.content).not.toContain("language: text()");

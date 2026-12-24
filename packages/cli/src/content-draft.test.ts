@@ -12,8 +12,10 @@ import { dirname, join, relative, resolve } from "node:path";
 import { STARTER_TEXTS } from "@smithable/ai";
 import { expect, test, vi } from "vitest";
 import { run } from "./cli.js";
-import { DRAFT_DIR, readDraft, writeDraft } from "./content-draft.js";
+import { DRAFT_DIR, readDraft, restyleDraft, writeDraft } from "./content-draft.js";
 import { buildDraft, create } from "./new.js";
+import { type LibraryVersion, sha256 } from "./picture-style.js";
+import type { Fetch } from "./pictures.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 
@@ -305,4 +307,75 @@ test("--from-draft on a folder without a draft refuses", async () => {
   const errors: string[] = [];
   expect(await buildDraft(tempDir(), { out: () => {}, err: (s) => errors.push(s) })).toBe(1);
   expect(errors.join("")).toContain("no content draft");
+});
+
+/** A draft with one library picture, its hero, and a library that has it in two styles. */
+async function heroDraft() {
+  vi.stubEnv("SMITHABLE_NO_PICTURES", "1");
+  const dir = tempDir("smithable-content-");
+  try {
+    expect(await create(dir, quiet, "crm", { admin: "owner@example.org", stopAt: "content" })).toBe(
+      0,
+    );
+  } finally {
+    vi.unstubAllEnvs();
+  }
+  const picture = (style: string) => new TextEncoder().encode(`a ${style} office`);
+  const entry = (style: string) => ({
+    id: `office-${style}`,
+    kind: "hero",
+    url: `https://docs.smithable.ai/images/files/${sha256(picture(style))}.webp`,
+    alt: `A ${style} office`,
+    tags: [],
+    style,
+    subject: "office",
+    generated: true,
+    sha256: sha256(picture(style)),
+  });
+  const styles = ["lifelike", "pastel"];
+  const version: LibraryVersion = {
+    version: "1",
+    styles: styles.map((id) => ({ id, generated: true, words: {} })),
+    entries: styles.map(entry),
+  };
+  const library = (async (url: string | URL | Request) => {
+    const address = String(url);
+    if (address.endsWith("/latest.json"))
+      return Response.json({ version: "1", index: "versions/1.json" });
+    if (address.endsWith("/versions/1.json")) return Response.json(version);
+    const style = styles.find((id) => address.includes(sha256(picture(id))));
+    return style ? new Response(picture(style)) : new Response("", { status: 404 });
+  }) as Fetch;
+  const hero = join(dir, "public", "images", "hero.webp");
+  mkdirSync(dirname(hero), { recursive: true });
+  writeFileSync(hero, picture("lifelike"));
+  return { dir, library, hero: () => readFileSync(hero, "utf8") };
+}
+
+test("a restyled draft keeps the look its own theme gives it", async () => {
+  const { dir, library, hero } = await heroDraft();
+  const theme =
+    'smithableTheme: 0.1\nname: house\nmodes: light\nlight: { background: "#ffffff", foreground: "#101522", primary: "#335588" }\n';
+  mkdirSync(join(dir, "themes"));
+  writeFileSync(join(dir, "themes", "house.yml"), theme);
+  writeFileSync(join(dir, "smithable.ux.yml"), "smithableUx: 0.1\ntheme:\n  preset: house\n");
+  const io = captureIo();
+  expect(await restyleDraft(dir, "pastel", io, library), io.stderr).toBe(0);
+  const ux = readFileSync(join(dir, "smithable.ux.yml"), "utf8");
+  expect(ux).toContain("preset: house");
+  expect(ux).toContain("style: pastel");
+  expect(readFileSync(join(dir, "themes", "house.yml"), "utf8")).toBe(theme);
+  expect(hero()).toBe("a pastel office");
+});
+
+test("a draft whose plugin cannot be loaded is not restyled, and says why", async () => {
+  const { dir, library, hero } = await heroDraft();
+  writeFileSync(
+    join(dir, "smithable.context.yml"),
+    "smithableContext: 0.1\nplugins: [newsletter]\n",
+  );
+  const io = captureIo();
+  expect(await restyleDraft(dir, "pastel", io, library)).toBe(1);
+  expect(io.stderr).toContain('Plugin "newsletter" is declared but');
+  expect(hero()).toBe("a lifelike office");
 });

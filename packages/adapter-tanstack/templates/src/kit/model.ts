@@ -58,6 +58,8 @@ export interface FieldUi {
   input?: (props: FieldControlProps) => React.ReactNode;
   /** How someone who may only read sees its text, when plain text does not do (Markdown). */
   view?: (props: { text: string }) => React.ReactNode;
+  /** How a stored file is shown at its address, when a link does not do (a sound's player). */
+  stored?: (props: { value: object; href: string }) => React.ReactNode;
 }
 
 /** A condition on a record, as an action's `when` writes it: a choice's value or values, a yes/no. */

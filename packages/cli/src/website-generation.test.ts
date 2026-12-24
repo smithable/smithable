@@ -1,10 +1,17 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { type Provider, pickPictures } from "@smithable/ai";
+import {
+  CutOffAnswerError,
+  draftProjectByOperations,
+  PausedError,
+  type Provider,
+  pickPictures,
+} from "@smithable/ai";
 import { type SpecIR, YamlEditor } from "@smithable/core";
 import { afterAll, afterEach, expect, test, vi } from "vitest";
 import { cardFiles } from "./card.js";
+import { generationBudget } from "./generation-budget.js";
 import { extractImageContexts } from "./image-context.js";
 import { templateKitRevision } from "./maintenance.js";
 import { extractSiteFacts } from "./site-facts.js";
@@ -1130,6 +1137,111 @@ test("new picture content can populate a comment-only YAML document", async () =
   expect(home.gallery.items[0]?.image.src).toMatch(/^images\/library\/.+\.png$/);
   expect(home.hero?.image).toBeUndefined();
   expect(content["smithable.content.yml"]).toContain("# Content will be added here");
+});
+
+const until = "2026-12-25T00:00:00Z";
+const cutOffAnswer = {
+  text: '{"operations": [{"op": "setText", "args": {"text": "Jane Doe',
+  model: "fixture",
+  inputTokens: 20,
+  outputTokens: 30,
+  cost: { amount: 0.5, currency: "USD" as const },
+};
+
+test.each([
+  {
+    failure: "a cut-off answer",
+    error: () => new CutOffAnswerError(cutOffAnswer),
+    calls: 2,
+    counted: [50, 50],
+    said: "cut off",
+  },
+  {
+    failure: "a pause",
+    error: () => new PausedError({ reason: "day", until }),
+    calls: 1,
+    counted: [],
+    said: `paused (day) until ${until}`,
+  },
+])(
+  "$failure is retried, counted and said the same with personal details held back",
+  async ({ error, calls, counted, said }) => {
+    const context = await prepareWebsiteContext(input(), false, [], () => {});
+    const { websitePrivateProviders } = await import("./website-generation.js");
+    const draft = async (heldBack: boolean) => {
+      const complete = vi.fn<Provider["complete"]>().mockImplementation(async () => {
+        throw error();
+      });
+      const provider: Provider = {
+        name: "fixture",
+        tier: "local",
+        location: "local",
+        price: { input: 0, output: 0 },
+        complete,
+      };
+      const onCall = vi.fn();
+      const used: number[] = [];
+      const { providers } = generationBudget(
+        heldBack ? websitePrivateProviders([provider], context.personalMap) : [provider],
+        { onCall, onUsage: (usage) => used.push(usage.inputTokens + usage.outputTokens) },
+      );
+      const result = await draftProjectByOperations({ description: "A small shop", providers });
+      return {
+        result,
+        asked: complete.mock.calls.length,
+        attempts: onCall.mock.calls.length,
+        used,
+      };
+    };
+    const heldBack = await draft(true);
+    expect(heldBack).toEqual(await draft(false));
+    expect(heldBack).toMatchObject({ asked: calls, attempts: calls, used: counted });
+    expect(heldBack.result).toMatchObject({
+      kind: "failed",
+      message: expect.stringContaining(said),
+    });
+  },
+);
+
+test("a cut-off answer and a pause pass on their numbers and time, never their text", async () => {
+  const context = await prepareWebsiteContext(
+    input('<meta property="og:site_name" content="Jane Doe">'),
+    false,
+    [],
+    () => {},
+  );
+  const { websitePrivateProviders } = await import("./website-generation.js");
+  const thrownFor = async (error: Error) => {
+    const provider: Provider = {
+      name: "fixture",
+      tier: "local",
+      location: "local",
+      price: { input: 0, output: 0 },
+      complete: async () => {
+        throw Object.assign(error, { cause: "Jane Doe" });
+      },
+    };
+    const wrapped = websitePrivateProviders([provider], context.personalMap)[0];
+    if (!wrapped) throw new Error("fixture provider missing");
+    const thrown = await wrapped
+      .complete({ system: "Return JSON", user: "Use samples", schema: {} })
+      .catch((error) => error);
+    expect(thrown).not.toBe(error);
+    expect(thrown.cause).toBeUndefined();
+    expect(`${thrown.stack} ${JSON.stringify(thrown)}`).not.toContain("Jane");
+    return thrown;
+  };
+
+  const cutOff = await thrownFor(new CutOffAnswerError(cutOffAnswer));
+  expect(cutOff).toBeInstanceOf(CutOffAnswerError);
+  expect(cutOff.completion).toEqual({ ...cutOffAnswer, text: "" });
+
+  const paused = await thrownFor(
+    new PausedError({ reason: "month", until: "25 Dec 2026 00:00 GMT (Jane Doe)" }),
+  );
+  expect(paused).toBeInstanceOf(PausedError);
+  expect(paused.paused.reason).toBe("month");
+  expect(Date.parse(paused.paused.until)).toBe(Date.parse(until));
 });
 
 test("provider error codes cannot retain detected source values", async () => {

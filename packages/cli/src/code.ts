@@ -8,6 +8,7 @@ import type { SpecIR } from "@smithable/core";
 import { buildContext } from "@smithable/index";
 import { usageLine } from "./ask.js";
 import { logBuild } from "./build-estimate.js";
+import { runClaude } from "./claude-code.js";
 import {
   CUSTOM_CODE,
   customCodeText,
@@ -77,26 +78,28 @@ function run(
     child.stderr.on("data", (d) => (out += d));
     child.on("error", reject);
     child.on("close", (code) => (code === 0 ? resolve(out) : reject(new Error(out.trim()))));
+    // It may end without reading its prompt: its exit says whether it failed.
+    child.stdin.on("error", () => {});
     child.stdin.end(input ?? "");
   });
 }
+
+/** How long one run of Claude Code as the coder may take: it reads, writes and type-checks. */
+const CODER_LIMIT = 1_800_000;
 
 /**
  * Claude Code as the coder, headless in the project: it may read the project, edit only its
  * area, and run only the type check, the tests and the given commands. No MCP servers.
  */
-function claudeCodeCoder(model?: string): Coder {
+export function claudeCodeCoder(model?: string, limit = CODER_LIMIT): Coder {
   return {
     name: "claude-code",
     location: "elsewhere",
     async run(dir, prompt, area) {
-      const out = await run(
-        "claude",
+      const done = await runClaude(
+        dir,
+        prompt,
         [
-          "-p",
-          prompt,
-          "--output-format",
-          "json",
           "--no-session-persistence",
           "--strict-mcp-config",
           // Only what is allowed below; acceptEdits would accept any edit in the project.
@@ -111,26 +114,17 @@ function claudeCodeCoder(model?: string): Coder {
           `Write(${area}/**)`,
           // The type check only: tests run the code the coder wrote, so Smithable runs them.
           "Bash(pnpm typecheck)",
-          ...(model ? ["--model", model] : []),
         ],
-        dir,
+        limit,
+        model,
       );
-      const result = JSON.parse(out) as {
-        total_cost_usd?: number;
-        usage?: Record<string, number>;
-        modelUsage?: Record<string, unknown>;
-      };
-      const u = result.usage ?? {};
       return {
         provider: "claude-code",
-        model: Object.keys(result.modelUsage ?? {})[0] ?? model ?? "claude",
+        model: done.model,
         tier: "frontier",
-        inputTokens:
-          (u.input_tokens ?? 0) +
-          (u.cache_creation_input_tokens ?? 0) +
-          (u.cache_read_input_tokens ?? 0),
-        outputTokens: u.output_tokens ?? 0,
-        cost: result.total_cost_usd ?? 0,
+        inputTokens: done.inputTokens,
+        outputTokens: done.outputTokens,
+        cost: done.cost?.amount ?? 0,
         currency: "USD",
       };
     },

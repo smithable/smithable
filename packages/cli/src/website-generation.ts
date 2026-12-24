@@ -23,7 +23,7 @@ import {
   proofOnDisk,
   withoutLibraryWords,
 } from "./website-library.js";
-import { serialized, wordProbe } from "./website-probe.js";
+import { type Swap, serialized, wordProbe } from "./website-probe.js";
 
 export { prepareWebsiteContext, type WebsiteContext } from "./website-context.js";
 export { replaceWebsitePersonalFiles } from "./website-personal-files.js";
@@ -188,11 +188,45 @@ function probeCompile(
   map: WebsiteContext["personalMap"],
   args: Readonly<Parameters<typeof generateApp>>,
 ) {
-  try {
-    const probe = wordProbe(personalWords(map), args);
+  const words = personalWords(map);
+  const compile = (how?: (word: string) => Swap) => {
+    const probe = wordProbe(words, args, how);
     if (!probe) return undefined;
     const probedArgs = probe.copy(args);
-    const files = new Map(generateApp(...probedArgs).map((file) => [file.path, file.content]));
+    return { probe, probedArgs, files: generateApp(...probedArgs) };
+  };
+  /**
+   * A held word can stand in the inputs' own keys and kinds too ("com" of an address in
+   * `incoming`), and the compiler stops at a stand-in there (T5340). Such a word stays inside those
+   * keys, or, where that is not enough, everywhere, and is then checked as ever. The proof of the
+   * others does not end with it.
+   */
+  const withoutBreaking = () => {
+    const how = new Map<string, Swap>();
+    for (const word of wordProbe(words, args)?.swapped ?? [])
+      how.set(
+        word,
+        (["all", "not-in-keys"] as const).find((swap) => {
+          try {
+            compile((other) => (other === word ? swap : "none"));
+            return true;
+          } catch {
+            return false;
+          }
+        }) ?? "none",
+      );
+    return compile((word) => how.get(word) ?? "all");
+  };
+  try {
+    let compiled: ReturnType<typeof compile>;
+    try {
+      compiled = compile();
+    } catch {
+      compiled = withoutBreaking();
+    }
+    if (!compiled) return undefined;
+    const { probe, probedArgs } = compiled;
+    const files = new Map(compiled.files.map((file) => [file.path, file.content]));
     const proven = probe.proven(probedArgs);
     return {
       files,
@@ -504,6 +538,30 @@ export function draftedIdentityProblem(
   }
 }
 
+/** Whether a name the draft chose has a word of a held name or detail in it: which place to say. */
+function draftedNamesHold(
+  ir: NonNullable<ReturnType<typeof loadSpec>["ir"]>,
+  auth: NonNullable<ReturnType<typeof loadSpec>["auth"]>,
+  map: WebsiteContext["personalMap"],
+): boolean {
+  const held = new Set(personalWords(map).map(folded));
+  const names = [
+    ...ir.models.flatMap((model) => [
+      model.name,
+      ...model.fields.flatMap((field) => [
+        field.name,
+        ...(field.type.kind === "choice" ? field.type.values : []),
+      ]),
+    ]),
+    ...ir.pages.map((page) => page.id),
+    ...ir.actions.map((action) => action.name),
+    ...auth.roles.map((role) => role.name),
+  ];
+  return names.some((name) =>
+    (name.match(/\p{Lu}?[\p{Ll}\p{M}]+|\p{Lu}+/gu) ?? []).some((word) => held.has(folded(word))),
+  );
+}
+
 /** The scratch app of draftedIdentityProblem, written in `dir` and checked there. */
 function identityProblemIn(
   dir: string,
@@ -531,7 +589,15 @@ function identityProblemIn(
     // Anything else the proof says (a limit, no neutral identity) is the final check's to say.
     if (!(error instanceof Error) || !error.message.includes("source contact details"))
       return undefined;
-    return "The drafted app names a kind of record, a field, a choice, a page, a role or an action after a person or a contact detail of the site, which no later step changes: it stopped before example records, pictures and copy were made.";
+    const early = "it stopped before example records, pictures and copy were made.";
+    if (draftedNamesHold(ir, auth, context.personalMap))
+      return `The drafted app names a kind of record, a field, a choice, a page, a role or an action after a person or a contact detail of the site, which no later step changes: ${early}`;
+    const file = /\(([^()]+)\)/.exec(error.message)?.[1] ?? "";
+    // A path is made of the draft's words too: it is said only where nothing in it is held.
+    const words = file.replace(/[^\p{L}\p{N}]+/gu, " ");
+    const clear = file && personalReplacer(context.personalMap)(words, "text") === words;
+    const place = clear ? `a generated file (${file})` : "a generated file";
+    return `Words in ${place} read like a person or a contact detail of the site, though none of the names the draft chose does: ${early}`;
   }
   return undefined;
 }

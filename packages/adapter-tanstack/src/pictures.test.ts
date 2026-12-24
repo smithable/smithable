@@ -138,7 +138,10 @@ pages:
   expect(route).toContain(
     'data.f?.price ? inRange(schema.items.price, data.f?.price, "number", 100) : undefined',
   );
-  expect(route).toContain('eq(schema.items.available, data.f?.available === "true")');
+  // No finds the records left empty too.
+  expect(route).toContain(
+    'data.f?.available === "true" ? eq(schema.items.available, true) : data.f?.available === "false" ? or(eq(schema.items.available, false), isNull(schema.items.available)) : undefined',
+  );
   expect(route).toContain(
     'data.f?.owner === "mine" && viewer ? eq(schema.items.ownerId, viewer.id)',
   );
@@ -460,6 +463,38 @@ test("a document field: a JSON column, the document input, the uploads map, the 
     text: "smithable: 0.1\napp: { name: Office }\nmodels:\n  Invoice:\n    fields: { number: string!, contract: file unique }\npages:\n  invoices: { crud: Invoice }\n",
   });
   expect(bad.diagnostics.map((d) => d.code)).toContain("invalid-field");
+});
+
+test("a sound field: stored as a document is, with its own input and player, and its own kinds (T5064)", () => {
+  const app = (fields: string) => {
+    const spec = validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1\napp: { name: Tour }\nmodels:\n  Stop:\n    fields: { name: string!, ${fields} }\npages:\n  stops: { crud: Stop }\n`,
+    }).ir as SpecIR;
+    const files = generateApp(spec, { smithableVersion: "0.0.0", auth, content: emptyContent() });
+    return (path: string) => files.find((f) => f.path === path)?.content;
+  };
+  const at = app("voice: sound");
+  expect(at("src/db/schema.ts")).toContain('voice: text({ mode: "json" }).$type<StoredFile>()');
+  expect(at("src/generated/stop.ts")).toContain('input: bindSound("stop", "voice")');
+  expect(at("src/generated/stop.ts")).toContain("stored: Sound");
+  expect(at("src/generated/stop.ts")).not.toContain("#/kit/FileInput");
+  expect(at("src/generated/uploads.ts")).toContain(
+    '"voice": { kind: "file", sound: true, data: stopData',
+  );
+  expect(at("src/generated/stop.server.ts")).toContain("deleteFile(row.voice,");
+  expect(at("src/generated/stop.schema.ts")).toContain("generated: z.literal(true).optional()");
+  expect(at("src/kit/SoundInput.tsx")).toContain("<audio");
+  // An app without one gets no player, and its document's field says nothing of sounds.
+  const plain = app("paper: file");
+  expect(plain("src/kit/SoundInput.tsx")).toBeUndefined();
+  expect(plain("src/generated/uploads.ts")).not.toContain("sound: true");
+  // The two store the same, so that a field changed from one to the other loses nothing at a save.
+  const rule = (code?: string) => /(?:voice|paper): (z\.object.*)/.exec(code ?? "")?.[1];
+  expect(rule(plain("src/generated/stop.schema.ts"))).toBeDefined();
+  expect(rule(plain("src/generated/stop.schema.ts"))).toBe(
+    rule(at("src/generated/stop.schema.ts")),
+  );
 });
 
 test("a required picture's sample rows are inserted only with their picture", () => {
