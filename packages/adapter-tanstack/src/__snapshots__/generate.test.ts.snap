@@ -160256,7 +160256,7 @@ function veiled<R extends { id: number }>(viewer: Viewer | null, rows: R[]): R[]
     .all();
   if (!waiting.length) return rows;
   const owners = new Map(
-    db.select({ id: schema.guides.id, owner: schema.guides.ownerId }).from(schema.guides).where(inArray(schema.guides.id, waiting.map((w) => w.recordId))).all().map((o) => [o.id, o.owner]),
+    db.select({ id: schema.guides.id, owner: schema.guides.ownerId }).from(schema.guides).where(inArray(schema.guides.id, [...new Set(waiting.map((w) => w.recordId))])).all().map((o) => [o.id, o.owner]),
   );
   const keys: Record<string, string> = {"cover":"cover"};
   return rows.map((row) => {
@@ -166643,7 +166643,7 @@ function veiled<R extends { id: number }>(viewer: Viewer | null, rows: R[]): R[]
     .all();
   if (!waiting.length) return rows;
   const owners = new Map(
-    db.select({ id: schema.repairs.id, memberEmail: schema.repairs.memberEmail }).from(schema.repairs).where(inArray(schema.repairs.id, waiting.map((w) => w.recordId))).all().map((o) => [o.id, addressOwner(o.memberEmail, viewer)]),
+    db.select({ id: schema.repairs.id, memberEmail: schema.repairs.memberEmail }).from(schema.repairs).where(inArray(schema.repairs.id, [...new Set(waiting.map((w) => w.recordId))])).all().map((o) => [o.id, addressOwner(o.memberEmail, viewer)]),
   );
   const keys: Record<string, string> = {"attachments":"attachments"};
   return rows.map((row) => {
@@ -185978,7 +185978,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/guide.import.server.ts": "13cccaa7 generated",
   "src/generated/guide.import.ts": "8a3c3d34 generated",
   "src/generated/guide.schema.ts": "c89a58fa generated",
-  "src/generated/guide.server.ts": "d08c4cd4 generated",
+  "src/generated/guide.server.ts": "529af9f3 generated",
   "src/generated/guide.ts": "8a7d0f89 generated",
   "src/generated/hooks.ts": "2240eab8 generated",
   "src/generated/keys.server.ts": "a02384e5 generated",
@@ -186028,7 +186028,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/repair.import.ts": "919aeb91 generated",
   "src/generated/repair.name.ts": "ef1376a9 generated",
   "src/generated/repair.schema.ts": "9dc40a82 generated",
-  "src/generated/repair.server.ts": "12e6a0e6 generated",
+  "src/generated/repair.server.ts": "3710601f generated",
   "src/generated/repair.ts": "af5d5b81 generated",
   "src/generated/review.server.ts": "0b14deb2 generated",
   "src/generated/review.ts": "52d4fb9b generated",

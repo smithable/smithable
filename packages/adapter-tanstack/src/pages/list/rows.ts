@@ -23,8 +23,8 @@ export const pagedArgs = (reads?: boolean) =>
   reads ? PAGED_ARGS.replace(/undefined$/, "data.around ? 1 : undefined") : PAGED_ARGS;
 
 /** The page's order: the reading view's own call uses no row of the page, so nothing is sorted for it. */
-export const pageOrder = (order = "undefined") =>
-  order.startsWith("{ by: ") ? `data.around ? undefined : ${order}` : order;
+export const pageOrder = (order = "undefined", reads?: boolean) =>
+  reads && order !== "undefined" ? `data.around ? undefined : ${order}` : order;
 
 /** What the reading view asks for: the records around one of this very list (reading-view.md §5). */
 export const readingOf = (n: ReturnType<typeof names>, where: string, order: string) =>
@@ -47,7 +47,7 @@ export function listed(
   reads?: boolean,
 ): string {
   if (!within)
-    return `return { ...(await ${n.data}.page(viewer, ${where}, ${pageOrder(order)}, ${pagedArgs(reads)})), canCreate: allows(${n.access}.create, viewer)${reads ? `, ${readingOf(n, where, order ?? "undefined")}` : ""} };`;
+    return `return { ...(await ${n.data}.page(viewer, ${where}, ${pageOrder(order, reads)}, ${pagedArgs(reads)})), canCreate: allows(${n.access}.create, viewer)${reads ? `, ${readingOf(n, where, order ?? "undefined")}` : ""} };`;
   return `const rows = await ${n.data}.list(viewer, ${where}, ${DATA_LIMIT + 1});
     return {
       rows: rows.slice(0, ${DATA_LIMIT}),

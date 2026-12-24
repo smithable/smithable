@@ -1489,7 +1489,7 @@ function veiled<R extends { id: number }>(viewer: Viewer | null, rows: R[]): R[]
     signedIn
       ? `
   const owners = new Map(
-    db.select({ id: ${n.table}.id, ${addressOwned(model) ? owner : "owner"}: ${n.table}.${owner} }).from(${n.table}).where(inArray(${n.table}.id, waiting.map((w) => w.recordId))).all().map((o) => [o.id, ${addressOwned(model) ? ownerOf(model, n, "o") : "o.owner"}]),
+    db.select({ id: ${n.table}.id, ${addressOwned(model) ? owner : "owner"}: ${n.table}.${owner} }).from(${n.table}).where(inArray(${n.table}.id, [...new Set(waiting.map((w) => w.recordId))])).all().map((o) => [o.id, ${addressOwned(model) ? ownerOf(model, n, "o") : "o.owner"}]),
   );`
       : ""
   }

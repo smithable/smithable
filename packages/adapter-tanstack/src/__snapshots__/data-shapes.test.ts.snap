@@ -9988,7 +9988,7 @@ function veiled<R extends { id: number }>(viewer: Viewer | null, rows: R[]): R[]
     .all();
   if (!waiting.length) return rows;
   const owners = new Map(
-    db.select({ id: schema.tenants.id, owner: schema.tenants.ownerId }).from(schema.tenants).where(inArray(schema.tenants.id, waiting.map((w) => w.recordId))).all().map((o) => [o.id, o.owner]),
+    db.select({ id: schema.tenants.id, owner: schema.tenants.ownerId }).from(schema.tenants).where(inArray(schema.tenants.id, [...new Set(waiting.map((w) => w.recordId))])).all().map((o) => [o.id, o.owner]),
   );
   const keys: Record<string, string> = {"contract":"contract"};
   return rows.map((row) => {

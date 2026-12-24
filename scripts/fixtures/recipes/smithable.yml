@@ -21,14 +21,17 @@ models:
       text: markdown
       photo: picture
       ready: { type: bool, default: true }
+      papers: files
       read: bool # a filter of the same name as the view's word (reading-view.md §4)
+    review: [papers]
 
 pages:
   recipes: { crud: Recipe }
   albums: { route: /albums, crud: Recipe }
   steps: { crud: Step, search: [text], filters: [read] }
   shelf: { route: /shelf, crud: Recipe, filters: [status], defaultFilter: { status: published } }
-  words: { route: /words, crud: Step }
+  words: { route: /words, crud: Step, sortable: [place] }
+  checks: { review: all }
 
 navigation:
   main: [recipes, albums, steps, shelf, words]

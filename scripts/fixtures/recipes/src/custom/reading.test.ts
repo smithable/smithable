@@ -3,7 +3,7 @@
 import { and, eq, gt, like, type SQL, sql } from "drizzle-orm";
 import { beforeAll, expect, onTestFinished, test } from "vitest";
 import { db } from "#/db";
-import { recipes, steps, user } from "#/db/schema";
+import { fileReviews, recipes, steps, user } from "#/db/schema";
 import { recipeData } from "#/generated/recipe.server";
 import { stepData } from "#/generated/step.server";
 import type { Viewer } from "#/kit/access";
@@ -219,4 +219,39 @@ test("a long list by a text, each record of another recipe: a visitor's page and
   }
   const named = await stepData.around(null, last.rows.at(-1)?.id, words, order);
   expect(named?.rows.at(-1)?.text).toBe(`Word ${many - 1}`);
+});
+
+test("a list by a text whose records have many files waiting for a reviewer: each file still hidden", async () => {
+  // 35,000 files on five hundred records: more than a query takes values, in one batch.
+  onTestFinished(() => {
+    db.delete(fileReviews).where(like(fileReviews.file, "wait-%")).run();
+    db.delete(steps).where(like(steps.text, "Paper %")).run();
+  });
+  const { id: recipeId } = db.select().from(recipes).get() as { id: number };
+  const files = (i: number) =>
+    ["wait", "seen"].map((kind) => ({ file: `${kind}-${i}-1`, name: kind }));
+  db.insert(steps)
+    .values(
+      Array.from({ length: 500 }, (_, i) => ({
+        recipeId,
+        ownerId: member.id,
+        text: `Paper ${i}`,
+        papers: files(i),
+      })) as never,
+    )
+    .run();
+  db.run(sql`with recursive n(i) as (select 1 union all select i + 1 from n where i < 70)
+    insert into ${fileReviews} (model, record_id, field, file, state, uploaded_at)
+    select 'Step', id, 'papers', 'wait-' || substr(text, 7) || '-' || i, 'pending', 0 from ${steps}, n where text like 'Paper %'`);
+  const papers = like(steps.text, "Paper %");
+  const order = { by: "text" };
+  const shown = (rows: { papers: { file: string }[] | null }[]) =>
+    rows.map((row) => row.papers?.map((paper) => paper.file));
+  const { rows } = await stepData.page(null, papers, order);
+  expect(shown(rows)).toEqual(Array.from({ length: 50 }, (_, i) => [`seen-${i}-1`]));
+  const view = await stepData.around(null, undefined, papers, order);
+  expect(shown(view?.rows ?? [])).toEqual(shown(rows).slice(0, 21));
+  // Whose files they are sees them all.
+  const own = await stepData.around(member, undefined, papers, order);
+  expect(own?.rows[0]?.papers?.map((paper) => paper.file)).toEqual(["wait-0-1", "seen-0-1"]);
 });

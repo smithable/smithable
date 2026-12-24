@@ -145,7 +145,7 @@ test("a list's page asks for the records around the one shown, by its own questi
   );
   const order = /stepData\.around\(viewer, data\.at, where, (.*)\) : undefined/.exec(content)?.[1];
   expect(order).toContain("schema.steps.place");
-  expect(content).toContain(`stepData.page(viewer, where, ${order}, `);
+  expect(content).toContain(`stepData.page(viewer, where, data.around ? undefined : ${order}, `);
   const server = file(files, "src/generated/step.server.ts") ?? "";
   expect(server.slice(server.indexOf("around(")).slice(0, 1500)).toContain("readable(viewer)");
   // The record's key is the page's own, never one of the filters, though a field is called read.
@@ -193,6 +193,10 @@ test("a list sorted by a text has one order, the server's, for its table and its
     "src/routes/shelf/index.tsx",
   );
   expect(alone).toContain('rows={sortRows(rows, "title")}');
+  // Where the reader may choose another order too, the view's call still sorts once.
+  expect(file(files, "src/routes/words/index.tsx")).toContain(
+    'stepData.page(viewer, where, data.around ? undefined : order ?? { by: "text" }, ',
+  );
   // By a number the query's own order does for both.
   const steps = file(files, list) ?? "";
   expect(steps).toContain("rows={rows}");

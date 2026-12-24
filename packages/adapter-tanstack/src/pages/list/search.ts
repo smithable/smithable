@@ -118,7 +118,7 @@ export function searchCode(
       : "undefined";
     const view = favorites === "all";
     const by = ordered ? (order ? `order ?? ${order}` : "order") : (order ?? "undefined");
-    const paged = `await ${n.data}.page(viewer, where, ${pageOrder(by)}, ${pagedArgs(reads)})`;
+    const paged = `await ${n.data}.page(viewer, where, ${pageOrder(by, reads)}, ${pagedArgs(reads)})`;
     const keys = ["q", "sort", ...filtering.names];
     return {
       fn: `
