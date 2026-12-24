@@ -1,8 +1,10 @@
 // The ux file's record operations (../ux-operations.ts): a record page's name lines, lists,
 // pictures, summary, emphasis and what comes first.
+import type { YamlValue } from "../../edit.js";
 import { type Operation, OperationError, refTo } from "../../operation.js";
 import { pageModel } from "../../patterns.js";
 import { SUMMARY_PARTS } from "../../record-emphasis.js";
+import { READ_KEYS, READ_OPENS, READ_SECONDS, READ_TURNS, type ReadKey } from "../../ux/read.js";
 import { UX_CAPABILITIES } from "../../ux-capabilities.js";
 import { partText, readNamePart } from "../name-parts.js";
 
@@ -275,6 +277,152 @@ export const setRecordFirst: Operation<{ page: string; first: "form" | "thread" 
     editors.ux.put(["pages", page, "record", "first"], first === "inherit" ? undefined : first, {
       prune: 0,
     });
+    return [];
+  },
+};
+
+/** A yes/no option that an empty value sets back to its default. */
+const yesNo = (description: string) => ({
+  type: ["boolean", "string"],
+  enum: [true, false, "true", "false", ""],
+  description,
+});
+
+type RecordReadArgs = {
+  page: string;
+  parts?: string;
+  order?: string;
+  text?: string;
+  noText?: boolean;
+  picture?: string;
+  noPicture?: boolean;
+  turn?: string;
+  seconds?: number | string;
+  opens?: string;
+  fade?: boolean | string;
+  awake?: boolean | string;
+  off?: boolean;
+};
+
+export const setRecordRead: Operation<RecordReadArgs> = {
+  name: "setRecordRead",
+  summary:
+    "Let a record's parts be read one at a time, each filling the window: a recipe's steps, a tour's stops, a record's pictures. An option left out stays as it is, an empty one goes back to its default; --off takes the view away.",
+  sets: [
+    "smithable.ux.yml:pages.*.record.read",
+    ...READ_KEYS.map((key) => `smithable.ux.yml:pages.*.record.read.${key}`),
+  ],
+  schema: {
+    type: "object",
+    required: ["page"],
+    additionalProperties: false,
+    properties: {
+      page: refTo({ ref: "page", label: "Page" }),
+      parts: refTo({ ref: "field", page: "page", label: "Parts" }),
+      order: {
+        type: "string",
+        description:
+          "The parts' number, date or date-time field that orders them, e.g. place, or -place for the largest first; unsaid, the order they were added in.",
+      },
+      text: {
+        type: "string",
+        description: "The parts' text field; unsaid, their one text or markdown field.",
+      },
+      noText: { type: "boolean", description: "Parts without a text." },
+      picture: {
+        type: "string",
+        description: "The parts' picture field; unsaid, their one picture field.",
+      },
+      noPicture: { type: "boolean", description: "Parts without a picture." },
+      turn: {
+        enum: [...READ_TURNS, ""],
+        description: "hand (the default), or timed: the view offers Play too.",
+      },
+      seconds: {
+        type: ["integer", "string"],
+        description: `How long a part stays with turn timed: ${READ_SECONDS.min} to ${READ_SECONDS.max}, ${READ_SECONDS.unsaid} unsaid.`,
+      },
+      opens: {
+        enum: [...READ_OPENS, ""],
+        description:
+          "button (the default), or page: the page opens in the view for whoever may not change the record.",
+      },
+      fade: yesNo("Whether the view offers to go dark when nobody touches it; false unsaid."),
+      awake: yesNo("Whether the screen is kept on while someone reads; true unsaid."),
+      off: { type: "boolean", description: "Take the reading view away." },
+    },
+  },
+  positional: ["page", "parts"],
+  describe: ({ page, parts, off }) =>
+    off
+      ? `Take the reading view off the ${page} page's records`
+      : parts
+        ? `Let the ${page} page's records be read one of their ${parts} at a time`
+        : `Change how the ${page} page's records are read`,
+  destructive: () => false,
+  apply(editors, args, ir) {
+    const { page, parts, off } = args;
+    if (!ir.pages.some((p) => p.id === page))
+      throw new OperationError(`There is no page named "${page}".`);
+    const at = ["pages", page, "record", "read"];
+    const options = Object.entries(args).filter(
+      ([key, value]) => key !== "page" && key !== "off" && value !== undefined && value !== false,
+    );
+    if (off) {
+      if (options.length || parts)
+        throw new OperationError("--off takes the whole view away: give no other option with it.");
+      editors.ux.put(at, undefined, { prune: 0 });
+      return [];
+    }
+    for (const [named, none] of [
+      ["text", "noText"],
+      ["picture", "noPicture"],
+    ] as const)
+      if (args[named] !== undefined && args[none])
+        throw new OperationError(`Give a ${named} field or no ${named}, not both.`);
+    const now = editors.ux.has(at) ? editors.ux.get(at) : undefined;
+    const before: Partial<Record<ReadKey, YamlValue>> =
+      typeof now === "string" ? { parts: now } : ((now as object | undefined) ?? {});
+    if (!parts && before.parts === undefined)
+      throw new OperationError(
+        `The records of ${page} have no reading view yet: name the list whose records are the parts.`,
+      );
+    const next = { ...before };
+    const say = (key: ReadKey, value: YamlValue | undefined) => {
+      if (value === undefined) return;
+      if (value === "") delete next[key];
+      else next[key] = value;
+    };
+    // Other parts have other fields: what named the earlier ones' goes with them.
+    if (parts && before.parts !== undefined && parts !== before.parts)
+      for (const key of ["order", "text", "picture"] as const) delete next[key];
+    say("parts", parts);
+    say("order", args.order);
+    say("text", args.noText ? false : args.text);
+    say("picture", args.noPicture ? false : args.picture);
+    say("turn", args.turn);
+    const seconds = args.seconds;
+    if (typeof seconds === "string" && seconds !== "" && !/^\d+$/.test(seconds))
+      throw new OperationError(`"seconds" is a whole number, e.g. ${READ_SECONDS.unsaid}.`);
+    say("seconds", typeof seconds === "string" && seconds !== "" ? Number(seconds) : seconds);
+    // The pace goes with the turning it is for.
+    if (next.turn !== "timed" && seconds === undefined) delete next.seconds;
+    say("opens", args.opens);
+    for (const key of ["fade", "awake"] as const) {
+      const value = args[key];
+      say(key, value === "true" ? true : value === "false" ? false : value);
+    }
+    const keys = READ_KEYS.filter((key) => next[key] !== undefined);
+    if (now === undefined || typeof now === "string") {
+      // `read: steps` says it all when nothing else is said.
+      const value =
+        keys.length === 1
+          ? (next.parts as string)
+          : Object.fromEntries(keys.map((key) => [key, next[key] as YamlValue]));
+      editors.ux.put(at, value, { prune: 0 });
+    } else
+      for (const key of READ_KEYS)
+        if (next[key] !== before[key]) editors.ux.put([...at, key], next[key], { prune: 0 });
     return [];
   },
 };
