@@ -2521,7 +2521,7 @@ async function barbersFlow(dir, base) {
       throw new Error("the shop's map should show the area without publishing a street address");
     const shopPage = await shop.newPage();
     await signInAs(shopPage, base, "admin");
-    const streaming = shopPage.waitForResponse((r) => new URL(r.url()).pathname === "/events", {
+    const streaming = shopPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/live", {
       timeout: 20000 * P,
     });
     await open(shopPage, `${base}/appointments`);

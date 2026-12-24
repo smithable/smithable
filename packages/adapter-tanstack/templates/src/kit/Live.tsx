@@ -60,7 +60,7 @@ export function Live({ model }: { model?: string }) {
   page.current = model;
   const unseen = useRef(0);
   useEffect(() => {
-    const source = new EventSource("/events");
+    const source = new EventSource("/api/live");
     let opened = false;
     // Back after a break: events missed are not replayed, so the page loads its lists again.
     source.addEventListener("open", () => {

@@ -174,7 +174,10 @@ export function liveModels(ir: SpecIR, auth: AuthIR | undefined): string[] {
   ].sort();
 }
 
-/** The person's stream of events, `/events`: the session's, checked as it goes. */
+/**
+ * The person's stream of events, `/api/live`: the session's, checked as it goes. Under /api, which
+ * no page may take (T5355).
+ */
 export function liveRoute(ir: SpecIR, t: Texts, models: string[]): string {
   const used = models.map((m) => names(modelNamed(ir, m), t));
   return `${HEADER}// Live in the app (notifications.md §3): the signed-in person's events, while the session is on.
@@ -188,7 +191,7 @@ liveReaders({
 ${used.map((n, i) => `  ${JSON.stringify(models[i])}: (viewer, id) => ${n.data}.canRead(viewer, id),`).join("\n")}
 });
 
-export const Route = createFileRoute("/events")({
+export const Route = createFileRoute("/api/live")({
   server: {
     handlers: {
       GET: async ({ request }) => {
