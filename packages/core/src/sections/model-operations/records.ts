@@ -194,9 +194,12 @@ export const setTrash: Operation<{ model: string; trash: boolean }> = {
     if (Boolean(found.trash) === trash)
       throw new OperationError(trash ? `${model} has a trash already.` : `${model} has no trash.`);
     const path = ["models", model, "trash"];
-    if (trash) spec.add(["models", model], "trash", true);
-    else spec.remove(path);
-    return [];
+    if (trash) {
+      spec.add(["models", model], "trash", true);
+      return [];
+    }
+    spec.remove(path);
+    return [{ kind: "remove-trash", model }];
   },
 };
 

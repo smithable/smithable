@@ -344,7 +344,7 @@ export type {
   OperationArgs,
   Refusal,
 } from "./operation.js";
-export { forModels, OperationError, refHint, refusedArgs } from "./operation.js";
+export { convertsField, forModels, OperationError, refHint, refusedArgs } from "./operation.js";
 export type { PagePattern } from "./patterns.js";
 export {
   LANDING_SECTIONS,

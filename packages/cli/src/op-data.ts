@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { columnOf, plural } from "@smithable/adapter-tanstack";
-import { type Effect, type SpecIR, storageOf, YamlEditor } from "@smithable/core";
+import { convertsField, type Effect, type SpecIR, storageOf, YamlEditor } from "@smithable/core";
 import { countOutside, countValue, countValues } from "./database.js";
 import { treeText } from "./secrets.js";
 
@@ -161,36 +161,50 @@ export function requiredButEmpty(
   return undefined;
 }
 
-/** What a destructive change does to existing data, in plain words. */
-export function dataImpact(dir: string, effects: Effect[], args: Record<string, unknown>): string {
-  // Turning a model's trash off: what is in it goes for good.
-  if (args.trash === false && typeof args.model === "string") {
-    const { table } = columnOf(args.model, "id");
-    const counts = countValues(dir, table, "deleted_at");
-    const n = counts?.filled ?? 0;
-    return `this removes the ${n} ${n === 1 ? plural(args.model).toLowerCase().replace(/s$/, "") : plural(args.model).toLowerCase()} in the trash for good.`;
-  }
-  const removed = effects.find((e) => e.kind === "remove-field");
-  const changed = effects.find((e) => e.kind === "change-field");
+/** What a destructive change does to existing data, in plain words: each loss, in one text. */
+export function dataImpact(
+  dir: string,
+  before: SpecIR,
+  after: SpecIR,
+  effects: Effect[],
+  args: Record<string, unknown>,
+): string {
+  const values = (model: string, field: string, reference = false) => {
+    const { table, column } = columnOf(model, field, reference);
+    const counts = countValues(dir, table, column);
+    return counts
+      ? `${counts.filled} of ${counts.total} ${plural(model).toLowerCase()} have a value for it`
+      : "";
+  };
+  const converts = (model: string, field: string) => {
+    const held = values(model, field);
+    return `this converts ${model}.${field} to a different type; values that do not fit are lost${held ? ` (${held})` : ""}.`;
+  };
+  const says = effects.flatMap((e) => {
+    if (e.kind === "remove-field") {
+      const held = values(e.model, e.field, e.storage === "reference");
+      return [`this deletes the ${e.field} column${held ? `; ${held}` : ""}.`];
+    }
+    if (e.kind === "change-field")
+      return convertsField(e, before, after) ? [converts(e.model, e.field)] : [];
+    if (e.kind === "remove-trash") {
+      const n = countValues(dir, columnOf(e.model, "id").table, "deleted_at")?.filled ?? 0;
+      const noun = plural(e.model).toLowerCase();
+      return [
+        `this removes the ${n} ${n === 1 ? noun.replace(/s$/, "") : noun} in the trash for good.`,
+      ];
+    }
+    return [];
+  });
   const code = effects.flatMap((e) =>
     e.kind === "remove-action" || e.kind === "remove-query" ? (e.code ?? []) : [],
   );
-  if (code.length) {
-    const says = `this deletes the code written for it, ${code.join(" and ")}; undo brings it back.`;
-    const rest = effects.filter((e) => !("code" in e));
-    return removed || changed ? `${dataImpact(dir, rest, args)} Also ${says}` : says;
-  }
-  const model = removed?.model ?? changed?.model ?? args.model;
-  const field = removed?.field ?? changed?.field ?? args.field;
+  if (code.length)
+    says.push(`this deletes the code written for it, ${code.join(" and ")}; undo brings it back.`);
+  if (says.length) return says.join(" Also ");
   // An operation that loses something other than a field's values (a section's kind, a language,
   // a timer) names it in its own description; no field is invented for it.
-  if (typeof model !== "string" || typeof field !== "string")
-    return "what it takes away is lost; undo brings it back.";
-  const { table, column } = columnOf(model, field, removed?.storage === "reference");
-  const counts = countValues(dir, table, column);
-  const values = counts
-    ? `${counts.filled} of ${counts.total} ${plural(model).toLowerCase()} have a value for it`
-    : "";
-  if (removed) return `this deletes the ${field} column${values ? `; ${values}` : ""}.`;
-  return `this converts ${model}.${field} to a different type; values that do not fit are lost${values ? ` (${values})` : ""}.`;
+  return typeof args.model === "string" && typeof args.field === "string"
+    ? converts(args.model, args.field)
+    : "what it takes away is lost; undo brings it back.";
 }

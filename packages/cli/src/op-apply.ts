@@ -507,7 +507,7 @@ export async function applyAndCheckpoint(
           data
             ? plan
               ? `this deletes the ${lost.join(", ")} ${lost.length === 1 ? "column" : "columns"} and the values in ${lost.length === 1 ? "it" : "them"}.`
-              : dataImpact(dir, result.effects, args)
+              : dataImpact(dir, before, after, result.effects, args)
             : "",
           media,
         ]
@@ -810,7 +810,7 @@ export async function applyAndCheckpoint(
           : [],
       ),
     );
-    if (args.trash === false && typeof args.model === "string") mayLose.add(args.model);
+    for (const e of result.effects) if (e.kind === "remove-trash") mayLose.add(e.model);
     for (const key of lost) mayLose.add(key);
     const data = dataCheck(
       countedBefore,
