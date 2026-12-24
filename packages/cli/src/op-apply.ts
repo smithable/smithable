@@ -32,7 +32,13 @@ import {
   verificationBefore,
 } from "@smithable/core";
 import { movedInList, ownTaken } from "./custom-code.js";
-import { endSessions, pruneSnapshots, restoreDatabase, snapshotDatabase } from "./database.js";
+import {
+  endSessions,
+  pruneSnapshots,
+  restoreDatabase,
+  snapshotBeforeRepeat,
+  snapshotDatabase,
+} from "./database.js";
 import { generate, type MigrationPlan } from "./generate.js";
 import {
   discardChanges,
@@ -764,7 +770,16 @@ export async function applyAndCheckpoint(
         "failed",
         "The migration could not be applied to the development database.",
       );
-      return fail("Migrating the development database failed.");
+      // A migration applied twice before (docs/design/doubled-migration.md): the newest change's copy
+      // may be from before it. Asked while the database is still as the refusal found it.
+      const { undoableChanges } = await import("./undo.js");
+      const { repeated } = migration;
+      const copy = repeated !== undefined && undoableChanges(dir)[0]?.snapshot;
+      return fail(
+        copy && snapshotBeforeRepeat(dir, copy, repeated)
+          ? "Migrating the development database failed. Undo of the newest change is a way out: it puts back the database from before that change, so records added or edited since then go, and it says first how many."
+          : "Migrating the development database failed.",
+      );
     }
     if (code !== 0) {
       setCheck(v, "generate", "failed", "Regenerating the app failed.");
