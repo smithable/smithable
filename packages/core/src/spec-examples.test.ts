@@ -10,20 +10,23 @@ import { parseTheme } from "./theme.js";
 import { validateUx } from "./ux.js";
 
 // Every yaml example of the spec reference reads as it stands: a person or a model copies them.
-// `section` is the file's own `##` heading, so a subheading under it needs no name of the file.
-const blocks: { line: number; section: string; heading: string; text: string }[] = [];
+// `section` is the file's own `##` heading and `part` the `###` one under it, so a deeper heading
+// needs no name of the file or of themes.
+const blocks: { line: number; section: string; part: string; text: string }[] = [];
 let section = "";
-let heading = "";
+let part = "";
 for (const match of reference.matchAll(/^(#+ .*)$|^( *)```yaml[^\n]*\n([\s\S]*?)^ *```/gm)) {
   const [, title, indent = "", body = ""] = match;
   if (title) {
-    heading = title;
-    if (title.startsWith("## ")) section = title;
+    if (title.startsWith("## ")) {
+      section = title;
+      part = "";
+    } else if (title.startsWith("### ")) part = title;
   } else
     blocks.push({
       line: reference.slice(0, match.index).split("\n").length,
       section,
-      heading,
+      part,
       text: body.replace(new RegExp(`^${indent}`, "gm"), ""),
     });
 }
@@ -88,8 +91,8 @@ navigation: { main: [customers, orders], admin: [team] }
 `;
 
 // Top-level keys no part of smithable.yml has.
-const COMPANION_KEYS =
-  /^(smithable[A-Z]\w+|signIn|public|defaultAccess|defaultRole|roles|admins|api|assistant|theme|tones|chrome|logo|initials|business|menus|language|adapter|database|conventions|rules|defaults):/m;
+const COMPANION_KEY =
+  /^(smithable[A-Z]\w+|signIn|public|defaultAccess|defaultRole|roles|admins|api|assistant|theme|tones|chrome|logo|initials|business|menus|language|adapter|database|conventions|rules|defaults)$/;
 
 // What an auth file must say beside the part an example shows.
 const SIGN_IN = "signIn: { providers: [email] }\ndefaultAccess: shared\n";
@@ -120,10 +123,10 @@ test("the companion examples are read by their parsers", () => {
   const seen = new Set<string>();
   const refused: string[] = [];
   let theme = "";
-  for (const { line, section, heading, text } of blocks) {
+  for (const { line, section, part, text } of blocks) {
     // A theme file is described under the ux file; its later examples are parts of the first one.
     const file =
-      heading === "### Themes"
+      part === "### Themes"
         ? "theme"
         : section === "## Access"
           ? "auth"
@@ -131,7 +134,10 @@ test("the companion examples are read by their parsers", () => {
     if (!file) {
       // What is not read as a companion file must be of smithable.yml: a companion's own key here
       // says the example needs its file named above.
-      const own = COMPANION_KEYS.exec(text)?.[1];
+      const own = [parseAllDocuments(text)]
+        .flat()
+        .flatMap((document) => Object.keys(document.toJS() ?? {}))
+        .find((key) => COMPANION_KEY.test(key));
       if (own) refused.push(`line ${line}: "${own}" is a companion file's key, and is not read`);
       continue;
     }
