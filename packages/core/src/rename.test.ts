@@ -189,7 +189,7 @@ test("a page moves to another address, and the footer's links to it follow", () 
     "https://example.com/website10",
     "/our-jobs?q=roof",
   ]);
-  expect(moved.description).toContain("Move page ask to /contact");
+  expect(moved.description).toContain("Set page ask's address to /contact");
   expect(moved.description).toContain("links from elsewhere to /website10 no longer find it");
   const back = run("setRoute", { page: "ask", route: "/website10" }, moved.files);
   expect(back.files.spec).toBe(site.spec);
@@ -217,6 +217,38 @@ test("a page moves to another address, and the footer's links to it follow", () 
   expect(linksOf(run("renamePage", { from: "ask", to: "contact" }).files)).toEqual(linksOf(site));
 });
 
+test("links to a page's records follow it to the start address and back, and never leave the app", () => {
+  const files = {
+    spec: "smithable: 0.1\napp: { name: Jobs }\nmodels:\n  Job: { fields: { name: string! } }\npages:\n  jobs: { crud: Job }\n  about: { route: /about, landing: { hero: {}, footer: {} } }\n  team: { route: /work/team, landing: { hero: {}, footer: {} } }\n",
+    content: `smithableContent: 0.1
+pages:
+  about:
+    footer:
+      items:
+        - { label: List, link: "/jobs?q=roof" }
+        - { label: One, link: /jobs/42 }
+        - { label: Odd, link: /jobs//example.com }
+        - { label: About, link: /about }
+        - { label: Paper, link: /2026.pdf }
+        - { label: Team, link: /jobs/team }
+`,
+  };
+  const start = run("setRoute", { page: "jobs", route: "/" }, files);
+  const kept = ["/about", "/2026.pdf"];
+  expect(linksOf(start.files)).toEqual(["/?q=roof", "/42", "/example.com", ...kept, "/team"]);
+  const back = run("setRoute", { page: "jobs" }, start.files);
+  expect(linksOf(back.files).slice(0, 2)).toEqual(["/jobs?q=roof", "/jobs/42"]);
+  expect(linksOf(back.files).slice(3, 5)).toEqual(kept);
+  // At an address another page is under, a link does not become that page's.
+  expect(linksOf(run("setRoute", { page: "jobs", route: "/work" }, files).files)).toEqual([
+    "/work?q=roof",
+    "/work/42",
+    "/work/example.com",
+    ...kept,
+    "/jobs/team",
+  ]);
+});
+
 test("an address another page or the app has is refused, and one that is no address", () => {
   const refused = (page: string, route?: string) => {
     const result = applyOperation(site, "setRoute", { page, ...(route ? { route } : {}) });
@@ -229,6 +261,12 @@ test("an address another page or the app has is refused, and one that is no addr
   expect(refused("ask", "Contact us")).toMatch(/must start with/);
   expect(refused("ask", "/website10")).toMatch(/already at/);
   expect(refused("ourJobs")).toMatch(/already at \/our-jobs/);
+  // Said, the address its name gives stays through a rename.
+  const said = run("setRoute", { page: "ourJobs", route: "/our-jobs" });
+  expect(said.effects).toEqual([]);
+  expect(run("renamePage", { from: "ourJobs", to: "work" }, said.files).files.spec).toContain(
+    "work: { crud: Job, route: /our-jobs }",
+  );
   expect(refused("nothing", "/x")).toMatch(/no page/);
   // The lists of a data page are addresses too.
   const admin = { ...site, spec: `${site.spec}  admin: { data: all }\n` };

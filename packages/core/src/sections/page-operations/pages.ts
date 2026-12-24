@@ -101,14 +101,15 @@ const setRoute: Operation<{ page: string; route?: string }> = {
     },
   },
   positional: ["page", "route"],
-  describe: ({ page, route }) => `Move page ${page} to ${route ?? `/${kebab(page)}`}`,
+  describe: ({ page, route }) => `Set page ${page}'s address to ${route ?? `/${kebab(page)}`}`,
   destructive: () => false,
   apply({ spec }, { page: id, route }, ir) {
     const page = ir.pages.find((p) => p.id === id);
     if (!page) throw new OperationError(`There is no page named "${id}".`);
     const now = route ?? `/${kebab(id)}`;
     const own = ["pages", id, "route"];
-    if (now === page.route && (route !== undefined || !spec.has(own)))
+    // The address its name gives may be said, so that a later rename keeps it.
+    if (now === page.route && spec.has(own) === (route !== undefined))
       throw new OperationError(`The page is already at ${now}.`);
     const other = ir.pages.find((p) => p.route === now && p.id !== id);
     if (other) throw new OperationError(`The address ${now} is the page "${other.id}"'s.`);

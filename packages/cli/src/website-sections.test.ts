@@ -249,6 +249,19 @@ test("a sample's form gets its page only where a visitor cannot write yet", () =
   expect(made.now?.create).toEqual(["WebsiteEnquiry"]);
   expect(made.content.get(["pages", form?.id ?? "", "title"])).toBe("Get in touch");
 
+  // The draft's own page at /contact, no landing page, keeps it: the form's page stands beside it.
+  const taken = sample(
+    {
+      ...draft,
+      "smithable.yml": draft["smithable.yml"].replace(
+        /^pages:\n/m,
+        "pages:\n  contact: { sections: { about: { text } } }\n",
+      ),
+    },
+    [filler("/"), first],
+  );
+  expect(taken.ir.pages.find((p) => p.sections.some((s) => s.form))?.route).toBe("/contact-us");
+
   const has = sample(withForm, [filler("/"), first]);
   expect(has.left).toEqual([1]);
   expect(has.ir.models.map((m) => m.name)).toEqual(["Message"]);

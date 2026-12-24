@@ -94,12 +94,19 @@ function losePicture(editor: YamlEditor, ir: SpecIR, m: string, gone: string): v
   }
 }
 
+/** Whether a link is to this address, a part of it or what is under it. */
+const under = (link: string, route: string) =>
+  route === "/"
+    ? // Every address starts with "/": the start page's own are itself and its records, by number.
+      /^\/(?:\d+(?![^/?#]))?(?:$|[/?#])/.test(link) && !link.startsWith("//")
+    : link.startsWith(route) && /^(?:$|[/?#])/.test(link.slice(route.length));
+
 /** The items' links (a footer's) to a page that moved, or to a part or a record of it. */
 function followLinks(editor: YamlEditor, ir: SpecIR, was: string, now: string): void {
-  const under = (link: string, route: string) =>
-    link.startsWith(route) && /^(?:$|[/?#])/.test(link.slice(route.length));
-  // Another page may have its address under this one's, and under "/" is every page: theirs stay.
-  const others = ir.pages.map((p) => p.route).filter((r) => r !== was && under(r, was));
+  // Another page may have its address under the old one or the new one: a link to it is not this page's.
+  const others = ir.pages.map((p) => p.route).filter((r) => r !== was && r !== "/");
+  const inside = (r: string, base: string) => base === "/" || under(r, base);
+  const nested = others.filter((r) => inside(r, was) || inside(r, now));
   const pages = editor.has(["pages"]) ? editor.get(["pages"]) : undefined;
   for (const [page, sections] of Object.entries(pages ?? {}))
     for (const [section, texts] of Object.entries(sections ?? {})) {
@@ -107,14 +114,11 @@ function followLinks(editor: YamlEditor, ir: SpecIR, was: string, now: string): 
       if (!Array.isArray(items)) continue;
       for (const [i, item] of items.entries()) {
         const link: unknown = item?.link;
-        if (typeof link !== "string") continue;
-        const rest = link.slice(was.length);
-        if (was === "/" ? !/^\/(?:$|[?#])/.test(link) : !under(link, was)) continue;
-        if (others.some((r) => under(link, r))) continue;
-        editor.set(
-          ["pages", page, section, "items", String(i), "link"],
-          now === "/" && rest.startsWith("/") ? rest : now + rest,
-        );
+        if (typeof link !== "string" || !under(link, was)) continue;
+        const rest = link.slice(was === "/" ? 1 : was.length).replace(/^\/+/, "");
+        const to = !rest || /^[?#]/.test(rest) ? now + rest : `${now === "/" ? "" : now}/${rest}`;
+        if (nested.some((r) => under(link, r) || under(to, r))) continue;
+        editor.set(["pages", page, section, "items", String(i), "link"], to);
       }
     }
 }
