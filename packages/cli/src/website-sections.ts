@@ -131,6 +131,9 @@ function mainAction(pages: Page[]) {
   )[0];
 }
 
+/** An address the app can take as it is. */
+const PLAIN = /^\/(?:[a-z][a-z0-9-]*)?$/;
+
 /**
  * The site's pages and blocks in the draft. A sample has none of the source's words, so there a
  * page or a section is placed only where a visitor finds something: a form the draft lacks, or a
@@ -167,12 +170,17 @@ export function placeWebsitePages(
   const assigned = new Map<string, string>();
   const routes = new Set(ir.pages.map((p) => p.route));
   function addPage(page: string, path: string) {
-    let route =
-      !routes.has(path) && /^\/(?:[a-z][a-z0-9-]*)?$/.test(path) ? path : `/${page.toLowerCase()}`;
+    let route = !routes.has(path) && PLAIN.test(path) ? path : `/${page.toLowerCase()}`;
     while (routes.has(route)) route += "x";
     routes.add(route);
     add("addLandingPage", { page, route });
   }
+  /** A contact page's address: the first that no page has, of the draft or (the full track) the site. */
+  const contactPath = (mayShare: (path: string) => boolean = () => false) =>
+    ["/contact", "/contact-us", "/get-in-touch"].find(
+      (path) =>
+        !(full && pages.some((p) => p.path === path)) && (!routes.has(path) || mayShare(path)),
+    ) ?? "/contact";
   const menu = ir.navigation.find((n) => n.name === "main")?.pages.slice() ?? [];
   const create = auth?.public.create.slice() ?? [];
   const action = mainAction(pages);
@@ -200,15 +208,25 @@ export function placeWebsitePages(
       if (!full) left.push(source.index);
       continue;
     }
-    const path = first ? "/" : full ? source.path : `/website${source.index + 1}`;
-    const existing = ir.pages.find(
-      (p) =>
-        p.route === path &&
-        p.pattern.kind === "landing" &&
-        (!auth || auth.signIn === "none" || auth.public.pages.includes(p.id)) &&
-        !Array.from(assigned.values()).includes(p.id),
-    );
     const form = source.blocks.some((b) => b.form) && !formPage;
+    const drafted = (path: string) =>
+      ir.pages.find(
+        (p) =>
+          p.route === path &&
+          p.pattern.kind === "landing" &&
+          (!auth || auth.signIn === "none" || auth.public.pages.includes(p.id)) &&
+          !Array.from(assigned.values()).includes(p.id),
+      );
+    // A page with a form is the app's contact page, whatever the site called it, unless the site's
+    // own address can be kept (the full track).
+    const path = first
+      ? "/"
+      : full && (PLAIN.test(source.path) || !form)
+        ? source.path
+        : form
+          ? contactPath((p) => drafted(p) !== undefined)
+          : `/website${source.index + 1}`;
+    const existing = drafted(path);
     // The start page is made even so when the draft has none at "/".
     if (!full && !existing && !form && !(first && !routes.has("/"))) {
       left.push(source.index);
@@ -338,7 +356,7 @@ export function placeWebsitePages(
   // A sample has no number to show, so its page would hold nothing.
   if (full && action?.phone !== undefined) {
     const contact = unique("websiteContact");
-    addPage(contact, "/website-contact");
+    addPage(contact, contactPath());
     add("addSection", { page: contact, section: "contact" });
     content.put(["pages", contact], {
       title: "Contact",

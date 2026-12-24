@@ -12,7 +12,7 @@ import type { YamlEditor } from "./edit.js";
 import type { Condition, SpecIR } from "./ir.js";
 import { KEPT_EMPTY, KEPT_PATH, namesAfter, renameKept, validateKept } from "./kept-rules.js";
 import type { AnyOperation, Editors, Effect, Note, Refusal } from "./operation.js";
-import { pageModel } from "./patterns.js";
+import { pageModel, patternInfo } from "./patterns.js";
 import { PEOPLE_PATH, validatePeople } from "./people.js";
 import { renameReferences } from "./rename.js";
 import { authOperations } from "./sections/auth-operations.js";
@@ -94,6 +94,39 @@ function losePicture(editor: YamlEditor, ir: SpecIR, m: string, gone: string): v
   }
 }
 
+/** Whether a link is to this address, a part of it or what is under it. */
+const under = (link: string, route: string) =>
+  route === "/"
+    ? // Every address starts with "/": the start page's own are itself and its records, by number.
+      /^\/(?:\d+(?![^/?#]))?(?:$|[/?#])/.test(link) && !link.startsWith("//")
+    : link.startsWith(route) && /^(?:$|[/?#])/.test(link.slice(route.length));
+
+/** The items' links (a footer's) to a page that moved, or to a part or a record of it. */
+function followLinks(editor: YamlEditor, ir: SpecIR, was: string, now: string): void {
+  // The addresses its kind takes besides, which at "/" do not show whose they are (a data page's lists).
+  const page = ir.pages.find((p) => p.route === was);
+  const own = [was, ...(page ? patternInfo(page).routes(was) : [])];
+  // Another page may have its address under the old one or the new one: a link to it is not this page's.
+  const others = ir.pages.map((p) => p.route).filter((r) => r !== was && r !== "/");
+  const theirs = (link: string, base: string) =>
+    others.some((r) => (base === "/" || under(r, base)) && under(link, r));
+  const pages = editor.has(["pages"]) ? editor.get(["pages"]) : undefined;
+  for (const [id, sections] of Object.entries(pages ?? {}))
+    for (const [section, texts] of Object.entries(sections ?? {})) {
+      const items = (texts as { items?: unknown } | null)?.items;
+      if (!Array.isArray(items)) continue;
+      for (const [i, item] of items.entries()) {
+        const link: unknown = item?.link;
+        if (typeof link !== "string" || !own.some((r) => under(link, r))) continue;
+        // Never "//" or "/\" after it: a browser reads those as another site's address.
+        const rest = link.slice(was === "/" ? 1 : was.length).replace(/^[/\\]+/, "");
+        const to = !rest || /^[?#]/.test(rest) ? now + rest : `${now === "/" ? "" : now}/${rest}`;
+        if (theirs(link, was) || theirs(to, now)) continue;
+        editor.set(["pages", id, section, "items", String(i), "link"], to);
+      }
+    }
+}
+
 const content: Companion = {
   key: "content",
   file: "smithable.content.yml",
@@ -157,6 +190,10 @@ const content: Companion = {
           );
         }
       }
+    }
+    if (effect.kind === "move-page") {
+      followLinks(editor, ir, effect.was, effect.now);
+      return undefined;
     }
     // A tiles hero's tile is dressed by its page's name: renamed with it, gone with it.
     if (effect.kind === "rename-page" || effect.kind === "remove-page") {
