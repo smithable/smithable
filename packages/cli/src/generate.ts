@@ -29,6 +29,7 @@ import { contextFacts } from "./privacy-review.js";
 import { projectCommand } from "./project-command.js";
 import { stepsFor } from "./project-worker.js";
 import type { ProjectWrites } from "./project-writes.js";
+import { REPEATED_MIGRATIONS } from "./repeated-migrations.js";
 import { treeText } from "./secrets.js";
 import { valueSql } from "./tool-steps.js";
 import { changeTree, type TreeChange, writeTreeFile } from "./tree-files.js";
@@ -98,6 +99,11 @@ export interface MigrationPlan {
   apply: boolean;
   /** Set by the tools: the migration was applied to the dev database, or applying it failed. */
   outcome?: "applied" | "failed";
+  /**
+   * Set by the tools when the refusal is that the applied list has its end twice
+   * (repeated-migrations.ts): how many migrations the journal had before this change.
+   */
+  repeated?: number;
 }
 
 /** `smithable generate [dir]`: writes the app for the spec in `dir`. */
@@ -393,7 +399,13 @@ export async function runTools(
     return code === 0;
   };
   // In this process, or in the project worker when this one holds a secret (T991).
-  const steps = stepsFor(dir, io);
+  let known = 0;
+  const steps = stepsFor(dir, {
+    err: (text) => {
+      if (migration && text.includes(`(${REPEATED_MIGRATIONS})`)) migration.repeated = known;
+      io.err(text);
+    },
+  });
   lap("generate");
   // Why, beside its time: a hosted change that installed for 24 s said only how long (T1703).
   if (reason !== undefined) {
@@ -425,7 +437,6 @@ export async function runTools(
       ...migrationOutputs(dir, journal).filter((path) => !existing?.has(path)),
     ]);
     try {
-      let known: number;
       try {
         known = journalEntries(journal).length;
       } catch (error) {

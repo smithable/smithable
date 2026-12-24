@@ -20,6 +20,7 @@ import {
   renameModelSql,
 } from "@smithable/adapter-tanstack";
 import type { MigrationPlan } from "./generate.js";
+import { REPEATED_MIGRATIONS, repeatedEnd } from "./repeated-migrations.js";
 
 /** Where a step says why it failed. */
 export interface Say {
@@ -231,7 +232,9 @@ const RECOVERY =
  * applied. A ledger longer than the journal (an older build started again on the database a newer
  * one migrated, which the hosting allows after an additive migration) is refused here, in
  * development, and allowed with `longerOk`, as the app's startup does: the journal's own entries
- * must still be its first ones. Nothing is replayed, adjusted or edited. The app's startup (templates/src/db/index.ts)
+ * must still be its first ones. A list whose end is applied once more has a code of its own, and no
+ * recovery is named for it: there is none but Undo (op-apply.ts says when). Nothing is replayed,
+ * adjusted or edited. The app's startup (templates/src/db/index.ts)
  * carries the same rule.
  */
 export function migrationProblem(
@@ -246,6 +249,14 @@ export function migrationProblem(
     const file = files[i];
     if (!file && longerOk) break;
     if (file && row.hash === file.hash && Number(row.created_at) === file.folderMillis) continue;
+    const again = repeatedEnd(rows);
+    // Only the refused change's own migration may be waiting, not more of the journal.
+    if (again?.length === i && files.length - i <= 1) {
+      const tags = files.slice(again.from, i).map((f) => f.tag);
+      const what =
+        tags.length > 1 ? `Migrations ${tags.join(", ")} are` : `Migration ${tags[0]} is`;
+      return `${what} listed twice as applied (${REPEATED_MIGRATIONS}); the change is stopped.`;
+    }
     // Refused either way; the same row again has a plainer name (T5057).
     const last = rows[i - 1];
     if (last && row.hash === last.hash && Number(row.created_at) === Number(last.created_at))
