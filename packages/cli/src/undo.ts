@@ -11,6 +11,7 @@ import {
 import {
   databasePath,
   hasSnapshot,
+  type ImportedRows,
   restoreApplied,
   restoreDatabase,
   type SnapshotRows,
@@ -63,6 +64,8 @@ interface Change {
   /** The operation it recorded (Smithable-Op). */
   op?: string;
   runtime?: true;
+  /** The records it added, when it was an import (Smithable-Imported). */
+  imported?: ImportedRows;
   /** It applied a version that deleted values (its recorded `lost`). */
   lost?: true;
 }
@@ -90,6 +93,16 @@ interface UndoFlags {
   lookRevision?: { expected: string; onResult: (revision: string) => void };
 }
 
+/** Which records an import's commit says it added; an import from before that was written says none. */
+function importedRows(body: string): ImportedRows | undefined {
+  try {
+    const { table, at } = JSON.parse(trailer(body, "Smithable-Imported") ?? "{}");
+    return typeof table === "string" && Number.isSafeInteger(at) ? { table, at } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The changes that are a person's own and not undone, newest first. */
 export function undoableChanges(dir: string): Change[] {
   const log = git(dir, ["log", "--format=%H%x1f%s%x1f%b%x1e"])
@@ -109,12 +122,14 @@ export function undoableChanges(dir: string): Change[] {
     try {
       recorded = JSON.parse(trailer(body, "Smithable-Op") ?? "{}");
     } catch {}
+    const imported = importedRows(body);
     changes.push({
       sha,
       subject: subject.slice(11),
       ...(snapshot && snapshot !== "none" ? { snapshot } : {}),
       ...(recorded.op ? { op: recorded.op } : {}),
       ...(trailer(body, "Smithable-Runtime") ? { runtime: true } : {}),
+      ...(imported ? { imported } : {}),
       ...(Array.isArray(recorded.args?.lost) && recorded.args.lost.length ? { lost: true } : {}),
     });
   }
@@ -529,7 +544,7 @@ async function undoLocked(
   }
   let preview: UndoPreview | undefined;
   try {
-    const rows = target.snapshot ? snapshotRows(dir, target.snapshot) : undefined;
+    const rows = target.snapshot ? snapshotRows(dir, target.snapshot, target.imported) : undefined;
     // A table whose columns changed asks nothing by itself (adding a field does that): it is
     // only named beside records that are counted.
     if (rows && (rows.tables.length || rows.unknown.length)) {

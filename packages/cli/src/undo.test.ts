@@ -3,9 +3,11 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { validateAuth, validateSpec } from "@smithable/core";
 import { afterEach, expect, test } from "vitest";
 import { databasePath, snapshotDatabase } from "./database.js";
 import { git } from "./git.js";
+import { insertImport, prepareImport } from "./import.js";
 import { syncMedia } from "./media-cache.js";
 import type { Outcome } from "./op.js";
 import { withProjectMutation } from "./project-mutation.js";
@@ -206,6 +208,88 @@ test("latest undo counts records edited since, and says when a reshaped table hi
   const quiet = captureIo();
   expect(await undoLatest(reshaped.dir, quiet)).toBe(0);
   expect(quiet.stderr).toBe("");
+});
+
+/** A project whose newest change imported two customers beside one there before. */
+function importHistory(trailer = true) {
+  const project = snapshotHistory();
+  const { dir, sql } = project;
+  const { ir } = validateSpec({ path: "smithable.yml", text: base });
+  const { auth } = validateAuth({
+    path: "smithable.auth.yml",
+    text: "smithableAuth: 0.1\nsignIn: none\n",
+  });
+  if (!ir || !auth) throw new Error("the fixture does not read");
+  sql(`DROP TABLE customers;
+       CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT, email TEXT, notes TEXT,
+         created_at INTEGER, updated_at INTEGER);
+       INSERT INTO customers VALUES (1, 'kept', NULL, NULL, 5, 5);`);
+  snapshotDatabase(dir, "before");
+  const prepared = prepareImport(
+    dir,
+    {
+      kind: "import-records",
+      model: "Customer",
+      source: { text: "name\nAcme\nNordvik\n" },
+      map: {},
+      dryRun: false,
+    },
+    ir,
+  );
+  expect(prepared.refusals).toEqual([]);
+  insertImport(dir, prepared, ir, auth, null, 1000);
+  const imported = trailer ? '\nSmithable-Imported: {"table":"customers","at":1000}' : "";
+  git(dir, [
+    "commit",
+    "--amend",
+    "-qm",
+    `smithable: Import customers\n\nSmithable-Snapshot: before${imported}`,
+  ]);
+  return project;
+}
+
+test("undo straight after an import asks nothing, and takes its records back", async () => {
+  const { dir, path } = importHistory();
+  const io = captureIo();
+  expect(await undoLatest(dir, io), io.stderr).toBe(0);
+  expect(io.stderr).toBe("");
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    expect(db.prepare("SELECT name FROM customers").all()).toEqual([{ name: "kept" }]);
+  } finally {
+    db.close();
+  }
+});
+
+test.each([
+  {
+    since: "a record added",
+    text: "INSERT INTO customers VALUES (9, 'new', NULL, NULL, 2000, 2000)",
+    says: "Undo also drops 1 record added since the snapshot (customers: 1).",
+  },
+  {
+    since: "an imported record edited",
+    text: "UPDATE customers SET name = 'Acme AB', updated_at = 2000 WHERE name = 'Acme'",
+    says: "Undo also drops 1 record added since the snapshot (customers: 1).",
+  },
+  {
+    since: "a record from before edited",
+    text: "UPDATE customers SET name = 'renamed', updated_at = 2000 WHERE id = 1",
+    says: "It puts back the earlier values of 1 record edited since (customers: 1).",
+  },
+])("undo of an import asks about $since since, and only that", async ({ text, says }) => {
+  const { dir, sql } = importHistory();
+  sql(text);
+  const outcome: Outcome = {};
+  expect(await undoLatest(dir, captureIo(), { outcome })).toBe(1);
+  expect(outcome).toEqual({ needsConfirm: true, summary: says });
+});
+
+test("undo of an import that did not say which records are its own asks about them all", async () => {
+  const { dir } = importHistory(false);
+  const io = captureIo();
+  expect(await undoLatest(dir, io)).toBe(1);
+  expect(io.stderr).toContain("Undo also drops 2 records");
 });
 
 test("the changes that can be undone, newest first, without the start of history", () => {

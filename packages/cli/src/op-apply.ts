@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { samplePeople } from "@smithable/adapter-tanstack";
+import { recordTable, samplePeople } from "@smithable/adapter-tanstack";
 import {
   AI_BADGE_OFF_REFUSAL,
   applyOperation,
@@ -34,6 +34,7 @@ import {
 import { movedInList, ownTaken } from "./custom-code.js";
 import {
   endSessions,
+  type ImportedRows,
   pruneSnapshots,
   restoreDatabase,
   snapshotBeforeRepeat,
@@ -845,7 +846,11 @@ export async function applyAndCheckpoint(
           gone.map((person) => person.id),
         );
     }
-    if (prepared && auth) insertImport(dir, prepared, before, auth, owner?.id ?? null);
+    let imported: ImportedRows | undefined;
+    if (prepared && auth) {
+      imported = { table: recordTable(prepared.model), at: Date.now() };
+      insertImport(dir, prepared, before, auth, owner?.id ?? null, imported.at);
+    }
     if (themeWrites) {
       if (!themeWrites.stage()) return fail("Could not stage the theme change.");
       if (sourceMoved()) return fail("The project changed while its checkpoint was staged.");
@@ -861,7 +866,7 @@ export async function applyAndCheckpoint(
     // A look is presentation only: its snapshot rolls back a failed apply, but its undo puts no
     // database back and asks nothing about records added since, a sign-in among them (T2846).
     const lookOnly = name === "applyTheme" || name === "removeLookOverride";
-    const message = `${plan ? plan.subject : `smithable: ${result.description}`}\n\n${plan ? `${plan.body}\n\n` : ""}Smithable-Op: ${JSON.stringify({ op: recordedName, args: recorded })}\n${applied}Smithable-Snapshot: ${snapshot && !lookOnly ? id : "none"}\nSmithable-Duration: ${Date.now() - started} ms\n${flags.setup ? "Smithable-Setup: yes\n" : ""}${flags.trailer ? `${flags.trailer}\n` : ""}`;
+    const message = `${plan ? plan.subject : `smithable: ${result.description}`}\n\n${plan ? `${plan.body}\n\n` : ""}Smithable-Op: ${JSON.stringify({ op: recordedName, args: recorded })}\n${applied}Smithable-Snapshot: ${snapshot && !lookOnly ? id : "none"}\n${imported ? `Smithable-Imported: ${JSON.stringify(imported)}\n` : ""}Smithable-Duration: ${Date.now() - started} ms\n${flags.setup ? "Smithable-Setup: yes\n" : ""}${flags.trailer ? `${flags.trailer}\n` : ""}`;
     const commit = git(dir, ["commit", "-q", "-m", message]);
     if (!commit.ok) return fail(`Could not commit the change: ${commit.out}`);
     committed = true;

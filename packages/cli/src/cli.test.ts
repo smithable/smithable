@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { STARTER_TEXTS } from "@smithable/ai";
-import { unverified } from "@smithable/core";
+import { findOperation, parseOperationArgs, unverified } from "@smithable/core";
 import { expect, test, vi } from "vitest";
 import { run } from "./cli.js";
 import { administered } from "./new.js";
@@ -188,6 +188,58 @@ test("a committed operation names custom files that may need updating in plain o
     const io = captureIo();
     expect(await run(["op", "renameField", "Customer", "phone", "mobile", "--yes"], io)).toBe(0);
     expect(io.stdout).toContain(`${consequence}\n`);
+  } finally {
+    operation.mockRestore();
+  }
+});
+
+test("import hears its options before, between and after the names, and drops none", async () => {
+  const importRecords = findOperation("importRecords");
+  if (!importRecords) throw new Error("there is no importRecords");
+  let heard: unknown;
+  const operation = vi.spyOn(operations, "op").mockImplementation((dir, _io, name, words) => {
+    heard = { dir, name, args: parseOperationArgs(importRecords, words) };
+    return 0;
+  });
+  const map = ["--map", "Company=name"];
+  const given = async (...words: string[]) => {
+    heard = undefined;
+    expect(await run(words, captureIo())).toBe(0);
+    return heard;
+  };
+  try {
+    const plain = { model: "Customer", from: "c.csv" };
+    const both = {
+      dir: "shop",
+      name: "importRecords",
+      args: { ...plain, map: { Company: "name" }, dryRun: true },
+    };
+    for (const words of [
+      ["import", "Customer", "c.csv", "--dry-run", ...map, "--dir", "shop"],
+      ["import", "--dir", "shop", "--dry-run", ...map, "Customer", "c.csv"],
+      ["import", ...map, "--dry-run", "Customer", "--dir=shop", "c.csv"],
+      ["import", "Customer", "--dry-run", "c.csv", ...map, "--dir", "shop"],
+      ["import", "Customer", ...map, "c.csv", "--dir", "shop", "--dry-run"],
+      ["--dry-run", "import", "Customer", ...map, "--yes", "c.csv", "--dir", "shop"],
+    ])
+      expect(await given(...words), words.join(" ")).toEqual(both);
+    expect(await given("import", "Customer", "c.csv")).toMatchObject({ args: plain });
+    expect(await given("import", "--dry-run", "false", "Customer", "c.csv")).toMatchObject({
+      args: { ...plain, dryRun: false },
+    });
+    // One it does not know is refused, wherever it stands: a misspelt --dry-run imports nothing.
+    for (const words of [
+      ["import", "--dryrun", "Customer", "c.csv"],
+      ["import", "Customer", "c.csv", "--dryrun"],
+    ])
+      await expect(run(words, captureIo())).rejects.toThrow("has no option --dryrun");
+    await expect(run(["import", "Customer", "c.csv", "d.csv"], captureIo())).rejects.toThrow(
+      '"d.csv" is more than importRecords takes',
+    );
+    // The file is missing: the pair of --map is not taken for it.
+    const io = captureIo();
+    expect(await run(["import", ...map, "Customer"], io)).toBe(2);
+    expect(io.stderr).toContain("import takes the kind of record and the file");
   } finally {
     operation.mockRestore();
   }
