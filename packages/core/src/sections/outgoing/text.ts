@@ -2,8 +2,8 @@
 import { conditionText } from "../../condition.js";
 import type { Channel, Condition, OutgoingIR, OutgoingListIR, TimerIR } from "../../ir.js";
 import { channelsOf, DUE_WITHIN } from "../../ir.js";
-import { capitalize, humanize, plural } from "../../naming.js";
-import { article, clockText } from "../timers.js";
+import { article, capitalize, humanize, plural } from "../../naming.js";
+import { clockText } from "../timers.js";
 import { withinText } from "./list.js";
 import { readTo, toArg } from "./recipients.js";
 import { andList } from "./shared.js";
