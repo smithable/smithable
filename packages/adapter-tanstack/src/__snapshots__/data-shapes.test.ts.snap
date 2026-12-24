@@ -1574,7 +1574,7 @@ export const orderData = {
     const updated = given;
 
       if (before) {
-        const given: Record<string, unknown> = updated;
+        const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
         const was: Record<string, unknown> = { ...before, ...loaded };
         const next: Record<string, unknown> = { ...was, ...given };
         if (fits({ big: true }, next) && (next.approvedBy ?? "") === "") throw new BadInput(w.requiredNow("Approved by"));
@@ -2057,7 +2057,8 @@ export const messageData = {
    * references, its rules, its capacity and time. create() and an action that adds one call it.
    */
   checkCreate(_tx: Tx, viewer: Viewer | null, given: MessageSettable): MessageSettable {
-    let values = given;
+    let values = { ...given };
+    if (values.agentId === undefined) values.agentId = personOf(viewer);
     values = checkFiles(viewer, values);
     checkReferences(viewer, values);
     // The side of the thread (conversation.md §2): anyone else writes on the other side.
@@ -2081,7 +2082,7 @@ export const messageData = {
     }
 
       if (before) {
-        const given: Record<string, unknown> = updated;
+        const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
         if ((what === "changed" || !frees.includes("supportCaseId")) && "supportCaseId" in given && JSON.stringify(given.supportCaseId ?? null) !== JSON.stringify(before.supportCaseId ?? null)) throw new BadInput(w.cannotChangeNow("Support case"));
       }
     return updated;
@@ -2628,7 +2629,7 @@ export const supportCaseData = {
     const updated = checkFiles(viewer, given, before);
 
       if (before) {
-        const given: Record<string, unknown> = updated;
+        const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
         if ((what === "changed" || !frees.includes("customerEmail")) && "customerEmail" in given && JSON.stringify(given.customerEmail ?? null) !== JSON.stringify(before.customerEmail ?? null)) throw new BadInput(w.cannotChangeNow("Customer email"));
       }
     return updated;
@@ -5279,7 +5280,7 @@ export const invoiceData = {
     checkReferences(viewer, updated);
 
       if (before) {
-        const given: Record<string, unknown> = updated;
+        const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
         const was: Record<string, unknown> = before;
         if ((what === "changed" || !frees.includes("number")) && "number" in given && JSON.stringify(given.number ?? null) !== JSON.stringify(before.number ?? null) && fits({ status: ["sent", "paid", "overdue"] }, was)) throw new BadInput(w.cannotChangeNow("Number"));
         if ((what === "changed" || !frees.includes("clientId")) && "clientId" in given && JSON.stringify(given.clientId ?? null) !== JSON.stringify(before.clientId ?? null) && fits({ status: ["sent", "paid", "overdue"] }, was)) throw new BadInput(w.cannotChangeNow("Client"));

@@ -30,6 +30,7 @@ import {
   sequenceEntries,
   shownTitleKey,
   type Texts,
+  withOwner,
 } from "./shared.js";
 
 /** The list a split moves records of: its field, the records' model, and their reference back. */
@@ -221,7 +222,7 @@ ${load("chosen")}  let created: typeof ${n.table}.$inferSelect;
     const values = ${n.schema}.parse({ ${copied.map((k) => `${k}: shown.${k}`).join(", ")} });
     created = db.transaction((tx) => {
       // Made as any new record is (A 153): its rules, its numbers counting up.
-      const made = tx.insert(${n.table}).values({ ...${n.data}.checkCreate(tx, viewer, values)${ownerInsert(signedIn, model, n, "values", addressFrom(model, "row"))}${numbered} }).returning().get();
+      const made = tx.insert(${n.table}).values({ ...${n.data}.checkCreate(tx, viewer, ${withOwner(signedIn, model, n, "values", addressFrom(model, "row"))})${ownerInsert(signedIn, model, n, "values", addressFrom(model, "row"))}${numbered} }).returning().get();
       // Only those still on it: one moved meanwhile stays where it went.
       ${move("made.id", "id", "chosen")}
       // What moved, so the split can be undone (by ids, never values).

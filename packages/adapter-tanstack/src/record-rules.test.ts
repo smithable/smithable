@@ -45,3 +45,60 @@ test("on a change, the condition is read on the stored record with its formulas,
   expect(data).toContain("const was: Record<string, unknown> = { ...before, ...loaded };");
   expect(data).toContain("const next: Record<string, unknown> = { ...was, ...given };");
 });
+
+test("a new record is checked with what the app fills in itself, and defaults read one another", () => {
+  const made = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Desk }
+models:
+  Case:
+    fields:
+      name: string!
+      open: { type: bool, default: true, by: app }
+      agent: { type: User, by: app, default: ME(), required: { open: true } }
+      note: { type: User, by: app, default: ME() }
+      days: { type: int, default: 30 }
+      dueOn: { type: date, default: 'DATEADD(TODAY(), days, "day")' }
+pages:
+  cases: { crud: Case }
+`,
+  }).ir as SpecIR;
+  const server =
+    generateApp(made, { smithableVersion: "0.0.0", auth, content: emptyContent() }).find(
+      (f) => f.path === "src/generated/case.server.ts",
+    )?.content ?? "";
+  // Who makes it, in the check that every way of making one goes through.
+  expect(server).toContain("if (values.agentId === undefined) values.agentId = personOf(viewer);");
+  expect(server).toContain("const next: Record<string, unknown> = { open: true, ...Object");
+  expect(server).toContain("if (values.days === undefined) values.days = 30;");
+});
+
+test("a record that an action adds is checked with the owner it gets", () => {
+  const added = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Desk }
+models:
+  Case: { fields: { name: string! } }
+  Task:
+    ownedBy: keeper
+    fields:
+      name: string!
+      case: Case
+      open: { type: bool, default: true }
+      keeper: { type: User, required: { open: true } }
+actions:
+  addTask: { on: Case, set: { name: Called }, add: { Task: { name: Call } } }
+pages:
+  cases: { crud: Case, actions: [addTask] }
+`,
+  }).ir as SpecIR;
+  const action =
+    generateApp(added, { smithableVersion: "0.0.0", auth, content: emptyContent() }).find(
+      (f) => f.path === "src/generated/actions/add-task.server.ts",
+    )?.content ?? "";
+  expect(action).toContain(
+    "taskData.checkCreate(tx, viewer, { ...p.added0, keeperId: taskData.ownerFor(viewer, p.added0.keeperId) })",
+  );
+});
