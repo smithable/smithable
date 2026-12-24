@@ -133,7 +133,7 @@ The target must be one the spec's `outgoing` section calls (`to: crmFeed`), so w
 
 ## A language's first draft
 
-`smithable translate sv` (and **Draft them with the model** under Languages in Studio's No code > Content) gives the texts still empty in one of the app's other languages to the configured model in one request, and saves what comes back as one change: read them after, since a model's words are a first draft, and `smithable undo` takes them all back. The policy (below) says which model may do it.
+`smithable translate sv` (and **Draft them with the model** under Languages in Studio's No code > Content) gives the texts still empty in one of the app's other languages to the configured model, 40 texts at a time, and saves what comes back as one change: read them after, since a model's words are a first draft, and `smithable undo` takes them all back. A part that fails goes to the next model the policy allows; the parts that arrived are kept, and the command names the texts still empty and why (the answer was cut off, the model could not be reached, free building is paused). A text whose placeholders, like `{name}`, are not the source's is left empty. Run it again for those that are left. The policy (below) says which model may do it.
 
 ## The app's assistant (Ask)
 
