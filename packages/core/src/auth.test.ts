@@ -831,6 +831,55 @@ pages:
   }
 });
 
+test("what visitors add and nobody sees is warned about (T5349)", () => {
+  const unseen = (
+    more: { models?: string; pages?: string; rest?: string; auth?: string; signIn?: string } = {},
+  ) => {
+    const { ir, diagnostics } = validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1
+app: { name: Lessons }
+models:
+  Message:
+    fields: { name: string!, email: email!, text: text!${more.models ? ", course: Course" : ""} }
+${more.models ?? ""}pages:
+  home: { route: /, landing: { ${more.models ? "hero: {}" : "contact: { form: Message }"} } }
+${more.pages ?? ""}${more.rest ?? ""}`,
+    });
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    return validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: `smithableAuth: 0.1\nsignIn: ${more.signIn ?? "{ providers: [google] }"}\ndefaultAccess: shared\npublic: { pages: [home], create: [Message] }\n${more.auth ?? ""}`,
+      },
+      ir,
+    ).diagnostics.filter((d) => d.code === "public-create-unseen");
+  };
+  const mail = (to: string) =>
+    `outgoing:\n  told: { when: Message created, to: mail, recipient: ${to} }\n`;
+  const course = '  Course:\n    fields: { title: string!, messages: "Message[]" }\n';
+  const said = unseen();
+  expect(said.map((d) => d.severity)).toEqual(["warning"]);
+  expect(said[0]?.message).toContain("Visitors may add a Message, but no page shows them");
+  expect(said[0]?.hint).toContain('"crud: Message"');
+  // A receipt to the visitor's own address, and a list no page shows, reach nobody else.
+  expect(unseen({ rest: mail("email") })).toHaveLength(1);
+  expect(unseen({ models: course })).toHaveLength(1);
+  // Shown by itself, in a record's list or to administrators; or told of; or read by a program or
+  // by code of the app's own.
+  for (const seen of [
+    { pages: "  messages: { crud: Message }\n" },
+    { pages: "  admin: { data: all }\n" },
+    { pages: "  numbers: { dashboard: { sent: { count: Message } } }\n" },
+    { models: course, pages: "  courses: { crud: Course }\n" },
+    { rest: mail("admin") },
+    { auth: "api: { models: [Message] }\n" },
+    { pages: "  own: { custom: Inbox }\n" },
+    { signIn: "none" },
+  ])
+    expect(unseen(seen), JSON.stringify(seen)).toEqual([]);
+});
+
 test("a model visitors may add that no public form, page or API reaches is warned about (T2587)", () => {
   const ir = validateSpec({
     path: "smithable.yml",

@@ -254,6 +254,36 @@ test("a sample's form gets its page only where a visitor cannot write yet", () =
   expect(has.now).toEqual(has.was);
 });
 
+test("what visitors send by an added form is read on a page of the administrators (T5349)", () => {
+  const signedIn = {
+    ...draft,
+    "smithable.auth.yml":
+      "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: shared\nadmins: [a@example.com]\npublic: { pages: [home, info] }\n",
+  };
+  const unseen = (files: Record<string, string>, ir: Parameters<typeof validateAuth>[1]) =>
+    validateAuth(
+      { path: "smithable.auth.yml", text: files["smithable.auth.yml"] ?? "" },
+      ir,
+    ).diagnostics.filter((d) => d.code === "public-create-unseen");
+  const made = sample(signedIn, [filler("/"), write("/a")]);
+  const page = made.ir.pages.find((p) => p.id === "enquiries");
+  expect(page?.pattern).toEqual({ kind: "data", models: ["WebsiteEnquiry"], all: false });
+  expect(made.menu).toContain("enquiries");
+  expect(made.now?.pages).not.toContain("enquiries");
+  expect(made.now?.create).toEqual(["WebsiteEnquiry"]);
+  expect(unseen(made.placed, made.ir)).toEqual([]);
+  // A page of all the data shows it already, and an app without sign-in has nobody to show it to.
+  const admin = {
+    ...signedIn,
+    "smithable.yml": `${draft["smithable.yml"]}  admin: { data: all }\n`,
+  };
+  const has = sample(admin, [filler("/"), write("/a")]);
+  expect(has.now?.create).toEqual(["WebsiteEnquiry"]);
+  expect(has.ir.pages.map((p) => p.id)).not.toContain("enquiries");
+  const open = sample(draft, [filler("/"), write("/a")]);
+  expect(open.ir.pages.map((p) => p.id)).not.toContain("enquiries");
+});
+
 test("a sample's main action leads to the form that is there, or where the draft said", () => {
   const visit = '<header><a href="/book">Go</a></header><main><h1>Oak</h1></main>';
   const button = (files: Record<string, string>, html: string) =>
