@@ -132,6 +132,8 @@ export function texts(content: ContentIR) {
     icon: content.logo
       ? { rel: "icon", href: `/${content.logo.src}` }
       : { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
+    /** The firm's own details (`business`), when the content file has them. */
+    business: content.business,
     /** An action's button and page title: its label, else its name in words. */
     action: (action: { name: string }) =>
       content.actions[action.name]?.label ?? humanize(action.name),
