@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { samplePeople } from "@smithable/adapter-tanstack";
 import {
   AI_BADGE_OFF_REFUSAL,
   applyOperation,
@@ -25,12 +26,13 @@ import {
   translationPath,
   validateAuth,
   validateContent,
+  validatePeople,
   validateSpec,
   validateUx,
   verificationBefore,
 } from "@smithable/core";
 import { movedInList, ownTaken } from "./custom-code.js";
-import { pruneSnapshots, restoreDatabase, snapshotDatabase } from "./database.js";
+import { endSessions, pruneSnapshots, restoreDatabase, snapshotDatabase } from "./database.js";
 import { generate, type MigrationPlan } from "./generate.js";
 import {
   discardChanges,
@@ -813,6 +815,20 @@ export async function applyAndCheckpoint(
 
     for (const effect of result.effects) {
       if (effect.kind === "rule-identified") recordRule(dir, effect.rule, effect.text);
+    }
+    // A sample user who is gone is signed out of the preview with the change that removed them.
+    if (auth && files.people !== result.files.people) {
+      const listed = (text = "") =>
+        samplePeople(validatePeople({ path: PEOPLE_PATH, text }, auth).people);
+      const now = listed(result.files.people);
+      const gone = listed(files.people).filter(
+        (was) => !now.some((is) => is.id === was.id && is.name === was.name),
+      );
+      if (gone.length)
+        endSessions(
+          dir,
+          gone.map((person) => person.id),
+        );
     }
     if (prepared && auth) insertImport(dir, prepared, before, auth, owner?.id ?? null);
     if (themeWrites) {
