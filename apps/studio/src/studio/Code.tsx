@@ -10,10 +10,11 @@ import {
   validateSpec,
 } from "@smithable/core";
 import { describeChange } from "@smithable/index";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { isMap, isScalar, isSeq, type Node, parseDocument } from "yaml";
 import type { Project } from "../api";
 import type { Run } from "../builder/ChangeForms";
+import { ProjectRead } from "../builder/pending-edit";
 import { Wizard, type WizardKind } from "../builder/Wizard";
 import type { CodeJump } from "../code-jump";
 import { FILE_DOCS } from "../docs";
@@ -163,10 +164,28 @@ function SpecEditor({
     }));
   };
   const dropEdits = () => setDrafts(({ [file]: _, ...rest }) => rest);
+  // The save on its way, until the project read after it is here: the editor stays open to typing.
+  const [sent, setSent] = useState<SentText>();
+  const saving = sent !== undefined;
+  const projectRead = useContext(ProjectRead) ?? 0;
   useEffect(() => {
-    // A save of this text lands here too.
+    if (sent?.after === undefined || projectRead < sent.after) return;
+    const now = {
+      saved: formatted(project.files[EDITABLE_FILES[sent.file]] ?? emptyFile(sent.file) ?? ""),
+      revision: project.revision,
+      lookProject: project.lookProject,
+    };
+    setDrafts(({ [sent.file]: draft, ...rest }) => {
+      const kept = afterSave(draft, sent, now);
+      return kept ? { ...rest, [sent.file]: kept } : rest;
+    });
+    setSent(undefined);
+  }, [sent, projectRead, project]);
+  useEffect(() => {
+    // While it saves, the old text typed back is an edit too: what the save leaves decides.
+    if (sent?.file === file) return;
     if (draft && (!edited || saved === text)) setDrafts(({ [file]: _, ...rest }) => rest);
-  }, [saved, edited, text, file, draft]);
+  }, [saved, edited, text, file, draft, sent]);
   // Unsaved edits: the browser asks before a link, Back or closing the tab loses them.
   const unsaved = Object.values(drafts).length > 0;
   useEffect(() => {
@@ -239,7 +258,6 @@ function SpecEditor({
     const now = fields(text);
     return savedFields.some((f) => !now.includes(f));
   }, [file, text, saved, savedFields]);
-  const [saving, setSaving] = useState(false);
   const typed = useRef(false);
   const save = async () => {
     if (!isCurrent) return;
@@ -252,17 +270,16 @@ function SpecEditor({
       dropEdits();
       return;
     }
-    setSaving(true);
+    setSent({ file, text, out });
     const ok = await run(
       "editSpec",
       { text: out, ...(file === "smithable.yml" ? {} : { file }) },
       false,
       undefined,
       { expectedRevision: draft?.revision, lookProject: draft?.lookProject },
+      { onRead: (after) => setSent((sent) => sent && { ...sent, after }) },
     );
-    setSaving(false);
-    // Saved formatted: the editor shows the file as it now is, the typed form gone with it.
-    if (ok) dropEdits();
+    if (!ok) setSent(undefined);
   };
   const leave = () => {
     if (!typed.current || text === saved || errors.length > 0 || removes || saving) return;
@@ -273,7 +290,7 @@ function SpecEditor({
   // The window closed is leaving too (another file is, where the file is chosen).
   useEffect(() => () => leaveRef.current(), []);
   const state =
-    text === saved
+    text === saved && sent?.file !== file
       ? "Saved"
       : saving
         ? "Saving…"
@@ -421,7 +438,7 @@ function SpecEditor({
           />
         </Suspense>
       )}
-      {edited && !isCurrent && saved !== text && (
+      {edited && !isCurrent && saved !== text && sent?.file !== file && (
         <p
           role="status"
           className="flex items-center gap-2 border-t border-amber-200 bg-amber-50 p-2 text-xs"
@@ -562,6 +579,37 @@ interface SpecDraft {
   base: string;
   revision?: string;
   lookProject?: string;
+}
+
+/** A file's text on its way to be saved. */
+interface SentText {
+  file: EditableFile;
+  /** The text as typed, and as sent: formatted. */
+  text: string;
+  out: string;
+  /** Once accepted: the first project read that has it. */
+  after?: number;
+}
+
+/**
+ * What is left of a file's draft once its save is in the project. The text sent is dropped, and the
+ * editor shows the file as saved. Text typed on meanwhile is kept, begun on the saved file now, so
+ * it can be saved in turn; but not over a file that holds something else than was sent, which stays
+ * a change on disk to be looked at.
+ */
+export function afterSave(
+  draft: SpecDraft | undefined,
+  sent: Pick<SentText, "text" | "out">,
+  now: { saved: string; revision?: string; lookProject?: string },
+): SpecDraft | undefined {
+  if (!draft || draft.text === sent.text || draft.text === now.saved) return undefined;
+  if (now.saved !== formatted(sent.out)) return draft;
+  return {
+    text: draft.text,
+    base: now.saved,
+    revision: now.revision,
+    lookProject: now.lookProject,
+  };
 }
 
 /** What the editor shows over the saved file: an unsaved edit stays, with the file it began on. */
