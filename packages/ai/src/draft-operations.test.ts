@@ -1,5 +1,5 @@
 import { applyOperation, type ProjectFiles, validateSpec } from "@smithable/core";
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { checkSpecFiles } from "./draft.js";
 import { openButtons } from "./draft-access.js";
 import {
@@ -15,12 +15,13 @@ import {
   repaired,
   repairFieldShorthand,
   repairLongField,
+  type Step,
   stageActions,
   untranslated,
   visitorFlaws,
 } from "./draft-operations.js";
 import { PAGE_START } from "./language.js";
-import type { Provider } from "./provider.js";
+import { CutOffAnswerError, ModelTimeoutError, type Provider } from "./provider.js";
 
 const toProjectFiles = (files: Record<string, string | undefined>) => ({
   spec: files["smithable.yml"] ?? "",
@@ -1742,7 +1743,7 @@ test("a listed-only operation's arguments go to the next model too when the firs
     operations: [
       { op: "setApp", args: { name: "Events" } },
       { op: "addModel", args: { model: "Talk", fields: { title: "string!" } } },
-      { op: "addPage", args: { page: "talks", model: "Talk" } },
+      { op: "addPage", args: { page: "talks", model: "Speaker" } },
       { op: "addTimer", args: {} },
     ],
   };
@@ -1752,7 +1753,7 @@ test("a listed-only operation's arguments go to the next model too when the firs
     name,
     async complete({ user }) {
       prompts[name]?.push(user);
-      // The first model fails in its correction round; the next one is asked from the start.
+      // The first model fails in its correction round, with no page yet; the next one goes on.
       if (name === "a" && prompts.a?.length === 2) throw new Error("unavailable");
       const answer = prompts[name]?.length === 1 ? first : { operations: [] };
       return { text: JSON.stringify(answer), model: name, inputTokens: 1, outputTokens: 1 };
@@ -1764,7 +1765,155 @@ test("a listed-only operation's arguments go to the next model too when the firs
     providers: [model("b"), model("a")],
   });
   expect(prompts.a?.[1]).toMatch(/Their arguments:\n- addTimer: \{/);
-  expect(prompts.b?.[1]).toMatch(/Their arguments:\n- addTimer: \{/);
+  expect(prompts.b?.[0]).toMatch(/Their arguments:\n- addTimer: \{/);
+});
+
+/** A model that gives these recorded answers in turn; an error is thrown. Then it has no more. */
+const recorded = (answers: (Step[] | Error)[], name = "a") => {
+  const prompts: string[] = [];
+  const provider: Provider = {
+    ...answering({}),
+    name,
+    async complete({ user }) {
+      prompts.push(user);
+      const answer = answers[prompts.length - 1];
+      if (!answer) throw new Error("no more answers");
+      if (answer instanceof Error) throw answer;
+      const text = JSON.stringify({ operations: answer });
+      return { text, model: name, inputTokens: 1, outputTokens: 1 };
+    },
+  };
+  return { prompts, provider };
+};
+
+describe("a draft whose later round fails", () => {
+  const description = "event registration";
+  const setApp = { op: "setApp", args: { name: "Events" } };
+  const talk = { op: "addModel", args: { model: "Talk", fields: { title: "string!" } } };
+  const page = { op: "addPage", args: { page: "talks", model: "Talk" } };
+  // Refused: there is no such model.
+  const wrong = { op: "addPage", args: { page: "speakers", model: "Speaker" } };
+  const mail = {
+    op: "addOutgoing",
+    args: { outgoing: "tell", when: "Speaker created", to: "mail" },
+  };
+  const down = () => new Error("The service answered 503: try later");
+  const dropped = () =>
+    new TypeError("fetch failed", { cause: Object.assign(new Error("x"), { code: "ECONNRESET" }) });
+
+  test.each([
+    ["a 5xx", down],
+    ["a dropped connection", dropped],
+    ["a stream that stopped", () => new Error("m stopped sending before its answer was finished.")],
+    ["a timeout", () => new ModelTimeoutError("frontier", "m", 180, false)],
+  ])("%s is asked once more, and the draft goes on", async (_name, failure) => {
+    const { prompts, provider } = recorded([[setApp, talk, wrong], failure(), [page]]);
+    const draft = await draftProjectByOperations({ description, providers: [provider] });
+    if (draft.kind !== "draft") throw new Error(draft.message);
+    expect(prompts).toHaveLength(3);
+    expect(prompts[2]).toBe(prompts[1]);
+    expect(draft.files["smithable.yml"]).toContain("talks");
+    expect(draft.dropped).toBeUndefined();
+  });
+
+  test("failing twice, a valid app is returned with the refused steps as dropped", async () => {
+    const a = recorded([[setApp, talk, page, wrong, mail], down(), down()]);
+    const b = recorded([[setApp]], "b");
+    // The last provider is asked first.
+    const draft = await draftProjectByOperations({
+      description,
+      providers: [b.provider, a.provider],
+    });
+    if (draft.kind !== "draft") throw new Error(draft.message);
+    expect(a.prompts).toHaveLength(3);
+    expect(b.prompts).toHaveLength(0);
+    expect(checkSpecFiles(draft.files)).toEqual([]);
+    expect(draft.files["smithable.yml"]).toContain("Talk");
+    // Each once, the mail too.
+    expect(draft.dropped).toHaveLength(2);
+    expect(draft.dropped?.join("\n")).toMatch(/addPage speakers: .*Speaker/);
+    expect(draft.dropped?.join("\n")).toMatch(/addOutgoing tell: /);
+  });
+
+  test.each([
+    ["a refusal", () => new Error("The service answered 400: we answered 503: before"), 2],
+    [
+      // Asked for again as any draft's answer that cannot be read.
+      "an answer cut off twice",
+      () => new CutOffAnswerError({ text: "{", model: "a", inputTokens: 1, outputTokens: 1 }),
+      3,
+    ],
+  ])("%s is not asked again for it, and the valid app is kept", async (_name, failure, calls) => {
+    const { prompts, provider } = recorded([[setApp, talk, page, wrong], failure(), failure()]);
+    const draft = await draftProjectByOperations({ description, providers: [provider] });
+    expect(draft.kind).toBe("draft");
+    expect(prompts).toHaveLength(calls);
+  });
+
+  test("with no valid app yet, the next model goes on from what was applied", async () => {
+    const a = recorded([[setApp, talk, wrong], down(), down()]);
+    // Its own first call stumbles too: what it was handed is worth one more try.
+    const b = recorded([down(), [page]], "b");
+    const draft = await draftProjectByOperations({
+      description,
+      providers: [b.provider, a.provider],
+    });
+    if (draft.kind !== "draft") throw new Error(draft.message);
+    expect(a.prompts).toHaveLength(3);
+    expect(b.prompts).toHaveLength(2);
+    expect(b.prompts[0]).toContain(
+      `Applied so far (do not repeat them):\n${JSON.stringify([setApp, talk])}`,
+    );
+    expect(b.prompts[0]).toContain(`These operations were refused:\n${JSON.stringify(wrong)}`);
+    expect(draft.operations?.slice(0, 3)).toEqual([setApp, talk, page]);
+  });
+
+  test("a shared app with only the team page it is given is no valid app yet", async () => {
+    const files = {
+      "smithable.yml": "smithable: 0.1\napp: { name: Team }\n",
+      "smithable.auth.yml":
+        "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\n",
+    };
+    const a = recorded([[setApp, talk, wrong], down(), down()]);
+    const b = recorded([[page]], "b");
+    const draft = await draftProjectByOperations({
+      description,
+      providers: [b.provider, a.provider],
+      starter: { name: "crm", files },
+    });
+    // After the starter's theme.
+    expect(b.prompts[0]).toContain(`${JSON.stringify(setApp)},${JSON.stringify(talk)}]`);
+    if (draft.kind !== "draft") throw new Error(draft.message);
+    expect(draft.files["smithable.yml"]).toContain("talks");
+  });
+
+  test("what was handed on is no draft by itself, and reaches the model after the next", async () => {
+    const a = recorded([[setApp, talk, wrong], down(), down()]);
+    const b = recorded([[], []], "b");
+    const c = recorded([[page]], "c");
+    const draft = await draftProjectByOperations({
+      description,
+      providers: [c.provider, b.provider, a.provider],
+    });
+    expect(b.prompts).toHaveLength(2);
+    expect(c.prompts[0]).toContain(JSON.stringify([setApp, talk]));
+    expect(draft.kind).toBe("draft");
+    const alone = await draftProjectByOperations({
+      description,
+      providers: [
+        recorded([[], []], "b").provider,
+        recorded([[setApp, talk, wrong], down(), down()]).provider,
+      ],
+    });
+    expect(alone.kind).toBe("failed");
+  });
+
+  test("a first call that fails is not asked again: nothing is lost", async () => {
+    const { prompts, provider } = recorded([down(), [setApp, talk, page]]);
+    const draft = await draftProjectByOperations({ description, providers: [provider] });
+    expect(draft.kind).toBe("failed");
+    expect(prompts).toHaveLength(1);
+  });
 });
 
 test("a stage the app holds on a visitor's record that no action sets gets one that asks for it, for those who may change the record (T4776)", () => {
