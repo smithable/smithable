@@ -1,7 +1,7 @@
 // The app's needed.server.ts: a record another one requires as it is now (`required: { status:
 // sent }`) is not deleted from under it (docs/design/delete-together.md).
 
-import { type FieldIR, kebab, type ModelIR, type SpecIR } from "@smithable/core";
+import { type FieldIR, kebab, type ModelIR, type SpecIR, trashGroup } from "@smithable/core";
 import { liveListWith, windowedLists } from "../data.js";
 import { aggregatedLists, formulasModule, formulasName } from "../formulas.js";
 import {
@@ -25,6 +25,12 @@ export function needsOf(ir: SpecIR, model: string): { model: ModelIR; field: Fie
   );
 }
 
+/** Of a model and what goes to the trash with it, what another record may require by a condition. */
+export const neededWith = (ir: SpecIR, model: ModelIR): ModelIR[] =>
+  [...new Set([model, ...trashGroup(ir, model.name).map((e) => modelNamed(ir, e.model))])].filter(
+    (m) => needsOf(ir, m.name).length > 0,
+  );
+
 /** The models another record may require by a condition. */
 export const neededModels = (ir: SpecIR) => ir.models.filter((m) => needsOf(ir, m.name).length > 0);
 
@@ -32,6 +38,7 @@ export const neededModels = (ir: SpecIR) => ir.models.filter((m) => needsOf(ir, 
 export function neededModule(ir: SpecIR, t: Texts): string {
   const needed = neededModels(ir);
   const needs = needed.flatMap((m) => needsOf(ir, m.name));
+  const trashing = needed.some((m) => m.trash);
   const worked = new Set<ModelIR>();
   let restores = false;
   let windowed = false;
@@ -68,9 +75,9 @@ export function neededModule(ir: SpecIR, t: Texts): string {
       return tx.select({ record: ${table}.id, id: ${table}.${key} }).from(${table}).where(inArray(${table}.${key}, ids)).all()
         .map((r) => ({ record: r.record, id: r.id as number, title: titles.get(r.id as number) ?? "" }));
     },
-    requiring: (tx, records, emptied) =>
+    requiring: (tx, records, which) =>
       tx.query.${n.tableKey}
-        .findMany({ where: (t, { and, inArray, isNull }) => and(inArray(t.id, records), emptied ? isNull(t.${key}) : ${m.trash ? "isNull(t.deletedAt)" : "undefined"})${withLists} })
+        .findMany({ where: (t, { and, inArray, isNull }) => and(inArray(t.id, records), which === "emptied" ? isNull(t.${key}) : ${m.trash ? `which === "live" ? isNull(t.deletedAt) : undefined` : "undefined"})${withLists} })
         .sync()
         .filter((r) => ${inTrash.length ? `{\n          const whole = ${whole};\n          return ${fits};\n        }` : fits})
         .map((r) => r.id),
@@ -87,11 +94,14 @@ import type { db } from "#/db";
 ${SCHEMA_IMPORT}
 import { Conflict } from "#/kit/access";
 import { fits } from "#/kit/model";
-${windowed ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${kinds.map((m) => `import { ${names(m, t).ui} } from "./${kebab(m.name)}";`).join("\n")}
+${windowed ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${trashing ? 'import { w } from "#/kit/words";\n' : ""}${kinds.map((m) => `import { ${names(m, t).ui} } from "./${kebab(m.name)}";`).join("\n")}
 ${[...worked].map((m) => `import { ${formulasName(m)} } from "${formulasModule(m)}";\n`).join("")}
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 /** Records, by their ids or as a query of them. */
 type Ids = number[] | SQLWrapper;
+
+/** Which records are asked: the live ones, those the reference is empty on now, or all; the last two in the trash too. */
+type Which = "live" | "emptied" | "all";
 
 /** A reference that a record requires while it fits a condition. */
 interface Need {
@@ -99,8 +109,8 @@ interface Need {
   by: string;
   /** The records that point to these, whether they require it or not. */
   pointing(tx: Tx, ids: Ids): { record: number; id: number; title: string }[];
-  /** Of these records, those that require it as they are now: the live ones, or those it is empty on, in the trash too. */
-  requiring(tx: Tx, records: number[], emptied: boolean): number[];
+  /** Of these records, those that require it as they are now. */
+  requiring(tx: Tx, records: number[], which: Which): number[];
 }
 
 /** What pointed to records before they went. */
@@ -124,30 +134,39 @@ const NEEDS: Need[] = [
 ${entries.join("\n")}
 ];
 
-/** Refuses with the facts when any of these records requires what it pointed to, naming the first of those. */
-function refuse(tx: Tx, pointed: Pointed[], emptied: boolean): void {
-  const left = NEEDS.flatMap((need) => {
+/** Those of these whose record requires what it pointed to. */
+function required(tx: Tx, pointed: Pointed[], which: Which): Pointed[] {
+  return NEEDS.flatMap((need) => {
     const its = pointed.filter((x) => x.need === need);
     const requiring = new Set<number>();
     // In parts, within SQLite's limit on a statement's values.
     for (let i = 0; i < its.length; i += 1000)
-      for (const id of need.requiring(tx, its.slice(i, i + 1000).map((x) => x.record), emptied)) requiring.add(id);
+      for (const id of need.requiring(tx, its.slice(i, i + 1000).map((x) => x.record), which)) requiring.add(id);
     return its.filter((x) => requiring.has(x.record));
   });
+}
+
+const uiOf = (model: string): { label: string; pluralLabel: string } | undefined =>
+  ({ ${kinds.map((m) => `${m.name}: ${names(m, t).ui}`).join(", ")} })[model];
+
+/** The records that require these, counted by kind. */
+function byKind(its: Pointed[]) {
+  return [...new Set(its.map((x) => x.need.by))].map((model) => ({
+    model,
+    label: uiOf(model)?.label ?? model,
+    plural: uiOf(model)?.pluralLabel ?? model,
+    count: new Set(its.filter((x) => x.need.by === model).map((x) => x.record)).size,
+  }));
+}
+
+/** Refuses with the facts when any of these records requires what it pointed to, naming the first of those. */
+function refuse(tx: Tx, pointed: Pointed[], which: Which): void {
+  const left = required(tx, pointed, which);
   const first = left[0];
   if (!first) return;
   const { need: { model }, id, title } = first;
-  const ui: Record<string, { label: string; pluralLabel: string }> = { ${kinds.map((m) => `${m.name}: ${names(m, t).ui}`).join(", ")} };
-  const its = left.filter((x) => x.need.model === model && x.id === id);
-  const by = [...new Set(its.map((x) => x.need.by))].map((name) => ({
-    model: name,
-    label: ui[name]?.label ?? name,
-    plural: ui[name]?.pluralLabel ?? name,
-    from: model,
-    depth: 1,
-    count: new Set(its.filter((x) => x.need.by === name).map((x) => x.record)).size,
-  }));
-  throw new Conflict(\`in-use:\${JSON.stringify({ id, title, model, label: ui[model]?.label, with: by, loose: [], together: false, missing: [] })}\`);
+  const by = byKind(left.filter((x) => x.need.model === model && x.id === id)).map((e) => ({ ...e, from: model, depth: 1 }));
+  throw new Conflict(\`in-use:\${JSON.stringify({ id, title, model, label: uiOf(model)?.label, with: by, loose: [], together: false, missing: [] })}\`);
 }
 
 const pointing = (tx: Tx, model: string, ids: Ids, by?: string[]): Pointed[] =>
@@ -157,7 +176,7 @@ const pointing = (tx: Tx, model: string, ids: Ids, by?: string[]): Pointed[] =>
 
 /** Refuses the move of these to the trash while a record that stays requires one of them; \`by\` looks at these kinds only. */
 export function keepNeeded(tx: Tx, model: string, ids: Ids, by?: string[]): void {
-  refuse(tx, pointing(tx, model, ids, by), false);
+  refuse(tx, pointing(tx, model, ids, by), "live");
 }
 
 /** Before records go for good: what points to them. keepFilled looks again once they are gone. */
@@ -167,7 +186,21 @@ export function whatNeeds(tx: Tx, going: [string, Ids][]): Pointed[] {
 
 /** Refuses the removal when it emptied a reference that a record, as it is left, requires. */
 export function keepFilled(tx: Tx, pointed: Pointed[]): void {
-  refuse(tx, pointed, true);
+  refuse(tx, pointed, "emptied");
 }
-`;
+${
+  trashing
+    ? `
+/** What requires records in the trash, those that are in the trash themselves too: they are not removed for good yet. */
+export function whatHolds(tx: Tx, held: [string, Ids][]): Pointed[] {
+  return required(tx, whatNeeds(tx, held), "all");
+}
+
+/** "2 invoices and 1 bill": the records that require these. */
+export function holders(its: Pointed[]): string {
+  return w.listed(byKind(its).map((e) => w.nOf(e.count, e.label, e.plural)));
+}
+`
+    : ""
+}`;
 }

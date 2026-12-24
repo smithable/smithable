@@ -235,8 +235,20 @@ export const w = {
   showHidden: "Visa mig det som inte visas",
   showHiddenHint:
     "Sidorna visar också de poster du får ändra som väntar eller har slutat, var och en märkt.",
-  inTrash: (at: string, by: string | null, until: string) =>
-    `I papperskorgen sedan ${at}${by ? `, borttagen av ${by}` : ""}. Den tas bort för gott ${until}.`,
+  inTrash: (
+    at: string,
+    by: string | null,
+    until: string,
+    heldBy?: string | null,
+    withTitle?: string | null,
+  ) =>
+    `I papperskorgen sedan ${at}${by ? `, borttagen av ${by}` : ""}. ${
+      withTitle
+        ? `Den tas bort för gott tillsammans med ”${withTitle}”.`
+        : heldBy
+          ? `Den ligger kvar här så länge den behövs av ${heldBy}.`
+          : `Den tas bort för gott ${until}.`
+    }`,
   invitationExpired: "Inbjudan har gått ut",
   invitationLinkCopied: "Inbjudningslänken är kopierad.",
   invitations: "inbjudningar",
@@ -313,6 +325,8 @@ export const w = {
   withRoot: (title: string) => `med ”${title}”`,
   andRecords: (n: number) => `och ${n} ${n === 1 ? "post" : "poster"}`,
   togetherColumn: "Tillsammans",
+  heldByColumn: "Behövs av",
+  trashHeld: "En post som en annan behöver ligger kvar här längre, tills det ändras.",
   restoreRootFirst: (label: string, title: string) =>
     `Återställ först ${label.toLowerCase()} ”${title}”: den här posten hamnade i papperskorgen tillsammans med den.`,
   noRightToDelete: (label: string) =>

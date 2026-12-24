@@ -275,8 +275,29 @@ test("in a trash it holds the record, what goes along with it, and both for good
   );
 });
 
+test("the trash names what needs a record instead of a day it will not go on", () => {
+  const file = needing("trash: true");
+  const customer = file("src/generated/customer.server.ts");
+  expect(customer).toContain('whatHolds(tx, [["Customer", shown], ["Order", tx.select(');
+  expect(customer).toContain("trashHeldBy: heldBy.get(row.id) ?? null");
+  expect(customer).toContain("heldBy: customerData.heldBy([id]).get(id) ?? null,");
+  expect(file("src/generated/customer.ts")).toContain("until: gone.until, heldBy: gone.heldBy }");
+  // An order that went with its customer goes when that does, whatever needs the order.
+  const order = file("src/generated/order.server.ts");
+  expect(order).toContain(
+    "trashHeldBy: row.deletedWith && withTitle.has(row.deletedWith) ? null : heldBy.get(row.id) ?? null",
+  );
+  expect(file("src/generated/order.ts")).toContain(
+    "until: gone.until, heldBy: gone.heldBy, withTitle: gone.withTitle }",
+  );
+  // A bill is needed by nothing, but goes with a customer that may be held.
+  expect(file("src/generated/bill.ts")).toContain("until: gone.until, withTitle: gone.withTitle }");
+});
+
 test("without such a reference nothing of it is written", () => {
   const file = generate("trash: true");
   expect(file("src/generated/needed.server.ts")).toBe("");
-  expect(file("src/generated/customer.server.ts")).not.toMatch(/keepNeeded|whatNeeds|inUseFacts/);
+  expect(file("src/generated/customer.server.ts")).not.toMatch(
+    /keepNeeded|whatNeeds|inUseFacts|[hH]eldBy/,
+  );
 });
