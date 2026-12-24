@@ -3,8 +3,11 @@ import {
   type ContentIR,
   LANGUAGES,
   type SpecIR,
+  sectionImages,
   validateAuth,
+  validateContent,
   validateSpec,
+  validateUx,
 } from "@smithable/core";
 import { describe, expect, test } from "vitest";
 import { customPageFromEdit, customPageSource, generateApp } from "./generate.js";
@@ -21,6 +24,17 @@ const authFiles = import.meta.glob("../../../examples/*/smithable.auth.yml", {
   eager: true,
 }) as Record<string, string>;
 
+const contentFiles = import.meta.glob("../../../examples/*/smithable.content.yml", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+}) as Record<string, string>;
+const uxFiles = import.meta.glob("../../../examples/*/smithable.ux.yml", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+}) as Record<string, string>;
+
 function ir(path: string, text: string): SpecIR {
   const result = validateSpec({ path, text });
   if (!result.ir) throw new Error(`${path} is invalid`);
@@ -31,6 +45,21 @@ function authOf(text: string): AuthIR {
   const result = validateAuth({ path: "smithable.auth.yml", text });
   if (!result.auth) throw new Error("invalid auth file");
   return result.auth;
+}
+
+/** An example's texts and look, checked as `smithable generate` checks them. */
+function companions(path: string, spec: SpecIR, auth: AuthIR) {
+  const file = (name: string, all: Record<string, string>) => {
+    const at = path.replace("smithable.yml", name);
+    return all[at] === undefined ? undefined : { path: at, text: all[at] };
+  };
+  const texts = file("smithable.content.yml", contentFiles);
+  const look = file("smithable.ux.yml", uxFiles);
+  const content = texts && validateContent(texts, spec, undefined, auth).content;
+  const ux = look && validateUx(look, spec, [], auth, sectionImages(content)).ux;
+  if ((texts && !content) || (look && !ux))
+    throw new Error(`${path}: its texts or look are invalid`);
+  return { content, ux };
 }
 
 const noSignIn = authOf(
@@ -72,6 +101,24 @@ describe.each(Object.entries(examples))("%s", (path, text) => {
     expect(
       Object.fromEntries(files.map((f) => [f.path, `${hash(f.content)} ${f.zone}`])),
     ).toMatchSnapshot();
+  });
+
+  // The files above are of the spec alone. These are the ones its texts and look change, so that a
+  // generator branch only they reach shows too, and the gate runs the example (scripts/gate-plan.mjs).
+  test("the files its texts and look change are as reviewed", () => {
+    const spec = ir(path, text);
+    const { content, ux } = companions(path, spec, auth);
+    const alone = new Map(files.map((f) => [f.path, f.content]));
+    const dressed = generateApp(spec, { ...options, auth, content, ux });
+    const kept = new Set(dressed.map((f) => f.path));
+    expect({
+      ...Object.fromEntries(
+        dressed
+          .filter((f) => alone.get(f.path) !== f.content)
+          .map((f) => [f.path, `${hash(f.content)} ${f.zone}`]),
+      ),
+      ...Object.fromEntries(files.filter((f) => !kept.has(f.path)).map((f) => [f.path, "gone"])),
+    }).toMatchSnapshot();
   });
 
   test("the app does not depend on Smithable", () => {

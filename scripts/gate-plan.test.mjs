@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   changeEnds,
+  LOOKS,
   patchId,
   plan,
   SNAPSHOT,
@@ -120,6 +121,54 @@ test("row 6: a few examples' output changed runs those, with what failed last ti
     line,
     /^apps=crm kiosk records status studio=yes visual=yes why=row 6: .*failed last time: status$/,
   );
+});
+
+/** As `snapshot`, with generate.test.ts's entry for each example's texts and look. */
+const dressed = (changed = {}, looked = []) => {
+  const text = examples
+    .map(
+      (e) =>
+        entry(e, "a.ts", changed[e] ?? "1") +
+        `\nexports[\`../../../examples/${e}/smithable.yml > ${LOOKS} 1\`] = \`\n{\n  "src/a.tsx": "${looked.includes(e) ? "bbbbbbbb" : "aaaaaaaa"} generated",\n}\n\`;\n`,
+    )
+    .join("");
+  return snapshotParts(`// Vitest Snapshot\n${text}`);
+};
+
+test("the committed snapshot has each example's texts and look apart", () => {
+  const { output, looks } = snapshotParts(
+    readFileSync(new URL(`../${SNAPSHOT}`, import.meta.url), "utf8"),
+  );
+  assert.deepEqual([...looks.keys()], [...output.keys()]);
+});
+
+test("output that changed only with an example's texts and look adds it, and never picks the row", () => {
+  const source = ["packages/adapter-tanstack/src/pages/record.ts"];
+  const today = "apps=crm studio=yes visual=yes why=x";
+  const look = (changed, looked, head = {}, now = today) =>
+    run(changed, {
+      today: now,
+      snapshots: () => ({ base: dressed(), head: dressed(head, looked) }),
+    });
+  assert.match(
+    look(source, ["painter"]),
+    /^apps=booking painter studio=yes visual=yes why=row 10: .*; 1 changed with their texts and look: painter$/,
+  );
+  // Row 6 stays row 6, however many looks changed: those of the spec's output all run.
+  const few = look(source, examples, outputOf(["kiosk", "records"]));
+  assert.match(few, /why=row 6: output changed: kiosk records; 8 changed .*, sampled: /);
+  const chosen = apps(few)[0].split(" ");
+  for (const name of ["crm", "kiosk", "records"]) assert.ok(chosen.includes(name), few);
+  assert.equal(chosen.length, 6, few);
+  // Row 11 stays today's plan, and an edited look keeps row 10's booking.
+  assert.match(look([".node-version", ...source], ["painter"], {}, TODAY), /^apps=all .*row 11/);
+  assert.match(
+    look(["examples/kiosk/smithable.ux.yml", "packages/cli/src/starters.gen.ts"], ["kiosk"]),
+    /^apps=booking crm kiosk .*row 10/,
+  );
+  // A change that reaches the output of all samples as before.
+  const wide = look(source, examples, outputOf(examples));
+  assert.equal(wide, run(source, { today, head: outputOf(examples) }));
 });
 
 test("rows 8, 9 and 10 with the output unchanged", () => {

@@ -80,19 +80,30 @@ export function parsePlan(line) {
 export const planLine = ({ apps, studio, visual, why }) =>
   `apps=${apps} studio=${studio ? "yes" : "no"} visual=${visual ? "yes" : "no"} why=${why}`;
 
-/** A snapshot's entries by example, and each example's generated package.json among them. */
+/** The test in generate.test.ts whose entry holds what an example's texts and look change. */
+export const LOOKS = "the files its texts and look change are as reviewed";
+
+/**
+ * A snapshot's entries by example: its output from the spec alone, the generated package.json
+ * among it, and what its texts and look change.
+ */
 export function snapshotParts(text) {
   const output = new Map();
+  const looks = new Map();
   const packages = new Map();
   for (const block of text.split("\nexports[`").slice(1)) {
     const example = /^\.\.\/\.\.\/\.\.\/examples\/([^/]+)\//.exec(block)?.[1];
     if (!example) continue;
     const entry = block.trimEnd();
+    if (entry.split("\n", 1)[0].includes(`> ${LOOKS} 1`)) {
+      looks.set(example, entry);
+      continue;
+    }
     output.set(example, `${output.get(example) ?? ""}\n${entry}`);
     if (entry.split("\n", 1)[0].includes("> package.json 1`] =")) packages.set(example, entry);
   }
   if (!output.size) throw new Error("the snapshot holds no example");
-  return { output, packages };
+  return { output, packages, looks };
 }
 
 /** The examples that are drawn: lowest SHA-256 of the change's patch id and the name first. */
@@ -174,6 +185,23 @@ export function plan(today, changed, facts) {
   if (product.some(sensitive)) return asToday("row 2: a sensitive path");
   if (product.some((p) => APPS_CHECK.test(p))) return asToday("row 4: the apps' check");
 
+  // Output that changed only with an example's texts and look never picks the row: it adds to it.
+  const looked = snapshots
+    ? examples.filter(
+        (e) => !reached.includes(e) && differs(snapshots.base.looks, snapshots.head.looks, e),
+      )
+    : [];
+  const withLooks = (planned) => {
+    const { apps, studio, visual, why } = parsePlan(planned);
+    if (apps === "all" || !looked.length) return planned;
+    const chosen = new Set(apps === "none" ? [] : apps.split(" "));
+    const left = looked.filter((e) => !chosen.has(e));
+    const wide = reached.length + looked.length >= WIDE;
+    const added = wide ? sample(left, facts.patchId()) : left;
+    const said = `${looked.length} changed with their texts and look${wide ? ", sampled" : ""}: ${added.join(" ") || "none more"}`;
+    return line(new Set([...chosen, ...added]), studio, visual, `${why}; ${said}`);
+  };
+
   const own = new Set(
     product.map((p) => /^examples\/([^/]+)\//.exec(p)?.[1]).filter((e) => e && every.has(e)),
   );
@@ -185,37 +213,48 @@ export function plan(today, changed, facts) {
       facts.patchId(),
     );
     const again = kept();
-    return line(
-      new Set([...apps, ...drawn].filter((e) => every.has(e))),
-      true,
-      now.visual,
-      `row 5: ${reached.length} examples' output changed; sampled ${drawn.join(" ") || "none"}${again.length ? `; failed last time: ${again.join(" ")}` : ""}`,
+    return withLooks(
+      line(
+        new Set([...apps, ...drawn].filter((e) => every.has(e))),
+        true,
+        now.visual,
+        `row 5: ${reached.length} examples' output changed; sampled ${drawn.join(" ") || "none"}${again.length ? `; failed last time: ${again.join(" ")}` : ""}`,
+      ),
     );
   }
   if (reached.length) {
     const apps = new Set([...reached, ...own, ...(nowApps.has("crm") ? ["crm"] : [])]);
-    return narrowed(apps, now.studio, now.visual, `row 6: output changed: ${reached.join(" ")}`);
+    return withLooks(
+      narrowed(apps, now.studio, now.visual, `row 6: output changed: ${reached.join(" ")}`),
+    );
   }
   if (!product.length)
-    return narrowed(
-      new Set(),
-      false,
-      paths.every(testFile) ? false : now.visual,
-      "row 8: only unit tests and snapshots",
+    return withLooks(
+      narrowed(
+        new Set(),
+        false,
+        paths.every(testFile) ? false : now.visual,
+        "row 8: only unit tests and snapshots",
+      ),
     );
-  if (product.every((p) => p.startsWith("examples/"))) return asToday("row 7: only examples");
+  if (product.every((p) => p.startsWith("examples/")))
+    return withLooks(asToday("row 7: only examples"));
   if (product.every((p) => STUDIO_SIDE.test(p)))
-    return narrowed(new Set(), true, now.visual, "row 9: only Studio's side, output unchanged");
+    return withLooks(
+      narrowed(new Set(), true, now.visual, "row 9: only Studio's side, output unchanged"),
+    );
   if (product.every((p) => /^(apps\/studio|packages|examples|scripts)\//.test(p))) {
     const apps = new Set([...own, FIXED, ...(withCommands ? ["crm"] : [])]);
-    return narrowed(
-      new Set([...apps].filter((e) => every.has(e))),
-      true,
-      now.visual,
-      "row 10: engine source, output unchanged",
+    return withLooks(
+      narrowed(
+        new Set([...apps].filter((e) => every.has(e))),
+        true,
+        now.visual,
+        "row 10: engine source, output unchanged",
+      ),
     );
   }
-  return asToday("row 11");
+  return withLooks(asToday("row 11"));
 }
 
 const git = (args, options = {}) =>

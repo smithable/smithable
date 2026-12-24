@@ -14926,6 +14926,12 @@ exports[`../../../examples/api/smithable.yml > file list and generated code 1`] 
 ]
 `;
 
+exports[`../../../examples/api/smithable.yml > the files its texts and look change are as reviewed 1`] = `
+{
+  "src/generated/task.ts": "f8f08ed8 generated",
+}
+`;
+
 exports[`../../../examples/api/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
@@ -23872,6 +23878,26 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
   "kit: vite.config.ts",
   "kit: vitest.config.ts",
 ]
+`;
+
+exports[`../../../examples/barbers/smithable.yml > the files its texts and look change are as reviewed 1`] = `
+{
+  "public/favicon.svg": "90709f9e generated",
+  "src/generated/appointment.ts": "2480c903 generated",
+  "src/generated/outgoing.server.ts": "7eb560cd generated",
+  "src/generated/pages.ts": "ef9fbc97 generated",
+  "src/generated/site.ts": "565921a5 generated",
+  "src/lib/app-card.server.ts": "2496a70f generated",
+  "src/routes/appointments/$id.tsx": "e70edb93 generated",
+  "src/routes/appointments/index.tsx": "03e4f4a7 generated",
+  "src/routes/appointments/new.tsx": "59e32389 generated",
+  "src/routes/barbers/index.tsx": "6a4af2b3 generated",
+  "src/routes/index.tsx": "39a3f5eb generated",
+  "src/routes/privacy/index.tsx": "02277e52 generated",
+  "src/routes/services/index.tsx": "475683de generated",
+  "src/theme.css": "cf0deb8a generated",
+  "tests/smoke.spec.ts": "c02286be generated",
+}
 `;
 
 exports[`../../../examples/barbers/smithable.yml > the generated files are as reviewed 1`] = `
@@ -40810,6 +40836,38 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
 ]
 `;
 
+exports[`../../../examples/booking/smithable.yml > the files its texts and look change are as reviewed 1`] = `
+{
+  "public/favicon.svg": "5a89e5ea generated",
+  "src/generated/ask.server.ts": "053a2fcd generated",
+  "src/generated/class-type.server.ts": "d3f46844 generated",
+  "src/generated/home-estimate-calculator.ts": "e0dcc1f2 generated",
+  "src/generated/instructor.server.ts": "86e9a160 generated",
+  "src/generated/outgoing.server.ts": "325aabba generated",
+  "src/generated/pages.ts": "7b733baa generated",
+  "src/generated/session.name.ts": "3469482d generated",
+  "src/generated/session.server.ts": "bd622c67 generated",
+  "src/generated/session.ts": "a528bbd1 generated",
+  "src/generated/site.ts": "07faf8ed generated",
+  "src/lib/app-card.server.ts": "99e22d06 generated",
+  "src/routes/__root.tsx": "a4ed9bb4 generated",
+  "src/routes/about/index.tsx": "b807a152 generated",
+  "src/routes/blog/$address.tsx": "5f90be15 generated",
+  "src/routes/blog/index.tsx": "1dfc485c generated",
+  "src/routes/class-types/index.tsx": "bf1583c5 generated",
+  "src/routes/index.tsx": "347251a2 generated",
+  "src/routes/instructors/index.tsx": "98e40d32 generated",
+  "src/routes/my-bookings/-my-bookings-parts.tsx": "d8690803 generated",
+  "src/routes/privacy/index.tsx": "57022629 generated",
+  "src/routes/schedule/index.tsx": "fdc25e56 generated",
+  "src/routes/sessions/$id.tsx": "4dc75434 generated",
+  "src/routes/sessions/index.tsx": "a10cd7d4 generated",
+  "src/routes/sessions/new.tsx": "1b1a36dc generated",
+  "src/theme.css": "7c342397 generated",
+  "tests/smoke.spec.ts": "620c94f9 generated",
+}
+`;
+
 exports[`../../../examples/booking/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
@@ -50169,6 +50227,28 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
 ]
 `;
 
+exports[`../../../examples/builder/smithable.yml > the files its texts and look change are as reviewed 1`] = `
+{
+  "public/favicon.svg": "ae368677 generated",
+  "src/generated/enquiry.server.ts": "c7ff74d3 generated",
+  "src/generated/enquiry.ts": "30fe9b7f generated",
+  "src/generated/pages.ts": "61952ff2 generated",
+  "src/generated/project.ts": "430ed1e3 generated",
+  "src/generated/service.ts": "9eac2f5c generated",
+  "src/generated/site.ts": "3674f4e3 generated",
+  "src/lib/app-card.server.ts": "8487326a generated",
+  "src/routes/enquiries/$id.tsx": "205db49a generated",
+  "src/routes/enquiries/index.tsx": "b1d0bdc5 generated",
+  "src/routes/enquiries/new.tsx": "ccade702 generated",
+  "src/routes/index.tsx": "0e17db23 generated",
+  "src/routes/privacy/index.tsx": "b6eab329 generated",
+  "src/routes/projects/$id.tsx": "7e29f409 generated",
+  "src/routes/projects/index.tsx": "00ab4891 generated",
+  "src/theme.css": "4400ea42 generated",
+  "tests/smoke.spec.ts": "fb5a56a6 generated",
+}
+`;
+
 exports[`../../../examples/builder/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
@@ -56626,6 +56706,34 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   "kit: vite.config.ts",
   "kit: vitest.config.ts",
 ]
+`;
+
+exports[`../../../examples/business/smithable.yml > the files its texts and look change are as reviewed 1`] = `
+{
+  "src/generated/actions/write-note.ts": "aa30f2f2 generated",
+  "src/generated/employee.import.server.ts": "f3639a95 generated",
+  "src/generated/employee.schema.ts": "3855b7e8 generated",
+  "src/generated/employee.server.ts": "7a2af1cf generated",
+  "src/generated/employee.ts": "475b5773 generated",
+  "src/generated/message.server.ts": "7470b5b5 generated",
+  "src/generated/message.ts": "ea4bfee4 generated",
+  "src/generated/pages.ts": "f0a63311 generated",
+  "src/generated/site.ts": "c237b962 generated",
+  "src/generated/use/employee.server.ts": "24d897fa generated",
+  "src/generated/users.server.ts": "4ae83e4e generated",
+  "src/lib/app-card.server.ts": "8f2f691b generated",
+  "src/routes/__root.tsx": "6d3f198f generated",
+  "src/routes/about/index.tsx": "48b57c5e generated",
+  "src/routes/index.tsx": "d7e36a57 generated",
+  "src/routes/messages/$id.tsx": "c0fe159c generated",
+  "src/routes/messages/index.tsx": "f50b0d7e generated",
+  "src/routes/people/$id.tsx": "7cb67720 generated",
+  "src/routes/people/index.tsx": "34621e7e generated",
+  "src/routes/people/new.tsx": "02343f0a generated",
+  "src/routes/privacy/index.tsx": "227f74e7 generated",
+  "src/routes/services/index.tsx": "6190e7d9 generated",
+  "tests/smoke.spec.ts": "cf910970 generated",
+}
 `;
 
 exports[`../../../examples/business/smithable.yml > the generated files are as reviewed 1`] = `
@@ -67411,6 +67519,28 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code 1`] 
   "kit: vite.config.ts",
   "kit: vitest.config.ts",
 ]
+`;
+
+exports[`../../../examples/crm/smithable.yml > the files its texts and look change are as reviewed 1`] = `
+{
+  "public/favicon.svg": "0e96cfa9 generated",
+  "src/generated/ask.server.ts": "cf25686f generated",
+  "src/generated/customer.ts": "41293c1e generated",
+  "src/generated/order.ts": "1dac0ab3 generated",
+  "src/generated/pages.ts": "38c70704 generated",
+  "src/lib/app-card.server.ts": "90a072ac generated",
+  "src/routes/-start-parts.tsx": "06e3da51 generated",
+  "src/routes/__root.tsx": "83fe57ea generated",
+  "src/routes/customers/$id.tsx": "2685e782 generated",
+  "src/routes/customers/index.tsx": "47e29ac6 generated",
+  "src/routes/customers/new.tsx": "14e08012 generated",
+  "src/routes/index.tsx": "e762c4ee generated",
+  "src/routes/orders/$id.tsx": "c4c9094e generated",
+  "src/routes/orders/index.tsx": "1a9e64e4 generated",
+  "src/routes/team/index.tsx": "b9cbf646 generated",
+  "src/theme.css": "568e510b generated",
+  "tests/smoke.spec.ts": "bc4b2d42 generated",
+}
 `;
 
 exports[`../../../examples/crm/smithable.yml > the generated files are as reviewed 1`] = `
@@ -78777,6 +78907,42 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
   "kit: vite.config.ts",
   "kit: vitest.config.ts",
 ]
+`;
+
+exports[`../../../examples/invoicing/smithable.yml > the files its texts and look change are as reviewed 1`] = `
+{
+  "src/db/schema.ts": "c3a49036 generated",
+  "src/generated/access.test.ts": "fcb90cbe generated",
+  "src/generated/actions/send-invoice.server.ts": "2f5989ea generated",
+  "src/generated/ask.server.ts": "c54f0c98 generated",
+  "src/generated/business-profile.server.ts": "87b52b68 generated",
+  "src/generated/business-profile.ts": "34bbfadc generated",
+  "src/generated/client.server.ts": "156786c2 generated",
+  "src/generated/client.ts": "ff20b43c generated",
+  "src/generated/invoice-line.server.ts": "45521306 generated",
+  "src/generated/invoice-line.ts": "e89e1574 generated",
+  "src/generated/invoice.document.server.ts": "f2742ce3 generated",
+  "src/generated/invoice.server.ts": "8e60e537 generated",
+  "src/generated/invoice.ts": "c12664e1 generated",
+  "src/generated/outgoing.server.ts": "9c84f746 generated",
+  "src/generated/pages.ts": "4feaf619 generated",
+  "src/kit/SentDocuments.tsx": "910a9fb2 kit",
+  "src/kit/view.server.ts": "caaed1f8 kit",
+  "src/lib/app-card.server.ts": "290d318e generated",
+  "src/routes/__root.tsx": "c841c1a1 generated",
+  "src/routes/clients/index.tsx": "e48d2253 generated",
+  "src/routes/d.$token.tsx": "62173187 generated",
+  "src/routes/index.tsx": "78231f37 generated",
+  "src/routes/invoices/$id.tsx": "5a7a9dbc generated",
+  "src/routes/invoices/$id_.document.tsx": "7b1c8e4e generated",
+  "src/routes/invoices/index.tsx": "3880d4b7 generated",
+  "src/routes/invoices/new.tsx": "8fa922a3 generated",
+  "src/routes/overview/index.tsx": "ea63234a generated",
+  "src/routes/privacy/index.tsx": "26373a3d generated",
+  "src/routes/settings/index.tsx": "1ef0f25a generated",
+  "src/routes/welcome/index.tsx": "97b029c2 generated",
+  "src/theme.css": "03e6c9fd generated",
+}
 `;
 
 exports[`../../../examples/invoicing/smithable.yml > the generated files are as reviewed 1`] = `
@@ -91733,6 +91899,28 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code 1`
 ]
 `;
 
+exports[`../../../examples/kiosk/smithable.yml > the files its texts and look change are as reviewed 1`] = `
+{
+  "public/favicon.svg": "784e0a07 generated",
+  "src/generated/catering-enquiry.ts": "1d752e17 generated",
+  "src/generated/icons.png.ts": "13dbc996 generated",
+  "src/generated/order.ts": "86437778 generated",
+  "src/generated/outgoing.server.ts": "f75a856b generated",
+  "src/generated/pages.ts": "a34fd1ac generated",
+  "src/generated/stop.ts": "dde32975 generated",
+  "src/lib/app-card.server.ts": "37741158 generated",
+  "src/routes/catering/index.tsx": "e71cbd07 generated",
+  "src/routes/dishes/index.tsx": "1c68d5e6 generated",
+  "src/routes/enquiries/$id.tsx": "2562e218 generated",
+  "src/routes/enquiries/index.tsx": "d25b5b11 generated",
+  "src/routes/orders/index.tsx": "c3c7ffe1 generated",
+  "src/routes/stops/index.tsx": "f2357b5b generated",
+  "src/routes/where/index.tsx": "3b158e36 generated",
+  "src/theme.css": "fbd7f62f generated",
+  "tests/smoke.spec.ts": "06626feb generated",
+}
+`;
+
 exports[`../../../examples/kiosk/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
@@ -97726,6 +97914,22 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
   "kit: vite.config.ts",
   "kit: vitest.config.ts",
 ]
+`;
+
+exports[`../../../examples/marketplace/smithable.yml > the files its texts and look change are as reviewed 1`] = `
+{
+  "public/favicon.svg": "e72a6878 generated",
+  "src/generated/ask.server.ts": "8391daa2 generated",
+  "src/generated/item.ts": "6408b75c generated",
+  "src/generated/pages.ts": "eb163825 generated",
+  "src/lib/app-card.server.ts": "88c7a143 generated",
+  "src/routes/$id.tsx": "aa50ccc4 generated",
+  "src/routes/__root.tsx": "57be213c generated",
+  "src/routes/index.tsx": "01d028a2 generated",
+  "src/routes/welcome/index.tsx": "51c50419 generated",
+  "src/theme.css": "8e4471ca generated",
+  "tests/smoke.spec.ts": "394c14b7 generated",
+}
 `;
 
 exports[`../../../examples/marketplace/smithable.yml > the generated files are as reviewed 1`] = `
@@ -105885,6 +106089,28 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
 ]
 `;
 
+exports[`../../../examples/painter/smithable.yml > the files its texts and look change are as reviewed 1`] = `
+{
+  "src/generated/actions/contacted.ts": "554bcb8c generated",
+  "src/generated/actions/write-note.ts": "ef6d61de generated",
+  "src/generated/enquiry.server.ts": "966e84df generated",
+  "src/generated/enquiry.ts": "48c2d2a9 generated",
+  "src/generated/job.ts": "fcfe9a62 generated",
+  "src/generated/outgoing.server.ts": "e4a34d36 generated",
+  "src/generated/pages.ts": "0a98c0c4 generated",
+  "src/generated/site.ts": "b8e5cc24 generated",
+  "src/lib/app-card.server.ts": "1628a097 generated",
+  "src/routes/enquiries/$id.tsx": "88bcec4c generated",
+  "src/routes/enquiries/index.tsx": "07cabf5d generated",
+  "src/routes/enquiries/new.tsx": "0b7a98e4 generated",
+  "src/routes/index.tsx": "8ddd4e2e generated",
+  "src/routes/jobs/$id.tsx": "ea9ced83 generated",
+  "src/routes/jobs/index.tsx": "b9cd2bb1 generated",
+  "src/routes/privacy/index.tsx": "737f6f43 generated",
+  "tests/smoke.spec.ts": "0bc73a62 generated",
+}
+`;
+
 exports[`../../../examples/painter/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
@@ -107249,6 +107475,24 @@ exports[`../../../examples/product/smithable.yml > file list and generated code 
   "kit: vite.config.ts",
   "kit: vitest.config.ts",
 ]
+`;
+
+exports[`../../../examples/product/smithable.yml > the files its texts and look change are as reviewed 1`] = `
+{
+  "public/favicon.svg": "6c0959ca generated",
+  "src/generated/pages.ts": "692b2686 generated",
+  "src/kit/Landing.tsx": "66014c90 kit",
+  "src/kit/looks/aurora.css": "b8ba7ed1 kit",
+  "src/kit/looks/foot.css": "8095ba1f kit",
+  "src/kit/looks/rays.css": "43db655a kit",
+  "src/looks.css": "6d8c8b45 generated",
+  "src/routes/__root.tsx": "0e6d3249 generated",
+  "src/routes/index.tsx": "d74bb46c generated",
+  "src/routes/sample/index.tsx": "a6ade4fd generated",
+  "src/styles.css": "6cddf94a kit",
+  "src/theme.css": "b37778cf generated",
+  "tests/smoke.spec.ts": "919eaaf3 generated",
+}
 `;
 
 exports[`../../../examples/product/smithable.yml > the generated files are as reviewed 1`] = `
@@ -111859,6 +112103,26 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
   "kit: vite.config.ts",
   "kit: vitest.config.ts",
 ]
+`;
+
+exports[`../../../examples/records/smithable.yml > the files its texts and look change are as reviewed 1`] = `
+{
+  "public/favicon.svg": "50076273 generated",
+  "src/generated/ask.server.ts": "b4e5200e generated",
+  "src/generated/item.import.server.ts": "21ee3929 generated",
+  "src/generated/item.schema.ts": "7f9df592 generated",
+  "src/generated/item.server.ts": "c698640a generated",
+  "src/generated/item.ts": "4f96566a generated",
+  "src/generated/pages.ts": "9162c57e generated",
+  "src/generated/use/item.server.ts": "0b87f4ec generated",
+  "src/lib/app-card.server.ts": "7f9676a4 generated",
+  "src/routes/index.tsx": "fb34ac14 generated",
+  "src/routes/items/$id.tsx": "c1c10cdd generated",
+  "src/routes/items/index.tsx": "0864aaff generated",
+  "src/routes/items/new.tsx": "2d61979b generated",
+  "src/theme.css": "963dc70a generated",
+  "tests/smoke.spec.ts": "75cd5345 generated",
+}
 `;
 
 exports[`../../../examples/records/smithable.yml > the generated files are as reviewed 1`] = `
@@ -120183,6 +120447,36 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
   "kit: vite.config.ts",
   "kit: vitest.config.ts",
 ]
+`;
+
+exports[`../../../examples/restaurant/smithable.yml > the files its texts and look change are as reviewed 1`] = `
+{
+  "public/favicon.svg": "cd35a125 generated",
+  "src/generated/dish.ts": "f3390450 generated",
+  "src/generated/menu.server.ts": "218a5c07 generated",
+  "src/generated/menu.ts": "8721da4b generated",
+  "src/generated/pages.ts": "411d312e generated",
+  "src/generated/service-hour.import.server.ts": "e4c0cebd generated",
+  "src/generated/service-hour.name.ts": "83fc814b generated",
+  "src/generated/service-hour.schema.ts": "ef6b55c8 generated",
+  "src/generated/service-hour.server.ts": "14223371 generated",
+  "src/generated/service-hour.ts": "5ffa2eff generated",
+  "src/generated/site.ts": "a5151b39 generated",
+  "src/generated/use/service-hour.server.ts": "7f34a3aa generated",
+  "src/generated/users.server.ts": "f539c989 generated",
+  "src/generated/venue.ts": "3f7e7114 generated",
+  "src/lib/app-card.server.ts": "ddc4c635 generated",
+  "src/routes/__root.tsx": "05ca3c1e generated",
+  "src/routes/dishes/index.tsx": "aa280361 generated",
+  "src/routes/index.tsx": "5e83cbb7 generated",
+  "src/routes/menu/index.tsx": "b5b819e0 generated",
+  "src/routes/menus/index.tsx": "51c923a6 generated",
+  "src/routes/service-hours/index.tsx": "dcd36bb5 generated",
+  "src/routes/service-hours/new.tsx": "97b27527 generated",
+  "src/routes/venue/index.tsx": "f846ca65 generated",
+  "src/theme.css": "701fa75a generated",
+  "tests/smoke.spec.ts": "8215dbb9 generated",
+}
 `;
 
 exports[`../../../examples/restaurant/smithable.yml > the generated files are as reviewed 1`] = `
@@ -135816,6 +136110,45 @@ exports[`../../../examples/status/smithable.yml > file list and generated code 1
 ]
 `;
 
+exports[`../../../examples/status/smithable.yml > the files its texts and look change are as reviewed 1`] = `
+{
+  "public/favicon.svg": "aa3598c0 generated",
+  "src/generated/ask.server.ts": "0d983c7c generated",
+  "src/generated/component.ts": "4ff5262e generated",
+  "src/generated/incident-update.import.server.ts": "836e91f4 generated",
+  "src/generated/incident-update.schema.ts": "78030718 generated",
+  "src/generated/incident-update.server.ts": "f80c4f3c generated",
+  "src/generated/incident-update.ts": "6310b866 generated",
+  "src/generated/incident.ts": "0085ef42 generated",
+  "src/generated/maintenance.import.server.ts": "7abf26f3 generated",
+  "src/generated/maintenance.schema.ts": "a5c0a0d2 generated",
+  "src/generated/maintenance.server.ts": "3010d884 generated",
+  "src/generated/maintenance.ts": "085a647d generated",
+  "src/generated/pages.ts": "23efaccd generated",
+  "src/generated/use/incident-update.server.ts": "a617a3a4 generated",
+  "src/generated/use/maintenance.server.ts": "82f87dd3 generated",
+  "src/generated/users.server.ts": "b91661aa generated",
+  "src/lib/app-card.server.ts": "f1ded7ea generated",
+  "src/routes/__root.tsx": "77f79c79 generated",
+  "src/routes/components/$id.tsx": "01bde40e generated",
+  "src/routes/components/index.tsx": "4059097b generated",
+  "src/routes/history/$address.tsx": "a253f4db generated",
+  "src/routes/history/index.tsx": "8f167b67 generated",
+  "src/routes/incidents/$id.tsx": "1c08b6da generated",
+  "src/routes/incidents/index.tsx": "5315999b generated",
+  "src/routes/incidents/new.tsx": "00ac226f generated",
+  "src/routes/index.tsx": "14629c9c generated",
+  "src/routes/maintenance/$id.tsx": "cb2ca910 generated",
+  "src/routes/maintenance/index.tsx": "221d70ca generated",
+  "src/routes/maintenance/new.tsx": "6dc32f71 generated",
+  "src/routes/updates/$id.tsx": "9a128d17 generated",
+  "src/routes/updates/index.tsx": "fc9a0e8a generated",
+  "src/routes/updates/new.tsx": "234853a1 generated",
+  "src/theme.css": "df0951b5 generated",
+  "tests/smoke.spec.ts": "5485e2de generated",
+}
+`;
+
 exports[`../../../examples/status/smithable.yml > the generated files are as reviewed 1`] = `
 {
   ".dockerignore": "daf7c505 scaffold",
@@ -144777,6 +145110,38 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
   "kit: vite.config.ts",
   "kit: vitest.config.ts",
 ]
+`;
+
+exports[`../../../examples/support/smithable.yml > the files its texts and look change are as reviewed 1`] = `
+{
+  "public/favicon.svg": "cfb2fd62 generated",
+  "src/db/schema.ts": "41183a23 generated",
+  "src/generated/actions/assign-to-me.server.ts": "5cf6e34e generated",
+  "src/generated/actions/assign-to-me.ts": "6f813860 generated",
+  "src/generated/actions/assign-to.server.ts": "1d439639 generated",
+  "src/generated/actions/assign-to.ts": "480f856b generated",
+  "src/generated/actions/close.server.ts": "40755dd2 generated",
+  "src/generated/actions/close.ts": "29831495 generated",
+  "src/generated/actions/reopen.server.ts": "004a7acc generated",
+  "src/generated/actions/reopen.ts": "b32e4a9c generated",
+  "src/generated/actions/start-work.server.ts": "a6425f4c generated",
+  "src/generated/actions/start-work.ts": "4586826e generated",
+  "src/generated/ask.server.ts": "3713411a generated",
+  "src/generated/outgoing.server.ts": "02aceff3 generated",
+  "src/generated/pages.ts": "3cd7dc4e generated",
+  "src/generated/support-case.import.server.ts": "007be5d4 generated",
+  "src/generated/support-case.schema.ts": "a4c56d71 generated",
+  "src/generated/support-case.server.ts": "87bf6d58 generated",
+  "src/generated/support-case.ts": "622b38e7 generated",
+  "src/generated/use/support-case.server.ts": "0fcbdeb8 generated",
+  "src/generated/users.server.ts": "0f4d9208 generated",
+  "src/kit/Thread.tsx": "23784a2f kit",
+  "src/lib/app-card.server.ts": "15152def generated",
+  "src/routes/cases/$id.tsx": "adaa5b27 generated",
+  "src/routes/cases/index.tsx": "bea4e106 generated",
+  "src/routes/cases/new.tsx": "2a2c1dc0 generated",
+  "src/theme.css": "51a2d9e9 generated",
+}
 `;
 
 exports[`../../../examples/support/smithable.yml > the generated files are as reviewed 1`] = `
@@ -185851,6 +186216,84 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code 1`
   "kit: vite.config.ts",
   "kit: vitest.config.ts",
 ]
+`;
+
+exports[`../../../examples/ultra/smithable.yml > the files its texts and look change are as reviewed 1`] = `
+{
+  "public/favicon.svg": "491b82d7 generated",
+  "src/db/schema.ts": "efc6a202 generated",
+  "src/generated/api.server.ts": "7f4b68c4 generated",
+  "src/generated/ask.server.ts": "3124e267 generated",
+  "src/generated/booking.ts": "0fec45c9 generated",
+  "src/generated/employee.import.server.ts": "f5af1739 generated",
+  "src/generated/employee.name.ts": "252d729a generated",
+  "src/generated/employee.schema.ts": "fa8858c8 generated",
+  "src/generated/employee.server.ts": "31b145ca generated",
+  "src/generated/employee.ts": "872f47b4 generated",
+  "src/generated/mcp.server.ts": "4dcf226c generated",
+  "src/generated/message.ts": "1b91dc04 generated",
+  "src/generated/outgoing.server.ts": "ff5bec60 generated",
+  "src/generated/pages.ts": "40b3a8ec generated",
+  "src/generated/repair-estimate-calculator.ts": "c955e861 generated",
+  "src/generated/repair.name.ts": "8b9b158d generated",
+  "src/generated/repair.server.ts": "2a839166 generated",
+  "src/generated/repair.ts": "26fd46fa generated",
+  "src/generated/session.import.server.ts": "42525dbf generated",
+  "src/generated/session.name.ts": "c30f703e generated",
+  "src/generated/session.schema.ts": "051b4407 generated",
+  "src/generated/session.server.ts": "10e78ae6 generated",
+  "src/generated/session.ts": "d4d2ef7b generated",
+  "src/generated/use/employee.server.ts": "7b29b766 generated",
+  "src/generated/use/session.server.ts": "addd96df generated",
+  "src/generated/users.server.ts": "bd04df0b generated",
+  "src/kit/Thread.tsx": "23784a2f kit",
+  "src/lib/app-card.server.ts": "f176c154 generated",
+  "src/routes/__root.tsx": "49285892 generated",
+  "src/routes/about/index.tsx": "f3178647 generated",
+  "src/routes/api/v1/sessions/$id.$field.ts": "97ecf22c generated",
+  "src/routes/api/v1/sessions/$id.ts": "b35ac346 generated",
+  "src/routes/api/v1/sessions/imports.$id.ts": "cd93561b generated",
+  "src/routes/api/v1/sessions/index.ts": "be1cba15 generated",
+  "src/routes/api/v1/sessions[.]csv.ts": "4f0c3c57 generated",
+  "src/routes/appointments/index.tsx": "54ee7834 generated",
+  "src/routes/bench-calendar/index.tsx": "a09ba300 generated",
+  "src/routes/benches/index.tsx": "567514be generated",
+  "src/routes/bookings/index.tsx": "f4bec945 generated",
+  "src/routes/calendar/index.tsx": "838bc73f generated",
+  "src/routes/index.tsx": "b345bcc2 generated",
+  "src/routes/kit-orders/$id.tsx": "a84d8a18 generated",
+  "src/routes/kit-orders/$id_.document.tsx": "18b4257b generated",
+  "src/routes/kit-orders/index.tsx": "d6ce754f generated",
+  "src/routes/kits/index.tsx": "7864d65e generated",
+  "src/routes/messages/$id.tsx": "bffb785b generated",
+  "src/routes/messages/index.tsx": "45202ae3 generated",
+  "src/routes/people/$id.tsx": "6376d6ae generated",
+  "src/routes/people/index.tsx": "b28b3022 generated",
+  "src/routes/people/new.tsx": "536ae34e generated",
+  "src/routes/privacy/index.tsx": "cd6fd962 generated",
+  "src/routes/repair-desk/index.tsx": "8fc9b614 generated",
+  "src/routes/repair-estimate/index.tsx": "2e46f5af generated",
+  "src/routes/repairs/$id.tsx": "aabbfddc generated",
+  "src/routes/repairs/$id_.document.tsx": "6f74cc0c generated",
+  "src/routes/repairs/index.tsx": "28d87fb5 generated",
+  "src/routes/repairs/new.tsx": "1f3e6ddc generated",
+  "src/routes/saved-sessions/index.tsx": "46760f36 generated",
+  "src/routes/saved-sessions/new.tsx": "b3139658 generated",
+  "src/routes/services/index.tsx": "d9a8ac37 generated",
+  "src/routes/sessions/$id.tsx": "de295bfa generated",
+  "src/routes/sessions/index.tsx": "c6281f42 generated",
+  "src/routes/sessions/new.tsx": "97a76893 generated",
+  "src/routes/welcome/index.tsx": "b8378d85 generated",
+  "src/routes/workshop-data/ask.tsx": "3c0a3a9d generated",
+  "src/routes/workshop-data/employees/$id.tsx": "b3a73e12 generated",
+  "src/routes/workshop-data/employees/index.tsx": "d7efe2b5 generated",
+  "src/routes/workshop-data/employees/new.tsx": "e7429fb0 generated",
+  "src/routes/workshop-data/messages/index.tsx": "b818ed90 generated",
+  "src/routes/workshop-data/sessions/index.tsx": "8a6c3bc7 generated",
+  "src/routes/workshop-data/sessions/new.tsx": "481cd2a5 generated",
+  "src/theme.css": "041cc5cc generated",
+  "tests/smoke.spec.ts": "b00fe825 generated",
+}
 `;
 
 exports[`../../../examples/ultra/smithable.yml > the generated files are as reviewed 1`] = `
