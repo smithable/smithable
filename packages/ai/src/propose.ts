@@ -59,6 +59,7 @@ import {
   type Usage,
 } from "./provider.js";
 import { smallTalk } from "./small-talk.js";
+import { withoutUnwritten } from "./unwritten-actions.js";
 import { visitorGap, withoutGapAnswer } from "./visitor-gaps.js";
 
 export interface ProposedOperation {
@@ -637,6 +638,9 @@ export async function proposeChange(options: {
           options: answer.options ?? [],
           usage,
         };
+      // An action nobody has written the code of does no part of the request yet.
+      const wrote = answer;
+      if (answer.kind === "operations") answer = withoutUnwritten(files, answer);
       // No operation at all beside a named part is a "cannot", whatever it calls itself.
       if (
         answer.kind === "operations" &&
@@ -654,7 +658,7 @@ export async function proposeChange(options: {
       const hollow =
         answer.kind === "none"
           ? undefined
-          : placeholderIn(answer.note, "problem" in read ? [] : read.operations, options.request);
+          : placeholderIn(wrote.note, "problem" in read ? [] : read.operations, options.request);
       if (hollow) {
         problem = hollow;
         hear(answer);
@@ -666,7 +670,7 @@ export async function proposeChange(options: {
           if (hollowTold || climbed(attempt) || attempt === REPAIRS) return ended(UNFINISHED);
         }
         hollowTold = true;
-        again(answer);
+        again(wrote);
         continue;
       }
       if (answer.kind === "style") {
@@ -699,10 +703,12 @@ export async function proposeChange(options: {
         // "Already done" may be said of the one half only: what was named before it is accounted for
         // by its number here too.
         const known = named.gaps.length;
+        const more = namedAfter(named, wrote, [ALREADY]).gaps.length > known;
         named = namedAfter(named, answer, [ALREADY]);
         // The checked plan for the rest stands, unless this answer speaks of the rest too: as so
-        // already, or as one more part that cannot be done.
-        if (/^already done\b/i.test(none) || named.gaps.length > known) partial = undefined;
+        // already, or as one more part that cannot be done, in its own words: a part named for it, for
+        // an action it proposed and nobody has written, says nothing of the rest.
+        if (/^already done\b/i.test(none) || more) partial = undefined;
         if (last && !climbs(attempt))
           return named.gaps.length
             ? {

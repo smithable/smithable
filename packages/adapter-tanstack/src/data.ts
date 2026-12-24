@@ -15,6 +15,7 @@ import {
   isFiles,
   isPicture,
   isPictures,
+  isSound,
   isUpload,
   kebab,
   looseReferrers,
@@ -24,7 +25,6 @@ import {
   pageModel,
   reviewRoles,
   type SpecIR,
-  storesFiles,
   storesPictures,
   threadBindings,
   trashGroup,
@@ -425,7 +425,7 @@ import type * as schema from "#/db/schema";
 import { ${model.ownerKind === "address" ? "addressOwner, " : ""}allows, type Rule } from "#/kit/access";
 import { w } from "#/kit/words";
 ${t.translated ? 'import { tx } from "#/kit/words";\n' : ""}import type { RecordUi } from "#/kit/model";
-${model.fields.some(isMarkdown) ? 'import { MarkdownEditor, MarkdownText } from "#/kit/Markdown";\n' : ""}${model.occupies ? 'import { bindSlots } from "#/kit/Slots";\n' : ""}${model.fields.some(storesPictures) ? `import { ${[...(model.fields.some(isPicture) ? ["bindPicture"] : []), ...(model.fields.some(isPictures) ? ["bindPictures"] : [])].join(", ")} } from "#/kit/PictureInput";\n` : ""}${model.fields.some(storesFiles) ? `import { ${[...(model.fields.some(isFile) ? ["bindFile"] : []), ...(model.fields.some(isFiles) ? ["bindFiles"] : [])].join(", ")} } from "#/kit/FileInput";\n` : ""}${formulas ? `import { ${defaultsName(model)}, ${withFormulasName(model)} } from "./${kebab(model.name)}.formulas";\n` : ""}import { ${n.access}, ${n.data} } from "./${kebab(model.name)}.server";
+${model.fields.some(isMarkdown) ? 'import { MarkdownEditor, MarkdownText } from "#/kit/Markdown";\n' : ""}${model.occupies ? 'import { bindSlots } from "#/kit/Slots";\n' : ""}${model.fields.some(storesPictures) ? `import { ${[...(model.fields.some(isPicture) ? ["bindPicture"] : []), ...(model.fields.some(isPictures) ? ["bindPictures"] : [])].join(", ")} } from "#/kit/PictureInput";\n` : ""}${model.fields.some((f) => isFile(f) || isFiles(f)) ? `import { ${[...(model.fields.some(isFile) ? ["bindFile"] : []), ...(model.fields.some(isFiles) ? ["bindFiles"] : [])].join(", ")} } from "#/kit/FileInput";\n` : ""}${model.fields.some(isSound) ? 'import { bindSound, Sound } from "#/kit/SoundInput";\n' : ""}${formulas ? `import { ${defaultsName(model)}, ${withFormulasName(model)} } from "./${kebab(model.name)}.formulas";\n` : ""}import { ${n.access}, ${n.data} } from "./${kebab(model.name)}.server";
 ${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model.name)}.closes";\n` : ""}${perModel && perModel !== model ? `import { ${perData} } from "./${kebab(perModel.name)}.server";\n` : ""}${[
   ...new Set(adds.map((a) => a.target)),
 ]
@@ -1192,7 +1192,7 @@ export function dataModule(
   const unmerge = unmergeCode(ir, model, auth, t, sending);
   const singles = model.fields.filter(isPicture).map(dataKey);
   const pictureLists = model.fields.filter(isPictures).map(dataKey);
-  const docSingles = model.fields.filter(isFile).map(dataKey);
+  const docSingles = model.fields.filter((f) => isFile(f) || isSound(f)).map(dataKey);
   const docLists = model.fields.filter(isFiles).map(dataKey);
   // Every stored upload, pictures and documents: selected with the owner, looked for when one goes.
   const pictures = [...singles, ...pictureLists, ...docSingles, ...docLists];

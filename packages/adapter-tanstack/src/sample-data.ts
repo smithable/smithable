@@ -122,7 +122,8 @@ function sampleValue(
       return null;
     case "file":
     case "files":
-      // Sample data has no documents: someone sends them.
+    case "sound":
+      // Sample data has no documents and no sounds: someone sends them.
       return null;
   }
 }

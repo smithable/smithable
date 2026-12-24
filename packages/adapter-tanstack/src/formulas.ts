@@ -316,7 +316,11 @@ export function formulaCompiler(model: ModelIR, ir: SpecIR, home?: ModelIR) {
     if (field.type.kind !== "scalar") return "";
     if (["int", "decimal", "money"].includes(field.type.name)) return " ?? 0";
     if (field.type.name === "bool") return " ?? false";
-    if (["date", "datetime", "picture", "pictures", "file", "files"].includes(field.type.name))
+    if (
+      ["date", "datetime", "picture", "pictures", "file", "files", "sound"].includes(
+        field.type.name,
+      )
+    )
       return "";
     return ' ?? ""';
   };

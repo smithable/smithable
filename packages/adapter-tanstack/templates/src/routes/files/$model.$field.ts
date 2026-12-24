@@ -58,7 +58,7 @@ export const Route = createFileRoute("/files/$model/$field")({
             const name = decodeURIComponent(request.headers.get("x-file-name") ?? "");
             return Response.json(
               storeUpload(viewer?.id ?? null, params.model, params.field, entry.data.uses, () =>
-                saveFile(params.model, bytes, name, held),
+                saveFile(params.model, bytes, name, held, entry.sound),
               ),
             );
           }

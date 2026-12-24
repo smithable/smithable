@@ -1,7 +1,14 @@
 // What a loaded plugin module must be. Apart from plugin.ts, which the sections and companions
 // import: the built-in keys are read off their lists, so this file must be imported by none of them.
 import { COMPANIONS } from "./companion.js";
-import { PLUGIN_API, type PluginApi, refuseUnchecked, type SpecPlugin } from "./plugin.js";
+import {
+  PLUGIN_API,
+  PLUGIN_INTERFACE,
+  PLUGIN_INTERFACE_OLDEST,
+  type PluginApi,
+  refuseUnchecked,
+  type SpecPlugin,
+} from "./plugin.js";
 import { SECTIONS } from "./spec.js";
 
 /** Whether Smithable has a section or a companion file of this name: no plugin takes it. */
@@ -9,6 +16,40 @@ export const builtInKey = (key: string): boolean =>
   key === "smithable" ||
   SECTIONS.some((s) => s.key === key) ||
   COMPANIONS.some((c) => c.key === key);
+
+/**
+ * Why a plugin made for this version of the plugin interface is not run, or undefined when it is.
+ * `name` is how the message calls the plugin; `current` and `oldest` are the engine's own versions.
+ */
+export function versionRefusal(
+  made: unknown,
+  name: string,
+  current = PLUGIN_INTERFACE,
+  oldest = PLUGIN_INTERFACE_OLDEST,
+): string | undefined {
+  // A plugin written before there was a version says none.
+  const version = made === undefined ? 1 : made;
+  if (typeof version !== "number" || !Number.isInteger(version) || version < 1)
+    return `${name} has a \`for\` that is not a version of the plugin interface. It must be a whole number from 1 up, such as \`for: ${current}\`.`;
+  if (version > current)
+    return `${name} is made for version ${version} of the plugin interface; this Smithable has version ${current}. Update Smithable.`;
+  if (version < oldest)
+    return `${name} is made for version ${version} of the plugin interface; this Smithable runs version ${oldest} and later. What to change is under Breaking in Smithable's changelog, in the entry for version ${oldest} of the plugin interface.`;
+  return undefined;
+}
+
+/** What a factory returns. It runs before its `for` can be read, so an error in it says ours. */
+function made(factory: (api: PluginApi) => unknown, where: string): unknown {
+  try {
+    return factory(PLUGIN_API);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `${where}: the plugin's function failed: ${message} (This Smithable has version ${PLUGIN_INTERFACE} of the plugin interface.)`,
+      { cause: error },
+    );
+  }
+}
 
 /**
  * The plugin a module exported, checked to be one; `where` names the module in the error, and
@@ -21,12 +62,18 @@ export function resolvePlugin(
 ): SpecPlugin {
   const plugin =
     typeof exported === "function"
-      ? (exported as (api: PluginApi) => unknown)(PLUGIN_API)
+      ? made(exported as (api: PluginApi) => unknown, where)
       : exported;
   const p = plugin as Partial<SpecPlugin> | undefined;
+  // Before anything else is asked of it: another version's plugin may have another shape.
+  if (p && typeof p === "object") {
+    const key = typeof p.key === "string" ? p.key : folder;
+    const refusal = versionRefusal(p.for, key === undefined ? where : `The ${key} plugin`);
+    if (refusal) throw new Error(refusal);
+  }
   if (!p || typeof p !== "object" || typeof p.key !== "string" || !p.schema)
     throw new Error(
-      `${where} must export default { key, description, schema, expand?, patch?, generate?, operations?, summarize? }, or a function of the plugin API returning it.`,
+      `${where} must export default { for?, key, description, schema, expand?, patch?, generate?, operations?, summarize? }, or a function of the plugin API returning it.`,
     );
   for (const op of p.operations ?? [])
     if (typeof op.name !== "string" || !op.schema || typeof op.apply !== "function")
