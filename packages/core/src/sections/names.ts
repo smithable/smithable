@@ -1,4 +1,5 @@
 import type { ModelIR } from "../ir.js";
+import { camel, pascal, plural } from "../naming.js";
 
 /** Model names: PascalCase, e.g. "Customer", "InvoiceLine". */
 export const MODEL_NAME_PATTERN = /^[A-Z][A-Za-z0-9]*$/;
@@ -133,6 +134,41 @@ export function ownModelProblem(
   const better = Object.hasOwn(own, name) ? own[name] : undefined;
   if (!better) return undefined;
   return `Model name "${name}" is one the app uses itself: ${taken.includes(better) ? "choose another name" : `name the model "${better}"`}.`;
+}
+
+const list = (text: string): ReadonlySet<string> => new Set(text.split(" "));
+/** What an action's own file uses: no action may have these names. */
+const IN_ACTION_FILE = list(
+  "createServerFn currentViewer getRequestHeaders page w writeAllowed writer z",
+);
+/** What the page that lists an action uses: refused only for an action a page lists. */
+const IN_ACTION_PAGE = list(
+  "allows and app at auditLog back buttonVariants canCreate canDelete canWrite chosen count createFileRoute csvName csvOf db desc download eq fetching getHistory guardPage history importButton listQuery navigate newButton notFound optional pageAccess pageHead pageUi router row rows selectable selected setSelected size total useNavigate useRouter useRouterState useState user values viewer",
+);
+
+/**
+ * Whether the app uses this action's name itself: in the action's own file (`model` what it is on),
+ * or, `onPage`, in a page of the model's records that lists it.
+ */
+export function ownActionName(
+  name: string,
+  model: Pick<ModelIR, "name" | "trash"> | undefined,
+  onPage: boolean,
+): boolean {
+  if (IN_ACTION_FILE.has(name) || (onPage && IN_ACTION_PAGE.has(name))) return true;
+  if (!model) return false;
+  const one = camel(model.name);
+  if (name === `${one}Ui` || name === `${one}Schema`) return true;
+  const many = pascal(plural(model.name));
+  return (
+    onPage &&
+    [
+      ...["get", "update", "delete"].map((verb) => `${verb}${model.name}`),
+      ...["list", "delete", "import"].map((verb) => `${verb}${many}`),
+      ...(model.trash ? [`restore${many}`] : []),
+      ...["Access", "Data", "DeleteRule"].map((what) => `${one}${what}`),
+    ].includes(name)
+  );
 }
 
 /** The rule a name of this kind follows, as a sentence about `name`. */

@@ -4,13 +4,14 @@ import { followRenamed, lostValues } from "../condition.js";
 import { checkKeys, mapEntries, type ParseContext, readBoolean } from "../context.js";
 import { fieldsUsed, renameInFormula, renameTextInFormula } from "../formula.js";
 import "../ir.js";
-import type { ActionIR, ModelIR, StandardActionIR } from "../ir.js";
+import type { ActionIR, ModelIR, SpecIR, StandardActionIR } from "../ir.js";
 import { capitalize } from "../naming.js";
+import { pageModel } from "../patterns.js";
 import type { JsonSchema, SpecSection } from "../section.js";
 import "../suggest.js";
 import { actionOperations } from "./action-operations.js";
 import "./field-type.js";
-import { FIELD_NAME_PATTERN, nameRule, RESERVED_WORDS } from "./names.js";
+import { FIELD_NAME_PATTERN, nameRule, ownActionName, RESERVED_WORDS } from "./names.js";
 import { readSemanticText, TEXT_KEYS } from "./text.js";
 import { textSchema } from "./text-schema.js";
 
@@ -396,7 +397,6 @@ export const actionsSection: SpecSection<"actions"> = {
     if (node === undefined) return [];
     const actions: ActionIR[] = [];
     const entries = mapEntries(ctx, node, `"actions"`) ?? [];
-    const taken = new Set(entries.map((e) => e.key));
     for (const { key, keyNode, value } of entries) {
       if (!FIELD_NAME_PATTERN.test(key)) {
         ctx.error(keyNode, "invalid-name", nameRule("action", key));
@@ -405,30 +405,52 @@ export const actionsSection: SpecSection<"actions"> = {
       ctx.define("action", key);
       const action = readAction(ctx, key, keyNode, value, parsed.models ?? []);
       if (!action) continue;
-      // A name the app's code cannot take as its own (A 159): refused with a name that fits.
-      const models = (parsed.models ?? []).map((m) => m.name);
-      const clash = models.find((m) => m.charAt(0).toLowerCase() + m.slice(1) === key);
-      if (RESERVED_WORDS.has(key) || clash) {
-        const better = `${key}${("on" in action && action.on) || "Action"}`;
-        const fits =
-          !RESERVED_WORDS.has(better) &&
-          !taken.has(better) &&
-          !models.some((m) => m.charAt(0).toLowerCase() + m.slice(1) === better);
-        const why = clash
-          ? `is also the name of the model ${clash}`
-          : "is a word the code reserves";
-        ctx.error(
-          keyNode,
-          "invalid-name",
-          `Action name "${key}" ${why}: ${fits ? `name the action "${better}"` : "choose another name"}.`,
-        );
-      }
+      ctx.mark(`action:${key}`, keyNode);
       // Kept even when refused, so what refers to it finds it: the error alone stops the build.
       actions.push(action);
     }
     return actions;
   },
 };
+
+/**
+ * Refuses the action names the app's code cannot take as its own (A 159), each with one that fits:
+ * read after the pages, since most names the app uses itself are in a page that lists the action.
+ */
+export function checkActionNames(ctx: ParseContext, parsed: Partial<SpecIR>): void {
+  const models = parsed.models ?? [];
+  const actions = parsed.actions ?? [];
+  const lower = (name: string) => name.charAt(0).toLowerCase() + name.slice(1);
+  for (const action of actions) {
+    const on = "on" in action ? action.on : undefined;
+    const pages = (parsed.pages ?? []).filter((p) => p.actions?.includes(action.name));
+    const modelOf = (name: string | undefined) => models.find((m) => m.name === name);
+    const own = (name: string) =>
+      ownActionName(name, modelOf(on), false) ||
+      pages.some((p) => ownActionName(name, modelOf(pageModel(p)), true));
+    const modelNamed = (name: string) => models.find((m) => lower(m.name) === name)?.name;
+    const clash = modelNamed(action.name);
+    const why = clash
+      ? `is also the name of the model ${clash}`
+      : RESERVED_WORDS.has(action.name)
+        ? "is a word the code reserves"
+        : own(action.name)
+          ? "is one the app uses itself"
+          : undefined;
+    if (!why) continue;
+    const better = `${action.name}${on || "Action"}`;
+    const fits =
+      !RESERVED_WORDS.has(better) &&
+      !own(better) &&
+      !modelNamed(better) &&
+      !actions.some((a) => a.name === better);
+    ctx.error(
+      ctx.at(`action:${action.name}`),
+      "invalid-name",
+      `Action name "${action.name}" ${why}: ${fits ? `name the action "${better}"` : "choose another name"}.`,
+    );
+  }
+}
 
 function readAction(
   ctx: ParseContext,

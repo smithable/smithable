@@ -5,7 +5,7 @@ import { type Diagnostic, hasErrors } from "./diagnostics.js";
 import type { SpecIR } from "./ir.js";
 import { applyPlugins, type PluginAdditions, type SpecPlugin } from "./plugin.js";
 import type { SpecSection } from "./section.js";
-import { actionsSection } from "./sections/actions.js";
+import { actionsSection, checkActionNames } from "./sections/actions.js";
 import { appSection } from "./sections/app.js";
 import { incomingSection } from "./sections/incoming.js";
 import { modelsSection } from "./sections/models.js";
@@ -143,6 +143,7 @@ export function validateSpec(file: SpecFile, options: ValidateOptions = {}): Val
   unfilled(ctx, parsed);
   triggersReachable(ctx, parsed);
   withPayments(ctx, parsed);
+  checkActionNames(ctx, parsed);
   ctx.checkReferences(options.roles ? [] : ["role"]);
 
   if (hasErrors(ctx.diagnostics)) return done();

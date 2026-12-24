@@ -124,3 +124,39 @@ test("ownerId is refused where sign-in gives the record its owner, and only ther
     "  Item: { ownedBy: seller, fields: { name: string!, seller: User!, ownerId: string } }\n";
   expect(signedIn(owned)).toEqual([]);
 });
+
+const door = (name: string, listed: boolean, flags = "") =>
+  errors(
+    `  Door: { ${flags}fields: { name: string!, state: open | shut } }\n`,
+    `actions:\n  ${name}: { on: Door, set: { state: shut } }\npages:\n  doors: { crud: Door${listed ? `, actions: [${name}]` : ""} }\n`,
+  );
+const usedBy = (name: string) =>
+  `Action name "${name}" is one the app uses itself: name the action "${name}Door".`;
+
+test.each([
+  ..."row viewer db eq download count back user".split(" "),
+  ..."getDoor updateDoor deleteDoor deleteDoors listDoors importDoors".split(" "),
+  ..."doorAccess doorData doorDeleteRule".split(" "),
+])("an action named %s is refused where a page lists it, and only there", (name) => {
+  expect(door(name, true)).toEqual([usedBy(name)]);
+  expect(door(`${name}Door`, true)).toEqual([]);
+  expect(door(name, false)).toEqual([]);
+});
+
+test.each("page writer z doorUi doorSchema".split(" "))(
+  "an action named %s is refused wherever it is",
+  (name) => {
+    expect(door(name, true)).toEqual([usedBy(name)]);
+    expect(door(name, false)).toEqual([usedBy(name)]);
+  },
+);
+
+test("restoring many is the app's own only for a model with a trash", () => {
+  expect(door("restoreDoors", true)).toEqual([]);
+  expect(door("restoreDoors", true, "trash: true, ")).toEqual([usedBy("restoreDoors")]);
+});
+
+test("what an app does is an ordinary name", () => {
+  for (const name of "approve archive close edit open pay restore send submit".split(" "))
+    expect(door(name, true)).toEqual([]);
+});
