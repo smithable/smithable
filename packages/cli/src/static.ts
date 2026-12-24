@@ -7,8 +7,18 @@
 // them in light and in dark and at common widths. Nothing is interactive: the look only.
 // Needs Playwright: the app's own (its smoke test has it), else one installed globally.
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { FRAME_RUNTIME } from "./frame-runtime.js";
@@ -420,6 +430,54 @@ interface StaticBrowser {
   close(): Promise<void>;
 }
 
+/**
+ * What stands in the way of replacing `out`: the first file in it that an earlier export did not
+ * write, or `out` itself when it is no folder. Undefined when it is absent, empty or only an
+ * export: its index page, its start.json, and under frames/ the pages start.json lists and what
+ * they use.
+ */
+export function notAnExport(out: string): string | undefined {
+  if (!existsSync(out)) return undefined;
+  if (!statSync(out).isDirectory()) return out;
+  let pages: string[] | undefined;
+  try {
+    const start = JSON.parse(readFileSync(join(out, "start.json"), "utf8"));
+    pages = start.frames.map((frame: { path: string }) => frame.path.slice(1));
+  } catch {}
+  // Without its list of pages nothing in the folder is known to be an export's.
+  const own = (path: string) =>
+    pages !== undefined &&
+    (["index.html", "start.json", "frames/frame.js", ...pages].includes(path) ||
+      /^frames\/(app-[0-9a-f]{12}\.css|assets\/[0-9a-f]{12}\.\w+)$/.test(path));
+  const look = (folder: string): string | undefined => {
+    for (const entry of readdirSync(join(out, folder), { withFileTypes: true })) {
+      const path = folder ? `${folder}/${entry.name}` : entry.name;
+      // The Finder's own file, there once somebody has looked at the folder.
+      if (entry.name === ".DS_Store") continue;
+      if (entry.isDirectory() && (path === "frames" || path === "frames/assets")) {
+        const found = look(path);
+        if (found) return found;
+      } else if (!entry.isFile() || !own(path)) return join(out, path);
+    }
+    return undefined;
+  };
+  return look("");
+}
+
+/** Puts the folder `fresh` where `out` is; when that fails, what was there is back. */
+function swapIn(fresh: string, out: string) {
+  if (!existsSync(out)) return renameSync(fresh, out);
+  const old = `${fresh}-old`;
+  renameSync(out, old);
+  try {
+    renameSync(fresh, out);
+  } catch (error) {
+    renameSync(old, out);
+    throw error;
+  }
+  rmSync(old, { recursive: true, force: true });
+}
+
 export async function staticPages(
   dir: string,
   io: Io,
@@ -446,7 +504,20 @@ export async function staticPages(
     );
     return 1;
   }
-  const out = resolve(options.out ?? join(app, "data", "static"));
+  const named = resolve(options.out ?? join(app, "data", "static"));
+  // A link's own folder is the one replaced, and the link stays.
+  const out = existsSync(named) ? realpathSync(named) : named;
+  const refused = () => {
+    const found = notAnExport(out);
+    if (found)
+      io.err(
+        `${out} was left as it is: ${found} is not from an earlier export. Name a new or an empty folder with --out.\n`,
+      );
+    return found !== undefined;
+  };
+  if (refused()) return 1;
+  // Saved beside the folder and put in its place when done: until then an earlier export stays.
+  const fresh = `${out}.new-${randomUUID().slice(0, 8)}`;
   const started = await startApp(app, io, (base) => io.out(`Starting the app at ${base}…\n`));
   if (!started) return 1;
   const { base } = started;
@@ -469,25 +540,33 @@ export async function staticPages(
           await new Promise((done) => setTimeout(done, 200));
         }
       }
-      rmSync(out, { recursive: true, force: true });
-      const saved = await savePages(page, base, out, staticFrames(ir.pages, options.states), {
+      const saved = await savePages(page, base, fresh, staticFrames(ir.pages, options.states), {
         imports: true,
       });
+      const leftOut = saved.skipped.map(({ label, reason }) => `Left out ${label}: ${reason}.\n`);
+      if (saved.frames.length === 0) {
+        io.err(`${leftOut.join("")}No page could be saved, so nothing was written to ${out}.\n`);
+        return 1;
+      }
       writeFileSync(
-        join(out, "start.json"),
+        join(fresh, "start.json"),
         `${JSON.stringify({ frames: saved.frames }, null, 2)}\n`,
       );
-      writeFileSync(join(out, "index.html"), indexPage(ir.app.name, saved.frames));
+      writeFileSync(join(fresh, "index.html"), indexPage(ir.app.name, saved.frames));
+      // Looked at again: saving takes a while, and a file may have been put there meanwhile.
+      if (refused()) return 1;
+      swapIn(fresh, out);
       io.out(
         `Saved ${saved.frames.length} pages and ${saved.assets} files into ${out} (as ${role}). Open ${join(out, "index.html")}.\n`,
       );
-      for (const { label, reason } of saved.skipped) io.out(`Left out ${label}: ${reason}.\n`);
+      for (const line of leftOut) io.out(line);
       return 0;
     } finally {
       await browser.close();
     }
   } finally {
     started.stop();
+    rmSync(fresh, { recursive: true, force: true });
   }
 }
 
