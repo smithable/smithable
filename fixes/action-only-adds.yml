@@ -1,0 +1,8 @@
+id: action-only-adds
+title: An action that only adds a related record failed each time it was run, unless its model had an owner field of its own.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [section:actions]
+migration: none
