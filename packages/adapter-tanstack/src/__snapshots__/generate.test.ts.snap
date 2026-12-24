@@ -141827,6 +141827,7 @@ import { ROLE_LABELS } from "#/generated/roles";
 import { AccessDenied, check, personOf, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
 import { sendMail } from "#/kit/mail";
+import { fits } from "#/kit/model";
 import { w } from "#/kit/words";
 
 export const ROLES = ["admin", "agent"] as const;
@@ -142028,7 +142029,7 @@ export interface UserUse {
 export function usesOf(viewer: Viewer | null, userId: string): UserUse[] {
   manager(viewer);
   const uses: UserUse[] = [
-    { model: "SupportCase", field: "assignee", noun: ["support case", "support cases"], required: false, count: db.select({ n: count() }).from(schema.supportCases).where(eq(schema.supportCases.assigneeId, userId)).get()?.n ?? 0 },
+    { model: "SupportCase", field: "assignee", noun: ["support case", "support cases"], required: db.query.supportCases.findMany({ where: (t, { eq }) => eq(t.assigneeId, userId) }).sync().some((r) => fits({ status: ["inProgress", "closed"] }, r)), count: db.select({ n: count() }).from(schema.supportCases).where(eq(schema.supportCases.assigneeId, userId)).get()?.n ?? 0 },
     { model: "SupportCase", field: null, noun: ["support case", "support cases"], required: false, count: db.select({ n: count() }).from(schema.supportCases).where(eq(schema.supportCases.ownerId, userId)).get()?.n ?? 0 },
     { model: "Message", field: "agent", noun: ["message", "messages"], required: false, count: db.select({ n: count() }).from(schema.messages).where(eq(schema.messages.agentId, userId)).get()?.n ?? 0 },
     { model: "Message", field: null, noun: ["message", "messages"], required: false, count: db.select({ n: count() }).from(schema.messages).where(eq(schema.messages.ownerId, userId)).get()?.n ?? 0 },
@@ -142040,7 +142041,8 @@ export function usesOf(viewer: Viewer | null, userId: string): UserUse[] {
  * Removes a user: they can no longer sign in and their sessions end. What names them (a
  * reference, the records that are theirs, in the trash too) goes to the heir, another member,
  * in the same transaction; without one, what may be empty is cleared and a required reference
- * (a record they are the account manager of, say) refuses the removal. Never yourself or the
+ * (a record they are the account manager of, say) refuses the removal, also one required as the
+ * record is now. Never yourself or the
  * last administrator.
  */
 export async function removeUser(viewer: Viewer | null, userId: string, heirId?: string): Promise<void> {
@@ -142062,6 +142064,8 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
     throw new Error("The last administrator cannot be removed.");
   try {
     db.transaction((tx) => {
+      if (!heir && tx.query.supportCases.findMany({ where: (t, { eq }) => eq(t.assigneeId, userId) }).sync().some((r) => fits({ status: ["inProgress", "closed"] }, r)))
+        throw new Error(\`\${target.name} is still named in records: choose someone to give them to.\`);
 
       {
         const moved = tx.update(schema.supportCases).set({ assigneeId: heir?.id ?? null }).where(eq(schema.supportCases.assigneeId, userId)).returning({ id: schema.supportCases.id }).all();
@@ -145101,7 +145105,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/use/support-case.server.ts": "df484f3f generated",
   "src/generated/use/together.server.ts": "b446c2f7 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "41f53328 generated",
+  "src/generated/users.server.ts": "05862c4c generated",
   "src/generated/users.test.ts": "a153d273 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "c35240f4 kit",

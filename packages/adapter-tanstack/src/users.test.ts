@@ -174,3 +174,47 @@ test("a removed or demoted manager's invitations are withdrawn with them", () =>
   const remove = server.slice(server.indexOf("export async function removeUser"));
   expect(remove.indexOf("invitation.invitedById")).toBeLessThan(remove.indexOf("tx.delete(user)"));
 });
+
+test("a person whom records must name as they are now is not removed without someone to give them to", () => {
+  const server = (fields: string) => {
+    const read = validateSpec({
+      path: "smithable.yml",
+      text: spec
+        .replace("fields: { name: string!, manager: User }", `fields: { name: string!, ${fields} }`)
+        .replace(
+          "pages:\n",
+          "  Line:\n    fields: { customer: Customer!, amount: int! }\npages:\n",
+        ),
+    });
+    expect(read.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const auth = validateAuth({ path: "smithable.auth.yml", text: OPEN }, read.ir as SpecIR)
+      .auth as AuthIR;
+    const app = generateApp(read.ir as SpecIR, {
+      smithableVersion: "0.0.0",
+      auth,
+      content: emptyContent(),
+    });
+    return file(app, "src/generated/users.server.ts");
+  };
+  const held = server(
+    "status: open | closed, manager: { type: User, required: { status: [closed] } }",
+  );
+  const rows = (q: string) =>
+    `${q}.query.customers.findMany({ where: (t, { eq }) => eq(t.managerId, userId) }).sync().some((r) => fits({ status: ["closed"] }, r))`;
+  // The dialog waits for the choice, and the removal checks again in its own transaction, before it clears.
+  expect(held).toContain(`required: ${rows("db")}, count:`);
+  const remove = held.slice(held.indexOf("export async function removeUser"));
+  expect(remove).toContain(`if (!heir && ${rows("tx")})`);
+  expect(remove.indexOf("if (!heir &&")).toBeLessThan(
+    remove.indexOf("managerId: heir?.id ?? null"),
+  );
+  // A condition on a computed field is read with its formula and the lists that one reads.
+  const computed = server(
+    'lines: "Line[]", big: { type: bool, formula: SUM(lines.amount) > 100 }, manager: { type: User, required: { big: true } }',
+  );
+  expect(computed).toContain("with: { lines: true } }).sync().some((r) => fits(");
+  expect(computed).toContain("{ ...r, big: customerFormulas.big(r) }");
+  expect(computed).toContain('import { customerFormulas } from "./customer.formulas";');
+  // An app without such a field has none of it.
+  expect(server("manager: User")).not.toMatch(/fits|if \(!heir &&/);
+});

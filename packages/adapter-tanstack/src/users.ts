@@ -1,15 +1,40 @@
 // Part of the TanStack adapter's generator (generate.ts), split out by concern (C7).
 import {
   type AuthIR,
+  type FieldIR,
   GRANT_KEYS,
   humanize,
+  type ModelIR,
   type RoleGrants,
   type SpecIR,
   USER_MODEL,
 } from "@smithable/core";
 import { hasSignIn, roleLabels } from "./auth.js";
+import { liveListWith, windowedLists } from "./data.js";
+import { aggregatedLists, formulasModule, formulasName } from "./formulas.js";
 import { hasKeys } from "./keys.js";
-import { creatorOwned, HEADER, literal, type Texts, tableRef } from "./shared.js";
+import { creatorOwned, HEADER, literal, names, type Texts, tableRef } from "./shared.js";
+
+/**
+ * Whether records that name a person must name someone as they are now: a field required by a
+ * condition (a closed case's assignee), read as the record's own checks read it, in the trash too.
+ */
+function heldBy(model: ModelIR, field: FieldIR, ir: SpecIR, t: Texts) {
+  const condition = field.requiredWhen ?? {};
+  const computed = model.fields.filter((f) => f.formula && f.name in condition);
+  const lists = computed.length
+    ? aggregatedLists(model).map((list) => liveListWith(model, list, ir))
+    : [];
+  const row = computed.length
+    ? `{ ...r, ${computed.map((f) => `${f.name}: ${formulasName(model)}.${f.name}(r)`).join(", ")} }`
+    : "r";
+  return {
+    code: (q: string) =>
+      `${q}.query.${names(model, t).tableKey}.findMany({ where: (t, { eq }) => eq(t.${field.name}Id, userId)${lists.length ? `, with: { ${lists.join(", ")} }` : ""} }).sync().some((r) => fits(${literal(condition)}, ${row}))`,
+    formulas: computed.length ? model : undefined,
+    windowed: computed.length > 0 && windowedLists(model, ir),
+  };
+}
 
 /**
  * Every column that names a person: each reference to a user, and a record's owner. Removing a
@@ -26,13 +51,14 @@ function userUses(ir: SpecIR, auth: AuthIR, t: Texts) {
               column: `${f.name}Id`,
               field: (t.field(model, f).label ?? humanize(f.name)).toLowerCase() as string | null,
               required: f.required,
+              ...(f.requiredWhen ? { held: heldBy(model, f, ir, t) } : {}),
             },
           ]
         : [],
     );
     const owner =
       hasSignIn(auth) && creatorOwned(model)
-        ? [{ column: "ownerId", field: null, required: false }]
+        ? [{ column: "ownerId", field: null, required: false, held: undefined }]
         : [];
     return [...refs, ...owner].map((use) => ({
       ...use,
@@ -95,6 +121,8 @@ export function grantable(auth: AuthIR): Record<string, string[]> {
 export function usersServerModule(ir: SpecIR, auth: AuthIR, t: Texts, sampled = false): string {
   const roles = auth.roles.map((r) => r.name);
   const uses = userUses(ir, auth, t);
+  const held = uses.flatMap((u) => u.held ?? []);
+  const worked = [...new Set(held.flatMap((h) => h.formulas ?? []))];
   return `${HEADER}// Who has access: the users and the open invitations, and what an administrator does with them.
 // Server-only. The users page's server functions pass the viewer; nothing here trusts the client.
 import { randomBytes, randomUUID } from "node:crypto";
@@ -102,12 +130,12 @@ import { getRequestUrl } from "@tanstack/react-start/server";
 import { ${hasKeys(ir, auth) ? "and, asc, count, eq, isNull" : "asc, count, eq"} } from "drizzle-orm";
 import { db } from "#/db";
 import { ${hasKeys(ir, auth) ? "apiKey, invitation, user" : "invitation, user"} } from "#/db/schema";${uses.length ? '\nimport * as schema from "#/db/schema";' : ""}
-import { app } from "#/generated/app";
+import { app } from "#/generated/app";${worked.map((m) => `\nimport { ${formulasName(m)} } from "${formulasModule(m)}";`).join("")}
 import { pageAccess } from "#/generated/pages";${sampled ? '\nimport { SAMPLE_PEOPLE } from "#/generated/people";' : ""}
 import { ROLE_LABELS } from "#/generated/roles";
 import { AccessDenied, check, personOf, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
-import { sendMail } from "#/kit/mail";
+import { sendMail } from "#/kit/mail";${held.length ? '\nimport { fits } from "#/kit/model";' : ""}${held.some((h) => h.windowed) ? '\nimport { requestNow } from "#/kit/trace.server";' : ""}
 import { w } from "#/kit/words";
 
 export const ROLES = ${literal(roles)} as const;
@@ -325,7 +353,7 @@ export function usesOf(viewer: Viewer | null, userId: string): UserUse[] {
 ${uses
   .map(
     (u) =>
-      `    { model: ${JSON.stringify(u.model)}, field: ${JSON.stringify(u.field)}, noun: ${literal(u.noun)}, required: ${u.required}, count: db.select({ n: count() }).from(${u.table}).where(eq(${u.table}.${u.column}, userId)).get()?.n ?? 0 },`,
+      `    { model: ${JSON.stringify(u.model)}, field: ${JSON.stringify(u.field)}, noun: ${literal(u.noun)}, required: ${u.held?.code("db") ?? u.required}, count: db.select({ n: count() }).from(${u.table}).where(eq(${u.table}.${u.column}, userId)).get()?.n ?? 0 },`,
   )
   .join("\n")}
   ];
@@ -336,7 +364,7 @@ ${uses
  * Removes a user: they can no longer sign in and their sessions end. What names them (a
  * reference, the records that are theirs, in the trash too) goes to the heir, another member,
  * in the same transaction; without one, what may be empty is cleared and a required reference
- * (a record they are the account manager of, say) refuses the removal. Never yourself or the
+ * (a record they are the account manager of, say) refuses the removal${held.length ? ", also one required as the\n * record is now" : ""}. Never yourself or the
  * last administrator.
  */
 export async function removeUser(viewer: Viewer | null, userId: string, heirId?: string): Promise<void> {
@@ -368,6 +396,12 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
         .returning()
         .all())
         audit(tx, by, { action: "key revoked", details: { name: key.name, role: key.role, why: "its maker was removed" } });`
+        : ""
+    }${
+      held.length
+        ? `
+      if (!heir && ${held.length > 1 ? `(${held.map((h) => h.code("tx")).join(" ||\n        ")})` : held[0]?.code("tx")})
+        throw new Error(\`\${target.name} is still named in records: choose someone to give them to.\`);`
         : ""
     }
 ${uses
