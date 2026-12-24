@@ -102,6 +102,31 @@ test("an app's time zone is one the runtime knows, with the nearest one suggeste
   expect(app("Nowhere/At-all").diagnostics.map((d) => d.code)).toEqual(["invalid-timezone"]);
 });
 
+test("a time zone that is an offset works, with a warning to name a place", () => {
+  const app = (timezone: string) =>
+    validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1\napp:\n  name: Shop\n  timezone: "${timezone}"\n`,
+    });
+  for (const offset of ["+03:00", "-05:00", "+0300", "+03"]) {
+    const { ir, diagnostics } = app(offset);
+    expect(ir?.app.timezone).toBe(offset);
+    expect(diagnostics).toMatchObject([
+      {
+        severity: "warning",
+        code: "timezone-offset",
+        line: 4,
+        message: expect.stringContaining(`"${offset}"`),
+        hint: expect.stringContaining("Name a place"),
+      },
+    ]);
+  }
+  for (const zone of ["UTC", "Europe/Kyiv"]) {
+    expect(app(zone).ir?.app.timezone).toBe(zone);
+    expect(app(zone).diagnostics).toEqual([]);
+  }
+});
+
 describe("advice: notes with the operation that does what they say", () => {
   const read = (models: string, pages = "  cases: { crud: SupportCase }\n") =>
     validateSpec({
