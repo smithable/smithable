@@ -86,7 +86,8 @@ payments:
   grammar.
 - **`paid.set`** gives fields of the record their values when the payment succeeds, with the
   values `set` takes in a standard action (literals and formulas; nothing asked, since nobody is
-  there to answer). It runs as the app, like a timer's action, so it needs no role's write right.
+  there to answer). A formula reads the record with its totals, so the lists they add up are read
+  with it. It runs as the app, like a timer's action, so it needs no role's write right.
   It may be left out: every payment made through the provider has its Payment line (§3.3).
 - **`refund`**, optional, names the roles that may refund (admins always may when it is there)
   and, optionally, a condition on the record. Without it the app offers no refund; the owner
