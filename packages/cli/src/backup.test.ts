@@ -26,6 +26,8 @@ test("restore takes the newest backup, not a stray folder that sorts after the t
   // An earlier `--to <folder>/acme-crm` nests a folder of the app's name: not a backup.
   mkdirSync(join(root, "store", "acme-crm", "acme-crm", "20261003-120000"), { recursive: true });
   const io = { out: () => {}, err: () => {} };
+  const real = await vi.importActual<typeof import("node:child_process")>("node:child_process");
+  subprocess.run.mockImplementation(real.spawnSync);
   expect(await restore(project, io, { from: join(root, "store") })).toBe(0);
   expect(readFileSync(join(project, "data", "db", "app.db"), "utf8")).toBe("new");
 });
@@ -143,5 +145,5 @@ test.each(["stop", "run", "start"])("restore checks Docker %s failure", async (f
   expect(io.out).not.toHaveBeenCalled();
   expect(io.err.mock.calls.flat().join("")).toContain(`Docker ${failed} failed`);
   if (failed === "stop") expect(calls).not.toContain("run");
-  if (failed === "run") expect(calls).not.toContain("start");
+  expect(calls.at(-1)).toBe("start");
 });

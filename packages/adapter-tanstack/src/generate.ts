@@ -752,7 +752,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
           ]
         : []),
       ...(liveModels(ir, auth).length
-        ? [generated("src/routes/events.ts", liveRoute(ir, t, liveModels(ir, auth)))]
+        ? [generated("src/routes/api/live.ts", liveRoute(ir, t, liveModels(ir, auth)))]
         : []),
       generated(
         "src/routes/__root.tsx",

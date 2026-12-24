@@ -816,6 +816,9 @@ export function dataModule(
   const articleDates = ir.pages.flatMap((p) =>
     p.pattern.kind === "articles" && p.pattern.model === model.name ? [p.pattern.date ?? ""] : [],
   );
+  const addressed = ir.pages.some(
+    (p) => p.pattern.kind === "articles" && p.pattern.model === model.name && p.pattern.address,
+  );
   // A settings or onboarding page shows the viewer's one record: it reads only that row.
   const single = ir.pages.some(
     (p) =>
@@ -1195,7 +1198,10 @@ export function dataModule(
     ),
   ];
   if (wanted.some((c) => c.startsWith("or("))) drizzle.push("isNull", "or");
-  if (articleDates.length) drizzle.push("and", "eq", "gt", "isNotNull", "isNull", "lt", "or");
+  // What articleFunctions() reads: by number alone, or also by an address or a date.
+  if (articleDates.length) drizzle.push("eq", "gt");
+  if (addressed || articleDates.some(Boolean)) drizzle.push("isNull", "or");
+  if (articleDates.some(Boolean)) drizzle.push("isNotNull");
   if (group.length) drizzle.push("count");
   if ((group.length && [...members, ...loose].some((m) => m.trash)) || roots.length)
     drizzle.push("isNull");

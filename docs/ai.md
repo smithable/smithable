@@ -26,6 +26,7 @@ Any OpenAI-compatible server on your machine works. With [Ollama](https://ollama
 ollama pull qwen2.5:7b
 export SMITHABLE_LOCAL_MODEL=qwen2.5:7b
 # export SMITHABLE_LOCAL_URL=http://localhost:11434/v1   # the default
+# export SMITHABLE_LOCAL_LOCATION=local  # or eu, elsewhere; needed when the address is neither this machine nor a private network
 ```
 
 Measured on a laptop without a GPU (WSL, 8 cores, 16 GB): `qwen2.5:7b` answers a request in one to two minutes and did 6 of the 7 benchmark tasks ([report](benchmarks/m12-report.md)), with nothing leaving the machine. With a GPU, or a smaller model such as `qwen2.5:3b`, it is much faster. To make sure no other model is used, set `SMITHABLE_AI_POLICY=local-only`.
@@ -34,15 +35,17 @@ A local model's answer is streamed, so a slow one is not cut off while it still 
 
 ## The Smithable model (tier 2)
 
-An open model on an EU-hosted, OpenAI-compatible endpoint, for example Mistral:
+An open model on an OpenAI-compatible endpoint, for example Mistral's in the EU:
 
 ```bash
 export SMITHABLE_MODEL=mistral-small-latest
-export SMITHABLE_MODEL_URL=https://api.mistral.ai/v1
+export SMITHABLE_MODEL_URL=https://api.eu.mistral.ai/v1
 export SMITHABLE_MODEL_KEY=…
 export SMITHABLE_MODEL_PRICE=0.1/0.3        # euros per million input/output tokens, for the change trace
-# export SMITHABLE_MODEL_LOCATION=elsewhere  # if the endpoint is not in the EU
+export SMITHABLE_MODEL_LOCATION=eu          # or elsewhere, if the endpoint is not in the EU
 ```
+
+`SMITHABLE_MODEL_LOCATION` is `eu` or `elsewhere`. Not set, or any other word, means unknown, and a model whose location is unknown is used only under `best-available` ([Policy](#policy)); otherwise the refusal names the setting. One address needs no word: `https://api.eu.mistral.ai`, Mistral's [regional endpoint](https://docs.mistral.ai/studio-api/regional-inference) for processing in the EU, at a somewhat higher price. For its global endpoint, `api.mistral.ai`, Mistral commits to no location, so that one is `elsewhere`.
 
 A gateway of your own may have a stronger model behind the same address: Smithable sends the header `X-Smithable-Repair: 1` when an answer could not be used. Say which model that is and where it runs, and a request the first model gives up on is asked there once more:
 
@@ -103,6 +106,7 @@ Some requests need code, not an operation: ranking customers by churn risk, a cu
 export SMITHABLE_CODER=claude-code         # Claude Code, headless in the project
 export SMITHABLE_CODER_MODEL=sonnet        # optional
 export SMITHABLE_AI_POLICY=allow:claude-code,smithable  # Claude runs outside the EU: allow it
+export SMITHABLE_MODEL_LOCATION=eu         # or elsewhere: a list, too, takes the Smithable model only when this is said
 smithable code query:churnRisk "rank by days since the last order"
 ```
 
@@ -175,9 +179,11 @@ For a section of `smithable.yml` Smithable does not know, `smithable teach <sect
 | Policy | Allowed |
 |---|---|
 | `best-available` (default) | Any configured model, the cheapest capable one first |
-| `eu-only` | Local models and EU-hosted ones |
-| `local-only` | Only models on this machine |
-| `allow:local,smithable` | Only the named providers |
+| `eu-only` | Local models and EU-hosted ones, each known to be so |
+| `local-only` | Only models on this machine or a private network |
+| `allow:local,smithable` | Only the named providers, wherever they run, once their location is said |
+
+Where a model runs is what its location setting says (`SMITHABLE_MODEL_LOCATION`, `SMITHABLE_LOCAL_LOCATION`). A local model counts as local without one when its address is this machine or a private network: `localhost`, a private number such as `192.168.1.20`, a name without a dot such as `ollama`, or one ending in `.local`, `.internal` or `.home.arpa`. Any other address needs its location said. A model whose location nobody said is unknown, and only `best-available` uses it: `eu-only`, `local-only` and an `allow:` list that names it refuse it until the setting is there, and say which one.
 
 A request worded like an everyday change ("Customers should have a phone number", "Only admins may delete customers", "Show orders first in the menu") becomes operations without any model, in milliseconds and offline; anything that does not resolve to exactly one model, field or page goes to the cheapest allowed tier first. A model gets four chances to repair an answer that does not apply; after that, or when it says no operation can do it while a stronger model is allowed, the request goes to the next tier. An unclear request gets a question back instead of a guess, and a request that needs custom code is said to need it.
 

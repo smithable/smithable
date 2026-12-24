@@ -1,0 +1,8 @@
+id: renamed-names
+title: After a kind of record or a field was renamed, what the app keeps beside its records (activity, mail threads, number series and more) stayed under the old name.
+severity: fix
+exposure: What an app keeps beside its records did not follow a rename.
+introduced: unknown
+affects:
+  features: [any]
+migration: additive

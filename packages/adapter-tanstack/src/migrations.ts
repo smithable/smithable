@@ -138,16 +138,187 @@ export function choiceValueSql(model: string, field: string, from: string, to: s
   return `UPDATE \`${table}\` SET \`${column}\` = ${to ? quoted(to) : "NULL"} WHERE \`${column}\` = ${quoted(from)};\n`;
 }
 
-/** SQL for a custom migration that renames a field's column, keeping its data. */
+/**
+ * The kit's tables whose rows name a kind of record in `model`, and with `field` one of its fields:
+ * a rename carries them along. A new table of the kit with such a column belongs here
+ * (the CLI's carried-names.test.ts looks). A number's counter has both names in its key (`sequences`), and the
+ * audit log names fields in its lists as well.
+ */
+export const NAMING_TABLES: Record<string, { field?: true }> = {
+  file_reviews: { field: true },
+  uploads: { field: true },
+  sent_documents: {},
+  record_links: {},
+  mail_threads: {},
+  outgoing_mail: {},
+  outgoing_call: {},
+  outgoing_push: {},
+  outgoing_sms: {},
+  audit_log: {},
+};
+
+/** The line a rename's migration has before the kit's rows, which says that they were carried. */
+export const CARRIED = "-- The rows the app keeps about it follow.";
+
+const text = (value: string) => `'${value.replaceAll("'", "''")}'`;
+
+/** The kit's own table of that name in the snapshot, not a kind's (every kind has updated_at). */
+function kitTable(snapshot: Snapshot, table: string) {
+  const columns = snapshot.tables[table]?.columns;
+  return columns && !columns.updated_at ? columns : undefined;
+}
+
+/** The counters that `where` picks, whose keys all begin with `from`, under `to` in its place. */
+function moveCounters(from: string, to: string, where: string): string[] {
+  return [
+    // A number is never given twice: of two counters, the one that is ahead.
+    `INSERT INTO \`sequences\` (\`key\`, \`last\`) SELECT ${text(to)} || substr(\`key\`, ${from.length + 1}), \`last\` FROM \`sequences\` WHERE ${where} ON CONFLICT (\`key\`) DO UPDATE SET \`last\` = max(\`last\`, excluded.\`last\`);`,
+    `DELETE FROM \`sequences\` WHERE ${where};`,
+  ];
+}
+
+/**
+ * The records a merge's line lists (`$.moved`, …), those that `which` changed by `into`. The list is
+ * read again with json(): not every SQLite still knows a subquery's result as JSON, and one that does
+ * not would write it as a text.
+ */
+const mergedLists = (lists: string[], which: string, into: string) =>
+  lists.map(
+    (list) =>
+      `UPDATE \`audit_log\` SET \`details\` = json_set(\`details\`, '$.${list}', json((SELECT json_group_array(json(CASE WHEN ${which} THEN ${into} ELSE \`value\` END)) FROM json_each(\`audit_log\`.\`details\`, '$.${list}')))) WHERE \`action\` = 'merged' AND EXISTS (SELECT 1 FROM json_each(\`audit_log\`.\`details\`, '$.${list}') WHERE ${which});`,
+  );
+
+/** The statements that give the kit's rows about the kind `from` the name `to`. */
+export function carryModelSql(snapshotJson: string, from: string, to: string): string[] {
+  const snapshot = JSON.parse(snapshotJson) as Snapshot;
+  const lines = Object.keys(NAMING_TABLES)
+    .filter((table) => kitTable(snapshot, table)?.model)
+    .map(
+      (table) => `UPDATE \`${table}\` SET \`model\` = ${text(to)} WHERE \`model\` = ${text(from)};`,
+    );
+  if (kitTable(snapshot, "sequences"))
+    lines.push(
+      ...moveCounters(
+        `${from}.`,
+        `${to}.`,
+        `substr(\`key\`, 1, ${from.length + 1}) = ${text(`${from}.`)}`,
+      ),
+    );
+  if (kitTable(snapshot, "audit_log")?.details)
+    lines.push(
+      ...mergedLists(
+        ["moved", "trashed", "cleared"],
+        `json_extract(\`value\`, '$.model') = ${text(from)}`,
+        `json_set(\`value\`, '$.model', ${text(to)})`,
+      ),
+    );
+  return lines;
+}
+
+/**
+ * The statements that give the kit's rows about the field `from` of `model` the name `to`. With
+ * `anyCase` the old name is known by its letters alone: a column's name does not say which were
+ * capitals (`cv_url` was cvUrl or cvURL). A merge's old and new values are found by the exact name.
+ */
+export function carryFieldSql(
+  snapshotJson: string,
+  model: string,
+  from: string,
+  to: string,
+  { reference = false, anyCase = false } = {},
+): string[] {
+  const snapshot = JSON.parse(snapshotJson) as Snapshot;
+  const is = (value: string, name: string) =>
+    anyCase ? `lower(${value}) = ${text(name.toLowerCase())}` : `${value} = ${text(name)}`;
+  const lines = Object.entries(NAMING_TABLES)
+    .filter(([table, names]) => names.field && kitTable(snapshot, table)?.field)
+    .map(
+      ([table]) =>
+        `UPDATE \`${table}\` SET \`field\` = ${text(to)} WHERE \`model\` = ${text(model)} AND ${is("`field`", from)};`,
+    );
+  const key = `${model}.${from}`;
+  if (kitTable(snapshot, "sequences"))
+    // One counter, or one per owner: "Order.number", "Order.number:<owner id>".
+    lines.push(
+      ...moveCounters(
+        key,
+        `${model}.${to}`,
+        `${is(`substr(\`key\`, 1, ${key.length})`, key)} AND substr(\`key\`, ${key.length + 1}, 1) IN ('', ':')`,
+      ),
+    );
+  const audit = kitTable(snapshot, "audit_log");
+  // The log has a reference by its key in the app's code: customerId.
+  const [was, now] = reference ? [`${from}Id`, `${to}Id`] : [from, to];
+  if (audit?.fields)
+    lines.push(
+      `UPDATE \`audit_log\` SET \`fields\` = (SELECT json_group_array(CASE WHEN ${is("`value`", was)} THEN ${text(now)} ELSE \`value\` END) FROM json_each(\`audit_log\`.\`fields\`)) WHERE \`model\` = ${text(model)} AND EXISTS (SELECT 1 FROM json_each(\`audit_log\`.\`fields\`) WHERE ${is("`value`", was)});`,
+    );
+  if (audit?.details) {
+    lines.push(
+      ...mergedLists(
+        ["moved", "cleared"],
+        `json_extract(\`value\`, '$.model') = ${text(model)} AND ${is("json_extract(`value`, '$.key')", was)}`,
+        `json_set(\`value\`, '$.key', ${text(now)})`,
+      ),
+      // What a merge changed on the record it kept, by field.
+      ...["before", "after"].map(
+        (side) =>
+          `UPDATE \`audit_log\` SET \`details\` = json_remove(json_set(\`details\`, '$.${side}.${now}', json(\`details\` -> '$.${side}.${was}')), '$.${side}.${was}') WHERE \`action\` = 'merged' AND \`model\` = ${text(model)} AND json_type(\`details\`, '$.${side}.${was}') IS NOT NULL;`,
+      ),
+    );
+  }
+  return lines;
+}
+
+/**
+ * What the app does with the links to a record when it is trashed or removed, for the records of
+ * `model` that were so while the kit's rows had another name and it found none: open links end, and
+ * a removed record's copies and links go. A person's withdrawal that found none left no trace.
+ */
+export function endLeftLinksSql(snapshotJson: string, model: string): string[] {
+  const snapshot = JSON.parse(snapshotJson) as Snapshot;
+  const { table } = columnOf(model, "id");
+  const records = snapshot.tables[table]?.columns;
+  if (!records || !kitTable(snapshot, "sent_documents") || !kitTable(snapshot, "record_links"))
+    return [];
+  const of = (which: string) => `\`model\` = ${text(model)} AND \`record_id\` ${which}`;
+  const links = (which: string) =>
+    `(\`document_id\` IN (SELECT \`id\` FROM \`sent_documents\` WHERE ${of(which)}) OR (\`kind\` = 'pay' AND ${of(which)}))`;
+  const trashed = `IN (SELECT \`id\` FROM \`${table}\` WHERE \`deleted_at\` IS NOT NULL)`;
+  const removed = `NOT IN (SELECT \`id\` FROM \`${table}\`)`;
+  return [
+    ...(records.deleted_at
+      ? [
+          `UPDATE \`record_links\` SET \`ended_at\` = unixepoch() * 1000, \`ended\` = 'trashed' WHERE \`ended_at\` IS NULL AND ${links(trashed)};`,
+        ]
+      : []),
+    // The links by a statement of their own: references are off while an app migrates.
+    `DELETE FROM \`record_links\` WHERE ${links(removed)};`,
+    `DELETE FROM \`sent_documents\` WHERE ${of(removed)};`,
+  ];
+}
+
+/** The statements after a rename's own, the first with the line that says what they are. */
+const carried = (lines: string[]) =>
+  lines.map((line, i) => (i === 0 ? `${CARRIED}\n${line}` : line));
+
+/**
+ * The statements of a custom migration that renames a field's column, keeping its data and what
+ * the kit keeps about the field.
+ */
 export function renameColumnSql(
+  snapshotJson: string,
   model: string,
   from: string,
   to: string,
   reference = false,
-): string {
+): string[] {
   const { table, column } = columnOf(model, from, reference);
   const renamed = columnOf(model, to, reference).column;
-  return `ALTER TABLE \`${table}\` RENAME COLUMN \`${column}\` TO \`${renamed}\`;\n`;
+  return [
+    `ALTER TABLE \`${table}\` RENAME COLUMN \`${column}\` TO \`${renamed}\`;`,
+    ...carried(carryFieldSql(snapshotJson, model, from, to, { reference })),
+  ];
 }
 
 type Snapshot = {
@@ -422,7 +593,8 @@ const inWhere = (where: string, from: string, to: string) =>
  * The statements of a custom migration that renames a model's tables (one each, since the
  * migrator runs them one at a time), keeping their rows: the table and
  * the kit's tables beside it, each index under its new name (SQLite cannot rename an index, and
- * the generated schema names them after the table), and the audit log's rows about the model.
+ * the generated schema names them after the table), and the kit's rows about the model. Rows left
+ * by an earlier kind of the new name are not this one's: they get a name no kind can have.
  * Foreign keys in other tables follow a renamed table by themselves in SQLite.
  */
 export function renameModelSql(snapshotJson: string, from: string, to: string): string[] {
@@ -440,11 +612,13 @@ export function renameModelSql(snapshotJson: string, from: string, to: string): 
       );
     }
   }
-  if (snapshot.tables.audit_log)
-    lines.push(
-      `UPDATE \`audit_log\` SET \`model\` = '${to.replaceAll("'", "''")}' WHERE \`model\` = '${from.replaceAll("'", "''")}';`,
-    );
-  return lines;
+  return [
+    ...lines,
+    ...carried([
+      ...carryModelSql(snapshotJson, to, `${to} (removed)`),
+      ...carryModelSql(snapshotJson, from, to),
+    ]),
+  ];
 }
 
 /**

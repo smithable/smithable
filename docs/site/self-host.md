@@ -144,6 +144,7 @@ Backed up to ../backups/acme-crm/20261003-094216 (1 file(s)).
 
 $ smithable restore --container acme-crm --from ../backups
 Restored acme-crm/20261003-094216 (1 file(s)).
+The data from just before is in /data/db/app.db.before-20261003T094301507 in acme-crm.
 ```
 
 To an S3-compatible bucket (AWS S3, Scaleway, Backblaze B2, MinIO, SeaweedFS…), with its credentials in the usual variables:
@@ -155,9 +156,10 @@ Backed up to s3://backups/acme-crm/20261003-094317 (1 file(s)).
 
 $ smithable restore --container acme-crm --from s3://backups
 Restored acme-crm/20261003-094317 (1 file(s)).
+The data from just before is in /data/db/app.db.before-20261003T094502118 in acme-crm.
 ```
 
-The app's name is added to the path, so one bucket holds several apps. A backup is a consistent copy taken while the app runs; `restore` brings back the newest one (or `--backup <time>`, a backup folder's name such as `20261003-094216`) and restarts the app. Run the backup from cron for a nightly copy. Smithable does not encrypt the copies: a folder's permissions, or the bucket's own encryption at rest and its access policy, are what protect them, so keep the folder or the bucket private. For every change as it happens, `smithable backup --continuous` streams the database with [Litestream](https://litestream.io) (installed separately), and `smithable restore --at <time>` then reaches any second of the last 30 days.
+The app's name is added to the path, so one bucket holds several apps. A backup is a consistent copy taken while the app runs; `restore` brings back the newest one (or `--backup <time>`, a backup folder's name such as `20261003-094216`) and restarts the app. It replaces all data, not some kinds of record; the database from just before stays beside the new one, as `app.db.before-<time>`, and `restore` says where. Remove it when you no longer need it. Run the backup from cron for a nightly copy. Smithable does not encrypt the copies: a folder's permissions, or the bucket's own encryption at rest and its access policy, are what protect them, so keep the folder or the bucket private. For every change as it happens, `smithable backup --continuous` streams the database with [Litestream](https://litestream.io) (installed separately), and `smithable restore --at <time>` then reaches any second of the last 30 days: it shows what is new, changed and removed since, and with `--bring-back Order --yes` or `--undo-changes Order --yes` writes only those records back. An app whose data is not in the project's own `data/` is named with `--data <folder>`, for `backup` too.
 
 ## With Docker Compose
 

@@ -22,7 +22,7 @@ test("expired upload cleanup cannot unlink while another connection holds the wr
   const raw = new DatabaseSync(path);
   const blocker = new DatabaseSync(path);
   raw.exec(
-    "PRAGMA journal_mode=WAL; PRAGMA busy_timeout=0; CREATE TABLE uploads(id INTEGER PRIMARY KEY, file TEXT, model TEXT, at INTEGER, attached INTEGER NOT NULL DEFAULT 0); INSERT INTO uploads(id,file,model,at) VALUES(1,'upload.txt','Document',0)",
+    "PRAGMA journal_mode=WAL; PRAGMA busy_timeout=0; CREATE TABLE uploads(id INTEGER PRIMARY KEY, file TEXT, model TEXT, at INTEGER, attached INTEGER NOT NULL DEFAULT 0); INSERT INTO uploads(id,file,model,at) VALUES(1,'upload.txt','Document',0),(2,'Older/held.txt','Older',0)",
   );
   type Condition = { sql: string; args: (string | number)[] };
   const compare =
@@ -81,10 +81,13 @@ test("expired upload cleanup cannot unlink while another connection holds the wr
   // the sweep), one old but kept by a record (stays), one too new to judge (stays).
   const uploadsRoot = join(root, "uploads");
   mkdirSync(join(uploadsRoot, "Document"), { recursive: true });
+  mkdirSync(join(uploadsRoot, "Older"));
+  writeFileSync(join(uploadsRoot, "Older", "held.txt"), "held");
   for (const [name, day] of [
     ["orphan.txt", 0.5],
     ["kept.txt", 0.5],
     ["fresh.txt", 1.5],
+    ["renamed.txt", 0.5],
   ] as const) {
     writeFileSync(join(uploadsRoot, "Document", name), name);
     const at = new Date(day * 86400000);
@@ -124,6 +127,12 @@ test("expired upload cleanup cannot unlink while another connection holds the wr
           },
         },
       },
+      // Once called Document, or Older: its files are in the folders they were stored in.
+      Paper: {
+        file: {
+          data: { uses: (file: string) => /^(Document\/renamed|Older\/held)\.txt$/.test(file) },
+        },
+      },
     },
     readdirSync,
     statSync,
@@ -134,7 +143,7 @@ test("expired upload cleanup cannot unlink while another connection holds the wr
     blocker.exec("BEGIN IMMEDIATE");
     await expect(sweep(2 * 86400000)).rejects.toThrow(/locked/);
     expect(existsSync(blob)).toBe(true);
-    expect(raw.prepare("SELECT count(*) AS n FROM uploads").get()?.n).toBe(1);
+    expect(raw.prepare("SELECT count(*) AS n FROM uploads").get()?.n).toBe(2);
     blocker.exec("ROLLBACK");
     // The expired receipt's file, and the old orphan; the kept and the fresh file stay.
     expect(await sweep(2 * 86400000)).toBe(2);
@@ -142,6 +151,9 @@ test("expired upload cleanup cannot unlink while another connection holds the wr
     expect(existsSync(join(uploadsRoot, "Document", "orphan.txt"))).toBe(false);
     expect(existsSync(join(uploadsRoot, "Document", "kept.txt"))).toBe(true);
     expect(existsSync(join(uploadsRoot, "Document", "fresh.txt"))).toBe(true);
+    // A renamed kind's record still has these, one of them under a receipt from before.
+    expect(existsSync(join(uploadsRoot, "Document", "renamed.txt"))).toBe(true);
+    expect(existsSync(join(uploadsRoot, "Older", "held.txt"))).toBe(true);
     expect(raw.prepare("SELECT count(*) AS n FROM uploads").get()?.n).toBe(0);
   } finally {
     if (blocker.isTransaction) blocker.exec("ROLLBACK");

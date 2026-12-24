@@ -180,7 +180,7 @@ export async function createMigration(
         statements.push(...(await diff(base, JSON.parse(taken.snapshot) as Snapshot)));
         base = taken.snapshot;
       }
-      statements.push(renameColumnSql(r.model, r.from, r.to, r.reference));
+      statements.push(...renameColumnSql(base, r.model, r.from, r.to, r.reference));
       base = renameInSnapshot(base, r.model, r.from, r.to, r.reference);
     }
     // What goes before what comes, when drizzle-kit would otherwise ask if they are one renamed.

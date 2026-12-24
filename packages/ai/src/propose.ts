@@ -298,7 +298,7 @@ export function answerSchema(operations: AnyOperation[], strict = true, builds =
  * it gets only the operations that fit the request, after the context.
  */
 export function promptFor(
-  provider: Pick<Provider, "location">,
+  provider: Pick<Provider, "tier">,
   context: ContextSlice,
   plugins?: readonly SpecPlugin[],
   kit: readonly string[] = [],
@@ -313,7 +313,7 @@ export function promptFor(
   const system = kit.length
     ? `${base}\n\nWhat every app does by itself (its kit, the same in every app; no operation changes it):\n${kit.map((line) => `- ${line}`).join("\n")}`
     : base;
-  if (provider.location === "local") {
+  if (provider.tier === "local") {
     return {
       system: `${system}\n\nOperation arguments:\n${proposable(plugins).map(signature).join("\n")}`,
       user: `${context.text}\n\nOperations that fit this request: ${operations.map((o) => o.name).join(", ")}.`,
@@ -392,6 +392,8 @@ export async function proposeChange(options: {
   providers: Provider[];
   /** Whether any model is set up at all, so an empty list is the policy's doing, not a missing setup. */
   anyConfigured?: boolean;
+  /** What to set for a model the policy keeps out because nothing says where it runs. */
+  unsaid?: string | undefined;
   /**
    * What only the host can check, e.g. that a new required field has no existing rows to
    * fill. A message sends the proposal back for repair like any other error.
@@ -485,7 +487,7 @@ export async function proposeChange(options: {
     return {
       kind: "failed",
       message: options.anyConfigured
-        ? "No model is available under the AI policy: the models set up run where the policy does not allow. Change the policy (SMITHABLE_AI_POLICY) or set up one that fits; see AI setup (docs.smithable.ai/ai.html)."
+        ? `No model is available under the AI policy: ${options.unsaid ? `${options.unsaid} See` : "the models set up run where the policy does not allow. Change the policy (SMITHABLE_AI_POLICY) or set up one that fits; see"} AI setup (docs.smithable.ai/ai.html).`
         : "This needs an AI model, and none is set up yet: see AI setup (docs.smithable.ai/ai.html). A local model, the Smithable model or Claude Code can do it.",
       usage,
     };
