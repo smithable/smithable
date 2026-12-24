@@ -253,6 +253,11 @@ pages:
   expect(linksOf(run("setRoute", { page: "jobs", route: "/admin" }, root.files).files)[1]).toBe(
     "/admin/jobs/42",
   );
+  // Under another page's address its links are still its own.
+  const below = { ...root.files, spec: root.files.spec.replace("/work/team", "/work") };
+  expect(linksOf(run("setRoute", { page: "jobs", route: "/work/admin" }, below).files)[1]).toBe(
+    "/work/admin/jobs/42",
+  );
   // At an address another page is under, a link does not become that page's.
   expect(linksOf(run("setRoute", { page: "jobs", route: "/work" }, files).files)).toEqual([
     "/work?q=roof",

@@ -108,8 +108,8 @@ function followLinks(editor: YamlEditor, ir: SpecIR, was: string, now: string): 
   const own = [was, ...(page ? patternInfo(page).routes(was) : [])];
   // Another page may have its address under the old one or the new one: a link to it is not this page's.
   const others = ir.pages.map((p) => p.route).filter((r) => r !== was && r !== "/");
-  const inside = (r: string, base: string) => base === "/" || under(r, base);
-  const nested = others.filter((r) => inside(r, was) || inside(r, now));
+  const theirs = (link: string, base: string) =>
+    others.some((r) => (base === "/" || under(r, base)) && under(link, r));
   const pages = editor.has(["pages"]) ? editor.get(["pages"]) : undefined;
   for (const [id, sections] of Object.entries(pages ?? {}))
     for (const [section, texts] of Object.entries(sections ?? {})) {
@@ -118,10 +118,10 @@ function followLinks(editor: YamlEditor, ir: SpecIR, was: string, now: string): 
       for (const [i, item] of items.entries()) {
         const link: unknown = item?.link;
         if (typeof link !== "string" || !own.some((r) => under(link, r))) continue;
-        // Never "//" or "/\\" after it: a browser reads those as another site's address.
+        // Never "//" or "/\" after it: a browser reads those as another site's address.
         const rest = link.slice(was === "/" ? 1 : was.length).replace(/^[/\\]+/, "");
         const to = !rest || /^[?#]/.test(rest) ? now + rest : `${now === "/" ? "" : now}/${rest}`;
-        if (nested.some((r) => under(link, r) || under(to, r))) continue;
+        if (theirs(link, was) || theirs(to, now)) continue;
         editor.set(["pages", id, section, "items", String(i), "link"], to);
       }
     }
