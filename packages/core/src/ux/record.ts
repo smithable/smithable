@@ -238,7 +238,7 @@ export function readRecord(
             f.defaultFormula ||
             (f.type.kind === "relation" && f.type.model === model?.name && !f.type.many) ||
             (f.type.kind === "scalar" &&
-              ["file", "files", "picture", "pictures"].includes(f.type.name));
+              ["file", "files", "picture", "pictures", "sound"].includes(f.type.name));
           if (!filled)
             ctx.warning(
               pair.value,

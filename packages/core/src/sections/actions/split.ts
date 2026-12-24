@@ -2,6 +2,7 @@
 import { type Entry, type ParseContext, readNameList, readString } from "../../context.js";
 import {
   type FieldIR,
+  isSound,
   type ModelIR,
   type SemanticText,
   type StandardActionIR,
@@ -83,7 +84,7 @@ export function readSplitAction(
             : storesPictures(f)
               ? "it is a picture"
               : storesFiles(f)
-                ? "it is a document"
+                ? `it is a ${isSound(f) ? "sound" : "document"}`
                 : undefined;
   const copyEntry = byKey.get("copy");
   const copy: string[] = [];

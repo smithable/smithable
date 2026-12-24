@@ -45,7 +45,7 @@ pages:
     form:
       sections:
         - { name: schedule, fields: [startsAt, durationMinutes, seats, mentor] }
-        - { name: listing, fields: [title, introduction, topic, listed, photos] }
+        - { name: listing, fields: [title, introduction, topic, listed, photos, welcome] }
       columns: 2
       control: { topic: radio }
   calendar:

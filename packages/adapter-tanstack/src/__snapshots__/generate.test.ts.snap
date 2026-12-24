@@ -8178,7 +8178,7 @@ import { w } from "#/kit/words";
 export const noteSettable = createInsertSchema(schema.notes, {
   title: (s) => s.trim().min(1, w.required).max(200, w.atMostCharacters(200)),
   body: (s) => s.max(10000, w.atMostCharacters(10000)),
-  attachment: z.object({ file: z.string().regex(/^note\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), receipt: z.string().max(64).optional() }).nullish(),
+  attachment: z.object({ file: z.string().regex(/^note\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), generated: z.literal(true).optional(), receipt: z.string().max(64).optional() }).nullish(),
 }).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true });
 /** What a note's form sends, checked. */
 export const noteSchema = noteSettable;
@@ -10593,6 +10593,8 @@ import { noteAccess, noteData } from "./note.server";
 
 export interface UploadField {
   kind: "picture" | "file";
+  /** It takes sounds, and no documents. */
+  sound?: true;
   data: { get(viewer: Viewer | null, id: number): Promise<unknown>; uses(file: string): boolean };
   access: ModelAccess;
   /** The field's key in a record. */
@@ -14974,7 +14976,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/note.import.server.ts": "5540e4c1 generated",
   "src/generated/note.import.ts": "3e2b3aba generated",
-  "src/generated/note.schema.ts": "a44e751a generated",
+  "src/generated/note.schema.ts": "258a040e generated",
   "src/generated/note.server.ts": "806d2cd1 generated",
   "src/generated/note.ts": "ddbffce8 generated",
   "src/generated/pages.ts": "3984a4bc generated",
@@ -14989,7 +14991,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/task.schema.ts": "777642e1 generated",
   "src/generated/task.server.ts": "054d59f0 generated",
   "src/generated/task.ts": "591e4cb3 generated",
-  "src/generated/uploads.ts": "6ec68493 generated",
+  "src/generated/uploads.ts": "359ac00d generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
   "src/generated/use/note.server.ts": "1b7359c7 generated",
   "src/generated/use/project.server.ts": "bf10d9da generated",
@@ -15009,12 +15011,12 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/Combobox.tsx": "cdb85e8b kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "ad0742cf kit",
-  "src/kit/FileInput.tsx": "4db97eb8 kit",
+  "src/kit/FileInput.tsx": "879d1999 kit",
   "src/kit/ImportDialog.tsx": "354b2035 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Keys.tsx": "ef953ff5 kit",
-  "src/kit/ModelForm.tsx": "0e2eb93f kit",
+  "src/kit/ModelForm.tsx": "4f1ca46d kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -15057,7 +15059,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "6a1ddbd4 kit",
   "src/kit/mcp.server.ts": "2e063918 kit",
-  "src/kit/model.ts": "d2a65a7f kit",
+  "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
@@ -15078,12 +15080,12 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/tools.ts": "7c01e448 kit",
   "src/kit/trace.server.ts": "8db0a740 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
-  "src/kit/uploads.ts": "d2ebb658 kit",
+  "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "5d6e3342 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "8ae8ac8a kit",
+  "src/kit/words/en.ts": "a615214c kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "9b4d94be generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -15128,7 +15130,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/api/v1/tasks[.]csv.ts": "b9d31159 generated",
   "src/routes/api/v1/users.ts": "0798ee24 generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
-  "src/routes/files/$model.$field.ts": "37c1c781 kit",
+  "src/routes/files/$model.$field.ts": "3be903c8 kit",
   "src/routes/files/$model.$id.$field.$n.ts": "b0179832 kit",
   "src/routes/files/$model.$id.$field.ts": "15dfae02 kit",
   "src/routes/health.ts": "362c9904 kit",
@@ -20321,6 +20323,8 @@ import { barberAccess, barberData } from "./barber.server";
 
 export interface UploadField {
   kind: "picture" | "file";
+  /** It takes sounds, and no documents. */
+  sound?: true;
   data: { get(viewer: Viewer | null, id: number): Promise<unknown>; uses(file: string): boolean };
   access: ModelAccess;
   /** The field's key in a record. */
@@ -23940,7 +23944,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/time-off.schema.ts": "3c90c7ca generated",
   "src/generated/time-off.server.ts": "42e9a678 generated",
   "src/generated/time-off.ts": "8160ce81 generated",
-  "src/generated/uploads.ts": "5bb6db2d generated",
+  "src/generated/uploads.ts": "c804f71f generated",
   "src/generated/use/appointment.server.ts": "856f8a55 generated",
   "src/generated/use/barber.server.ts": "f68436c8 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
@@ -23958,14 +23962,14 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/Combobox.tsx": "cdb85e8b kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "ad0742cf kit",
-  "src/kit/FileInput.tsx": "4db97eb8 kit",
+  "src/kit/FileInput.tsx": "879d1999 kit",
   "src/kit/Filters.tsx": "be95d9ee kit",
   "src/kit/ImportDialog.tsx": "354b2035 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
-  "src/kit/ModelForm.tsx": "0e2eb93f kit",
+  "src/kit/ModelForm.tsx": "4f1ca46d kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -24005,7 +24009,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/live.server.ts": "474834ab kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "6a1ddbd4 kit",
-  "src/kit/model.ts": "d2a65a7f kit",
+  "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/outgoing.server.ts": "5f5da253 kit",
@@ -24026,10 +24030,10 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/together.server.ts": "04a77e00 kit",
   "src/kit/trace.server.ts": "8db0a740 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
-  "src/kit/uploads.ts": "d2ebb658 kit",
+  "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "8ae8ac8a kit",
+  "src/kit/words/en.ts": "a615214c kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "5ed656f4 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -24053,7 +24057,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/barbers/new.tsx": "49d2cb83 generated",
   "src/routes/day/index.tsx": "d7a12fe7 generated",
   "src/routes/events.ts": "cdf9dd08 generated",
-  "src/routes/files/$model.$field.ts": "37c1c781 kit",
+  "src/routes/files/$model.$field.ts": "3be903c8 kit",
   "src/routes/files/$model.$id.$field.$n.ts": "b0179832 kit",
   "src/routes/files/$model.$id.$field.ts": "15dfae02 kit",
   "src/routes/health.ts": "0fd7a064 kit",
@@ -33924,6 +33928,8 @@ import { postAccess, postData } from "./post.server";
 
 export interface UploadField {
   kind: "picture" | "file";
+  /** It takes sounds, and no documents. */
+  sound?: true;
   data: { get(viewer: Viewer | null, id: number): Promise<unknown>; uses(file: string): boolean };
   access: ModelAccess;
   /** The field's key in a record. */
@@ -40892,7 +40898,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/site.ts": "8c9e5581 generated",
   "src/generated/timers.server.ts": "63dcf160 generated",
   "src/generated/timers.test.ts": "8ca4c71c generated",
-  "src/generated/uploads.ts": "c9709b7a generated",
+  "src/generated/uploads.ts": "91fca544 generated",
   "src/generated/use/booking.server.ts": "3da2c741 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
   "src/generated/use/class-type.server.ts": "4de92340 generated",
@@ -40917,7 +40923,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/Combobox.tsx": "cdb85e8b kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "ad0742cf kit",
-  "src/kit/FileInput.tsx": "4db97eb8 kit",
+  "src/kit/FileInput.tsx": "879d1999 kit",
   "src/kit/Filters.tsx": "be95d9ee kit",
   "src/kit/ImportDialog.tsx": "354b2035 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
@@ -40927,7 +40933,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
-  "src/kit/ModelForm.tsx": "0e2eb93f kit",
+  "src/kit/ModelForm.tsx": "4f1ca46d kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -40974,7 +40980,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/live.server.ts": "474834ab kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "6a1ddbd4 kit",
-  "src/kit/model.ts": "d2a65a7f kit",
+  "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/outgoing.server.ts": "5f5da253 kit",
@@ -40998,12 +41004,12 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/tools.ts": "7c01e448 kit",
   "src/kit/trace.server.ts": "8db0a740 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
-  "src/kit/uploads.ts": "d2ebb658 kit",
+  "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "5d6e3342 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "8ae8ac8a kit",
+  "src/kit/words/en.ts": "a615214c kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "72496fa8 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -41050,7 +41056,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/class-types/index.tsx": "15d9f60b generated",
   "src/routes/class-types/new.tsx": "d4e202b3 generated",
   "src/routes/events.ts": "98860b46 generated",
-  "src/routes/files/$model.$field.ts": "37c1c781 kit",
+  "src/routes/files/$model.$field.ts": "3be903c8 kit",
   "src/routes/files/$model.$id.$field.$n.ts": "b0179832 kit",
   "src/routes/files/$model.$id.$field.ts": "15dfae02 kit",
   "src/routes/health.ts": "0fd7a064 kit",
@@ -46101,6 +46107,8 @@ import { projectAccess, projectData } from "./project.server";
 
 export interface UploadField {
   kind: "picture" | "file";
+  /** It takes sounds, and no documents. */
+  sound?: true;
   data: { get(viewer: Viewer | null, id: number): Promise<unknown>; uses(file: string): boolean };
   access: ModelAccess;
   /** The field's key in a record. */
@@ -50236,7 +50244,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/service.server.ts": "59f9d187 generated",
   "src/generated/service.ts": "f33d5daa generated",
   "src/generated/site.ts": "6c048661 generated",
-  "src/generated/uploads.ts": "947c5c8c generated",
+  "src/generated/uploads.ts": "2c8f4f4e generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
   "src/generated/use/enquiry.server.ts": "4e3364a2 generated",
   "src/generated/use/project.server.ts": "f3606912 generated",
@@ -50256,13 +50264,13 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/ContactOwner.tsx": "2b0df15c kit",
   "src/kit/Dashboard.tsx": "8c75857e kit",
   "src/kit/FieldInput.tsx": "ad0742cf kit",
-  "src/kit/FileInput.tsx": "4db97eb8 kit",
+  "src/kit/FileInput.tsx": "879d1999 kit",
   "src/kit/Filters.tsx": "be95d9ee kit",
   "src/kit/ImportDialog.tsx": "354b2035 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
-  "src/kit/ModelForm.tsx": "0e2eb93f kit",
+  "src/kit/ModelForm.tsx": "4f1ca46d kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -50305,7 +50313,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "6a1ddbd4 kit",
-  "src/kit/model.ts": "d2a65a7f kit",
+  "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/outgoing.server.ts": "5f5da253 kit",
@@ -50324,10 +50332,10 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/together.server.ts": "04a77e00 kit",
   "src/kit/trace.server.ts": "8db0a740 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
-  "src/kit/uploads.ts": "d2ebb658 kit",
+  "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "8ae8ac8a kit",
+  "src/kit/words/en.ts": "a615214c kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f5223564 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -50346,7 +50354,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/enquiries/$id.tsx": "52913e46 generated",
   "src/routes/enquiries/index.tsx": "c727fbac generated",
   "src/routes/enquiries/new.tsx": "14abb828 generated",
-  "src/routes/files/$model.$field.ts": "37c1c781 kit",
+  "src/routes/files/$model.$field.ts": "3be903c8 kit",
   "src/routes/files/$model.$id.$field.$n.ts": "b0179832 kit",
   "src/routes/files/$model.$id.$field.ts": "15dfae02 kit",
   "src/routes/health.ts": "0fd7a064 kit",
@@ -53312,6 +53320,8 @@ import { employeeAccess, employeeData } from "./employee.server";
 
 export interface UploadField {
   kind: "picture" | "file";
+  /** It takes sounds, and no documents. */
+  sound?: true;
   data: { get(viewer: Viewer | null, id: number): Promise<unknown>; uses(file: string): boolean };
   access: ModelAccess;
   /** The field's key in a record. */
@@ -56682,7 +56692,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/pages.ts": "913c179a generated",
   "src/generated/roles.ts": "6b44c69a generated",
   "src/generated/site.ts": "a2b0ca29 generated",
-  "src/generated/uploads.ts": "d0f959f1 generated",
+  "src/generated/uploads.ts": "c9b9a78f generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
   "src/generated/use/employee.server.ts": "98493ad7 generated",
   "src/generated/use/message.server.ts": "13f8ebcd generated",
@@ -56699,13 +56709,13 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/Combobox.tsx": "cdb85e8b kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "ad0742cf kit",
-  "src/kit/FileInput.tsx": "4db97eb8 kit",
+  "src/kit/FileInput.tsx": "879d1999 kit",
   "src/kit/Filters.tsx": "be95d9ee kit",
   "src/kit/ImportDialog.tsx": "354b2035 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
-  "src/kit/ModelForm.tsx": "0e2eb93f kit",
+  "src/kit/ModelForm.tsx": "4f1ca46d kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -56743,7 +56753,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "6a1ddbd4 kit",
-  "src/kit/model.ts": "d2a65a7f kit",
+  "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
@@ -56760,10 +56770,10 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/together.server.ts": "04a77e00 kit",
   "src/kit/trace.server.ts": "8db0a740 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
-  "src/kit/uploads.ts": "d2ebb658 kit",
+  "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "8ae8ac8a kit",
+  "src/kit/words/en.ts": "a615214c kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "c893d5b5 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -56780,7 +56790,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/about/index.tsx": "dd9128fd generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
-  "src/routes/files/$model.$field.ts": "37c1c781 kit",
+  "src/routes/files/$model.$field.ts": "3be903c8 kit",
   "src/routes/files/$model.$id.$field.$n.ts": "b0179832 kit",
   "src/routes/files/$model.$id.$field.ts": "15dfae02 kit",
   "src/routes/health.ts": "362c9904 kit",
@@ -67505,7 +67515,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/MergeDialog.tsx": "9794e745 kit",
-  "src/kit/ModelForm.tsx": "0e2eb93f kit",
+  "src/kit/ModelForm.tsx": "4f1ca46d kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -67550,7 +67560,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "6a1ddbd4 kit",
-  "src/kit/model.ts": "d2a65a7f kit",
+  "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
@@ -67574,7 +67584,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "5d6e3342 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "8ae8ac8a kit",
+  "src/kit/words/en.ts": "a615214c kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "a5f24452 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -73096,7 +73106,7 @@ export const invoiceSettable = createInsertSchema(schema.invoices, {
   dueOn: (s) => s.regex(/^\\d{4}-\\d{2}-\\d{2}$/, w.enterValidDate),
   deliveryDate: (s) => s.regex(/^\\d{4}-\\d{2}-\\d{2}$/, w.enterValidDate),
   vatNote: (s) => s.max(10000, w.atMostCharacters(10000)),
-  contract: z.object({ file: z.string().regex(/^invoice\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), receipt: z.string().max(64).optional() }).nullish(),
+  contract: z.object({ file: z.string().regex(/^invoice\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), generated: z.literal(true).optional(), receipt: z.string().max(64).optional() }).nullish(),
 }).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true }).partial({ status: true, sentAt: true });
 /** What a invoice's form sends, checked: never what the app fills. */
 export const invoiceSchema = invoiceSettable.omit({ status: true, sentAt: true });
@@ -75307,6 +75317,8 @@ import { invoiceAccess, invoiceData } from "./invoice.server";
 
 export interface UploadField {
   kind: "picture" | "file";
+  /** It takes sounds, and no documents. */
+  sound?: true;
   data: { get(viewer: Viewer | null, id: number): Promise<unknown>; uses(file: string): boolean };
   access: ModelAccess;
   /** The field's key in a record. */
@@ -78841,7 +78853,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/invoice.formulas.ts": "ac175676 generated",
   "src/generated/invoice.import.server.ts": "6b9f8ed3 generated",
   "src/generated/invoice.import.ts": "972b2177 generated",
-  "src/generated/invoice.schema.ts": "fc241430 generated",
+  "src/generated/invoice.schema.ts": "cccbda8a generated",
   "src/generated/invoice.server.ts": "22711f65 generated",
   "src/generated/invoice.ts": "cf661d8c generated",
   "src/generated/my-time.ts": "c315432b generated",
@@ -78851,7 +78863,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/site.ts": "97fb8041 generated",
   "src/generated/timers.server.ts": "6058e339 generated",
   "src/generated/timers.test.ts": "8ca4c71c generated",
-  "src/generated/uploads.ts": "5d013cc3 generated",
+  "src/generated/uploads.ts": "18d8ccdd generated",
   "src/generated/use/business-profile.server.ts": "e988ad95 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
   "src/generated/use/client.server.ts": "3089a17f generated",
@@ -78872,7 +78884,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/Dashboard.tsx": "8c75857e kit",
   "src/kit/Document.tsx": "697cd7bc kit",
   "src/kit/FieldInput.tsx": "ad0742cf kit",
-  "src/kit/FileInput.tsx": "4db97eb8 kit",
+  "src/kit/FileInput.tsx": "879d1999 kit",
   "src/kit/Filters.tsx": "be95d9ee kit",
   "src/kit/ImportDialog.tsx": "354b2035 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
@@ -78880,7 +78892,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
-  "src/kit/ModelForm.tsx": "0e2eb93f kit",
+  "src/kit/ModelForm.tsx": "4f1ca46d kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Onboarding.tsx": "b68216f0 kit",
@@ -78928,7 +78940,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/live.server.ts": "474834ab kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "6a1ddbd4 kit",
-  "src/kit/model.ts": "d2a65a7f kit",
+  "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/outgoing.server.ts": "5f5da253 kit",
@@ -78952,12 +78964,12 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/tools.ts": "7c01e448 kit",
   "src/kit/trace.server.ts": "8db0a740 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
-  "src/kit/uploads.ts": "d2ebb658 kit",
+  "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "5d6e3342 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "8ae8ac8a kit",
+  "src/kit/words/en.ts": "a615214c kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "b135197f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -78978,7 +78990,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/clients/index.tsx": "5c472f95 generated",
   "src/routes/clients/new.tsx": "1194d3e4 generated",
   "src/routes/events.ts": "2a5e5b78 generated",
-  "src/routes/files/$model.$field.ts": "37c1c781 kit",
+  "src/routes/files/$model.$field.ts": "3be903c8 kit",
   "src/routes/files/$model.$id.$field.$n.ts": "b0179832 kit",
   "src/routes/files/$model.$id.$field.ts": "15dfae02 kit",
   "src/routes/health.ts": "0fd7a064 kit",
@@ -86754,6 +86766,8 @@ import { stopAccess, stopData } from "./stop.server";
 
 export interface UploadField {
   kind: "picture" | "file";
+  /** It takes sounds, and no documents. */
+  sound?: true;
   data: { get(viewer: Viewer | null, id: number): Promise<unknown>; uses(file: string): boolean };
   access: ModelAccess;
   /** The field's key in a record. */
@@ -91823,7 +91837,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/stop.schema.ts": "5a7ccc63 generated",
   "src/generated/stop.server.ts": "42dea017 generated",
   "src/generated/stop.ts": "ce16e66c generated",
-  "src/generated/uploads.ts": "56eb93d6 generated",
+  "src/generated/uploads.ts": "35415118 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
   "src/generated/use/catering-enquiry.server.ts": "4f70f7bb generated",
   "src/generated/use/dish.server.ts": "5b5eb1fb generated",
@@ -91843,13 +91857,13 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/Combobox.tsx": "cdb85e8b kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "ad0742cf kit",
-  "src/kit/FileInput.tsx": "4db97eb8 kit",
+  "src/kit/FileInput.tsx": "879d1999 kit",
   "src/kit/Filters.tsx": "be95d9ee kit",
   "src/kit/ImportDialog.tsx": "354b2035 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
-  "src/kit/ModelForm.tsx": "0e2eb93f kit",
+  "src/kit/ModelForm.tsx": "4f1ca46d kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/OrderPage.tsx": "6b58f0ca kit",
@@ -91892,7 +91906,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/live.server.ts": "474834ab kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "6a1ddbd4 kit",
-  "src/kit/model.ts": "d2a65a7f kit",
+  "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/outgoing.server.ts": "5f5da253 kit",
@@ -91917,10 +91931,10 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/together.server.ts": "04a77e00 kit",
   "src/kit/trace.server.ts": "8db0a740 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
-  "src/kit/uploads.ts": "d2ebb658 kit",
+  "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "8ae8ac8a kit",
+  "src/kit/words/en.ts": "a615214c kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "75666ed2 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -91945,7 +91959,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/enquiries/index.tsx": "6d245707 generated",
   "src/routes/enquiries/new.tsx": "20d6dfa3 generated",
   "src/routes/events.ts": "e5bcb4f0 generated",
-  "src/routes/files/$model.$field.ts": "37c1c781 kit",
+  "src/routes/files/$model.$field.ts": "3be903c8 kit",
   "src/routes/files/$model.$id.$field.$n.ts": "b0179832 kit",
   "src/routes/files/$model.$id.$field.ts": "15dfae02 kit",
   "src/routes/health.ts": "0fd7a064 kit",
@@ -94994,6 +95008,8 @@ import { itemAccess, itemData } from "./item.server";
 
 export interface UploadField {
   kind: "picture" | "file";
+  /** It takes sounds, and no documents. */
+  sound?: true;
   data: { get(viewer: Viewer | null, id: number): Promise<unknown>; uses(file: string): boolean };
   access: ModelAccess;
   /** The field's key in a record. */
@@ -97776,7 +97792,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/generated/review.ts": "c0f62730 generated",
   "src/generated/roles.ts": "d284ad2a generated",
   "src/generated/site.ts": "40202615 generated",
-  "src/generated/uploads.ts": "70648c83 generated",
+  "src/generated/uploads.ts": "a822cb01 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
   "src/generated/use/item.server.ts": "80bf1187 generated",
   "src/generated/use/together.server.ts": "17654a7e generated",
@@ -97793,13 +97809,13 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/ContactOwner.tsx": "2b0df15c kit",
   "src/kit/FieldInput.tsx": "ad0742cf kit",
-  "src/kit/FileInput.tsx": "4db97eb8 kit",
+  "src/kit/FileInput.tsx": "879d1999 kit",
   "src/kit/Filters.tsx": "be95d9ee kit",
   "src/kit/ImportDialog.tsx": "354b2035 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
-  "src/kit/ModelForm.tsx": "0e2eb93f kit",
+  "src/kit/ModelForm.tsx": "4f1ca46d kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -97845,7 +97861,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "6a1ddbd4 kit",
-  "src/kit/model.ts": "d2a65a7f kit",
+  "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
@@ -97867,12 +97883,12 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/tools.ts": "7c01e448 kit",
   "src/kit/trace.server.ts": "8db0a740 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
-  "src/kit/uploads.ts": "d2ebb658 kit",
+  "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "5d6e3342 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "8ae8ac8a kit",
+  "src/kit/words/en.ts": "a615214c kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f87d436f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -97890,7 +97906,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/__root.tsx": "482390b8 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
-  "src/routes/files/$model.$field.ts": "37c1c781 kit",
+  "src/routes/files/$model.$field.ts": "3be903c8 kit",
   "src/routes/files/$model.$id.$field.$n.ts": "b0179832 kit",
   "src/routes/files/$model.$id.$field.ts": "15dfae02 kit",
   "src/routes/health.ts": "362c9904 kit",
@@ -102195,6 +102211,8 @@ import { jobAccess, jobData } from "./job.server";
 
 export interface UploadField {
   kind: "picture" | "file";
+  /** It takes sounds, and no documents. */
+  sound?: true;
   data: { get(viewer: Viewer | null, id: number): Promise<unknown>; uses(file: string): boolean };
   access: ModelAccess;
   /** The field's key in a record. */
@@ -105949,7 +105967,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/pages.ts": "8c045975 generated",
   "src/generated/roles.ts": "2040923c generated",
   "src/generated/site.ts": "a270f1db generated",
-  "src/generated/uploads.ts": "d176eeee generated",
+  "src/generated/uploads.ts": "438b1c9c generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
   "src/generated/use/enquiry.server.ts": "7c212464 generated",
   "src/generated/use/job.server.ts": "e10821b2 generated",
@@ -105968,14 +105986,14 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/ContactOwner.tsx": "2b0df15c kit",
   "src/kit/Dashboard.tsx": "8c75857e kit",
   "src/kit/FieldInput.tsx": "ad0742cf kit",
-  "src/kit/FileInput.tsx": "4db97eb8 kit",
+  "src/kit/FileInput.tsx": "879d1999 kit",
   "src/kit/Filters.tsx": "be95d9ee kit",
   "src/kit/ImportDialog.tsx": "354b2035 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
-  "src/kit/ModelForm.tsx": "0e2eb93f kit",
+  "src/kit/ModelForm.tsx": "4f1ca46d kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -106018,7 +106036,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/live.server.ts": "474834ab kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "6a1ddbd4 kit",
-  "src/kit/model.ts": "d2a65a7f kit",
+  "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/outgoing.server.ts": "d5ab89da kit",
@@ -106040,10 +106058,10 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/together.server.ts": "04a77e00 kit",
   "src/kit/trace.server.ts": "8db0a740 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
-  "src/kit/uploads.ts": "d2ebb658 kit",
+  "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "8ae8ac8a kit",
+  "src/kit/words/en.ts": "a615214c kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "99098064 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -106063,7 +106081,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/enquiries/index.tsx": "0e8fefb1 generated",
   "src/routes/enquiries/new.tsx": "6dbd7a5c generated",
   "src/routes/events.ts": "0b35c3f8 generated",
-  "src/routes/files/$model.$field.ts": "37c1c781 kit",
+  "src/routes/files/$model.$field.ts": "3be903c8 kit",
   "src/routes/files/$model.$id.$field.$n.ts": "b0179832 kit",
   "src/routes/files/$model.$id.$field.ts": "15dfae02 kit",
   "src/routes/health.ts": "0fd7a064 kit",
@@ -107299,7 +107317,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/ImportDialog.tsx": "354b2035 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
-  "src/kit/ModelForm.tsx": "0e2eb93f kit",
+  "src/kit/ModelForm.tsx": "4f1ca46d kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -107331,7 +107349,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "6a1ddbd4 kit",
-  "src/kit/model.ts": "d2a65a7f kit",
+  "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/page-guard.ts": "40e51711 kit",
@@ -107348,7 +107366,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "8ae8ac8a kit",
+  "src/kit/words/en.ts": "a615214c kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "481d8250 generated",
@@ -109962,6 +109980,8 @@ import { itemAccess, itemData } from "./item.server";
 
 export interface UploadField {
   kind: "picture" | "file";
+  /** It takes sounds, and no documents. */
+  sound?: true;
   data: { get(viewer: Viewer | null, id: number): Promise<unknown>; uses(file: string): boolean };
   access: ModelAccess;
   /** The field's key in a record. */
@@ -111908,7 +111928,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/generated/pages.ts": "e4262913 generated",
   "src/generated/roles.ts": "d284ad2a generated",
   "src/generated/site.ts": "fd46fd2b generated",
-  "src/generated/uploads.ts": "ef692c73 generated",
+  "src/generated/uploads.ts": "daa7f2f1 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
   "src/generated/use/item.server.ts": "194959f7 generated",
   "src/generated/use/together.server.ts": "17654a7e generated",
@@ -111924,13 +111944,13 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/Combobox.tsx": "cdb85e8b kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "ad0742cf kit",
-  "src/kit/FileInput.tsx": "4db97eb8 kit",
+  "src/kit/FileInput.tsx": "879d1999 kit",
   "src/kit/Filters.tsx": "be95d9ee kit",
   "src/kit/ImportDialog.tsx": "354b2035 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
-  "src/kit/ModelForm.tsx": "0e2eb93f kit",
+  "src/kit/ModelForm.tsx": "4f1ca46d kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -111973,7 +111993,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "6a1ddbd4 kit",
-  "src/kit/model.ts": "d2a65a7f kit",
+  "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
@@ -111994,12 +112014,12 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/tools.ts": "7c01e448 kit",
   "src/kit/trace.server.ts": "8db0a740 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
-  "src/kit/uploads.ts": "d2ebb658 kit",
+  "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "5d6e3342 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "8ae8ac8a kit",
+  "src/kit/words/en.ts": "a615214c kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "851ce62b generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -112016,7 +112036,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/routes/__root.tsx": "ebe936d2 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
-  "src/routes/files/$model.$field.ts": "37c1c781 kit",
+  "src/routes/files/$model.$field.ts": "3be903c8 kit",
   "src/routes/files/$model.$id.$field.$n.ts": "b0179832 kit",
   "src/routes/files/$model.$id.$field.ts": "15dfae02 kit",
   "src/routes/health.ts": "362c9904 kit",
@@ -120269,7 +120289,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/ImportDialog.tsx": "354b2035 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
-  "src/kit/ModelForm.tsx": "0e2eb93f kit",
+  "src/kit/ModelForm.tsx": "4f1ca46d kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -120306,7 +120326,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "6a1ddbd4 kit",
-  "src/kit/model.ts": "d2a65a7f kit",
+  "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
@@ -120324,7 +120344,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "8ae8ac8a kit",
+  "src/kit/words/en.ts": "a615214c kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "617e4fd1 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -135918,7 +135938,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
-  "src/kit/ModelForm.tsx": "0e2eb93f kit",
+  "src/kit/ModelForm.tsx": "4f1ca46d kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -135964,7 +135984,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "6a1ddbd4 kit",
   "src/kit/mcp.server.ts": "2e063918 kit",
-  "src/kit/model.ts": "d2a65a7f kit",
+  "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
@@ -135988,7 +136008,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "5d6e3342 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "8ae8ac8a kit",
+  "src/kit/words/en.ts": "a615214c kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "944abfcc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -141247,6 +141267,8 @@ import { messageAccess, messageData } from "./message.server";
 
 export interface UploadField {
   kind: "picture" | "file";
+  /** It takes sounds, and no documents. */
+  sound?: true;
   data: { get(viewer: Viewer | null, id: number): Promise<unknown>; uses(file: string): boolean };
   access: ModelAccess;
   /** The field's key in a record. */
@@ -144838,7 +144860,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/support-case.schema.ts": "da32d7c9 generated",
   "src/generated/support-case.server.ts": "7e9c5230 generated",
   "src/generated/support-case.ts": "76ebb21d generated",
-  "src/generated/uploads.ts": "09e49778 generated",
+  "src/generated/uploads.ts": "6450cbe6 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
   "src/generated/use/message.server.ts": "adbb5e6d generated",
   "src/generated/use/support-case.server.ts": "df484f3f generated",
@@ -144858,13 +144880,13 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/Combobox.tsx": "cdb85e8b kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "ad0742cf kit",
-  "src/kit/FileInput.tsx": "4db97eb8 kit",
+  "src/kit/FileInput.tsx": "879d1999 kit",
   "src/kit/Filters.tsx": "be95d9ee kit",
   "src/kit/ImportDialog.tsx": "354b2035 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
-  "src/kit/ModelForm.tsx": "0e2eb93f kit",
+  "src/kit/ModelForm.tsx": "4f1ca46d kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -144910,7 +144932,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/live.server.ts": "474834ab kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "6a1ddbd4 kit",
-  "src/kit/model.ts": "d2a65a7f kit",
+  "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/outgoing.server.ts": "5f5da253 kit",
@@ -144934,12 +144956,12 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/tools.ts": "7c01e448 kit",
   "src/kit/trace.server.ts": "8db0a740 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
-  "src/kit/uploads.ts": "d2ebb658 kit",
+  "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "5d6e3342 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "8ae8ac8a kit",
+  "src/kit/words/en.ts": "a615214c kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "eb1c3b3c generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -144960,7 +144982,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/cases/index.tsx": "c6f9d367 generated",
   "src/routes/cases/new.tsx": "435e42db generated",
   "src/routes/events.ts": "f683a575 generated",
-  "src/routes/files/$model.$field.ts": "37c1c781 kit",
+  "src/routes/files/$model.$field.ts": "3be903c8 kit",
   "src/routes/files/$model.$id.$field.$n.ts": "b0179832 kit",
   "src/routes/files/$model.$id.$field.ts": "15dfae02 kit",
   "src/routes/health.ts": "0fd7a064 kit",
@@ -145580,6 +145602,7 @@ export const sessions = sqliteTable(
     listed: integer({ mode: "boolean" }).default(true),
     mentorId: integer().references(() => employees.id, { onDelete: "set null" }),
     photos: text({ mode: "json" }).$type<Picture[]>(),
+    welcome: text({ mode: "json" }).$type<StoredFile>(),
     ownerId: text().references(() => user.id, { onDelete: "set null" }),
     createdAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
     updatedAt: integer({ mode: "timestamp_ms" })
@@ -145921,14 +145944,14 @@ if (db.select().from(schema.messages).limit(1).all().length === 0) {
 if (db.select().from(schema.sessions).limit(1).all().length === 0) {
   db.insert(schema.sessions)
     .values([
-    { title: "Session 1", introduction: "A short description of **Session 1**.\\n\\n- What it is\\n- Who it is for", startsAt: instantOf(aroundToday(new Date("2026-09-01T08:00:00.000Z"), 0), app.timeZone), durationMinutes: 45, seats: 8, topic: "textiles", listed: false, mentorId: 1, photos: [samplePicture("session", 0, "A picture of Session 1")].filter((p) => p !== null) },
-    { title: "Session 2", introduction: "A short description of **Session 2**.\\n\\n- What it is\\n- Who it is for", startsAt: instantOf(aroundToday(new Date("2026-09-02T10:00:00.000Z"), 1), app.timeZone), durationMinutes: 60, seats: 12, topic: "timber", listed: true, mentorId: 2, photos: [samplePicture("session", 1, "A picture of Session 2"), samplePicture("session", 2, "A picture of Session 2")].filter((p) => p !== null) },
-    { title: "Session 3", introduction: "A short description of **Session 3**.\\n\\n- What it is\\n- Who it is for", startsAt: instantOf(aroundToday(new Date("2026-09-03T12:00:00.000Z"), 0), app.timeZone), durationMinutes: 75, seats: 16, topic: "tools", listed: true, mentorId: 3, photos: [samplePicture("session", 2, "A picture of Session 3"), samplePicture("session", 0, "A picture of Session 3"), samplePicture("session", 1, "A picture of Session 3")].filter((p) => p !== null) },
-    { title: "Session 4", introduction: "A short description of **Session 4**.\\n\\n- What it is\\n- Who it is for", startsAt: instantOf(aroundToday(new Date("2026-09-04T08:00:00.000Z"), 1), app.timeZone), durationMinutes: 90, seats: 8, topic: "textiles", listed: false, mentorId: 4, photos: [samplePicture("session", 0, "A picture of Session 4")].filter((p) => p !== null) },
-    { title: "Session 5", introduction: "A short description of **Session 5**.\\n\\n- What it is\\n- Who it is for", startsAt: instantOf(aroundToday(new Date("2026-09-05T10:00:00.000Z"), 0), app.timeZone), durationMinutes: 45, seats: 12, topic: "timber", listed: true, mentorId: 5, photos: [samplePicture("session", 1, "A picture of Session 5"), samplePicture("session", 2, "A picture of Session 5")].filter((p) => p !== null) },
-    { title: "Session 6", introduction: "A short description of **Session 6**.\\n\\n- What it is\\n- Who it is for", startsAt: instantOf(aroundToday(new Date("2026-09-06T12:00:00.000Z"), 1), app.timeZone), durationMinutes: 60, seats: 16, topic: "tools", listed: true, mentorId: 6, photos: [samplePicture("session", 2, "A picture of Session 6"), samplePicture("session", 0, "A picture of Session 6"), samplePicture("session", 1, "A picture of Session 6")].filter((p) => p !== null) },
-    { title: "Session 7", introduction: "A short description of **Session 7**.\\n\\n- What it is\\n- Who it is for", startsAt: instantOf(aroundToday(new Date("2026-09-07T08:00:00.000Z"), 0), app.timeZone), durationMinutes: 75, seats: 8, topic: "textiles", listed: false, mentorId: 7, photos: [samplePicture("session", 0, "A picture of Session 7")].filter((p) => p !== null) },
-    { title: "Session 8", introduction: "A short description of **Session 8**.\\n\\n- What it is\\n- Who it is for", startsAt: instantOf(aroundToday(new Date("2026-09-08T10:00:00.000Z"), 1), app.timeZone), durationMinutes: 90, seats: 12, topic: "timber", listed: true, mentorId: 8, photos: [samplePicture("session", 1, "A picture of Session 8"), samplePicture("session", 2, "A picture of Session 8")].filter((p) => p !== null) },
+    { title: "Session 1", introduction: "A short description of **Session 1**.\\n\\n- What it is\\n- Who it is for", startsAt: instantOf(aroundToday(new Date("2026-09-01T08:00:00.000Z"), 0), app.timeZone), durationMinutes: 45, seats: 8, topic: "textiles", listed: false, mentorId: 1, photos: [samplePicture("session", 0, "A picture of Session 1")].filter((p) => p !== null), welcome: null },
+    { title: "Session 2", introduction: "A short description of **Session 2**.\\n\\n- What it is\\n- Who it is for", startsAt: instantOf(aroundToday(new Date("2026-09-02T10:00:00.000Z"), 1), app.timeZone), durationMinutes: 60, seats: 12, topic: "timber", listed: true, mentorId: 2, photos: [samplePicture("session", 1, "A picture of Session 2"), samplePicture("session", 2, "A picture of Session 2")].filter((p) => p !== null), welcome: null },
+    { title: "Session 3", introduction: "A short description of **Session 3**.\\n\\n- What it is\\n- Who it is for", startsAt: instantOf(aroundToday(new Date("2026-09-03T12:00:00.000Z"), 0), app.timeZone), durationMinutes: 75, seats: 16, topic: "tools", listed: true, mentorId: 3, photos: [samplePicture("session", 2, "A picture of Session 3"), samplePicture("session", 0, "A picture of Session 3"), samplePicture("session", 1, "A picture of Session 3")].filter((p) => p !== null), welcome: null },
+    { title: "Session 4", introduction: "A short description of **Session 4**.\\n\\n- What it is\\n- Who it is for", startsAt: instantOf(aroundToday(new Date("2026-09-04T08:00:00.000Z"), 1), app.timeZone), durationMinutes: 90, seats: 8, topic: "textiles", listed: false, mentorId: 4, photos: [samplePicture("session", 0, "A picture of Session 4")].filter((p) => p !== null), welcome: null },
+    { title: "Session 5", introduction: "A short description of **Session 5**.\\n\\n- What it is\\n- Who it is for", startsAt: instantOf(aroundToday(new Date("2026-09-05T10:00:00.000Z"), 0), app.timeZone), durationMinutes: 45, seats: 12, topic: "timber", listed: true, mentorId: 5, photos: [samplePicture("session", 1, "A picture of Session 5"), samplePicture("session", 2, "A picture of Session 5")].filter((p) => p !== null), welcome: null },
+    { title: "Session 6", introduction: "A short description of **Session 6**.\\n\\n- What it is\\n- Who it is for", startsAt: instantOf(aroundToday(new Date("2026-09-06T12:00:00.000Z"), 1), app.timeZone), durationMinutes: 60, seats: 16, topic: "tools", listed: true, mentorId: 6, photos: [samplePicture("session", 2, "A picture of Session 6"), samplePicture("session", 0, "A picture of Session 6"), samplePicture("session", 1, "A picture of Session 6")].filter((p) => p !== null), welcome: null },
+    { title: "Session 7", introduction: "A short description of **Session 7**.\\n\\n- What it is\\n- Who it is for", startsAt: instantOf(aroundToday(new Date("2026-09-07T08:00:00.000Z"), 0), app.timeZone), durationMinutes: 75, seats: 8, topic: "textiles", listed: false, mentorId: 7, photos: [samplePicture("session", 0, "A picture of Session 7")].filter((p) => p !== null), welcome: null },
+    { title: "Session 8", introduction: "A short description of **Session 8**.\\n\\n- What it is\\n- Who it is for", startsAt: instantOf(aroundToday(new Date("2026-09-08T10:00:00.000Z"), 1), app.timeZone), durationMinutes: 90, seats: 12, topic: "timber", listed: true, mentorId: 8, photos: [samplePicture("session", 1, "A picture of Session 8"), samplePicture("session", 2, "A picture of Session 8")].filter((p) => p !== null), welcome: null },
     ])
     .run();
 }
@@ -146171,7 +146194,7 @@ function insertMessage(owner: string | null, values: Record<string, unknown> = {
 
 function sessionValues(_owner: string | null) {
   const n = next();
-  return { title: \`Session title \${n}\`, introduction: null, startsAt: new Date("2099-01-15T10:00:00Z"), durationMinutes: 15, seats: 1, topic: "textiles", listed: null, mentorId: null, photos: null } as const;
+  return { title: \`Session title \${n}\`, introduction: null, startsAt: new Date("2099-01-15T10:00:00Z"), durationMinutes: 15, seats: 1, topic: "textiles", listed: null, mentorId: null, photos: null, welcome: null } as const;
 }
 
 function insertSession(owner: string | null, values: Record<string, unknown> = {}) {
@@ -153267,7 +153290,7 @@ export function kitLineFromApi(body: unknown, current?: Record<string, unknown>)
  */
 const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
   "admin": {
-    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nEmployee (employees): name*, role, about, photo (picture), order (number). Title: name.\\nMessage (messages): name*, email*, phone, message*, status* (new | answered). Title: name.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture). Title: title.\\nBooking (bookings): session* -> Session, status* (confirmed | canceled). Title: id.\\nGuide (guides): title*, address, summary, body*, cover (picture), publishedOn (date), status* (draft | published), resource (url). Title: title.\\nMemberProfile (member profiles): displayName*, topic (textiles | timber | tools), updates (yes/no), interests. Title: displayName.\\nRepair (repairs): number* (number), item*, memberEmail* (email), condition*, status* (received | working | ready | collected), estimate (money), paid (yes/no), hours (number), receivedOn (date), assignee -> User, assessment (document), attachments (document). Title: item.\\nRepairUpdate (repair updates): repair* -> Repair, note*, attachment (document). Title: note.\\nBench (benches): name*, instructions. Title: name.\\nBenchMaintenance (bench maintenances): bench* -> Bench, startsAt* (datetime), endsAt* (datetime), reason*. Title: reason.\\nAppointment (appointments): bench* -> Bench, startsAt* (datetime), minutes* (number), status* (booked | canceled), project. Title: project.\\nRepairKit (repair kits): name*, description, price* (money), available (yes/no), photo (picture). Title: name.\\nKitOrder (kit orders): number* (number), name*, email*, notes, status* (placed | packed | collected), total (money, computed). Title: name.\\nKitLine (kit lines): order* -> KitOrder, kit* -> RepairKit, quantity* (number), unitPrice* (money), total (money, computed). Title: id.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role admin.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
+    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nEmployee (employees): name*, role, about, photo (picture), order (number). Title: name.\\nMessage (messages): name*, email*, phone, message*, status* (new | answered). Title: name.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture), welcome (sound). Title: title.\\nBooking (bookings): session* -> Session, status* (confirmed | canceled). Title: id.\\nGuide (guides): title*, address, summary, body*, cover (picture), publishedOn (date), status* (draft | published), resource (url). Title: title.\\nMemberProfile (member profiles): displayName*, topic (textiles | timber | tools), updates (yes/no), interests. Title: displayName.\\nRepair (repairs): number* (number), item*, memberEmail* (email), condition*, status* (received | working | ready | collected), estimate (money), paid (yes/no), hours (number), receivedOn (date), assignee -> User, assessment (document), attachments (document). Title: item.\\nRepairUpdate (repair updates): repair* -> Repair, note*, attachment (document). Title: note.\\nBench (benches): name*, instructions. Title: name.\\nBenchMaintenance (bench maintenances): bench* -> Bench, startsAt* (datetime), endsAt* (datetime), reason*. Title: reason.\\nAppointment (appointments): bench* -> Bench, startsAt* (datetime), minutes* (number), status* (booked | canceled), project. Title: project.\\nRepairKit (repair kits): name*, description, price* (money), available (yes/no), photo (picture). Title: name.\\nKitOrder (kit orders): number* (number), name*, email*, notes, status* (placed | packed | collected), total (money, computed). Title: name.\\nKitLine (kit lines): order* -> KitOrder, kit* -> RepairKit, quantity* (number), unitPrice* (money), total (money, computed). Title: id.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role admin.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
     "tools": [
       {
         "name": "find",
@@ -153461,7 +153484,7 @@ const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
     "describe": {
       "Employee": "Employee: A workshop mentor whose profile is shown to visitors.\\nFields:\\n- name*: Name.\\n- role: Role.\\n- about: About.\\n- photo (picture): Photo.\\n- order (number): Order.",
       "Message": "Message: What a visitor wrote from the contact form.\\nFields:\\n- name*: Name.\\n- email*: Email.\\n- phone: Phone.\\n- message*: Message.\\n- status* (new | answered): Status. Starts as new.",
-      "Session": "Session: A scheduled, hands-on class at the workshop.\\nFields:\\n- title*: Title.\\n- introduction: Introduction.\\n- startsAt* (datetime): Starts at.\\n- durationMinutes* (number): Duration minutes. Starts as 90.\\n- seats* (number): Seats. Starts as 6.\\n- topic* (textiles | timber | tools): Topic. Starts as textiles.\\n- listed (yes/no): Listed. Starts as true.\\n- mentor -> Employee: Mentor.\\n- photos (picture): Photos.",
+      "Session": "Session: A scheduled, hands-on class at the workshop.\\nFields:\\n- title*: Title.\\n- introduction: Introduction.\\n- startsAt* (datetime): Starts at.\\n- durationMinutes* (number): Duration minutes. Starts as 90.\\n- seats* (number): Seats. Starts as 6.\\n- topic* (textiles | timber | tools): Topic. Starts as textiles.\\n- listed (yes/no): Listed. Starts as true.\\n- mentor -> Employee: Mentor.\\n- photos (picture): Photos.\\n- welcome (sound): Welcome.",
       "Booking": "Booking\\nFields:\\n- session* -> Session: Session. Unique.\\n- status* (confirmed | canceled): Status. Starts as confirmed.",
       "Guide": "Guide\\nFields:\\n- title*: Title.\\n- address: Address. Unique.\\n- summary: Summary.\\n- body*: Body.\\n- cover (picture): Cover.\\n- publishedOn (date): Published on.\\n- status* (draft | published): Status. Starts as draft.\\n- resource (url): Resource.",
       "MemberProfile": "MemberProfile\\nFields:\\n- displayName*: Display name.\\n- topic (textiles | timber | tools): Topic.\\n- updates (yes/no): Updates. Starts as false.\\n- interests: Interests.",
@@ -153476,7 +153499,7 @@ const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
     }
   },
   "staff": {
-    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nEmployee (employees): name*, role, about, photo (picture), order (number). Title: name.\\nMessage (messages): name*, email*, phone, message*, status* (new | answered). Title: name.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture). Title: title.\\nBooking (bookings): session* -> Session, status* (confirmed | canceled). Title: id.\\nGuide (guides): title*, address, summary, body*, cover (picture), publishedOn (date), status* (draft | published), resource (url). Title: title.\\nMemberProfile (member profiles): displayName*, topic (textiles | timber | tools), updates (yes/no), interests. Title: displayName.\\nRepair (repairs): number* (number), item*, memberEmail* (email), condition*, status* (received | working | ready | collected), estimate (money), paid (yes/no), hours (number), receivedOn (date), assignee -> User, assessment (document), attachments (document). Title: item.\\nRepairUpdate (repair updates): repair* -> Repair, note*, attachment (document). Title: note.\\nBench (benches): name*, instructions. Title: name.\\nBenchMaintenance (bench maintenances): bench* -> Bench, startsAt* (datetime), endsAt* (datetime), reason*. Title: reason.\\nAppointment (appointments): bench* -> Bench, startsAt* (datetime), minutes* (number), status* (booked | canceled), project. Title: project.\\nRepairKit (repair kits): name*, description, price* (money), available (yes/no), photo (picture). Title: name.\\nKitOrder (kit orders): number* (number), name*, email*, notes, status* (placed | packed | collected), total (money, computed). Title: name.\\nKitLine (kit lines): order* -> KitOrder, kit* -> RepairKit, quantity* (number), unitPrice* (money), total (money, computed). Title: id.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role staff.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
+    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nEmployee (employees): name*, role, about, photo (picture), order (number). Title: name.\\nMessage (messages): name*, email*, phone, message*, status* (new | answered). Title: name.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture), welcome (sound). Title: title.\\nBooking (bookings): session* -> Session, status* (confirmed | canceled). Title: id.\\nGuide (guides): title*, address, summary, body*, cover (picture), publishedOn (date), status* (draft | published), resource (url). Title: title.\\nMemberProfile (member profiles): displayName*, topic (textiles | timber | tools), updates (yes/no), interests. Title: displayName.\\nRepair (repairs): number* (number), item*, memberEmail* (email), condition*, status* (received | working | ready | collected), estimate (money), paid (yes/no), hours (number), receivedOn (date), assignee -> User, assessment (document), attachments (document). Title: item.\\nRepairUpdate (repair updates): repair* -> Repair, note*, attachment (document). Title: note.\\nBench (benches): name*, instructions. Title: name.\\nBenchMaintenance (bench maintenances): bench* -> Bench, startsAt* (datetime), endsAt* (datetime), reason*. Title: reason.\\nAppointment (appointments): bench* -> Bench, startsAt* (datetime), minutes* (number), status* (booked | canceled), project. Title: project.\\nRepairKit (repair kits): name*, description, price* (money), available (yes/no), photo (picture). Title: name.\\nKitOrder (kit orders): number* (number), name*, email*, notes, status* (placed | packed | collected), total (money, computed). Title: name.\\nKitLine (kit lines): order* -> KitOrder, kit* -> RepairKit, quantity* (number), unitPrice* (money), total (money, computed). Title: id.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role staff.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
     "tools": [
       {
         "name": "find",
@@ -153670,7 +153693,7 @@ const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
     "describe": {
       "Employee": "Employee: A workshop mentor whose profile is shown to visitors.\\nFields:\\n- name*: Name.\\n- role: Role.\\n- about: About.\\n- photo (picture): Photo.\\n- order (number): Order.",
       "Message": "Message: What a visitor wrote from the contact form.\\nFields:\\n- name*: Name.\\n- email*: Email.\\n- phone: Phone.\\n- message*: Message.\\n- status* (new | answered): Status. Starts as new.",
-      "Session": "Session: A scheduled, hands-on class at the workshop.\\nFields:\\n- title*: Title.\\n- introduction: Introduction.\\n- startsAt* (datetime): Starts at.\\n- durationMinutes* (number): Duration minutes. Starts as 90.\\n- seats* (number): Seats. Starts as 6.\\n- topic* (textiles | timber | tools): Topic. Starts as textiles.\\n- listed (yes/no): Listed. Starts as true.\\n- mentor -> Employee: Mentor.\\n- photos (picture): Photos.",
+      "Session": "Session: A scheduled, hands-on class at the workshop.\\nFields:\\n- title*: Title.\\n- introduction: Introduction.\\n- startsAt* (datetime): Starts at.\\n- durationMinutes* (number): Duration minutes. Starts as 90.\\n- seats* (number): Seats. Starts as 6.\\n- topic* (textiles | timber | tools): Topic. Starts as textiles.\\n- listed (yes/no): Listed. Starts as true.\\n- mentor -> Employee: Mentor.\\n- photos (picture): Photos.\\n- welcome (sound): Welcome.",
       "Booking": "Booking\\nFields:\\n- session* -> Session: Session. Unique.\\n- status* (confirmed | canceled): Status. Starts as confirmed.",
       "Guide": "Guide\\nFields:\\n- title*: Title.\\n- address: Address. Unique.\\n- summary: Summary.\\n- body*: Body.\\n- cover (picture): Cover.\\n- publishedOn (date): Published on.\\n- status* (draft | published): Status. Starts as draft.\\n- resource (url): Resource.",
       "MemberProfile": "MemberProfile\\nFields:\\n- displayName*: Display name.\\n- topic (textiles | timber | tools): Topic.\\n- updates (yes/no): Updates. Starts as false.\\n- interests: Interests.",
@@ -153685,7 +153708,7 @@ const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
     }
   },
   "mentor": {
-    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nEmployee (employees): name*, role, about, photo (picture), order (number). Title: name.\\nMessage (messages): name*, email*, phone, message*, status* (new | answered). Title: name.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture). Title: title.\\nBooking (bookings): session* -> Session, status* (confirmed | canceled). Title: id.\\nGuide (guides): title*, address, summary, body*, cover (picture), publishedOn (date), status* (draft | published), resource (url). Title: title.\\nMemberProfile (member profiles): displayName*, topic (textiles | timber | tools), updates (yes/no), interests. Title: displayName.\\nRepair (repairs): number* (number), item*, memberEmail* (email), condition*, status* (received | working | ready | collected), estimate (money), paid (yes/no), hours (number), receivedOn (date), assignee -> User, assessment (document), attachments (document). Title: item.\\nRepairUpdate (repair updates): repair* -> Repair, note*, attachment (document). Title: note.\\nBench (benches): name*, instructions. Title: name.\\nBenchMaintenance (bench maintenances): bench* -> Bench, startsAt* (datetime), endsAt* (datetime), reason*. Title: reason.\\nAppointment (appointments): bench* -> Bench, startsAt* (datetime), minutes* (number), status* (booked | canceled), project. Title: project.\\nRepairKit (repair kits): name*, description, price* (money), available (yes/no), photo (picture). Title: name.\\nKitOrder (kit orders): number* (number), name*, email*, notes, status* (placed | packed | collected), total (money, computed). Title: name.\\nKitLine (kit lines): order* -> KitOrder, kit* -> RepairKit, quantity* (number), unitPrice* (money), total (money, computed). Title: id.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role mentor.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
+    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nEmployee (employees): name*, role, about, photo (picture), order (number). Title: name.\\nMessage (messages): name*, email*, phone, message*, status* (new | answered). Title: name.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture), welcome (sound). Title: title.\\nBooking (bookings): session* -> Session, status* (confirmed | canceled). Title: id.\\nGuide (guides): title*, address, summary, body*, cover (picture), publishedOn (date), status* (draft | published), resource (url). Title: title.\\nMemberProfile (member profiles): displayName*, topic (textiles | timber | tools), updates (yes/no), interests. Title: displayName.\\nRepair (repairs): number* (number), item*, memberEmail* (email), condition*, status* (received | working | ready | collected), estimate (money), paid (yes/no), hours (number), receivedOn (date), assignee -> User, assessment (document), attachments (document). Title: item.\\nRepairUpdate (repair updates): repair* -> Repair, note*, attachment (document). Title: note.\\nBench (benches): name*, instructions. Title: name.\\nBenchMaintenance (bench maintenances): bench* -> Bench, startsAt* (datetime), endsAt* (datetime), reason*. Title: reason.\\nAppointment (appointments): bench* -> Bench, startsAt* (datetime), minutes* (number), status* (booked | canceled), project. Title: project.\\nRepairKit (repair kits): name*, description, price* (money), available (yes/no), photo (picture). Title: name.\\nKitOrder (kit orders): number* (number), name*, email*, notes, status* (placed | packed | collected), total (money, computed). Title: name.\\nKitLine (kit lines): order* -> KitOrder, kit* -> RepairKit, quantity* (number), unitPrice* (money), total (money, computed). Title: id.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role mentor.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
     "tools": [
       {
         "name": "find",
@@ -153879,7 +153902,7 @@ const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
     "describe": {
       "Employee": "Employee: A workshop mentor whose profile is shown to visitors.\\nFields:\\n- name*: Name.\\n- role: Role.\\n- about: About.\\n- photo (picture): Photo.\\n- order (number): Order.",
       "Message": "Message: What a visitor wrote from the contact form.\\nFields:\\n- name*: Name.\\n- email*: Email.\\n- phone: Phone.\\n- message*: Message.\\n- status* (new | answered): Status. Starts as new.",
-      "Session": "Session: A scheduled, hands-on class at the workshop.\\nFields:\\n- title*: Title.\\n- introduction: Introduction.\\n- startsAt* (datetime): Starts at.\\n- durationMinutes* (number): Duration minutes. Starts as 90.\\n- seats* (number): Seats. Starts as 6.\\n- topic* (textiles | timber | tools): Topic. Starts as textiles.\\n- listed (yes/no): Listed. Starts as true.\\n- mentor -> Employee: Mentor.\\n- photos (picture): Photos.",
+      "Session": "Session: A scheduled, hands-on class at the workshop.\\nFields:\\n- title*: Title.\\n- introduction: Introduction.\\n- startsAt* (datetime): Starts at.\\n- durationMinutes* (number): Duration minutes. Starts as 90.\\n- seats* (number): Seats. Starts as 6.\\n- topic* (textiles | timber | tools): Topic. Starts as textiles.\\n- listed (yes/no): Listed. Starts as true.\\n- mentor -> Employee: Mentor.\\n- photos (picture): Photos.\\n- welcome (sound): Welcome.",
       "Booking": "Booking\\nFields:\\n- session* -> Session: Session. Unique.\\n- status* (confirmed | canceled): Status. Starts as confirmed.",
       "Guide": "Guide\\nFields:\\n- title*: Title.\\n- address: Address. Unique.\\n- summary: Summary.\\n- body*: Body.\\n- cover (picture): Cover.\\n- publishedOn (date): Published on.\\n- status* (draft | published): Status. Starts as draft.\\n- resource (url): Resource.",
       "MemberProfile": "MemberProfile\\nFields:\\n- displayName*: Display name.\\n- topic (textiles | timber | tools): Topic.\\n- updates (yes/no): Updates. Starts as false.\\n- interests: Interests.",
@@ -153894,7 +153917,7 @@ const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
     }
   },
   "member": {
-    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nEmployee (employees): name*, role, about, photo (picture), order (number). Title: name.\\nMessage (messages): name*, email*, phone, message*, status* (new | answered). Title: name.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture). Title: title.\\nBooking (bookings): session* -> Session, status* (confirmed | canceled). Title: id.\\nGuide (guides): title*, address, summary, body*, cover (picture), publishedOn (date), status* (draft | published), resource (url). Title: title.\\nMemberProfile (member profiles): displayName*, topic (textiles | timber | tools), updates (yes/no), interests. Title: displayName.\\nRepair (repairs): number* (number), item*, memberEmail* (email), condition*, status* (received | working | ready | collected), estimate (money), paid (yes/no), hours (number), receivedOn (date), assignee -> User, assessment (document), attachments (document). Title: item.\\nRepairUpdate (repair updates): repair* -> Repair, note*, attachment (document). Title: note.\\nBench (benches): name*, instructions. Title: name.\\nBenchMaintenance (bench maintenances): bench* -> Bench, startsAt* (datetime), endsAt* (datetime), reason*. Title: reason.\\nAppointment (appointments): bench* -> Bench, startsAt* (datetime), minutes* (number), status* (booked | canceled), project. Title: project.\\nRepairKit (repair kits): name*, description, price* (money), available (yes/no), photo (picture). Title: name.\\nKitOrder (kit orders): number* (number), name*, email*, notes, status* (placed | packed | collected), total (money, computed). Title: name.\\nKitLine (kit lines): order* -> KitOrder, kit* -> RepairKit, quantity* (number), unitPrice* (money), total (money, computed). Title: id.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role member.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
+    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nEmployee (employees): name*, role, about, photo (picture), order (number). Title: name.\\nMessage (messages): name*, email*, phone, message*, status* (new | answered). Title: name.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture), welcome (sound). Title: title.\\nBooking (bookings): session* -> Session, status* (confirmed | canceled). Title: id.\\nGuide (guides): title*, address, summary, body*, cover (picture), publishedOn (date), status* (draft | published), resource (url). Title: title.\\nMemberProfile (member profiles): displayName*, topic (textiles | timber | tools), updates (yes/no), interests. Title: displayName.\\nRepair (repairs): number* (number), item*, memberEmail* (email), condition*, status* (received | working | ready | collected), estimate (money), paid (yes/no), hours (number), receivedOn (date), assignee -> User, assessment (document), attachments (document). Title: item.\\nRepairUpdate (repair updates): repair* -> Repair, note*, attachment (document). Title: note.\\nBench (benches): name*, instructions. Title: name.\\nBenchMaintenance (bench maintenances): bench* -> Bench, startsAt* (datetime), endsAt* (datetime), reason*. Title: reason.\\nAppointment (appointments): bench* -> Bench, startsAt* (datetime), minutes* (number), status* (booked | canceled), project. Title: project.\\nRepairKit (repair kits): name*, description, price* (money), available (yes/no), photo (picture). Title: name.\\nKitOrder (kit orders): number* (number), name*, email*, notes, status* (placed | packed | collected), total (money, computed). Title: name.\\nKitLine (kit lines): order* -> KitOrder, kit* -> RepairKit, quantity* (number), unitPrice* (money), total (money, computed). Title: id.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role member.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
     "tools": [
       {
         "name": "find",
@@ -154088,7 +154111,7 @@ const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
     "describe": {
       "Employee": "Employee: A workshop mentor whose profile is shown to visitors.\\nFields:\\n- name*: Name.\\n- role: Role.\\n- about: About.\\n- photo (picture): Photo.\\n- order (number): Order.",
       "Message": "Message: What a visitor wrote from the contact form.\\nFields:\\n- name*: Name.\\n- email*: Email.\\n- phone: Phone.\\n- message*: Message.\\n- status* (new | answered): Status. Starts as new.",
-      "Session": "Session: A scheduled, hands-on class at the workshop.\\nFields:\\n- title*: Title.\\n- introduction: Introduction.\\n- startsAt* (datetime): Starts at.\\n- durationMinutes* (number): Duration minutes. Starts as 90.\\n- seats* (number): Seats. Starts as 6.\\n- topic* (textiles | timber | tools): Topic. Starts as textiles.\\n- listed (yes/no): Listed. Starts as true.\\n- mentor -> Employee: Mentor.\\n- photos (picture): Photos.",
+      "Session": "Session: A scheduled, hands-on class at the workshop.\\nFields:\\n- title*: Title.\\n- introduction: Introduction.\\n- startsAt* (datetime): Starts at.\\n- durationMinutes* (number): Duration minutes. Starts as 90.\\n- seats* (number): Seats. Starts as 6.\\n- topic* (textiles | timber | tools): Topic. Starts as textiles.\\n- listed (yes/no): Listed. Starts as true.\\n- mentor -> Employee: Mentor.\\n- photos (picture): Photos.\\n- welcome (sound): Welcome.",
       "Booking": "Booking\\nFields:\\n- session* -> Session: Session. Unique.\\n- status* (confirmed | canceled): Status. Starts as confirmed.",
       "Guide": "Guide\\nFields:\\n- title*: Title.\\n- address: Address. Unique.\\n- summary: Summary.\\n- body*: Body.\\n- cover (picture): Cover.\\n- publishedOn (date): Published on.\\n- status* (draft | published): Status. Starts as draft.\\n- resource (url): Resource.",
       "MemberProfile": "MemberProfile\\nFields:\\n- displayName*: Display name.\\n- topic (textiles | timber | tools): Topic.\\n- updates (yes/no): Updates. Starts as false.\\n- interests: Interests.",
@@ -154378,7 +154401,7 @@ const WORDS: Record<string, () => AskKind[]> = {
   "admin": () => [
     kindWords(employeeUi, ["name","role","about","photo","order"], [{"field":"name","by":"text"},{"field":"role","by":"text"},{"field":"order","by":"number"}], ["order"], [], "/people", true),
     kindWords(messageUi, ["name","email","phone","message","status"], [{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"phone","by":"text"},{"field":"status","by":"value","values":["new","answered"]}], [], ["status"], "/messages", true),
-    kindWords(sessionUi, ["title","introduction","startsAt","durationMinutes","seats","topic","listed","mentor","photos"], [{"field":"title","by":"text"},{"field":"startsAt","by":"date"},{"field":"durationMinutes","by":"number"},{"field":"seats","by":"number"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"listed","by":"yesNo"},{"field":"mentor","by":"reference","model":"Employee"}], ["durationMinutes","seats"], ["startsAt","topic","listed","mentor"], "/sessions", true),
+    kindWords(sessionUi, ["title","introduction","startsAt","durationMinutes","seats","topic","listed","mentor","photos","welcome"], [{"field":"title","by":"text"},{"field":"startsAt","by":"date"},{"field":"durationMinutes","by":"number"},{"field":"seats","by":"number"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"listed","by":"yesNo"},{"field":"mentor","by":"reference","model":"Employee"}], ["durationMinutes","seats"], ["startsAt","topic","listed","mentor"], "/sessions", true),
     kindWords(bookingUi, ["session","status"], [{"field":"session","by":"reference","model":"Session"},{"field":"status","by":"value","values":["confirmed","canceled"]}], [], ["session","status"], "/bookings", true),
     kindWords(guideUi, ["title","address","summary","body","cover","publishedOn","status","resource"], [{"field":"title","by":"text"},{"field":"address","by":"text"},{"field":"publishedOn","by":"date"},{"field":"status","by":"value","values":["draft","published"]},{"field":"resource","by":"text"}], [], ["publishedOn","status"], "/guide-desk", true),
     kindWords(memberProfileUi, ["displayName","topic","updates","interests"], [{"field":"displayName","by":"text"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"updates","by":"yesNo"}], [], ["topic","updates"]),
@@ -154394,7 +154417,7 @@ const WORDS: Record<string, () => AskKind[]> = {
   "staff": () => [
     kindWords(employeeUi, ["name","role","about","photo","order"], [{"field":"name","by":"text"},{"field":"role","by":"text"},{"field":"order","by":"number"}], ["order"], [], "/people", true),
     kindWords(messageUi, ["name","email","phone","message","status"], [{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"phone","by":"text"},{"field":"status","by":"value","values":["new","answered"]}], [], ["status"], "/messages", true),
-    kindWords(sessionUi, ["title","introduction","startsAt","durationMinutes","seats","topic","listed","mentor","photos"], [{"field":"title","by":"text"},{"field":"startsAt","by":"date"},{"field":"durationMinutes","by":"number"},{"field":"seats","by":"number"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"listed","by":"yesNo"},{"field":"mentor","by":"reference","model":"Employee"}], ["durationMinutes","seats"], ["startsAt","topic","listed","mentor"], "/sessions", true),
+    kindWords(sessionUi, ["title","introduction","startsAt","durationMinutes","seats","topic","listed","mentor","photos","welcome"], [{"field":"title","by":"text"},{"field":"startsAt","by":"date"},{"field":"durationMinutes","by":"number"},{"field":"seats","by":"number"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"listed","by":"yesNo"},{"field":"mentor","by":"reference","model":"Employee"}], ["durationMinutes","seats"], ["startsAt","topic","listed","mentor"], "/sessions", true),
     kindWords(bookingUi, ["session","status"], [{"field":"session","by":"reference","model":"Session"},{"field":"status","by":"value","values":["confirmed","canceled"]}], [], ["session","status"], "/bookings", true),
     kindWords(guideUi, ["title","address","summary","body","cover","publishedOn","status","resource"], [{"field":"title","by":"text"},{"field":"address","by":"text"},{"field":"publishedOn","by":"date"},{"field":"status","by":"value","values":["draft","published"]},{"field":"resource","by":"text"}], [], ["publishedOn","status"], "/guide-desk", true),
     kindWords(memberProfileUi, ["displayName","topic","updates","interests"], [{"field":"displayName","by":"text"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"updates","by":"yesNo"}], [], ["topic","updates"]),
@@ -154410,7 +154433,7 @@ const WORDS: Record<string, () => AskKind[]> = {
   "mentor": () => [
     kindWords(employeeUi, ["name","role","about","photo","order"], [{"field":"name","by":"text"},{"field":"role","by":"text"},{"field":"order","by":"number"}], ["order"], [], "/people", true),
     kindWords(messageUi, ["name","email","phone","message","status"], [{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"phone","by":"text"},{"field":"status","by":"value","values":["new","answered"]}], [], ["status"], "/messages"),
-    kindWords(sessionUi, ["title","introduction","startsAt","durationMinutes","seats","topic","listed","mentor","photos"], [{"field":"title","by":"text"},{"field":"startsAt","by":"date"},{"field":"durationMinutes","by":"number"},{"field":"seats","by":"number"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"listed","by":"yesNo"},{"field":"mentor","by":"reference","model":"Employee"}], ["durationMinutes","seats"], ["startsAt","topic","listed","mentor"], "/sessions", true),
+    kindWords(sessionUi, ["title","introduction","startsAt","durationMinutes","seats","topic","listed","mentor","photos","welcome"], [{"field":"title","by":"text"},{"field":"startsAt","by":"date"},{"field":"durationMinutes","by":"number"},{"field":"seats","by":"number"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"listed","by":"yesNo"},{"field":"mentor","by":"reference","model":"Employee"}], ["durationMinutes","seats"], ["startsAt","topic","listed","mentor"], "/sessions", true),
     kindWords(bookingUi, ["session","status"], [{"field":"session","by":"reference","model":"Session"},{"field":"status","by":"value","values":["confirmed","canceled"]}], [], ["session","status"], "/bookings", true),
     kindWords(guideUi, ["title","address","summary","body","cover","publishedOn","status","resource"], [{"field":"title","by":"text"},{"field":"address","by":"text"},{"field":"publishedOn","by":"date"},{"field":"status","by":"value","values":["draft","published"]},{"field":"resource","by":"text"}], [], ["publishedOn","status"], "/guide-desk"),
     kindWords(memberProfileUi, ["displayName","topic","updates","interests"], [{"field":"displayName","by":"text"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"updates","by":"yesNo"}], [], ["topic","updates"]),
@@ -154426,7 +154449,7 @@ const WORDS: Record<string, () => AskKind[]> = {
   "member": () => [
     kindWords(employeeUi, ["name","role","about","photo","order"], [{"field":"name","by":"text"},{"field":"role","by":"text"},{"field":"order","by":"number"}], ["order"], [], "/people", true),
     kindWords(messageUi, ["name","email","phone","message","status"], [{"field":"name","by":"text"},{"field":"email","by":"text"},{"field":"phone","by":"text"},{"field":"status","by":"value","values":["new","answered"]}], [], ["status"], "/messages"),
-    kindWords(sessionUi, ["title","introduction","startsAt","durationMinutes","seats","topic","listed","mentor","photos"], [{"field":"title","by":"text"},{"field":"startsAt","by":"date"},{"field":"durationMinutes","by":"number"},{"field":"seats","by":"number"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"listed","by":"yesNo"},{"field":"mentor","by":"reference","model":"Employee"}], ["durationMinutes","seats"], ["startsAt","topic","listed","mentor"], "/sessions", true),
+    kindWords(sessionUi, ["title","introduction","startsAt","durationMinutes","seats","topic","listed","mentor","photos","welcome"], [{"field":"title","by":"text"},{"field":"startsAt","by":"date"},{"field":"durationMinutes","by":"number"},{"field":"seats","by":"number"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"listed","by":"yesNo"},{"field":"mentor","by":"reference","model":"Employee"}], ["durationMinutes","seats"], ["startsAt","topic","listed","mentor"], "/sessions", true),
     kindWords(bookingUi, ["session","status"], [{"field":"session","by":"reference","model":"Session"},{"field":"status","by":"value","values":["confirmed","canceled"]}], [], ["session","status"], "/bookings", true),
     kindWords(guideUi, ["title","address","summary","body","cover","publishedOn","status","resource"], [{"field":"title","by":"text"},{"field":"address","by":"text"},{"field":"publishedOn","by":"date"},{"field":"status","by":"value","values":["draft","published"]},{"field":"resource","by":"text"}], [], ["publishedOn","status"], "/guide-desk"),
     kindWords(memberProfileUi, ["displayName","topic","updates","interests"], [{"field":"displayName","by":"text"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"updates","by":"yesNo"}], [], ["topic","updates"]),
@@ -158932,6 +158955,7 @@ const ACTS: Record<string, (viewer: Viewer | null, move: DoorMove, body: DoorBod
   listed: "listed",
   mentor: "mentorId",
   photos: "photos",
+  welcome: "welcome",
   bookings: "bookingsId",
 }))),
   "change:Session": async (viewer, move, body) => sessionData.update(viewer, record(body), sessionSettable.partial().parse(stored(move.slots ?? [], body.values, {
@@ -158944,6 +158968,7 @@ const ACTS: Record<string, (viewer: Viewer | null, move: DoorMove, body: DoorBod
   listed: "listed",
   mentor: "mentorId",
   photos: "photos",
+  welcome: "welcome",
   bookings: "bookingsId",
 }))),
   "delete:Session": async (viewer, _move, body) => sessionData.remove(viewer, record(body)),
@@ -163282,7 +163307,7 @@ import { sessionData } from "./session.server";
  */
 const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
   "admin": {
-    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture). Title: title.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role admin.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
+    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture), welcome (sound). Title: title.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role admin.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
     "tools": [
       {
         "name": "find",
@@ -163478,11 +163503,11 @@ const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
       }
     ],
     "describe": {
-      "Session": "Session: A scheduled, hands-on class at the workshop.\\nFields:\\n- title*: Title.\\n- introduction: Introduction.\\n- startsAt* (datetime): Starts at.\\n- durationMinutes* (number): Duration minutes. Starts as 90.\\n- seats* (number): Seats. Starts as 6.\\n- topic* (textiles | timber | tools): Topic. Starts as textiles.\\n- listed (yes/no): Listed. Starts as true.\\n- mentor -> Employee: Mentor.\\n- photos (picture): Photos."
+      "Session": "Session: A scheduled, hands-on class at the workshop.\\nFields:\\n- title*: Title.\\n- introduction: Introduction.\\n- startsAt* (datetime): Starts at.\\n- durationMinutes* (number): Duration minutes. Starts as 90.\\n- seats* (number): Seats. Starts as 6.\\n- topic* (textiles | timber | tools): Topic. Starts as textiles.\\n- listed (yes/no): Listed. Starts as true.\\n- mentor -> Employee: Mentor.\\n- photos (picture): Photos.\\n- welcome (sound): Welcome."
     }
   },
   "staff": {
-    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture). Title: title.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role staff.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
+    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture), welcome (sound). Title: title.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role staff.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
     "tools": [
       {
         "name": "find",
@@ -163678,11 +163703,11 @@ const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
       }
     ],
     "describe": {
-      "Session": "Session: A scheduled, hands-on class at the workshop.\\nFields:\\n- title*: Title.\\n- introduction: Introduction.\\n- startsAt* (datetime): Starts at.\\n- durationMinutes* (number): Duration minutes. Starts as 90.\\n- seats* (number): Seats. Starts as 6.\\n- topic* (textiles | timber | tools): Topic. Starts as textiles.\\n- listed (yes/no): Listed. Starts as true.\\n- mentor -> Employee: Mentor.\\n- photos (picture): Photos."
+      "Session": "Session: A scheduled, hands-on class at the workshop.\\nFields:\\n- title*: Title.\\n- introduction: Introduction.\\n- startsAt* (datetime): Starts at.\\n- durationMinutes* (number): Duration minutes. Starts as 90.\\n- seats* (number): Seats. Starts as 6.\\n- topic* (textiles | timber | tools): Topic. Starts as textiles.\\n- listed (yes/no): Listed. Starts as true.\\n- mentor -> Employee: Mentor.\\n- photos (picture): Photos.\\n- welcome (sound): Welcome."
     }
   },
   "mentor": {
-    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture). Title: title.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role mentor.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
+    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture), welcome (sound). Title: title.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role mentor.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
     "tools": [
       {
         "name": "find",
@@ -163878,11 +163903,11 @@ const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
       }
     ],
     "describe": {
-      "Session": "Session: A scheduled, hands-on class at the workshop.\\nFields:\\n- title*: Title.\\n- introduction: Introduction.\\n- startsAt* (datetime): Starts at.\\n- durationMinutes* (number): Duration minutes. Starts as 90.\\n- seats* (number): Seats. Starts as 6.\\n- topic* (textiles | timber | tools): Topic. Starts as textiles.\\n- listed (yes/no): Listed. Starts as true.\\n- mentor -> Employee: Mentor.\\n- photos (picture): Photos."
+      "Session": "Session: A scheduled, hands-on class at the workshop.\\nFields:\\n- title*: Title.\\n- introduction: Introduction.\\n- startsAt* (datetime): Starts at.\\n- durationMinutes* (number): Duration minutes. Starts as 90.\\n- seats* (number): Seats. Starts as 6.\\n- topic* (textiles | timber | tools): Topic. Starts as textiles.\\n- listed (yes/no): Listed. Starts as true.\\n- mentor -> Employee: Mentor.\\n- photos (picture): Photos.\\n- welcome (sound): Welcome."
     }
   },
   "member": {
-    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture). Title: title.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role member.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
+    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture), welcome (sound). Title: title.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role member.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
     "tools": [
       {
         "name": "find",
@@ -164052,11 +164077,11 @@ const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
       }
     ],
     "describe": {
-      "Session": "Session: A scheduled, hands-on class at the workshop.\\nFields:\\n- title*: Title.\\n- introduction: Introduction.\\n- startsAt* (datetime): Starts at.\\n- durationMinutes* (number): Duration minutes. Starts as 90.\\n- seats* (number): Seats. Starts as 6.\\n- topic* (textiles | timber | tools): Topic. Starts as textiles.\\n- listed (yes/no): Listed. Starts as true.\\n- mentor -> Employee: Mentor.\\n- photos (picture): Photos."
+      "Session": "Session: A scheduled, hands-on class at the workshop.\\nFields:\\n- title*: Title.\\n- introduction: Introduction.\\n- startsAt* (datetime): Starts at.\\n- durationMinutes* (number): Duration minutes. Starts as 90.\\n- seats* (number): Seats. Starts as 6.\\n- topic* (textiles | timber | tools): Topic. Starts as textiles.\\n- listed (yes/no): Listed. Starts as true.\\n- mentor -> Employee: Mentor.\\n- photos (picture): Photos.\\n- welcome (sound): Welcome."
     }
   },
   "visitor": {
-    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture). Title: title.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as a visitor, without a key.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
+    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture), welcome (sound). Title: title.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as a visitor, without a key.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
     "tools": [
       {
         "name": "find",
@@ -164196,7 +164221,7 @@ const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
       }
     ],
     "describe": {
-      "Session": "Session: A scheduled, hands-on class at the workshop.\\nFields:\\n- title*: Title.\\n- introduction: Introduction.\\n- startsAt* (datetime): Starts at.\\n- durationMinutes* (number): Duration minutes. Starts as 90.\\n- seats* (number): Seats. Starts as 6.\\n- topic* (textiles | timber | tools): Topic. Starts as textiles.\\n- listed (yes/no): Listed. Starts as true.\\n- mentor -> Employee: Mentor.\\n- photos (picture): Photos."
+      "Session": "Session: A scheduled, hands-on class at the workshop.\\nFields:\\n- title*: Title.\\n- introduction: Introduction.\\n- startsAt* (datetime): Starts at.\\n- durationMinutes* (number): Duration minutes. Starts as 90.\\n- seats* (number): Seats. Starts as 6.\\n- topic* (textiles | timber | tools): Topic. Starts as textiles.\\n- listed (yes/no): Listed. Starts as true.\\n- mentor -> Employee: Mentor.\\n- photos (picture): Photos.\\n- welcome (sound): Welcome."
     }
   }
 };
@@ -166489,7 +166514,7 @@ export const repairSettable = createInsertSchema(schema.repairs, {
   estimate: (s) => s.min(0),
   hours: (s) => s.min(0),
   receivedOn: (s) => s.regex(/^\\d{4}-\\d{2}-\\d{2}$/, w.enterValidDate),
-  assessment: z.object({ file: z.string().regex(/^repair\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), receipt: z.string().max(64).optional() }).nullish(),
+  assessment: z.object({ file: z.string().regex(/^repair\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), generated: z.literal(true).optional(), receipt: z.string().max(64).optional() }).nullish(),
   attachments: z.array(z.object({ file: z.string().regex(/^repair\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), receipt: z.string().max(64).optional() })).max(10).nullish(),
 }).omit({ id: true, createdAt: true, updatedAt: true, number: true }).partial({ status: true, paid: true });
 /** What a repair's form sends, checked: never what the app fills. */
@@ -168516,7 +168541,7 @@ import { w } from "#/kit/words";
 /** What a repair update may be given: a form's values and what the app fills (an action's set). */
 export const repairUpdateSettable = createInsertSchema(schema.repairUpdates, {
   note: (s) => s.trim().min(1, w.required).max(10000, w.atMostCharacters(10000)),
-  attachment: z.object({ file: z.string().regex(/^repair-update\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), receipt: z.string().max(64).optional() }).nullish(),
+  attachment: z.object({ file: z.string().regex(/^repair-update\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), generated: z.literal(true).optional(), receipt: z.string().max(64).optional() }).nullish(),
 }).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true });
 /** What a repair update's form sends, checked. */
 export const repairUpdateSchema = repairUpdateSettable;
@@ -169669,6 +169694,7 @@ export const sessionSettable = createInsertSchema(schema.sessions, {
   durationMinutes: (s) => s.min(15).max(240),
   seats: (s) => s.min(1).max(24),
   photos: z.array(z.object({ file: z.string().regex(/^session\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^session\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() })).max(10).nullish(),
+  welcome: z.object({ file: z.string().regex(/^session\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), generated: z.literal(true).optional(), receipt: z.string().max(64).optional() }).nullish(),
 }).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true });
 /** What a session's form sends, checked. */
 export const sessionSchema = sessionSettable;
@@ -169692,7 +169718,7 @@ import { contains } from "#/kit/search";
 import { BadInput } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
-import { deletePicture, dropCopies } from "#/kit/uploads";
+import { deletePicture, dropCopies, deleteFile } from "#/kit/uploads";
 import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";
 import { afterChange, afterDelete } from "./hooks";
 import { bookingData } from "./booking.server";
@@ -169788,6 +169814,7 @@ function checkFiles<V extends Partial<SessionSettable>>(viewer: Viewer | null, v
   return {
     ...values,
     ...("photos" in values ? { photos: acceptFiles(viewer, "session", "photos", values.photos, before?.photos) } : {}),
+    ...("welcome" in values ? { welcome: acceptFiles(viewer, "session", "welcome", values.welcome, before?.welcome) } : {}),
   };
 }
 
@@ -169823,7 +169850,7 @@ export const sessionData = {
 
   /** Whether a stored picture or document is on any record (the trash too): a file no record has may go. */
   uses(file: string): boolean {
-    return keepsUpload(file) || !!db.select({ id: schema.sessions.id }).from(schema.sessions).where(sql\`\${schema.sessions.photos} like \${\`%"file":"\${file}"%\`}\`).get();
+    return keepsUpload(file) || !!db.select({ id: schema.sessions.id }).from(schema.sessions).where(sql\`\${schema.sessions.photos} like \${\`%"file":"\${file}"%\`} or \${schema.sessions.welcome} like \${\`%"file":"\${file}"%\`}\`).get();
   },
 
   /**
@@ -170219,7 +170246,7 @@ export const sessionData = {
   updateNow(viewer: Viewer | null, id: number, values: Partial<SessionSettable> | ((before: typeof schema.sessions.$inferSelect) => Partial<SessionSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<SessionSettable>;
     const row = db
-      .select({ ownerId: schema.sessions.ownerId, photos: schema.sessions.photos })
+      .select({ ownerId: schema.sessions.ownerId, photos: schema.sessions.photos, welcome: schema.sessions.welcome })
       .from(schema.sessions)
       .where(and(eq(schema.sessions.id, id), sessionData.readable(viewer)))
       .get();
@@ -170259,7 +170286,8 @@ export const sessionData = {
       row: changed,
       after: async () => {
         cleanUploads(() => {
-        for (const p of row.photos ?? []) if (!(changed.photos ?? []).map((p) => p.file).includes(p.file)) deletePicture(p, keepsUpload(p.file) || !!db.select({ id: schema.sessions.id }).from(schema.sessions).where(sql\`\${schema.sessions.photos} like \${\`%"file":"\${p.file}"%\`}\`).get(), (file) => keepsUpload(file) || !!db.select({ id: schema.sessions.id }).from(schema.sessions).where(sql\`\${schema.sessions.photos} like \${\`%"file":"\${file}"%\`}\`).get()); else dropCopies(p, (changed.photos ?? []).find((q) => q.file === p.file), (file) => keepsUpload(file) || !!db.select({ id: schema.sessions.id }).from(schema.sessions).where(sql\`\${schema.sessions.photos} like \${\`%"file":"\${file}"%\`}\`).get());
+        for (const p of row.photos ?? []) if (!(changed.photos ?? []).map((p) => p.file).includes(p.file)) deletePicture(p, keepsUpload(p.file) || !!db.select({ id: schema.sessions.id }).from(schema.sessions).where(sql\`\${schema.sessions.photos} like \${\`%"file":"\${p.file}"%\`} or \${schema.sessions.welcome} like \${\`%"file":"\${p.file}"%\`}\`).get(), (file) => keepsUpload(file) || !!db.select({ id: schema.sessions.id }).from(schema.sessions).where(sql\`\${schema.sessions.photos} like \${\`%"file":"\${file}"%\`} or \${schema.sessions.welcome} like \${\`%"file":"\${file}"%\`}\`).get()); else dropCopies(p, (changed.photos ?? []).find((q) => q.file === p.file), (file) => keepsUpload(file) || !!db.select({ id: schema.sessions.id }).from(schema.sessions).where(sql\`\${schema.sessions.photos} like \${\`%"file":"\${file}"%\`} or \${schema.sessions.welcome} like \${\`%"file":"\${file}"%\`}\`).get());
+        if (row.welcome && row.welcome.file !== changed.welcome?.file) deleteFile(row.welcome, keepsUpload(row.welcome.file) || !!db.select({ id: schema.sessions.id }).from(schema.sessions).where(sql\`\${schema.sessions.photos} like \${\`%"file":"\${row.welcome.file}"%\`} or \${schema.sessions.welcome} like \${\`%"file":"\${row.welcome.file}"%\`}\`).get());
         });
         await afterChange("afterUpdate", "Session", changed, viewer);
       },
@@ -170274,7 +170302,7 @@ export const sessionData = {
   /** remove, at once: what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
   removeNow(viewer: Viewer | null, id: number, _together = false, seen?: number) {
     const row = db
-      .select({ title: schema.sessions.title, ownerId: schema.sessions.ownerId, photos: schema.sessions.photos })
+      .select({ title: schema.sessions.title, ownerId: schema.sessions.ownerId, photos: schema.sessions.photos, welcome: schema.sessions.welcome })
       .from(schema.sessions)
       .where(and(eq(schema.sessions.id, id), sessionData.readable(viewer)))
       .get();
@@ -170302,7 +170330,8 @@ export const sessionData = {
       row: undefined,
       after: async () => {
         cleanUploads(() => {
-        for (const p of row.photos ?? []) if (!([] as string[]).includes(p.file)) deletePicture(p, keepsUpload(p.file) || !!db.select({ id: schema.sessions.id }).from(schema.sessions).where(sql\`\${schema.sessions.photos} like \${\`%"file":"\${p.file}"%\`}\`).get(), (file) => keepsUpload(file) || !!db.select({ id: schema.sessions.id }).from(schema.sessions).where(sql\`\${schema.sessions.photos} like \${\`%"file":"\${file}"%\`}\`).get());
+        for (const p of row.photos ?? []) if (!([] as string[]).includes(p.file)) deletePicture(p, keepsUpload(p.file) || !!db.select({ id: schema.sessions.id }).from(schema.sessions).where(sql\`\${schema.sessions.photos} like \${\`%"file":"\${p.file}"%\`} or \${schema.sessions.welcome} like \${\`%"file":"\${p.file}"%\`}\`).get(), (file) => keepsUpload(file) || !!db.select({ id: schema.sessions.id }).from(schema.sessions).where(sql\`\${schema.sessions.photos} like \${\`%"file":"\${file}"%\`} or \${schema.sessions.welcome} like \${\`%"file":"\${file}"%\`}\`).get());
+        if (row.welcome && row.welcome.file !== undefined) deleteFile(row.welcome, keepsUpload(row.welcome.file) || !!db.select({ id: schema.sessions.id }).from(schema.sessions).where(sql\`\${schema.sessions.photos} like \${\`%"file":"\${row.welcome.file}"%\`} or \${schema.sessions.welcome} like \${\`%"file":"\${row.welcome.file}"%\`}\`).get());
         });
         await afterDelete("Session", id, viewer);
       },
@@ -170315,7 +170344,7 @@ export const sessionData = {
    */
   async removeMany(viewer: Viewer | null, ids: number[], _together = false): Promise<{ deleted: number; skipped: number }> {
     const rows = db
-      .select({ id: schema.sessions.id, title: schema.sessions.title, ownerId: schema.sessions.ownerId, photos: schema.sessions.photos })
+      .select({ id: schema.sessions.id, title: schema.sessions.title, ownerId: schema.sessions.ownerId, photos: schema.sessions.photos, welcome: schema.sessions.welcome })
       .from(schema.sessions)
       .where(and(inArray(schema.sessions.id, ids), sessionData.readable(viewer)))
       .all()
@@ -170341,7 +170370,8 @@ export const sessionData = {
     });
     for (const row of rows) {
       cleanUploads(() => {
-      for (const p of row.photos ?? []) if (!([] as string[]).includes(p.file)) deletePicture(p, keepsUpload(p.file) || !!db.select({ id: schema.sessions.id }).from(schema.sessions).where(sql\`\${schema.sessions.photos} like \${\`%"file":"\${p.file}"%\`}\`).get(), (file) => keepsUpload(file) || !!db.select({ id: schema.sessions.id }).from(schema.sessions).where(sql\`\${schema.sessions.photos} like \${\`%"file":"\${file}"%\`}\`).get());
+      for (const p of row.photos ?? []) if (!([] as string[]).includes(p.file)) deletePicture(p, keepsUpload(p.file) || !!db.select({ id: schema.sessions.id }).from(schema.sessions).where(sql\`\${schema.sessions.photos} like \${\`%"file":"\${p.file}"%\`} or \${schema.sessions.welcome} like \${\`%"file":"\${p.file}"%\`}\`).get(), (file) => keepsUpload(file) || !!db.select({ id: schema.sessions.id }).from(schema.sessions).where(sql\`\${schema.sessions.photos} like \${\`%"file":"\${file}"%\`} or \${schema.sessions.welcome} like \${\`%"file":"\${file}"%\`}\`).get());
+      if (row.welcome && row.welcome.file !== undefined) deleteFile(row.welcome, keepsUpload(row.welcome.file) || !!db.select({ id: schema.sessions.id }).from(schema.sessions).where(sql\`\${schema.sessions.photos} like \${\`%"file":"\${row.welcome.file}"%\`} or \${schema.sessions.welcome} like \${\`%"file":"\${row.welcome.file}"%\`}\`).get());
       });
       await afterDelete("Session", row.id, viewer);
     }
@@ -170387,6 +170417,7 @@ import { allows, type Rule } from "#/kit/access";
 import type { RecordUi } from "#/kit/model";
 import { MarkdownEditor, MarkdownText } from "#/kit/Markdown";
 import { bindPictures } from "#/kit/PictureInput";
+import { bindSound, Sound } from "#/kit/SoundInput";
 import { sessionAccess, sessionData } from "./session.server";
 import { bookingAccess } from "./booking.server";
 import { writeAllowed } from "#/kit/limit";
@@ -170496,6 +170527,15 @@ export const sessionUi: RecordUi<SessionRow> = {
       required: false,
       input: bindPictures("session", "photos", 10),
       get: (row) => row.photos,
+    },
+    {
+      name: "welcome",
+      label: "Welcome",
+      kind: "file",
+      required: false,
+      input: bindSound("session", "welcome"),
+      stored: Sound,
+      get: (row) => row.welcome,
     },
   ],
 };
@@ -170927,6 +170967,8 @@ import { repairKitAccess, repairKitData } from "./repair-kit.server";
 
 export interface UploadField {
   kind: "picture" | "file";
+  /** It takes sounds, and no documents. */
+  sound?: true;
   data: { get(viewer: Viewer | null, id: number): Promise<unknown>; uses(file: string): boolean };
   access: ModelAccess;
   /** The field's key in a record. */
@@ -170941,6 +170983,7 @@ export const UPLOADS: Record<string, Record<string, UploadField>> = {
   },
   "session": {
     "photos": { kind: "picture", data: sessionData, access: sessionAccess, key: "photos" },
+    "welcome": { kind: "file", sound: true, data: sessionData, access: sessionAccess, key: "welcome" },
   },
   "guide": {
     "cover": { kind: "picture", data: guideData, access: guideAccess, key: "cover" },
@@ -173053,6 +173096,7 @@ export const CARDS: Record<string, CardFacts> = {
               of: "Employee",
             },
             { name: "photos", label: "Photos", kind: "pictures", required: false },
+            { name: "welcome", label: "Welcome", kind: "sound", required: false },
             {
               name: "bookings",
               label: "Bookings",
@@ -175209,8 +175253,9 @@ import {
   uploadResponse,
 } from "#/kit/uploads";
 
-const FIELDS: Record<string, { kind: "picture" | "file"; key: string; many: boolean; max: number }> = {
+const FIELDS: Record<string, { kind: "picture" | "file"; key: string; many: boolean; max: number; sound?: true }> = {
   "photos": { kind: "picture", key: "photos", many: true, max: 10 },
+  "welcome": { kind: "file", key: "welcome", many: false, max: 10, sound: true },
 };
 
 async function target(viewer: Parameters<typeof sessionData.get>[0], id: string, name: string) {
@@ -175274,7 +175319,7 @@ export const Route = createFileRoute("/api/v1/sessions/$id/$field")({
             };
             try {
               stored = storeUpload(viewer?.id ?? null, "session", params.field, sessionData.uses,
-                () => field.kind === "file" ? saveFile("session", bytes, named("x-file-name"), held) : savePicture("session", bytes, named("x-alt"), false, held));
+                () => field.kind === "file" ? saveFile("session", bytes, named("x-file-name"), held, field.sound) : savePicture("session", bytes, named("x-alt"), false, held));
             } catch (error) {
               if (error instanceof BadFile || error instanceof BadPicture) throw new BadInput(error.message);
               throw error;
@@ -182040,7 +182085,7 @@ import { w } from "#/kit/words";
 import { currentViewer } from "#/lib/viewer.server";
 
 /** Each caller's kinds of record in the words people use, for the wording rules. */
-const KINDS: Record<string, AskKind[]> = {"admin":[{"model":"Session","label":"Session","pluralLabel":"Sessions","fields":[{"name":"title","label":"Title"},{"name":"introduction","label":"Introduction"},{"name":"startsAt","label":"Starts at"},{"name":"durationMinutes","label":"Duration minutes"},{"name":"seats","label":"Seats"},{"name":"topic","label":"Topic"},{"name":"listed","label":"Listed"},{"name":"mentor","label":"Mentor"},{"name":"photos","label":"Photos"}],"filters":[{"field":"title","by":"text"},{"field":"startsAt","by":"date"},{"field":"durationMinutes","by":"number"},{"field":"seats","by":"number"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"listed","by":"yesNo"},{"field":"mentor","by":"reference","model":"Employee"}],"numbers":["durationMinutes","seats"],"by":["startsAt","topic","listed","mentor"]}],"staff":[{"model":"Session","label":"Session","pluralLabel":"Sessions","fields":[{"name":"title","label":"Title"},{"name":"introduction","label":"Introduction"},{"name":"startsAt","label":"Starts at"},{"name":"durationMinutes","label":"Duration minutes"},{"name":"seats","label":"Seats"},{"name":"topic","label":"Topic"},{"name":"listed","label":"Listed"},{"name":"mentor","label":"Mentor"},{"name":"photos","label":"Photos"}],"filters":[{"field":"title","by":"text"},{"field":"startsAt","by":"date"},{"field":"durationMinutes","by":"number"},{"field":"seats","by":"number"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"listed","by":"yesNo"},{"field":"mentor","by":"reference","model":"Employee"}],"numbers":["durationMinutes","seats"],"by":["startsAt","topic","listed","mentor"]}],"mentor":[{"model":"Session","label":"Session","pluralLabel":"Sessions","fields":[{"name":"title","label":"Title"},{"name":"introduction","label":"Introduction"},{"name":"startsAt","label":"Starts at"},{"name":"durationMinutes","label":"Duration minutes"},{"name":"seats","label":"Seats"},{"name":"topic","label":"Topic"},{"name":"listed","label":"Listed"},{"name":"mentor","label":"Mentor"},{"name":"photos","label":"Photos"}],"filters":[{"field":"title","by":"text"},{"field":"startsAt","by":"date"},{"field":"durationMinutes","by":"number"},{"field":"seats","by":"number"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"listed","by":"yesNo"},{"field":"mentor","by":"reference","model":"Employee"}],"numbers":["durationMinutes","seats"],"by":["startsAt","topic","listed","mentor"]}],"member":[{"model":"Session","label":"Session","pluralLabel":"Sessions","fields":[{"name":"title","label":"Title"},{"name":"introduction","label":"Introduction"},{"name":"startsAt","label":"Starts at"},{"name":"durationMinutes","label":"Duration minutes"},{"name":"seats","label":"Seats"},{"name":"topic","label":"Topic"},{"name":"listed","label":"Listed"},{"name":"mentor","label":"Mentor"},{"name":"photos","label":"Photos"}],"filters":[{"field":"title","by":"text"},{"field":"startsAt","by":"date"},{"field":"durationMinutes","by":"number"},{"field":"seats","by":"number"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"listed","by":"yesNo"},{"field":"mentor","by":"reference","model":"Employee"}],"numbers":["durationMinutes","seats"],"by":["startsAt","topic","listed","mentor"]}],"visitor":[{"model":"Session","label":"Session","pluralLabel":"Sessions","fields":[{"name":"title","label":"Title"},{"name":"introduction","label":"Introduction"},{"name":"startsAt","label":"Starts at"},{"name":"durationMinutes","label":"Duration minutes"},{"name":"seats","label":"Seats"},{"name":"topic","label":"Topic"},{"name":"listed","label":"Listed"},{"name":"mentor","label":"Mentor"},{"name":"photos","label":"Photos"}],"filters":[{"field":"title","by":"text"},{"field":"startsAt","by":"date"},{"field":"durationMinutes","by":"number"},{"field":"seats","by":"number"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"listed","by":"yesNo"},{"field":"mentor","by":"reference","model":"Employee"}],"numbers":["durationMinutes","seats"],"by":["startsAt","topic","listed","mentor"]}]};
+const KINDS: Record<string, AskKind[]> = {"admin":[{"model":"Session","label":"Session","pluralLabel":"Sessions","fields":[{"name":"title","label":"Title"},{"name":"introduction","label":"Introduction"},{"name":"startsAt","label":"Starts at"},{"name":"durationMinutes","label":"Duration minutes"},{"name":"seats","label":"Seats"},{"name":"topic","label":"Topic"},{"name":"listed","label":"Listed"},{"name":"mentor","label":"Mentor"},{"name":"photos","label":"Photos"},{"name":"welcome","label":"Welcome"}],"filters":[{"field":"title","by":"text"},{"field":"startsAt","by":"date"},{"field":"durationMinutes","by":"number"},{"field":"seats","by":"number"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"listed","by":"yesNo"},{"field":"mentor","by":"reference","model":"Employee"}],"numbers":["durationMinutes","seats"],"by":["startsAt","topic","listed","mentor"]}],"staff":[{"model":"Session","label":"Session","pluralLabel":"Sessions","fields":[{"name":"title","label":"Title"},{"name":"introduction","label":"Introduction"},{"name":"startsAt","label":"Starts at"},{"name":"durationMinutes","label":"Duration minutes"},{"name":"seats","label":"Seats"},{"name":"topic","label":"Topic"},{"name":"listed","label":"Listed"},{"name":"mentor","label":"Mentor"},{"name":"photos","label":"Photos"},{"name":"welcome","label":"Welcome"}],"filters":[{"field":"title","by":"text"},{"field":"startsAt","by":"date"},{"field":"durationMinutes","by":"number"},{"field":"seats","by":"number"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"listed","by":"yesNo"},{"field":"mentor","by":"reference","model":"Employee"}],"numbers":["durationMinutes","seats"],"by":["startsAt","topic","listed","mentor"]}],"mentor":[{"model":"Session","label":"Session","pluralLabel":"Sessions","fields":[{"name":"title","label":"Title"},{"name":"introduction","label":"Introduction"},{"name":"startsAt","label":"Starts at"},{"name":"durationMinutes","label":"Duration minutes"},{"name":"seats","label":"Seats"},{"name":"topic","label":"Topic"},{"name":"listed","label":"Listed"},{"name":"mentor","label":"Mentor"},{"name":"photos","label":"Photos"},{"name":"welcome","label":"Welcome"}],"filters":[{"field":"title","by":"text"},{"field":"startsAt","by":"date"},{"field":"durationMinutes","by":"number"},{"field":"seats","by":"number"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"listed","by":"yesNo"},{"field":"mentor","by":"reference","model":"Employee"}],"numbers":["durationMinutes","seats"],"by":["startsAt","topic","listed","mentor"]}],"member":[{"model":"Session","label":"Session","pluralLabel":"Sessions","fields":[{"name":"title","label":"Title"},{"name":"introduction","label":"Introduction"},{"name":"startsAt","label":"Starts at"},{"name":"durationMinutes","label":"Duration minutes"},{"name":"seats","label":"Seats"},{"name":"topic","label":"Topic"},{"name":"listed","label":"Listed"},{"name":"mentor","label":"Mentor"},{"name":"photos","label":"Photos"},{"name":"welcome","label":"Welcome"}],"filters":[{"field":"title","by":"text"},{"field":"startsAt","by":"date"},{"field":"durationMinutes","by":"number"},{"field":"seats","by":"number"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"listed","by":"yesNo"},{"field":"mentor","by":"reference","model":"Employee"}],"numbers":["durationMinutes","seats"],"by":["startsAt","topic","listed","mentor"]}],"visitor":[{"model":"Session","label":"Session","pluralLabel":"Sessions","fields":[{"name":"title","label":"Title"},{"name":"introduction","label":"Introduction"},{"name":"startsAt","label":"Starts at"},{"name":"durationMinutes","label":"Duration minutes"},{"name":"seats","label":"Seats"},{"name":"topic","label":"Topic"},{"name":"listed","label":"Listed"},{"name":"mentor","label":"Mentor"},{"name":"photos","label":"Photos"},{"name":"welcome","label":"Welcome"}],"filters":[{"field":"title","by":"text"},{"field":"startsAt","by":"date"},{"field":"durationMinutes","by":"number"},{"field":"seats","by":"number"},{"field":"topic","by":"value","values":["textiles","timber","tools"]},{"field":"listed","by":"yesNo"},{"field":"mentor","by":"reference","model":"Employee"}],"numbers":["durationMinutes","seats"],"by":["startsAt","topic","listed","mentor"]}]};
 
 const ROLES = [
   { value: "admin", label: "Admin" },
@@ -185628,6 +185673,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code 1`
   "kit: src/kit/SignIn.tsx",
   "kit: src/kit/Slots.tsx",
   "kit: src/kit/SoundControls.tsx",
+  "kit: src/kit/SoundInput.tsx",
   "kit: src/kit/Together.tsx",
   "kit: src/kit/Trash.tsx",
   "kit: src/kit/Users.tsx",
@@ -185881,9 +185927,9 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "352f425c kit",
-  "src/db/schema.ts": "cfc78479 generated",
-  "src/db/seed.ts": "bce57779 generated",
-  "src/generated/access.test.ts": "4dddfdf7 generated",
+  "src/db/schema.ts": "ec52ce98 generated",
+  "src/db/seed.ts": "b9098af1 generated",
+  "src/generated/access.test.ts": "7b3b6d70 generated",
   "src/generated/actions/answered.server.ts": "dbbce8c1 generated",
   "src/generated/actions/answered.ts": "b5d24732 generated",
   "src/generated/actions/begin-repair.server.ts": "6094aa94 generated",
@@ -185905,7 +185951,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/appointment.schema.ts": "8064c91e generated",
   "src/generated/appointment.server.ts": "b9cbbf3c generated",
   "src/generated/appointment.ts": "24448fe6 generated",
-  "src/generated/ask.server.ts": "57c20a50 generated",
+  "src/generated/ask.server.ts": "b5854abc generated",
   "src/generated/bench-maintenance.import.server.ts": "45142018 generated",
   "src/generated/bench-maintenance.import.ts": "50d7fa84 generated",
   "src/generated/bench-maintenance.schema.ts": "a44415b1 generated",
@@ -185923,7 +185969,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/booking.server.ts": "c315e425 generated",
   "src/generated/booking.ts": "eb65b6e9 generated",
   "src/generated/custom.ts": "5801b2b0 generated",
-  "src/generated/dev-door.server.ts": "a4f9148f generated",
+  "src/generated/dev-door.server.ts": "aecb18cf generated",
   "src/generated/employee.import.server.ts": "c62aa810 generated",
   "src/generated/employee.import.ts": "ed2d2356 generated",
   "src/generated/employee.schema.ts": "5b8c9b58 generated",
@@ -185951,7 +185997,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/kit-order.schema.ts": "ecc421eb generated",
   "src/generated/kit-order.server.ts": "3c64b589 generated",
   "src/generated/kit-order.ts": "fc014def generated",
-  "src/generated/mcp.server.ts": "f2f4b80b generated",
+  "src/generated/mcp.server.ts": "f593c242 generated",
   "src/generated/member-profile.schema.ts": "38da26ba generated",
   "src/generated/member-profile.server.ts": "9777e984 generated",
   "src/generated/member-profile.ts": "08c18b5a generated",
@@ -185973,7 +186019,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/repair-kit.schema.ts": "30ae4452 generated",
   "src/generated/repair-kit.server.ts": "2be34396 generated",
   "src/generated/repair-kit.ts": "a5d477bd generated",
-  "src/generated/repair-update.schema.ts": "a2cdd31a generated",
+  "src/generated/repair-update.schema.ts": "187a6312 generated",
   "src/generated/repair-update.server.ts": "cd664f5e generated",
   "src/generated/repair-update.ts": "cd264125 generated",
   "src/generated/repair.document.server.ts": "0586d523 generated",
@@ -185981,7 +186027,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/repair.import.server.ts": "ea5dbcc4 generated",
   "src/generated/repair.import.ts": "919aeb91 generated",
   "src/generated/repair.name.ts": "ef1376a9 generated",
-  "src/generated/repair.schema.ts": "9b1fc096 generated",
+  "src/generated/repair.schema.ts": "9dc40a82 generated",
   "src/generated/repair.server.ts": "12e6a0e6 generated",
   "src/generated/repair.ts": "af5d5b81 generated",
   "src/generated/review.server.ts": "0b14deb2 generated",
@@ -185990,14 +186036,14 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/session.import.server.ts": "cb14fcb8 generated",
   "src/generated/session.import.ts": "32d6ec90 generated",
   "src/generated/session.name.ts": "c02548a0 generated",
-  "src/generated/session.schema.ts": "991903db generated",
-  "src/generated/session.server.ts": "6de4a3cc generated",
-  "src/generated/session.ts": "be212059 generated",
+  "src/generated/session.schema.ts": "c5ae6d8a generated",
+  "src/generated/session.server.ts": "7794e224 generated",
+  "src/generated/session.ts": "f31462ee generated",
   "src/generated/site.ts": "e02a0cbe generated",
   "src/generated/timers.server.ts": "bb867bcc generated",
   "src/generated/timers.test.ts": "8ca4c71c generated",
   "src/generated/trash.server.ts": "431ca16b generated",
-  "src/generated/uploads.ts": "19176939 generated",
+  "src/generated/uploads.ts": "6b461a2d generated",
   "src/generated/use/appointment.server.ts": "39806e8a generated",
   "src/generated/use/bench-maintenance.server.ts": "98105b1c generated",
   "src/generated/use/bench.server.ts": "d8fce84c generated",
@@ -186035,7 +186081,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/Document.tsx": "697cd7bc kit",
   "src/kit/FakeCheckout.tsx": "7a713fd7 kit",
   "src/kit/FieldInput.tsx": "ad0742cf kit",
-  "src/kit/FileInput.tsx": "4db97eb8 kit",
+  "src/kit/FileInput.tsx": "879d1999 kit",
   "src/kit/Filters.tsx": "be95d9ee kit",
   "src/kit/ImportDialog.tsx": "354b2035 kit",
   "src/kit/InlineRows.tsx": "5a097006 kit",
@@ -186046,7 +186092,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
-  "src/kit/ModelForm.tsx": "0e2eb93f kit",
+  "src/kit/ModelForm.tsx": "4f1ca46d kit",
   "src/kit/ModelTable.tsx": "dec9279b kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Onboarding.tsx": "b68216f0 kit",
@@ -186065,6 +186111,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Slots.tsx": "2dc8163f kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
+  "src/kit/SoundInput.tsx": "8ae69391 kit",
   "src/kit/Together.tsx": "66a45263 kit",
   "src/kit/Trash.tsx": "23a35263 kit",
   "src/kit/Users.tsx": "1bc48d2f kit",
@@ -186106,7 +186153,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "6a1ddbd4 kit",
   "src/kit/mcp.server.ts": "2e063918 kit",
-  "src/kit/model.ts": "d2a65a7f kit",
+  "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
   "src/kit/outgoing.server.ts": "5f5da253 kit",
@@ -186135,14 +186182,14 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/tools.ts": "7c01e448 kit",
   "src/kit/trace.server.ts": "8db0a740 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
-  "src/kit/uploads.ts": "d2ebb658 kit",
+  "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "5d6e3342 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "8ae8ac8a kit",
+  "src/kit/words/en.ts": "a615214c kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
-  "src/lib/app-card.server.ts": "0e591211 generated",
+  "src/lib/app-card.server.ts": "cca83dfb generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "b19fab11 generated",
@@ -186158,7 +186205,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/about/index.tsx": "720f1e95 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/v1/openapi[.]json.ts": "ed462bec generated",
-  "src/routes/api/v1/sessions/$id.$field.ts": "1e7fbd7d generated",
+  "src/routes/api/v1/sessions/$id.$field.ts": "755db246 generated",
   "src/routes/api/v1/sessions/$id.ts": "56ae2808 generated",
   "src/routes/api/v1/sessions/imports.$id.ts": "83a8e73a generated",
   "src/routes/api/v1/sessions/index.ts": "09b974c2 generated",
@@ -186179,7 +186226,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/bookings/new.tsx": "7770c591 generated",
   "src/routes/calendar/index.tsx": "c75796a5 generated",
   "src/routes/events.ts": "666c3b68 generated",
-  "src/routes/files/$model.$field.ts": "37c1c781 kit",
+  "src/routes/files/$model.$field.ts": "3be903c8 kit",
   "src/routes/files/$model.$id.$field.$n.ts": "b0179832 kit",
   "src/routes/files/$model.$id.$field.ts": "15dfae02 kit",
   "src/routes/guide-desk/$id.tsx": "c33be32e generated",
@@ -186238,7 +186285,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/workshop-data/appointments/$id.tsx": "26332831 generated",
   "src/routes/workshop-data/appointments/index.tsx": "c576b6f6 generated",
   "src/routes/workshop-data/appointments/new.tsx": "c51f246c generated",
-  "src/routes/workshop-data/ask.tsx": "50172710 generated",
+  "src/routes/workshop-data/ask.tsx": "9b241d33 generated",
   "src/routes/workshop-data/bench-maintenances/$id.tsx": "755e0b65 generated",
   "src/routes/workshop-data/bench-maintenances/index.tsx": "6872fcb0 generated",
   "src/routes/workshop-data/bench-maintenances/new.tsx": "a92dca24 generated",

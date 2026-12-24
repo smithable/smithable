@@ -1,7 +1,7 @@
 # Sound: a recording on a record
 
-Status: proposed 2026-12-23, not built. Design only. Merging this note settles §3 to §5; the build is a
-task of its own.
+Status: steps 1 and 2 of §8 are built (2026-12-23): a file is sent in parts, and `sound` is a field type. The
+reading view's keys (§6) are not.
 
 ## 1 What changes for the user
 
@@ -192,7 +192,8 @@ with the right and another tag; a stranger, a draft, and a record outside its ti
 
 Tests with step 2:
 
-- An app without a `sound` is generated as before, except for the shared upload file.
+- An app without a `sound` behaves as before and gets no player: only the kit's shared files differ (the upload file and its
+  route, the document input, the form, the words) and one line of the type in `src/generated/uploads.ts`.
 - Each kind, with and without tags, and each refusal of §4, from bytes and not from files with the right name. A `file`
   field still refuses all three.
 - The headers of §5, for a record whose stored type says something else.
