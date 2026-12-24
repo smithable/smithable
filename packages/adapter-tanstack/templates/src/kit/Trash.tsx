@@ -287,21 +287,29 @@ export function TrashTable<R extends Trashed>({
         selection={{ ids: selected, onChange: setSelected }}
         rowActions={(row) =>
           row.withTitle ? null : (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={async () => {
-                try {
-                  await restore([row.id]);
-                  setRefused(undefined);
-                  await done();
-                } catch (error) {
-                  setRefused(restoreRefusal(ui, error));
-                }
-              }}
-            >
-              {w.restore}
-            </Button>
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={async () => {
+                  try {
+                    await restore([row.id]);
+                    setRefused(undefined);
+                    await done();
+                  } catch (error) {
+                    setRefused(restoreRefusal(ui, error));
+                  }
+                }}
+              >
+                {w.restore}
+              </Button>
+              {/* A phone's card has no room for the column. */}
+              {row.trashHeldBy && (
+                <span className="ml-3 text-sm text-muted-foreground md:hidden">
+                  {w.heldByColumn} {row.trashHeldBy}
+                </span>
+              )}
+            </>
           )
         }
         onOpen={onOpen}
