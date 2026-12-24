@@ -9,7 +9,7 @@ import { git } from "./git.js";
 import { syncMedia } from "./media-cache.js";
 import type { Outcome } from "./op.js";
 import { withProjectMutation } from "./project-mutation.js";
-import { redo } from "./redo.js";
+import { canRedo, redo } from "./redo.js";
 import { captureIo } from "./test-io.js";
 import {
   numberedChanges,
@@ -248,6 +248,17 @@ test.each(["undo", "redo"] as const)(
     }
   },
 );
+
+test("redo is not offered after undoing a change that recorded no operation", async () => {
+  const { dir } = history([base, withPhone]);
+  dirs.push(dir);
+  git(dir, ["commit", "--amend", "-qm", "smithable: Change 1\n\nSmithable-Snapshot: none"]);
+  expect(await undoLatest(dir, captureIo())).toBe(0);
+  expect(canRedo(dir)).toBe(false);
+  const io = captureIo();
+  expect(await redo(dir, io)).toBe(1);
+  expect(io.stderr).toContain("This change cannot be redone");
+});
 
 test("an earlier change a later one depends on is refused with the validator's words", async () => {
   const { dir, shas } = history([base, withOrder, withOrderPage]);
