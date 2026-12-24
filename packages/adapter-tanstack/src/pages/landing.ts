@@ -1063,7 +1063,8 @@ function publicLanding(ir: SpecIR, auth: AuthIR) {
 
 /**
  * The contact details for the whole site's frame, which every public page carries: from a landing
- * visitors may open, never from one only some may (the menu's home link keeps its fallback).
+ * visitors may open, never from one only some may (the menu's home link keeps its fallback). Its
+ * contact section's, or without one the firm's own (`business`), which no part of the page shows.
  */
 function siteContact(ir: SpecIR, auth: AuthIR, t: Texts) {
   const home = publicLanding(ir, auth);
@@ -1071,7 +1072,7 @@ function siteContact(ir: SpecIR, auth: AuthIR, t: Texts) {
     home?.pattern.kind === "landing"
       ? home.pattern.sections.find((s) => s.kind === "contact")
       : undefined;
-  const texts = home && section ? t.section(home.id, section.name) : undefined;
+  const texts = home && (section ? t.section(home.id, section.name) : t.business);
   return Object.fromEntries(
     (["address", "phone", "email", "hours"] as const).flatMap((key) =>
       texts?.[key] ? [[key, texts[key] as string]] : [],

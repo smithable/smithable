@@ -1,5 +1,6 @@
 import {
   type AuthIR,
+  type ContentIR,
   type SpecIR,
   validateAuth,
   validateContent,
@@ -39,7 +40,12 @@ pages:
 `;
 const ir = validateSpec({ path: "smithable.yml", text: spec }).ir as SpecIR;
 const words = validateContent({ path: "smithable.content.yml", text: content }, ir).content;
-const site = (publicPages: string, signIn = "{ providers: [google] }") => {
+const app = { ir, words };
+const site = (
+  publicPages: string,
+  signIn = "{ providers: [google] }",
+  { ir, words }: { ir: SpecIR; words?: ContentIR } = app,
+) => {
   const auth = validateAuth(
     {
       path: "smithable.auth.yml",
@@ -73,4 +79,30 @@ test("the site's shared contact details come only from a landing visitors may op
   const openNoneListed = site("blog", "none");
   expect(openNoneListed("src/generated/site.ts")).toContain("+358 111 members");
   expect(openNoneListed("src/generated/site.ts")).toContain('home: "/members"');
+});
+
+test("a front page without a contact section has the firm's own details in its foot (T5369)", () => {
+  const plain = validateSpec({
+    path: "smithable.yml",
+    text: spec.split("      contact: {}\n").join(""),
+  }).ir as SpecIR;
+  const firm = (of: SpecIR, more = "") => ({
+    ir: of,
+    words: validateContent(
+      {
+        path: "smithable.content.yml",
+        text: `smithableContent: 0.1\nbusiness: { name: Workshop Ab, phone: "+358 333 firm", email: firm@workshop.example }\n${more}`,
+      },
+      of,
+    ).content,
+  });
+  const shown = site("blog, welcome", undefined, firm(plain))("src/generated/site.ts");
+  expect(shown).toContain("+358 333 firm");
+  expect(shown).toContain("firm@workshop.example");
+  // The front page's own contact section still decides, and a site closed to visitors shows none.
+  const own = firm(ir, 'pages: { welcome: { contact: { phone: "+358 222 welcome" } } }\n');
+  const kept = site("blog, welcome", undefined, own)("src/generated/site.ts");
+  expect(kept).toContain("+358 222 welcome");
+  expect(kept).not.toContain("+358 333 firm");
+  expect(site("blog", undefined, firm(plain))("src/generated/site.ts")).not.toContain("+358 333");
 });
