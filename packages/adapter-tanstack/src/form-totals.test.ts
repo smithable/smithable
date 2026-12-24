@@ -94,6 +94,7 @@ async function form(props: Props) {
       submitLabel: "Save",
       onSubmit: async () => {},
       ...props,
+      initial: props.initial,
     });
   };
   return {
@@ -132,11 +133,20 @@ test("the form keeps the server's total until an entry it reads is changed", asy
   expect(total()).toContain("900");
 });
 
-test("a saved change stays worked out while the record given is the old one", async () => {
-  const { total, enter, save } = await form({ initial: order });
+test("a saved change is worked out until the record comes back with the server's total", async () => {
+  const props = { initial: order };
+  const { total, enter, save } = await form(props);
   enter("discount", "50");
   await save();
+  // The record given is still the old one: its total is not the answer to what was saved.
   expect(total()).toContain("250");
+  props.initial = { ...order, discount: 50, total: 850 };
+  expect(total()).toContain("850");
+});
+
+test("an empty total the server sent stays empty", async () => {
+  const { total } = await form({ initial: { ...order, total: null } });
+  expect(total()).not.toContain("300");
 });
 
 test("a new record is worked out from what is entered", async () => {

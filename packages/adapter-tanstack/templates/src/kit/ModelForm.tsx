@@ -141,7 +141,8 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
   const computed = Object.fromEntries(
     Object.entries(workedOut(inputs)).map(([name, value]) => [
       name,
-      initial?.[name] != null && same(value, asGiven[name]) ? initial[name] : value,
+      // An empty one the server sent (null) is its answer too; one it did not send is not.
+      initial?.[name] !== undefined && same(value, asGiven[name]) ? initial[name] : value,
     ]),
   );
   const [failure, setFailure] = useState<string>();
