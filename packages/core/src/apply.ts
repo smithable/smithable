@@ -811,7 +811,9 @@ function pairOf(pair: string): [string, string] {
 function checkArgs(schema: JsonSchema, args: OperationArgs): string | undefined {
   const properties = (schema.properties ?? {}) as Record<string, JsonSchema>;
   for (const key of (schema.required ?? []) as string[]) {
-    if (args[key] === undefined || args[key] === "") return `"${key}" is missing.`;
+    // An empty text is a value only where the argument says so (x-may-be-empty).
+    const empty = args[key] === "" && properties[key]?.["x-may-be-empty"] !== true;
+    if (args[key] === undefined || empty) return `"${key}" is missing.`;
   }
   for (const key of Object.keys(args))
     if (!Object.hasOwn(properties, key))
