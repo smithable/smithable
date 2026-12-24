@@ -1281,8 +1281,7 @@ export function Ask({
           </p>
         )}
         <div className="flex items-end gap-2">
-          {/* Made anew when the face changes, so it bounces (smith-first.md §12.2). */}
-          <SmithFace key={mood} mood={mood} explaining={Boolean(presenting)} />
+          <SmithFace mood={mood} explaining={Boolean(presenting)} />
           {overlay ? (
             // While Smith presents (the overlay), no box, mic, call or chips: they come with the
             // app, after Show me the app (Johan, 2026-12-05).

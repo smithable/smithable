@@ -133,7 +133,7 @@ Johan tried Studio with Smith first and found it a bit too chaotic: Smith talkin
 A bit more like a video game is the rhythm, not the props. In the overlay and in the guide:
 
 - A line of Smith's arrives as one piece, rising a few pixels while it fades in; the next comes after a pause to read the first (as today), or at once on a tap, Enter or Space. No letter-by-letter typing: it slows reading and looks like a chatbot.
-- The mascot's face changes with a small bounce when the expression changes; the part's place in the whole shows as dots under the thread ("3 of 5"), filling as the parts come.
+- The mascot's badge blinks between expressions, so the face never jumps, and moves a little while it holds one (a blink, a glance, speaking, a nod at work), the one motion that goes on; the part's place in the whole shows as dots under the thread ("3 of 5"), filling as the parts come.
 - A chip presses down a little when clicked; a question answered folds its other options away and leaves the chosen one as a tag on the line.
 - In the guide, the place a stop is about lights with one soft pulse of the accent when the stop arrives, then stays lit.
 - No sound, no confetti, no score, no badges, nothing that counts the person (studio-guide.md §6 stands). Every motion is off under `prefers-reduced-motion`, which is the only switch (no setting of Studio's own), and no motion takes longer than a third of a second; the one named exception is the overlay's closing, half a second, since it carries the thread to its place.
