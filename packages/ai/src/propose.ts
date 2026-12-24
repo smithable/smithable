@@ -51,7 +51,11 @@ import {
 import { placeholderIn } from "./placeholder.js";
 import { planWarnings } from "./plan-checks.js";
 import {
+  CutOffAnswerError,
   completeJson,
+  FailedAnswerError,
+  JsonAnswerError,
+  ModelTimeoutError,
   type Paused,
   PausedError,
   type Provider,
@@ -376,6 +380,8 @@ export const DICTATED =
  * answer that does not apply a few times (`REPAIRS`); after that, or when it gives up (it says no
  * operation can do it, changes nothing or something else, or fills in a stand-in for a text), the
  * next step gets the request: the stronger model behind the same address, then the next provider.
+ * An answer that was cut off or cannot be read is giving up too, and where no other model is left
+ * the same one is asked once more.
  * Every tier gets the same semantic context.
  */
 export async function proposeChange(options: {
@@ -486,6 +492,8 @@ export async function proposeChange(options: {
   let problem = "";
   // What the model before said when it gave up: the next one gets it as a claim to check.
   let claim = "";
+  // Said to every model asked after an answer that was cut off or could not be read.
+  let terse = "";
   // The parts of the request a model named as not to be done, and the last plan for the rest that
   // passed every check (docs/design/honest-plan.md §3).
   let named: Named = NOTHING_NAMED;
@@ -545,6 +553,8 @@ export async function proposeChange(options: {
   // and the docs, with no operations to choose from (most of a change's prompt). When it is a
   // change after all, the model says so and the normal path below runs.
   const first = providers[0];
+  // The first model's timeout on a question: it is not waited for a second time.
+  let waited: ModelTimeoutError | undefined;
   if (
     first &&
     !looksLikeInstruction(options.request) &&
@@ -564,16 +574,23 @@ export async function proposeChange(options: {
         return { kind: "answer", text: answer.text, concepts: context.concepts, usage };
     } catch (error) {
       if (error instanceof PausedError) return { kind: "paused", paused: error.paused, usage };
-      // Unreachable or not JSON: the normal path gets it.
+      // Unreachable or not JSON: the normal path gets it, from the next model after a timeout.
+      if (error instanceof ModelTimeoutError) waited = error;
     }
   }
   for (const [index, provider] of providers.entries()) {
+    if (waited && index === 0) {
+      problem = waited.message;
+      continue;
+    }
     // Whether this model was told its plan takes access away (T3269): its next such plan is asked.
     let lossTold = false;
     // Whether this model was told its plan changes nothing the request names (T4660).
     let astrayTold = false;
     // Whether this model was told a text of its change is only a stand-in (T4771).
     let hollowTold = false;
+    // Whether this model was asked again after an answer that could not be read.
+    let unreadTold = false;
     const prompted = promptFor(provider, context, files.plugins, options.kit, options.builds);
     const { system, operations } = prompted;
     // A model that gave up is followed by the stronger one behind its address, when the host names
@@ -582,7 +599,8 @@ export async function proposeChange(options: {
     const last = index === providers.length - 1;
     const climbs = (attempt: number) => provider.stronger !== undefined && attempt === 0;
     const climbed = (attempt: number) => provider.stronger !== undefined && attempt > 0;
-    const asked = () => `${prompted.user}${aroundChange}${claim ? `${claim}${now}` : ""}`;
+    const asked = () =>
+      `${prompted.user}${aroundChange}${claim || terse ? `${claim}${terse}${now}` : ""}`;
     let user = asked();
     const schema = answerSchema(operations, true, options.builds);
     const fallbackSchema = answerSchema(operations, false, options.builds);
@@ -614,12 +632,20 @@ export async function proposeChange(options: {
       } catch (error) {
         // Paused: no other model on the same service would answer; said as such, not as a fault.
         if (error instanceof PausedError) return { kind: "paused", paused: error.paused, usage };
-        // Unreachable or not JSON: the next tier gets the request.
-        problem = error instanceof Error ? error.message : String(error);
+        const unread = unreadAnswer(error);
+        problem = unread?.problem ?? (error instanceof Error ? error.message : String(error));
         held = "";
         reached = false;
         strongest ||= top && usage.length > calls;
-        break;
+        // Unreachable or too slow: the next tier gets the request.
+        if (!unread) break;
+        // Cut off or not JSON is giving up: the stronger model gets the request, or the next
+        // provider, and the last model there is a second round.
+        terse = `\n\n${unread.terse}`;
+        if (!climbs(attempt) && (!last || unreadTold || climbed(attempt))) break;
+        unreadTold = true;
+        prompt = `${prompt}${terse}${now}`;
+        continue;
       }
       held = options.heldBack ? ` ${options.heldBack}` : "";
       reached = true;
@@ -835,6 +861,23 @@ export async function proposeChange(options: {
   // A model that could not be reached has checked nothing: he did not manage it, and what a smaller
   // one named is no gap yet.
   return reached ? ended(message) : { kind: "failed", message, usage, ...tries(), ...unreached() };
+}
+
+/**
+ * An answer that came but was cut off or is not JSON: what the person is told, without the
+ * parser's words, and what the next round is told. Undefined for any other failure.
+ */
+function unreadAnswer(error: unknown): { problem: string; terse: string } | undefined {
+  const ask =
+    "Return the complete answer as valid JSON only, and keep it short: no more operations and no longer texts than the request needs.";
+  if (error instanceof CutOffAnswerError)
+    return { problem: error.message, terse: `An earlier answer was cut off. ${ask}` };
+  if (error instanceof JsonAnswerError || (error instanceof FailedAnswerError && error.malformed))
+    return {
+      problem: "The model's answer could not be read.",
+      terse: `An earlier answer could not be read. ${ask}`,
+    };
+  return undefined;
 }
 
 /** Said when even the last model left a stand-in: he did not manage it, which is not that it cannot be done. */
