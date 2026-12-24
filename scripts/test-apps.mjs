@@ -5116,18 +5116,25 @@ async function painterFlow(dir, base) {
     // Each job in the page as the server sends it is a link to its own, for whoever follows links
     // (a search engine), and a click on one opens it without a new document (T5330).
     const served = await (await fetch(`${base}/jobs`)).text();
-    const linked = (served.match(/<a\b[^>]*>/g) ?? []).filter(
-      (tag) => tag.includes('data-part="record-open"') && /\bhref="\/jobs\/\d+"/.test(tag),
-    );
-    const listed = query(dir, "SELECT count(*) AS n FROM jobs")[0].n;
-    if (new Set(linked.map((tag) => tag.match(/\/jobs\/\d+/)[0])).size !== listed)
-      throw new Error(`/jobs is served with ${linked.length} links to its ${listed} jobs`);
+    const linked = (served.match(/<a\b[^>]*>/g) ?? [])
+      .filter((tag) => tag.includes('data-part="record-open"'))
+      .map((tag) => [
+        tag.match(/\bdata-record-id="(\d+)"/)?.[1],
+        tag.match(/\bhref="\/jobs\/(\d+)"/)?.[1],
+      ]);
+    const jobs = query(dir, "SELECT id FROM jobs ORDER BY id").map((job) => String(job.id));
+    const reached = [...new Set(linked.map(([, to]) => to))].sort((a, b) => a - b);
+    if (linked.some(([id, to]) => id !== to) || reached.join() !== jobs.join())
+      throw new Error(`/jobs is served with links to ${reached} for the jobs ${jobs}`);
     await open(page, `${base}/jobs`);
     await page.evaluate(() => {
       window.sameDocument = true;
     });
-    await page.locator('a[data-part="record-open"]:visible').first().click();
-    await page.waitForURL(/\/jobs\/\d+$/);
+    const job = page.locator('a[data-part="record-open"]:visible').first();
+    const [jobId, jobName] = [await job.getAttribute("data-record-id"), await job.innerText()];
+    await job.click();
+    await page.waitForURL(`${base}/jobs/${jobId}`);
+    await page.getByRole("heading", { name: jobName, exact: true }).first().waitFor();
     if (!(await page.evaluate(() => window.sameDocument)))
       throw new Error("a job's link loads a new document");
 

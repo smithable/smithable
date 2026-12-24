@@ -90,8 +90,8 @@ const raw = import.meta.glob("../../../examples/builder/smithable*.yml", {
   eager: true,
 }) as Record<string, string>;
 const at = (file: string) => raw[`../../../examples/builder/${file}`] as string;
-const addresses = (authFile: string) => {
-  const ir = validateSpec({ path: "smithable.yml", text: at("smithable.yml") }).ir as SpecIR;
+const addresses = (authFile: string, spec = at("smithable.yml")) => {
+  const ir = validateSpec({ path: "smithable.yml", text: spec }).ir as SpecIR;
   const auth = validateAuth({ path: "smithable.auth.yml", text: authFile }, ir).auth as AuthIR;
   return generateApp(ir, { smithableVersion: "0.0.0", auth })
     .filter((f) => f.path.startsWith("src/routes/"))
@@ -111,4 +111,33 @@ test("a page visitors may open, of records they may read, gets addresses, and no
 test("not when the page is behind sign-in, nor when its records are", () => {
   expect(addresses(changed("[home, projects, privacy]", "[home, privacy]"))).toEqual([]);
   expect(addresses(changed("read: [Service, Project]", "read: [Service]"))).toEqual([]);
+});
+
+// A record page's related list and a dashboard's list lead to another page than their own: a link
+// needs both open. A service's page lists its projects; the start page
+// is given a list of what people ask.
+test("a list that leads to another page has addresses only when visitors may open both", () => {
+  const spec = at("smithable.yml")
+    .split("    dashboard:\n")
+    .join("    dashboard:\n      recent: { list: Enquiry }\n");
+  expect(spec).toContain("recent:");
+  const open = (pages: string, read = "Service, Project") =>
+    addresses(
+      auth
+        .split("[home, projects, privacy]")
+        .join(`[${pages}]`)
+        .split("read: [Service, Project]")
+        .join(`read: [${read}]`),
+      spec,
+    ).sort();
+  expect(open("home, projects, services, privacy")).toEqual([
+    "/projects/",
+    "/projects/",
+    "/services/",
+  ]);
+  expect(open("home, services, privacy")).toEqual(["/services/"]);
+  const asked = "Service, Project, Enquiry";
+  expect(open("home, start, privacy", asked)).toEqual([]);
+  expect(open("home, enquiries, privacy", asked)).toEqual(["/enquiries/"]);
+  expect(open("home, start, enquiries, privacy", asked)).toEqual(["/enquiries/", "/enquiries/"]);
 });
