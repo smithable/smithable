@@ -1,3 +1,4 @@
+// Run by hand: benchmark-expensive-paths.mjs --selection-only puts it in an app it generates.
 import { expect, test } from "vitest";
 import { db } from "#/db";
 import { counters, namedCounters, user } from "#/db/schema";
