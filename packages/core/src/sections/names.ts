@@ -1,3 +1,5 @@
+import type { ModelIR } from "../ir.js";
+
 /** Model names: PascalCase, e.g. "Customer", "InvoiceLine". */
 export const MODEL_NAME_PATTERN = /^[A-Z][A-Za-z0-9]*$/;
 
@@ -46,6 +48,61 @@ export const RESERVED_WORDS: ReadonlySet<string> = new Set(
     " ",
   ),
 );
+
+/**
+ * The columns the app keeps on a record beside its fields, each with what it holds: only a model
+ * whose records belong to who created them (in an app with sign-in), or one with a trash, a show
+ * window or a payment to be created, has them. A field of the same name would be a second column,
+ * so it is refused there, and only there: elsewhere it is a field like any other. The adapter's
+ * schema writes them
+ * (own-columns.test.ts there compares the two).
+ */
+export const OWN_COLUMNS = {
+  owner: { ownerId: "who owns the record" },
+  trash: {
+    deletedAt: "when a record went to the trash",
+    deletedBy: "who put a record in the trash",
+    deletedWith: "what a record went to the trash with",
+  },
+  window: {
+    windowFrom: "from when a record is on show",
+    windowUntil: "until when a record is on show",
+  },
+  heldByPayment: { payHeldAt: "since when a record waits for its payment" },
+} as const;
+
+/** What every JavaScript object has already: a field's name is a key of the record's object. */
+export const OBJECT_NAMES =
+  "constructor hasOwnProperty isPrototypeOf propertyIsEnumerable toLocaleString toString valueOf".split(
+    " ",
+  );
+
+/** The own columns this model has, as far as its flags are read; `signIn` once the app's is known. */
+function ownColumns(model: OwnColumnFlags, signIn: boolean): Record<string, string> {
+  const creatorOwned = !model.ownedBy || model.ownerKind === "through";
+  return {
+    ...(signIn && creatorOwned ? OWN_COLUMNS.owner : {}),
+    ...(model.trash ? OWN_COLUMNS.trash : {}),
+    ...(model.window ? OWN_COLUMNS.window : {}),
+    ...(model.heldByPayment ? OWN_COLUMNS.heldByPayment : {}),
+  };
+}
+type OwnColumnFlags = Pick<ModelIR, "ownedBy" | "ownerKind" | "trash" | "window" | "heldByPayment">;
+
+/** Why the app cannot hold a field of this name on the model, with a name to use instead. */
+export function ownFieldProblem(
+  name: string,
+  model: OwnColumnFlags & Pick<ModelIR, "name">,
+  taken: readonly string[],
+  signIn = false,
+): string | undefined {
+  const own = ownColumns(model, signIn);
+  const holds = Object.hasOwn(own, name) ? own[name] : undefined;
+  if (!holds && !OBJECT_NAMES.includes(name)) return undefined;
+  const why = holds ? `is the app's own, for ${holds}` : "is a word the code reserves";
+  const better = `${model.name.charAt(0).toLowerCase()}${model.name.slice(1)}${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+  return `Field name "${name}" ${why}: ${taken.includes(better) ? "choose another name" : `name the field "${better}"`}.`;
+}
 
 /** The rule a name of this kind follows, as a sentence about `name`. */
 export function nameRule(kind: NameKind, name: string): string {

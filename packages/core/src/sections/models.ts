@@ -18,7 +18,13 @@ import "../suggest.js";
 import "./field-type.js";
 import { modelOperations, renameInFormulas, renameValuesInFormulas } from "./model-operations.js";
 import { nameCircle } from "./name-parts.js";
-import { FIELD_NAME_PATTERN, MODEL_NAME_PATTERN, nameRule } from "./names.js";
+import {
+  FIELD_NAME_PATTERN,
+  MODEL_NAME_PATTERN,
+  nameRule,
+  OBJECT_NAMES,
+  ownFieldProblem,
+} from "./names.js";
 import {
   checkSchedules,
   followSchedules,
@@ -283,7 +289,10 @@ export const modelsSection: SpecSection<"models"> = {
           type: "object",
           description: "What a record holds: each field's name and its type.",
           minProperties: 1,
-          propertyNames: { pattern: FIELD_NAME_PATTERN.source, not: { enum: RESERVED_FIELDS } },
+          propertyNames: {
+            pattern: FIELD_NAME_PATTERN.source,
+            not: { enum: [...RESERVED_FIELDS, ...OBJECT_NAMES] },
+          },
           additionalProperties: fieldSchema,
         },
         ownedBy: {
@@ -538,7 +547,15 @@ function readModel(
   for (const entry of fieldEntries) {
     const field = readField(ctx, name, entry, pending);
     if (!field) continue;
+    // Kept even when refused, so what refers to it finds it: the error alone stops the build.
     model.fields.push(field);
+    ctx.mark(`field:${name}.${field.name}`, entry.keyNode);
+    const problem = ownFieldProblem(
+      field.name,
+      model,
+      fieldEntries.map((e) => e.key),
+    );
+    if (problem) ctx.error(entry.keyNode, "reserved-name", problem);
     // A name that looks like data an app should not hold, or hold with great care.
     const sensitive = sensitiveKind(field);
     if (sensitive)
