@@ -17,6 +17,7 @@ import {
   type Condition,
   channelsOf,
   conditionFits,
+  type FieldIR,
   type PageIR,
   type SpecIR,
   USER_MODEL,
@@ -1378,27 +1379,30 @@ function checkAgainstSpec(
   }
 }
 
-/** The models a page puts records of on the screen, for the people who open it: not a number or a chart of them. */
+/** The models a page puts every new record of on the screen: not a number or a chart of them, nor some that code or a date picks. */
 function recordsShown(page: PageIR, ir: SpecIR): string[] {
   const p = page.pattern;
-  const parts = page.sections.flatMap((s) => (s.kind === "records" && s.model ? [s.model] : []));
+  // A calendar has no place for a record without its date.
+  const dated = (model: string, field: string | undefined) =>
+    ir.models.find((m) => m.name === model)?.fields.some((f) => f.name === field && f.required);
+  const parts = page.sections.flatMap((s) =>
+    s.kind === "records" && s.model && (s.view !== "calendar" || dated(s.model, s.starts))
+      ? [s.model]
+      : [],
+  );
   switch (p.kind) {
-    case "crud": {
-      // A record's page shows its lists too. What nobody signed in sent is on nobody's own list.
-      const lists = ir.models.find((m) => m.name === p.model)?.fields ?? [];
-      const own = page.mine || page.favorites === "only";
+    case "crud":
+      // What nobody signed in sent is on nobody's own list.
+      return page.mine || page.favorites === "only" ? parts : [...parts, p.model];
+    case "dashboard":
       return [
         ...parts,
-        ...(own ? [] : [p.model]),
-        ...lists.flatMap(({ type }) => (type.kind === "relation" && type.many ? [type.model] : [])),
+        ...p.items.flatMap((i) => (i.kind === "list" && !i.query && !i.when ? [i.model] : [])),
       ];
-    }
-    case "dashboard":
-      return [...parts, ...p.items.flatMap((i) => (i.kind === "list" ? [i.model] : []))];
     case "data":
-    case "review":
       return [...parts, ...p.models];
     case "calendar":
+      return dated(p.model, p.starts) ? [...parts, p.model] : parts;
     case "articles":
       return [...parts, p.model];
     default:
@@ -1414,25 +1418,45 @@ function recordsShown(page: PageIR, ir: SpecIR): string[] {
 export function unseenCreates(ir: SpecIR, auth: AuthIR): string[] {
   // Without sign-in the pages are the visitors', showing what visitors may read.
   const open = auth.signIn === "none";
-  const shown = new Set(
-    ir.pages
-      .filter((p) => !open || auth.public.pages.includes(p.id))
-      .flatMap((p) => recordsShown(p, ir))
-      .filter((name) => !open || auth.public.read.includes(name)),
-  );
-  const told = (name: string) =>
-    ir.outgoing.some(({ when, recipient }) => {
-      if (!("model" in when) || when.model !== name) return false;
-      if (!("timer" in when) && !("event" in when && when.event === "created")) return false;
-      // An address on the record is the visitor's own: a receipt, or nothing at all.
-      const own =
-        recipient?.kind === "owner" ||
-        (recipient?.kind === "field" && recipient.path.length === 1 && recipient.via !== "user");
-      return !own;
-    }) ||
-    // A record page's contact block mails a user and keeps a copy.
-    ir.pages.some((p) => p.contact?.keep === name && p.contact.to !== undefined);
-  return auth.public.create.filter((name) => !shown.has(name) && !told(name));
+  const pages = ir.pages.filter((p) => !open || auth.public.pages.includes(p.id));
+  const shown = new Set(pages.flatMap((p) => recordsShown(p, ir)));
+  const seen = (name: string) => {
+    const model = ir.models.find((m) => m.name === name);
+    const blocks = ir.pages.filter((p) => p.contact?.keep === name);
+    // A record page's contact block fills the reference to its record; a form elsewhere, or a
+    // program, may leave an optional one out, and then the record is in no other record's list.
+    const alone =
+      !blocks.length ||
+      auth.api !== undefined ||
+      ir.pages.some(({ contact: _, ...page }) => patternInfo(page).forms().includes(name));
+    const linked = (field: FieldIR | undefined) =>
+      field?.type.kind === "relation" && !field.type.many && (field.required || !alone);
+    if (!open || auth.public.read.includes(name)) {
+      if (shown.has(name)) return true;
+      // A record's own page shows its lists, and a list needs the reference back.
+      for (const { pattern } of pages) {
+        if (pattern.kind !== "crud") continue;
+        const lists = ir.models.find((m) => m.name === pattern.model)?.fields ?? [];
+        if (
+          lists.some(({ type }) => type.kind === "relation" && type.many && type.model === name) &&
+          model?.fields.some(
+            (f) => f.type.kind === "relation" && f.type.model === pattern.model && linked(f),
+          )
+        )
+          return true;
+      }
+    }
+    // The block mails a user, for what is sent by it alone.
+    if (!alone && blocks.every((p) => p.contact?.to !== undefined)) return true;
+    return ir.outgoing.some(({ when, recipient: to }) => {
+      if (!("event" in when) || when.model !== name || when.event !== "created") return false;
+      if (!to || to.kind === "role") return true;
+      // An address on the record is the visitor's own (a receipt), a visitor's record has no
+      // owner and a new one no lists: only a person by a reference that is filled is told.
+      return to.kind === "field" && linked(model?.fields.find((f) => f.name === to.path[0]));
+    });
+  };
+  return auth.public.create.filter((name) => !seen(name));
 }
 
 /** The models visitors may add with no public page, and no API, to add them by. */
