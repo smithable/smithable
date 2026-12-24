@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import type { Assumption, Usage } from "@smithable/ai";
 import { asProject } from "./as-project.js";
+import { BETA } from "./beta.js";
 import { generate } from "./generate.js";
 import type { GenerationBound } from "./generation-budget.js";
 import { ensureRepository } from "./git.js";
@@ -137,8 +138,14 @@ function installed(dir: string): string {
 
 /** Studio's own settings for the preview, which belong to the workspace, not to the app. */
 const PREVIEW_CONFIG = join("data", ".smithable", "preview.vite.config.mjs");
+/**
+ * The hosted service's facts, which belong to the workspace too: the service writes them before the
+ * app comes in, and Studio reads from them where to publish and that records stay test data (T5325).
+ */
+const HOST_FACTS = join(BETA);
 const stays = (path: string) =>
   path === PREVIEW_CONFIG ||
+  path === HOST_FACTS ||
   path === MAKING ||
   ["node_modules", ".git"].includes(path.split(sep)[0] ?? "");
 
