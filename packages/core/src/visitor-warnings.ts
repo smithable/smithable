@@ -10,6 +10,7 @@ export const VISITOR_WARNINGS: ReadonlySet<string> = new Set([
   "shortcut-closed",
   "contact-form-closed",
   "public-create-unreached",
+  "public-create-unseen",
   "public-personal-data",
   "mine-public",
   "visitors-read-drafts",

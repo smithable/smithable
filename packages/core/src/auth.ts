@@ -13,7 +13,15 @@ import {
   readString,
 } from "./context.js";
 import { type Diagnostic, hasErrors } from "./diagnostics.js";
-import { type Condition, channelsOf, conditionFits, type SpecIR, USER_MODEL } from "./ir.js";
+import {
+  type Condition,
+  channelsOf,
+  conditionFits,
+  type FieldIR,
+  type PageIR,
+  type SpecIR,
+  USER_MODEL,
+} from "./ir.js";
 import { rejectUnsafeText } from "./text-safety.js";
 
 export type { Condition } from "./ir.js";
@@ -1123,6 +1131,19 @@ function checkAgainstSpec(
           `Add a contact section with "form: ${name}" or an order page into ${name} to a public page, or take ${name} out of "create".`,
         );
     }
+  // What visitors add must reach somebody (T5349): else a customer's message is kept and never read.
+  const unseen = unseenCreates(ir, auth);
+  for (const { name, at } of publicNodes.create ?? []) {
+    if (unseen.includes(name))
+      ctx.warning(
+        at,
+        "public-create-unseen",
+        `Visitors may add ${article(name)}, but the spec has no page that shows them and no message when one is added, so what visitors send may never be read.`,
+        auth.signIn === "none"
+          ? `Without sign-in no page can show them to you alone: turn on sign-in and add an administrators' page ("data: [${name}]"), send each new one to a service of yours with an "outgoing" entry, or give an e-mail address in place of the form.`
+          : `Add a page only administrators open ("data: [${name}]"), or an "outgoing" entry that mails admin "when: ${name} created". Code of your own that shows them is not seen here.`,
+      );
+  }
   // A choice visitors pick that the app reads (T2459): one that decides what people may do is
   // the app's to set, one that only sorts lists is named.
   for (const { name, at } of publicNodes.create ?? []) {
@@ -1356,6 +1377,86 @@ function checkAgainstSpec(
       `List them under "public: pages", or enable sign-in.`,
     );
   }
+}
+
+/** The models a page puts every new record of on the screen: not a number or a chart of them, nor some that code or a date picks. */
+function recordsShown(page: PageIR, ir: SpecIR): string[] {
+  const p = page.pattern;
+  // A calendar has no place for a record without its date.
+  const dated = (model: string, field: string | undefined) =>
+    ir.models.find((m) => m.name === model)?.fields.some((f) => f.name === field && f.required);
+  const parts = page.sections.flatMap((s) =>
+    s.kind === "records" && s.model && (s.view !== "calendar" || dated(s.model, s.starts))
+      ? [s.model]
+      : [],
+  );
+  switch (p.kind) {
+    case "crud":
+      // What nobody signed in sent is on nobody's own list.
+      return page.mine || page.favorites === "only" ? parts : [...parts, p.model];
+    case "dashboard":
+      return [
+        ...parts,
+        ...p.items.flatMap((i) => (i.kind === "list" && !i.query && !i.when ? [i.model] : [])),
+      ];
+    case "data":
+      return [...parts, ...p.models];
+    case "calendar":
+      return dated(p.model, p.starts) ? [...parts, p.model] : parts;
+    case "articles":
+      return [...parts, p.model];
+    default:
+      return parts;
+  }
+}
+
+/**
+ * The models visitors may add whose records reach nobody, by the spec's shape (T5349): no page
+ * somebody may open shows them, and no message or call tells of a new one. What code of the app's
+ * own does with them is not in the spec, so it is not counted: the warning says what was looked for.
+ */
+export function unseenCreates(ir: SpecIR, auth: AuthIR): string[] {
+  // Without sign-in the pages are the visitors', showing what visitors may read.
+  const open = auth.signIn === "none";
+  const pages = ir.pages.filter((p) => !open || auth.public.pages.includes(p.id));
+  const shown = new Set(pages.flatMap((p) => recordsShown(p, ir)));
+  const seen = (name: string) => {
+    const model = ir.models.find((m) => m.name === name);
+    const blocks = ir.pages.filter((p) => p.contact?.keep === name);
+    // A record page's contact block fills the reference to its record; a form elsewhere, or a
+    // program, may leave an optional one out, and then the record is in no other record's list.
+    const alone =
+      !blocks.length ||
+      auth.api !== undefined ||
+      ir.pages.some(({ contact: _, ...page }) => patternInfo(page).forms().includes(name));
+    const linked = (field: FieldIR | undefined) =>
+      field?.type.kind === "relation" && !field.type.many && (field.required || !alone);
+    if (!open || auth.public.read.includes(name)) {
+      if (shown.has(name)) return true;
+      // A record's own page shows its lists, and a list needs the reference back.
+      for (const { pattern } of pages) {
+        if (pattern.kind !== "crud") continue;
+        const lists = ir.models.find((m) => m.name === pattern.model)?.fields ?? [];
+        if (
+          lists.some(({ type }) => type.kind === "relation" && type.many && type.model === name) &&
+          model?.fields.some(
+            (f) => f.type.kind === "relation" && f.type.model === pattern.model && linked(f),
+          )
+        )
+          return true;
+      }
+    }
+    // The block mails a user, for what is sent by it alone.
+    if (!alone && blocks.every((p) => p.contact?.to !== undefined)) return true;
+    return ir.outgoing.some(({ when, recipient: to }) => {
+      if (!("event" in when) || when.model !== name || when.event !== "created") return false;
+      if (!to || to.kind === "role") return true;
+      // An address on the record is the visitor's own (a receipt), a visitor's record has no
+      // owner and a new one no lists: only a person by a reference that is filled is told.
+      return to.kind === "field" && linked(model?.fields.find((f) => f.name === to.path[0]));
+    });
+  };
+  return auth.public.create.filter((name) => !seen(name));
 }
 
 /** The models visitors may add with no public page, and no API, to add them by. */

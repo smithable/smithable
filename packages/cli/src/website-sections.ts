@@ -191,6 +191,7 @@ export function placeWebsitePages(
       )?.id;
   const left: number[] = [];
   const made = new Map<number, string>();
+  const forms: string[] = [];
   let home = "",
     hero = "";
   for (const source of pages) {
@@ -284,6 +285,7 @@ export function placeWebsitePages(
             fields: { name: "string!", email: "email!", message: "text!" },
           });
           create.push(form);
+          forms.push(form);
           if (auth) add("setPublic", { create: [...create] });
         }
         add("addSection", {
@@ -317,6 +319,21 @@ export function placeWebsitePages(
           })) as YamlValue,
         );
     }
+  }
+  // What visitors send needs a reader (T5349): a page for administrators alone, since a list anyone
+  // signed in opens could show one visitor's message to another.
+  if (
+    forms.length &&
+    auth &&
+    auth.signIn !== "none" &&
+    !ir.pages.some((p) => p.pattern.kind === "data" && p.pattern.all)
+  ) {
+    const enquiries = unique("enquiries");
+    let route = `/${enquiries}`;
+    while (routes.has(route)) route += "x";
+    routes.add(route);
+    add("addDataPage", { page: enquiries, route, models: forms });
+    menu.push(enquiries);
   }
   // A sample has no number to show, so its page would hold nothing.
   if (full && action?.phone !== undefined) {
