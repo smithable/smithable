@@ -283,14 +283,17 @@ export function fixesCommand(io: Io, json: boolean): number {
  * `destructive`, which is never applied automatically. Anything not known to be safe counts as
  * destructive (a unique index, a table rebuilt, a column dropped or renamed).
  */
-export function migrationKind(sql: string[]): Fix["migration"] {
+export function migrationKind(sql: string[], carried: string[] = []): Fix["migration"] {
   // Comments out first, then every statement on its own, wherever its semicolon is.
   const statements = sql
     .flatMap((text) => text.replace(/--.*$/gm, "").split(";"))
     .map((s) => s.trim())
     .filter(Boolean);
   if (statements.length === 0) return "none";
+  // Rows given the names the build before already looks them up by: it runs on them as well.
+  const names = new Set(carried.map((s) => s.replace(/--.*$/gm, "").replace(/;\s*$/, "").trim()));
   const adds = (s: string) =>
+    names.has(s) ||
     /^CREATE TABLE\b/i.test(s) ||
     /^CREATE INDEX\b/i.test(s) ||
     (/^ALTER TABLE\s+\S+\s+ADD\s+(?:COLUMN\s+)?\S+/i.test(s) &&

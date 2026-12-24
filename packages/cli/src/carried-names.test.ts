@@ -1,0 +1,305 @@
+// What the kit keeps about a kind or a field, on a real database: a rename carries it along, and
+// an upgrade carries what renames made before that left behind.
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { NAMING_TABLES, renameColumnSql, renameModelSql } from "@smithable/adapter-tanstack";
+import { type SpecIR, validateSpec } from "@smithable/core";
+import { expect, test } from "vitest";
+import { leftBehind } from "./carried-names.js";
+import { migrationKind } from "./fixes.js";
+import { tempDir } from "./test-dir.js";
+
+const KIT = `
+CREATE TABLE audit_log (id INTEGER PRIMARY KEY, action TEXT, model TEXT, record_id INTEGER, fields TEXT, details TEXT);
+CREATE TABLE file_reviews (id INTEGER PRIMARY KEY, model TEXT, record_id INTEGER, field TEXT, file TEXT, state TEXT);
+CREATE TABLE uploads (id INTEGER PRIMARY KEY, file TEXT, model TEXT, field TEXT);
+CREATE TABLE outgoing_mail (id INTEGER PRIMARY KEY, model TEXT, record_id INTEGER);
+CREATE TABLE mail_threads (id INTEGER PRIMARY KEY, model TEXT, record_id INTEGER);
+CREATE TABLE sequences (key TEXT PRIMARY KEY, last INTEGER NOT NULL);`;
+
+function database(tables: string): DatabaseSync {
+  const db = new DatabaseSync(":memory:");
+  db.exec(KIT + tables);
+  return db;
+}
+
+/** The schema as drizzle-kit keeps it, as far as a rename reads it. */
+function snapshot(db: DatabaseSync): string {
+  const names = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all();
+  const tables = names.map(({ name }) => {
+    const columns = db.prepare(`SELECT name FROM pragma_table_info('${name}')`).all();
+    return [
+      name,
+      { name, columns: Object.fromEntries(columns.map((c) => [c.name, c])), indexes: {} },
+    ];
+  });
+  return JSON.stringify({ tables: Object.fromEntries(tables) });
+}
+
+const rows = (db: DatabaseSync, sql: string) =>
+  db
+    .prepare(sql)
+    .all()
+    .map((r) => ({ ...r }));
+const run = (db: DatabaseSync, sql: string[]) => {
+  for (const s of sql) db.exec(s);
+};
+
+test("a renamed kind keeps its waiting files, uploads, mail, threads, numbers and history", () => {
+  const db = database(`
+CREATE TABLE items (id INTEGER PRIMARY KEY, updated_at INTEGER);
+INSERT INTO file_reviews VALUES (1, 'Item', 7, 'photos', 'a.webp', 'pending'), (2, 'Other', 7, 'photos', 'b.webp', 'pending');
+INSERT INTO uploads VALUES (1, 'a.webp', 'Item', 'photos');
+INSERT INTO outgoing_mail VALUES (1, 'Item', 7), (2, NULL, NULL);
+INSERT INTO mail_threads VALUES (1, 'Item', 7);
+INSERT INTO sequences VALUES ('Item.number', 9), ('Item.number:u1', 4), ('Itemised.number', 2);
+INSERT INTO audit_log VALUES
+  (1, 'changed', 'Item', 7, '["photos"]', NULL),
+  (2, 'merged', 'Buyer', 1, NULL, '{"moved":[{"model":"Item","key":"buyerId","ids":[7]},{"model":"Other","key":"buyerId","ids":[1]}],"trashed":[{"model":"Item","id":8}],"cleared":[]}');`);
+  run(db, renameModelSql(snapshot(db), "Item", "Lot"));
+  expect(rows(db, "SELECT id, model, state FROM file_reviews ORDER BY id")).toEqual([
+    { id: 1, model: "Lot", state: "pending" },
+    { id: 2, model: "Other", state: "pending" },
+  ]);
+  for (const table of ["uploads", "mail_threads"])
+    expect(rows(db, `SELECT model FROM ${table}`), table).toEqual([{ model: "Lot" }]);
+  expect(rows(db, "SELECT model FROM outgoing_mail ORDER BY id")).toEqual([
+    { model: "Lot" },
+    { model: null },
+  ]);
+  expect(rows(db, "SELECT key, last FROM sequences ORDER BY key")).toEqual([
+    { key: "Itemised.number", last: 2 },
+    { key: "Lot.number", last: 9 },
+    { key: "Lot.number:u1", last: 4 },
+  ]);
+  const [changed, merged] = rows(db, "SELECT model, details FROM audit_log ORDER BY id");
+  expect(changed?.model).toBe("Lot");
+  expect(JSON.parse(String(merged?.details))).toEqual({
+    moved: [
+      { model: "Lot", key: "buyerId", ids: [7] },
+      { model: "Other", key: "buyerId", ids: [1] },
+    ],
+    trashed: [{ model: "Lot", id: 8 }],
+    cleared: [],
+  });
+});
+
+test("what an earlier kind of the new name left is not taken for the renamed one's", () => {
+  const db = database(`
+CREATE TABLE items (id INTEGER PRIMARY KEY, updated_at INTEGER);
+INSERT INTO file_reviews VALUES (1, 'Lot', 7, 'photos', 'old.webp', 'approved'), (2, 'Item', 7, 'photos', 'a.webp', 'pending');
+INSERT INTO sequences VALUES ('Lot.number', 50), ('Item.number', 9);`);
+  run(db, renameModelSql(snapshot(db), "Item", "Lot"));
+  expect(rows(db, "SELECT file FROM file_reviews WHERE model = 'Lot'")).toEqual([
+    { file: "a.webp" },
+  ]);
+  expect(rows(db, "SELECT last FROM sequences WHERE key = 'Lot.number'")).toEqual([{ last: 9 }]);
+});
+
+test("a renamed field keeps its waiting files, uploads, numbers and history", () => {
+  const db = database(`
+CREATE TABLE items (id INTEGER PRIMARY KEY, photos TEXT, buyer_id INTEGER, updated_at INTEGER);
+INSERT INTO file_reviews VALUES (1, 'Item', 7, 'photos', 'a.webp', 'pending'), (2, 'Other', 7, 'photos', 'b.webp', 'pending');
+INSERT INTO uploads VALUES (1, 'a.webp', 'Item', 'photos');
+INSERT INTO sequences VALUES ('Item.photos', 9), ('Item.photos:u1', 4), ('Item.photosTaken', 2), ('Item.pictures', 12);
+INSERT INTO audit_log VALUES
+  (1, 'changed', 'Item', 7, '["title","photos"]', NULL),
+  (2, 'changed', 'Other', 7, '["photos"]', NULL),
+  (3, 'merged', 'Item', 7, NULL, '{"moved":[{"model":"Item","key":"buyerId"}],"before":{"photos":["a"],"title":null},"after":{"photos":null}}');`);
+  run(db, renameColumnSql(snapshot(db), "Item", "photos", "pictures"));
+  expect(rows(db, "SELECT field FROM file_reviews ORDER BY id")).toEqual([
+    { field: "pictures" },
+    { field: "photos" },
+  ]);
+  expect(rows(db, "SELECT field FROM uploads")).toEqual([{ field: "pictures" }]);
+  // Of two counters the one ahead, so no number is given twice.
+  expect(rows(db, "SELECT key, last FROM sequences ORDER BY key")).toEqual([
+    { key: "Item.photosTaken", last: 2 },
+    { key: "Item.pictures", last: 12 },
+    { key: "Item.pictures:u1", last: 4 },
+  ]);
+  expect(rows(db, "SELECT fields FROM audit_log WHERE id < 3 ORDER BY id")).toEqual([
+    { fields: '["title","pictures"]' },
+    { fields: '["photos"]' },
+  ]);
+  const details = () =>
+    JSON.parse(String(rows(db, "SELECT details FROM audit_log WHERE id = 3")[0]?.details));
+  expect(details()).toEqual({
+    moved: [{ model: "Item", key: "buyerId" }],
+    before: { pictures: ["a"], title: null },
+    after: { pictures: null },
+  });
+  run(db, renameColumnSql(snapshot(db), "Item", "buyer", "client", true));
+  expect(details().moved).toEqual([{ model: "Item", key: "clientId" }]);
+});
+
+/** An app whose migrations were made in turn: each one's SQL, and the schema it left. */
+function project(steps: { sql: string; tables: Record<string, string[]> }[]): string {
+  const dir = tempDir("carried-names-");
+  mkdirSync(join(dir, "drizzle", "meta"), { recursive: true });
+  const put = (path: string, data: string) => writeFileSync(join(dir, "drizzle", path), data);
+  const kit = {
+    audit_log: ["model", "fields", "details"],
+    file_reviews: ["model", "field"],
+  };
+  steps.forEach(({ sql, tables }, i) => {
+    put(`000${i}_m.sql`, sql);
+    const all = Object.entries({ ...kit, ...tables }).map(([name, columns]) => [
+      name,
+      { name, columns: Object.fromEntries(columns.map((c) => [c, { name: c }])) },
+    ]);
+    put(`meta/000${i}_snapshot.json`, JSON.stringify({ tables: Object.fromEntries(all) }));
+  });
+  const entries = steps.map((_, idx) => ({ idx, tag: `000${idx}_m` }));
+  put("meta/_journal.json", JSON.stringify({ entries }));
+  return dir;
+}
+
+function spec(models: string): SpecIR {
+  const { ir, diagnostics } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1\napp: { name: Shop }\nmodels:\n${models}`,
+  });
+  if (!ir) throw new Error(JSON.stringify(diagnostics));
+  return ir;
+}
+const LOT = spec("  Lot:\n    fields:\n      title: string!\n      pictures: pictures\n");
+
+const START = { sql: "CREATE TABLE `items` (`id` integer);", tables: { items: ["id", "photos"] } };
+const KIND = {
+  sql: "ALTER TABLE `items` RENAME TO `lots`;--> statement-breakpoint\nUPDATE `audit_log` SET `model` = 'Lot' WHERE `model` = 'Item';",
+  tables: { lots: ["id", "photos"] },
+};
+const FIELD = {
+  sql: "ALTER TABLE `lots` RENAME COLUMN `photos` TO `pictures`;\n",
+  tables: { lots: ["id", "pictures"] },
+};
+
+test("an upgrade carries what earlier renames of a kind and then its field left behind, once", () => {
+  const dir = project([START, KIND, FIELD]);
+  const { sql, unsure } = leftBehind(dir, LOT);
+  expect(unsure).toEqual([]);
+  const db = database(
+    "CREATE TABLE lots (id INTEGER PRIMARY KEY, pictures TEXT, updated_at INTEGER);INSERT INTO file_reviews VALUES (1, 'Item', 7, 'photos', 'a.webp', 'pending');",
+  );
+  run(db, sql);
+  expect(rows(db, "SELECT model, field, state FROM file_reviews")).toEqual([
+    { model: "Lot", field: "pictures", state: "pending" },
+  ]);
+  // The build before runs on it as well: it looks the rows up by these names already.
+  const joined = sql.join("\n--> statement-breakpoint\n");
+  expect(migrationKind([joined], sql)).toBe("additive");
+  expect(migrationKind([joined])).toBe("destructive");
+  const after = project([START, KIND, FIELD, { sql: joined, tables: FIELD.tables }]);
+  expect(leftBehind(after, LOT)).toEqual({ sql: [], unsure: [] });
+});
+
+test("a kind renamed before its field was, and twice, ends under today's name", () => {
+  const dir = project([
+    START,
+    {
+      sql: "ALTER TABLE `items` RENAME COLUMN `photos` TO `pictures`;\n",
+      tables: { items: ["id", "pictures"] },
+    },
+    {
+      sql: "ALTER TABLE `items` RENAME TO `goods`;--> statement-breakpoint\nUPDATE `audit_log` SET `model` = 'Good' WHERE `model` = 'Item';",
+      tables: { goods: ["id", "pictures"] },
+    },
+    {
+      sql: "ALTER TABLE `goods` RENAME TO `lots`;--> statement-breakpoint\nUPDATE `audit_log` SET `model` = 'Lot' WHERE `model` = 'Good';",
+      tables: { lots: ["id", "pictures"] },
+    },
+  ]);
+  const { sql } = leftBehind(dir, LOT);
+  const db = database(
+    "INSERT INTO file_reviews VALUES (1, 'Item', 7, 'photos', 'a.webp', 'pending'), (2, 'Good', 8, 'pictures', 'b.webp', 'pending');",
+  );
+  run(db, sql);
+  expect(rows(db, "SELECT model, field FROM file_reviews ORDER BY id")).toEqual([
+    { model: "Lot", field: "pictures" },
+    { model: "Lot", field: "pictures" },
+  ]);
+});
+
+test("an old name that stands for something else again is left alone, and said", () => {
+  const again = {
+    sql: "CREATE TABLE `items` (`id` integer);",
+    tables: { ...KIND.tables, items: ["id"] },
+  };
+  expect(leftBehind(project([START, KIND, again]), LOT)).toEqual({
+    sql: [],
+    unsure: ["Lot (once Item)"],
+  });
+  const field = {
+    sql: "ALTER TABLE `lots` ADD `photos` text;",
+    tables: { lots: ["id", "pictures", "photos"] },
+  };
+  expect(leftBehind(project([KIND, FIELD, field]), LOT).unsure).toEqual([
+    "Lot.pictures (once photos)",
+  ]);
+});
+
+test("a name renamed away and back is right already, and a missing file is not guessed about", () => {
+  const back = {
+    sql: "ALTER TABLE `lots` RENAME TO `items`;--> statement-breakpoint\nUPDATE `audit_log` SET `model` = 'Item' WHERE `model` = 'Lot';",
+    tables: START.tables,
+  };
+  const { sql, unsure } = leftBehind(
+    project([START, KIND, back]),
+    spec("  Item:\n    fields:\n      title: string!\n"),
+  );
+  expect(unsure).toEqual([]);
+  // What was written while it was a lot.
+  expect(sql.join()).toContain("SET `model` = 'Item' WHERE `model` = 'Lot'");
+  expect(sql.join()).not.toContain("WHERE `model` = 'Item'");
+  const dir = project([START, KIND, FIELD, { sql: "SELECT 1;", tables: FIELD.tables }]);
+  rmSync(join(dir, "drizzle/meta/0002_snapshot.json"));
+  expect(leftBehind(dir, LOT)).toEqual({
+    sql: [],
+    unsure: ["Lot (once Item)", "Lot.pictures (once photos)"],
+  });
+});
+
+test("a rename that carried its rows leaves nothing for an upgrade", () => {
+  const tables = { items: ["id", "photos", "updated_at"] };
+  const before = JSON.stringify({
+    tables: {
+      items: { name: "items", columns: {}, indexes: {} },
+      audit_log: { columns: { model: {} } },
+    },
+  });
+  const sql = renameModelSql(before, "Item", "Lot").join("--> statement-breakpoint\n");
+  expect(
+    leftBehind(
+      project([
+        { ...START, tables },
+        { sql, tables: KIND.tables },
+      ]),
+      LOT,
+    ),
+  ).toEqual({
+    sql: [],
+    unsure: [],
+  });
+});
+
+test("an app with no migrations yet has nothing to carry", () => {
+  expect(leftBehind(tempDir("carried-names-none-"), LOT)).toEqual({ sql: [], unsure: [] });
+});
+
+test("every table of the kit that names a kind or a field is one a rename carries along", () => {
+  const src = new URL("../../adapter-tanstack/src/", import.meta.url);
+  const naming: Record<string, { field?: true }> = {};
+  for (const file of readdirSync(src).filter((f) => /^[\w-]+\.ts$/.test(f)))
+    for (const [, table, columns] of readFileSync(new URL(file, src), "utf8").matchAll(
+      /sqliteTable\(\s*"(\w+)",\s*\{([\s\S]*?)\n\s*\}/g,
+    ))
+      if (/^\s*model: text\(/m.test(columns as string))
+        naming[table as string] = /^\s*field: text\(/m.test(columns as string)
+          ? { field: true }
+          : {};
+      // One that names a field alone could not be carried: which kind's is not said.
+      else expect(columns, table).not.toMatch(/^\s*field: text\(/m);
+  expect(naming).toEqual(NAMING_TABLES);
+});
