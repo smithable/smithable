@@ -9,6 +9,7 @@ import { createDecipheriv, createECDH, createHash, createHmac, hkdfSync } from "
 import {
   appendFileSync,
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -2811,6 +2812,49 @@ async function supportFlow(dir, base) {
     await works.first().waitFor({ timeout: 10000 * P });
     if ((await works.count()) !== 1)
       throw new Error(`the reply is in the conversation ${await works.count()} times`);
+    // Removing an agent: an open case may lose its assignee, a closed one needs somebody.
+    await signInAs(page, base, "agent");
+    await signInAs(page, base, "admin");
+    const [agent] = query(dir, "select id from user where name = 'Dev agent'");
+    const removing = page.getByRole("dialog");
+    const removeUser = removing.getByRole("button", { name: "Remove user" });
+    const assigned = async (status) => {
+      write(dir, `update support_cases set assignee_id = null where assignee_id = '${agent.id}'`);
+      write(
+        dir,
+        `update support_cases set status = '${status}', assignee_id = '${agent.id}' where id = ${id}`,
+      );
+      await open(page, `${base}/team`);
+      await page
+        .locator("tr", { hasText: "Dev agent" })
+        .getByRole("button", { name: "Remove" })
+        .filter({ visible: true })
+        .click();
+      await removing.getByText("1 case has Dev agent as assignee.").waitFor();
+    };
+    const waits = removing.getByText("Choose who takes these over, then remove.");
+    await assigned("open");
+    if ((await removeUser.isDisabled()) || (await waits.isVisible()))
+      throw new Error("removing an agent waits for someone to take an open case");
+    await assigned("closed");
+    if (!(await removeUser.isDisabled()) || !(await waits.isVisible()))
+      throw new Error("removing an agent does not wait for someone to take a closed case");
+    await removing
+      .getByRole("combobox", { name: "Give them to" })
+      .selectOption({ label: "Dev admin" });
+    await removeUser.click();
+    await page
+      .locator("tr", { hasText: "Dev agent" })
+      .waitFor({ state: "detached", timeout: 10000 * P });
+    const [taken] = query(
+      dir,
+      `select c.status, u.name from support_cases c left join user u on u.id = c.assignee_id where c.id = ${id}`,
+    );
+    if (taken.status !== "closed" || taken.name !== "Dev admin")
+      throw new Error(`the closed case after its agent was removed: ${JSON.stringify(taken)}`);
+    console.log(
+      "  ✓ support: removing an agent waits for someone to take their closed case, not an open one, and the case is theirs",
+    );
     console.log(
       "  ✓ support: a mail becomes a case and is acknowledged with its number, its attachment read by an agent alone; a delivery again, or two at once, makes one case; an agent's reply from the conversation, which the case page leads with, reaches the customer alone, in the thread; the customer's answer joins the case, once",
     );
@@ -13245,6 +13289,42 @@ test("a key adding a posting names its poster, or is told to", async () => {
           for (const _ of ops) {
             const undone = smithable(dir, "undo", "--yes");
             if (undone.code !== 0) throw new Error(undone.out);
+          }
+        },
+      );
+    // In a copy, which shares the packages: the app itself stays as the flows below expect it.
+    if (example === "support")
+      step(
+        "removing a member and merging records keep what a record requires as it is, in an app with a few kinds more",
+        () => {
+          const more = `${dir}-members`;
+          const own = join(repo, "scripts/fixtures/members-and-merge");
+          try {
+            cpSync(dir, more, {
+              recursive: true,
+              filter: (path) =>
+                !["node_modules", "data", ".git"].some((n) => path === join(dir, n)),
+            });
+            symlinkSync(join(dir, "node_modules"), join(more, "node_modules"));
+            const spec = join(more, "smithable.yml");
+            const kinds = readFileSync(join(own, "models.yml"), "utf8");
+            const asked = readFileSync(spec, "utf8")
+              .replace(/^models:\n/m, () => `models:\n${kinds}`)
+              .replace(
+                /^pages:\n/m,
+                "pages:\n  folders: { crud: Folder }\n  desks: { crud: Desk }\n  bills: { crud: Bill }\n",
+              )
+              .replace(/^actions:\n/m, "actions:\n  join: { merge: Folder }\n");
+            writeFileSync(spec, asked);
+            run("node", [cli, "generate", more], repo);
+            cpSync(
+              join(own, "members-and-merge.app-test.ts"),
+              join(more, "src/generated/members-and-merge.test.ts"),
+            );
+            run("pnpm", ["typecheck"], more);
+            run("pnpm", ["exec", "vitest", "run", "src/generated/members-and-merge.test.ts"], more);
+          } finally {
+            rmSync(more, { recursive: true, force: true });
           }
         },
       );

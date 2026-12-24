@@ -88,6 +88,20 @@ test("without a users page nothing of it is generated", () => {
   expect(file(app, "src/lib/auth.ts")).not.toContain("invitation");
 });
 
+test("a member who takes over what each may have only one of is refused in words", () => {
+  const said = "a value that must be unique would be there twice.";
+  const usersOf = (text: string) => {
+    const other = validateSpec({ path: "smithable.yml", text }).ir as SpecIR;
+    const auth = validateAuth({ path: "smithable.auth.yml", text: OPEN }, other).auth as AuthIR;
+    const app = generateApp(other, { smithableVersion: "0.0.0", auth, content: emptyContent() });
+    return file(app, "src/generated/users.server.ts");
+  };
+  expect(usersOf(spec)).not.toContain(said);
+  expect(usersOf(spec.replace("manager: User", "manager: { type: User, unique: app }"))).toContain(
+    said,
+  );
+});
+
 test("a model named Item with the API on: find() never shadows its table, items", () => {
   const itemIr = validateSpec({
     path: "smithable.yml",
@@ -173,4 +187,48 @@ test("a removed or demoted manager's invitations are withdrawn with them", () =>
   expect(server).toContain('why: "its sender was removed"');
   const remove = server.slice(server.indexOf("export async function removeUser"));
   expect(remove.indexOf("invitation.invitedById")).toBeLessThan(remove.indexOf("tx.delete(user)"));
+});
+
+test("a person whom records must name as they are now is not removed without someone to give them to", () => {
+  const server = (fields: string) => {
+    const read = validateSpec({
+      path: "smithable.yml",
+      text: spec
+        .replace("fields: { name: string!, manager: User }", `fields: { name: string!, ${fields} }`)
+        .replace(
+          "pages:\n",
+          "  Line:\n    fields: { customer: Customer!, amount: int! }\npages:\n",
+        ),
+    });
+    expect(read.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const auth = validateAuth({ path: "smithable.auth.yml", text: OPEN }, read.ir as SpecIR)
+      .auth as AuthIR;
+    const app = generateApp(read.ir as SpecIR, {
+      smithableVersion: "0.0.0",
+      auth,
+      content: emptyContent(),
+    });
+    return file(app, "src/generated/users.server.ts");
+  };
+  const held = server(
+    "status: open | closed, manager: { type: User, required: { status: [closed] } }",
+  );
+  const rows = (q: string) =>
+    `${q}.query.customers.findMany({ where: (t, { eq }) => eq(t.managerId, userId) }).sync().some((r) => fits({ status: ["closed"] }, r))`;
+  // The dialog waits for the choice, and the removal checks again in its own transaction, before it clears.
+  expect(held).toContain(`required: ${rows("db")}, count:`);
+  const remove = held.slice(held.indexOf("export async function removeUser"));
+  expect(remove).toContain(`if (!heir && ${rows("tx")})`);
+  expect(remove.indexOf("if (!heir &&")).toBeLessThan(
+    remove.indexOf("managerId: heir?.id ?? null"),
+  );
+  // A condition on a computed field is read with its formula and the lists that one reads.
+  const computed = server(
+    'lines: "Line[]", big: { type: bool, formula: SUM(lines.amount) > 100 }, manager: { type: User, required: { big: true } }',
+  );
+  expect(computed).toContain("with: { lines: true } }).sync().some((r) => fits(");
+  expect(computed).toContain("{ ...r, big: customerFormulas.big(r) }");
+  expect(computed).toContain('import { customerFormulas } from "./customer.formulas";');
+  // An app without such a field has none of it.
+  expect(server("manager: User")).not.toMatch(/fits|if \(!heir &&/);
 });

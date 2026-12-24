@@ -1,0 +1,18 @@
+  Folder:
+    fields:
+      name: string!
+      state: { type: open | linked | odd, default: open }
+      parent: { type: Folder, required: { state: linked } }
+      reason: { type: string, required: { state: odd } }
+  Desk:
+    fields:
+      name: string!
+      person: { type: User, required: true, unique: app }
+  Locker:
+    fields:
+      name: string!
+      holder: { type: User, unique: app }
+  Bill:
+    fields:
+      name: string!
+      code: { type: string!, unique: owner }

@@ -12,7 +12,7 @@ Johan, testing the CRM on 2026-10-08 as "Dev admin": "where do I find the admin 
 
 ## Removing a member whom records name
 
-Johan asked on 2026-10-08 what happens to a removed member's records; a required reference to them made the removal fail with no way forward (backlog A56). Now the remove dialog says which records name the person, by kind and reference ("12 tasks have Anna as assignee.", "3 customers belong to Anna."), and offers to give them to another member. Without one, the optional references and the records that are theirs are cleared, as before; a required reference needs someone, and Remove waits for the choice. The change and the removal are one transaction, with an Activity line per kind ("records reassigned" or "records cleared", with the records' ids), and records in the trash follow the same choice.
+Johan asked on 2026-10-08 what happens to a removed member's records; a required reference to them made the removal fail with no way forward (backlog A56). Now the remove dialog says which records name the person, by kind and reference ("12 tasks have Anna as assignee.", "3 customers belong to Anna."), and offers to give them to another member. Without one, the optional references and the records that are theirs are cleared, as before; a required reference needs someone, and Remove waits for the choice. A reference required by a condition ([record-rules.md](record-rules.md) §3) needs someone while a record that names the person fits it, as a closed case's assignee does; the server checks it again as it removes them. The change and the removal are one transaction, with an Activity line per kind ("records reassigned" or "records cleared", with the records' ids), and records in the trash follow the same choice.
 
 ## Not now
 

@@ -4,6 +4,7 @@ import {
   type AuthIR,
   actionAccess,
   type FieldIR,
+  humanize,
   isUpload,
   kebab,
   type ModelIR,
@@ -259,6 +260,14 @@ export function mergeActionServer(
     .map((e) => `, ${e}`)
     .join("");
   const combine = into === "new";
+  // The references between its own records that a record may require as it is.
+  const needed = referrers
+    .filter((r) => !combine && r.model.name === model.name && r.field.requiredWhen)
+    .map((r) => ({
+      key: r.key,
+      when: r.field.requiredWhen,
+      label: t.field(model, r.field).label ?? humanize(r.field.name),
+    }));
   const plain = !combine && referrers.length > 0;
   const linked = [model, ...(combine ? [] : tables)].filter((m) => sending.includes(m.name));
   const viewKit = [
@@ -270,7 +279,7 @@ import { db } from "#/db";
 ${SCHEMA_IMPORT}
 import { AccessDenied, addressOf, addressOwner, allows, check, Conflict, personOf, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
-import { refusal } from "#/kit/log.server";
+import { refusal } from "#/kit/log.server";${needed.length ? '\nimport { fits } from "#/kit/model";\nimport { BadInput } from "#/kit/refusal";' : ""}
 ${numbered ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${viewKit.length ? `import { ${viewKit.join(", ")} } from "#/kit/view.server";\n` : ""}import { w } from "#/kit/words";
 ${[n, ...(combine ? [] : readers)].map((x) => `import { ${x.access}, ${x.data} } from "${x.module}.server";`).join("\n")}
 ${[...new Set([model, ...(combine ? [] : tables)])].map((m) => `import { ${names(m, t).ui} } from "${names(m, t).module}";`).join("\n")}
@@ -420,6 +429,7 @@ ${
         links,
         tables,
         asksGrant(model, ir, auth),
+        needed,
       )
 }`;
 }
@@ -442,6 +452,7 @@ function chosenCode(
   tables: ModelIR[],
   /** The change's check asks whether the record's time is closed to its owner (appointments.md §10). */
   closes: boolean,
+  needed: { key: string; when: FieldIR["requiredWhen"]; label: string }[],
 ): string {
   const a = actionNames(action);
   return `
@@ -573,7 +584,16 @@ ${
         ${n.data}.queueReviews(tx, viewer, kept.id, kept, after);`
             : ""
         }
-      }
+      }${needed
+        .map(
+          (r) => `
+      // The kept record may require a reference that the merge cleared, as it is now.
+      if (plan.cleared.some((c) => c.id === kept.id && c.key === ${JSON.stringify(r.key)})) {
+        const now = ${checksLoaded(model) ? `${n.data}.getIn(tx, viewer, kept.id)` : `tx.select().from(${n.table}).where(eq(${n.table}.id, kept.id)).get()`} ?? {};
+        if (fits(${literal(r.when)}, now)) throw new BadInput(w.requiredNow(${JSON.stringify(r.label)}));
+      }`,
+        )
+        .join("")}
       audit(tx, viewer, { action: ${JSON.stringify(action.name)}, model: ${JSON.stringify(model.name)}, record: kept.id, fields: changed, details: { merged: others.map((o) => o.id) } });
     });
   } catch (error) {

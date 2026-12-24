@@ -11316,7 +11316,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
-  const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
+  const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
@@ -15132,7 +15132,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/use/task.server.ts": "bf6d0425 generated",
   "src/generated/use/together.server.ts": "2d3d121c generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "05164b50 generated",
+  "src/generated/users.server.ts": "430996fd generated",
   "src/generated/users.test.ts": "1b241b8a generated",
   "src/kit/ActivityLog.tsx": "c35240f4 kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
@@ -47178,7 +47178,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
-  const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
+  const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
@@ -50756,7 +50756,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/use/project.server.ts": "f3606912 generated",
   "src/generated/use/service.server.ts": "4342fd09 generated",
   "src/generated/use/together.server.ts": "a57401cf generated",
-  "src/generated/users.server.ts": "e4665064 generated",
+  "src/generated/users.server.ts": "d10cf8fd generated",
   "src/generated/users.test.ts": "13c9a6d3 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "c35240f4 kit",
@@ -54393,7 +54393,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
-  const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
+  const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
@@ -57305,7 +57305,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/use/employee.server.ts": "98493ad7 generated",
   "src/generated/use/message.server.ts": "13f8ebcd generated",
   "src/generated/use/together.server.ts": "43ab12b6 generated",
-  "src/generated/users.server.ts": "6433a732 generated",
+  "src/generated/users.server.ts": "ec12fba5 generated",
   "src/generated/users.test.ts": "4c412bdf generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "c35240f4 kit",
@@ -64523,7 +64523,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
-  const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
+  const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
@@ -64534,18 +64534,22 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   mayGrant(by, target.role);
   if (target.role === "admin" && admins() === 1)
     throw new Error("The last administrator cannot be removed.");
+  let giving = "";
   try {
     db.transaction((tx) => {
 
       {
+        giving = "customers";
         const moved = tx.update(schema.customers).set({ accountManagerId: heir?.id ?? null }).where(eq(schema.customers.accountManagerId, userId)).returning({ id: schema.customers.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Customer", details: { column: "accountManagerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "orders";
         const moved = tx.update(schema.orders).set({ ownerId: heir?.id ?? null }).where(eq(schema.orders.ownerId, userId)).returning({ id: schema.orders.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Order", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "follow ups";
         const moved = tx.update(schema.followUps).set({ ownerId: heir?.id ?? null }).where(eq(schema.followUps.ownerId, userId)).returning({ id: schema.followUps.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "FollowUp", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
@@ -64558,6 +64562,8 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   } catch (error) {
     if (error instanceof Error && error.message.includes("FOREIGN KEY constraint failed"))
       throw new Error(\`\${target.name} is still named in records: choose someone to give them to.\`);
+    if (heir && error instanceof Error && error.message.includes("UNIQUE constraint failed"))
+      throw new Error(\`\${heir.name} cannot take over the \${giving}: a value that must be unique would be there twice. Choose someone else, or change it first.\`);
     throw error;
   }
 }
@@ -68213,7 +68219,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/use/order.server.ts": "a48e1617 generated",
   "src/generated/use/together.server.ts": "c70188c7 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "d1908575 generated",
+  "src/generated/users.server.ts": "a3e1c122 generated",
   "src/generated/users.test.ts": "d528ed0e generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "c35240f4 kit",
@@ -88461,7 +88467,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
-  const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
+  const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
@@ -88472,26 +88478,32 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   mayGrant(by, target.role);
   if (target.role === "admin" && admins() === 1)
     throw new Error("The last administrator cannot be removed.");
+  let giving = "";
   try {
     db.transaction((tx) => {
 
       {
+        giving = "dishes";
         const moved = tx.update(schema.dishes).set({ ownerId: heir?.id ?? null }).where(eq(schema.dishes.ownerId, userId)).returning({ id: schema.dishes.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Dish", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "orders";
         const moved = tx.update(schema.orders).set({ ownerId: heir?.id ?? null }).where(eq(schema.orders.ownerId, userId)).returning({ id: schema.orders.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Order", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "order lines";
         const moved = tx.update(schema.orderLines).set({ ownerId: heir?.id ?? null }).where(eq(schema.orderLines.ownerId, userId)).returning({ id: schema.orderLines.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "OrderLine", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "stops";
         const moved = tx.update(schema.stops).set({ ownerId: heir?.id ?? null }).where(eq(schema.stops.ownerId, userId)).returning({ id: schema.stops.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Stop", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "catering enquiries";
         const moved = tx.update(schema.cateringEnquiries).set({ ownerId: heir?.id ?? null }).where(eq(schema.cateringEnquiries.ownerId, userId)).returning({ id: schema.cateringEnquiries.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "CateringEnquiry", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
@@ -88504,6 +88516,8 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   } catch (error) {
     if (error instanceof Error && error.message.includes("FOREIGN KEY constraint failed"))
       throw new Error(\`\${target.name} is still named in records: choose someone to give them to.\`);
+    if (heir && error instanceof Error && error.message.includes("UNIQUE constraint failed"))
+      throw new Error(\`\${heir.name} cannot take over the \${giving}: a value that must be unique would be there twice. Choose someone else, or change it first.\`);
     throw error;
   }
 }
@@ -92714,7 +92728,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/use/order.server.ts": "ed0d187a generated",
   "src/generated/use/stop.server.ts": "eb7ff757 generated",
   "src/generated/use/together.server.ts": "c7b1a180 generated",
-  "src/generated/users.server.ts": "b6c3d09c generated",
+  "src/generated/users.server.ts": "68623151 generated",
   "src/generated/users.test.ts": "bbe41681 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "c35240f4 kit",
@@ -103764,7 +103778,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
-  const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
+  const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
@@ -107051,7 +107065,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/use/enquiry.server.ts": "7c212464 generated",
   "src/generated/use/job.server.ts": "e10821b2 generated",
   "src/generated/use/together.server.ts": "755d886f generated",
-  "src/generated/users.server.ts": "2b6a940e generated",
+  "src/generated/users.server.ts": "c2757d41 generated",
   "src/generated/users.test.ts": "cce68f5b generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "c35240f4 kit",
@@ -117967,7 +117981,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
-  const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
+  const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
@@ -117978,22 +117992,27 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   mayGrant(by, target.role);
   if (target.role === "admin" && admins() === 1)
     throw new Error("The last administrator cannot be removed.");
+  let giving = "";
   try {
     db.transaction((tx) => {
 
       {
+        giving = "menus";
         const moved = tx.update(schema.menus).set({ ownerId: heir?.id ?? null }).where(eq(schema.menus.ownerId, userId)).returning({ id: schema.menus.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Menu", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "dishes";
         const moved = tx.update(schema.dishes).set({ ownerId: heir?.id ?? null }).where(eq(schema.dishes.ownerId, userId)).returning({ id: schema.dishes.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Dish", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "service hours";
         const moved = tx.update(schema.serviceHours).set({ ownerId: heir?.id ?? null }).where(eq(schema.serviceHours.ownerId, userId)).returning({ id: schema.serviceHours.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "ServiceHour", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "venues";
         const moved = tx.update(schema.venues).set({ ownerId: heir?.id ?? null }).where(eq(schema.venues.ownerId, userId)).returning({ id: schema.venues.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Venue", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
@@ -118006,6 +118025,8 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   } catch (error) {
     if (error instanceof Error && error.message.includes("FOREIGN KEY constraint failed"))
       throw new Error(\`\${target.name} is still named in records: choose someone to give them to.\`);
+    if (heir && error instanceof Error && error.message.includes("UNIQUE constraint failed"))
+      throw new Error(\`\${heir.name} cannot take over the \${giving}: a value that must be unique would be there twice. Choose someone else, or change it first.\`);
     throw error;
   }
 }
@@ -121658,7 +121679,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/use/service-hour.server.ts": "50900706 generated",
   "src/generated/use/together.server.ts": "1bca6022 generated",
   "src/generated/use/venue.server.ts": "87dfb2f2 generated",
-  "src/generated/users.server.ts": "0d4c6346 generated",
+  "src/generated/users.server.ts": "2576458a generated",
   "src/generated/users.test.ts": "991a5259 generated",
   "src/generated/venue.schema.ts": "14b2684a generated",
   "src/generated/venue.server.ts": "3af27508 generated",
@@ -132780,7 +132801,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
-  const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
+  const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
@@ -137436,7 +137457,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/use/incident.server.ts": "4d153006 generated",
   "src/generated/use/maintenance.server.ts": "050c81cd generated",
   "src/generated/use/together.server.ts": "bde0a7f7 generated",
-  "src/generated/users.server.ts": "be260ebc generated",
+  "src/generated/users.server.ts": "1ae9bc8b generated",
   "src/generated/users.test.ts": "4e2119d0 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "c35240f4 kit",
@@ -143178,6 +143199,7 @@ import { ROLE_LABELS } from "#/generated/roles";
 import { AccessDenied, check, personOf, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
 import { sendMail } from "#/kit/mail";
+import { fits } from "#/kit/model";
 import { w } from "#/kit/words";
 
 export const ROLES = ["admin", "agent"] as const;
@@ -143379,7 +143401,7 @@ export interface UserUse {
 export function usesOf(viewer: Viewer | null, userId: string): UserUse[] {
   manager(viewer);
   const uses: UserUse[] = [
-    { model: "SupportCase", field: "assignee", noun: ["support case", "support cases"], required: false, count: db.select({ n: count() }).from(schema.supportCases).where(eq(schema.supportCases.assigneeId, userId)).get()?.n ?? 0 },
+    { model: "SupportCase", field: "assignee", noun: ["support case", "support cases"], required: db.query.supportCases.findMany({ where: (t, { eq }) => eq(t.assigneeId, userId) }).sync().some((r) => fits({ status: ["inProgress", "closed"] }, r)), count: db.select({ n: count() }).from(schema.supportCases).where(eq(schema.supportCases.assigneeId, userId)).get()?.n ?? 0 },
     { model: "SupportCase", field: null, noun: ["support case", "support cases"], required: false, count: db.select({ n: count() }).from(schema.supportCases).where(eq(schema.supportCases.ownerId, userId)).get()?.n ?? 0 },
     { model: "Message", field: "agent", noun: ["message", "messages"], required: false, count: db.select({ n: count() }).from(schema.messages).where(eq(schema.messages.agentId, userId)).get()?.n ?? 0 },
     { model: "Message", field: null, noun: ["message", "messages"], required: false, count: db.select({ n: count() }).from(schema.messages).where(eq(schema.messages.ownerId, userId)).get()?.n ?? 0 },
@@ -143391,7 +143413,8 @@ export function usesOf(viewer: Viewer | null, userId: string): UserUse[] {
  * Removes a user: they can no longer sign in and their sessions end. What names them (a
  * reference, the records that are theirs, in the trash too) goes to the heir, another member,
  * in the same transaction; without one, what may be empty is cleared and a required reference
- * (a record they are the account manager of, say) refuses the removal. Never yourself or the
+ * (a record they are the account manager of, say) refuses the removal, also one required as the
+ * record is now. Never yourself or the
  * last administrator.
  */
 export async function removeUser(viewer: Viewer | null, userId: string, heirId?: string): Promise<void> {
@@ -143400,7 +143423,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
-  const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
+  const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
@@ -143413,6 +143436,8 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
     throw new Error("The last administrator cannot be removed.");
   try {
     db.transaction((tx) => {
+      if (!heir && tx.query.supportCases.findMany({ where: (t, { eq }) => eq(t.assigneeId, userId) }).sync().some((r) => fits({ status: ["inProgress", "closed"] }, r)))
+        throw new Error(\`\${target.name} is still named in records: choose someone to give them to.\`);
 
       {
         const moved = tx.update(schema.supportCases).set({ assigneeId: heir?.id ?? null }).where(eq(schema.supportCases.assigneeId, userId)).returning({ id: schema.supportCases.id }).all();
@@ -146494,7 +146519,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/use/support-case.server.ts": "df484f3f generated",
   "src/generated/use/together.server.ts": "b446c2f7 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "41f53328 generated",
+  "src/generated/users.server.ts": "3680833f generated",
   "src/generated/users.test.ts": "a153d273 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "c35240f4 kit",
@@ -174491,7 +174516,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
-  const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
+  const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
   if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
@@ -174502,6 +174527,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   mayGrant(by, target.role);
   if (target.role === "admin" && admins() === 1)
     throw new Error("The last administrator cannot be removed.");
+  let giving = "";
   try {
     db.transaction((tx) => {
       // Their keys go with them: a key outlives nobody who made it.
@@ -174514,58 +174540,72 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
         audit(tx, by, { action: "key revoked", details: { name: key.name, role: key.role, why: "its maker was removed" } });
 
       {
+        giving = "employees";
         const moved = tx.update(schema.employees).set({ ownerId: heir?.id ?? null }).where(eq(schema.employees.ownerId, userId)).returning({ id: schema.employees.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Employee", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "messages";
         const moved = tx.update(schema.messages).set({ ownerId: heir?.id ?? null }).where(eq(schema.messages.ownerId, userId)).returning({ id: schema.messages.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Message", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "sessions";
         const moved = tx.update(schema.sessions).set({ ownerId: heir?.id ?? null }).where(eq(schema.sessions.ownerId, userId)).returning({ id: schema.sessions.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Session", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "bookings";
         const moved = tx.update(schema.bookings).set({ ownerId: heir?.id ?? null }).where(eq(schema.bookings.ownerId, userId)).returning({ id: schema.bookings.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Booking", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "guides";
         const moved = tx.update(schema.guides).set({ ownerId: heir?.id ?? null }).where(eq(schema.guides.ownerId, userId)).returning({ id: schema.guides.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Guide", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "member profiles";
         const moved = tx.update(schema.memberProfiles).set({ ownerId: heir?.id ?? null }).where(eq(schema.memberProfiles.ownerId, userId)).returning({ id: schema.memberProfiles.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "MemberProfile", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "repairs";
         const moved = tx.update(schema.repairs).set({ assigneeId: heir?.id ?? null }).where(eq(schema.repairs.assigneeId, userId)).returning({ id: schema.repairs.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Repair", details: { column: "assigneeId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "repair updates";
         const moved = tx.update(schema.repairUpdates).set({ ownerId: heir?.id ?? null }).where(eq(schema.repairUpdates.ownerId, userId)).returning({ id: schema.repairUpdates.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "RepairUpdate", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "benches";
         const moved = tx.update(schema.benches).set({ ownerId: heir?.id ?? null }).where(eq(schema.benches.ownerId, userId)).returning({ id: schema.benches.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Bench", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "bench maintenances";
         const moved = tx.update(schema.benchMaintenances).set({ ownerId: heir?.id ?? null }).where(eq(schema.benchMaintenances.ownerId, userId)).returning({ id: schema.benchMaintenances.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "BenchMaintenance", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "appointments";
         const moved = tx.update(schema.appointments).set({ ownerId: heir?.id ?? null }).where(eq(schema.appointments.ownerId, userId)).returning({ id: schema.appointments.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Appointment", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "repair kits";
         const moved = tx.update(schema.repairKits).set({ ownerId: heir?.id ?? null }).where(eq(schema.repairKits.ownerId, userId)).returning({ id: schema.repairKits.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "RepairKit", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "kit orders";
         const moved = tx.update(schema.kitOrders).set({ ownerId: heir?.id ?? null }).where(eq(schema.kitOrders.ownerId, userId)).returning({ id: schema.kitOrders.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "KitOrder", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
       {
+        giving = "kit lines";
         const moved = tx.update(schema.kitLines).set({ ownerId: heir?.id ?? null }).where(eq(schema.kitLines.ownerId, userId)).returning({ id: schema.kitLines.id }).all();
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "KitLine", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }
@@ -174578,6 +174618,8 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   } catch (error) {
     if (error instanceof Error && error.message.includes("FOREIGN KEY constraint failed"))
       throw new Error(\`\${target.name} is still named in records: choose someone to give them to.\`);
+    if (heir && error instanceof Error && error.message.includes("UNIQUE constraint failed"))
+      throw new Error(\`\${heir.name} cannot take over the \${giving}: a value that must be unique would be there twice. Choose someone else, or change it first.\`);
     throw error;
   }
 }
@@ -187858,7 +187900,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/use/session.server.ts": "4f9eb5a5 generated",
   "src/generated/use/together.server.ts": "4a2ef53d generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "c6704daf generated",
+  "src/generated/users.server.ts": "daa481b1 generated",
   "src/generated/users.test.ts": "f52d6da9 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "c35240f4 kit",
