@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { P } from "./patience.mjs";
+import { openPreviewAddress } from "./studio-form-checks.mjs";
 
 export async function checkStudioReading(page, dir) {
   const ux = () => readFileSync(join(dir, "smithable.ux.yml"), "utf8");
@@ -14,19 +15,26 @@ export async function checkStudioReading(page, dir) {
     }
   };
   const written = (re) => until(`no ${re} in smithable.ux.yml`, () => re.test(ux()));
-  // A preview that reloads names its own page again, and "Page to style" follows it.
-  const onCustomers = () => page.getByLabel("Page to style").selectOption("customers");
-  const settled = async () => {
-    await page.getByText("Updating…").waitFor({ state: "hidden", timeout: 120000 * P });
-    await onCustomers();
-  };
+  const settled = () =>
+    page.getByText("Updating…").waitFor({ state: "hidden", timeout: 120000 * P });
   const undo = async (before) => {
     await settled();
     await page.getByRole("button", { name: "Undo", exact: true }).click();
-    await until("Undo did not restore smithable.ux.yml", () => ux() === before);
+    // Undo asks first when the preview has signed in since the change: that goes with it.
+    const anyway = page.getByRole("button", { name: "Apply anyway", exact: true });
+    for (let i = 0; ux() !== before; i++) {
+      if (i === 90 * P) throw new Error(`Undo did not restore smithable.ux.yml:\n${ux()}`);
+      if (await anyway.isVisible()) await anyway.click();
+      await new Promise((r) => setTimeout(r, 1000));
+    }
     await settled();
   };
-  await onCustomers();
+  // The preview goes there too: a reload names the preview's page, and "Page to style" follows it.
+  const address = await openPreviewAddress(page);
+  await address.fill("/customers");
+  await address.press("Enter");
+  await page.locator('[data-preview-current="/customers"]').waitFor({ timeout: 60000 * P });
+  await page.getByLabel("Page to style").selectOption("customers");
   const pages = page.getByRole("region", { name: "Pages" });
   const start = ux();
   const group = (name) => pages.getByRole("group", { name, exact: true });

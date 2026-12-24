@@ -179,6 +179,7 @@ function Screen({
       <legend className="sr-only">{label}</legend>
       {model &&
         (["text", "picture"] as const).map((key) => {
+          if (!screenFields(model)[key].may.length) return null;
           const { value, options } = shownChoice(model, read, key);
           return (
             <div key={key} className="flex items-center justify-between gap-3">
@@ -211,15 +212,18 @@ function Screen({
           />
         </div>
       )}
-      <Segmented
-        label="Turning"
-        value={read.turn}
-        options={[
-          ["hand", "By hand"],
-          ["timed", "Also by itself"],
-        ]}
-        onChange={(turn) => set({ turn: turn === "hand" ? "" : turn })}
-      />
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs text-muted">Turning</span>
+        <Segmented
+          label="Turning"
+          value={read.turn}
+          options={[
+            ["hand", "By hand"],
+            ["timed", "Also by itself"],
+          ]}
+          onChange={(turn) => set({ turn: turn === "hand" ? "" : turn })}
+        />
+      </div>
       {read.turn === "timed" && (
         <div className="flex items-center justify-between gap-3">
           <span>Seconds a screen stays ({READ_SECONDS.unsaid} unless set)</span>
@@ -235,15 +239,18 @@ function Screen({
           </div>
         </div>
       )}
-      <Segmented
-        label="Opening"
-        value={read.opens}
-        options={[
-          ["button", "From a Read button"],
-          ["page", "At once for readers"],
-        ]}
-        onChange={(opens) => set({ opens: opens === "button" ? "" : opens })}
-      />
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs text-muted">Opens</span>
+        <Segmented
+          label="Opening"
+          value={read.opens}
+          options={[
+            ["button", "From a Read button"],
+            ["page", "At once for readers"],
+          ]}
+          onChange={(opens) => set({ opens: opens === "button" ? "" : opens })}
+        />
+      </div>
       <label className="flex items-center gap-2">
         <input
           type="checkbox"

@@ -1,4 +1,4 @@
-import { applyOperation, type UxIR, validateSpec, validateUx } from "@smithable/core";
+import { applyOperation, screenFields, type UxIR, validateSpec, validateUx } from "@smithable/core";
 import { expect, test } from "vitest";
 import { NONE, partsChoices, shownArgs, shownChoice, startArgs } from "./UxReading";
 
@@ -12,6 +12,7 @@ models:
       intro: text
       photo: picture
       cover: picture
+      album: pictures
       steps: "Step[]"
       lines: "Line[]"
       counts: "Count[]"
@@ -48,6 +49,7 @@ const op = (name: string, args: Record<string, unknown>, ux?: string) => {
 
 test("only the lists with something to show are offered as parts", () => {
   expect(partsChoices(parsed().ir, model("Recipe")).map((c) => c.parts)).toEqual([
+    "album",
     "steps",
     "lines",
   ]);
@@ -65,12 +67,19 @@ test("turning a view on is taken, also where a field has to be named", () => {
 test("every text and picture offered is taken, from any of them", () => {
   const cases = [
     { name: "setListRead", key: "table", of: model("Recipe"), on: startArgs(model("Recipe")) },
-    ...partsChoices(parsed().ir, model("Recipe")).map(({ parts, target }) => ({
-      name: "setRecordRead",
-      key: "record",
-      of: target as NonNullable<typeof target>,
-      on: { parts, ...startArgs(target as NonNullable<typeof target>) },
-    })),
+    // A pictures field as parts has no text or picture to choose.
+    ...partsChoices(parsed().ir, model("Recipe")).flatMap(({ parts, target }) =>
+      target
+        ? [
+            {
+              name: "setRecordRead",
+              key: "record",
+              of: target,
+              on: { parts, ...startArgs(target) },
+            },
+          ]
+        : [],
+    ),
   ];
   for (const { name, key, of, on } of cases) {
     const read = (ux: string) => {
@@ -100,4 +109,12 @@ test("a screen's only kind cannot be taken away", () => {
   const read = parsed(ux).ux.pages.recipes?.recordRead;
   if (!read) throw new Error("no view");
   expect(shownChoice(model("Line"), read, "text").options.map(([v]) => v)).not.toContain(NONE);
+});
+
+test("each order offered is taken, either way round", () => {
+  const ux = op("setRecordRead", { parts: "steps" });
+  const orders = screenFields(model("Step")).order.map((f) => f.name);
+  expect(orders).toEqual(["place"]);
+  for (const order of orders.flatMap((name) => [name, `-${name}`]).concat(""))
+    op("setRecordRead", { order }, ux);
 });
