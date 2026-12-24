@@ -6,6 +6,7 @@ import {
   type SpecIR,
   titleField,
 } from "@smithable/core";
+import { liveListWith, windowedLists } from "./data.js";
 import { aggregatedLists, formulaCompiler, formulasName, withFormulasName } from "./formulas.js";
 import { toldAbout } from "./outgoing.js";
 import {
@@ -82,10 +83,10 @@ export function paymentsServerModule(ir: SpecIR, provider: string): string {
     const worked = (c: Condition | undefined) =>
       Object.keys(c ?? {}).some((name) => model.fields.find((f) => f.name === name)?.formula);
     // Paying for an existing record: it must still ask, for the amount paid (§4.3, §4.6).
-    const lists = aggregatedLists(model);
+    const lists = aggregatedLists(model).map((list) => liveListWith(model, list, ir));
     if (when) usesFits = true;
     if ((when && amount.formula) || worked(when) || worked(refund?.when)) withFormulas.add(model);
-    const whole = `tx.query.${tableNames(model).table}.findFirst({ where: eq(${table}.id, record)${lists.length ? `, with: { ${lists.map((l) => `${l}: true`).join(", ")} }` : ""} }).sync()`;
+    const whole = `tx.query.${tableNames(model).table}.findFirst({ where: eq(${table}.id, record)${lists.length ? `, with: { ${lists.join(", ")} }` : ""} }).sync()`;
     // The record as it asks now, a worked-out amount or condition read with what it is worked out from.
     const now =
       amount.formula || worked(when) ? `${withFormulasName(model)}(${whole} ?? before)` : "before";
@@ -168,7 +169,7 @@ export function paymentsServerModule(ir: SpecIR, provider: string): string {
   return `${HEADER}import { ${releases ? "and, eq, isNotNull" : "eq"} } from "drizzle-orm";
 ${SCHEMA_IMPORT}
 ${releases ? 'import { db } from "#/db";\n' : ""}${told.size || releases ? 'import type { Viewer } from "#/kit/access";\n' : ""}${usesF ? 'import { F } from "#/kit/formula";\n' : ""}${usesFits ? 'import { fits } from "#/kit/model";\n' : ""}import type { PaymentEntry } from "#/kit/payments.server";
-${releases ? 'import { afterChange } from "./hooks";\n' : ""}${told.size ? 'import { outgoing } from "./outgoing.server";\n' : ""}${formulaImports.join("\n")}${formulaImports.length ? "\n" : ""}
+${[...withFormulas].some((m) => windowedLists(m, ir)) ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${releases ? 'import { afterChange } from "./hooks";\n' : ""}${told.size ? 'import { outgoing } from "./outgoing.server";\n' : ""}${formulaImports.join("\n")}${formulaImports.length ? "\n" : ""}
 /** The provider smithable.context.yml names; the fake when it names none (a release then takes no payments). */
 export const PAYMENTS_PROVIDER = ${JSON.stringify(provider)};
 

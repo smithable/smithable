@@ -32,7 +32,18 @@ import {
   type UxIR,
 } from "@smithable/core";
 import { hasSignIn } from "./auth.js";
-import { aggregatedLists, defaultsName, hasFormulas, withFormulasName } from "./formulas.js";
+import {
+  aggregatedLists,
+  defaultsName,
+  formulasModule,
+  formulasName,
+  hasFormulas,
+  type ListTree,
+  listedModel,
+  listTree,
+  totalsOf,
+  withFormulasName,
+} from "./formulas.js";
 import { hasKeys } from "./keys.js";
 import { mergesOf, unmergeCode, unmergeImports } from "./merge.js";
 import { linesFunction, linesParts, nameColumns, nameFunction, saidFields } from "./names.js";
@@ -837,7 +848,11 @@ export function dataModule(
     ...lists(model).map((f) => {
       const target = modelNamed(ir, f.type.model);
       others.add(target);
-      const nested = withReferences(target, model.name);
+      // And what its own totals are worked out from, left out of what is shown (shownOne).
+      const nested = [
+        ...withReferences(target, model.name),
+        ...aggregatedLists(target).map((list) => liveListWith(target, list, ir)),
+      ];
       const where = `where: ${names(target, t).data}.readable(viewer)`;
       return `${f.name}: { ${where}${nested.length ? `, with: { ${nested.join(", ")} }` : ""} }`;
     }),
@@ -851,11 +866,15 @@ export function dataModule(
   const lined = linesParts(ir, ux, model).length > 0;
   const shownOne = (v: string) => {
     const nested = lists(model)
-      .filter((f) => withReferences(modelNamed(ir, f.type.model), model.name).length)
-      .map(
-        (f) =>
-          `, ${f.name}: ${names(modelNamed(ir, f.type.model), t).data}.shownRefs(viewer, ${v}.${f.name})`,
-      )
+      .map((f) => {
+        const target = modelNamed(ir, f.type.model);
+        const read = `${v}.${f.name}`;
+        const rows = summed(target, read);
+        const shown = withReferences(target, model.name).length
+          ? `${names(target, t).data}.shownRefs(viewer, ${rows})`
+          : rows;
+        return shown === read ? "" : `, ${f.name}: ${shown}`;
+      })
       .join("");
     return `${self}.shownRefs(viewer, [${nested ? `{ ...${v}${nested} }` : v}])[0]`;
   };
@@ -3659,12 +3678,18 @@ interface ImportsBlock extends DataBlock {
  * on show at the request's one time, for the crew too, as on a reading page (show-window.md §4).
  * The module that uses a windowed one imports requestNow (windowedLists).
  */
-export function liveListWith(model: ModelIR, list: string, ir: SpecIR): string {
-  const f = model.fields.find((x) => x.name === list);
-  const target =
-    f?.type.kind === "relation"
-      ? ir.models.find((m) => m.name === (f.type as { model: string }).model)
-      : undefined;
+export function liveListWith(
+  model: ModelIR,
+  list: string,
+  ir: SpecIR,
+  under: ListTree = listTree(model, ir)[list] ?? {},
+): string {
+  const target = listedModel(model, list, ir);
+  // What the listed records' own totals are worked out from, read the same way.
+  const nested = target
+    ? Object.entries(under).map(([l, deeper]) => liveListWith(target, l, ir, deeper))
+    : [];
+  const inner = nested.length ? `with: { ${nested.join(", ")} }` : "";
   const kept = [
     ...(target?.trash ? ["isNull(t.deletedAt)"] : []),
     ...(target?.window
@@ -3674,19 +3699,33 @@ export function liveListWith(model: ModelIR, list: string, ir: SpecIR): string {
         ]
       : []),
   ];
-  if (!kept.length) return `${list}: true`;
-  if (!target?.window) return `${list}: { where: (t, { isNull }) => ${kept[0]} }`;
-  return `${list}: { where: (t, { and, gt, isNull, lte, or }) => { const at = requestNow(); return and(${kept.join(", ")}); } }`;
+  if (!kept.length) return `${list}: ${inner ? `{ ${inner} }` : "true"}`;
+  const also = inner && `, ${inner}`;
+  if (!target?.window) return `${list}: { where: (t, { isNull }) => ${kept[0]}${also} }`;
+  return `${list}: { where: (t, { and, gt, isNull, lte, or }) => { const at = requestNow(); return and(${kept.join(", ")}); }${also} }`;
 }
 
-/** Whether a list a formula takes in (a count, a sum) is of a windowed model: its records are weighed by the request's time. */
-export function windowedLists(model: ModelIR, ir: SpecIR): boolean {
-  return aggregatedLists(model).some((list) => {
-    const f = model.fields.find((x) => x.name === list);
-    return (
-      f?.type.kind === "relation" &&
-      !!ir.models.find((m) => m.name === (f.type as { model: string }).model)?.window
-    );
+/**
+ * Related records as a page is sent them, as code: each with its totals worked out, and without the
+ * records they were worked out from, since some may not be the viewer's to read. What a formula
+ * reads of the record itself the page works out (ModelTable, InlineRows).
+ */
+function summed(target: ModelIR, rows: string): string {
+  const totals = totalsOf(target).map((f) => `${f.name}: ${formulasName(target)}.${f.name}(row)`);
+  if (!totals.length) return rows;
+  return `${rows}.map((row) => { const { ${aggregatedLists(target).join(", ")}, ...listed } = row; return { ...listed, ${totals.join(", ")} }; })`;
+}
+
+/** The models whose records a record's page shows in a list. */
+const shownModels = (model: ModelIR, ir: SpecIR) => [
+  ...new Set(lists(model).map((f) => modelNamed(ir, f.type.model))),
+];
+
+/** Whether a list a formula takes in (a count, a sum), or one under it, is of a windowed model: its records are weighed by the request's time. */
+export function windowedLists(model: ModelIR, ir: SpecIR, tree = listTree(model, ir)): boolean {
+  return Object.entries(tree).some(([list, under]) => {
+    const listed = listedModel(model, list, ir);
+    return !!listed && (!!listed.window || windowedLists(listed, ir, under));
   });
 }
 
@@ -3712,6 +3751,8 @@ function importsFunction(c: ImportsBlock): string {
   const { labelledKinds, sided, formulas, formulaDefaults, counted } = c;
   // A condition is read with fits(): a field locked whatever the record says has none.
   const fitting = model.fields.some((f) => f.requiredWhen || typeof lockOf(model, f) === "object");
+  // The related records whose totals its page is sent (summed).
+  const totalled = shownModels(model, ir).filter((m) => totalsOf(m).length);
   return `import { ${paged ? "type AnyColumn, " : ""}${[...new Set(drizzle)].sort().join(", ")}, type SQL } from "drizzle-orm";
 import { db } from "#/db";
 ${SCHEMA_IMPORT}
@@ -3750,7 +3791,12 @@ ${occ ? occupiesImports() : ""}${closes ? `import { ${closes.closed}, ${closes.g
   .join(
     "",
   )}import { ${[...(labelledKinds.has(model) ? [n.ui] : []), ...(sided ? [n.ours] : [])].map((x) => `${x}, `).join("")}type ${n.settableValues} } from "./${kebab(model.name)}";
-${formulas ? `import { ${[...(formulaDefaults.length ? [defaultsName(model)] : []), withFormulasName(model)].join(", ")} } from "./${kebab(model.name)}.formulas";\n` : ""}${counted.length ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${trashing ? 'import "./trash.server";\n' : ""}${ir.timers.length ? 'import "./timers.server";\n' : ""}`;
+${formulas ? `import { ${[...(formulaDefaults.length ? [defaultsName(model)] : []), ...(totalled.includes(model) ? [formulasName(model)] : []), withFormulasName(model)].join(", ")} } from "./${kebab(model.name)}.formulas";\n` : ""}${totalled
+  .filter((m) => m !== model)
+  .map((m) => `import { ${formulasName(m)} } from "${formulasModule(m)}";\n`)
+  .join(
+    "",
+  )}${counted.length ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${trashing ? 'import "./trash.server";\n' : ""}${ir.timers.length ? 'import "./timers.server";\n' : ""}`;
 }
 
 /** count: how many records the viewer may read, for a data page's overview. */
@@ -4095,7 +4141,9 @@ export const looks = (ir: SpecIR) => ir.models.some((m) => m.window);
 function traceImports(model: ModelIR, ir: SpecIR): string {
   const wanted = [
     ...(looks(ir) ? ["lookingAt"] : []),
-    ...(model.window || windowedLists(model, ir) ? ["requestNow"] : []),
+    ...(model.window || [model, ...shownModels(model, ir)].some((m) => windowedLists(m, ir))
+      ? ["requestNow"]
+      : []),
   ];
   return wanted.length ? `import { ${wanted.join(", ")} } from "#/kit/trace.server";\n` : "";
 }
