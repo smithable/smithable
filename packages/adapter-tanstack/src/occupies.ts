@@ -14,6 +14,7 @@ import {
   type SpecIR,
 } from "@smithable/core";
 import { hasSignIn } from "./auth.js";
+import { fits } from "./data/helpers.js";
 import { dataKey, HEADER, inert, literal, modelNamed, tableRef } from "./shared.js";
 
 /** What an occupying model's modules need, all read from the spec once. */
@@ -95,11 +96,7 @@ export function occupiesHelpers(model: ModelIR, ir: SpecIR, o: Occupying): strin
   const schedule = o.resource.schedule;
   if (!schedule) return "";
   const holds = holdsCode(o);
-  const holdsSql = Object.entries(o.occupies.while ?? {}).map(([k, v]) =>
-    Array.isArray(v)
-      ? `inArray(${table}.${k}, ${JSON.stringify(v)})`
-      : `eq(${table}.${k}, ${JSON.stringify(v)})`,
-  );
+  const holdsSql = Object.entries(o.occupies.while ?? {}).map((entry) => fits(table, entry, model));
   const target = o.lengthTarget && tableRef(o.lengthTarget.model);
   const booked = target
     ? `tx.select({ starts: ${table}.${o.startsKey}, minutes: ${target}.${o.lengthTarget?.minutesKey} }).from(${table}).innerJoin(${target}, eq(${target}.id, ${table}.${o.lengthKey}))`

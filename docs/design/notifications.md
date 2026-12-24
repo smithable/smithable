@@ -49,7 +49,7 @@ for Web Push's encryption is allowed as any other library is (A decides, §9 ste
 
 No spec change; every app with sign-in and outgoing entries.
 
-- **The stream.** The kit serves `/events`, server-sent events, same-origin, read with the session
+- **The stream.** The kit serves `/api/live`, server-sent events, same-origin, read with the session
   cookie; each open tab holds one, a few per person at most. When a change commits that an
   outgoing entry is about, the kit works out the entry's recipients as it does for the mail (the
   role's users, the owner, the user whose address the record names) and sends each one's open

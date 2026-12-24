@@ -14,8 +14,13 @@ interface Lock {
   onRelease: (done: () => void) => void;
 }
 const path: string = "../templates/src/kit/turning.ts";
-const { inOrder, paces, partAt, turning } = (await import(path)) as {
+const { inOrder, lastAsked, paces, partAt, turning } = (await import(path)) as {
   inOrder: <R extends { id: number }>(rows: R[], field?: string, descending?: boolean) => R[];
+  lastAsked: (here: () => boolean) => {
+    ask: () => () => boolean;
+    beside: () => () => boolean;
+    drop: () => void;
+  };
   paces: (own: number) => number[];
   partAt: (named: string | null, count: number) => number;
   turning: (options: {
@@ -23,6 +28,7 @@ const { inOrder, paces, partAt, turning } = (await import(path)) as {
     at: number;
     seconds: number;
     askForScreen: (() => Promise<Lock>) | null;
+    has?: (at: number) => boolean;
     changed: (now: Turned) => void;
   }) => {
     touch: () => boolean;
@@ -52,10 +58,12 @@ function reading({
   count = 3,
   at = 0,
   ask = null,
+  has,
 }: {
   count?: number;
   at?: number;
   ask?: (() => Promise<Lock>) | null;
+  has?: (at: number) => boolean;
 } = {}) {
   let now: Turned = { at, playing: false, over: false, fade: false, dark: false };
   const teller = turning({
@@ -63,6 +71,7 @@ function reading({
     at,
     seconds: 20,
     askForScreen: ask,
+    has,
     changed: (next) => {
       now = next;
     },
@@ -159,6 +168,73 @@ test("there is no way past the first or the last part", () => {
   expect(r.now().at).toBe(1);
   r.show(7);
   expect(r.now().at).toBe(1);
+});
+
+test("a turn to a part still on its way is made once, when the part comes", async () => {
+  let here = 1;
+  const r = reading({ count: 9, has: (at) => at <= here });
+  r.next();
+  r.next();
+  r.next();
+  expect(r.now().at).toBe(1);
+  // More have come, and one was added before the part shown.
+  here = 6;
+  r.recount(10, 2);
+  expect(r.now().at).toBe(3);
+  r.recount(10, 3);
+  expect(r.now().at).toBe(3);
+  // By itself too, with its whole time from there; a pause or a turn back means it no longer.
+  here = 3;
+  r.play();
+  await seconds(50);
+  expect(r.now()).toMatchObject({ at: 3, playing: true, over: false });
+  here = 4;
+  r.recount(10, 3);
+  expect(r.now().at).toBe(4);
+  await seconds(20);
+  r.pause();
+  here = 6;
+  r.recount(10, 4);
+  expect(r.now()).toMatchObject({ at: 4, playing: false });
+  here = 4;
+  r.next();
+  r.previous();
+  here = 6;
+  r.recount(10, 3);
+  expect(r.now().at).toBe(3);
+});
+
+test("an answer counts only for the last question, on the page that asked it", async () => {
+  let path = "/steps";
+  const asks = lastAsked(() => path === "/steps");
+  // Read is pressed, and the reader goes to another page before the records have come.
+  const shown: string[] = [];
+  const show = async (name: string, ms: number) => {
+    const counts = asks.ask();
+    await new Promise((done) => setTimeout(done, ms));
+    if (counts()) shown.push(name);
+  };
+  const late = show("late", 1000);
+  path = "/recipes";
+  await seconds(2);
+  await late;
+  // The same when the list is gone from the screen, though its address is back meanwhile.
+  path = "/steps";
+  const gone = show("gone", 1000);
+  asks.drop();
+  await seconds(2);
+  await gone;
+  expect(shown).toEqual([]);
+  // Of two on their way, the last; and more of the list only while that one still counts.
+  const slow = show("slow", 3000);
+  const last = show("last", 1000);
+  const more = asks.beside();
+  await seconds(4);
+  await Promise.all([slow, last]);
+  expect(shown).toEqual(["last"]);
+  expect(more()).toBe(true);
+  asks.ask();
+  expect(more()).toBe(false);
 });
 
 test("a hidden tab pauses the part's time", async () => {

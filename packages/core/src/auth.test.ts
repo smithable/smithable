@@ -831,6 +831,124 @@ pages:
   }
 });
 
+test("what visitors add and nobody sees is warned about (T5349)", () => {
+  const unseen = (
+    more: { models?: string; pages?: string; rest?: string; auth?: string; signIn?: string } = {},
+  ) => {
+    const { ir, diagnostics } = validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1
+app: { name: Lessons }
+models:
+  Message:
+    fields: { name: string!, email: email!, text: text!${more.models ? ", course: Course!" : ""} }
+${more.models ?? ""}pages:
+  home: { route: /, landing: { ${more.models ? "hero: {}" : "contact: { form: Message }"} } }
+${more.pages ?? ""}${more.rest ?? ""}`,
+    });
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    return validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: `smithableAuth: 0.1\nsignIn: ${more.signIn ?? "{ providers: [google] }"}\ndefaultAccess: shared\npublic: { pages: [home], create: [Message] }\n${more.auth ?? ""}`,
+      },
+      ir,
+    ).diagnostics.filter((d) => d.code === "public-create-unseen");
+  };
+  const mail = (to: string) =>
+    `outgoing:\n  told: { when: Message created, to: mail, recipient: ${to} }\n`;
+  const course = '  Course:\n    fields: { title: string!, messages: "Message[]" }\n';
+  const custom = 'queries:\n  hot: { custom: true, returns: "Message[]" }\n';
+  const said = unseen();
+  expect(said.map((d) => d.severity)).toEqual(["warning"]);
+  expect(said[0]?.message).toContain("Visitors may add a Message, but the spec has no page");
+  // The page to add is the administrators', not a list every member opens.
+  expect(said[0]?.hint).toContain('"data: [Message]"');
+  expect(said[0]?.hint).not.toContain("crud");
+  // Without sign-in too, where no page could keep the messages from other visitors.
+  const open = unseen({ signIn: "none" });
+  expect(open).toHaveLength(1);
+  expect(open[0]?.hint).toContain("turn on sign-in");
+  // A receipt to the visitor's own address, a list no page shows, a number of them, the viewer's
+  // own ones, a page of other code, and what a query or a program could read show nobody a message.
+  for (const hidden of [
+    { rest: mail("email") },
+    { models: course },
+    { pages: "  numbers: { dashboard: { sent: { count: Message } } }\n" },
+    { pages: "  mine: { crud: Message, mine: true }\n" },
+    { pages: "  prices: { custom: Prices }\n" },
+    { rest: custom },
+    { auth: "api: { models: [Message] }\n" },
+  ])
+    expect(unseen(hidden), JSON.stringify(hidden)).toHaveLength(1);
+  // Shown by itself, on a dashboard, in a record's list or to administrators; or told of.
+  for (const seen of [
+    { pages: "  messages: { crud: Message }\n" },
+    { pages: "  admin: { data: [Message] }\n" },
+    { pages: "  start: { dashboard: { latest: { list: Message } } }\n" },
+    { models: course, pages: "  courses: { crud: Course }\n" },
+    { rest: mail("admin") },
+  ])
+    expect(unseen(seen), JSON.stringify(seen)).toEqual([]);
+});
+
+test("a message seen when sent in one place and lost in another is warned about (T5349)", () => {
+  const unseen = (spec: {
+    ask?: string;
+    more?: string;
+    project?: string;
+    pages: string;
+    rest?: string;
+  }) => {
+    const { ir, diagnostics } = validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1
+app: { name: Joinery }
+models:
+  Project:
+    fields: { title: string!${spec.project ?? ""} }
+  Ask:
+    fields: { name: string!, email: email!, message: text!${spec.ask ?? ""} }
+${spec.more ?? ""}pages:
+${spec.pages}${spec.rest ?? ""}`,
+    });
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    return validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\npublic: { pages: [home, projects], read: [Project], create: [Ask] }\n",
+      },
+      ir,
+    ).diagnostics.filter((d) => d.code === "public-create-unseen").length;
+  };
+  const form = "  home: { route: /, landing: { contact: { form: Ask } } }\n";
+  const home = "  home: { route: /, landing: { hero: {} } }\n";
+  const block = (contact: string) => `  projects: { crud: Project, contact: { ${contact} } }\n`;
+  const ask = ", project: Project";
+  const project = ', asks: "Ask[]"';
+  // The block's own mail, or the project's list of what it kept; not what the home page's form adds.
+  expect(unseen({ ask, pages: home + block("to: owner, keep: Ask") })).toBe(0);
+  expect(unseen({ ask, pages: form + block("to: owner, keep: Ask") })).toBe(1);
+  expect(unseen({ ask, project, pages: home + block("keep: Ask") })).toBe(0);
+  expect(unseen({ ask, project, pages: form + block("keep: Ask") })).toBe(1);
+  expect(unseen({ ask, pages: home + block("keep: Ask") })).toBe(1);
+  // What waits for review is files; a calendar and a due list leave out one without its date.
+  const review = "  waiting: { review: all }\n";
+  expect(
+    unseen({ ask: ", photo: picture", more: "    review: [photo]\n", pages: form + review }),
+  ).toBe(1);
+  const calendar = "  days: { calendar: { model: Ask, starts: day } }\n";
+  expect(unseen({ ask: ", day: date", pages: form + calendar })).toBe(1);
+  expect(unseen({ ask: ", day: date!", pages: form + calendar })).toBe(0);
+  // A records section shows them to those who open its page.
+  const start = "  start: { sections: { latest: { records: Ask } } }\n";
+  expect(unseen({ pages: form + start })).toBe(0);
+  // A new one is told of to the team or a service; a change of it is not a new one.
+  const told = (when: string, to: string) => `outgoing:\n  told: { when: ${when}, ${to} }\n`;
+  expect(unseen({ pages: form, rest: told("Ask created", "to: desk") })).toBe(0);
+  expect(unseen({ pages: form, rest: told("Ask changed", "to: desk") })).toBe(1);
+});
+
 test("a model visitors may add that no public form, page or API reaches is warned about (T2587)", () => {
   const ir = validateSpec({
     path: "smithable.yml",

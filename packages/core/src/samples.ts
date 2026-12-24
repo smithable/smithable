@@ -18,10 +18,13 @@ import { type ContentIR, PICTURE_KINDS, type PictureKind } from "./content.js";
 import { ParseContext } from "./context.js";
 import type { Diagnostic } from "./diagnostics.js";
 import {
+  type Condition,
   type FieldIR,
+  isSound,
   type ModelIR,
   PICTURES_MAX,
   type SpecIR,
+  storesFiles,
   titleField,
   USER_MODEL,
 } from "./ir.js";
@@ -242,7 +245,7 @@ function withinCapacity(
   const counts = (row: Record<string, unknown>) =>
     Object.entries(capacity.where ?? {}).every(([name, want]) => {
       const value = row[name] ?? model.fields.find((f) => f.name === name)?.default;
-      return Array.isArray(want) ? want.includes(value as string) : value === want;
+      return meets(value, want);
     });
   const counted = new Map<number, number>();
   (samples[model.name] ?? []).forEach((row, i) => {
@@ -266,6 +269,12 @@ function withinCapacity(
       );
   });
 }
+
+/** Whether a sample's value is what a condition wants, as the app tests it: an empty yes/no is no. */
+const meets = (value: unknown, want: Condition[string]) =>
+  Array.isArray(want)
+    ? want.includes(value as string)
+    : (typeof want === "boolean" ? Boolean(value) : value) === want;
 
 /**
  * A model that occupies a resource's time is seeded from its file alone, so no two of its sample
@@ -303,7 +312,7 @@ function noOverlap(
   const holds = (row: Record<string, unknown>) =>
     Object.entries(o.while ?? {}).every(([name, want]) => {
       const value = fieldOf(model, row, name);
-      return Array.isArray(want) ? want.includes(value as string) : value === want;
+      return meets(value, want);
     });
   // By record, so a clash names its record; a record that takes no time leaves a hole.
   const taken: ({ n: unknown; from: number; until: number } | undefined)[] = [];
@@ -416,12 +425,12 @@ function sampleValue(
     );
     return undefined;
   }
-  // A document is sent by someone: sample data has none, and a `files` field starts empty.
-  if (field.type.kind === "scalar" && (field.type.name === "file" || field.type.name === "files")) {
+  // A document or a sound is sent by someone: sample data has none, and the field starts empty.
+  if (storesFiles(field)) {
     ctx.error(
       node,
       "invalid-value",
-      `${record}: "${field.name}" is a document, which sample data does not have: leave it out.`,
+      `${record}: "${field.name}" is a ${isSound(field) ? "sound" : "document"}, which sample data does not have: leave it out.`,
     );
     return undefined;
   }

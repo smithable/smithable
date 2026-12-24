@@ -45,7 +45,7 @@ import {
   YamlEditor,
 } from "@smithable/core";
 import { summarize } from "@smithable/index";
-import { confirm, providersFor, usageLine } from "./ask.js";
+import { confirm, providersFor, unsaidLocations, usageLine } from "./ask.js";
 import { type ContentDraft, readDraft, stashDraft, writeDraft } from "./content-draft.js";
 import { askIn, PageError, siteNameOf } from "./from-page.js";
 import {
@@ -687,9 +687,10 @@ export async function create(
   if (description && !saved) {
     // Said as what the person got and what not (Fable M647): the starter unchanged, not an app made
     // from the description; in Studio too, as the first of the draft's assumptions.
+    const unsaid = options.starterOnly ? undefined : unsaidLocations();
     const unchanged = options.starterOnly
       ? `${options.starterOnly}, so this is the ${name} starter unchanged, not an app made from your description.`
-      : `No model is set up, so this is the ${name} starter unchanged, not an app made from your description. To have it drafted, set up a model (docs.smithable.ai/ai.html).`;
+      : `No model is set up, so this is the ${name} starter unchanged, not an app made from your description. To have it drafted, set up a model (docs.smithable.ai/ai.html).${unsaid ? ` ${unsaid}` : ""}`;
     io.out(starterOnly ? `${unchanged}\n` : `Starting from the ${name} starter.\n`);
     // What a public starter means, said before the draft; without one, what was done is said with
     // the assumptions below.

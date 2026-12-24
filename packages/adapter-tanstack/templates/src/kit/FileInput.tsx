@@ -15,6 +15,8 @@ export interface FileValue {
   name: string;
   type: string;
   size: number;
+  /** A sound a person said an AI made (src/kit/SoundInput.tsx). */
+  generated?: true;
 }
 
 /** What the browser may offer: the kinds the server takes (it checks again). */
@@ -62,6 +64,9 @@ export function bindFile(model: string, field: string) {
 }
 
 export function FileInput({
+  accept = ACCEPT,
+  choose: chooseLabel = w.chooseFile,
+  player,
   id,
   name,
   value,
@@ -75,7 +80,15 @@ export function FileInput({
   working,
   timeZone: _timeZone,
   ...aria
-}: FieldControlProps & { model: string; field: string }) {
+}: FieldControlProps & {
+  model: string;
+  field: string;
+  /** Other kinds than a document's, and the button's own words for them. */
+  accept?: string;
+  choose?: string;
+  /** What plays the saved file, over its name (src/kit/SoundInput.tsx). */
+  player?: (value: FileValue, href: string) => React.ReactNode;
+}) {
   const current = parse(value);
   // The saved one is served from its record; one just chosen is not saved yet.
   const [saved] = useState(() => parse(value)?.file);
@@ -96,12 +109,14 @@ export function FileInput({
       working?.(false);
     }
   }
-  const href =
+  const address =
     current && record !== undefined && current.file === saved
-      ? versioned(`/files/${model}/${record}/${field}`, current)
+      ? `/files/${model}/${record}/${field}`
       : undefined;
+  const href = address && versioned(address, current);
   return (
     <div className="space-y-2" {...aria}>
+      {current && address && player?.(current, address)}
       {current ? (
         <div className="flex flex-wrap items-center gap-3">
           <Shown value={current} href={href} />
@@ -124,7 +139,7 @@ export function FileInput({
           disabled={busy}
           onClick={() => fileInput.current?.click()}
         >
-          <FilePlus aria-hidden className="size-4" /> {busy ? w.adding : w.chooseFile}
+          <FilePlus aria-hidden className="size-4" /> {busy ? w.adding : chooseLabel}
         </Button>
       )}
       <input
@@ -133,7 +148,7 @@ export function FileInput({
         name={name}
         type="file"
         disabled={busy}
-        accept={ACCEPT}
+        accept={accept}
         className="sr-only"
         tabIndex={-1}
         onChange={(e) => {

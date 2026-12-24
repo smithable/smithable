@@ -162,6 +162,21 @@ import {
 
 type ReadProject = Project & { readAfterTextSave?: number };
 
+/** The questions a draft left for Smith to ask, and the app they are about. */
+interface SmithAsks {
+  app: string;
+  assumptions: Assumption[];
+}
+const NOTHING_ASKED: Assumption[] = [];
+const readSmithAsks = (): SmithAsks | undefined => {
+  try {
+    const kept = JSON.parse(sessionStorage.getItem("smithable:assumptions") ?? "null");
+    return Array.isArray(kept?.assumptions) ? kept : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 export function App() {
   const [latest, setProject] = useState<Project>();
   const [whichAiOpen, setWhichAiOpen] = useState(false);
@@ -1406,30 +1421,19 @@ export function App() {
   // part, for the browser tab's session.
   // Kept with the app's name: another app opened in the same tab has its own.
   const app = project?.name;
-  const [assumptions, setAssumptions] = useState<Assumption[]>([]);
-  useEffect(() => {
-    if (!app) return;
+  const [smithAsks, setSmithAsks] = useState(readSmithAsks);
+  const assumptions = smithAsks && smithAsks.app === app ? smithAsks.assumptions : NOTHING_ASKED;
+  const keepSmithAsks = (next: SmithAsks) => {
+    setSmithAsks(next);
     try {
-      const kept = JSON.parse(sessionStorage.getItem("smithable:assumptions") ?? "null") as {
-        app?: string;
-        assumptions?: Assumption[];
-      } | null;
-      setAssumptions(kept?.app === app ? (kept.assumptions ?? []) : []);
-    } catch {
-      setAssumptions([]);
-    }
-  }, [app]);
+      sessionStorage.setItem("smithable:assumptions", JSON.stringify(next));
+    } catch {}
+  };
   const madeAssumptions = project?.making?.assumptions;
   // biome-ignore lint/correctness/useExhaustiveDependencies: kept when a making gives them
   useEffect(() => {
-    if (!madeAssumptions?.length) return;
-    setAssumptions(madeAssumptions);
-    try {
-      sessionStorage.setItem(
-        "smithable:assumptions",
-        JSON.stringify({ app, assumptions: madeAssumptions }),
-      );
-    } catch {}
+    if (app !== undefined && madeAssumptions?.length)
+      keepSmithAsks({ app, assumptions: madeAssumptions });
   }, [madeAssumptions]);
   const speechInput = useRef<SpeechInput | undefined>(undefined);
   const sharedDraft = useRef<AskDraft | undefined>(undefined);
@@ -1456,6 +1460,7 @@ export function App() {
   const identity = project?.lookProject ?? projectKey;
   const previousProject = useRef<{
     identity: string;
+    app: string | undefined;
     location: string;
     draftKey: string;
     makingSince: string | undefined;
@@ -1474,7 +1479,13 @@ export function App() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: a transition between projects, not a change to the live speech object
   useLayoutEffect(() => {
     const previous = previousProject.current;
-    previousProject.current = { identity, location: welcomeOriginProject, draftKey, makingSince };
+    previousProject.current = {
+      identity,
+      app,
+      location: welcomeOriginProject,
+      draftKey,
+      makingSince,
+    };
     if (!previous?.identity) return;
     if (expectedArrival && draftFrom) {
       if (welcomeInMaking && welcomeInMaking.since === previous.makingSince)
@@ -1491,6 +1502,9 @@ export function App() {
       };
       keepAskDraft(draftKey, text);
       keepAskDraft(draftFrom, "");
+      // The draft's questions came under the name of the app it replaces.
+      if (app !== undefined && smithAsks && smithAsks.app === previous.app)
+        keepSmithAsks({ ...smithAsks, app });
       return;
     }
     if (previous.identity === identity && Boolean(previous.makingSince) === making) return;
@@ -2742,22 +2756,23 @@ export function App() {
                               />
                             </ProjectRead.Provider>
                           ) : w === "code" ? (
-                            <Suspense
-                              key={w}
-                              fallback={<p className="p-3 text-sm text-quiet">Opening Code…</p>}
-                            >
-                              <Code
-                                project={project}
-                                spec={spec}
-                                run={run}
-                                place={place.code}
-                                onPlace={codePlace}
-                                jumpTo={codeJump}
-                                onJumped={forgetJump}
-                                refresh={refresh}
-                                onLook={openLook}
-                              />
-                            </Suspense>
+                            <ProjectRead.Provider key={w} value={project.readAfterTextSave ?? 0}>
+                              <Suspense
+                                fallback={<p className="p-3 text-sm text-quiet">Opening Code…</p>}
+                              >
+                                <Code
+                                  project={project}
+                                  spec={spec}
+                                  run={run}
+                                  place={place.code}
+                                  onPlace={codePlace}
+                                  jumpTo={codeJump}
+                                  onJumped={forgetJump}
+                                  refresh={refresh}
+                                  onLook={openLook}
+                                />
+                              </Suspense>
+                            </ProjectRead.Provider>
                           ) : w === "smith" ? (
                             <Panel
                               key={w}

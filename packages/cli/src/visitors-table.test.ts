@@ -1,12 +1,14 @@
 // Every way into a first build, against every kind of answer (T4951): visitors see records only by
-// our own question's yes, or in a starter taken as it is, with no description and no answer.
+// our own question's yes, or in a starter taken as it is, with no description and no answer. Every
+// row is asked of the one function that settles it, keptPrivate; each road builds an app for one row
+// of each kind, which shows that it calls the function and hands it what was said (T5238).
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describedWith, STARTER_TEXTS, visitorsQuestion } from "@smithable/ai";
 import { validateAuth, validateSpec, visitorWarnings } from "@smithable/core";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { run } from "./cli.js";
-import { create, openQuestions } from "./new.js";
+import { answeredWith, create, describedStarter, openQuestions } from "./new.js";
 import { keptPrivate } from "./new-access.js";
 import { replaceProject } from "./replace.js";
 import { STARTERS } from "./starters.gen.js";
@@ -42,7 +44,8 @@ vi.mock("./io.js", async (original) => ({
   exec: () => 0,
 }));
 
-const starter = STARTERS.booking as Record<string, string>;
+// A small starter that shows visitors records, on a page of their own: closing a large one is slow.
+const starter = STARTERS.business as Record<string, string>;
 const ours = visitorsQuestion().question;
 const asked = (answer: string) => (text: string) =>
   describedWith(text, [{ question: ours, answer }]);
@@ -87,7 +90,7 @@ const ANSWERS: Record<string, { fold?: (text: string) => string; flag?: string; 
 };
 const DESCRIPTIONS = {
   "no description": undefined,
-  "a description": "A public booking site where visitors see the sessions",
+  "a description": "A public business site where visitors see the services",
 };
 type Row = [starter: string, description: string, answer: string, open: boolean];
 const rows: Row[] = ["named", "not named"].flatMap((named) =>
@@ -110,38 +113,78 @@ const input = (description: string, answer: string) => {
   return { describe: fold ? fold(text ?? "") : text, answers: flag };
 };
 
+/** The rows each road is walked with: every open kind, and a closed one for each way to say it. */
+const walked = (
+  [
+    ["not named", "a description", "our Yes"],
+    ["named", "a description", "paired, our Yes"],
+    ["named", "no description", "none"],
+    ["not named", "no description", "our Yes"],
+    ["named", "no description", "paired, our Yes"],
+    ["not named", "a description", "none"],
+    ["named", "a description", "our No"],
+    ["not named", "a description", "paired, our No"],
+    ["named", "a description", "numbered yes"],
+    ["named", "no description", "our No"],
+    ["named", "no description", "paired, our No"],
+    ["named", "no description", "numbered yes"],
+  ] as const
+).map((kind) => {
+  const row = rows.find((r) => kind.every((part, i) => r[i] === part));
+  if (!row) throw new Error(`Not a row of the table: ${kind.join(", ")}`);
+  return row;
+});
+
 beforeEach(() => {
   vi.stubEnv("SMITHABLE_NO_PICTURES", "1");
   vi.stubEnv("SMITHABLE_NO_SAMPLES", "1");
   vi.stubEnv("XDG_CACHE_HOME", tempDir("visitors-cache-"));
-  model.clarify.mockResolvedValue({ starter: "booking", questions: [], usage: [] });
+  model.clarify.mockResolvedValue({ starter: "business", questions: [], usage: [] });
   model.draft.mockImplementation(async () => ({ kind: "draft", usage: [], files: starter }));
 });
 afterEach(() => vi.unstubAllEnvs());
 
-test("the table has only the two open kinds of row", () => {
+test("the table has only the two open kinds of row, and each road is walked with all of them", () => {
   expect(rows).toHaveLength(72);
-  const open = rows.filter((row) => row[3]).map((row) => `${row[1]}, ${row[2]}`);
-  expect([...new Set(open)].sort()).toEqual([
-    "a description, our Yes",
-    "a description, paired, our Yes",
-    "no description, none",
-    "no description, our Yes",
-    "no description, paired, our Yes",
-  ]);
+  for (const table of [rows, walked]) {
+    const open = table.filter((row) => row[3]).map((row) => `${row[1]}, ${row[2]}`);
+    expect([...new Set(open)].sort()).toEqual([
+      "a description, our Yes",
+      "a description, paired, our Yes",
+      "no description, none",
+      "no description, our Yes",
+      "no description, paired, our Yes",
+    ]);
+  }
 });
+
+test.each(rows)(
+  "the function: starter %s, %s, answer: %s: open %s",
+  (named, description, answer, open) => {
+    const { describe, answers } = input(description, answer);
+    // What was said, as a build puts it together; undefined is nothing at all.
+    const given = answers === undefined ? describe : answeredWith(describe ?? "", answers);
+    // Not named: the starter the words choose, as without a model.
+    const name = named === "named" || !describe ? "business" : describedStarter(given ?? "");
+    const files = STARTERS[name] as Record<string, string>;
+    expect(reads(files), name).not.toEqual([]);
+    const kept = keptPrivate(files, given);
+    expect(reads(kept.files).length > 0).toBe(open);
+    expect(NOTICE.test(kept.assumption?.chosen ?? "")).toBe(!open);
+  },
+);
 
 for (const [setUp, providers] of [
   ["a model", [{ name: "fixture" }]],
   ["no model", []],
 ] as const) {
-  test.each(rows)(
+  test.each(walked)(
     `command line, ${setUp}: starter %s, %s, answer: %s: open %s`,
     async (named, description, answer, open) => {
       model.providers.mockReturnValue([...providers]);
       // With nothing said at all the command line makes its own default, named here to have records.
       const { describe, answers } = input(description, answer);
-      const name = named === "named" || !describe ? ["--starter", "booking"] : [];
+      const name = named === "named" || !describe ? ["--starter", "business"] : [];
       const dir = join(tempDir("visitors-"), "app");
       let told = "";
       const io = { out: (t: string) => (told += t), err: (t: string) => (told += t) };
@@ -158,7 +201,7 @@ for (const [setUp, providers] of [
   );
 
   // Studio takes no build without a description, so those rows are not its own.
-  test.each(rows.filter((row) => input(row[1], row[2]).describe))(
+  test.each(walked.filter((row) => input(row[1], row[2]).describe))(
     `Studio, ${setUp}: starter %s, %s, answer: %s: open %s`,
     async (named, description, answer, open) => {
       model.providers.mockReturnValue([...providers]);
@@ -169,7 +212,7 @@ for (const [setUp, providers] of [
       const io = { out: (t: string) => (told += t), err: (t: string) => (told += t) };
       const to = {
         ...input(description, answer),
-        ...(named === "named" ? { starter: "booking" } : {}),
+        ...(named === "named" ? { starter: "business" } : {}),
       };
       const code = await replaceProject(dir, io, to, (_stage, _files, assumptions) => {
         if (assumptions) chosen = assumptions.map((a) => a.chosen).join("\n");
@@ -184,8 +227,8 @@ for (const [setUp, providers] of [
 
 // Read as private, though it is not (T4980): our Yes wins, and what it opens is said before the
 // build. Every other answer, and none, keeps it closed.
-const INWARD = "A booking app for our staff only";
-const OPENED = /Anyone may read the .*Session.* records, as you answered/;
+const INWARD = "A business app for our staff only";
+const OPENED = /Anyone may read the .*Employee.* records, as you answered/;
 const inward = ["none", "our Yes", "our No", "our question, limited", "paired, our Yes"];
 test.each(inward.flatMap((answer) => [[], [{ name: "fixture" }]].map((p) => [answer, p] as const)))(
   "a description that reads as private, answer: %s, model: %j",
@@ -363,15 +406,6 @@ test("at a terminal an edited starter description is asked, its own is not", asy
     else Reflect.deleteProperty(process.stdin, "isTTY");
   }
 });
-
-test.each(rows.filter((row) => row[0] === "named" && !ANSWERS[row[2]]?.flag))(
-  "the function: starter %s, %s, answer: %s: open %s",
-  (_named, description, answer, open) => {
-    const kept = keptPrivate(starter, input(description, answer).describe);
-    expect(reads(kept.files).length > 0).toBe(open);
-    expect(NOTICE.test(kept.assumption?.chosen ?? "")).toBe(!open);
-  },
-);
 
 test("a draft that came out with no sign-in is closed by the same rule", () => {
   const files = {

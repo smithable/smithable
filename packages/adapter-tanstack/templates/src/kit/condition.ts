@@ -12,6 +12,7 @@ import {
   isNull,
   lt,
   lte,
+  or,
   type SQL,
 } from "drizzle-orm";
 import { BadInput } from "./refusal";
@@ -29,13 +30,17 @@ export type Within<T> = Is<T> | { from?: T; to?: T; over?: T; under?: T };
 
 const BOUNDS = { from: gte, to: lte, over: gt, under: lt };
 
+/** `fits`, with the empty ones too where no is among what is wanted: a yes/no left empty is no. */
+export const emptyIsNo = (column: Column, wanted: unknown[], fits: SQL): SQL | undefined =>
+  wanted.includes(false) && !column.notNull ? or(fits, isNull(column)) : fits;
+
 /** The condition `where` asks for, among `columns`; `mine` is the caller's own records. */
 export function conditionOf(
   columns: Record<string, Column>,
   where: object = {},
   mine?: SQL,
 ): SQL | undefined {
-  const parts: SQL[] = [];
+  const parts: (SQL | undefined)[] = [];
   for (const [name, value] of Object.entries(where)) {
     // Refused, never left out: without it the answer would hold more than was asked for.
     if (value === undefined) throw new BadInput(`"${name}" is given no value to look for.`);
@@ -54,9 +59,10 @@ export function conditionOf(
       return v;
     };
     if (value === null) parts.push(isNull(column));
-    else if (Array.isArray(value)) parts.push(inArray(column, value.map(known)));
+    else if (Array.isArray(value))
+      parts.push(emptyIsNo(column, value, inArray(column, value.map(known))));
     else if (typeof value !== "object" || value instanceof Date)
-      parts.push(eq(column, known(value)));
+      parts.push(emptyIsNo(column, [value], eq(column, known(value))));
     else {
       const limits = Object.entries(value);
       if (!limits.length)

@@ -36,6 +36,7 @@ import {
 } from "@smithable/core";
 import { hasSignIn } from "../auth.js";
 import { calculatorModel } from "../calculators.js";
+import { wantedCode } from "../data/helpers.js";
 import { looks } from "../data.js";
 import { siteValue } from "../menu-rules.js";
 import { nameFunction } from "../names.js";
@@ -1176,7 +1177,7 @@ function kept(where: Condition | undefined): string {
   const conditions = Object.entries(where ?? {}).map(([key, value]) =>
     Array.isArray(value)
       ? `${JSON.stringify(value)}.includes(row.${key})`
-      : `row.${key} === ${JSON.stringify(value)}`,
+      : wantedCode(`row.${key}`, value),
   );
   return conditions.length ? `.filter((row) => ${conditions.join(" && ")})` : "";
 }

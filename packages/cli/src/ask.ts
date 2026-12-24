@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { kitSummary } from "@smithable/adapter-tanstack";
 import {
+  allowedBy,
   type Completion,
   cached,
   heldBack,
@@ -27,12 +28,16 @@ import { claudeCode } from "./claude-code.js";
 import { coderFromEnv, coderRefusal, writeCode } from "./code.js";
 import { logTokens } from "./context.js";
 import type { Io } from "./io.js";
+import { localLocation, localPlace, locationNeeded, modelLocation } from "./model-location.js";
 import { type OpFlags, requiredButEmpty, runOperation } from "./op.js";
 import { loadPlugins } from "./plugins.js";
 import { projectRevision } from "./project-revision.js";
 import { projectIndex } from "./rules.js";
 import { modelKey, treeText } from "./secrets.js";
 import { loadSpec, projectThemes } from "./validate.js";
+
+/** Ollama's own address, the local model's when none is set. */
+const LOCAL_URL = "http://localhost:11434/v1";
 
 /**
  * The models Smithable may use, from the environment (ARCHITECTURE §9.5), so keys never end
@@ -44,6 +49,16 @@ export function providersFor(env: NodeJS.ProcessEnv = process.env): Provider[] {
   return route(aiProviders(env), parsePolicy(env.SMITHABLE_AI_POLICY));
 }
 
+/** What to set for the models the policy keeps out only because nothing says where they run. */
+export function unsaidLocations(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const policy = parsePolicy(env.SMITHABLE_AI_POLICY);
+  const needed = aiProviders(env)
+    .filter((p) => p.location === "unknown" && !allowedBy(policy, p))
+    .filter((p) => typeof policy === "string" || policy.allow.includes(p.name))
+    .flatMap((p) => locationNeeded(p.name, env) ?? []);
+  return needed.length ? needed.join(" ") : undefined;
+}
+
 /** The stronger model the same address has, and where it runs when that is said and known. */
 function strongerModel(model: string, env: NodeJS.ProcessEnv): Provider["stronger"] {
   const location = env.SMITHABLE_MODEL_STRONGER_LOCATION;
@@ -52,14 +67,15 @@ function strongerModel(model: string, env: NodeJS.ProcessEnv): Provider["stronge
 
 export function aiProviders(env: NodeJS.ProcessEnv = process.env): Provider[] {
   const providers: Provider[] = [];
+  const localUrl = env.SMITHABLE_LOCAL_URL ?? LOCAL_URL;
   if (env.SMITHABLE_LOCAL_MODEL)
     providers.push(
       openAICompatible({
         name: "local",
-        baseUrl: env.SMITHABLE_LOCAL_URL ?? "http://localhost:11434/v1",
+        baseUrl: localUrl,
         model: env.SMITHABLE_LOCAL_MODEL,
         tier: "local",
-        location: "local",
+        location: localLocation(localUrl, env.SMITHABLE_LOCAL_LOCATION),
       }),
     );
   if (env.SMITHABLE_MODEL && env.SMITHABLE_MODEL_URL) {
@@ -75,7 +91,7 @@ export function aiProviders(env: NodeJS.ProcessEnv = process.env): Provider[] {
           ? { apiKey: env.SMITHABLE_MODEL_KEY ?? modelKey() }
           : {}),
         tier: "smithable",
-        location: env.SMITHABLE_MODEL_LOCATION === "elsewhere" ? "elsewhere" : "eu",
+        location: modelLocation(env.SMITHABLE_MODEL_URL, env.SMITHABLE_MODEL_LOCATION),
         ...(env.SMITHABLE_MODEL_PRICE ? { price: { input, output } } : {}),
         ...(env.SMITHABLE_MODEL_STRONGER?.trim()
           ? { stronger: strongerModel(env.SMITHABLE_MODEL_STRONGER.trim(), env) }
@@ -192,8 +208,9 @@ function offline(provider: Provider, store: FolderStore, looseLog?: string): Pro
  */
 export function aiDestinations(env: NodeJS.ProcessEnv = process.env): string[] {
   const bedrock = env.SMITHABLE_BEDROCK_REGION || env.AWS_REGION || "eu-north-1";
+  const localUrl = env.SMITHABLE_LOCAL_URL ?? LOCAL_URL;
   const where: Record<string, string> = {
-    local: "a model on this computer",
+    local: localPlace(localUrl, localLocation(localUrl, env.SMITHABLE_LOCAL_LOCATION)),
     // The hosted model's provider and place are the service's to say (ASSISTANT_PROVIDER and
     // _REGION, the same words the apps' assistant shows); without them no place is guessed (T864).
     smithable: ((provider, region) =>
@@ -343,6 +360,8 @@ export async function proposeFor(
   const app = `${appParts(summarize(ir, auth, content, files.plugins, ux), request)}${lines ? `\n\nIts lines in smithable.yml:\n${lines}` : ""}`;
   const providers = providersFor();
   const configured = aiProviders();
+  const unsaid = unsaidLocations();
+  const held = heldBack(configured, parsePolicy(process.env.SMITHABLE_AI_POLICY));
   const irOf = (text: string) =>
     validateSpec({ path: "smithable.yml", text }, { plugins: files.plugins }).ir;
   const proposal = await proposeChange({
@@ -351,7 +370,8 @@ export async function proposeFor(
     context,
     providers,
     anyConfigured: configured.length > 0,
-    heldBack: heldBack(configured, parsePolicy(process.env.SMITHABLE_AI_POLICY)),
+    unsaid,
+    heldBack: held && unsaid ? `${held} ${unsaid}` : held,
     kit: kitSummary(),
     app,
     builds: canBuild(),

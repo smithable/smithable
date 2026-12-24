@@ -121,7 +121,11 @@ export function ImportDialog({
                 accept=".csv,text/csv"
                 aria-label={w.importFile}
                 disabled={busy}
-                onChange={(e) => void choose(e.target.files?.[0])}
+                onChange={(e) => {
+                  void choose(e.target.files?.[0]);
+                  // Emptied, so the same file, mended, can be chosen again.
+                  e.target.value = "";
+                }}
                 className="block text-sm"
               />
               <p className="text-sm text-muted-foreground">{w.importHint}</p>

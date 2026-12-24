@@ -304,6 +304,24 @@ export function queueMail(
   if (sent.size) sendSoon();
 }
 
+/**
+ * Says in Activity, in the change's transaction, that a mail for a role had nobody to go to: no
+ * user has the role yet, as before the first sign-in. It is not sent later, and to nobody else.
+ */
+export function mailedNobody(
+  tx: Parameters<typeof audit>[0],
+  viewer: Viewer | null,
+  happening: Pick<Happening, "entry" | "model" | "record">,
+  role: string,
+): void {
+  audit(tx, viewer, {
+    action: "mail to nobody",
+    model: happening.model ?? undefined,
+    record: happening.record ?? undefined,
+    details: { outgoing: happening.entry, role },
+  });
+}
+
 /** A contact form's mail in the outbox. The colon keeps it apart: no entry in smithable.yml has one. */
 const CONTACT = ":contact";
 

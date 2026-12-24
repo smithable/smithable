@@ -22,7 +22,7 @@ const stable = (value: unknown): unknown =>
     : value && typeof value === "object"
       ? Object.fromEntries(
           Object.entries(value)
-            .sort(([a], [b]) => a.localeCompare(b))
+            .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
             .map(([key, value]) => [key, stable(value)]),
         )
       : value;

@@ -134,7 +134,7 @@ async function announce(pending: Live["pending"]): Promise<void> {
   }
 }
 
-/** The person's stream of events (`/events`): open while the session is and the page listens. */
+/** The person's stream of events (`/api/live`): open while the session is and the page listens. */
 export function openStream(
   personId: string,
   alive: () => Promise<boolean>,

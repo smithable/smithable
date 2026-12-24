@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vitest";
@@ -41,6 +41,13 @@ test("restore --at shows what was removed, refuses a record whose reference stay
     const options = { at: "2026-10-01T09:00:00Z", from: join(dir, "stream") };
     expect(restoreAt(dir, io, options)).toBe(0);
     expect(out.join("")).toContain("Customer: 0 new, 0 changed, 1 removed (Anna Berg)");
+    // A name the app does not have is said, with those it has, and nothing is written.
+    for (const wrong of [{ bringBack: ["Customer", "orders"] }, { undoChanges: ["orders"] }]) {
+      out.length = 0;
+      expect(restoreAt(dir, io, { ...options, ...wrong, yes: true })).toBe(2);
+      expect(out.join("")).toContain("named orders. The app has: Customer, Order.");
+    }
+    expect(readdirSync(join(dir, "data/db"))).toEqual(["app.db"]);
     expect(restoreAt(dir, io, { ...options, bringBack: ["Order"], yes: true })).toBe(1);
     expect(out.join("")).toContain(
       "Order “A-10” needs a Customer that is gone too: bring back both.",

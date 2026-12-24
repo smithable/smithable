@@ -15,6 +15,7 @@ import {
   isFiles,
   isPicture,
   isPictures,
+  isSound,
   isUpload,
   kebab,
   looseReferrers,
@@ -24,7 +25,6 @@ import {
   pageModel,
   reviewRoles,
   type SpecIR,
-  storesFiles,
   storesPictures,
   threadBindings,
   trashGroup,
@@ -32,7 +32,18 @@ import {
   type UxIR,
 } from "@smithable/core";
 import { hasSignIn } from "./auth.js";
-import { aggregatedLists, defaultsName, hasFormulas, withFormulasName } from "./formulas.js";
+import {
+  aggregatedLists,
+  defaultsName,
+  formulasModule,
+  formulasName,
+  hasFormulas,
+  type ListTree,
+  listedModel,
+  listTree,
+  totalsOf,
+  withFormulasName,
+} from "./formulas.js";
 import { hasKeys } from "./keys.js";
 import { mergesOf, unmergeCode, unmergeImports } from "./merge.js";
 import { linesFunction, linesParts, nameColumns, nameFunction, saidFields } from "./names.js";
@@ -53,6 +64,7 @@ import {
 } from "./occupies.js";
 import { OUTGOING_IMPORT, toldAbout } from "./outgoing.js";
 import { documentReads } from "./pages/document.js";
+import { sortedByName } from "./pages/reading.js";
 import { describeCode, payToCreate } from "./payments.js";
 import {
   addable,
@@ -104,7 +116,7 @@ export { trashModule } from "./data/trash-module.js";
 // modules import one another, and a part loaded first would reach them in another order.
 import { rootInTrashFunction, TRASH_CONSTANTS, usedByFunction } from "./data/delete-together.js";
 import { fieldUi, isMarkdown, refinement } from "./data/fields.js";
-import { firstPart, fits, namedThrough, withClause, wordFits } from "./data/helpers.js";
+import { firstPart, fits, namedThrough, wantedCode, withClause, wordFits } from "./data/helpers.js";
 import { lockOf, systemKeys, withoutSystem } from "./data/record-rules.js";
 import {
   cancelNames,
@@ -414,7 +426,7 @@ import type * as schema from "#/db/schema";
 import { ${model.ownerKind === "address" ? "addressOwner, " : ""}allows, type Rule } from "#/kit/access";
 import { w } from "#/kit/words";
 ${t.translated ? 'import { tx } from "#/kit/words";\n' : ""}import type { RecordUi } from "#/kit/model";
-${model.fields.some(isMarkdown) ? 'import { MarkdownEditor, MarkdownText } from "#/kit/Markdown";\n' : ""}${model.occupies ? 'import { bindSlots } from "#/kit/Slots";\n' : ""}${model.fields.some(storesPictures) ? `import { ${[...(model.fields.some(isPicture) ? ["bindPicture"] : []), ...(model.fields.some(isPictures) ? ["bindPictures"] : [])].join(", ")} } from "#/kit/PictureInput";\n` : ""}${model.fields.some(storesFiles) ? `import { ${[...(model.fields.some(isFile) ? ["bindFile"] : []), ...(model.fields.some(isFiles) ? ["bindFiles"] : [])].join(", ")} } from "#/kit/FileInput";\n` : ""}${formulas ? `import { ${defaultsName(model)}, ${withFormulasName(model)} } from "./${kebab(model.name)}.formulas";\n` : ""}import { ${n.access}, ${n.data} } from "./${kebab(model.name)}.server";
+${model.fields.some(isMarkdown) ? 'import { MarkdownEditor, MarkdownText } from "#/kit/Markdown";\n' : ""}${model.occupies ? 'import { bindSlots } from "#/kit/Slots";\n' : ""}${model.fields.some(storesPictures) ? `import { ${[...(model.fields.some(isPicture) ? ["bindPicture"] : []), ...(model.fields.some(isPictures) ? ["bindPictures"] : [])].join(", ")} } from "#/kit/PictureInput";\n` : ""}${model.fields.some((f) => isFile(f) || isFiles(f)) ? `import { ${[...(model.fields.some(isFile) ? ["bindFile"] : []), ...(model.fields.some(isFiles) ? ["bindFiles"] : [])].join(", ")} } from "#/kit/FileInput";\n` : ""}${model.fields.some(isSound) ? 'import { bindSound, Sound } from "#/kit/SoundInput";\n' : ""}${formulas ? `import { ${defaultsName(model)}, ${withFormulasName(model)} } from "./${kebab(model.name)}.formulas";\n` : ""}import { ${n.access}, ${n.data} } from "./${kebab(model.name)}.server";
 ${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model.name)}.closes";\n` : ""}${perModel && perModel !== model ? `import { ${perData} } from "./${kebab(perModel.name)}.server";\n` : ""}${[
   ...new Set(adds.map((a) => a.target)),
 ]
@@ -804,6 +816,9 @@ export function dataModule(
   const articleDates = ir.pages.flatMap((p) =>
     p.pattern.kind === "articles" && p.pattern.model === model.name ? [p.pattern.date ?? ""] : [],
   );
+  const addressed = ir.pages.some(
+    (p) => p.pattern.kind === "articles" && p.pattern.model === model.name && p.pattern.address,
+  );
   // A settings or onboarding page shows the viewer's one record: it reads only that row.
   const single = ir.pages.some(
     (p) =>
@@ -837,7 +852,11 @@ export function dataModule(
     ...lists(model).map((f) => {
       const target = modelNamed(ir, f.type.model);
       others.add(target);
-      const nested = withReferences(target, model.name);
+      // And what its own totals are worked out from, left out of what is shown (shownOne).
+      const nested = [
+        ...withReferences(target, model.name),
+        ...aggregatedLists(target).map((list) => liveListWith(target, list, ir)),
+      ];
       const where = `where: ${names(target, t).data}.readable(viewer)`;
       return `${f.name}: { ${where}${nested.length ? `, with: { ${nested.join(", ")} }` : ""} }`;
     }),
@@ -851,11 +870,15 @@ export function dataModule(
   const lined = linesParts(ir, ux, model).length > 0;
   const shownOne = (v: string) => {
     const nested = lists(model)
-      .filter((f) => withReferences(modelNamed(ir, f.type.model), model.name).length)
-      .map(
-        (f) =>
-          `, ${f.name}: ${names(modelNamed(ir, f.type.model), t).data}.shownRefs(viewer, ${v}.${f.name})`,
-      )
+      .map((f) => {
+        const target = modelNamed(ir, f.type.model);
+        const read = `${v}.${f.name}`;
+        const rows = summed(target, read);
+        const shown = withReferences(target, model.name).length
+          ? `${names(target, t).data}.shownRefs(viewer, ${rows})`
+          : rows;
+        return shown === read ? "" : `, ${f.name}: ${shown}`;
+      })
       .join("");
     return `${self}.shownRefs(viewer, [${nested ? `{ ...${v}${nested} }` : v}])[0]`;
   };
@@ -949,11 +972,12 @@ export function dataModule(
     ...(model.trash ? ["desc", "isNotNull", "isNull"] : []),
     ...(model.window ? ["and", "gt", "isNull", "lte", "or", "sql"] : []),
     ...(holds.some((m) => m.trash) ? ["isNull"] : []),
+    ...(readsList(model, ir, ux) ? ["desc", "eq", "sql"] : []),
   ];
   const capacityCounted = capacity
     ? [
         `eq(${n.table}.${capacity.per}Id, values.${capacity.per}Id)`,
-        ...Object.entries(capacity.where ?? {}).map((entry) => fits(n.table, entry)),
+        ...Object.entries(capacity.where ?? {}).map((entry) => fits(n.table, entry, model)),
         // What is in the trash holds no place.
         ...(model.trash ? [`isNull(${n.table}.deletedAt)`] : []),
       ]
@@ -1165,7 +1189,19 @@ export function dataModule(
   if (sequencePerOwner(model, auth)) drizzle.push("eq", "isNull");
   if (threadTarget?.trash) drizzle.push("isNull");
   if (reads) drizzle.push("count", "gt", "inArray", "isNotNull", "isNull", "ne", "or");
-  if (articleDates.length) drizzle.push("and", "eq", "gt", "isNotNull", "isNull", "lt", "or");
+  // A condition that wants no takes an empty yes/no too (wantedSql).
+  const wanted = [
+    ...Object.entries(access.read.where ?? {}).map((entry) => fits(n.table, entry, model)),
+    ...Object.entries(occ?.occupies.while ?? {}).map((entry) => fits(n.table, entry, model)),
+    ...[...(capacity ? [model] : []), ...holds].flatMap((m) =>
+      Object.entries(m.capacity?.where ?? {}).map((entry) => fits(tableRef(m), entry, m)),
+    ),
+  ];
+  if (wanted.some((c) => c.startsWith("or("))) drizzle.push("isNull", "or");
+  // What articleFunctions() reads: by number alone, or also by an address or a date.
+  if (articleDates.length) drizzle.push("eq", "gt");
+  if (addressed || articleDates.some(Boolean)) drizzle.push("isNull", "or");
+  if (articleDates.some(Boolean)) drizzle.push("isNotNull");
   if (group.length) drizzle.push("count");
   if ((group.length && [...members, ...loose].some((m) => m.trash)) || roots.length)
     drizzle.push("isNull");
@@ -1173,7 +1209,7 @@ export function dataModule(
   const unmerge = unmergeCode(ir, model, auth, t, sending);
   const singles = model.fields.filter(isPicture).map(dataKey);
   const pictureLists = model.fields.filter(isPictures).map(dataKey);
-  const docSingles = model.fields.filter(isFile).map(dataKey);
+  const docSingles = model.fields.filter((f) => isFile(f) || isSound(f)).map(dataKey);
   const docLists = model.fields.filter(isFiles).map(dataKey);
   // Every stored upload, pictures and documents: selected with the owner, looked for when one goes.
   const pictures = [...singles, ...pictureLists, ...docSingles, ...docLists];
@@ -1216,7 +1252,7 @@ export function dataModule(
   // A model a document reads is read at once on a connection given as well, so a sent copy is
   // read in its action's transaction with the same rules (record-documents.md §5).
   const read = documentReads(ir).has(model.name);
-  return `${HEADER}${importsFunction({ closes, model, n, signedIn, ir, t, sending, paged, drizzle, lined, referenced, composedRefs, mails, filteredBy, titleColumn, searched, nameSearch, pictures, singles, pictureLists, docSingles, docLists, capacity, payEntry, sends, trashing, occ, unmerge, others, labelledKinds, formulas, formulaDefaults, counted, sided: Boolean(sided) })}
+  return `${HEADER}${importsFunction({ closes, model, n, signedIn, ir, t, sending, paged, drizzle, lined, referenced, composedRefs, mails, filteredBy, titleColumn, searched, nameSearch, pictures, singles, pictureLists, docSingles, docLists, capacity, payEntry, sends, trashing, occ, unmerge, others, labelledKinds, formulas, formulaDefaults, counted, sided: Boolean(sided), byName: hasListPage && listsByName(model, ir, ux) })}
 /** A transaction, as the write checks and the group's functions are called inside one. */
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 ${formulaDefaults.length ? formulaDefaultsFunction({ formulaDefaults }) : ""}${usedBy}${pointers.length ? missingReferenceFunction({ ir, pointers, label }) : ""}${roots.length ? rootInTrashFunction({ roots, t }) : ""}${unmerge}${occ ? occupiesHelpers(model, ir, occ) : ""}
@@ -1224,7 +1260,7 @@ ${reviewFunctions({ model, n, signedIn, appName: ir.app.name, veils, owner })}${
 ${ownedAuto ? shownToFunction({ n }) : ""}
 ${paged ? pagedConstants({ model, n, ir, t, stored }) : ""}
 ${ownersAndReferences({ model, n, signedIn, ir, t, ownerField, ownerRequired, ownerLabel, uploadFields, refs })}
-${trashing ? TRASH_CONSTANTS : ""}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined, signedIn })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ closes, keeps, model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, choiceDefaults, needs, namesComputed, ruled, holds, closedCheck, capacityCheck, deadlineOf, sided })}
+${trashing ? TRASH_CONSTANTS : ""}${refs.length || veils.length ? BY_PARTS : ""}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined, signedIn })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ closes, keeps, model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, choiceDefaults, needs, namesComputed, ruled, holds, closedCheck, capacityCheck, deadlineOf, sided })}
 ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
 ${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, args: listArguments(model, ir), ownedAuto, listWith, asListed })}${looks(ir) ? previewFunctions({ model, n, ownedAuto, veils }) : ""}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, hasOwner: signedIn, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
 ${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
@@ -1266,13 +1302,21 @@ ${referenced ? optionsFunctions({ model, n, ir, ux, titleColumn, lined }) : ""}$
 `;
 }
 
+/** byParts, for what a whole list is asked by id. */
+const BY_PARTS = `/** What \`read\` gives for all of \`ids\`, asked five hundred at a time: a query takes only so many values. */
+function byParts<T>(ids: number[], read: (ids: number[]) => T[]): T[] {
+  return Array.from({ length: Math.ceil(ids.length / 500) }, (_, i) => read(ids.slice(i * 500, (i + 1) * 500))).flat() as T[];
+}
+
+`;
+
 /** hideRefs, for a model with references: it reads nothing of the model. */
 const HIDE_REFS = `/** \`rows\` with each \`field\` reference \`readable\` leaves out set to nothing (only its id stays). */
 function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, readable: (ids: number[]) => number[]): R[] {
   const idOf = (row: R) => (row[field] as { id?: unknown } | null | undefined)?.id;
   const ids = [...new Set(rows.map(idOf).filter((id): id is number => typeof id === "number"))];
   if (!ids.length) return rows;
-  const shown = new Set(readable(ids));
+  const shown = new Set(byParts(ids, readable));
   return rows.map((row) => {
     const id = idOf(row);
     return typeof id === "number" && !shown.has(id) ? { ...row, [field]: null } : row;
@@ -1478,23 +1522,29 @@ ${
  */
 function veiled<R extends { id: number }>(viewer: Viewer | null, rows: R[]): R[] {
   if (!rows.length || (viewer && REVIEWERS.includes(viewer.role))) return rows;
-  const waiting = db
+  const waiting = byParts(rows.map((r) => r.id), (ids) => db
     .select({ recordId: schema.fileReviews.recordId, field: schema.fileReviews.field, file: schema.fileReviews.file })
     .from(schema.fileReviews)
-    .where(and(eq(schema.fileReviews.model, ${JSON.stringify(model.name)}), inArray(schema.fileReviews.recordId, rows.map((r) => r.id)), inArray(schema.fileReviews.state, ["pending", "rejected"]), inArray(schema.fileReviews.field, ${JSON.stringify(veils)})))
-    .all();
-  if (!waiting.length) return rows;${
+    .where(and(eq(schema.fileReviews.model, ${JSON.stringify(model.name)}), inArray(schema.fileReviews.recordId, ids), inArray(schema.fileReviews.state, ["pending", "rejected"]), inArray(schema.fileReviews.field, ${JSON.stringify(veils)})))
+    .all());
+  if (!waiting.length) return rows;
+  const byRecord = new Map<number, typeof waiting>();
+  for (const w of waiting) {
+    const mine = byRecord.get(w.recordId);
+    if (mine) mine.push(w);
+    else byRecord.set(w.recordId, [w]);
+  }${
     signedIn
       ? `
   const owners = new Map(
-    db.select({ id: ${n.table}.id, ${addressOwned(model) ? owner : "owner"}: ${n.table}.${owner} }).from(${n.table}).where(inArray(${n.table}.id, waiting.map((w) => w.recordId))).all().map((o) => [o.id, ${addressOwned(model) ? ownerOf(model, n, "o") : "o.owner"}]),
+    byParts([...byRecord.keys()], (ids) => db.select({ id: ${n.table}.id, ${addressOwned(model) ? owner : "owner"}: ${n.table}.${owner} }).from(${n.table}).where(inArray(${n.table}.id, ids)).all()).map((o) => [o.id, ${addressOwned(model) ? ownerOf(model, n, "o") : "o.owner"}]),
   );`
       : ""
   }
   const keys: Record<string, string> = ${JSON.stringify(Object.fromEntries(veils.map((f) => [f, dataKey(model.fields.find((x) => x.name === f) as FieldIR)])))};
   return rows.map((row) => {
-    const mine = waiting.filter((w) => w.recordId === row.id);
-    if (!mine.length${signedIn ? " || (viewer && owners.get(row.id) === viewer.id)" : ""}) return row;
+    const mine = byRecord.get(row.id);
+    if (!mine${signedIn ? " || (viewer && owners.get(row.id) === viewer.id)" : ""}) return row;
     const shown: Record<string, unknown> = { ...row };
     for (const w of mine) {
       const key = keys[w.field] as string;
@@ -2366,7 +2416,7 @@ function readFunctions(c: ReadBlock): string {
   // condition fits; an owner reads their own too.
   const publicWhere = access.read.where
     ? `and(${Object.entries(access.read.where)
-        .map((entry) => fits(n.table, entry))
+        .map((entry) => fits(n.table, entry, model))
         .join(", ")})`
     : undefined;
   // What the viewer reads as their own: through the record one step away for a through owner
@@ -2510,6 +2560,7 @@ interface PageBlock {
 function pageFunction(c: PageBlock): string {
   const { model, n, ir, ux, ownedAuto, listWith, asListed } = c;
   const self = n.data;
+  const byName = listsByName(model, ir, ux);
   // The numbers its list pages total (docs/design/intents.md §5), each page's own or any of them.
   const totals = [
     ...new Set(
@@ -2523,7 +2574,7 @@ function pageFunction(c: PageBlock): string {
    * A page of the ${inert(n.pluralLabel.toLowerCase())} the viewer may read that fit \`where\`, newest first (or in
    * \`order\`), and how many fit in all: for a list page. A page past the end is the last one.
    */
-  async page(viewer: Viewer | null, where?: SQL, order?: SQL, page = 1, size = 50) {
+  async page(viewer: Viewer | null, where?: SQL, order?: ${orderType(byName)}, page = 1, size = 50) {
     if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const condition = and(${self}.readable(viewer), where);
     const total = db.select({ n: count() }).from(${n.table}).where(condition).get()?.n ?? 0;${
@@ -2533,7 +2584,12 @@ function pageFunction(c: PageBlock): string {
     const sums = db.select({ ${totals.map((k) => `${k}: sql<number>\`coalesce(sum(\${${n.table}.${k}}), 0)\``).join(", ")} }).from(${n.table}).where(condition).get() ?? { ${totals.map((k) => `${k}: 0`).join(", ")} };`
         : ""
     }
-    const at = Math.min(Math.max(1, Math.trunc(page)), Math.max(1, Math.ceil(total / size)));
+    const at = Math.min(Math.max(1, Math.trunc(page)), Math.max(1, Math.ceil(total / size)));${
+      byName
+        ? `
+    if (order && "by" in order) return { rows: (await ${self}.sorted(viewer, where, order)).slice((at - 1) * size, at * size), total, page: at, size${totals.length ? ", totals: { count: total, sums }" : ""} };`
+        : ""
+    }
     const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
       where: condition,${withClause(listWith, "      ")}
       orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
@@ -2541,6 +2597,85 @@ function pageFunction(c: PageBlock): string {
       offset: (at - 1) * size,
     }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
     ${asListed("rows", "return { rows: ", `, total, page: at, size${totals.length ? ", totals: { count: total, sums }" : ""} }`)}
+  },
+${byName ? sortedFunction(c) : ""}${readsList(model, ir, ux) ? aroundFunction(c, byName) : ""}`;
+}
+
+/** Whether one of the model's lists needs `sorted`. */
+const listsByName = (model: ModelIR, ir: SpecIR, ux: UxIR) =>
+  ir.pages.some(
+    (p) =>
+      p.pattern.kind === "crud" &&
+      p.pattern.model === model.name &&
+      sortedByName(model, ux.pages[p.id]),
+  );
+
+/** Whether a page lets the model's list be read one record after another (`table.read`). */
+const readsList = (model: ModelIR, ir: SpecIR, ux: UxIR) =>
+  ir.pages.some(
+    (p) => p.pattern.kind === "crud" && p.pattern.model === model.name && ux.pages[p.id]?.listRead,
+  );
+
+/** A list's order: the query's, or for a list read one record after another also a field's own. */
+const orderType = (byName: boolean) =>
+  byName ? "SQL | { by: string; descending?: boolean }" : "SQL";
+
+/** sorted: the whole list in an order no query can give (`sortedByName`). */
+function sortedFunction(c: PageBlock): string {
+  const { n, ownedAuto, listWith, asListed } = c;
+  const self = n.data;
+  return `
+  /**
+   * All the ${inert(n.pluralLabel.toLowerCase())} the viewer may read that fit \`where\`, by a field as the viewer sees it:
+   * texts as people sort them, equal ones the newest first, those without a value last.
+   */
+  async sorted(viewer: Viewer | null, where: SQL | undefined, { by, descending }: { by: string; descending?: boolean }) {
+    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
+    const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
+      where: and(${self}.readable(viewer), where),${withClause(listWith, "      ")}
+      orderBy: (t, { desc }) => desc(t.id),
+    }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
+    ${asListed("rows", "return sortRows(", ", by, descending)")}
+  },
+`;
+}
+
+/** around: a list's records before and after one, for its reading view (docs/design/reading-view.md §5). */
+function aroundFunction(c: PageBlock, byName: boolean): string {
+  const { n, ownedAuto, listWith, asListed } = c;
+  const self = n.data;
+  return `
+  /**
+   * The ${inert(n.pluralLabel.toLowerCase())} around one of them in the list \`page\` gives for the same \`where\` and
+   * \`order\`, and the place of the first, from 0; around the list's first when none is named. Nothing when
+   * that list has no such record for the viewer, whatever the reason.
+   */
+  async around(viewer: Viewer | null, id: number | undefined, where?: SQL, order?: ${orderType(byName)}, size = 20) {
+    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);${
+      byName
+        ? `
+    if (order && "by" in order) {
+      const all = await ${self}.sorted(viewer, where, order);
+      const at = id === undefined ? 0 : all.findIndex((row) => row.id === id);
+      if (!all[at]) return undefined;
+      const from = Math.max(0, at - Math.floor(size / 2));
+      return { rows: all.slice(from, from + size + 1), total: all.length, from };
+    }`
+        : ""
+    }
+    const condition = and(${self}.readable(viewer), where);
+    const by = order ? sql\`\${order}, \${desc(${n.table}.id)}\` : desc(${n.table}.id);
+    const listed = db.select({ id: ${n.table}.id, place: sql<number>\`row_number() over (order by \${by})\`.as("place"), total: sql<number>\`count(*) over ()\`.as("total") }).from(${n.table}).where(condition).as("listed");
+    const named = db.select().from(listed).where(id === undefined ? eq(listed.place, 1) : eq(listed.id, id)).get();
+    if (!named) return undefined;
+    const from = Math.max(0, named.place - 1 - Math.floor(size / 2));
+    const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
+      where: condition,${withClause(listWith, "      ")}
+      orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
+      limit: size + 1,
+      offset: from,
+    }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
+    ${asListed("rows", "return { rows: ", ", total: named.total, from }")}
   },
 `;
 }
@@ -3179,7 +3314,7 @@ function writeChecksFunction(c: WriteChecksBlock): string {
     const field = c.max.split(".")[1];
     const conditions = [
       `eq(${tn.table}.${c.per}Id, id)`,
-      ...Object.entries(c.where ?? {}).map((entry) => fits(tn.table, entry)),
+      ...Object.entries(c.where ?? {}).map((entry) => fits(tn.table, entry, m)),
       ...(m.trash ? [`isNull(${tn.table}.deletedAt)`] : []),
     ];
     return `
@@ -3209,13 +3344,9 @@ function writeChecksFunction(c: WriteChecksBlock): string {
   const countedJs = capacity?.where
     ? Object.entries(capacity.where)
         .map(([field, wanted]) =>
-          typeof wanted === "boolean"
-            ? wanted
-              ? `r.${field} === true`
-              : `!r.${field}`
-            : Array.isArray(wanted)
-              ? `${JSON.stringify(wanted)}.includes(String(r.${field}))`
-              : `r.${field} === ${JSON.stringify(wanted)}`,
+          Array.isArray(wanted)
+            ? `${JSON.stringify(wanted)}.includes(String(r.${field}))`
+            : wantedCode(`r.${field}`, wanted),
         )
         .join(" && ")
     : "true";
@@ -3623,6 +3754,8 @@ interface ImportsBlock extends DataBlock {
   drizzle: string[];
   lined: boolean;
   referenced: boolean;
+  /** One of its lists is sorted whole (`sortedByName`). */
+  byName: boolean;
   composedRefs: ReturnType<typeof references>;
   mails: boolean;
   filteredBy: boolean;
@@ -3654,12 +3787,18 @@ interface ImportsBlock extends DataBlock {
  * on show at the request's one time, for the crew too, as on a reading page (show-window.md §4).
  * The module that uses a windowed one imports requestNow (windowedLists).
  */
-export function liveListWith(model: ModelIR, list: string, ir: SpecIR): string {
-  const f = model.fields.find((x) => x.name === list);
-  const target =
-    f?.type.kind === "relation"
-      ? ir.models.find((m) => m.name === (f.type as { model: string }).model)
-      : undefined;
+export function liveListWith(
+  model: ModelIR,
+  list: string,
+  ir: SpecIR,
+  under: ListTree = listTree(model, ir)[list] ?? {},
+): string {
+  const target = listedModel(model, list, ir);
+  // What the listed records' own totals are worked out from, read the same way.
+  const nested = target
+    ? Object.entries(under).map(([l, deeper]) => liveListWith(target, l, ir, deeper))
+    : [];
+  const inner = nested.length ? `with: { ${nested.join(", ")} }` : "";
   const kept = [
     ...(target?.trash ? ["isNull(t.deletedAt)"] : []),
     ...(target?.window
@@ -3669,19 +3808,33 @@ export function liveListWith(model: ModelIR, list: string, ir: SpecIR): string {
         ]
       : []),
   ];
-  if (!kept.length) return `${list}: true`;
-  if (!target?.window) return `${list}: { where: (t, { isNull }) => ${kept[0]} }`;
-  return `${list}: { where: (t, { and, gt, isNull, lte, or }) => { const at = requestNow(); return and(${kept.join(", ")}); } }`;
+  if (!kept.length) return `${list}: ${inner ? `{ ${inner} }` : "true"}`;
+  const also = inner && `, ${inner}`;
+  if (!target?.window) return `${list}: { where: (t, { isNull }) => ${kept[0]}${also} }`;
+  return `${list}: { where: (t, { and, gt, isNull, lte, or }) => { const at = requestNow(); return and(${kept.join(", ")}); }${also} }`;
 }
 
-/** Whether a list a formula takes in (a count, a sum) is of a windowed model: its records are weighed by the request's time. */
-export function windowedLists(model: ModelIR, ir: SpecIR): boolean {
-  return aggregatedLists(model).some((list) => {
-    const f = model.fields.find((x) => x.name === list);
-    return (
-      f?.type.kind === "relation" &&
-      !!ir.models.find((m) => m.name === (f.type as { model: string }).model)?.window
-    );
+/**
+ * Related records as a page is sent them, as code: each with its totals worked out, and without the
+ * records they were worked out from, since some may not be the viewer's to read. What a formula
+ * reads of the record itself the page works out (ModelTable, InlineRows).
+ */
+function summed(target: ModelIR, rows: string): string {
+  const totals = totalsOf(target).map((f) => `${f.name}: ${formulasName(target)}.${f.name}(row)`);
+  if (!totals.length) return rows;
+  return `${rows}.map((row) => { const { ${aggregatedLists(target).join(", ")}, ...listed } = row; return { ...listed, ${totals.join(", ")} }; })`;
+}
+
+/** The models whose records a record's page shows in a list. */
+const shownModels = (model: ModelIR, ir: SpecIR) => [
+  ...new Set(lists(model).map((f) => modelNamed(ir, f.type.model))),
+];
+
+/** Whether a list a formula takes in (a count, a sum), or one under it, is of a windowed model: its records are weighed by the request's time. */
+export function windowedLists(model: ModelIR, ir: SpecIR, tree = listTree(model, ir)): boolean {
+  return Object.entries(tree).some(([list, under]) => {
+    const listed = listedModel(model, list, ir);
+    return !!listed && (!!listed.window || windowedLists(listed, ir, under));
   });
 }
 
@@ -3699,6 +3852,7 @@ function importsFunction(c: ImportsBlock): string {
     drizzle,
     lined,
     referenced,
+    byName,
     composedRefs,
     mails,
   } = c;
@@ -3707,13 +3861,15 @@ function importsFunction(c: ImportsBlock): string {
   const { labelledKinds, sided, formulas, formulaDefaults, counted } = c;
   // A condition is read with fits(): a field locked whatever the record says has none.
   const fitting = model.fields.some((f) => f.requiredWhen || typeof lockOf(model, f) === "object");
+  // The related records whose totals its page is sent (summed).
+  const totalled = shownModels(model, ir).filter((m) => totalsOf(m).length);
   return `import { ${paged ? "type AnyColumn, " : ""}${[...new Set(drizzle)].sort().join(", ")}, type SQL } from "drizzle-orm";
 import { db } from "#/db";
 ${SCHEMA_IMPORT}
 import { AccessDenied, addressOf, addressOwner, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-${traceImports(model, ir)}${(composedName(model) || lined) && referenced ? 'import { sortRows } from "#/kit/model";\n' : ""}${[
+${traceImports(model, ir)}${((composedName(model) || lined) && referenced) || byName ? 'import { sortRows } from "#/kit/model";\n' : ""}${[
   ...new Set([
     ...(composedName(model) || lined ? [model] : []),
     // A referenced record is named by its own model's shownRefs; its name function is called
@@ -3745,7 +3901,12 @@ ${occ ? occupiesImports() : ""}${closes ? `import { ${closes.closed}, ${closes.g
   .join(
     "",
   )}import { ${[...(labelledKinds.has(model) ? [n.ui] : []), ...(sided ? [n.ours] : [])].map((x) => `${x}, `).join("")}type ${n.settableValues} } from "./${kebab(model.name)}";
-${formulas ? `import { ${[...(formulaDefaults.length ? [defaultsName(model)] : []), withFormulasName(model)].join(", ")} } from "./${kebab(model.name)}.formulas";\n` : ""}${counted.length ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${trashing ? 'import "./trash.server";\n' : ""}${ir.timers.length ? 'import "./timers.server";\n' : ""}`;
+${formulas ? `import { ${[...(formulaDefaults.length ? [defaultsName(model)] : []), ...(totalled.includes(model) ? [formulasName(model)] : []), withFormulasName(model)].join(", ")} } from "./${kebab(model.name)}.formulas";\n` : ""}${totalled
+  .filter((m) => m !== model)
+  .map((m) => `import { ${formulasName(m)} } from "${formulasModule(m)}";\n`)
+  .join(
+    "",
+  )}${counted.length ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${trashing ? 'import "./trash.server";\n' : ""}${ir.timers.length ? 'import "./timers.server";\n' : ""}`;
 }
 
 /** count: how many records the viewer may read, for a data page's overview. */
@@ -4090,7 +4251,9 @@ export const looks = (ir: SpecIR) => ir.models.some((m) => m.window);
 function traceImports(model: ModelIR, ir: SpecIR): string {
   const wanted = [
     ...(looks(ir) ? ["lookingAt"] : []),
-    ...(model.window || windowedLists(model, ir) ? ["requestNow"] : []),
+    ...(model.window || [model, ...shownModels(model, ir)].some((m) => windowedLists(m, ir))
+      ? ["requestNow"]
+      : []),
   ];
   return wanted.length ? `import { ${wanted.join(", ")} } from "#/kit/trace.server";\n` : "";
 }

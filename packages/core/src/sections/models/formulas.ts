@@ -78,75 +78,110 @@ export function checkFormulas(ctx: ParseContext, models: ModelIR[]): void {
 
 /** The formulas, defaults and examples of one model (or a calculator, which is one to them). */
 export function checkModelFormulas(ctx: ParseContext, model: ModelIR, models: ModelIR[]): void {
-  {
-    const computed = new Map(model.fields.filter((f) => f.formula).map((f) => [f.name, f]));
-    for (const field of model.fields) {
-      const where = `field "${model.name}.${field.name}"`;
-      const expected = valueTypeOf({ ...field, type: field.type });
-      for (const [kind, expr] of [
-        ["formula", field.formula],
-        ["default", field.defaultFormula],
-      ] as const) {
-        if (!expr) continue;
-        try {
-          const actual = checkFormula(expr, model, models);
-          if (!fitsType(actual, expected))
-            throw new FormulaError(
-              `The ${kind === "formula" ? "formula" : "default"} gives a ${actual}, but the field is a ${expected ?? "relation"}.`,
-              0,
-            );
-          if (kind === "default" && fieldsUsed(expr).includes(field.name)) {
-            throw new FormulaError(`A default cannot use the field itself.`, 0);
-          }
-        } catch (error) {
-          if (!(error instanceof FormulaError)) throw error;
-          ctx.error(
-            ctx.at(`${kind}:${where}`),
-            "invalid-formula",
-            `${capitalize(where)}: ${error.message}`,
-            error.hint,
+  for (const field of model.fields) {
+    const where = `field "${model.name}.${field.name}"`;
+    const expected = valueTypeOf({ ...field, type: field.type });
+    for (const [kind, expr] of [
+      ["formula", field.formula],
+      ["default", field.defaultFormula],
+    ] as const) {
+      if (!expr) continue;
+      try {
+        const actual = checkFormula(expr, model, models);
+        if (!fitsType(actual, expected))
+          throw new FormulaError(
+            `The ${kind === "formula" ? "formula" : "default"} gives a ${actual}, but the field is a ${expected ?? "relation"}.`,
+            0,
           );
+        if (kind === "default" && fieldsUsed(expr).includes(field.name)) {
+          throw new FormulaError(`A default cannot use the field itself.`, 0);
         }
-      }
-      if (field.formula && dependsOn(field.name, field.name, computed, new Set())) {
+      } catch (error) {
+        if (!(error instanceof FormulaError)) throw error;
         ctx.error(
-          ctx.at(`formula:${where}`),
-          "formula-cycle",
-          `${capitalize(where)} depends on itself through other formulas.`,
+          ctx.at(`${kind}:${where}`),
+          "invalid-formula",
+          `${capitalize(where)}: ${error.message}`,
+          error.hint,
         );
       }
-      for (const example of field.examples ?? []) {
-        for (const key of Object.keys(example.input)) {
-          const input = model.fields.find((f) => f.name === key);
-          if (!input || input.formula) {
-            ctx.error(
-              ctx.at(`examples:${where}`),
-              "invalid-example",
-              `An example of ${where} uses "${key}", which is not a stored field of ${model.name}.`,
-              didYouMean(
-                key,
-                model.fields.filter((f) => !f.formula).map((f) => f.name),
-              ),
-            );
-          }
+    }
+    const cycle = field.formula && cycleOf(model, field, models);
+    if (cycle) {
+      ctx.error(
+        ctx.at(`formula:${where}`),
+        "formula-cycle",
+        `${capitalize(where)} depends on itself through other formulas.`,
+        `${model.name}.${field.name} reads ${cycle.map((s) => `${s.model.name}.${s.field.name}`).join(", which reads ")}.`,
+      );
+    }
+    for (const example of field.examples ?? []) {
+      for (const key of Object.keys(example.input)) {
+        const input = model.fields.find((f) => f.name === key);
+        if (!input || input.formula) {
+          ctx.error(
+            ctx.at(`examples:${where}`),
+            "invalid-example",
+            `An example of ${where} uses "${key}", which is not a stored field of ${model.name}.`,
+            didYouMean(
+              key,
+              model.fields.filter((f) => !f.formula).map((f) => f.name),
+            ),
+          );
         }
       }
     }
   }
 }
 
-function dependsOn(
-  target: string,
-  name: string,
-  computed: Map<string, FieldIR>,
-  seen: Set<string>,
-): boolean {
-  const formula = computed.get(name)?.formula;
-  if (!formula || seen.has(name)) return false;
-  seen.add(name);
-  return fieldsUsed(formula).some(
-    (used) => used === target || dependsOn(target, used, computed, seen),
-  );
+interface Computed {
+  model: ModelIR;
+  field: FieldIR;
+}
+
+/** The computed fields a formula on `model` reads: the record's own, and those of the records in its lists. */
+function computedRead(expr: Expr, model: ModelIR, models: ModelIR[]): Computed[] {
+  const named = (of: ModelIR | undefined, name: string | undefined): Computed[] => {
+    const field = of?.fields.find((f) => f.name === name);
+    return of && field?.formula ? [{ model: of, field }] : [];
+  };
+  switch (expr.kind) {
+    case "field":
+      return named(model, expr.name);
+    case "unary":
+      return computedRead(expr.operand, model, models);
+    case "binary":
+      return [expr.left, expr.right].flatMap((e) => computedRead(e, model, models));
+    case "call":
+      return expr.args.flatMap((e) => computedRead(e, model, models));
+    case "aggregate": {
+      const type = model.fields.find((f) => f.name === expr.list)?.type;
+      const listed = type?.kind === "relation" && models.find((m) => m.name === type.model);
+      return [
+        // COUNT counts the records, whatever they hold.
+        ...(listed && expr.name !== "COUNT" ? named(listed, expr.field) : []),
+        ...(expr.value ? computedRead(expr.value, model, models) : []),
+      ];
+    }
+    default:
+      return [];
+  }
+}
+
+/** The way from a computed field back to itself through the formulas it reads, if there is one. */
+function cycleOf(model: ModelIR, field: FieldIR, models: ModelIR[]): Computed[] | undefined {
+  const seen = new Set<FieldIR>();
+  const back = (from: Computed): Computed[] | undefined => {
+    for (const next of computedRead(from.field.formula as Expr, from.model, models)) {
+      if (next.field === field) return [next];
+      if (seen.has(next.field)) continue;
+      seen.add(next.field);
+      const rest = back(next);
+      if (rest) return [next, ...rest];
+    }
+    return undefined;
+  };
+  return back({ model, field });
 }
 
 export { readExamples, readFormula };

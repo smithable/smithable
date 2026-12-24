@@ -216,10 +216,11 @@ export const actionsSection: SpecSection<"actions"> = {
       },
     },
   },
-  follow(spec, effect, ir) {
+  follow(spec, effect, ir, written) {
+    const { actions } = written;
     // An example's records are by model: they follow the model's rename.
     if (effect.kind === "rename-model")
-      for (const action of ir.actions) {
+      for (const action of actions) {
         if (!action.custom) continue;
         (action.examples ?? []).forEach((example, i) => {
           for (const part of ["given", "after"] as const)
@@ -234,7 +235,7 @@ export const actionsSection: SpecSection<"actions"> = {
     // examples' records follow the rename too, and one naming the removed field is refused.
     if (effect.kind === "rename-field" || effect.kind === "remove-field") {
       const field = effect.kind === "rename-field" ? effect.from : effect.field;
-      for (const action of ir.actions) {
+      for (const action of actions) {
         if (!action.custom) continue;
         const examples = action.examples ?? [];
         for (let i = 0; i < examples.length; i++)
@@ -251,7 +252,7 @@ export const actionsSection: SpecSection<"actions"> = {
             }
           }
       }
-      for (const action of ir.actions) {
+      for (const action of actions) {
         if (!action.custom || !action.touches) continue;
         const written = action.touches.writes.some(
           (w) => w.model === effect.model && w.fields?.includes(field),
@@ -270,7 +271,7 @@ export const actionsSection: SpecSection<"actions"> = {
         );
       }
     }
-    const standard = ir.actions.filter((a): a is StandardActionIR => !a.custom);
+    const standard = actions.filter((a): a is StandardActionIR => !a.custom);
     // The values an action writes to records of a model: its own `set`, or what it adds.
     const writes = (action: StandardActionIR, model: string) => [
       ...(action.on === model ? [{ path: ["set"], values: action.set }] : []),

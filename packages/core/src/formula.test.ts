@@ -3,6 +3,88 @@ import { checkFormula, FormulaError, formatFormula, parseFormula } from "./formu
 import type { ModelIR, SpecIR } from "./ir.js";
 import { validateSpec } from "./spec.js";
 
+describe("a formula that comes back to itself", () => {
+  const cycles = (fields: { [model: string]: string[] }) =>
+    validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1
+app: { name: Shop }
+models:
+${Object.entries(fields)
+  .map(([model, lines]) => `  ${model}:\n    fields:\n${lines.map((l) => `      ${l}\n`).join("")}`)
+  .join("")}`,
+    }).diagnostics.filter((d) => d.severity === "error");
+  const customer = (formula: string) => [
+    "name: string!",
+    "discount: money",
+    "orders: Order[]",
+    `total: { type: money, formula: ${formula} }`,
+  ];
+  const order = (formula: string) => [
+    "customer: Customer!",
+    "customers: Customer[]",
+    "amount: money",
+    `total: { type: money, formula: ${formula} }`,
+  ];
+
+  test("through the lists of two models is refused on both, with the way round", () => {
+    const found = cycles({
+      Customer: [...customer("SUM(orders.total) - discount"), "order: Order"],
+      Order: order("SUM(customers.total) + amount"),
+    });
+    expect(found.map((d) => [d.code, d.hint])).toEqual([
+      ["formula-cycle", "Customer.total reads Order.total, which reads Customer.total."],
+      ["formula-cycle", "Order.total reads Customer.total, which reads Order.total."],
+    ]);
+  });
+
+  test("through a computed field between, and through a model's list of its own records", () => {
+    const between = cycles({
+      Customer: [
+        ...customer("SUM(orders.total)"),
+        'half: { type: money, formula: "total / 2" }',
+        "order: Order",
+      ],
+      Order: order("SUM(customers.half)"),
+    });
+    expect(between.map((d) => d.code)).toEqual(Array(3).fill("formula-cycle"));
+    const own = cycles({
+      Folder: [
+        "parent: Folder",
+        "folders: Folder[]",
+        "files: int",
+        "all: { type: int, formula: files + SUM(folders.all) }",
+      ],
+    });
+    expect(own.map((d) => [d.code, d.hint])).toEqual([
+      ["formula-cycle", "Folder.all reads Folder.all."],
+    ]);
+  });
+
+  test("a total of totals, and a count of what counts back, are no loop", () => {
+    expect(
+      cycles({
+        Customer: customer("SUM(orders.total)"),
+        Order: [
+          "customer: Customer!",
+          "lines: Line[]",
+          "total: { type: money, formula: SUM(lines.amount) }",
+        ],
+        Line: ["order: Order!", "amount: money!"],
+      }),
+    ).toEqual([]);
+    expect(
+      cycles({
+        Folder: [
+          "parent: Folder",
+          "folders: Folder[]",
+          "inside: { type: int, formula: COUNT(folders) }",
+        ],
+      }),
+    ).toEqual([]);
+  });
+});
+
 describe("parseFormula", () => {
   test("precedence: comparison < + - & < * /", () => {
     expect(parseFormula("1 + 2 * 3 > 6")).toEqual({

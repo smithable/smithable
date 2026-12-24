@@ -3,7 +3,7 @@
 // own page says so with Restore, and right after "Move to trash" the list offers Undo.
 import { useEffect, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
-import { Card } from "#/components/ui/card";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { formatValue } from "./format";
 import { ModelTable } from "./ModelTable";
 import type { AppUi, ModelUi, RecordUi, Row } from "./model";
@@ -284,30 +284,16 @@ export function TrashTable<R extends Trashed>({
         }
         onOpen={onOpen}
       />
-      <dialog
-        ref={confirm}
-        aria-label={w.emptyTrash}
-        className="m-auto w-full max-w-md bg-transparent p-0 backdrop:bg-black/50"
-      >
-        <Card className="space-y-4 p-card">
-          <p className="font-medium">{w.emptyTrashConfirm(rows.length)}</p>
-          <div className="flex gap-2">
-            <Button
-              variant="destructive"
-              onClick={async () => {
-                await erase(rows.map((row) => row.id));
-                confirm.current?.close();
-                await done();
-              }}
-            >
-              {w.emptyTrash}
-            </Button>
-            <Button variant="outline" onClick={() => confirm.current?.close()}>
-              {w.cancel}
-            </Button>
-          </div>
-        </Card>
-      </dialog>
+      <ConfirmDialog
+        dialog={confirm}
+        title={w.emptyTrashConfirm(rows.length)}
+        action={w.emptyTrash}
+        onConfirm={async () => {
+          await erase(rows.map((row) => row.id));
+          confirm.current?.close();
+          await done();
+        }}
+      />
     </div>
   );
 }

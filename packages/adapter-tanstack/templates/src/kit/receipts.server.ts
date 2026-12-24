@@ -263,10 +263,17 @@ export function acceptFiles<V>(
 
 /**
  * Files uploaded and never saved on a record (a form left, a picture chosen again): a day after
- * their upload the receipt goes, and the file too when no record of its model has it.
+ * their upload the receipt goes, and the file too when no record has it.
  */
 export async function sweepUploads(now = Date.now()): Promise<number> {
   const { UPLOADS } = await import("#/generated/uploads");
+  // Asked of every kind: a renamed one's files keep the folder they were stored in.
+  const holders = [
+    ...new Set(
+      Object.values(UPLOADS).flatMap((fields) => Object.values(fields).map((f) => f.data)),
+    ),
+  ];
+  const isUsed = (file: string) => holders.some((data) => data.uses(file));
   const old = db
     .select()
     .from(uploads)
@@ -289,10 +296,7 @@ export async function sweepUploads(now = Date.now()): Promise<number> {
             ),
           )
           .get();
-        const used = Object.values(UPLOADS[upload.model] ?? {}).some((f) =>
-          f.data.uses(upload.file),
-        );
-        if (!recent && !used) {
+        if (!recent && !isUsed(upload.file)) {
           deleteFile({ file: upload.file, name: "", type: "", size: 0 }, false);
           gone++;
         }
@@ -302,8 +306,8 @@ export async function sweepUploads(now = Date.now()): Promise<number> {
     );
   }
   // Files no receipt names: a store whose receipt never committed (the process gone between the
-  // write and the row), or a receipt swept before. After the same grace, one that no record of
-  // its model has goes too, under the same writer hold.
+  // write and the row), or a receipt swept before. After the same grace, one that no record
+  // has goes too, under the same writer hold.
   for (const model of Object.keys(UPLOADS)) {
     let names: string[];
     try {
@@ -327,8 +331,7 @@ export async function sweepUploads(now = Date.now()): Promise<number> {
             .from(uploads)
             .where(eq(uploads.file, file))
             .get();
-          const used = Object.values(UPLOADS[model] ?? {}).some((f) => f.data.uses(file));
-          if (!named && !used) {
+          if (!named && !isUsed(file)) {
             deleteFile({ file, name: "", type: "", size: 0 }, false);
             gone++;
           }
