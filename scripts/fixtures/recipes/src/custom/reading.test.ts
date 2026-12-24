@@ -1,6 +1,6 @@
 // The records around one in its list (docs/design/reading-view.md §5): the list's own order, filter,
 // search and rule, whichever record is asked about.
-import { and, eq, gt, like, type SQL, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, like, type SQL, sql } from "drizzle-orm";
 import { beforeAll, expect, onTestFinished, test, vi } from "vitest";
 import { db } from "#/db";
 import { fileReviews, recipes, steps, user } from "#/db/schema";
@@ -93,7 +93,7 @@ test("the view goes on as the list does, across its pages, in every order and fi
 });
 
 test("a record that is hidden, outside the filter or not there gives the same nothing", async () => {
-  const all = db.select().from(steps).all();
+  const all = db.select().from(steps).where(isNull(steps.deletedAt)).all();
   const hidden = all.find((step) => !step.ready);
   const unread = all.find((step) => step.ready && !step.read);
   expect(await stepData.around(null, hidden?.id)).toBeUndefined();
