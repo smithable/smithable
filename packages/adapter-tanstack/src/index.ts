@@ -17,8 +17,8 @@ export { fieldColumn, insertRecord, recordTable, type StoredValue } from "./impo
 export { KEPT_CONFIG, KEPT_REACHED, KEPT_REPORT, keptRunFiles } from "./kept-test.js";
 export { kitSummary } from "./kit-summary.js";
 export {
-  type ColumnFill,
   CARRIED,
+  type ColumnFill,
   carryFieldSql,
   carryModelSql,
   choiceValueSql,
@@ -28,8 +28,8 @@ export {
   dropTakenTables,
   dropTakenTablesSql,
   emptyValue,
-  fillColumns,
   endLeftLinksSql,
+  fillColumns,
   goneFirst,
   inSnapshot,
   inTurn,
