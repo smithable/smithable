@@ -35,8 +35,8 @@ const root = mkdtempSync(join(tmpdir(), "smithable-determinism-"));
 const here = join(root, "here");
 const elsewhere = join(root, "elsewhere");
 let other: ChildProcess | undefined;
-afterAll(() => {
-  other?.kill();
+afterAll(async () => {
+  if (other?.kill()) await once(other, "exit");
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -201,15 +201,14 @@ function tree(dir: string): Map<string, Buffer> {
   );
 }
 
-/**
- * Makes an example on a machine in another time zone and language, and says which: a process of its
- * own, since the language is read once, when Node starts. Danish sorts "aa" last, and Kiritimati is
- * 14 hours ahead of UTC. One process makes them all, each when its test asks.
- */
-async function madeElsewhere(name: string): Promise<unknown> {
-  copy(name, elsewhere);
+/** Who waits for the other machine's word on an example, by its folder. */
+const waiting = new Map<string, (said: unknown) => void>();
+
+/** A machine in another time zone and language: a process, since Node reads the language once, when
+ * it starts. Danish sorts "aa" last, and Kiritimati is 14 hours ahead of UTC. */
+function otherMachine(): ChildProcess {
   const module = new URL("../dist/generate.js", import.meta.url).href;
-  other ??= spawn(
+  const child = spawn(
     process.execPath,
     [
       "--input-type=module",
@@ -221,7 +220,7 @@ async function madeElsewhere(name: string): Promise<unknown> {
         const code = await generate(dir, io, { tools: false, force: false }).catch(String);
         const { locale, timeZone } = new Intl.DateTimeFormat().resolvedOptions();
         const first = ["aa", "z"].sort((a, b) => a.localeCompare(b))[0];
-        process.send(code === 0 ? [locale, timeZone, first] : [code, ...said]);
+        process.send([dir, code === 0 ? [locale, timeZone, first] : [code, ...said]]);
       });`,
     ],
     {
@@ -229,12 +228,25 @@ async function madeElsewhere(name: string): Promise<unknown> {
       env: { ...process.env, TZ: "Pacific/Kiritimati", LC_ALL: "da_DK.UTF-8", LANG: "da_DK.UTF-8" },
     },
   );
-  const answer = Promise.race([
-    once(other, "message"),
-    once(other, "exit").then(([code]) => [`the other machine's process ended with ${code}`]),
-  ]);
-  other.send(join(elsewhere, name));
-  return (await answer)[0];
+  child.on("message", (word) => {
+    const [dir, said] = word as [string, unknown];
+    waiting.get(dir)?.(said);
+  });
+  child.on("exit", (code) => {
+    for (const tell of waiting.values()) tell(`the other machine ended with ${code}`);
+  });
+  return child;
+}
+
+/** Makes an example on the other machine, one process for them all, and says which machine it was. */
+function madeElsewhere(name: string): Promise<unknown> {
+  copy(name, elsewhere);
+  other ??= otherMachine();
+  const dir = join(elsewhere, name);
+  return new Promise((tell) => {
+    waiting.set(dir, tell);
+    other?.send(dir, (error) => error && tell(String(error)));
+  });
 }
 
 describe.each(examples)("%s", (name) => {
