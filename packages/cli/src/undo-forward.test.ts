@@ -295,6 +295,34 @@ test("a required date that came back empty stays so when a later change rebuilds
   ]);
 });
 
+test("changes undone one after the other each follow in a published app", async () => {
+  const dir = await project();
+  cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+  const before = git(dir, ["rev-parse", "HEAD"]).out;
+  await change(dir, { name: "string!", contents: "string" }, renamed, asRename);
+  await note(dir, { name: "string!", contents: "string" });
+  await change(
+    dir,
+    { name: "string!", contents: "string" },
+    {
+      op: "removeField",
+      args: { model: "Dish", field: "note" },
+    },
+  );
+  expect(publish(dir)).toBe("");
+  for (const _ of [1, 2, 3]) {
+    const io = captureIo();
+    expect(await undoLatest(dir, io), io.stderr).toBe(0);
+    expect(publish(dir)).toBe("");
+    expect(publish(dir, "data")).toBe("");
+  }
+  expect(git(dir, ["diff", "--name-only", before, "HEAD", "--", ".", ":!drizzle"]).out).toBe("");
+  const rows = [{ id: 1, name: "Soup", allergens: "fish" }];
+  expect(live(dir)).toEqual(rows);
+  expect(sql(databasePath(dir), "SELECT * FROM dishes")).toEqual(rows);
+  expect(git(dir, ["status", "--porcelain"]).out).toBe("");
+});
+
 test("an earlier rename undone after another change is a rename back, and asks nothing", async () => {
   const dir = await project();
   cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });

@@ -657,13 +657,16 @@ async function revertForward(
     return false;
   }
   try {
-    const revert = git(dir, ["revert", "--no-commit", target.sha]);
-    if (!revert.ok)
+    // The migrations stay as they are now. The revert clashes there with any written since (an
+    // undo of a later change writes one), which is no clash of the changes themselves.
+    git(dir, ["revert", "--no-commit", target.sha]);
+    git(dir, ["checkout", "HEAD", "--", "drizzle"]);
+    const clash = git(dir, ["ls-files", "-u"]);
+    if (!clash.ok || clash.out || git(dir, ["diff", "--quiet", "HEAD"]).ok)
       return fail(
         `Cannot undo "${target.subject}": a later change edited the same part. Undo that one first.`,
       );
-    if (!git(dir, ["revert", "--quit"]).ok || !git(dir, ["checkout", "HEAD", "--", "drizzle"]).ok)
-      return fail("The change's migration could not be kept.");
+    git(dir, ["revert", "--quit"]);
     if (copy) restoreDatabase(dir, copy);
     const name = `undo_${target.sha.slice(0, 7)}`;
     const plan = undoMigration(dir, target.sha, name, database);
