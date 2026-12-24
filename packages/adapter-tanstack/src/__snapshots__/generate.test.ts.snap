@@ -33912,7 +33912,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
 import { and, eq, gt, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
-import type { Viewer } from "#/kit/access";
+import { Conflict, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
 import { log } from "#/kit/log.server";
 import { now as clockNow } from "#/kit/now";
@@ -33979,8 +33979,8 @@ function take(run: Due, model: string | undefined): Date | undefined {
     : undefined;
 }
 
-/** Thrown inside a timer's write when its run is no longer its own (T2245). Exported for the app's own tests. */
-export class NotOurs extends Error {}
+/** Thrown inside a timer's write when its run is no longer its own (T2245); a Conflict, which the write passes on as it is. Exported for the app's own tests. */
+export class NotOurs extends Conflict {}
 /** The check a timer's write makes first, inside its own transaction. */
 type Owned = (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void;
 
@@ -41290,7 +41290,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/session.server.ts": "6bbe71ea generated",
   "src/generated/session.ts": "0993355d generated",
   "src/generated/site.ts": "8c9e5581 generated",
-  "src/generated/timers.server.ts": "63dcf160 generated",
+  "src/generated/timers.server.ts": "c76e457a generated",
   "src/generated/timers.test.ts": "8ca4c71c generated",
   "src/generated/uploads.ts": "91fca544 generated",
   "src/generated/use/booking.server.ts": "3da2c741 generated",
@@ -51954,7 +51954,7 @@ export async function runWriteNoteMany(viewer: Viewer | null, ids: number[], ask
       const before = tx.select().from(schema.messages).where(eq(schema.messages.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, p.seen);
-      const checked = messageData.checkUpdate(tx, viewer, p.id, p.values, before, "writeNote", ["note"]);
+      const checked = { updatedAt: new Date(), ...messageData.checkUpdate(tx, viewer, p.id, p.values, before, "writeNote", ["note"]) };
       const changed = tx.update(schema.messages).set(checked).where(eq(schema.messages.id, p.id)).returning().get();
       audit(tx, viewer, { action: "writeNote", model: "Message", record: changed.id, fields: ["note"] });
       const inserted = [
@@ -57278,7 +57278,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/access.test.ts": "2c3fa986 generated",
   "src/generated/actions/answered.server.ts": "22a1f5fe generated",
   "src/generated/actions/answered.ts": "05fad648 generated",
-  "src/generated/actions/write-note.server.ts": "86b1265a generated",
+  "src/generated/actions/write-note.server.ts": "9c2d545f generated",
   "src/generated/actions/write-note.ts": "de92feb4 generated",
   "src/generated/activity.server.ts": "04f365e0 generated",
   "src/generated/app.ts": "c1c059ca generated",
@@ -75818,7 +75818,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
 import { and, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
-import type { Viewer } from "#/kit/access";
+import { Conflict, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
 import { log } from "#/kit/log.server";
 import { now as clockNow } from "#/kit/now";
@@ -75882,8 +75882,8 @@ function take(run: Due, model: string | undefined): Date | undefined {
     : undefined;
 }
 
-/** Thrown inside a timer's write when its run is no longer its own (T2245). Exported for the app's own tests. */
-export class NotOurs extends Error {}
+/** Thrown inside a timer's write when its run is no longer its own (T2245); a Conflict, which the write passes on as it is. Exported for the app's own tests. */
+export class NotOurs extends Conflict {}
 /** The check a timer's write makes first, inside its own transaction. */
 type Owned = (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void;
 
@@ -79705,7 +79705,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/pages.ts": "97850e87 generated",
   "src/generated/roles.ts": "d284ad2a generated",
   "src/generated/site.ts": "97fb8041 generated",
-  "src/generated/timers.server.ts": "6058e339 generated",
+  "src/generated/timers.server.ts": "d6a8d2d7 generated",
   "src/generated/timers.test.ts": "8ca4c71c generated",
   "src/generated/uploads.ts": "18d8ccdd generated",
   "src/generated/use/business-profile.server.ts": "e988ad95 generated",
@@ -100806,7 +100806,7 @@ export async function runWriteNoteMany(viewer: Viewer | null, ids: number[], ask
       const before = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, p.seen);
-      const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before, "writeNote", ["note"]);
+      const checked = { updatedAt: new Date(), ...enquiryData.checkUpdate(tx, viewer, p.id, p.values, before, "writeNote", ["note"]) };
       const changed = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "writeNote", model: "Enquiry", record: changed.id, fields: ["note"] });
       outgoing(tx, viewer, "Enquiry", "writeNote", changed, before);
@@ -107022,7 +107022,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/actions/visited.ts": "15b11a8d generated",
   "src/generated/actions/won.server.ts": "59dbb4ed generated",
   "src/generated/actions/won.ts": "27ec39e2 generated",
-  "src/generated/actions/write-note.server.ts": "495e72d7 generated",
+  "src/generated/actions/write-note.server.ts": "c0ed8ff0 generated",
   "src/generated/actions/write-note.ts": "d983567c generated",
   "src/generated/activity.server.ts": "73501bf0 generated",
   "src/generated/app.ts": "4ee03e5c generated",
@@ -138771,7 +138771,7 @@ export async function runAssignToMany(viewer: Viewer | null, ids: number[], aske
       const before = tx.select().from(schema.supportCases).where(eq(schema.supportCases.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, p.seen);
-      const checked = supportCaseData.checkUpdate(tx, viewer, p.id, p.values, before, "assignTo", ["assigneeId"]);
+      const checked = { updatedAt: new Date(), ...supportCaseData.checkUpdate(tx, viewer, p.id, p.values, before, "assignTo", ["assigneeId"]) };
       const changed = tx.update(schema.supportCases).set(checked).where(eq(schema.supportCases.id, p.id)).returning().get();
       audit(tx, viewer, { action: "assignTo", model: "SupportCase", record: changed.id, fields: ["assignee"] });
       outgoing(tx, viewer, "SupportCase", "assignTo", changed, before);
@@ -146461,7 +146461,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/access.test.ts": "2aada3aa generated",
   "src/generated/actions/assign-to-me.server.ts": "53216508 generated",
   "src/generated/actions/assign-to-me.ts": "7f1c30db generated",
-  "src/generated/actions/assign-to.server.ts": "af50fb9b generated",
+  "src/generated/actions/assign-to.server.ts": "8962ad88 generated",
   "src/generated/actions/assign-to.ts": "6eee3bd7 generated",
   "src/generated/actions/close.server.ts": "485702b4 generated",
   "src/generated/actions/close.ts": "1d3e7f21 generated",
@@ -172388,7 +172388,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
 import { and, eq, gt, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
-import type { Viewer } from "#/kit/access";
+import { Conflict, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
 import { log } from "#/kit/log.server";
 import { now as clockNow } from "#/kit/now";
@@ -172450,8 +172450,8 @@ function take(run: Due, model: string | undefined): Date | undefined {
     : undefined;
 }
 
-/** Thrown inside a timer's write when its run is no longer its own (T2245). Exported for the app's own tests. */
-export class NotOurs extends Error {}
+/** Thrown inside a timer's write when its run is no longer its own (T2245); a Conflict, which the write passes on as it is. Exported for the app's own tests. */
+export class NotOurs extends Conflict {}
 /** The check a timer's write makes first, inside its own transaction. */
 type Owned = (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void;
 
@@ -187837,7 +187837,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/session.server.ts": "a0a855e1 generated",
   "src/generated/session.ts": "f31462ee generated",
   "src/generated/site.ts": "e02a0cbe generated",
-  "src/generated/timers.server.ts": "bb867bcc generated",
+  "src/generated/timers.server.ts": "87549336 generated",
   "src/generated/timers.test.ts": "8ca4c71c generated",
   "src/generated/trash.server.ts": "431ca16b generated",
   "src/generated/uploads.ts": "6b461a2d generated",

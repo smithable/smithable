@@ -133,6 +133,10 @@ function signedCode(text: string): string {
   return `\`${code}\``;
 }
 
+/** Whether an entry gives a field the app fills (`by: app`), which the form's schema leaves out. */
+const fillsApp = (model: ModelIR, fields: (string | undefined)[]) =>
+  model.fields.some((f) => f.byApp && !f.sequence && fields.includes(f.name));
+
 /**
  * The id a call is known by for a day, as code. A signed call's is what is signed, since the signed
  * text always takes the body: the value `id` names in it, or, where that is missing or not named,
@@ -164,6 +168,8 @@ export function incomingRoute(incoming: IncomingIR, ir: SpecIR, t: Texts): strin
     ? model?.fields.find((f) => f.name === mailFields.attachments)
     : undefined;
   const mailLines = incoming.mail && model ? mailLinesOf(incoming.mail, model) : [];
+  const given = [...incoming.set.map((v) => v.field), ...Object.values(mailFields)];
+  const checks = n && model && (fillsApp(model, given) ? n.settable : n.schema);
   const lines = [...incoming.set.map((v) => valueCode(model as ModelIR, ir, v)), ...mailLines];
   // A mail of one of its records' threads (mail-threads.md §3): a record of the reply model.
   const reply = incoming.reply && model && n ? replyParts(incoming, model, ir, t) : undefined;
@@ -192,7 +198,7 @@ import { boundedBody, BodyLimit } from "#/kit/bounded-body";${n ? "" : '\nimport
 ${
   n && model
     ? `import { ${n.data} } from "#/generated/${kebab(model.name)}.server";
-import { ${n.schema} } from "#/generated/${kebab(model.name)}.schema";`
+import { ${[...new Set([checks, ...(reply?.checks ?? [])])].join(", ")} } from "#/generated/${kebab(model.name)}.schema";`
     : `import { handle } from "#/custom/incoming/${kebab(incoming.name)}";`
 }${reply?.imports ?? ""}${usesF ? '\nimport { F } from "#/kit/formula";' : ""}${saves ? '\nimport { discardUploads, storeUpload } from "#/kit/receipts.server";\nimport { BadFile, FILE_MAX_BYTES, release, reserveUpload, saveFile, scanned, type StoredFile } from "#/kit/uploads";' : ""}
 
@@ -450,7 +456,7 @@ ${reply?.block ?? ""}${
     : ""
 }        `
             : ""
-        }const parsed = ${n.schema}.safeParse({
+        }const parsed = ${checks}.safeParse({
 ${lines.map((l) => `          ${l}`).join("\n")}
         });
         if (!parsed.success) {
@@ -527,6 +533,12 @@ function replyParts(incoming: IncomingIR, owner: ModelIR, ir: SpecIR, t: Texts) 
     ...mailLinesOf(reply.mail, model),
   ];
   const update = reply.update.map((v) => valueCode(owner, ir, v));
+  const given = [reply.ref, ...reply.set.map((v) => v.field), ...Object.values(reply.mail)];
+  const joins = fillsApp(model, given) ? rn.settable : rn.schema;
+  const updatesApp = fillsApp(
+    owner,
+    reply.update.map((v) => v.field),
+  );
   const outgoing = ir.outgoing.length > 0;
   const code = [...lines, ...update].join("\n");
   const block = `        // A mail of a record's thread: by the ids it answers, else by the [app #id] tag.
@@ -569,7 +581,7 @@ ${
 `
     : ""
 }        if (thread !== undefined) {
-${files ? "          const files = replyFiles;\n" : ""}${lines.some((l) => /\brow\b/.test(l)) ? "          const row = {} as Record<string, unknown>;\n" : ""}          const joining = ${rn.schema}.safeParse({
+${files ? "          const files = replyFiles;\n" : ""}${lines.some((l) => /\brow\b/.test(l)) ? "          const row = {} as Record<string, unknown>;\n" : ""}          const joining = ${joins}.safeParse({
 ${lines.map((l) => `            ${l}`).join("\n")}
           });
           if (!joining.success) {
@@ -599,8 +611,7 @@ ${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}         
               // joins the thread but changes nothing.
               const row = automatic ? null : await ${on.data}.get(caller, to);
               if (row && fromKnown)
-                await ${on.data}.update(caller, to, ${on.schema}.parse({
-                  ...row,
+                await ${on.data}.update(caller, to, ${updatesApp ? `${on.settable}.partial()` : on.schema}.parse({${updatesApp ? "" : "\n                  ...row,"}
 ${update.map((l) => `                  ${l}`).join("\n")}
                 }));`
                   : ""
@@ -634,7 +645,7 @@ ${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}         
   const replyFrom = reply.mail.from;
   const imports = `\n${SCHEMA_IMPORT}
 import { ${rn.data} } from "#/generated/${kebab(model.name)}.server";
-import { ${rn.schema} } from "#/generated/${kebab(model.name)}.schema";${outgoing ? '\nimport { fromMail } from "#/generated/outgoing.server";' : ""}`;
+import { ${joins} } from "#/generated/${kebab(model.name)}.schema";${outgoing ? '\nimport { fromMail } from "#/generated/outgoing.server";' : ""}`;
   const helpers = `
 /** A reply's thread that changed between its check and its insert (T2244); a Conflict, so the data
  * layer's refusal passes it on as it is (T2408). */
@@ -679,7 +690,8 @@ function keeper(mailId: string) {
     if (!kept) db.insert(mailThreads).values({ model: ${JSON.stringify(owner.name)}, recordId: record, messageId: mailId, received: true, sender: from }).run();
   };
 }${outgoing ? "" : "\n/** No mail goes out from this app: a change from a mail is just the change. */\nconst fromMail = <T,>(_mail: unknown, run: () => Promise<T>): Promise<T> => run();"}`;
-  return { imports, helpers, block, files, code };
+  const checks = update.length ? [updatesApp ? on.settable : on.schema] : [];
+  return { imports, helpers, block, files, code, checks };
 }
 
 /** src/custom/incoming/<name>.ts, written once: the project's code for a custom call. */

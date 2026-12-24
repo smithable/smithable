@@ -12,6 +12,7 @@ import {
   type SpecIR,
   type TimerIR,
 } from "@smithable/core";
+import { askedFields } from "./actions/asked.js";
 import { actionNames } from "./actions.js";
 import { wantedCode, wantedSql } from "./data/helpers.js";
 import {
@@ -276,7 +277,7 @@ const ${camel(timer.name)}Timer: ClockTimer = {
   return `${HEADER}import { ${[...drizzle].sort().join(", ")} } from "drizzle-orm";${aliased ? '\nimport { alias } from "drizzle-orm/sqlite-core";' : ""}
 import { db } from "#/db";
 ${SCHEMA_IMPORT}
-import type { Viewer } from "#/kit/access";
+import { Conflict, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
 import { log } from "#/kit/log.server";
 import { now as clockNow } from "#/kit/now";
@@ -334,8 +335,8 @@ function take(run: Due, model: string | undefined): Date | undefined {
     : undefined;
 }
 
-/** Thrown inside a timer's write when its run is no longer its own (T2245). Exported for the app's own tests. */
-export class NotOurs extends Error {}
+/** Thrown inside a timer's write when its run is no longer its own (T2245); a Conflict, which the write passes on as it is. Exported for the app's own tests. */
+export class NotOurs extends Conflict {}
 /** The check a timer's write makes first, inside its own transaction. */
 type Owned = (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void;
 
@@ -559,7 +560,7 @@ function recordRun(
     return "skipped";
   }
   // The claim and the due time checked again inside the action's own write (T2245).
-  await ${a.run}(${actor}, id, owned);`);
+  await ${a.run}(${actor}, id, ${!run.custom && askedFields(run).length ? "null, " : ""}owned);`);
   }
   if (told)
     steps.push(`  db.transaction((tx) => {
