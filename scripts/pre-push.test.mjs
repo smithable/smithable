@@ -364,6 +364,7 @@ test("the walks' files are what their entries import, without the support they s
     "scripts/sign-in-checks.mjs",
     "scripts/test-apps-commit.mjs",
     "scripts/test-apps-first-load.mjs",
+    "scripts/test-apps-sweep.mjs",
     "scripts/test-apps.mjs",
     "scripts/upgrade-flow.mjs",
     "scripts/whole-in-window.mjs",
