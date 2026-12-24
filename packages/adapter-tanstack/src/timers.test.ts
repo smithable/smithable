@@ -72,6 +72,8 @@ outgoing:
   expect(timers).toContain(
     'const dueOf = (at: NonNullable<ReturnType<typeof rows>[number]["at"]>) => {\n    const row = { at };\n    return row.at.getTime() - 86400000;\n  };',
   );
+  // Of a kind that an action's write passes on, so the run is told apart from one that failed.
+  expect(timers).toContain("export class NotOurs extends Conflict {}");
   // Read again at the claimed run, after earlier runs were awaited: moved or no longer fitting is skipped (T2187).
   expect(timers).toContain(
     "const again = rows(row.id, q)[0];\n        return again?.at != null && dueOf(again.at) === due;",
