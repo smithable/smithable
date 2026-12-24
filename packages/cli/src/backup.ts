@@ -1,6 +1,7 @@
 import { type SpawnSyncReturns, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
+  chmodSync,
   closeSync,
   cpSync,
   existsSync,
@@ -377,10 +378,7 @@ export async function restore(
   let state: "untouched" | "unsure" | "replaced" = "untouched";
   const replace = (command: string, args: string[], step: string) => {
     state = "unsure";
-    const result = spawnSync(command, args, {
-      ...(options.container ? childOptions() : {}),
-      encoding: "utf8",
-    });
+    const result = spawnSync(command, args, { ...childOptions(), encoding: "utf8" });
     const said = (result.stdout ?? "").split("\n");
     if (!result.error && !result.signal && result.status === 0) {
       state = "replaced";
@@ -410,6 +408,11 @@ export async function restore(
       throw new Error("Versioned backup manifest is missing.");
     if (!verifyBackup(local))
       io.err("Legacy backup: no manifest or checksum verification is available.\n");
+    // The swap may run as the project's user, whose group may enter this folder: it reads the files.
+    for (const entry of readdirSync(local, { recursive: true, encoding: "utf8" })) {
+      const path = join(local, entry);
+      chmodSync(path, lstatSync(path).isDirectory() ? 0o750 : 0o640);
+    }
     const said = options.container
       ? inContainer(options.container, (image, volume) =>
           // Root in this one-off container reads the private restore folder; the files then go
