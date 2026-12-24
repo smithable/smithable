@@ -72,15 +72,50 @@ test("a refused field is kept, so a page that shows it reports nothing more", ()
   expect(found).toHaveLength(1);
 });
 
+const signedIn = (models: string, signIn = "{ providers: [google] }", rest = "") => {
+  const { ir, diagnostics } = read(models);
+  expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const text = `smithableAuth: 0.1\nsignIn: ${signIn}\n${signIn === "none" ? "" : "defaultAccess: private\n"}${rest}`;
+  return validateAuth({ path: "smithable.auth.yml", text }, ir as SpecIR)
+    .diagnostics.filter((d) => d.severity === "error")
+    .map((d) => d.message);
+};
+const model = (name: string) => `  ${name}: { fields: { name: string! } }\n`;
+const refused = (name: string, better: string) =>
+  `Model name "${name}" is one the app uses itself: name the model "${better}".`;
+
+test.each([
+  ["App", "Application"],
+  ["Custom", "CustomItem"],
+  ["DevDoor", "Door"],
+  ["Hooks", "Hook"],
+  ["Other", "OtherItem"],
+  ["Page", "WebPage"],
+  ["Pages", "WebPage"],
+])("a model named %s is refused with a name to use", (name, better) => {
+  expect(errors(model(name))).toEqual([refused(name, better)]);
+  expect(errors(model(better))).toEqual([]);
+  expect(errors(model(name) + model(better))[0]).toContain("choose another name");
+});
+
+test.each([
+  ["Activity", "ActivityEntry"],
+  ["MyTime", "TimeEntry"],
+  ["Roles", "PersonRole"],
+])("a model named %s is refused in an app with sign-in, and only there", (name, better) => {
+  expect(signedIn(model(name))).toEqual([refused(name, better)]);
+  expect(signedIn(model(better))).toEqual([]);
+  expect(signedIn(model(name), "none")).toEqual([]);
+});
+
+test("a model named Ask is refused where the app has the assistant", () => {
+  const assistant = "assistant: { for: signed-in, may: read }\n";
+  expect(signedIn(model("Ask"), undefined, assistant)).toEqual([refused("Ask", "Question")]);
+  expect(signedIn(model("Question"), undefined, assistant)).toEqual([]);
+  expect(signedIn(model("Ask"))).toEqual([]);
+});
+
 test("ownerId is refused where sign-in gives the record its owner, and only there", () => {
-  const signedIn = (models: string, signIn = "{ providers: [google] }") => {
-    const { ir, diagnostics } = read(models);
-    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
-    const text = `smithableAuth: 0.1\nsignIn: ${signIn}\n${signIn === "none" ? "" : "defaultAccess: private\n"}`;
-    return validateAuth({ path: "smithable.auth.yml", text }, ir as SpecIR)
-      .diagnostics.filter((d) => d.severity === "error")
-      .map((d) => d.message);
-  };
   expect(signedIn(item("ownerId"))).toEqual([
     'Item: Field name "ownerId" is the app\'s own, for who owns the record: name the field "itemOwnerId".',
   ]);

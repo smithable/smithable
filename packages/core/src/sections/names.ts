@@ -104,6 +104,37 @@ export function ownFieldProblem(
   return `Field name "${name}" ${why}: ${taken.includes(better) ? "choose another name" : `name the field "${better}"`}.`;
 }
 
+/**
+ * Model names the app uses itself, each with one to use instead: its own files and its tests are
+ * named so. Some are there only with sign-in, or with the assistant, and are refused only then. The
+ * generator still stops at two parts writing one file, for the names only another feature takes.
+ */
+const OWN_MODELS = {
+  every: {
+    App: "Application",
+    Custom: "CustomItem",
+    DevDoor: "Door",
+    Hooks: "Hook",
+    Other: "OtherItem",
+    Page: "WebPage",
+    Pages: "WebPage",
+  },
+  signIn: { Activity: "ActivityEntry", MyTime: "TimeEntry", Roles: "PersonRole" },
+  assistant: { Ask: "Question" },
+} as const;
+
+/** Why the app cannot have a model of this name, with a name to use instead. */
+export function ownModelProblem(
+  name: string,
+  part: keyof typeof OWN_MODELS,
+  taken: readonly string[],
+): string | undefined {
+  const own: Record<string, string> = OWN_MODELS[part];
+  const better = Object.hasOwn(own, name) ? own[name] : undefined;
+  if (!better) return undefined;
+  return `Model name "${name}" is one the app uses itself: ${taken.includes(better) ? "choose another name" : `name the model "${better}"`}.`;
+}
+
 /** The rule a name of this kind follows, as a sentence about `name`. */
 export function nameRule(kind: NameKind, name: string): string {
   const [, what, rule, example] = NAMES[kind];

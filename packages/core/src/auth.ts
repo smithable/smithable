@@ -28,7 +28,13 @@ export type { Condition } from "./ir.js";
 
 import { article, capitalize, plural } from "./naming.js";
 import { pageModel, patternInfo } from "./patterns.js";
-import { FIELD_NAME_PATTERN, nameRule, OWN_COLUMNS, ownFieldProblem } from "./sections/names.js";
+import {
+  FIELD_NAME_PATTERN,
+  nameRule,
+  OWN_COLUMNS,
+  ownFieldProblem,
+  ownModelProblem,
+} from "./sections/names.js";
 import { didYouMean } from "./suggest.js";
 import { visitorChoiceReads } from "./visitor-choices.js";
 
@@ -443,14 +449,19 @@ export function validateAuth(
     );
   }
   if (auth.signIn !== "none") {
-    // The owner's column is there only with sign-in, so a field of its name is refused here.
+    // What the app has only with sign-in, or with the assistant, takes a few names of its own.
+    const names = (ir?.models ?? []).map((m) => m.name);
     for (const model of ir?.models ?? []) {
-      const taken = model.fields.map((f) => f.name);
-      for (const field of Object.keys(OWN_COLUMNS.owner).filter((f) => taken.includes(f))) {
-        const problem = ownFieldProblem(field, model, taken, true);
-        if (problem)
-          ctx.error(signIn?.keyNode ?? root, "reserved-name", `${model.name}: ${problem}`);
-      }
+      const fields = model.fields.map((f) => f.name);
+      for (const problem of [
+        ownModelProblem(model.name, "signIn", names),
+        ...(auth.assistant ? [ownModelProblem(model.name, "assistant", names)] : []),
+        ...Object.keys(OWN_COLUMNS.owner)
+          .filter((f) => fields.includes(f))
+          .map((f) => ownFieldProblem(f, model, fields, true))
+          .map((p) => p && `${model.name}: ${p}`),
+      ])
+        if (problem) ctx.error(signIn?.keyNode ?? root, "reserved-name", problem);
     }
     // Invited people and administrators only, and no administrator: nobody could ever sign in.
     if (!auth.signIn.selfSignUp && auth.admins.length === 0)

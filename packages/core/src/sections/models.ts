@@ -24,6 +24,7 @@ import {
   nameRule,
   OBJECT_NAMES,
   ownFieldProblem,
+  ownModelProblem,
 } from "./names.js";
 import {
   checkSchedules,
@@ -429,7 +430,8 @@ export const modelsSection: SpecSection<"models"> = {
     const relationNodes: RelationNodes = new Map();
     const namedByEntries: [ModelIR, Entry][] = [];
     ctx.define("model", USER_MODEL);
-    for (const { key, keyNode, value } of mapEntries(ctx, node, `"models"`) ?? []) {
+    const entries = mapEntries(ctx, node, `"models"`) ?? [];
+    for (const { key, keyNode, value } of entries) {
       if (key === USER_MODEL) {
         ctx.error(
           keyNode,
@@ -443,6 +445,12 @@ export const modelsSection: SpecSection<"models"> = {
         ctx.error(keyNode, "invalid-name", nameRule("model", key));
         continue;
       }
+      const problem = ownModelProblem(
+        key,
+        "every",
+        entries.map((e) => e.key),
+      );
+      if (problem) ctx.error(keyNode, "reserved-name", problem);
       ctx.define("model", key);
       models.push(readModel(ctx, key, keyNode, value, relationNodes, namedByEntries));
     }
