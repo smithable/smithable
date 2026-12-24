@@ -239,6 +239,20 @@ pages:
   const back = run("setRoute", { page: "jobs" }, start.files);
   expect(linksOf(back.files).slice(0, 2)).toEqual(["/jobs?q=roof", "/jobs/42"]);
   expect(linksOf(back.files).slice(3, 5)).toEqual(kept);
+  const slashed = { ...files, content: files.content.replace("/jobs//example", "/jobs/\\example") };
+  expect(linksOf(run("setRoute", { page: "jobs", route: "/" }, slashed).files)[2]).toBe(
+    "/example.com",
+  );
+  // A data page's lists are its own at "/" too.
+  const data = {
+    spec: files.spec.replace("jobs: { crud: Job }", "jobs: { data: all }"),
+    content: files.content.replace("/jobs/42", "/jobs/jobs/42"),
+  };
+  const root = run("setRoute", { page: "jobs", route: "/" }, data);
+  expect(linksOf(root.files)[1]).toBe("/jobs/42");
+  expect(linksOf(run("setRoute", { page: "jobs", route: "/admin" }, root.files).files)[1]).toBe(
+    "/admin/jobs/42",
+  );
   // At an address another page is under, a link does not become that page's.
   expect(linksOf(run("setRoute", { page: "jobs", route: "/work" }, files).files)).toEqual([
     "/work?q=roof",

@@ -12,7 +12,7 @@ import type { YamlEditor } from "./edit.js";
 import type { Condition, SpecIR } from "./ir.js";
 import { KEPT_EMPTY, KEPT_PATH, namesAfter, renameKept, validateKept } from "./kept-rules.js";
 import type { AnyOperation, Editors, Effect, Note, Refusal } from "./operation.js";
-import { pageModel } from "./patterns.js";
+import { pageModel, patternInfo } from "./patterns.js";
 import { PEOPLE_PATH, validatePeople } from "./people.js";
 import { renameReferences } from "./rename.js";
 import { authOperations } from "./sections/auth-operations.js";
@@ -103,22 +103,26 @@ const under = (link: string, route: string) =>
 
 /** The items' links (a footer's) to a page that moved, or to a part or a record of it. */
 function followLinks(editor: YamlEditor, ir: SpecIR, was: string, now: string): void {
+  // The addresses its kind takes besides, which at "/" do not show whose they are (a data page's lists).
+  const page = ir.pages.find((p) => p.route === was);
+  const own = [was, ...(page ? patternInfo(page).routes(was) : [])];
   // Another page may have its address under the old one or the new one: a link to it is not this page's.
   const others = ir.pages.map((p) => p.route).filter((r) => r !== was && r !== "/");
   const inside = (r: string, base: string) => base === "/" || under(r, base);
   const nested = others.filter((r) => inside(r, was) || inside(r, now));
   const pages = editor.has(["pages"]) ? editor.get(["pages"]) : undefined;
-  for (const [page, sections] of Object.entries(pages ?? {}))
+  for (const [id, sections] of Object.entries(pages ?? {}))
     for (const [section, texts] of Object.entries(sections ?? {})) {
       const items = (texts as { items?: unknown } | null)?.items;
       if (!Array.isArray(items)) continue;
       for (const [i, item] of items.entries()) {
         const link: unknown = item?.link;
-        if (typeof link !== "string" || !under(link, was)) continue;
-        const rest = link.slice(was === "/" ? 1 : was.length).replace(/^\/+/, "");
+        if (typeof link !== "string" || !own.some((r) => under(link, r))) continue;
+        // Never "//" or "/\\" after it: a browser reads those as another site's address.
+        const rest = link.slice(was === "/" ? 1 : was.length).replace(/^[/\\]+/, "");
         const to = !rest || /^[?#]/.test(rest) ? now + rest : `${now === "/" ? "" : now}/${rest}`;
         if (nested.some((r) => under(link, r) || under(to, r))) continue;
-        editor.set(["pages", page, section, "items", String(i), "link"], to);
+        editor.set(["pages", id, section, "items", String(i), "link"], to);
       }
     }
 }
