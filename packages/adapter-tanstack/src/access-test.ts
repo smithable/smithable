@@ -929,6 +929,15 @@ ${tests.join("\n\n")}
       const row = insert${model.name}(${owner}, { ${fits}...times });
 ${body}
     });`;
+    // An hour ago and in an hour, each only where the test uses it: the app refuses an unused one.
+    const hours = (body: string) =>
+      ["earlier", "later"]
+        .filter((name) => new RegExp(`: ${name}\\b`).test(body))
+        .map(
+          (name) =>
+            `\n    const ${name} = new Date(Date.now() ${name === "earlier" ? "-" : "+"} 60 * 60 * 1000);`,
+        )
+        .join("");
     const eachOf = (name: string) =>
       `[await ${name}({ windowFrom: later }), await ${name}({ windowFrom: earlier, windowUntil: later }), await ${name}({ windowUntil: earlier })]`;
     const cases = roles.flatMap((role) => {
@@ -988,9 +997,7 @@ ${body}
           : "";
       return [
         `  test(${JSON.stringify(`${title}: outside its times only for those who may change it`)}, async () => {
-    const viewer = ${viewer};
-    const earlier = new Date(Date.now() - 60 * 60 * 1000);
-    const later = new Date(Date.now() + 60 * 60 * 1000);${others}${own}
+    const viewer = ${viewer};${hours(others + own)}${others}${own}
   });`,
       ];
     });
@@ -1069,9 +1076,7 @@ ${body}
           : "";
       if (!others && !own) continue;
       cases.push(`  test(${JSON.stringify(`${title}: looking at another time sees at it only what they may change`)}, async () => {
-    const viewer = ${viewer};
-    const earlier = new Date(Date.now() - 60 * 60 * 1000);
-    const later = new Date(Date.now() + 60 * 60 * 1000);
+    const viewer = ${viewer};${hours(others + own)}
     const friday = new Date(Date.now() + 2 * 60 * 60 * 1000);${others}${own}
   });`);
     }
