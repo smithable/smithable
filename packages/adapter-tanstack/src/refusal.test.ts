@@ -8,6 +8,7 @@ const kit = (await import(path)) as {
     fallback: string,
     on?: { label?: string; fields?: { name: string; label: string }[]; timeZone?: string },
   ): string;
+  conflict(code: string): string;
 };
 const said = (message: string, on = {}) => kit.refusalText(new Error(message), "Try again.", on);
 
@@ -42,4 +43,22 @@ test("every surface says a refusal in words, never its code (T1010)", () => {
   );
   expect(kit.refusalText("no-right:Orders", "Try again.")).toMatch(/orders records are not yours/);
   expect(kit.refusalText(undefined, "Try again.")).toBe("Try again.");
+});
+
+test("a refused delete offers the trash only where a trash would help", () => {
+  const facts = {
+    id: 1,
+    title: "Acme",
+    model: "Client",
+    label: "Client",
+    with: [{ model: "Invoice", label: "Invoice", plural: "Invoices", depth: 1, count: 2 }],
+    loose: [],
+    together: false,
+  };
+  const says = (missing: string[]) =>
+    kit.conflict(`in-use:${JSON.stringify({ ...facts, missing })}`);
+  expect(says([])).toBe('"Acme" is used by 2 invoices, so it cannot be deleted.');
+  expect(says(["Invoices"])).toBe(
+    '"Acme" is used by 2 invoices, so it cannot be deleted. Turn the trash on for invoices to delete them together.',
+  );
 });

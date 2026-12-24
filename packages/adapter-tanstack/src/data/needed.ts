@@ -1,0 +1,173 @@
+// The app's needed.server.ts: a record another one requires as it is now (`required: { status:
+// sent }`) is not deleted from under it (docs/design/delete-together.md).
+
+import { type FieldIR, kebab, type ModelIR, type SpecIR } from "@smithable/core";
+import { liveListWith, windowedLists } from "../data.js";
+import { aggregatedLists, formulasModule, formulasName } from "../formulas.js";
+import {
+  HEADER,
+  literal,
+  modelNamed,
+  names,
+  references,
+  SCHEMA_IMPORT,
+  type Texts,
+  tableRef,
+  titleField,
+} from "../shared.js";
+
+/** The references to a model that a record requires while it fits a condition. */
+export function needsOf(ir: SpecIR, model: string): { model: ModelIR; field: FieldIR }[] {
+  return ir.models.flatMap((m) =>
+    references(m)
+      .filter((f) => f.requiredWhen && f.type.model === model)
+      .map((field) => ({ model: m, field })),
+  );
+}
+
+/** The models another record may require by a condition. */
+export const neededModels = (ir: SpecIR) => ir.models.filter((m) => needsOf(ir, m.name).length > 0);
+
+/** needed.server.ts, for an app where a record may require another by a condition. */
+export function neededModule(ir: SpecIR, t: Texts): string {
+  const needed = neededModels(ir);
+  const needs = needed.flatMap((m) => needsOf(ir, m.name));
+  const worked = new Set<ModelIR>();
+  let restores = false;
+  let windowed = false;
+  const entry = (target: ModelIR, m: ModelIR, field: FieldIR) => {
+    const n = names(m, t);
+    const [table, to] = [tableRef(m), tableRef(target)];
+    const key = `${field.name}Id`;
+    const condition = field.requiredWhen ?? {};
+    const computed = m.fields.filter((f) => f.formula && f.name in condition);
+    const lists = computed.length ? aggregatedLists(m) : [];
+    if (computed.length) worked.add(m);
+    if (lists.length && windowedLists(m, ir)) windowed = true;
+    const inTrash = lists.filter((list) => {
+      const f = m.fields.find((x) => x.name === list);
+      return f?.type.kind === "relation" && modelNamed(ir, f.type.model).trash;
+    });
+    if (inTrash.length) restores = true;
+    // Those in the trash are read too: which of them come back with the record is told after.
+    const all = { ...ir, models: ir.models.map((x) => ({ ...x, trash: false })) };
+    const withLists = lists.length
+      ? `, with: { ${lists.map((list) => liveListWith(m, list, all)).join(", ")} }`
+      : "";
+    const row = computed.length
+      ? `{ ...r, ${computed.map((f) => `${f.name}: ${formulasName(m)}.${f.name}(${inTrash.length ? "whole" : "r"})`).join(", ")} }`
+      : "r";
+    const fits = `fits(${literal(condition)}, ${row})`;
+    const whole = `{ ...r, ${inTrash.map((list) => `${list}: withRecord(r.${list}, \`${m.name}:\${r.id}\`, ${m.trash ? "r.deletedWith" : "null"})`).join(", ")} }`;
+    const title = titleField(target);
+    return `  {
+    model: ${JSON.stringify(target.name)},
+    by: ${JSON.stringify(m.name)},
+    pointing(tx, ids) {
+      const titles = new Map(tx.select({ id: ${to}.id${title === "id" ? "" : `, title: ${to}.${title}`} }).from(${to}).where(inArray(${to}.id, ids)).all().map((r) => [r.id, ${title === "id" ? "`#${r.id}`" : "String(r.title ?? r.id)"}]));
+      return tx.select({ record: ${table}.id, id: ${table}.${key} }).from(${table}).where(inArray(${table}.${key}, ids)).all()
+        .map((r) => ({ record: r.record, id: r.id as number, title: titles.get(r.id as number) ?? "" }));
+    },
+    requiring: (tx, records, emptied) =>
+      tx.query.${n.tableKey}
+        .findMany({ where: (t, { and, inArray, isNull }) => and(inArray(t.id, records), emptied ? isNull(t.${key}) : ${m.trash ? "isNull(t.deletedAt)" : "undefined"})${withLists} })
+        .sync()
+        .filter((r) => ${inTrash.length ? `{\n          const whole = ${whole};\n          return ${fits};\n        }` : fits})
+        .map((r) => r.id),
+  },`;
+  };
+  const entries = needed.flatMap((target) =>
+    needsOf(ir, target.name).map(({ model, field }) => entry(target, model, field)),
+  );
+  const kinds = [...new Set([...needed, ...needs.map((x) => x.model)])];
+  return `${HEADER}// What a record requires as it is now (docs/design/record-rules.md §3) is not deleted from under it
+// (docs/design/delete-together.md): the delete is refused, with the facts.
+import { inArray, type SQLWrapper } from "drizzle-orm";
+import type { db } from "#/db";
+${SCHEMA_IMPORT}
+import { Conflict } from "#/kit/access";
+import { fits } from "#/kit/model";
+${windowed ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${kinds.map((m) => `import { ${names(m, t).ui} } from "./${kebab(m.name)}";`).join("\n")}
+${[...worked].map((m) => `import { ${formulasName(m)} } from "${formulasModule(m)}";\n`).join("")}
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+/** Records, by their ids or as a query of them. */
+type Ids = number[] | SQLWrapper;
+
+/** A reference that a record requires while it fits a condition. */
+interface Need {
+  model: string;
+  by: string;
+  /** The records that point to these, whether they require it or not. */
+  pointing(tx: Tx, ids: Ids): { record: number; id: number; title: string }[];
+  /** Of these records, those that require it as they are now: the live ones, or those it is empty on, in the trash too. */
+  requiring(tx: Tx, records: number[], emptied: boolean): number[];
+}
+
+/** What pointed to records before they went. */
+interface Pointed {
+  need: Need;
+  record: number;
+  id: number;
+  title: string;
+}
+${
+  restores
+    ? `
+/** Of a record's list, what is there or comes back out of the trash with it. */
+function withRecord<R extends { deletedAt: Date | null; deletedWith: string | null }>(list: R[], own: string, root: string | null): R[] {
+  return list.filter((r) => !r.deletedAt || r.deletedWith === own || (root !== null && r.deletedWith === root));
+}
+`
+    : ""
+}
+const NEEDS: Need[] = [
+${entries.join("\n")}
+];
+
+/** Refuses with the facts when any of these records requires what it pointed to, naming the first of those. */
+function refuse(tx: Tx, pointed: Pointed[], emptied: boolean): void {
+  const left = NEEDS.flatMap((need) => {
+    const its = pointed.filter((x) => x.need === need);
+    const requiring = new Set<number>();
+    // In parts, within SQLite's limit on a statement's values.
+    for (let i = 0; i < its.length; i += 1000)
+      for (const id of need.requiring(tx, its.slice(i, i + 1000).map((x) => x.record), emptied)) requiring.add(id);
+    return its.filter((x) => requiring.has(x.record));
+  });
+  const first = left[0];
+  if (!first) return;
+  const { need: { model }, id, title } = first;
+  const ui: Record<string, { label: string; pluralLabel: string }> = { ${kinds.map((m) => `${m.name}: ${names(m, t).ui}`).join(", ")} };
+  const its = left.filter((x) => x.need.model === model && x.id === id);
+  const by = [...new Set(its.map((x) => x.need.by))].map((name) => ({
+    model: name,
+    label: ui[name]?.label ?? name,
+    plural: ui[name]?.pluralLabel ?? name,
+    from: model,
+    depth: 1,
+    count: new Set(its.filter((x) => x.need.by === name).map((x) => x.record)).size,
+  }));
+  throw new Conflict(\`in-use:\${JSON.stringify({ id, title, model, label: ui[model]?.label, with: by, loose: [], together: false, missing: [] })}\`);
+}
+
+const pointing = (tx: Tx, model: string, ids: Ids, by?: string[]): Pointed[] =>
+  NEEDS.filter((need) => need.model === model && (!by || by.includes(need.by))).flatMap((need) =>
+    need.pointing(tx, ids).map((r) => ({ need, ...r })),
+  );
+
+/** Refuses the move of these to the trash while a record that stays requires one of them; \`by\` looks at these kinds only. */
+export function keepNeeded(tx: Tx, model: string, ids: Ids, by?: string[]): void {
+  refuse(tx, pointing(tx, model, ids, by), false);
+}
+
+/** Before records go for good: what points to them. keepFilled looks again once they are gone. */
+export function whatNeeds(tx: Tx, going: [string, Ids][]): Pointed[] {
+  return going.flatMap(([model, ids]) => pointing(tx, model, ids));
+}
+
+/** Refuses the removal when it emptied a reference that a record, as it is left, requires. */
+export function keepFilled(tx: Tx, pointed: Pointed[]): void {
+  refuse(tx, pointed, true);
+}
+`;
+}
