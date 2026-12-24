@@ -12,7 +12,15 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { indexPage, type StaticPage, savePages, staticFrames, staticPages } from "./static.js";
+import {
+  indexPage,
+  notAnExport,
+  type StaticPage,
+  savePages,
+  staticFrames,
+  staticPages,
+  swapIn,
+} from "./static.js";
 
 const page = (id: string, route: string, kind: string) => ({ id, route, pattern: { kind } });
 
@@ -226,10 +234,60 @@ export const chromium = {
 
   test("an export of no pages, as older versions left, is replaced", async () => {
     mkdirSync(join(app, "old/frames/assets"), { recursive: true });
-    for (const file of ["index.html", "frames/frame.js"]) writeFileSync(join(app, "old", file), "");
+    writeFileSync(join(app, "old/index.html"), indexPage("Old", []));
+    writeFileSync(join(app, "old/frames/frame.js"), "");
     writeFileSync(join(app, "old/start.json"), '{ "frames": [] }');
     expect(await save("old")).toBe(0);
     expect(pages("old")).toContain("first");
+  });
+
+  /** An export of no pages with one thing changed or added: what is named as in the way. */
+  const inTheWay = (files: Record<string, string>) => {
+    const out = join(app, "folder");
+    rmSync(out, { recursive: true, force: true });
+    for (const [file, text] of Object.entries({
+      "index.html": indexPage("Old", []),
+      "frames/frame.js": "",
+      "start.json": '{ "frames": [] }',
+      ...files,
+    })) {
+      mkdirSync(join(out, file, ".."), { recursive: true });
+      writeFileSync(join(out, file), text);
+    }
+    return notAnExport(out)?.slice(out.length + 1);
+  };
+  const listing = (path: string) => JSON.stringify({ frames: [{ path }] });
+
+  test("a folder is an export only when it shows it", () => {
+    expect(inTheWay({})).toBeUndefined();
+    // Somebody's own page and an empty list do not make an export.
+    expect(inTheWay({ "index.html": "<title>Mine</title>" })).toBeDefined();
+    // The list names saved pages under frames/, nothing else.
+    for (const path of ["/notes.md", "/frames/notes.md", "/frames/../notes.html"])
+      expect(inTheWay({ "start.json": listing(path), "notes.md": "mine" })).toBeDefined();
+    expect(
+      inTheWay({ "start.json": listing("/frames/a.html"), "frames/a.html": "mine" }),
+    ).toBeDefined();
+    // Only the Finder's file is passed over, not a folder by its name.
+    expect(inTheWay({ ".DS_Store": "" })).toBeUndefined();
+    expect(inTheWay({ ".DS_Store/notes.md": "mine" })).toBe(".DS_Store");
+  });
+
+  test("without its runtime a folder is no export", () => {
+    const out = join(app, "bare");
+    mkdirSync(out);
+    writeFileSync(join(out, "index.html"), indexPage("Old", []));
+    writeFileSync(join(out, "start.json"), '{ "frames": [] }');
+    expect(notAnExport(out)).toBeDefined();
+  });
+
+  test("a swap that fails leaves the earlier export where it was", () => {
+    const out = join(app, "kept");
+    mkdirSync(out);
+    writeFileSync(join(out, "index.html"), "earlier");
+    expect(() => swapIn(join(app, "missing"), out, join(app, "aside"))).toThrow();
+    expect(readFileSync(join(out, "index.html"), "utf8")).toBe("earlier");
+    expect(existsSync(join(app, "aside"))).toBe(false);
   });
 
   test("no page saved is a failure, and the earlier export is there", async () => {

@@ -7,20 +7,23 @@
 // them in light and in dark and at common widths. Nothing is interactive: the look only.
 // Needs Playwright: the app's own (its smoke test has it), else one installed globally.
 import { spawn } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
+  rmdirSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { FRAME_RUNTIME } from "./frame-runtime.js";
 import { answersOnIpv6, devServer, type Io } from "./io.js";
 import { RECORD_PROBE } from "./preview-discovery.js";
@@ -35,6 +38,9 @@ export interface Frame {
   state?: "empty" | "errors" | "dialog";
   discoverFrom?: string;
 }
+
+/** How every saved page calls its runtime, and so what says a file is one. */
+const RUNTIME_TAG = '<script src="frame.js" defer></script>';
 
 /** A search no record matches, for the list with nothing found. */
 const NOTHING = "smithable-static-nothing";
@@ -292,7 +298,7 @@ export async function savePages(
       .replace(/\ssrcset="[^"]*"/g, "")
       .replace(
         "</head>",
-        `<link rel="stylesheet" href="${sheets.get(hash)}"><script src="frame.js" defer></script></head>`,
+        `<link rel="stylesheet" href="${sheets.get(hash)}">${RUNTIME_TAG}</head>`,
       );
     writeFileSync(join(out, "frames", file), body);
     // The page's own title names the frame; a state is said after it.
@@ -431,20 +437,42 @@ interface StaticBrowser {
 }
 
 /**
+ * The pages an earlier export in `out` saved, when the folder shows that it is one: its index
+ * page, its runtime, and a start.json that lists only saved pages. Undefined otherwise. An export
+ * of no pages (older versions left one) has all three.
+ */
+function exportedPages(out: string): string[] | undefined {
+  /** A plain file's text: a link or a folder by that name is nothing of an export's. */
+  const read = (file: string) =>
+    lstatSync(join(out, file)).isFile() ? readFileSync(join(out, file), "utf8") : undefined;
+  try {
+    if (!read("index.html")?.includes(": the pages</title>")) return undefined;
+    if (read("frames/frame.js") === undefined) return undefined;
+    const start = JSON.parse(read("start.json") ?? "");
+    const pages: string[] = [];
+    for (const frame of start.frames) {
+      const file = /^\/(frames\/[^/\\]+\.html)$/.exec(frame.path)?.[1];
+      if (!file || (existsSync(join(out, file)) && !read(file)?.includes(RUNTIME_TAG)))
+        return undefined;
+      pages.push(file);
+    }
+    return pages;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * What stands in the way of replacing `out`: the first file in it that an earlier export did not
- * write, or `out` itself when it is no folder. Undefined when it is absent, empty or only an
- * export: its index page, its start.json, and under frames/ the pages start.json lists and what
- * they use.
+ * write, or `out` itself when it is no folder. Undefined when it is absent, holds no file, or is
+ * only an export: its index page, its start.json, and under frames/ the pages start.json lists and
+ * what they use.
  */
 export function notAnExport(out: string): string | undefined {
   if (!existsSync(out)) return undefined;
   if (!statSync(out).isDirectory()) return out;
-  let pages: string[] | undefined;
-  try {
-    const start = JSON.parse(readFileSync(join(out, "start.json"), "utf8"));
-    pages = start.frames.map((frame: { path: string }) => frame.path.slice(1));
-  } catch {}
-  // Without its list of pages nothing in the folder is known to be an export's.
+  const pages = exportedPages(out);
+  // In a folder that is not shown to be an export, no file is known to be one's.
   const own = (path: string) =>
     pages !== undefined &&
     (["index.html", "start.json", "frames/frame.js", ...pages].includes(path) ||
@@ -453,7 +481,7 @@ export function notAnExport(out: string): string | undefined {
     for (const entry of readdirSync(join(out, folder), { withFileTypes: true })) {
       const path = folder ? `${folder}/${entry.name}` : entry.name;
       // The Finder's own file, there once somebody has looked at the folder.
-      if (entry.name === ".DS_Store") continue;
+      if (entry.name === ".DS_Store" && entry.isFile()) continue;
       if (entry.isDirectory() && (path === "frames" || path === "frames/assets")) {
         const found = look(path);
         if (found) return found;
@@ -464,10 +492,12 @@ export function notAnExport(out: string): string | undefined {
   return look("");
 }
 
-/** Puts the folder `fresh` where `out` is; when that fails, what was there is back. */
-function swapIn(fresh: string, out: string) {
+/**
+ * Puts the folder `fresh` where `out` is, by way of `old`; when that fails, what was there is
+ * back.
+ */
+export function swapIn(fresh: string, out: string, old: string) {
   if (!existsSync(out)) return renameSync(fresh, out);
-  const old = `${fresh}-old`;
   renameSync(out, old);
   try {
     renameSync(fresh, out);
@@ -516,12 +546,16 @@ export async function staticPages(
     return found !== undefined;
   };
   if (refused()) return 1;
-  // Saved beside the folder and put in its place when done: until then an earlier export stays.
-  const fresh = `${out}.new-${randomUUID().slice(0, 8)}`;
   const started = await startApp(app, io, (base) => io.out(`Starting the app at ${base}…\n`));
   if (!started) return 1;
   const { base } = started;
+  // Saved beside the folder and put in its place when done: until then an earlier export stays.
+  // The folder worked in is made here, so that nothing else is ever removed with it.
+  let work: string | undefined;
   try {
+    mkdirSync(dirname(out), { recursive: true });
+    work = mkdtempSync(`${out}.new-`);
+    const fresh = join(work, "export");
     const browser = await chromium.launch();
     try {
       const page = await browser.newPage({ viewport: { width: 1280, height: 820 } });
@@ -555,7 +589,7 @@ export async function staticPages(
       writeFileSync(join(fresh, "index.html"), indexPage(ir.app.name, saved.frames));
       // Looked at again: saving takes a while, and a file may have been put there meanwhile.
       if (refused()) return 1;
-      swapIn(fresh, out);
+      swapIn(fresh, out, join(work, "old"));
       io.out(
         `Saved ${saved.frames.length} pages and ${saved.assets} files into ${out} (as ${role}). Open ${join(out, "index.html")}.\n`,
       );
@@ -566,7 +600,13 @@ export async function staticPages(
     }
   } finally {
     started.stop();
-    rmSync(fresh, { recursive: true, force: true });
+    if (work) {
+      rmSync(join(work, "export"), { recursive: true, force: true });
+      // Not with what is in it: an earlier export that could not be put back stays there.
+      try {
+        rmdirSync(work);
+      } catch {}
+    }
   }
 }
 
