@@ -75,12 +75,26 @@ export function withoutUnwritten<
       step: { op: action.op, args: action.args },
     };
   });
-  // A part the answer itself leaves to the action, by its name, is not said a second time. It is
-  // that action and nothing else only by its name alone or in its own words.
-  const own = list(answer.leaves).map((leaf) => {
+  // What is built goes by "at" (buildOf), so that says which action a piece of work is for, and
+  // without it the steps do: its words may only mention one.
+  const work = workOf(answer);
+  const placed = work.map(({ at, steps = [] }) =>
+    parts.filter(({ at: place, name }) =>
+      at ? at === place || at === name : steps.some(({ args }) => args.action === name),
+    ),
+  );
+  // A part the answer itself leaves to the action is not said a second time. It is that action and
+  // nothing else only where its work for that part, by number, is the action, or by the action's
+  // name alone or in its own words.
+  const own = list(answer.leaves).map((leaf, i) => {
     const { wants, why } = (leaf ?? {}) as { wants?: unknown; why?: unknown };
     const words = wordsOf(`${wants} ${why}`);
-    const same = parts.filter((part) => wants === part.name || sameWords(`${wants}`, part.wants));
+    const same = parts.filter(
+      (part) =>
+        wants === part.name ||
+        sameWords(`${wants}`, part.wants) ||
+        work.some((item, w) => item.for?.includes(i + 1) && placed[w]?.includes(part)),
+    );
     const itself = same.length > 0;
     return {
       leaf,
@@ -89,20 +103,21 @@ export function withoutUnwritten<
     };
   });
   const unsaid = parts.filter((part) => !own.some(({ names }) => names.includes(part)));
-  // Its work for one action is no work for another it leaves. What is built goes by "at" (buildOf),
-  // so that says which one it is for, and without it the steps do: its words may only mention one.
-  const work = workOf(answer);
-  const placed = work.map(({ at, steps = [] }) =>
-    parts.filter(({ at: place, name }) =>
-      at ? at === place || at === name : steps.some(({ args }) => args.action === name),
-    ),
-  );
+  // Its work for one action is no work for another it leaves.
   const homeless = parts.filter((part) => !placed.some((names) => names.includes(part)));
+  /** Where in `leaves` an action is told; undefined where a part only mentions it. */
+  const placeOf = (part: (typeof parts)[number]) => {
+    const said = own.flatMap(({ itself, names }, i) =>
+      itself && names.includes(part) ? [i + 1] : [],
+    );
+    if (said.length) return { for: said };
+    return unsaid.includes(part) ? { for: [own.length + unsaid.indexOf(part) + 1] } : {};
+  };
   // Work that says no place is for the action only where nothing else is left.
   const told =
     parts.length === 1 && !unsaid.length && work.some(({ at }, i) => !at && !placed[i]?.length);
-  // No work says which part it is for, so a build is sure to leave nothing out only where one action
-  // is all that is left.
+  // Where the answer's own work has no numbers, a build is sure to leave nothing out only where one
+  // action is all that is left.
   const uncovered = parts.length > 1 || own.some(({ itself }) => !itself);
   const gone = new Set([...actions, ...dropped.map(({ step }) => step)].map(({ op }) => op));
   return {
@@ -118,7 +133,7 @@ export function withoutUnwritten<
     leaves: [
       ...own.map(({ leaf, names }) => {
         const lost = names.map((part) => part.with).join("");
-        return lost || (uncovered && names.length)
+        return lost
           ? {
               ...(leaf as object),
               why: `${(leaf as { why?: unknown }).why ?? ""}${lost}`,
@@ -127,21 +142,26 @@ export function withoutUnwritten<
           : leaf;
       }),
       ...unsaid.map((part) => ({
-        wants: part.wants,
+        // Two actions said in the same words are two parts.
+        wants: unsaid.some((other) => other !== part && sameWords(other.wants, part.wants))
+          ? `${part.wants} (${part.name})`
+          : part.wants,
         why: `It needs code that nobody has written yet: Smithable has no step of its own for it.${part.with}`,
         // Built alone, the action would have nothing that runs it.
-        ...(part.with || uncovered ? { short: true } : {}),
+        ...(part.with ? { short: true } : {}),
       })),
     ],
     work: [
       ...work,
       // Where its code goes and the step that adds it are for building the rest.
-      ...(told ? [] : homeless).map(({ wants, at, step }) => ({
-        does: wants,
+      ...(told ? [] : homeless).map((part) => ({
+        does: part.wants,
         place: "action",
-        at,
-        steps: [step],
+        at: part.at,
+        steps: [part.step],
+        ...placeOf(part),
       })),
     ],
+    ...(uncovered ? { unsure: true } : {}),
   };
 }

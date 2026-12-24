@@ -437,7 +437,9 @@ describe("building the rest (honest-plan.md §3)", () => {
     const prompt = (builds?: boolean) =>
       promptFor({ location: "eu" }, slice, undefined, undefined, builds);
     expect(prompt().system).not.toContain('"at"');
+    expect(prompt().system).not.toContain('"for"');
     expect(prompt(true).system).toContain('"at"');
+    expect(prompt(true).system).toContain('"for"');
     expect(prompt(true).operations.map(({ name }) => name)).toContain("addCustomPage");
     const { work } = namedAfter(NOTHING_NAMED, { leaves: [route], work: [plan] }, []);
     expect(work).toEqual([plan]);

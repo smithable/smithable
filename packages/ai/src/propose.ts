@@ -151,7 +151,7 @@ Use the exact names of models, fields and pages from the app. New names are came
 Field types (shorthand): string, text, email, phone, url, int, decimal, money, bool, date, datetime; choices as "a | b | c"; a reference to another model as "Customer"; a list of related records as "Order[]". A year on its own is a string, not an int, which is shown as 2,026. Append ! for required, add "unique", and "= value" for a default: "email! unique", "int = 60".`;
 
 /** Said only where a coder can write the code: where each piece of it goes (honest-plan.md §4). */
-const BUILDS = `Each "work" also says where its code goes, so that it can be built: "at", the name of the query, action or page as "query:<name>", "action:<name>" or "page:<name>", or "hooks" for hooks; and, when the app has no such part yet, "steps": the operations that add it and show it, in the form of "operations", only addQuery (with an addTile of measure "query" that shows it), addAction without "on", "merge" or "split" (with the input it needs), and addCustomPage. "steps" are never part of "operations".`;
+const BUILDS = `Each "work" also says where its code goes, so that it can be built: "at", the name of the query, action or page as "query:<name>", "action:<name>" or "page:<name>", or "hooks" for hooks; and, when the app has no such part yet, "steps": the operations that add it and show it, in the form of "operations", only addQuery (with an addTile of measure "query" that shows it), addAction without "on", "merge" or "split" (with the input it needs), and addCustomPage. "steps" are never part of "operations". And it says which parts it does: "for", their places in this answer's "leaves", counted from 1 ([1] for the first), whatever numbers an earlier answer had. A part that one of the places can do has work of its own, or is in the "for" of work that does several.`;
 
 /**
  * The operations a model may propose: the project's, its plugins' included, but the whole-file
@@ -281,6 +281,7 @@ export function answerSchema(operations: AnyOperation[], strict = true, builds =
               ? {
                   at: { type: "string" },
                   steps: { type: "array", items: itemOf(operations.filter(makesPlace)) },
+                  for: { type: "array", items: { type: "integer" } },
                 }
               : {}),
           },
