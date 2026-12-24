@@ -99,3 +99,23 @@ export const z5 = (request: Request) => {
   if ((request.headers.get("origin") ?? "") !== "https://example.com") throw new Error("unknown site");
   return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } });
 };
+export const turnedAwayElse = (request: Request, allowed: string[]) => {
+  if (!allowed.includes(request.headers.get("origin") ?? "")) {
+    return new Response(null, { status: 403 });
+  } else {
+    return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } });
+  }
+};
+// One that may read and not write: it is on the first list.
+export const twoLists = (request: Request, readers: string[], writers: string[]) => {
+  if (!readers.includes(request.headers.get("origin") ?? "")) return new Response(null, { status: 403 });
+  if (!writers.includes(request.headers.get("origin") ?? "")) return new Response("read only", { status: 403, headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } });
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } });
+};
+export const twoSites = (request: Request) => {
+  if (request.headers.get("origin") !== "https://example.com") {
+    if (request.headers.get("origin") !== "https://example.org") return new Response(null, { status: 403 });
+    return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } });
+  }
+  return new Response("x");
+};
