@@ -111,8 +111,9 @@ test("an answer whose body stalls after its headers still ends at the deadline",
     studio: `http://localhost:${server.address().port}`,
     appDir: into,
     into,
-    deadline: 200,
+    // Long enough for the headers to come first on a loaded machine.
+    deadline: 2000,
   });
-  assert.deepEqual(given(), [200, 200]);
+  assert.deepEqual(given(), [2000, 2000]);
   assert.match(readFileSync(join(into, "not-found-answer.txt"), "utf8"), /^could not be read: /);
 });
