@@ -177,7 +177,7 @@ export function TrashTable<R extends Trashed>({
   onOpen: (row: R) => void;
 }) {
   const [selected, setSelected] = useState<Set<number>>(new Set());
-  // A restore refused because a live record has taken a unique value since.
+  // A restore refused because a live record has taken a unique value since, or what Empty trash left.
   const [refused, setRefused] = useState<string>();
   const confirm = useRef<HTMLDialogElement>(null);
   const chosen = rows.filter((row) => selected.has(row.id));
@@ -289,9 +289,24 @@ export function TrashTable<R extends Trashed>({
         title={w.emptyTrashConfirm(rows.length)}
         action={w.emptyTrash}
         onConfirm={async () => {
-          await erase(rows.map((row) => row.id));
+          try {
+            const r = await erase(rows.map((row) => row.id));
+            setRefused(
+              r.skipped
+                ? w.counted(
+                    r.deleted,
+                    ui.label.toLowerCase(),
+                    ui.pluralLabel.toLowerCase(),
+                    w.deletedVerb,
+                    r.skipped,
+                  )
+                : undefined,
+            );
+            await done();
+          } catch (error) {
+            setRefused(refusalText(error, w.somethingWentWrong, { label: ui.label }));
+          }
           confirm.current?.close();
-          await done();
         }}
       />
     </div>

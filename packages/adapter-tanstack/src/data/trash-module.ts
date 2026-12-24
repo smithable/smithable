@@ -9,12 +9,12 @@ import { HEADER, modelNamed, names, references, type Texts } from "../shared.js"
  * is pointed to by nothing (docs/design/delete-together.md).
  */
 export function trashModule(ir: SpecIR, t: Texts): string {
-  // How far a model's required references reach: Customer 0, Order 1, OrderLine 2.
+  // How far a model's required references reach, those required by a condition too: Customer 0, Order 1, OrderLine 2.
   const reach = (name: string, path: string[]): number =>
     Math.max(
       0,
       ...references(modelNamed(ir, name))
-        .filter((f) => f.required && !path.includes(f.type.model))
+        .filter((f) => (f.required || f.requiredWhen) && !path.includes(f.type.model))
         .map((f) => 1 + reach(f.type.model, [...path, f.type.model])),
     );
   const models = ir.models

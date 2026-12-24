@@ -36,6 +36,7 @@ import {
 } from "./auth.js";
 import { calculatorFiles } from "./calculators.js";
 import { cardModule, cardRoute, cardServerFnModule } from "./card.js";
+import { neededModels, neededModule } from "./data/needed.js";
 import { dataModule, isMarkdown, modelModule, modelSchemaModule, trashModule } from "./data.js";
 import { doorModule, doorRoutes, peopleModule, samplePeople } from "./dev-door.js";
 import { examplesTest } from "./examples.js";
@@ -1125,6 +1126,9 @@ const SECTION_GENERATORS: SectionGenerator[] = [
       // The daily emptying of the trash, in the order the models point to each other.
       ...(ir.models.some((m) => m.trash)
         ? [generated("src/generated/trash.server.ts", trashModule(ir, t))]
+        : []),
+      ...(neededModels(ir).length
+        ? [generated("src/generated/needed.server.ts", neededModule(ir, t))]
         : []),
       ...(ir.models.length
         ? [
