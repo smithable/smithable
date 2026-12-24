@@ -1,0 +1,6 @@
+{
+  "name": "@smithable/logo-lab",
+  "private": true,
+  "type": "module",
+  "description": "An experiment: logos drawn by rule from an app's name, description and a seed (docs/design/logo-generator.md)."
+}

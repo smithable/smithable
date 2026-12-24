@@ -1,0 +1,63 @@
+// Names to try the lab on: the example apps, and trades a small business would bring.
+export const BRIEFS = {
+  examples: [
+    "Stillwater Yoga|Class schedule and online booking for a small yoga studio.",
+    "Harbour Cuts|Appointments with a small barbershop's barbers, booked online by their time.",
+    "Kiosken|Food truck pickup.",
+    "Northshore Joinery|A small builder's site and enquiry book.",
+    "Alder Quay|A restaurant with a public menu, service hours and table reservations.",
+    "Torget|Buy and sell second-hand things in your neighborhood.",
+  ],
+  examples2: [
+    "Northbay Accounting|An office-based firm's own site, what it does for its clients.",
+    "Acme CRM|Lightweight CRM for a small B2B sales team.",
+    "Invoicely|Simple invoicing for freelancers.",
+    "Fairweather Painters|A painter's jobs by surface, and the enquiries followed up.",
+    "Foldmark|Plan a software release from scope to handoff to release note.",
+    "Fallowglass Workshop|A repair workshop's public guides and classes, member bookings.",
+  ],
+  trades: [
+    "Ember & Oak|A wood-fired grill and smokehouse",
+    "Foxglove|A florist and garden shop",
+    "Sockerbiten|Bageri med tårtor, choklad och godis",
+    "Fjällstugan|Stuga och tält för vandring i fjällen",
+    "Pixel Foundry|Game studio making arcade games",
+    "Swift Parcel|Same-day courier deliveries",
+  ],
+  trades2: [
+    "Moonbrew Coffee|Specialty coffee roastery",
+    "Paws & Co|Dog daycare and grooming",
+    "Vinterland|Skidor och snö för hela familjen",
+    "Padel Point|Book a padel court",
+    "Vesper|",
+    "Brightlane|Consulting for growing teams",
+  ],
+};
+
+/** Logos worth showing: recipe | seed | name | description. */
+export const GALLERY = [
+  "aflame|3|Eldhuset|grill",
+  "swap|1|Barber Billy|barber",
+  "swap|1|Moonbrew|coffee",
+  "swap|1|Foxglove|florist",
+  "sunset|1|Alptrail|tent camping",
+  "waterline|1|Stillwater Yoga|yoga by the lake",
+  "drip|1|Honeypot|honey",
+  "frost|1|Vinterland|ski",
+  "perch|2|Katthemmet|katter",
+  "perch|1|Swift Parcel|courier",
+  "swap|2|Vinyl Room|music",
+  "arch|1|Kiosken|food truck",
+  "badge|1|Moonbrew Coffee|coffee",
+  "badge|3|Harbour Cuts|barber",
+  "plate|2|Foxglove|florist",
+  "symbol-beside|7|Stillwater Yoga|yoga studio",
+  "overlap|7|Harbour Cuts|barber",
+  "symbol-beside|1|Swift Parcel|courier",
+  "facet|7|Vesper|",
+  "speed|7|Padel Point|padel",
+  "symbol-above|4|Foxglove|",
+  "rosette|7|Brightlane|",
+  "bleed|7|Kiosken|food truck",
+  "letter-symbol|1|Pixel Foundry|arcade games",
+];

@@ -216,6 +216,8 @@ importers:
         specifier: 5.0.2
         version: 5.0.2(@types/node@26.6.12)(vite@8.3.1(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1))
 
+  apps/logo-lab: {}
+
   apps/studio:
     dependencies:
       '@codemirror/autocomplete':
