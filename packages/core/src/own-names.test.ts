@@ -92,6 +92,7 @@ test.each([
   ["Other", "OtherItem"],
   ["Page", "WebPage"],
   ["Pages", "WebPage"],
+  ["Read", "Reading"],
 ])("a model named %s is refused with a name to use", (name, better) => {
   expect(errors(model(name))).toEqual([refused(name, better)]);
   expect(errors(model(better))).toEqual([]);

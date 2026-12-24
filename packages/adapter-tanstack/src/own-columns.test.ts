@@ -9,7 +9,7 @@ const EVERY = ["id", "createdAt", "updatedAt"];
 function columns(flags: string, signIn: boolean, rest = "") {
   const ir = validateSpec({
     path: "smithable.yml",
-    text: `smithable: 0.1\napp: { name: Shop }\nmodels:\n  Item: { ${flags}fields: { name: string!, total: money! } }\npages:\n  items: { crud: Item }\n${rest}`,
+    text: `smithable: 0.1\napp: { name: Shop, currency: EUR }\nmodels:\n  Item: { ${flags}fields: { name: string!, total: money! } }\npages:\n  items: { crud: Item }\n${rest}`,
   }).ir as SpecIR;
   const text = `smithableAuth: 0.1\n${signIn ? "signIn: { providers: [google] }\ndefaultAccess: shared\n" : "signIn: none\n"}`;
   const auth = validateAuth({ path: "smithable.auth.yml", text }, ir).auth as AuthIR;

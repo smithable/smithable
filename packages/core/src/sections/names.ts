@@ -119,6 +119,7 @@ const OWN_MODELS = {
     Other: "OtherItem",
     Page: "WebPage",
     Pages: "WebPage",
+    Read: "Reading",
   },
   signIn: { Activity: "ActivityEntry", MyTime: "TimeEntry", Roles: "PersonRole" },
   assistant: { Ask: "Question" },
