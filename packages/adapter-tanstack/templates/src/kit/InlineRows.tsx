@@ -2,7 +2,7 @@
 // (`record.lists: { lines: inline }`): a row per record with its fields as inputs, computed
 // fields shown, an empty row at the end to add one. Each row saves on its own, through the
 // related model's own create, change and delete, when the focus leaves it or on Enter.
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "#/components/ui/button";
 import {
   Table,
@@ -144,6 +144,8 @@ function InlineRow({
   hasRemove?: boolean;
   options?: Options;
 }) {
+  // The row's own: two lists on a page may show the same record, and each has an empty row.
+  const id = useId();
   const start = (): Inputs =>
     Object.fromEntries(
       fields
@@ -188,10 +190,12 @@ function InlineRow({
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) void commit();
         }}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && (e.target as HTMLElement).tagName !== "TEXTAREA") {
-            e.preventDefault();
-            void commit();
-          }
+          // Enter that a field has used (a choice picked in its list) saves nothing yet, and on a
+          // button it presses the button.
+          if (e.key !== "Enter" || e.defaultPrevented) return;
+          if (["TEXTAREA", "BUTTON"].includes((e.target as HTMLElement).tagName)) return;
+          e.preventDefault();
+          void commit();
         }}
       >
         {fields.map((f) => (
@@ -209,16 +213,12 @@ function InlineRow({
               )
             ) : save ? (
               <>
-                <label
-                  htmlFor={`${row ? row.id : "new"}-${f.name}`}
-                  id={`${row ? row.id : "new"}-${f.name}-label`}
-                  className="sr-only"
-                >
+                <label htmlFor={`${id}-${f.name}`} id={`${id}-${f.name}-label`} className="sr-only">
                   {f.label}
                 </label>
                 <FieldInput
                   field={f}
-                  id={`${row ? row.id : "new"}-${f.name}`}
+                  id={`${id}-${f.name}`}
                   value={inputs[f.name] ?? ""}
                   invalid={Boolean(error)}
                   options={options}
