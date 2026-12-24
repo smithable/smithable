@@ -131,6 +131,64 @@ function readMarker(path: string): OpMarker | undefined {
 }
 
 /**
+ * Keeps the working tree as it is, new files too (ignored ones not), as a commit on `ref`, whose
+ * second parent holds what was staged. False when it could not, or the ref is there already.
+ */
+function keepTree(dir: string, ref: string, base: string, what: string): boolean {
+  const gitDir = git(dir, ["rev-parse", "--absolute-git-dir"]);
+  if (!gitDir.ok) return false;
+  const index = join(gitDir.out, `smithable-keep-${ref.split("/").at(-1)}.index`);
+  const env = { GIT_INDEX_FILE: index };
+  try {
+    if (!git(dir, ["read-tree", base], env).ok || !git(dir, ["add", "-A", "--", "."], env).ok)
+      return false;
+    const tree = git(dir, ["write-tree"], env);
+    // The real index too, as a second parent: a staged version differs from the file's.
+    const staged = git(dir, ["write-tree"]);
+    if (!tree.ok || !staged.ok) return false;
+    const indexCommit = git(dir, [
+      "commit-tree",
+      staged.out,
+      "-p",
+      base,
+      "-m",
+      `smithable: the staged files of ${what}`,
+    ]);
+    if (!indexCommit.ok) return false;
+    const commit = git(dir, [
+      "commit-tree",
+      tree.out,
+      "-p",
+      base,
+      "-p",
+      indexCommit.out,
+      "-m",
+      `smithable: the files of ${what}`,
+    ]);
+    // Created only, never moved: "" as the old value refuses an existing ref.
+    return commit.ok && git(dir, ["update-ref", ref, commit.out, ""]).ok;
+  } finally {
+    rmSync(index, { force: true });
+  }
+}
+
+/**
+ * Before a failed change's files are put back: the tree as it is, with what anyone else wrote
+ * while the change ran, kept on a ref of its own. The ref, "" when nothing differs from the last
+ * commit, or undefined when it could not be kept.
+ */
+export function keepFailed(dir: string, id: string): string | undefined {
+  const status = git(dir, ["status", "--porcelain"]);
+  const head = git(dir, ["rev-parse", "HEAD"]);
+  if (!status.ok || !head.ok) return undefined;
+  if (!status.out) return "";
+  const ref = `refs/smithable/failed/${id}`;
+  return keepTree(dir, ref, head.out, `a change that failed (${id}), as they were`)
+    ? ref
+    : undefined;
+}
+
+/**
  * Puts back a change that was cut off, when one was: called by the next change under the
  * project's lock, so no change is still running. Returns what it did, to be said, or undefined.
  */
@@ -184,42 +242,10 @@ export function recoverCutOff(dir: string): string | undefined {
   if (files.length > 0) {
     // The tree as found (someone may have edited since the kill), kept on a ref of its own.
     const ref = `refs/smithable/cut-off/${marker.id}`;
-    const index = join(path, "..", `smithable-cut-off-${marker.id}.index`);
-    const env = { GIT_INDEX_FILE: index };
     // A recovery cut off in turn already kept the files as first found: that ref stays.
     const kept =
       refExists(ref) ||
-      (git(dir, ["read-tree", "HEAD"], env).ok &&
-        git(dir, ["add", "-A", "--", "."], env).ok &&
-        (() => {
-          const tree = git(dir, ["write-tree"], env);
-          if (!tree.ok) return false;
-          // The real index too, as a second parent: a staged version differs from the file's.
-          const staged = git(dir, ["write-tree"]);
-          if (!staged.ok) return false;
-          const indexCommit = git(dir, [
-            "commit-tree",
-            staged.out,
-            "-p",
-            marker.base,
-            "-m",
-            `smithable: the staged files of a change cut off (${marker.id}), as found`,
-          ]);
-          if (!indexCommit.ok) return false;
-          const commit = git(dir, [
-            "commit-tree",
-            tree.out,
-            "-p",
-            marker.base,
-            "-p",
-            indexCommit.out,
-            "-m",
-            `smithable: the files of a change cut off (${marker.id}), as found`,
-          ]);
-          // Created only, never moved: "" as the old value refuses an existing ref.
-          return commit.ok && git(dir, ["update-ref", ref, commit.out, ""]).ok;
-        })());
-    rmSync(index, { force: true });
+      keepTree(dir, ref, marker.base, `a change cut off (${marker.id}), as found`);
     // Nothing is put back that could not be kept first.
     if (!kept)
       return "A change was cut off before it finished, and its files could not be kept aside, so they were left as they are. Commit or discard them to continue.";
