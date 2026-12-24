@@ -203,11 +203,15 @@ export function standardActionServer(
     const scalar = field.type.kind === "scalar" ? field.type.name : field.type.kind;
     if ("asked" in v) {
       const stored = dataKey(field);
-      const name = JSON.stringify(key === v.field ? stored : `${target.name}.${stored}`);
+      const own = key === v.field;
+      const name = JSON.stringify(own ? stored : `${target.name}.${stored}`);
       if (!timed(action, ir)) return `${stored}: asked[${name}],`;
       // Nobody asked: as if the action did not name it, so no key at all (an empty one would hide a
-      // default from the rules). A copy carries over what copies do.
-      return action.copy && !field.byApp && copied(model).includes(stored)
+      // default from the rules). A copy carries over what copies do, and an edit needs something to save.
+      const kept = action.copy
+        ? !field.byApp && copied(model).includes(stored)
+        : action.set.every((x) => "asked" in x);
+      return own && kept
         ? `${stored}: asked ? asked[${name}] : row.${stored},`
         : `...(asked && { ${stored}: asked[${name}] }),`;
     }

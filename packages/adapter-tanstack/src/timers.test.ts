@@ -256,9 +256,13 @@ actions:
   remindLater:
     on: Invoice
     set: { dueOn: }
+  review:
+    on: Invoice
+    set: { dueOn: }
 timers:
   overdue: { on: Invoice, at: 7 days after dueOn, run: markOverdue }
   monthly: { on: Invoice, cron: "0 8 1 * *", run: again }
+  yearly: { on: Invoice, cron: "0 8 1 1 *", run: review }
 `,
   }).ir as SpecIR;
   const auth = validateAuth(
@@ -278,6 +282,10 @@ timers:
   expect(overdue).toContain('...(asked && { clientId: asked["clientId"] }),');
   expect(overdue).toContain('...(asked && { text: asked["Note.text"] }),');
   expect(file("src/generated/actions/again.server.ts")).toContain(
+    'dueOn: asked ? asked["dueOn"] : row.dueOn,',
+  );
+  // One that only asks has the record's own value to save: an update of nothing is an error.
+  expect(file("src/generated/actions/review.server.ts")).toContain(
     'dueOn: asked ? asked["dueOn"] : row.dueOn,',
   );
   // The timers load the dialog before the models' own modules are ready.
