@@ -384,6 +384,19 @@ function readTimer(
         );
         return undefined;
       }
+      const needs = action.input.filter((f) => f.required).map((f) => f.name);
+      if (needs.length) {
+        ctx.error(
+          at("run"),
+          "invalid-timer",
+          `${capitalize(where)} runs "${run}", which cannot run without its ${needs.map((n) => `"${n}"`).join(" and ")}; a timer has nobody to ask. Let it run a custom action that requires no input.`,
+          undefined,
+          plain(
+            `cannot run ${run}, because it asks for something first and a timer has nobody to ask; choose an action that needs no input.`,
+          ),
+        );
+        return undefined;
+      }
     } else if (!model) {
       ctx.error(
         at("run"),
