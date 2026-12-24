@@ -3,6 +3,7 @@
   "references": [
     { "path": "packages/core" },
     { "path": "packages/adapter-tanstack" },
+    { "path": "packages/adapter-tanstack/tsconfig.test.json" },
     { "path": "packages/index" },
     { "path": "packages/ai" },
     { "path": "packages/cli" },
