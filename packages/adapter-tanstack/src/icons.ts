@@ -77,6 +77,36 @@ export function tilePixels(size: number, letters: string): Uint8Array {
   return pixels;
 }
 
+/**
+ * The same letters as an Android vector's path, centred in a square of `size`, at most `width`
+ * wide; a rounded square for initials the bitmap cannot draw.
+ */
+export function tilePath(letters: string, size: number, width: number): string {
+  const glyphs = [...drawable(letters)].map((c) => FONT[c] as number[]);
+  const at = (n: number) => String(Number(n.toFixed(3)));
+  if (!glyphs.length) {
+    const r = width / 5;
+    const side = at(width - 2 * r);
+    const arc = (x: number, y: number) => `a${at(r)},${at(r)} 0 0 1 ${at(x)},${at(y)}`;
+    return `M${at((size - width) / 2 + r)},${at((size - width) / 2)}h${side}${arc(r, r)}v${side}${arc(-r, r)}h-${side}${arc(-r, -r)}v-${side}${arc(r, -r)}z`;
+  }
+  const columns = glyphs.length * 6 - 1;
+  const cell = width / Math.max(columns, 7);
+  const left = (size - columns * cell) / 2;
+  const top = (size - 7 * cell) / 2;
+  // A rectangle for each run of a row, a little into the next row so no seam shows between them.
+  return glyphs
+    .flatMap((rows, g) =>
+      rows.flatMap((bits, y) =>
+        [...bits.toString(2).padStart(5, "0").matchAll(/1+/g)].map((run) => {
+          const w = at(run[0].length * cell);
+          return `M${at(left + (g * 6 + run.index) * cell)},${at(top + y * cell)}h${w}v${at(cell * 1.05)}h-${w}z`;
+        }),
+      ),
+    )
+    .join("");
+}
+
 const CRC = Array.from({ length: 256 }, (_, n) => {
   let c = n;
   for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;

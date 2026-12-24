@@ -1,0 +1,2 @@
+- Every app can be added to a phone's or computer's home screen and opens there as an app of its own, with its name, colours and icon. Until now only apps with push notifications could.
+- `smithable android --url <address>` writes an Android project that opens the published app full screen, for Google Play or to install by hand; `--fingerprint` writes the file that proves the app and the site belong together.

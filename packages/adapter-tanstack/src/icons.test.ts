@@ -1,5 +1,13 @@
 import { expect, test } from "vitest";
-import { drawable, ICON_SIZES, iconRoute, iconsModule, png, tilePixels } from "./icons.js";
+import {
+  drawable,
+  ICON_SIZES,
+  iconRoute,
+  iconsModule,
+  png,
+  tilePath,
+  tilePixels,
+} from "./icons.js";
 
 // The test runs in Node; the engine itself imports nothing of it.
 const { crc32, inflateSync } = process.getBuiltinModule("node:zlib");
@@ -61,4 +69,20 @@ test("the module holds each size, and each route answers its own path", () => {
   for (const path of Object.keys(ICON_SIZES)) expect(module).toContain(`"${path}"`);
   expect(module).toContain('"Content-Type": "image/png"');
   expect(iconRoute("/icon-192.png")).toContain('createFileRoute("/icon-192.png")');
+});
+
+test("the maskable icon's letters stay inside the circle a launcher may cut, 40% of the side", () => {
+  for (const letters of ["W", "WM"]) {
+    let far = 0;
+    for (const [i, on] of tilePixels(512, letters).entries())
+      if (on) far = Math.max(far, Math.hypot((i % 512) - 256, Math.floor(i / 512) - 256));
+    expect(far).toBeLessThan(512 * 0.4);
+  }
+});
+
+test("the tile as an Android path: a rectangle for each run of the letters, else a rounded square", () => {
+  // I is one row of three, five of one, one of three.
+  expect(tilePath("I", 24, 14).match(/M/g)).toHaveLength(7);
+  expect(tilePath("I", 24, 14)).toMatch(/^M9,5h6v2\.1h-6z/);
+  expect(tilePath("مر", 24, 20)).toMatch(/^M6,2h12a4,4 /);
 });

@@ -181,7 +181,8 @@ export function rootRoute(
   // Browser push (notifications.md §4): the Notifications part under the person's name.
   const pushing = pushEntries(ir, auth).length > 0;
   // A home screen's icon: a raster logo as it is, else the tile's PNG (an SVG is not taken there).
-  const touchIcon = t.logoSrc && !t.logoSrc.endsWith(".svg") ? t.logoSrc : "/apple-touch-icon.png";
+  const touchIcon =
+    t.logoSrc && !/\.svg(\?|$)/.test(t.logoSrc) ? t.logoSrc : "/apple-touch-icon.png";
   // Texts (notifications.md §5): the person's number and their texts, under their name too.
   const texting = smsEntries(ir, auth).length > 0;
   // A person's choice to see what is not on show (show-window.md §5): offered to those who keep
@@ -392,7 +393,9 @@ export const Route = createRootRoute({
       }
     ],
     links: [
-      { rel: "stylesheet", href: appCss },${pushing ? `\n      { rel: "manifest", href: "/manifest.webmanifest" },\n      { rel: "apple-touch-icon", href: ${JSON.stringify(touchIcon)} },` : ""}
+      { rel: "stylesheet", href: appCss },
+      { rel: "manifest", href: "/manifest.webmanifest" },
+      { rel: "apple-touch-icon", href: ${JSON.stringify(touchIcon)} },
       ${literal(t.icon)},
     ],
   }),
@@ -596,7 +599,7 @@ function HomePage() {
 
 /**
  * /robots.txt from `public`: search engines may read the public pages (and the records under
- * them), nothing else; with nothing public, nothing at all.
+ * them), nothing else; with nothing public, no page at all.
  */
 export function robotsRoute(ir: SpecIR, auth: AuthIR): string {
   const allowed = ir.pages
@@ -607,7 +610,9 @@ export function robotsRoute(ir: SpecIR, auth: AuthIR): string {
   const parts = allowed.length
     ? ["Allow: /assets/", "Allow: /images/", "Allow: /media/", "Allow: /files/"]
     : [];
-  const text = ["User-agent: *", ...allowed, ...parts, "Disallow: /", ""].join("\n");
+  // Google's servers read an Android app's proof of its site there (smithable android).
+  const proof = "Allow: /.well-known/assetlinks.json";
+  const text = ["User-agent: *", ...allowed, ...parts, proof, "Disallow: /", ""].join("\n");
   // With public pages, the sitemap's address too, at the site's own origin.
   const sitemap = allowed.length
     ? `\`\${ROBOTS}Sitemap: \${originOf(request)}/sitemap.xml\n\``

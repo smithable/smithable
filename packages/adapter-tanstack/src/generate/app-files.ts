@@ -1,6 +1,6 @@
 // The app's own files beside its code: its package, lock and app module, and its tile.
 import { appInitials, emptyUx, hexOf, kebab, resolveLook, type SpecIR } from "@smithable/core";
-import { iconsModule } from "../icons.js";
+import { iconsModule, tilePath } from "../icons.js";
 import { type GenerateOptions, HEADER, literal } from "../shared.js";
 import { STACK_INSTALL_INPUTS, STACK_PROFILE } from "../stack.js";
 import { STACK_PINS_HASH } from "../stack-pins.js";
@@ -100,6 +100,61 @@ function appIcons(ir: SpecIR, options: Pick<GenerateOptions, "ux" | "themes" | "
     hexOf(light["primary-foreground"]),
     appInitials(ir.app.name, options.content?.initials),
   );
+}
+
+/**
+ * The web app manifest: the app's name, colours and icons, opened as an app of its own. An app
+ * with a logo lists it after the tile: of icons equally fit a browser takes the last, so an
+ * installed app carries the picture its tab does (app-logo.md §0). Without one the tile is also
+ * the maskable icon: a full square, its letters inside the circle a launcher may cut.
+ */
+export function manifest(
+  ir: SpecIR,
+  options: Pick<GenerateOptions, "ux" | "themes" | "content">,
+): string {
+  const logo = options.content?.logo?.src;
+  // Its address may end with the file's version (?v=…).
+  const kind = logo?.split("?")[0]?.split(".").at(-1);
+  const type = `image/${kind === "svg" ? "svg+xml" : kind?.replace("jpg", "jpeg")}`;
+  const { light: ground } = appMark(ir, options);
+  return `${JSON.stringify(
+    {
+      id: "/",
+      name: ir.app.name,
+      short_name: ir.app.name.slice(0, 12),
+      start_url: "/",
+      scope: "/",
+      display: "standalone",
+      background_color: ground,
+      theme_color: ground,
+      icons: [
+        { src: "/favicon.svg", sizes: "any", type: "image/svg+xml" },
+        // A home screen takes raster icons only (an iPhone's above all).
+        { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
+        { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
+        logo
+          ? { src: `/${logo}`, sizes: "any", type }
+          : { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+      ],
+    },
+    null,
+    2,
+  )}\n`;
+}
+
+/** What an Android project of the app needs of its look: the tile's colours and letters, the page's grounds. */
+export function appMark(ir: SpecIR, options: Pick<GenerateOptions, "ux" | "themes" | "content">) {
+  const { theme, tokens } = resolveLook(options.ux ?? emptyUx(), options.themes);
+  const letters = appInitials(ir.app.name, options.content?.initials);
+  const ground = (mode: "light" | "dark") =>
+    hexOf(tokens[theme.modes === "both" ? mode : theme.modes].background);
+  return {
+    tile: hexOf(tokens.light.primary),
+    ink: hexOf(tokens.light["primary-foreground"]),
+    light: ground("light"),
+    dark: ground("dark"),
+    path: (size: number, width: number) => tilePath(letters, size, width),
+  };
 }
 
 export { appIcons };

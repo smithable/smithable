@@ -179,6 +179,26 @@ $ docker compose up -d
 
 Compose names the volume and the container after the folder (`my-crm_data`, `my-crm-app-1`); back it up with `smithable backup --container my-crm-app-1 --to ../backups`.
 
+## An Android app
+
+Every app can be added to a phone's home screen from the browser's menu, where it opens like an app of its own. To have it in Google Play too, or as a file to install, write an Android project for the published app:
+
+```console
+$ smithable android --url https://crm.example.com
+Wrote android/, an Android project named com.example.crm that opens https://crm.example.com. The name cannot change once the app is in Google Play.
+```
+
+It opens the app full screen in the phone's own browser (a Trusted Web Activity), so what people see is always the published app, and it needs a connection as the app does. `--package` gives it another name. The project is an ordinary one for Android Studio, written once and then yours; its `README.md` says how to build and sign it.
+
+The phone shows an address bar until the site names the certificate the Android app is signed with. Write that file with the certificate's SHA-256 fingerprint, commit it and publish the app again:
+
+```console
+$ smithable android --fingerprint 14:6D:E9:83:…
+Wrote public/.well-known/assetlinks.json for com.example.crm. Commit it and publish the app: the phone reads it there.
+```
+
+Google Play signs an app with a key of its own, so use the fingerprint Play Console shows; for a file you install yourself, your own key's. Several can be given, with a comma between. The Android project belongs to one address: if the app moves to another domain, change the address in `android/` too and send out a new version.
+
 ## Update
 
 Two commands bring an app forward, and each keeps its change only when the type check and the tests pass:
