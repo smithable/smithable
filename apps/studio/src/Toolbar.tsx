@@ -323,7 +323,8 @@ export function Toolbar({
                       : "border-line hover:border-accent",
                 )}
               >
-                <span className="origin-top scale-[1.8]">
+                {/* The 48 px badge, made to fit the button's 38. */}
+                <span className="scale-[0.8]">
                   <SmithFace mood={guiding ? "pointing" : "waiting"} />
                 </span>
                 {questionWaiting && (
