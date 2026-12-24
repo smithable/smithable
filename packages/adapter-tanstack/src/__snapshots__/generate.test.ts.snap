@@ -8178,7 +8178,7 @@ import { w } from "#/kit/words";
 export const noteSettable = createInsertSchema(schema.notes, {
   title: (s) => s.trim().min(1, w.required).max(200, w.atMostCharacters(200)),
   body: (s) => s.max(10000, w.atMostCharacters(10000)),
-  attachment: z.object({ file: z.string().regex(/^note\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), receipt: z.string().max(64).optional() }).nullish(),
+  attachment: z.object({ file: z.string().regex(/^note\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), generated: z.literal(true).optional(), receipt: z.string().max(64).optional() }).nullish(),
 }).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true });
 /** What a note's form sends, checked. */
 export const noteSchema = noteSettable;
@@ -14976,7 +14976,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/note.import.server.ts": "5540e4c1 generated",
   "src/generated/note.import.ts": "3e2b3aba generated",
-  "src/generated/note.schema.ts": "a44e751a generated",
+  "src/generated/note.schema.ts": "258a040e generated",
   "src/generated/note.server.ts": "806d2cd1 generated",
   "src/generated/note.ts": "ddbffce8 generated",
   "src/generated/pages.ts": "3984a4bc generated",
@@ -73106,7 +73106,7 @@ export const invoiceSettable = createInsertSchema(schema.invoices, {
   dueOn: (s) => s.regex(/^\\d{4}-\\d{2}-\\d{2}$/, w.enterValidDate),
   deliveryDate: (s) => s.regex(/^\\d{4}-\\d{2}-\\d{2}$/, w.enterValidDate),
   vatNote: (s) => s.max(10000, w.atMostCharacters(10000)),
-  contract: z.object({ file: z.string().regex(/^invoice\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), receipt: z.string().max(64).optional() }).nullish(),
+  contract: z.object({ file: z.string().regex(/^invoice\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), generated: z.literal(true).optional(), receipt: z.string().max(64).optional() }).nullish(),
 }).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true }).partial({ status: true, sentAt: true });
 /** What a invoice's form sends, checked: never what the app fills. */
 export const invoiceSchema = invoiceSettable.omit({ status: true, sentAt: true });
@@ -78853,7 +78853,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/invoice.formulas.ts": "ac175676 generated",
   "src/generated/invoice.import.server.ts": "6b9f8ed3 generated",
   "src/generated/invoice.import.ts": "972b2177 generated",
-  "src/generated/invoice.schema.ts": "fc241430 generated",
+  "src/generated/invoice.schema.ts": "cccbda8a generated",
   "src/generated/invoice.server.ts": "22711f65 generated",
   "src/generated/invoice.ts": "cf661d8c generated",
   "src/generated/my-time.ts": "c315432b generated",
@@ -166514,7 +166514,7 @@ export const repairSettable = createInsertSchema(schema.repairs, {
   estimate: (s) => s.min(0),
   hours: (s) => s.min(0),
   receivedOn: (s) => s.regex(/^\\d{4}-\\d{2}-\\d{2}$/, w.enterValidDate),
-  assessment: z.object({ file: z.string().regex(/^repair\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), receipt: z.string().max(64).optional() }).nullish(),
+  assessment: z.object({ file: z.string().regex(/^repair\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), generated: z.literal(true).optional(), receipt: z.string().max(64).optional() }).nullish(),
   attachments: z.array(z.object({ file: z.string().regex(/^repair\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), receipt: z.string().max(64).optional() })).max(10).nullish(),
 }).omit({ id: true, createdAt: true, updatedAt: true, number: true }).partial({ status: true, paid: true });
 /** What a repair's form sends, checked: never what the app fills. */
@@ -168541,7 +168541,7 @@ import { w } from "#/kit/words";
 /** What a repair update may be given: a form's values and what the app fills (an action's set). */
 export const repairUpdateSettable = createInsertSchema(schema.repairUpdates, {
   note: (s) => s.trim().min(1, w.required).max(10000, w.atMostCharacters(10000)),
-  attachment: z.object({ file: z.string().regex(/^repair-update\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), receipt: z.string().max(64).optional() }).nullish(),
+  attachment: z.object({ file: z.string().regex(/^repair-update\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), generated: z.literal(true).optional(), receipt: z.string().max(64).optional() }).nullish(),
 }).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true });
 /** What a repair update's form sends, checked. */
 export const repairUpdateSchema = repairUpdateSettable;
@@ -186019,7 +186019,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/repair-kit.schema.ts": "30ae4452 generated",
   "src/generated/repair-kit.server.ts": "2be34396 generated",
   "src/generated/repair-kit.ts": "a5d477bd generated",
-  "src/generated/repair-update.schema.ts": "a2cdd31a generated",
+  "src/generated/repair-update.schema.ts": "187a6312 generated",
   "src/generated/repair-update.server.ts": "cd664f5e generated",
   "src/generated/repair-update.ts": "cd264125 generated",
   "src/generated/repair.document.server.ts": "0586d523 generated",
@@ -186027,7 +186027,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/repair.import.server.ts": "ea5dbcc4 generated",
   "src/generated/repair.import.ts": "919aeb91 generated",
   "src/generated/repair.name.ts": "ef1376a9 generated",
-  "src/generated/repair.schema.ts": "9b1fc096 generated",
+  "src/generated/repair.schema.ts": "9dc40a82 generated",
   "src/generated/repair.server.ts": "12e6a0e6 generated",
   "src/generated/repair.ts": "af5d5b81 generated",
   "src/generated/review.server.ts": "0b14deb2 generated",
@@ -186111,7 +186111,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Slots.tsx": "2dc8163f kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
-  "src/kit/SoundInput.tsx": "139e3d87 kit",
+  "src/kit/SoundInput.tsx": "8ae69391 kit",
   "src/kit/Together.tsx": "66a45263 kit",
   "src/kit/Trash.tsx": "23a35263 kit",
   "src/kit/Users.tsx": "1bc48d2f kit",

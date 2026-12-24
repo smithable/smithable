@@ -158,11 +158,10 @@ export function refinement(field: FieldIR, visitors = false, folder = ""): strin
       // Several of them, at most the field's maximum.
       return `z.array(z.object({ file: ${stored("webp")}, alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: ${stored("webp")}, width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() })).max(${field.max ?? PICTURES_MAX})${optional}`;
     case "file":
-      // What src/kit/uploads.ts returned for a document. Its type is shown, never served: the
-      // file is sent with the type of its extension (fileHeaders).
-      return `z.object({ file: ${stored("[a-z0-9]{2,4}")}, name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), receipt: z.string().max(64).optional() })${optional}`;
     case "sound":
-      // The same, and whether a person said an AI made it.
+      // What src/kit/uploads.ts returned for a document or a sound. Its type is shown, never served:
+      // the file is sent with the type of its extension (fileHeaders). `generated` is what a person
+      // said of a sound; a field that was one and is a file now keeps it when its record is saved.
       return `z.object({ file: ${stored("[a-z0-9]{2,4}")}, name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), generated: z.literal(true).optional(), receipt: z.string().max(64).optional() })${optional}`;
     case "files":
       return `z.array(z.object({ file: ${stored("[a-z0-9]{2,4}")}, name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), receipt: z.string().max(64).optional() })).max(${FILES_MAX})${optional}`;
