@@ -15,7 +15,6 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
-  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -47,6 +46,7 @@ import { APP_OFFSETS, APP_PORT, checkPorts, claimPort, devServerArgs } from "./p
 import { checkSignInButtons } from "./sign-in-checks.mjs";
 import { commitIn } from "./test-apps-commit.mjs";
 import { networkOnly, RETRIED, retriedNote } from "./test-apps-first-load.mjs";
+import { sweepKeptApps } from "./test-apps-sweep.mjs";
 import { upgradeFlow } from "./upgrade-flow.mjs";
 import { walkRecord } from "./walk-record.mjs";
 import { focusOn, wholeInWindow } from "./whole-in-window.mjs";
@@ -74,14 +74,7 @@ process.env.INCOMING_THREADS_SECRET = "threads-secret";
 process.env.INCOMING_THREADS_ADDRESS = "help@studio.example";
 /** Apps under test; removed at the end, kept for inspection only with SMITHABLE_KEEP_FAILED=1. */
 const dirs = [];
-// Apps kept by failed runs, once a day old: each failure keeps its app to look at, and they add up.
-for (const entry of readdirSync(tmpdir()).filter((e) => /^smithable-/.test(e))) {
-  const path = join(tmpdir(), entry);
-  try {
-    if (Date.now() - statSync(path).mtimeMs > 86400_000)
-      rmSync(path, { recursive: true, force: true });
-  } catch {}
-}
+sweepKeptApps();
 
 function step(name, fn) {
   try {
