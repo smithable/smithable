@@ -12015,6 +12015,25 @@ for (const [index, example] of examples.entries()) {
         if (found.length) throw new Error(`a font as data in ${found.join(", ")}`);
       },
     );
+    step("the production build carries the validation library's messages in English only", () => {
+      // Each other language is known by its longest quoted text, as the library's own file has it.
+      const locales = join(dir, "node_modules/zod/v4/locales");
+      const texts = readdirSync(locales)
+        .filter((file) => /^[\w-]+\.js$/.test(file) && !/^(en|index)\.js$/.test(file))
+        .map((file) => {
+          const quoted = readFileSync(join(locales, file), "utf8").match(/"[^"\\\n]+"/g) ?? [];
+          const text = quoted.sort((a, b) => b.length - a.length)[0]?.slice(1, -1) ?? "";
+          return { file, text };
+        })
+        .filter(({ text }) => text.length > 11);
+      if (texts.length < 20) throw new Error(`only ${texts.length} languages to look for`);
+      const assets = join(dir, "dist/client/assets");
+      for (const asset of readdirSync(assets).filter((file) => file.endsWith(".js"))) {
+        const built = readFileSync(join(assets, asset), "utf8");
+        const found = texts.filter(({ text }) => built.includes(text)).map(({ file }) => file);
+        if (found.length) throw new Error(`${asset} has ${found.join(", ")}`);
+      }
+    });
     step("the production build carries no recorded sample picture that nothing in it names", () => {
       // Only pictures.json's samples may go; an app without that record keeps them all. The
       // examples have none, so the kiosk (whose /where page names one sample) gets the record
