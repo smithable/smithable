@@ -32,7 +32,11 @@ export const setText: Operation<{ path: string[]; text: string; language?: strin
         minItems: 2,
         description: "Where in smithable.content.yml, e.g. [pages, customers, title].",
       },
-      text: { type: "string", description: 'The new text; "" restores the default.' },
+      text: {
+        type: "string",
+        description: 'The new text; "" restores the default.',
+        "x-may-be-empty": true,
+      },
       language: {
         enum: [...LANGUAGES],
         description:
