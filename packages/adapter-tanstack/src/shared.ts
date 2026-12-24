@@ -8,7 +8,6 @@ import {
   humanize,
   kebab,
   type ModelIR,
-  modelAccess,
   type PageIR,
   type PersonIR,
   pageAccess,
@@ -26,6 +25,22 @@ import {
   uniqueScope,
 } from "@smithable/core";
 import { hasSignIn } from "./auth.js";
+import { addressOwned, addressOwnedForm, closedToVisitors, ownerKey } from "./owners.js";
+
+export {
+  addressFrom,
+  addressOwned,
+  addressOwnedForm,
+  closedToVisitors,
+  creatorOwned,
+  guard,
+  ownCondition,
+  ownerArg,
+  ownerExpr,
+  ownerInsert,
+  ownerKey,
+  ownerOf,
+} from "./owners.js";
 
 /**
  * Who owns a file (ARCHITECTURE §6.4). "scaffold" files are created once and then belong
@@ -294,65 +309,6 @@ export function names(model: ModelIR, t: Texts) {
   };
 }
 
-/**
- * The column holding the owner whose record it is to change and delete: the creator (the app's
- * own column, also for a record owned through a reference, which is reading only), or the
- * model's ownedBy field: a user's id, or the address itself (docs/design/support-portal-path.md §2).
- */
-export function ownerKey(model: ModelIR): string {
-  if (creatorOwned(model)) return "ownerId";
-  return model.ownerKind === "address" ? (model.ownedBy as string) : `${model.ownedBy}Id`;
-}
-
-/** Whether the record's owner column holds its creator: no ownedBy, or one through a reference. */
-export const creatorOwned = (model: ModelIR): boolean =>
-  !model.ownedBy || model.ownerKind === "through";
-
-/** Whether the owner is the record's address, compared with the viewer's proven one at read time. */
-export const addressOwned = (model: ModelIR): boolean => model.ownerKind === "address";
-
-type Names = ReturnType<typeof names>;
-
-/**
- * The record's owner as `allows` compares it, a user id or null: the owner column, or for an
- * address the viewer when it is their proven address (kit/access's addressOwner), which the client
- * works out from the row too.
- */
-export function ownerOf(model: ModelIR, n: Names, row = "row", viewer = "viewer"): string {
-  if (addressOwned(model)) return `addressOwner(${row}.${model.ownedBy}, ${viewer})`;
-  return `${row}.${ownerKey(model)}`;
-}
-
-/** `, ` and whose the record is, for `allows` and `check`; nothing without sign-in, where no record has an owner. */
-export function ownerArg(signedIn: boolean, model: ModelIR, n: Names, row = "row"): string {
-  return signedIn ? `, ${ownerOf(model, n, row)}` : "";
-}
-
-/**
- * The condition for the records that are the viewer's own, in a query (`viewer` is signed in):
- * the owner column (the creator's, for a record owned through a reference: only reading reaches
- * through, data.ts), or the model's own rule for an address.
- */
-export function ownCondition(model: ModelIR, n: Names, viewer = "viewer"): string {
-  return addressOwned(model)
-    ? `${n.data}.own(${viewer})`
-    : `eq(${n.table}.${ownerKey(model)}, ${viewer}.id)`;
-}
-
-/**
- * The owner a record written beside a form's create gets (an action's add or copy, a split, a
- * merge into a new record), as create() gives it: the creator, or the model's ownerFor (a chooser's
- * choice kept, anyone else their own, a refusal where create() refuses).
- */
-export function ownerExpr(model: ModelIR, n: Names, values: string, from?: string): string {
-  if (creatorOwned(model)) return "personOf(viewer)";
-  // An address owner made beside another record takes that record's address, never the viewer's
-  // own; a chooser's explicit value still wins (the data function's ownerLike).
-  if (addressOwned(model) && from)
-    return `${n.data}.ownerLike(viewer, ${values}.${ownerKey(model)}, ${from})`;
-  return `${n.data}.ownerFor(viewer, ${values}.${ownerKey(model)})`;
-}
-
 /** Code without its block comments and the lines that are only a comment, read once from start to end. */
 export function withoutComments(text: string): string {
   let out = "";
@@ -398,32 +354,6 @@ export function dropUnused(text: string, names: string[]): string {
   }
   return out;
 }
-
-/**
- * The address field that owns the model's records, when a member's form leaves it out for whoever
- * cannot choose (support-portal-path.md §2): not where visitors add these records, since their
- * form takes the address written and one form serves them and the members.
- */
-export function addressOwnedForm(model: ModelIR, auth: AuthIR): FieldIR | undefined {
-  if (!addressOwned(model) || modelAccess(model, auth).create.public) return undefined;
-  return model.fields.find((f) => f.name === model.ownedBy);
-}
-
-/** What an insert gives the owner column beside the values checked (ownerExpr). */
-export function ownerInsert(
-  signedIn: boolean,
-  model: ModelIR,
-  n: Names,
-  values: string,
-  from?: string,
-): string {
-  if (!signedIn) return "";
-  return `, ${ownerKey(model)}: ${ownerExpr(model, n, values, from)}`;
-}
-
-/** The address a record made beside `row` of `model` takes as its owner: the row's own, when the model's owner is an address. */
-export const addressFrom = (model: ModelIR, row: string): string | undefined =>
-  addressOwned(model) ? `${row}.${model.ownedBy}` : undefined;
 
 /** Fields that refer to a user, e.g. an account manager. */
 export function userFields(fields: FieldIR[] | ModelIR): FieldIR[] {
@@ -645,21 +575,6 @@ export function composedName(model: ModelIR): boolean {
 import { titleField } from "@smithable/core";
 
 export { titleField };
-
-/** A route's beforeLoad that checks the page's access; `closed`: its records are not visitors' to read. */
-export function guard(rule: string, closed = false): string {
-  return `  beforeLoad: ({ context, location }) => guardPage(${rule}, context.viewer, location.href${closed ? ', "closed"' : ""}),\n`;
-}
-
-/**
- * Whether visitors may open the page but not read the model. Reading its list refuses them, so
- * the page leaves out what it would show of it; whoever signs in reads at least their own.
- */
-export function closedToVisitors(page: PageIR, model: ModelIR, auth: AuthIR | undefined): boolean {
-  return (
-    auth !== undefined && pageAccess(page, auth).public && !modelAccess(model, auth).read.public
-  );
-}
 
 /**
  * How a table's rows open their records at `route`: by its onOpen and, where visitors may open both
