@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { generateApp } from "@smithable/adapter-tanstack";
 import {
   type AuthIR,
+  type ContentIR,
   emptyContent,
   type SpecIR,
   validateAuth,
@@ -40,11 +41,12 @@ const auth = validateAuth(
   },
   ir,
 ).auth as AuthIR;
-const generated = generateApp(ir, {
-  smithableVersion: "0.0.0",
-  auth,
-  content: emptyContent(),
-}).find((file) => file.path === "src/generated/outgoing.server.ts")?.content as string;
+const generated = (content: ContentIR) =>
+  generateApp(ir, { smithableVersion: "0.0.0", auth, content }).find(
+    (file) => file.path === "src/generated/outgoing.server.ts",
+  )?.content as string;
+const none = emptyContent();
+const languages = { language: "en", languages: ["sv"], translations: { sv: none } };
 const kitFile = (name: string) =>
   readFileSync(
     new URL(`../../adapter-tanstack/templates/src/kit/${name}`, import.meta.url),
@@ -128,11 +130,20 @@ const { audit } = load(kitFile("audit.server.ts"), {
   traceDetails: () => ({ traceId: "t" }),
 });
 const outbox = load(kitFile("outgoing.server.ts"), { ...shared, audit });
-const app = load(generated, {
-  ...shared,
-  ...outbox,
-  formatValue: (_field: unknown, value: unknown) => String(value ?? ""),
-});
+const appOf = (content: ContentIR) =>
+  load(generated(content), {
+    ...shared,
+    ...outbox,
+    formatValue: (_field: unknown, value: unknown) => String(value ?? ""),
+    language: () => "en",
+    speaking: (_language: string, send: () => void) => send(),
+  });
+const app = appOf(none);
+// Recipients are mailed a language at a time where the app has several.
+const apps = [
+  ["one language", app],
+  ["two languages", appOf({ ...none, ...languages } as ContentIR)],
+] as const;
 const mailing = (viewer: object | null) =>
   load(kitFile("tell.server.ts"), { ...shared, ...outbox, audit, currentViewer: () => viewer });
 
@@ -155,36 +166,44 @@ const nobody = (outgoing: string, more: object = {}) => ({
   ...more,
 });
 const enquiry = { id: 7, title: "A gate", email: "guest@example.test" };
-const created = (viewer: object | null = null) =>
+const created = (told: typeof app) =>
   db.transaction((tx) =>
-    app.outgoing?.(...([tx, viewer, "Enquiry", "created", enquiry] as unknown as never[])),
+    told.outgoing?.(...([tx, null, "Enquiry", "created", enquiry] as unknown as never[])),
   );
 const maja = { id: "u1", email: "maja@example.test", role: "admin", name: "Maja" };
 const join = () =>
-  raw.prepare("insert into user values (?, ?, ?)").run(maja.id, maja.email, maja.role);
+  raw
+    .prepare("insert into user (id, email, role) values (?, ?, ?)")
+    .run(maja.id, maja.email, maja.role);
 
 beforeEach(() => {
   raw = new DatabaseSync(":memory:");
-  raw.exec(`create table user (id text, email text, role text);
+  raw.exec(`create table user (id text, email text, role text, language text);
     create table auditLog (trace text, who text, role text, address text, browser text, action text,
       model text, recordId integer, title text, fields text, details text);
     create table outgoingMail (id integer primary key, entry text, model text, recordId integer,
       "to" text, subject text, text text, replyTo text);`);
 });
 
-test("a visitor's record whose role mail has nobody to go to says so in Activity, and queues no mail", () => {
-  created();
-  expect(mails()).toEqual([]);
-  // The entry for an address, which a visitor's change never mails, is no role: no line.
-  expect(lines()).toEqual([nobody("asked", { model: "Enquiry", recordId: 7 })]);
-});
+test.each(apps)(
+  "%s: a visitor's record whose role mail has nobody to go to says so in Activity, and queues no mail",
+  (_name, told) => {
+    created(told);
+    expect(mails()).toEqual([]);
+    // The entry for an address, which a visitor's change never mails, is no role: no line.
+    expect(lines()).toEqual([nobody("asked", { model: "Enquiry", recordId: 7 })]);
+  },
+);
 
-test("with one user in the role the mail is queued, and there is no such line", () => {
-  join();
-  created();
-  expect(mails()).toEqual([{ entry: "asked", to: maja.email }]);
-  expect(lines()).toEqual([]);
-});
+test.each(apps)(
+  "%s: with one user in the role the mail is queued, and there is no such line",
+  (_name, told) => {
+    join();
+    created(told);
+    expect(mails()).toEqual([{ entry: "asked", to: maja.email }]);
+    expect(lines()).toEqual([]);
+  },
+);
 
 test("the line goes with the change: one that does not happen leaves none", () => {
   expect(() =>
