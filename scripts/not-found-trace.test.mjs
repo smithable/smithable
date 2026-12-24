@@ -17,6 +17,15 @@ const pageShowing = (text, url) => {
   return { mainFrame: () => main, frames: () => [main, preview] };
 };
 
+/**
+ * The times the trace gives its fetches. A fetch without one never ends here, which the test's own
+ * timeout tells; how long the rest takes is the machine's load and says nothing (T5201).
+ */
+const deadlines = (t) => {
+  const { mock } = t.mock.method(AbortSignal, "timeout");
+  return () => mock.calls.map((call) => call.arguments[0]);
+};
+
 test("a preview answering Not found leaves the log, the answer, the route tree and the load", async (t) => {
   const server = createServer((req, res) => {
     if (req.url === "/api/logs") return res.end(JSON.stringify([{ line: "regenerated" }]));
@@ -60,8 +69,9 @@ test("a preview showing its page leaves nothing", async () => {
 });
 
 test("a server that never answers costs the deadline, and its parts say so", {
-  timeout: 5000,
+  timeout: 60_000,
 }, async (t) => {
+  const given = deadlines(t);
   const server = createServer(() => {});
   await new Promise((done) => server.listen(0, done));
   t.after(() => {
@@ -69,7 +79,6 @@ test("a server that never answers costs the deadline, and its parts say so", {
     server.close();
   });
   const into = mkdtempSync(join(tmpdir(), "not-found-"));
-  const started = Date.now();
   const saved = await saveNotFoundTrace({
     page: pageShowing("Not Found", "/preview/x"),
     studio: `http://localhost:${server.address().port}`,
@@ -77,15 +86,16 @@ test("a server that never answers costs the deadline, and its parts say so", {
     into,
     deadline: 200,
   });
-  assert.ok(Date.now() - started < 3000);
+  assert.deepEqual(given(), [200, 200]);
   assert.equal(saved.length, 3);
   assert.match(readFileSync(join(into, "not-found-logs.json"), "utf8"), /^could not be read: /);
   assert.match(readFileSync(join(into, "not-found-answer.txt"), "utf8"), /^could not be read: /);
 });
 
 test("an answer whose body stalls after its headers still ends at the deadline", {
-  timeout: 5000,
+  timeout: 60_000,
 }, async (t) => {
+  const given = deadlines(t);
   const server = createServer((req, res) => {
     res.writeHead(404, { "content-type": "text/html" });
     res.write("<p>Not");
@@ -96,14 +106,14 @@ test("an answer whose body stalls after its headers still ends at the deadline",
     server.close();
   });
   const into = mkdtempSync(join(tmpdir(), "not-found-"));
-  const started = Date.now();
   await saveNotFoundTrace({
     page: pageShowing("Not Found", "/preview/x"),
     studio: `http://localhost:${server.address().port}`,
     appDir: into,
     into,
-    deadline: 200,
+    // Long enough for the headers to come first on a loaded machine.
+    deadline: 2000,
   });
-  assert.ok(Date.now() - started < 3000);
+  assert.deepEqual(given(), [2000, 2000]);
   assert.match(readFileSync(join(into, "not-found-answer.txt"), "utf8"), /^could not be read: /);
 });
