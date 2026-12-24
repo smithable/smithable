@@ -285,3 +285,95 @@ test("a module is the file it means", () => {
   expect(moduleOf("#/kit/Landing?raw", PLAN)).toBe("#/kit/Landing");
   expect(moduleOf("chart.js", PLAN)).toBe("chart.js");
 });
+
+/** What is outside in several files, by file. */
+const among = (...files: [string, string][]) =>
+  outsideOf(
+    files.map(([path, text]) => ({ path, text })),
+    rules,
+  ).map((o) => `${o.file} ${o.what}`);
+const TYPES = "src/custom/lib/shapes.d.ts";
+const TAKES_DB = 'import { db } from "#/db";\nexport const all = () => db;\n';
+
+test("a file of types that is taken as code is read as code", () => {
+  const found = [`${TYPES} #/db db`];
+  expect(
+    among([PLAN, 'import { all } from "../lib/shapes.d";\nall();'], [TYPES, TAKES_DB]),
+  ).toEqual(found);
+  expect(among([PLAN, 'import "../lib/shapes.d.ts";'], [TYPES, TAKES_DB])).toEqual(found);
+  expect(among([PLAN, 'export * from "../lib/shapes.d";'], [TYPES, TAKES_DB])).toEqual(found);
+  expect(among([PLAN, 'void import("../lib/shapes.d");'], [TYPES, TAKES_DB])).toEqual(found);
+  expect(
+    among([PLAN, 'export const m = import.meta.glob("../lib/*.ts");'], [TYPES, TAKES_DB]),
+  ).toEqual(found);
+  // Through another file of types.
+  const other = "src/custom/lib/more.d.ts";
+  expect(
+    among(
+      [PLAN, 'import "../lib/more.d";'],
+      [other, 'export { all } from "./shapes.d";'],
+      [TYPES, TAKES_DB],
+    ),
+  ).toEqual(found);
+});
+
+test("a file of types that only gives types is let be", () => {
+  const types =
+    'import type { Order } from "#/db/schema";\nexport const size: number;\nexport interface Shape { of: Order }\ndeclare function a(): void;\n';
+  expect(among([PLAN, 'import type { Shape } from "../lib/shapes.d";'], [TYPES, types])).toEqual(
+    [],
+  );
+  expect(among([PLAN, 'type A = import("../lib/shapes.d").Shape;'], [TYPES, types])).toEqual([]);
+  expect(among([PLAN, "export {};"], [TYPES, types])).toEqual([]);
+  // Taken as code, what only declares is still nothing to refuse.
+  expect(
+    among(
+      [PLAN, 'import "../lib/shapes.d";'],
+      [TYPES, "export const size: number;\ndeclare function a(): void;"],
+    ),
+  ).toEqual([]);
+});
+
+test("a drawing component is held to the same list, and may use its neighbours", () => {
+  const ui = "src/components/ui/panel.tsx";
+  const drawn =
+    'import { cva } from "class-variance-authority";\nimport { cn } from "#/lib/utils";\nimport { Button } from "./button";\nimport { Legend } from "./chart/legend";\nimport { Pie } from "chart.js";\nexport const icons = import.meta.glob("./icons/*.svg");\nexport const Panel = () => <Button className={cn("a", cva("b")())}><Legend /><Pie /></Button>;\n';
+  expect(among([ui, drawn])).toEqual([]);
+  expect(
+    among(["src/components/ui/chart/index.tsx", 'import { Legend } from "./legend";']),
+  ).toEqual([]);
+  expect(among([ui, `import { db } from "#/db";\n${drawn}`])).toEqual([`${ui} #/db db`]);
+  expect(among([ui, 'import { readFileSync } from "node:fs";'])).toEqual([
+    `${ui} node:fs readFileSync`,
+  ]);
+  expect(among([ui, 'import { orderData } from "#/generated/order.server";'])).toEqual([
+    `${ui} #/generated/order.server orderData`,
+  ]);
+  expect(among([ui, "export const key = process.env.KEY;"])).toEqual([`${ui} process.env`]);
+  expect(among([ui, 'export const m = import.meta.glob("../../db/*.ts");'])).toHaveLength(1);
+  // A library is one that was declared, here too: the app has some that send mail or read files.
+  expect(among([ui, 'export { createTransport } from "nodemailer";'])).toEqual([
+    `${ui} nodemailer createTransport`,
+  ]);
+});
+
+test("a test among the drawing components hands nothing to what is no test", () => {
+  const test = "src/components/ui/box.test.ts";
+  const outbox = 'export { outbox } from "#/kit/mail";';
+  expect(among([test, outbox])).toEqual(
+    whats(outbox, "src/custom/box.test.ts").map((w) => `${test} ${w}`),
+  );
+  expect(among([PLAN, 'import { outbox } from "#/components/ui/box.test";'])).toEqual([
+    `${PLAN} #/components/ui/box.test outbox`,
+  ]);
+  expect(among(["src/components/ui/a.ts", 'export * from "./box.test";'])).toEqual([
+    "src/components/ui/a.ts #/components/ui/box.test *",
+  ]);
+});
+
+test("a file of types that names another file's types stays only types, however it is taken", () => {
+  const types = 'import type { Order } from "#/db/schema";\nexport interface Shape { of: Order }\n';
+  expect(among([PLAN, 'import { type Shape } from "../lib/shapes.d";'], [TYPES, types])).toEqual(
+    [],
+  );
+});

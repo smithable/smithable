@@ -1,4 +1,12 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -6,7 +14,7 @@ import { checkOf, type Verification } from "@smithable/core";
 import { expect, test } from "vitest";
 import { run } from "./cli.js";
 import { type Coder, writeCode } from "./code.js";
-import { CUSTOM_CODE, customNew, customOutside } from "./custom-code.js";
+import { CUSTOM_CODE, customNew, customOutside, movedInList } from "./custom-code.js";
 import { generate } from "./generate.js";
 import { git } from "./git.js";
 import { mcpServer } from "./mcp.js";
@@ -290,9 +298,63 @@ test("a second bad draft applies nothing, and the person is told why", async () 
 
 test("a file that is a link cannot be read, so it is outside", async () => {
   const dir = await app();
-  const { symlinkSync } = await import("node:fs");
   symlinkSync(join(dir, "src/custom/actions/plan.ts"), join(dir, "src/custom/linked.ts"));
   const { ir, auth } = loadSpec(dir, quiet);
   if (!ir || !auth) throw new Error("no spec");
   expect(customOutside(dir, { ir, auth }).map((o) => o.what)).toEqual(["link"]);
+});
+
+test("src/custom as a link, and a drawing component or a file of types that uses the database, are outside", async () => {
+  const dir = await app();
+  const { renameSync } = await import("node:fs");
+  expect(news(dir)).toEqual([]);
+  put(
+    dir,
+    "src/components/ui/panel.tsx",
+    'import { db } from "#/db";\nexport const Panel = () => String(db);\n',
+  );
+  expect(news(dir)).toEqual(["#/db db"]);
+  rmSync(join(dir, "src/components/ui/panel.tsx"));
+  put(dir, "src/custom/lib/all.d.ts", 'import { db } from "#/db";\nexport const all = () => db;\n');
+  expect(news(dir)).toEqual([]);
+  put(
+    dir,
+    "src/custom/lib/use.ts",
+    'import { all } from "./all.d";\nexport const use = () => all();\n',
+  );
+  expect(news(dir)).toEqual(["#/db db"]);
+  rmSync(join(dir, "src/custom/lib"), { recursive: true });
+  renameSync(join(dir, "src/custom"), join(dir, "elsewhere"));
+  symlinkSync(join(dir, "elsewhere"), join(dir, "src/custom"));
+  expect(news(dir)).toEqual(["link"]);
+});
+
+test("what an app had where the first check did not read is written down once, and stays allowed", async () => {
+  const dir = await app();
+  const ui = "src/components/ui/panel.tsx";
+  put(dir, ui, 'import { db } from "#/db";\nexport const Panel = () => String(db);\n');
+  put(dir, CUSTOM_CODE, JSON.stringify({ version: 1, outside: {} }));
+  expect(news(dir)).toEqual([]);
+  // Another writing of the list first (a file renamed) does not end it.
+  const old = "src/custom/actions/old.ts";
+  put(dir, CUSTOM_CODE, JSON.stringify({ version: 1, outside: { [old]: ["#/db db"] } }));
+  const [moved] = movedInList(dir, new Map([[old, "src/custom/actions/new.ts"]]));
+  writeFileSync(moved?.path as string, moved?.data as string);
+  expect(news(dir)).toEqual([]);
+  // A link in src/custom was refused then too, whatever its name.
+  symlinkSync(join(dir, PLAN), join(dir, "src/custom/all.d.ts"));
+  expect(news(dir)).toEqual(["link"]);
+  rmSync(join(dir, "src/custom/all.d.ts"));
+  expect(await make(dir)).toBe(0);
+  expect(list(dir)).toEqual({ [ui]: ["#/db db"] });
+  expect(news(dir)).toEqual([]);
+  // From then on the list only gets shorter.
+  put(
+    dir,
+    "src/components/ui/box.tsx",
+    'import { db } from "#/db";\nexport const Box = () => String(db);\n',
+  );
+  expect(news(dir)).toEqual(["#/db db"]);
+  expect(await make(dir)).toBe(0);
+  expect(list(dir)).toEqual({ [ui]: ["#/db db"] });
 });
