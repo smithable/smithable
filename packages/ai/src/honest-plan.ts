@@ -46,7 +46,7 @@ export interface Named {
   risks: string[];
   /** A step that a part needs was left out with it: no custom work is offered to build. */
   short?: true;
-  /** Some part may have no work of its own: none is offered to build. */
+  /** Not every part left is sure to have work of its own: none is offered to build. */
   unsure?: true;
 }
 
@@ -154,12 +154,15 @@ export function namedAfter(before: Named, answer: PlanAnswer, steps: readonly st
     const named = list(by).map(text).filter(Boolean);
     return named.length && named.every((step) => steps.includes(step)) ? [part] : [];
   });
-  const silent = before.gaps.filter(
-    (_, i) => !settled.includes(i + 1) && !left.some(({ part }) => part === i + 1),
-  );
+  const now = workOf(answer);
+  // An answer that names no part at all is no new plan: the one before it stands, with its offer.
+  if (!left.length && !list(answer.settled).length && !now.length) return before;
   // Which earlier part each one is, by its number or its very words, before any two are said as one.
   const origin = ({ part, wants }: (typeof left)[number]) =>
     part ? Number(part) - 1 : before.gaps.findIndex((gap) => sameWords(gap.wants, wants));
+  const silent = before.gaps.filter(
+    (_, i) => !settled.includes(i + 1) && !left.some((item) => origin(item) === i),
+  );
   const all = [
     ...left.map((item) => ({ ...item, from: origin(item) })),
     ...silent.map((gap) => ({ ...gap, place: 0, from: before.gaps.indexOf(gap) })),
@@ -171,87 +174,64 @@ export function namedAfter(before: Named, answer: PlanAnswer, steps: readonly st
         one.from >= 0 && two.from >= 0 && one.from !== two.from && sameWords(one.wants, two.wants),
     ),
   );
+  // One that became two is told as the two: its earlier words would make one of them again.
+  const split = ({ from, wants }: (typeof all)[number]) =>
+    from >= 0 && all.some((two) => two.from === from && !sameWords(two.wants, wants));
   const gaps: Gap[] = [];
   /** Where each of `all` is told, from 1. */
   const told: number[] = [];
-  for (const { wants: said, why, from } of all) {
-    const wants = (merged && before.gaps[from]?.wants) || said;
+  for (const one of all) {
+    const { why, from } = one;
+    const wants = (merged && !split(one) && before.gaps[from]?.wants) || one.wants;
     const known = gaps.findIndex((gap) => sameWords(gap.wants, wants));
     told.push(known < 0 ? gaps.push({ wants, why: why || NO_REASON }) : known + 1);
   }
   if (!gaps.length) return NOTHING_NAMED;
-  const now = workOf(answer);
   const risks = list(answer.risks).map(text).filter(Boolean);
   // It stands while any part is left: which of them a later answer means is not sure from its words.
   const short =
     before.short || list(answer.leaves).some((item) => fields(item).short)
       ? { short: true as const }
       : {};
-  const mine = now.map((item) => ({
+  // Work without a number is for the one part there is, and else for none that is sure.
+  const [only] = all.length === 1 && !answer.unsure ? left : [];
+  const once = (gap: number) => told.filter((other) => other === gap).length === 1;
+  const placed = now.map((item) => ({
     ...item,
-    for: all.flatMap(({ place }, i) => (item.for?.includes(place) ? [told[i] as number] : [])),
+    for: all.flatMap(({ place }, i) =>
+      (item.for ? item.for.includes(place) : only?.place === place) ? [told[i] as number] : [],
+    ),
   }));
+  const mine = placed.map((item) => ({ ...item, for: item.for.filter(once) }));
   const has = (work: Work[], gap: number) => work.some((item) => item.for?.includes(gap));
-  const covers = (work: Work[]) => gaps.every((_, i) => has(work, i + 1));
-  if (
-    now.length + before.work.length &&
-    now.every((item) => item.for) &&
-    (covers(mine) || before.work.every((item) => item.for))
-  ) {
-    // Each piece says which parts it is for. What this answer names for a part takes the place of
-    // the earlier work for it; a part it names none for keeps its own, and one that is done takes
-    // its own away. Where one part became two, the earlier work is sure for neither: it is told.
-    const kept = before.work.flatMap((item) => {
-      const parts = before.gaps.map((_, from) =>
-        item.for?.includes(from + 1)
-          ? [...new Set(told.filter((_, i) => all[i]?.from === from))]
-          : [],
-      );
-      if (!parts.flat().some((gap) => !has(mine, gap))) return [];
-      const sure = parts.flatMap((now) =>
-        now.length === 1 && !has(mine, now[0] as number) ? now : [],
-      );
-      return [{ ...item, for: sure }];
-    });
-    const work = [...mine, ...kept].filter((item) => item.for.length);
-    const whole = covers(work);
-    return {
-      gaps,
-      // Work for no part that is left is told only where the plan is not sure to hold it all.
-      work: whole ? work : [...mine, ...kept],
-      risks: [...new Set([...risks, ...(kept.length ? before.risks : [])])],
-      ...short,
-      ...(whole ? {} : { unsure: true }),
-    };
-  }
-  // Without the numbers no work says which part it is for, and every part left must be sure to have
-  // its place. Work named now takes the place of the earlier work, so it is sure only for one part
-  // that is left alone. Several keep the earlier work where this answer names none, but a part that
-  // is new beside another has none there, and where one part became two, or two are told as one,
-  // whose it is is not sure.
-  const work = now.map(({ for: _, ...item }) => item);
-  const mixed =
-    merged ||
-    all.some(
-      (one) =>
-        one.from < 0 ||
-        all.some((two) => two.from === one.from && !sameWords(two.wants, one.wants)),
-    );
-  const unspoken = silent.some((gap) => !left.some((item) => before.gaps[origin(item)] === gap));
-  const several = gaps.length > 1;
-  const lost = work.length ? unspoken || several : several && mixed && before.work.length > 0;
-  const unsure =
-    before.unsure ||
-    lost ||
-    answer.unsure ||
-    now.some((item, i) => item.for && !mine[i]?.for.length);
-  const lacks = { ...short, ...(unsure ? { unsure: true as const } : {}) };
-  if (work.length) return { gaps, work, risks, ...lacks };
-  // A model that names none has not looked for any: what the one before it found stands, unless a
-  // part is done now, since that may be the part the work was for.
-  return before.gaps.some((_, i) => settled.includes(i + 1))
-    ? { gaps, work: [], risks: [], ...lacks }
-    : { gaps, work: before.work, risks: before.risks, ...lacks };
+  // What this answer names for a part takes the place of the earlier work for it, and a part that
+  // is done takes its own away. Work whose part nobody knows goes with either.
+  const done = before.gaps.some((_, i) => settled.includes(i + 1));
+  const kept = before.work.flatMap((item) => {
+    if (now.length && !now.some((work) => work.for)) return [];
+    if (!item.for?.length) return now.length || done ? [] : [item];
+    const parts = item.for.map((part) => told.filter((_, i) => all[i]?.from === part - 1));
+    if (parts.flat().every((gap) => has(placed, gap))) return [];
+    const sure = parts.flatMap((now) => (now.length === 1 ? now : []));
+    return [{ ...item, for: sure.filter((gap) => once(gap) && !has(placed, gap)) }];
+  });
+  const work = [...mine, ...kept];
+  // The one rule for an offer to build (T5217): every part left is a leaf of this very answer, no
+  // two are said in the same words, and each has work that names it. What cannot be placed for
+  // certain withholds it: one more question costs less than a build that leaves a part out.
+  const sure =
+    !silent.length &&
+    !merged &&
+    all.length === gaps.length &&
+    mine.every((item) => item.for.length) &&
+    gaps.every((_, i) => has(work, i + 1));
+  return {
+    gaps,
+    work: sure ? work.filter((item) => item.for?.length) : work,
+    risks: [...new Set([...risks, ...(kept.length ? before.risks : [])])],
+    ...short,
+    ...(sure || !work.length ? {} : { unsure: true }),
+  };
 }
 
 /** What is left, in lines beside an answer that is no plan: nothing of it is dropped in silence. */
@@ -299,7 +279,9 @@ export function planOf(
     ...(more.can ? { can: more.can } : {}),
     cannot: gaps,
     // Without its places it is told and not offered to build.
-    work: short || unsure ? work.map(({ does, place }) => ({ does, place })) : work,
+    work: work.map(({ for: _, ...item }) =>
+      short || unsure ? { does: item.does, place: item.place } : item,
+    ),
     risks: work.length && !risks.length ? [UNKNOWN_RISK] : work.length ? risks : [],
     ...(more.unsettled ? { unsettled: true } : {}),
     ...(more.note?.trim() ? { note: more.note.trim() } : {}),

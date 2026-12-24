@@ -136,7 +136,8 @@ describe("a part once named is not dropped in silence", () => {
       },
       [],
     );
-    expect(first.work).toEqual([{ does: "asks a map service", place: "action" }]);
+    // It is for the one part there is.
+    expect(first.work).toEqual([{ does: "asks a map service", place: "action", for: [1] }]);
     expect(namedAfter(first, {}, [])).toEqual(first);
     expect(planOf({ ...first, risks: [] }, {}).risks).toHaveLength(1);
     expect(planOf({ ...first, work: [] }, {}).risks).toEqual([]);
@@ -441,7 +442,7 @@ describe("building the rest (honest-plan.md §3)", () => {
     expect(prompt(true).system).toContain('"at"');
     expect(prompt(true).system).toContain('"for"');
     expect(prompt(true).operations.map(({ name }) => name)).toContain("addCustomPage");
-    const { work } = namedAfter(NOTHING_NAMED, { leaves: [route], work: [plan] }, []);
-    expect(work).toEqual([plan]);
+    const named = namedAfter(NOTHING_NAMED, { leaves: [route], work: [plan] }, []);
+    expect(planOf(named, {}).work).toEqual([plan]);
   });
 });

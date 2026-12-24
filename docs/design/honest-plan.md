@@ -46,9 +46,11 @@ Every answer with operations gains one field the model must fill: `leaves`, what
 
 **Work says which part it is for** (T5217). Where a coder can write the code, each piece of work carries `for`: the places, from 1, of its parts in the same answer's `leaves`. A left-out action gets its own. No words are compared to tell whose a piece is:
 
-- What a later model names for a part takes the place of the earlier work for that part. A part it names no work for keeps its own, one that is done takes its own away, and a part said in other words is one more part, so both keep theirs. Where a later answer makes two parts of one, the earlier work is sure for neither: the plan still tells it, and the offer waits until each of the two has work of its own.
-- *Build the rest* is offered when every part left has work with its number, however many parts there are. A part without any, or a number that points at no part, withholds it. The numbers are read against the leaves as the model gave them, before a left-out action adds its own.
-- One piece without a number, and none of the answer's numbers is read. No rule can tell afterwards what such a piece is for, so its plan is offered to build only where one part is left alone, or where the earlier work still stands for every part.
+- What a later model names for a part takes the place of the earlier work for that part. A part it names no work for keeps its own, and one that is done takes its own away.
+- One check decides the offer. *Build the rest* is offered when every part left is a leaf of the newest answer, by its number or in its very words, no two parts are said in the same words, every piece of work the answer names is for a leaf it has, and each part has work that names it: the answer's own, or the earlier work for that same part.
+- An answer that names no part at all is no new plan: the last one that did is judged, and its offer stands.
+- Everything else withholds it: a part the newest answer says nothing of while it names others, one it says in other words, one that became two and has no work for each, a number that points at no part. The plan then tells the parts and the work and does not offer to build. One more question costs less than a build that leaves a part out.
+- The numbers are read against the leaves as the model gave them, before a left-out action adds its own. Work without a number is for the one part there is; with several parts nobody can tell whose it is, and the offer is withheld.
 
 ```ts
 | {

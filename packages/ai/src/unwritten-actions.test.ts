@@ -154,7 +154,9 @@ describe("an action whose code nobody has written", () => {
     expect(rest(operations(owner, them), split)).toBeUndefined();
     expect(rest(operations(owner, them), { ...split, work: [faxed] })).toBeUndefined();
     const same = { ...split, leaves: [parts[0], parts[0]] };
-    expect(rest(operations(owner, them), same)?.places).toHaveLength(1);
+    expect(rest(operations(owner, them), same)).toBeUndefined();
+    const one = { ...split, leaves: [parts[0]] };
+    expect(rest(operations(owner, them), one)?.places).toHaveLength(1);
     // Nor when two parts are now said in the same words: they are still two, and both are told.
     const customers = step("addAction", { action: "faxCustomers", intent: "Fax them." });
     const owners = step("addAction", { action: "faxOwners", intent: "Fax owners." });
@@ -163,9 +165,7 @@ describe("an action whose code nobody has written", () => {
     const pair = operations(owner, customers, owners);
     for (const leaves of [alike.leaves, [parts[0]], [{ part: 2 }, parts[0]]])
       for (const work of [[], [forOwners]]) {
-        // Work without a number may be for either; the earlier work says which each is for.
-        const places = rest(pair, { ...alike, leaves, work })?.places;
-        expect(places?.length).toBe(work.length ? undefined : 2);
+        expect(rest(pair, { ...alike, leaves, work })).toBeUndefined();
         const before = namedAfter(NOTHING_NAMED, withoutUnwritten(files("status"), pair), []);
         const told = namedAfter(before, { ...alike, leaves, work }, []).gaps;
         expect(told.map((gap) => gap.wants).sort()).toEqual(["Fax owners", "Fax them"]);
@@ -202,14 +202,16 @@ describe("an action whose code nobody has written", () => {
     const at = (...answers: PlanAnswer[]) => rest(...answers)?.places.map((place) => place.at);
     const later = { ...operations(owner), work: [] };
 
-    test("a part said in other words by a later model keeps the offer", () => {
+    test("a part said in other words is one more, and the one it says nothing of withholds", () => {
       const leaves = [{ part: 1, wants: "look at the sites" }];
       const ping = step("addAction", { action: "pingSites", intent: "Look at the sites." });
       const pinged = { ...placed, at: "action:pingSites", steps: [ping] };
-      // Which of the two wordings is the whole part is not sure, so both are built.
-      expect(at(operations(owner, check), { ...later, leaves, work: [{ ...pinged, for: [1] }] })) //
+      for (const work of [[], [pinged], [{ ...pinged, for: [1] }]])
+        expect(at(operations(owner, check), { ...later, leaves, work })).toBeUndefined();
+      // Said both ways, each by its leaf, the earlier work stands for the earlier part.
+      const both = { ...later, leaves: [{ part: 1 }, { wants: "look at the sites" }] };
+      expect(at(operations(owner, check), { ...both, work: [{ ...pinged, for: [2] }] })) //
         .toEqual(["action:pingSites", "action:checkWebsites"]);
-      expect(at(operations(owner, check), { ...later, leaves, work: [pinged] })).toBeUndefined();
       // In the same words the later work takes the place of the earlier.
       const same = { ...later, leaves: [{ part: 1 }], work: [{ ...pinged, for: 1 }] };
       expect(at(operations(owner, check), same)).toEqual(["action:pingSites"]);
@@ -222,8 +224,8 @@ describe("an action whose code nobody has written", () => {
       const done = { ...later, settled, leaves: [{ part: 2 }] };
       const two = operations(owner, check, fax);
       expect(at(two, done)).toEqual(["action:sendFax"]);
-      // Its number points at no part that is left.
-      expect(at(two, { ...done, work: [{ ...placed, for: [2] }] })).toEqual(["action:sendFax"]);
+      // Its number points at no part that is left: nobody knows what it is for.
+      expect(at(two, { ...done, work: [{ ...placed, for: [2] }] })).toBeUndefined();
       const siren = { ...later, leaves: [{ wants: "a siren" }] };
       expect(at(siren, { ...later, leaves: [{ part: 1 }], work: [{ ...placed, for: [2] }] })) //
         .toBeUndefined();
@@ -301,6 +303,54 @@ describe("an action whose code nobody has written", () => {
       expect(at(first, { ...later, leaves }, later)).toBeUndefined();
     });
 
+    test("a part that became two stays two beside others said in the same words", () => {
+      const work = (name: string, of: number[]) => ({
+        does: name,
+        place: "action",
+        at: `action:${name}`,
+        steps: [step("addAction", { action: name, intent: `Do ${name}.` })],
+        for: of,
+      });
+      const own = (...parts: [string, string][]) => ({
+        ...later,
+        leaves: parts.map(([wants]) => ({ wants })),
+        work: parts.map(([, name], i) => work(name, [i + 1])),
+      });
+      const two = ["Fax owners", "Fax customers"].map((wants) => ({ part: 1, wants }));
+      const told = (first: PlanAnswer, next: PlanAnswer) =>
+        namedAfter(namedAfter(NOTHING_NAMED, first, []), next, []).gaps.map(({ wants }) => wants);
+      // One of the two is now in the words of another part, which the answer says nothing of.
+      const pair = own(["Fax them", "faxOwners"], ["Fax owners", "notifyOwners"]);
+      const owners = work("tellOwners", [1]);
+      const customers = work("tellCustomers", [2]);
+      for (const now of [[], [owners], [customers], [owners, customers]]) {
+        const next = { ...later, leaves: two, work: now };
+        expect(at(pair, next)).toBeUndefined();
+        expect(told(pair, next)).toEqual(["Fax owners", "Fax customers"]);
+        // Silence does not make it sure; work for each of the two then does.
+        expect(at(pair, next, later)).toBeUndefined();
+        expect(at(pair, next, { ...later, work: [], leaves: [{ part: 1 }, { part: 2 }] })) //
+          .toBeUndefined();
+        const last = { ...later, leaves: [{ part: 1 }, { part: 2 }], work: [owners, customers] };
+        expect(at(pair, next, last)).toEqual(["action:tellOwners", "action:tellCustomers"]);
+      }
+      // Two others are now said in the same words: they are two again, and so are the first two.
+      const three = own(
+        ["Fax them", "faxOwners"],
+        ["Log them", "logAll"],
+        ["Log receipts", "print"],
+      );
+      const next = { ...later, leaves: [...two, { part: 2, wants: "Log receipts" }] };
+      expect(told(three, next)).toEqual([
+        "Fax owners",
+        "Fax customers",
+        "Log them",
+        "Log receipts",
+      ]);
+      for (const now of [[], [owners], [owners, customers]])
+        expect(at(three, { ...next, work: now })).toBeUndefined();
+    });
+
     test("a number that points at no part does not point at a left-out action", () => {
       const owners = step("addAction", { action: "faxOwners", intent: "Fax each owner." });
       const customers = step("addAction", { action: "sendFax", intent: "Fax each customer." });
@@ -309,7 +359,7 @@ describe("an action whose code nobody has written", () => {
       const answer = { ...operations(owner, owners), leaves: [{ wants: "Print receipts" }] };
       const both = ["hooks", "action:faxOwners"];
       expect(at({ ...answer, work: [hooks] })).toEqual(both);
-      expect(at({ ...answer, work: [hooks, stray] })).toEqual(both);
+      expect(at({ ...answer, work: [hooks, stray] })).toBeUndefined();
       expect(at({ ...answer, work: [stray] })).toBeUndefined();
     });
 
@@ -323,8 +373,38 @@ describe("an action whose code nobody has written", () => {
         "Fax them (faxCustomers)",
       ]);
       const first = { ...faxed, at: "action:faxOwners", steps: [them[0]], for: [1] };
-      expect(at(operations(owner, ...them), { ...later, leaves: [{ part: 1 }], work: [first] })) //
-        .toEqual(["action:faxOwners", "action:faxCustomers"]);
+      const next = { ...later, leaves: [{ part: 1 }, { part: 2 }], work: [first] };
+      expect(at(operations(owner, ...them), next)).toEqual([
+        "action:faxOwners",
+        "action:faxCustomers",
+      ]);
+    });
+
+    test("every part left must be a leaf of the newest answer, by its number or its very words", () => {
+      const two = operations(owner, check, fax);
+      const places = ["action:checkWebsites", "action:sendFax"];
+      expect(at(two)).toEqual(places);
+      expect(at(two, { ...later, leaves: [{ part: 1 }, { part: 2 }] })).toEqual(places);
+      expect(at(two, two)).toEqual(places);
+      // One that names no part at all is no new plan, and the offer before it stands.
+      expect(at(two, later)).toEqual(places);
+      expect(at(two, {}, later)).toEqual(places);
+      // One that names parts is: it says nothing of one, or says it in other words.
+      expect(at(two, { ...later, leaves: [{ part: 1 }] })).toBeUndefined();
+      expect(at(two, { ...later, leaves: [{ part: 1 }, { part: 2, wants: "a fax" }] })) //
+        .toBeUndefined();
+      expect(at(two, { ...later, settled: [{ part: 1, by: ["addField"] }] })).toBeUndefined();
+      expect(at(two, { ...later, work: [{ ...faxed, for: [1] }] })).toBeUndefined();
+      // Two leaves in the same words, or two leaves for one part.
+      const same = [{ wants: "a siren" }, { wants: "a siren" }];
+      const hooks = { does: "Sound.", place: "hooks", at: "hooks", for: [1, 2] };
+      expect(at({ ...later, leaves: same, work: [hooks] })).toBeUndefined();
+      expect(at({ ...later, leaves: [same[0]], work: [hooks] })).toEqual(["hooks"]);
+      expect(at(two, { ...later, leaves: [{ part: 1 }, { part: 1 }, { part: 2 }] })) //
+        .toBeUndefined();
+      // Said again the answer after, each by its number, the offer is back.
+      const all = { ...later, leaves: [{ part: 1 }, { part: 2 }] };
+      expect(at(two, { ...later, leaves: [{ part: 1 }] }, all)).toEqual(places);
     });
 
     test("one action listed twice, or more work than the one action, leaves nothing out", () => {
