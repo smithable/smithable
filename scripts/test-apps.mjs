@@ -10823,7 +10823,8 @@ function operationsFlow(dir) {
       dir,
       "insert into __drizzle_migrations (hash, created_at) select hash, created_at from __drizzle_migrations order by rowid desc limit 1",
     );
-    const row = { ...customers()[0], id: "entered-since", name: "Entered since", email: null };
+    const id = Math.max(...records.map((r) => r.id)) + 1;
+    const row = { ...customers()[0], id, name: "Entered since", email: null };
     const value = (v) =>
       v === null ? "null" : typeof v === "number" ? v : `'${String(v).replaceAll("'", "''")}'`;
     const names = Object.keys(row).map((n) => `"${n}"`);
