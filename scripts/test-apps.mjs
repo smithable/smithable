@@ -11119,11 +11119,23 @@ function operationsFlow(dir) {
     const asked = smithable(dir, "undo");
     if (asked.code === 0 || !asked.out.includes("drops 1 record added")) throw new Error(asked.out);
     expectOk(smithable(dir, "undo", "--yes"));
-    if (JSON.stringify([list(), customers()]) !== JSON.stringify([listed, records]))
+    // The records as before the change; the list as before it, then the change's migration and the
+    // undo's, each once (a published app may have run the first).
+    const undone = list();
+    if (
+      JSON.stringify([undone.slice(0, listed.length), customers()]) !==
+      JSON.stringify([listed, records])
+    )
       throw new Error("Undo did not put the database back as it was before the change");
+    if (
+      undone.length !== listed.length + 2 ||
+      undone[listed.length].hash !== last ||
+      new Set(undone.map((m) => m.created_at)).size !== undone.length
+    )
+      throw new Error(`the migrations listed after the undo: ${JSON.stringify(undone)}`);
     // The change can be made again.
     expectOk(smithable(dir, "op", "addField", "Customer", "fax", "phone"));
-    if (list().length !== listed.length + 1) throw new Error(JSON.stringify(list()));
+    if (list().length !== undone.length + 1) throw new Error(JSON.stringify(list()));
     expectOk(smithable(dir, "undo", "--yes"));
   });
   step("op addField keeps existing rows and adds the column", () => {

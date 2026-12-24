@@ -19,6 +19,7 @@ export { KEPT_CONFIG, KEPT_REACHED, KEPT_REPORT, keptRunFiles } from "./kept-tes
 export { kitSummary } from "./kit-summary.js";
 export {
   CARRIED,
+  type ColumnFill,
   carryFieldSql,
   carryModelSql,
   choiceValueSql,
@@ -27,7 +28,9 @@ export {
   dropTakenColumn,
   dropTakenTables,
   dropTakenTablesSql,
+  emptyValue,
   endLeftLinksSql,
+  fillColumns,
   goneFirst,
   inSnapshot,
   inTurn,

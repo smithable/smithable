@@ -82,7 +82,7 @@ test(
         total += applied;
         for (let i = 0; i < applied; i++) {
           const io = captureIo();
-          expect(undo(dir, io), io.stderr).toBe(0);
+          expect(await undo(dir, io), io.stderr).toBe(0);
         }
         expect(git(dir, ["rev-parse", "HEAD^{tree}"]).out).toBe(start);
         expect(git(dir, ["status", "--porcelain"]).out.trim()).toBe("");

@@ -72,7 +72,7 @@ Undid: Set the look: primary color #0f766e. The dev database is back as it was b
 Restart the dev server if it is running.
 ```
 
-Each change is a Git commit, so `git log` lists them, and `smithable undo` takes back the last one, database included. Run it again to go further back. `smithable undo --change <id>` takes back an earlier change by its id (from `git log`, or the X on a change in Studio) as a new change, as long as no later change depends on it. If one does (say, a page that shows a kind of record the change added), undo names that later change, and you undo it first. `smithable undo --change <id> --check` only tells you whether it is safe.
+Each change is a Git commit, so `git log` lists them, and `smithable undo` takes back the last one, database included. Run it again to go further back. When the change migrated the database, the undo adds a migration that takes it back, so an app you have published in between follows at the next publish: a renamed field keeps its values there, and a removed one comes back empty. `smithable undo --change <id>` takes back an earlier change by its id (from `git log`, or the X on a change in Studio) as a new change, as long as no later change depends on it. If one does (say, a page that shows a kind of record the change added), undo names that later change, and you undo it first. `smithable undo --change <id> --check` only tells you whether it is safe.
 
 ## 6. What was checked
 

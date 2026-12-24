@@ -381,11 +381,11 @@ test("a guarded picker undo refuses an intervening source edit and another newes
   dirs.push(dir);
   const before = git(dir, ["rev-parse", "HEAD"]).out;
   const io = captureIo();
-  expect(undo(dir, io, { change: shas[0] ?? "", revision: projectRevision(dir) })).toBe(1);
+  expect(await undo(dir, io, { change: shas[0] ?? "", revision: projectRevision(dir) })).toBe(1);
   expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(before);
   const revision = projectRevision(dir);
   writeFileSync(join(dir, "smithable.yml"), `${withOrder}\n# Someone else's edit\n`);
-  expect(undo(dir, io, { change: shas[1] ?? "", revision })).toBe(1);
+  expect(await undo(dir, io, { change: shas[1] ?? "", revision })).toBe(1);
   expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(before);
 });
 
@@ -397,7 +397,7 @@ test("a guarded picker undo returns its post-undo revision while holding the loc
   const io = captureIo();
   let returned: string | undefined;
   expect(
-    undo(dir, io, {
+    await undo(dir, io, {
       change: shas[0] ?? "",
       revision: projectRevision(dir),
       onResult: (value) => {
@@ -449,7 +449,7 @@ test("the look picker's guarded undo asks, not drops, when records were added si
       preview = value;
     },
   };
-  expect(undo(dir, io, guard, flags)).toBe(1);
+  expect(await undo(dir, io, guard, flags)).toBe(1);
   expect(preview).toMatchObject({ added: 1 });
   expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(head);
 });

@@ -169,16 +169,51 @@ function snapshotBeforeRepeatHere(dir: string, id: string, known: number): boole
 }
 
 /** Puts a snapshot back as the dev database. Returns whether the snapshot existed. */
-function restoreDatabaseHere(dir: string, id: string): boolean {
+function restoreDatabaseHere(dir: string, id: string, prepare?: (path: string) => void): boolean {
   const source = snapshotPath(dir, id);
   if (!existsSync(source)) return false;
   const target = databasePath(dir);
-  for (const suffix of ["-wal", "-shm"]) rmSync(`${target}${suffix}`, { force: true });
   // As another file that takes the old one's place, not written over it: a preview that has the
   // database open keeps reading the one it opened, whole, until it opens this one.
   copyFileSync(source, `${target}.incoming`);
+  prepare?.(`${target}.incoming`);
+  for (const suffix of ["-wal", "-shm"]) rmSync(`${target}${suffix}`, { force: true });
   renameSync(`${target}.incoming`, target);
   return true;
+}
+
+/**
+ * Puts a snapshot back with the list of applied migrations the dev database has now: after an undo,
+ * whose migrations ran on a copy of the same snapshot and only took away and gave back its shape, so
+ * the records have every value they had. The list is whole before the file takes its place: a preview
+ * starting in that moment would otherwise run the migrations it does not see. Returns whether it did.
+ */
+function restoreAppliedHere(dir: string, id: string): boolean {
+  const rows = (path: string) => {
+    const db = new DatabaseSync(path, { readOnly: true, timeout: BUSY_MS });
+    try {
+      return db.prepare("SELECT * FROM __drizzle_migrations ORDER BY rowid").all();
+    } finally {
+      db.close();
+    }
+  };
+  const applied = rows(databasePath(dir));
+  const had = rows(snapshotPath(dir, id)).length;
+  return restoreDatabaseHere(dir, id, (path) => {
+    const db = new DatabaseSync(path);
+    try {
+      db.exec("BEGIN");
+      for (const row of applied.slice(had)) {
+        const names = Object.keys(row);
+        db.prepare(
+          `INSERT INTO __drizzle_migrations (${names.map((n) => `"${n}"`).join(", ")}) VALUES (${names.map(() => "?").join(", ")})`,
+        ).run(...Object.values(row));
+      }
+      db.exec("COMMIT");
+    } finally {
+      db.close();
+    }
+  });
 }
 
 /**
@@ -296,6 +331,7 @@ export const snapshotDatabase = asProject("snapshotDatabase", snapshotDatabaseHe
 export const snapshotRows = asProject("snapshotRows", snapshotRowsHere);
 export const snapshotBeforeRepeat = asProject("snapshotBeforeRepeat", snapshotBeforeRepeatHere);
 export const restoreDatabase = asProject("restoreDatabase", restoreDatabaseHere);
+export const restoreApplied = asProject("restoreApplied", restoreAppliedHere);
 export const endSessions = asProject("endSessions", endSessionsHere);
 export const pruneSnapshots = asProject("pruneSnapshots", pruneSnapshotsHere);
 export const countValue = asProject("countValue", countValueHere);

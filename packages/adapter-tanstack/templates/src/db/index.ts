@@ -56,6 +56,25 @@ function checkMigrations(complete: boolean) {
       stop(i, "is older than one already applied, so it would be skipped");
   });
   if (complete && files.length > rows.length) stop(rows.length, "was not applied");
+  if (rows.length > files.length) checkColumns(files.length - 1);
+}
+
+// A database that a newer version migrated runs an older one only while it still has every column
+// that one reads: a start without them would fail later, page by page.
+function checkColumns(last: number) {
+  const file = `drizzle/meta/${String(last).padStart(4, "0")}_snapshot.json`;
+  if (!existsSync(file)) return;
+  const { tables } = JSON.parse(readFileSync(file, "utf8")) as {
+    tables: Record<string, { columns: Record<string, unknown> }>;
+  };
+  for (const [table, { columns }] of Object.entries(tables)) {
+    const has = sqlite.prepare("select name from pragma_table_info(?)").pluck().all(table);
+    const gone = Object.keys(columns).filter((column) => !has.includes(column));
+    if (gone.length > 0)
+      throw new Error(
+        `The database was migrated by a newer version of this app and no longer has ${table}.${gone.join(`, ${table}.`)}, which this version reads. Start that newer version again, keep the project and its database together, and ask for a reviewed recovery on a copy.`,
+      );
+  }
 }
 
 // A new version with a migration to apply first keeps a copy of the database as it is
