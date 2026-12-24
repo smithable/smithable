@@ -4,6 +4,7 @@ import {
   type SpecIR,
   validateAuth,
   validateSpec,
+  validateUx,
 } from "@smithable/core";
 import { expect, test } from "vitest";
 import { generateApp } from "./generate.js";
@@ -38,6 +39,40 @@ const auth = validateAuth(
 ).auth as AuthIR;
 const files = generateApp(ir, { smithableVersion: "0.0.0", auth, content: emptyContent() });
 const file = (end: string) => files.find((f) => f.path.endsWith(end))?.content ?? "";
+
+test("a record page imports no name twice: a merge's choices, and those of rows edited in place", () => {
+  const twice = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Places }
+models:
+  Place: { fields: { name: string!, within: Place } }
+  Order: { fields: { name: string!, main: Place, lines: "Line[]" } }
+  Line: { fields: { order: Order!, place: Place! } }
+actions:
+  join: { merge: Place }
+pages:
+  places: { crud: Place, actions: [join] }
+  orders: { crud: Order }
+`,
+  }).ir as SpecIR;
+  const ux = validateUx(
+    {
+      path: "smithable.ux.yml",
+      text: "smithableUx: 0.1\npages:\n  orders:\n    record:\n      lists: { lines: inline }\n",
+    },
+    twice,
+  ).ux;
+  const app = generateApp(twice, { smithableVersion: "0.0.0", auth, content: emptyContent(), ux });
+  for (const page of ["places", "orders"]) {
+    const text = app.find((f) => f.path === `src/routes/${page}/$id.tsx`)?.content ?? "";
+    const names = [...text.matchAll(/^import (?:type )?\{ (.*) \} from/gm)].flatMap((m) =>
+      (m[1] as string).split(", "),
+    );
+    expect(names).toContain("placeOptions");
+    expect(names.filter((name, i) => names.indexOf(name) !== i)).toEqual([]);
+  }
+});
 
 test("the merge writes the kept record through checkUpdate and queues a new reviewed file", () => {
   const merge = file("merge-vendors.server.ts");
