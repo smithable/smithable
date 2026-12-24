@@ -530,6 +530,7 @@ export {
   SECTION_LOOKS,
   SITE_HEADER_PARTS,
   type SiteHeaderPart,
+  screenFields,
   sectionImages,
   stagePage,
   THEME_AREAS,

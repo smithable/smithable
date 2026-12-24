@@ -65,6 +65,7 @@ import {
 import { checkStudioLookNavigation } from "./studio-look-navigation-checks.mjs";
 import { checkStudioOverlays } from "./studio-overlay-checks.mjs";
 import { checkStudioQuestions } from "./studio-question-checks.mjs";
+import { checkStudioReading } from "./studio-reading-checks.mjs";
 import { checkStudioSpeech } from "./studio-speech-checks.mjs";
 import { checkStudioTimers } from "./studio-timer-checks.mjs";
 import { checkStudioUsage } from "./studio-usage-checks.mjs";
@@ -3430,6 +3431,7 @@ try {
     await reason.waitFor({ timeout: 60000 * P });
     if (/lists:/.test(ux())) throw new Error("a refused conversation changed smithable.ux.yml");
     await refusal.getByRole("button", { name: "Dismiss", exact: true }).click();
+    await checkStudioReading(page, dir);
     await sub("Behavior");
   });
 

@@ -67,6 +67,20 @@ export const readableParts = (model: ModelIR | undefined): FieldIR[] =>
     (f) => (f.type.kind === "relation" && f.type.many) || scalar(f, "pictures"),
   );
 
+/**
+ * The fields of a model that a screen's `text` and `picture` may name, and the ones taken when
+ * they are unsaid (only a single one is); and the fields that may order parts.
+ */
+export function screenFields(model: ModelIR) {
+  const of = (types: ScalarType[]) => model.fields.filter((f) => scalar(f, ...types));
+  const pictures = of(["picture"]);
+  return {
+    text: { may: of(TEXTS), unsaid: of(["text", "markdown"]) },
+    picture: { may: pictures, unsaid: pictures },
+    order: of(ORDERS).filter((f) => !f.formula),
+  };
+}
+
 /** What both keys say alike, read from the entries under one of them. */
 interface Said {
   ctx: ParseContext;
@@ -137,29 +151,30 @@ function readShown(
   target: ModelIR,
   whole: ParsedNode | null,
 ): Pick<ListReadIR, "text" | "picture"> {
-  const shown = (key: "text" | "picture", named: ScalarType[], unsaid: ScalarType[]) => {
+  const fields = screenFields(target);
+  const shown = (key: "text" | "picture", types: string) => {
     const node = at(key);
     if (has(key)) {
       if (isScalar(node) && node.value === false) return undefined;
       const name = isScalar(node) && typeof node.value === "string" ? node.value : undefined;
-      const found = target.fields.find((f) => f.name === name && scalar(f, ...named));
+      const found = fields[key].may.find((f) => f.name === name);
       if (!found)
         ctx.error(
           node,
           name !== undefined && !target.fields.some((f) => f.name === name)
             ? "unknown-field"
             : "invalid-value",
-          `"${key}" of ${what} is a ${named.join(", ").replace(/, ([^,]*)$/, " or $1")} field of ${target.name}, or false for no ${key}.`,
+          `"${key}" of ${what} is a ${types} field of ${target.name}, or false for no ${key}.`,
           name === undefined
             ? undefined
             : didYouMean(
                 name,
-                target.fields.filter((f) => scalar(f, ...named)).map((f) => f.name),
+                fields[key].may.map((f) => f.name),
               ),
         );
       return found?.name;
     }
-    const found = target.fields.filter((f) => scalar(f, ...unsaid));
+    const found = fields[key].unsaid;
     if (found.length > 1)
       ctx.error(
         whole,
@@ -169,8 +184,8 @@ function readShown(
     return found[0]?.name;
   };
   const errors = ctx.diagnostics.length;
-  const text = shown("text", TEXTS, ["text", "markdown"]);
-  const picture = shown("picture", ["picture"], ["picture"]);
+  const text = shown("text", "string, text or markdown");
+  const picture = shown("picture", "picture");
   if (!text && !picture && ctx.diagnostics.length === errors)
     ctx.error(
       whole,
@@ -272,7 +287,7 @@ export function readReading(
   if (has("order")) {
     const said = readString(ctx, at("order"), `"order" of ${what}`);
     const name = said?.replace(/^-/, "");
-    const orders = target.fields.filter((f) => !f.formula && scalar(f, ...ORDERS));
+    const orders = screenFields(target).order;
     if (name !== undefined && !orders.some((f) => f.name === name))
       ctx.error(
         at("order"),

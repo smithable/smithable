@@ -1,7 +1,6 @@
 # Reading view: a record's parts, or a list's records, one screen at a time
 
-Status: steps 1 and 2 of §7 (`record.read` and `table.read`) are built. Studio's rows are not: they are a task
-of their own.
+Status: the three steps of §7 are built: `record.read`, `table.read` and their rows in Studio.
 
 ## 1 What changes for the user
 
