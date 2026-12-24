@@ -208,7 +208,7 @@ export function outbox(): {
     const header = (name: string) =>
       (new RegExp(`^${name}: (.*(?:\\n[ \\t].*)*)`, "im").exec(headers)?.[1] ?? "")
         .replace(/\n[ \t]+/g, " ")
-        .replace(/\?= +=\?/g, "?==?")
+        .replace(/(=\?utf-8\?[bq]\?\S*?\?=) +(?==\?utf-8\?[bq]\?)/gi, "$1")
         .replace(/=\?utf-8\?([bq])\?(.*?)\?=/gi, (_, how: string, word: string) =>
           decoded(word.replace(/_/g, " "), how),
         )

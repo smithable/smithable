@@ -44,6 +44,11 @@ test("a mail in plain ASCII is read as it stands", async () => {
   });
 });
 
+test("signs that only look like an encoded word's stay as written", async () => {
+  const mail = await read("Invitation to Tom ?= =? Jerry", "7bit", "Tom ?= =? Jerry");
+  expect(mail).toMatchObject({ subject: "Invitation to Tom ?= =? Jerry", text: "Tom ?= =? Jerry" });
+});
+
 test("a name with å, ä and ö is read as it was written, in the subject and in the text", async () => {
   const mail = await read(
     "=?UTF-8?Q?Invitation_to_=C3=85l=C3=A4ndska_=C3=A4p?=\n =?UTF-8?Q?pel=C3=B6n?=",
@@ -64,7 +69,7 @@ test("a mail mostly in other letters is read from base64", async () => {
   const text = `日本語のアプリ\n\n${LINK}`;
   const coded = Buffer.from(text).toString("base64").replace(/.{76}/g, "$&\n");
   const mail = await read(
-    "=?UTF-8?Q?Invitation_to_=E6=97=A5=E6=9C=AC?=\n =?UTF-8?B?6Kqe?=",
+    "=?UTF-8?Q?Invitation_to_=E6=97=A5?=\n =?UTF-8?Q?=E6=9C=AC?= =?UTF-8?B?6Kqe?=",
     "base64",
     coded,
   );
