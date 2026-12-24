@@ -1,6 +1,8 @@
 import { applyOperation, screenFields, type UxIR, validateSpec, validateUx } from "@smithable/core";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
-import { NONE, partsChoices, shownArgs, shownChoice, startArgs } from "./UxReading";
+import { NONE, partsChoices, shownArgs, shownChoice, startArgs, UxReading } from "./UxReading";
 
 // Models that a plain "on" would be refused for, beside ones it would not.
 const spec = `smithable: 0.1
@@ -117,4 +119,16 @@ test("each order offered is taken, either way round", () => {
   expect(orders).toEqual(["place"]);
   for (const order of orders.flatMap((name) => [name, `-${name}`]).concat(""))
     op("setRecordRead", { order }, ux);
+});
+
+test("a pictures field called off is a choice of its own, apart from no view", () => {
+  const { ir } = validateSpec({ path: "smithable.yml", text: spec.replace("album:", "off:") });
+  const [page] = ir?.pages ?? [];
+  const recipe = ir?.models.find((m) => m.name === "Recipe");
+  if (!ir || !page || !recipe) throw new Error("the spec does not parse");
+  const html = renderToStaticMarkup(
+    createElement(UxReading, { ir, page, model: recipe, ux: {}, run: async () => true }),
+  );
+  expect(html.match(/value="off"/g)).toHaveLength(2);
+  expect(html).toContain('value="_off" selected="">No reading view');
 });

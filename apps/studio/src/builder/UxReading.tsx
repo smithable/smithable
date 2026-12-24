@@ -22,6 +22,8 @@ type Shown = "text" | "picture";
 /** No field's name begins with an underscore. */
 export const AUTO = "_auto";
 export const NONE = "_none";
+/** The record's view off: a field may be called "off". */
+const OFF = "_off";
 
 const showable = (model: ModelIR) => {
   const { text, picture } = screenFields(model);
@@ -127,9 +129,9 @@ export function UxReading({
             <span>A record</span>
             <Select
               aria-label={`Reading view of a record of ${title}`}
-              value={recordRead?.parts ?? "off"}
+              value={recordRead?.parts ?? OFF}
               options={[
-                ["off", "No reading view"],
+                [OFF, "No reading view"],
                 ...choices.map(({ parts }): [string, string] => [
                   parts,
                   `Its ${humanize(parts).toLowerCase()}, one at a time`,

@@ -77,7 +77,8 @@ export async function checkStudioReading(page, dir) {
   await seconds.fill("30");
   await seconds.press("Enter");
   await written(/seconds: 30/);
-  await record.selectOption("off");
+  await settled();
+  await record.selectOption("_off");
   await until("the record's reading view stayed", () => !/\bread:/.test(ux()));
   await settled();
 }
