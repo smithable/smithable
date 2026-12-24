@@ -59,6 +59,7 @@ actions:
   resolve: { on: Incident, set: { status: resolved } }
   markSent: { on: Order, set: { status: shipped }, confirm: true }
   markPaid: { on: Order, set: { status: shipped } }
+  mergeCustomers: { merge: Customer }
 outgoing:
   bookingMade: { when: Booking created, to: mail, recipient: owner }
 pages:
@@ -86,10 +87,17 @@ pages:
 navigation: { main: [customers, orders], admin: [team] }
 `;
 
+// Top-level keys no part of smithable.yml has.
+const COMPANION_KEYS =
+  /^(smithable[A-Z]\w+|signIn|public|defaultAccess|defaultRole|roles|admins|api|assistant|theme|tones|chrome|logo|initials|business|menus|language|adapter|database|conventions|rules|defaults):/m;
+
+// What an auth file must say beside the part an example shows.
+const SIGN_IN = "signIn: { providers: [email] }\ndefaultAccess: shared\n";
+
 /** A companion example as a whole file: a fragment gets the version line and the page it sits in. */
-function whole(header: string, text: string): string {
+function whole(header: string, text: string, needed = ""): string {
   const fragment = /^ {4}\S/.test(text) ? `pages:\n  home:\n${text}` : text;
-  return fragment.includes(header) ? fragment : `${header}: 0.1\n${fragment}`;
+  return fragment.includes(header) ? fragment : `${header}: 0.1\n${needed}${fragment}`;
 }
 
 test("the companion examples are read by their parsers", () => {
@@ -100,7 +108,9 @@ test("the companion examples are read by their parsers", () => {
     content: (text) =>
       validateContent({ path: "smithable.content.yml", text: whole("smithableContent", text) }, ir)
         .diagnostics,
-    auth: (text) => validateAuth({ path: "smithable.auth.yml", text }, ir).diagnostics,
+    auth: (text) =>
+      validateAuth({ path: "smithable.auth.yml", text: whole("smithableAuth", text, SIGN_IN) }, ir)
+        .diagnostics,
     ux: (text) =>
       validateUx({ path: "smithable.ux.yml", text: whole("smithableUx", text) }, ir).diagnostics,
     context: (text) => validateContext({ path: "smithable.context.yml", text }),
@@ -115,8 +125,16 @@ test("the companion examples are read by their parsers", () => {
     const file =
       heading === "### Themes"
         ? "theme"
-        : /smithable\.(content|auth|ux|context|kept)\.yml/.exec(section)?.[1];
-    if (!file) continue;
+        : section === "## Access"
+          ? "auth"
+          : /smithable\.(content|auth|ux|context|kept)\.yml/.exec(section)?.[1];
+    if (!file) {
+      // What is not read as a companion file must be of smithable.yml: a companion's own key here
+      // says the example needs its file named above.
+      const own = COMPANION_KEYS.exec(text)?.[1];
+      if (own) refused.push(`line ${line}: "${own}" is a companion file's key, and is not read`);
+      continue;
+    }
     seen.add(file);
     if (file === "theme" && text.startsWith("# themes/")) theme = text;
     const example = file === "theme" && theme !== text ? `${theme}${text}` : text;
