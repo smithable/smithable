@@ -1375,6 +1375,12 @@ ${pairOf(role === null ? (signedIn ? "stranger.id" : "null") : "viewer.id")}${on
       `    const ${record}Before = JSON.stringify(db.select().from(${table}).where(eq(${table}.id, ${record}.id)).get());\n`;
     const unchanged = (record: string) =>
       `    expect(JSON.stringify(db.select().from(${table}).where(eq(${table}.id, ${record}.id)).get())).toBe(${record}Before);\n`;
+    // The server asks for create on each record the action adds, of the record's owner too.
+    const mayAdd = (role: string) =>
+      (action.add ?? []).every((add) => {
+        const { create } = modelAccess(modelNamed(ir, add.model), auth);
+        return create.public || create.roles.includes(role);
+      });
     const tests = roles.map((role) => {
       const { asked, counter } = askedFor(role);
       const viewer = role === null ? "null" : `signedIn(${JSON.stringify(role)})`;
@@ -1382,7 +1388,10 @@ ${pairOf(role === null ? (signedIn ? "stranger.id" : "null") : "viewer.id")}${on
       const listed = role !== null && allowed.roles.includes(role);
       // A role whose block writes `actions: none` is left out of `among`: not even as owner.
       const asOwner =
-        role !== null && allowed.owner && (!allowed.among || allowed.among.includes(role));
+        role !== null &&
+        allowed.owner &&
+        (!allowed.among || allowed.among.includes(role)) &&
+        mayAdd(role);
       const othersOk = can.readOthers && listed;
       const ownOk = can.readOwn && (listed || asOwner);
       return `  test(${JSON.stringify(role === null ? "a visitor who has not signed in" : role)}, async () => {

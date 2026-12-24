@@ -237,3 +237,34 @@ actions:
     '{ "clientId": null }',
   );
 });
+
+test("an owner whose role may not create what the action adds is expected to be refused", () => {
+  const { ir } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Small }
+models:
+  Job: { fields: { name: string!, note: text } }
+  Remark: { fields: { text: string!, job: Job! } }
+actions:
+  remarkJob: { on: Job, set: { note: }, add: { Remark: { text: } } }
+  jot: { on: Job, set: { note: } }
+`,
+  });
+  const own = (action: string, create: string) => {
+    const { auth } = validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: `smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: shared\ndefaultRole: member\nroles: { admin: all, member: { create: ${create} } }\n`,
+      },
+      ir as SpecIR,
+    );
+    return accessTestSource(ir as SpecIR, auth as AuthIR, [], emptyUx())
+      .split(`describe("the ${action} action"`)[1]
+      ?.split('test("member"')[1]
+      ?.match(/toEqual\(\{ others: \w+, own: (\w+) \}\)/)?.[1];
+  };
+  expect(own("remarkJob", "[Job]")).toBe("false");
+  expect(own("remarkJob", "[Job, Remark]")).toBe("true");
+  expect(own("jot", "[Job]")).toBe("true");
+});
