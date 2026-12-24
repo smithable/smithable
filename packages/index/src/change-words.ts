@@ -92,6 +92,8 @@ export function describeChange(
       return `${v("Added", "Add")} the ${humanize(str("page"))} page${model ? `, listing ${w.pluralLabel(model).toLowerCase()}` : ""}`;
     case "removePage":
       return `${v("Removed", "Remove")} the ${humanize(str("page"))} page`;
+    case "setRoute":
+      return `${v("Moved", "Move")} the ${humanize(str("page"))} page to ${str("route") || "the address its name gives"}`;
     case "addLandingPage":
       return `${v("Added", "Add")} the ${humanize(str("page"))} page, a landing page for visitors`;
     case "addSection":

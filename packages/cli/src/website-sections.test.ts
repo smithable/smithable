@@ -49,7 +49,7 @@ function place(full: boolean) {
   expect(access.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
   expect(access.auth?.public.create).toEqual(["WebsiteEnquiry"]);
   expect(access.auth?.public.read).toEqual([]);
-  const visit = made.pages.find((p) => p.route === (full ? "/visit" : "/website2"));
+  const visit = made.pages.find((p) => p.route === (full ? "/visit" : "/contact"));
   expect(visit?.sections.map((s) => s.kind)).toEqual(
     full ? ["hero", "contact", "features", "footer"] : ["hero", "contact", "footer"],
   );
@@ -157,7 +157,7 @@ const intro = "<h1>Workshop</h1><p>Oak tables</p>";
         return made.pages;
       };
       const phone = placeHome(`${intro}<a href="tel:+15550123">Call</a>`);
-      const contact = phone.find((p) => p.route === "/website-contact");
+      const contact = phone.find((p) => p.route === "/contact");
       expect(contact?.sections.some((s) => s.kind === "contact")).toBe(true);
       expect(
         phone.some((p) => p.sections[0]?.kind === "hero" && p.sections[0].button === contact?.id),
@@ -240,9 +240,10 @@ test("a sample makes no page or section of filler, and grants nothing for it (T3
 test("a sample's form gets its page only where a visitor cannot write yet", () => {
   const [first, second] = [write("/a"), write("/b")];
   const made = sample(draft, [filler("/"), first, second]);
-  // The second form, like the filler, has nothing new; the first keeps the address it had.
+  // The second form, like the filler, has nothing new; the first is the contact page, whatever the
+  // site called it.
   expect(made.left).toEqual([2]);
-  const form = made.ir.pages.find((p) => p.route === "/website2");
+  const form = made.ir.pages.find((p) => p.route === "/contact");
   expect(form?.sections.map((s) => s.kind)).toEqual(["hero", "contact", "footer"]);
   expect(made.menu).toContain(form?.id);
   expect(made.now?.create).toEqual(["WebsiteEnquiry"]);

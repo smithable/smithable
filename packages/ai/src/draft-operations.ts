@@ -117,6 +117,7 @@ const NOT_FOR_DRAFTS = new Set([
   "renameField",
   "changeField",
   "removePage",
+  "setRoute",
   "setRuleId",
   "setPackage",
   // A draft has no files of its own: its mark comes from the image library afterwards.

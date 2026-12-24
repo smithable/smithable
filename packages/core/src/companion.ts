@@ -94,6 +94,31 @@ function losePicture(editor: YamlEditor, ir: SpecIR, m: string, gone: string): v
   }
 }
 
+/** The items' links (a footer's) to a page that moved, or to a part or a record of it. */
+function followLinks(editor: YamlEditor, ir: SpecIR, was: string, now: string): void {
+  const under = (link: string, route: string) =>
+    link.startsWith(route) && /^(?:$|[/?#])/.test(link.slice(route.length));
+  // Another page may have its address under this one's, and under "/" is every page: theirs stay.
+  const others = ir.pages.map((p) => p.route).filter((r) => r !== was && under(r, was));
+  const pages = editor.has(["pages"]) ? editor.get(["pages"]) : undefined;
+  for (const [page, sections] of Object.entries(pages ?? {}))
+    for (const [section, texts] of Object.entries(sections ?? {})) {
+      const items = (texts as { items?: unknown } | null)?.items;
+      if (!Array.isArray(items)) continue;
+      for (const [i, item] of items.entries()) {
+        const link: unknown = item?.link;
+        if (typeof link !== "string") continue;
+        const rest = link.slice(was.length);
+        if (was === "/" ? !/^\/(?:$|[?#])/.test(link) : !under(link, was)) continue;
+        if (others.some((r) => under(link, r))) continue;
+        editor.set(
+          ["pages", page, section, "items", String(i), "link"],
+          now === "/" && rest.startsWith("/") ? rest : now + rest,
+        );
+      }
+    }
+}
+
 const content: Companion = {
   key: "content",
   file: "smithable.content.yml",
@@ -157,6 +182,10 @@ const content: Companion = {
           );
         }
       }
+    }
+    if (effect.kind === "move-page") {
+      followLinks(editor, ir, effect.was, effect.now);
+      return undefined;
     }
     // A tiles hero's tile is dressed by its page's name: renamed with it, gone with it.
     if (effect.kind === "rename-page" || effect.kind === "remove-page") {
