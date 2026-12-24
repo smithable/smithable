@@ -568,7 +568,7 @@ function Own({ alone, ...field }: FieldProps & { alone: boolean }) {
 }
 
 const CHIP =
-  "inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-sm pointer-coarse:min-h-11";
+  "inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border border-[color:var(--choice-border,var(--border))] px-3 py-1 text-sm pointer-coarse:min-h-11";
 const CHOSEN = "border-primary bg-primary text-primary-foreground";
 
 /** One of a few, as chips: arrow keys move between them, as between any radio buttons. */

@@ -74,6 +74,7 @@ surfaces:
 buttons:
   shape: rounded | pill | square
   weight: regular | bold
+  choices: quiet | edged            # a chip's or a free time's edge: the border, or a field's
 pictures:
   corners: theme | square | round   # the theme's radius, none, or a circle for marks
   frame: none | border

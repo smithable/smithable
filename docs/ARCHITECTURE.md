@@ -168,6 +168,21 @@ router moves the keyboard there.
 | Technology-neutral? | It names a page and a section, no address or anchor. |
 | Better than text and custom code? | The compiler follows renames and removals, and never leaves a dead target. |
 
+#### The edge of a choice, in a theme
+
+A theme's `buttons.choices` (`quiet` or `edged`; docs/spec/v0.1.md, Themes) says whether a filter
+chip and a free time take the `border` colour, as before, or `input`, a field's edge, checked at
+3:1 against the page and a card (not a `muted` band). A
+theme that leaves it out is generated as before.
+
+| Growth question | Concrete reason |
+|---|---|
+| Common? | Filter chips and free times are on every catalog, list and booking form. |
+| Deterministic? | One closed value, resolved to one of the theme's own colours. |
+| Less AI or ambiguity? | Without it a theme must darken every divider and card to keep its chips visible, or lose them. |
+| Technology-neutral? | It names what is clicked, no selector or class. |
+| Better than text and custom code? | Custom CSS would have to name the kit's own elements, and break when they change. |
+
 #### The firm's details, once
 
 `business` in the content file (name, address, phone, email, hours; docs/spec/v0.1.md) is read by

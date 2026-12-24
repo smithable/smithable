@@ -564,3 +564,28 @@ test("Ask's circle takes the stars' colours only where motion is welcome, and on
     /^@media \(prefers-reduced-motion: no-preference\) \{\s+\[data-kit="ask-launch"\]\[data-colours\] \{[^}]*$/,
   );
 });
+
+test("a theme's choices take a field's edge only when it asks, and a page's own theme keeps its own", () => {
+  const theme = (name: string, buttons: string) => {
+    const read = parseTheme({
+      path: `themes/${name}.yml`,
+      text: `smithableTheme: 0.1\n${buttons}light: { background: "#ffffff", foreground: "#12202b", primary: "#0e5468", border: "#cbd5d9" }\ndark: { background: "#0f171d", foreground: "#e8eef1", primary: "#7cc4d6" }\n`,
+    }).theme;
+    if (!read) throw new Error(name);
+    return read;
+  };
+  const themes = [theme("edgy", "buttons: { choices: edged }\n"), theme("calm", "")];
+  const css = (app: string, page?: string) => {
+    const ux = emptyUx();
+    ux.theme.preset = app as never;
+    if (page) ux.pages.home = { theme: { preset: page } } as never;
+    return themeCss(ux, themes);
+  };
+  // Unasked, nothing is written: an app's stylesheet is what it was.
+  expect(css("calm")).not.toContain("choice-border");
+  expect(css("modern")).not.toContain("choice-border");
+  // Said on the page and again on a band with colours of its own.
+  expect(css("edgy").match(/--choice-border: var\(--input\);/g)).toHaveLength(2);
+  const both = css("edgy", "calm");
+  expect(both).toMatch(/\[data-page="home"\] \{[^}]*--choice-border: var\(--border\);/);
+});

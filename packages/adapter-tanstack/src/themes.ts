@@ -433,6 +433,7 @@ export function themeCss(ux: UxIR, themes: readonly ThemeIR[] = []): string {
     cards: looks.some((st) => st.cardsFont),
     labels: looks.some((st) => st.labelsFont),
     larger: looks.some((st) => st.larger),
+    edged: looks.some((st) => st.buttons.choices === "edged"),
   };
   /** One theme's variables under a selector: :root for the app, a page's own under its hook. */
   const scope = (selector: string, dark: string, from: UxIR) => {
@@ -442,6 +443,10 @@ export function themeCss(ux: UxIR, themes: readonly ThemeIR[] = []): string {
     const density = DENSITY[from.theme.density];
     const motion = MOTION[from.theme.motion];
     const style = styleVariables(theme, font);
+    // A chip's or a free time's edge as a field's (buttons.choices); where no theme asks, no variable.
+    const choice = named.edged
+      ? `\n  --choice-border: var(--${theme.style.buttons.choices === "edged" ? "input" : "border"});`
+      : "";
     const onBand = ["inverse", "primary"].map(
       (band) => `${selector === ":root" ? "" : `${selector} `}[data-band="${band}"] > *`,
     );
@@ -449,7 +454,7 @@ export function themeCss(ux: UxIR, themes: readonly ThemeIR[] = []): string {
       // Said again where a band has its own card and line: worked out on the page, they hold its.
       bands: `${onBand.join(",\n")} {
   --card-surface: ${style["card-surface"]};
-  --card-border-color: ${style["card-border-color"]};
+  --card-border-color: ${style["card-border-color"]};${choice}
 }`,
       light: `${selector} {
 ${block(look.tokens.light, "  ")}
@@ -490,7 +495,7 @@ ${block(style, "  ")}${
     : ""
 }${named.labels && !theme.style.labelsFont ? "\n  --label-font-synthesis: auto;" : ""}${
   named.larger && wordmarkScale(theme.style, font) === 1 ? "\n  --wordmark-scale: 1;" : ""
-}
+}${choice}
 ${HOVER.light}
 }`,
       dark: `${dark} {

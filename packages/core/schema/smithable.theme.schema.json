@@ -278,6 +278,12 @@
             "regular",
             "bold"
           ]
+        },
+        "choices": {
+          "enum": [
+            "quiet",
+            "edged"
+          ]
         }
       }
     },

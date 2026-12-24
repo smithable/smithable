@@ -20,7 +20,7 @@ test("the style fields of a theme file", () => {
   const { theme, diagnostics } = read(`fonts: { body: Source Sans 3, heading: Fraunces }
 headings: { weight: 600, tracking: normal, scale: large, case: none, align: center }
 surfaces: { cards: flat, sections: open, dividers: light }
-buttons: { shape: pill, weight: bold }
+buttons: { shape: pill, weight: bold, choices: edged }
 pictures: { corners: round, frame: border }
 tables: { numbers: tabular, rows: zebra }
 `);
@@ -38,7 +38,7 @@ tables: { numbers: tabular, rows: zebra }
     },
     labels: { case: "none", tracking: "normal" },
     surfaces: { cards: "flat", sections: "open", dividers: "light", bands: "soft" },
-    buttons: { shape: "pill", weight: "bold" },
+    buttons: { shape: "pill", weight: "bold", choices: "edged" },
     pictures: { corners: "round", frame: "border", treatment: "natural" },
     tables: { numbers: "tabular", rows: "zebra" },
     texture: "none",

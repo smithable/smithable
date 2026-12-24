@@ -118,7 +118,12 @@ export interface ThemeStyle {
     /** The lines between rows and sections. */
     dividers: "light" | "strong" | "none";
   };
-  buttons: { shape: "rounded" | "pill" | "square"; weight: "regular" | "bold" };
+  buttons: {
+    shape: "rounded" | "pill" | "square";
+    weight: "regular" | "bold";
+    /** The edge of a choice to click (a filter chip, a free time): the dividers' line, or a field's. */
+    choices: "quiet" | "edged";
+  };
   pictures: {
     /** The theme's radius, none, or a circle (for marks and portraits). */
     corners: "theme" | "square" | "round";
@@ -143,7 +148,7 @@ export const DEFAULT_STYLE: ThemeStyle = {
   },
   labels: { case: "none", tracking: "normal" },
   surfaces: { cards: "bordered", sections: "open", dividers: "light", bands: "soft" },
-  buttons: { shape: "rounded", weight: "regular" },
+  buttons: { shape: "rounded", weight: "regular", choices: "quiet" },
   pictures: { corners: "theme", frame: "none", treatment: "natural" },
   tables: { numbers: "normal", rows: "lined" },
   texture: "none",
@@ -165,7 +170,11 @@ export const STYLE_VALUES = {
     dividers: ["light", "strong", "none"],
     bands: ["soft", "strong"],
   },
-  buttons: { shape: ["rounded", "pill", "square"], weight: ["regular", "bold"] },
+  buttons: {
+    shape: ["rounded", "pill", "square"],
+    weight: ["regular", "bold"],
+    choices: ["quiet", "edged"],
+  },
   pictures: {
     corners: ["theme", "square", "round"],
     frame: ["none", "border"],
