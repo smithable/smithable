@@ -452,8 +452,8 @@ function readPageTheme(read: PageRead, part: Entry): void {
 }
 
 function readPageRecord(read: PageRead, part: Entry): void {
-  const { ctx, ir, model, where, result } = read;
-  const record = readRecord(ctx, part.value, ir, model, where);
+  const { ctx, ir, model, where, result, auth } = read;
+  const record = readRecord(ctx, part.value, ir, model, where, auth);
   if (Object.keys(record.lists).length) result.lists = record.lists;
   if (record.summaryFields) result.summaryFields = record.summaryFields;
   if (record.subtitle) result.subtitle = record.subtitle;
@@ -461,6 +461,7 @@ function readPageRecord(read: PageRead, part: Entry): void {
   if (record.header) result.recordHeader = record.header;
   if (record.first) result.recordFirst = record.first;
   if (record.pictures) result.recordPictures = record.pictures;
+  if (record.read) result.recordRead = record.read;
 }
 
 function readIcon(read: PageRead, part: Entry): void {

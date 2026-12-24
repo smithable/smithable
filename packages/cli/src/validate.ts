@@ -30,6 +30,7 @@ import {
   paymentsProviderNote,
   plural,
   privacyCheck,
+  type READ_KEYS,
   recordPicture,
   recordSummary,
   resolveLook,
@@ -882,6 +883,21 @@ export function explainSpec(
     if (!look || !model) continue;
     lines.push(
       `${page.id} pictures (${look}): ${recordPicture(model)?.name ?? "none"} (the first picture field), on the read-only view`,
+    );
+  }
+  // A record's parts read one at a time (reading-view.md §3.1): every key, said or by default.
+  for (const page of ir.pages) {
+    const read = ux?.pages[page.id]?.recordRead;
+    if (!read) continue;
+    const how = (key: (typeof READ_KEYS)[number], unsaid = "unsaid") =>
+      read.said.includes(key) ? "(said)" : `(${unsaid})`;
+    const order = read.order
+      ? `${read.order.field}${read.order.descending ? ", the largest or latest first" : ""} (said)`
+      : read.model
+        ? "in the order they were added (unsaid; `order` names a field)"
+        : "the pictures' own";
+    lines.push(
+      `${page.id} reading view: parts ${read.parts} (said), order ${order}, ${read.model ? `text ${read.text ?? "none"} ${how("text", "unsaid, by type")}, picture ${read.picture ?? "none"} ${how("picture", "unsaid, by type")}, ` : ""}turn ${read.turn} ${how("turn")}, ${read.turn === "timed" ? `seconds ${read.seconds} ${how("seconds")}, ` : ""}opens ${read.opens} ${how("opens")}, fade ${read.fade} ${how("fade")}, awake ${read.awake} ${how("awake")}`,
     );
   }
   // A records section as a week (A 215): the date each record is placed by, said or unsaid.

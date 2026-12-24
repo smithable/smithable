@@ -980,6 +980,11 @@ const SECTION_GENERATORS: SectionGenerator[] = [
           Object.values(ux.pages).some((p) => Object.values(p.lists ?? {}).includes("thread")),
       },
       {
+        // A record's parts read one at a time (docs/design/reading-view.md).
+        files: ["src/kit/Reading.tsx", "src/kit/turning.ts"],
+        used: ({ ux }) => Object.values(ux.pages).some((p) => p.recordRead),
+      },
+      {
         // One person's time (appointments.md §4): the free-time arithmetic and the form's picker.
         files: ["src/kit/slots.ts", "src/kit/Slots.tsx"],
         used: ({ ir }) => ir.models.some((m) => m.occupies),

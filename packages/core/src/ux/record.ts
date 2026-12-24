@@ -1,6 +1,7 @@
 // A record page's looks in the ux file (../ux.ts): its lists, its name's lines and its summary, and
 // its form's groups.
 import { isSeq, type ParsedNode } from "yaml";
+import type { AuthIR } from "../auth.js";
 import { checkKeys, mapEntries, type ParseContext, readNameList, readString } from "../context.js";
 import type { ModelIR, NamePartIR, SpecIR } from "../ir.js";
 import { humanize } from "../naming.js";
@@ -9,6 +10,7 @@ import { readNamePart } from "../sections/name-parts.js";
 import { didYouMean } from "../suggest.js";
 import { threadBindings } from "../thread.js";
 import { inlineFields, RECORD_LISTS, type RecordList, recordPicture } from "./fields.js";
+import { type ReadIR, readReading } from "./read.js";
 
 /**
  * `record.lists` of a page (docs/design/conversation.md): each a list field of the page's model,
@@ -22,6 +24,7 @@ export function readRecord(
   ir: SpecIR,
   model: ModelIR | undefined,
   where: string,
+  auth?: AuthIR,
 ): {
   lists: Record<string, RecordList>;
   summaryFields?: SummaryFields;
@@ -30,12 +33,14 @@ export function readRecord(
   header?: "summary";
   first?: "thread";
   pictures?: "aside" | "top";
+  read?: ReadIR;
 } {
   const lists: Record<string, RecordList> = {};
   let summaryFields: SummaryFields | undefined;
   let header: "summary" | undefined;
   let first: { at: ParsedNode } | undefined;
   let pictures: "aside" | "top" | undefined;
+  let read: ReadIR | undefined;
   let subtitle: NamePartIR | undefined;
   let detail: NamePartIR[] | undefined;
   // A line under the name: a part as namedBy takes them, checked against the page's model.
@@ -61,12 +66,16 @@ export function readRecord(
     mapEntries(ctx, node, `the record of ${where}`) ?? [],
     `the record of ${where}`,
     {
-      allowed: ["lists", "subtitle", "detail", "header", "first", "pictures", "summary"],
+      allowed: ["lists", "subtitle", "detail", "header", "first", "pictures", "summary", "read"],
     },
   )) {
     if (option.key === "summary") {
       const selected = readSummaryFields(ctx, option.value, model);
       if (Object.keys(selected).length) summaryFields = selected;
+      continue;
+    }
+    if (option.key === "read") {
+      read = readReading(ctx, option.value, ir, model, where, auth);
       continue;
     }
     if (option.key === "first") {
@@ -257,6 +266,7 @@ export function readRecord(
     ...(header ? { header } : {}),
     ...(first && threaded ? { first: "thread" as const } : {}),
     ...(pictures ? { pictures } : {}),
+    ...(read ? { read } : {}),
   };
 }
 

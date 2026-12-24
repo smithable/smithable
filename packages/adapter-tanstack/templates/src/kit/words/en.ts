@@ -267,6 +267,16 @@ export const w = {
   moreBelow: "More below",
   pauseFilm: "Pause the film",
   playFilm: "Play the film",
+  /** A record's parts read one at a time (docs/design/reading-view.md). */
+  read: "Read",
+  partOf: (n: number, of: number) => `${n} of ${of}`,
+  play: "Play",
+  pause: "Pause",
+  again: "Again",
+  pace: "How long each part stays",
+  secondsEach: (n: number) => `${n} seconds`,
+  fullScreen: "Full screen",
+  fade: "Fade",
   movedToTrash: (title: string) => `“${title}” is in the trash.`,
   moveToTrash: "Move to trash",
   // Deleting a record that others point to (docs/design/delete-together.md).

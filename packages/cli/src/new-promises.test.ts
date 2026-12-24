@@ -50,6 +50,24 @@ test("what is missing is named, and only what can be built is offered", () => {
   });
 });
 
+test("a form no page has is said by the record's name, whatever the description says", () => {
+  const front = files["smithable.yml"] as string;
+  const without = {
+    ...files,
+    "smithable.yml": front.replace(/^ +contact: \{ (?:form|keep): Enquiry \}.*\n/gm, ""),
+  };
+  expect(without["smithable.yml"]).not.toBe(front);
+  const said = (text: string) => missingAssumption(without, text);
+  expect(said("A painter's site for our team.")).toMatchObject({
+    chosen: "A first version without a form where visitors can add an enquiry.",
+    options: ["Add a form where visitors can add an enquiry"],
+  });
+  // Promised too, it is one form, said once.
+  expect(said("A painter's site with a contact form.")?.chosen).toBe(
+    "A first version without a form where visitors can add an enquiry.",
+  );
+});
+
 test("photos with a place and none to show are said, by the records they belong to", () => {
   expect(photosAssumption(files, asked, [])?.chosen).toBe(
     "There are no photos yet in Jobs, only a place for your own.",

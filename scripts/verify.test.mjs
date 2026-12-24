@@ -183,15 +183,19 @@ test("kit templates select the generation snapshot and explain how to refresh it
   assert.ok(!failed.calls.includes("marked-tests"));
 });
 
-test("--lint builds for a Studio change and runs the starter tests for an example change", () => {
+test("--lint builds for a Studio or example change, and leaves the starter tests to CI by name (T5220)", () => {
   assert.deepEqual(run("docs/a.md").calls, ["lint", "marked"]);
   assert.deepEqual(run("apps/studio/src/a.ts").calls, ["lint", "build", "marked"]);
-  assert.deepEqual(run("examples/barbers/smithable.yml").calls, [
-    "lint",
-    "build",
-    "exec vitest run packages/cli/src/from.test.ts",
-    "marked",
-  ]);
+  const example = run("examples/barbers/smithable.yml");
+  assert.deepEqual(example.calls, ["lint", "build", "marked"]);
+  assert.match(
+    example.out,
+    /starter are left to CI's units job: packages\/cli\/src\/from\.test\.ts\n/,
+  );
+  // CI's units job runs every test, with no path and no filter, so those too.
+  const ci = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+  const units = ci.split(/\n {2}(?=[\w-]+:\n)/).find((job) => job.startsWith("units:"));
+  assert.match(units, /\n {6}- run: pnpm test\n/);
 });
 
 test("--lint compares the committed schemas when core changed, with no build", () => {
@@ -222,7 +226,7 @@ test("--lint leaves the schemas to CI while Studio's walk runs, and still leaves
   assert.deepEqual(beside.calls, ["lint", "marked"]);
   assert.match(beside.out, /Studio's walk runs.*left to CI/);
   assert.equal(run("packages/core/src/ux.ts", guard("undefined")).calls.length, 3);
-  // A walk outside the queue: the gate says it is idle, and the starter tests would be refused.
+  // A walk outside the queue: the gate says it is idle.
   for (const changed of ["examples/barbers/smithable.yml", "apps/studio/src/a.ts"]) {
     const unqueued = run(changed, { ...guard('"a walk"'), gate: 0 });
     assert.equal(unqueued.status, 0, unqueued.err);
@@ -256,8 +260,8 @@ test("--lint sees committed changes, and runs both checks with no origin/main", 
   ]);
 });
 
-test("--lint gives no marker when a starter test or the idle check fails", () => {
-  for (const opts of [{ vitest: 1 }, { gate: 2 }]) {
+test("--lint gives no marker when an example's build or the idle check fails", () => {
+  for (const opts of [{ build: 2 }, { gate: 2 }]) {
     const failed = run("examples/a.yml", opts);
     assert.notEqual(failed.status, 0);
     assert.ok(!failed.calls.includes("marked"), failed.calls.join());

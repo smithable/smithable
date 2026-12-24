@@ -18,8 +18,8 @@
 # Schemas with core's sources, without a build, and says "run pnpm schema" when it fails (T1957). While
 # Studio's walk runs no test may start (scripts/walk-guard.mjs): CI's units job has that test then (T3647).
 # --lint also runs, when the change touches apps/studio or examples and no gate runs or waits, the
-# build (it has Studio's own type check) and, for examples, the tests that create from a starter
-# (T1838): both failed first in CI.
+# build (it has Studio's own type check, T1838: it failed first in CI). For examples it names the tests that
+# create from a starter and leaves them to CI's units job (T5220): on a loaded machine they fail on time alone.
 # While a gate is in a browser step, lint and build run at low priority and Biome on two threads: a
 # lint beside it timed the gate out (T1855).
 # At most two lint runs at a time on the machine, over all worktrees (T5033: eight at once took 20 minutes
@@ -79,7 +79,7 @@ walk_runs() {
   [ "$rc" = 78 ]
 }
 changed_checks() {
-  local changed idle=0 tests
+  local changed idle=0
   changed=$(changed_files) || changed=$'apps/studio/\nexamples/\npackages/core/'
   if grep -qE '^packages/core/' <<<"$changed" && walk_runs; then
     echo "verify: Studio's walk runs, and no test starts beside it: comparing the committed JSON Schemas with packages/core is left to CI."
@@ -91,7 +91,7 @@ changed_checks() {
     fi
   fi
   grep -qE '^(apps/studio|examples)/' <<<"$changed" || return 0
-  # A walk outside the gate's queue is none of the gate's: asked for itself, as the starter tests are refused beside it too.
+  # A walk outside the gate's queue is none of the gate's: asked for itself.
   if walk_runs; then
     echo "verify: Studio's walk runs: the build and the starter tests are left to CI."
     return 0
@@ -105,10 +105,8 @@ changed_checks() {
   echo "verify: apps/studio or examples changed: building."
   gently pnpm build || return 1
   grep -q '^examples/' <<<"$changed" || return 0
-  mapfile -t tests < <(git grep -lE 'STARTERS|starters\.gen|create\(' -- 'packages/cli/src/*.test.ts')
-  [ ${#tests[@]} -gt 0 ] || { echo "verify: no test that creates from a starter was found." >&2; return 1; }
-  echo "verify: examples changed: the tests that create from starters."
-  pnpm exec vitest run "${tests[@]}"
+  echo "verify: examples changed: the tests that create from a starter are left to CI's units job:" \
+    $(git grep -lE 'STARTERS|starters\.gen|create\(' -- 'packages/cli/src/*.test.ts')
 }
 # T2821: the lint of a local run. Biome (about six cores over the whole tree) reads only the files changed against
 # origin/main; the rest of package.json's lint line runs as it is. CI and `pnpm lint` itself keep the whole tree. When
