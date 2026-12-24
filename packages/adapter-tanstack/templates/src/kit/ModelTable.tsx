@@ -643,7 +643,7 @@ export function ModelTable<R extends Row>({
                     </p>
                   )}
                   {secondary && (
-                    <p className="break-words text-sm">{stacked(secondary, row, true)}</p>
+                    <div className="break-words text-sm">{stacked(secondary, row, true)}</div>
                   )}
                   {description && Boolean(displayValue(description, row)) && (
                     <p

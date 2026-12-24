@@ -1603,6 +1603,7 @@ export const OPENAPI = {
     "/api/v1/projects": {
       "get": {
         "summary": "Projects the key's role may read",
+        "description": "The same list as CSV is at /api/v1/projects.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
         "parameters": [
           {
             "name": "page",
@@ -1826,6 +1827,7 @@ export const OPENAPI = {
     "/api/v1/tasks": {
       "get": {
         "summary": "Tasks the key's role may read",
+        "description": "The same list as CSV is at /api/v1/tasks.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
         "parameters": [
           {
             "name": "page",
@@ -2049,6 +2051,7 @@ export const OPENAPI = {
     "/api/v1/notes": {
       "get": {
         "summary": "Notes the key's role may read",
+        "description": "The same list as CSV is at /api/v1/notes.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
         "parameters": [
           {
             "name": "page",
@@ -2563,6 +2566,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/projects": {
           "get": {
             "summary": "Projects the key's role may read",
+            "description": "The same list as CSV is at /api/v1/projects.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -2786,6 +2790,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/tasks": {
           "get": {
             "summary": "Tasks the key's role may read",
+            "description": "The same list as CSV is at /api/v1/tasks.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -3009,6 +3014,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/notes": {
           "get": {
             "summary": "Notes the key's role may read",
+            "description": "The same list as CSV is at /api/v1/notes.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -3489,6 +3495,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/projects": {
           "get": {
             "summary": "Projects the key's role may read",
+            "description": "The same list as CSV is at /api/v1/projects.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -3712,6 +3719,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/tasks": {
           "get": {
             "summary": "Tasks the key's role may read",
+            "description": "The same list as CSV is at /api/v1/tasks.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -3935,6 +3943,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/notes": {
           "get": {
             "summary": "Notes the key's role may read",
+            "description": "The same list as CSV is at /api/v1/notes.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -4415,6 +4424,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/projects": {
           "get": {
             "summary": "Projects the key's role may read",
+            "description": "The same list as CSV is at /api/v1/projects.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -4584,6 +4594,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/tasks": {
           "get": {
             "summary": "Tasks the key's role may read",
+            "description": "The same list as CSV is at /api/v1/tasks.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -4807,6 +4818,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/notes": {
           "get": {
             "summary": "Notes the key's role may read",
+            "description": "The same list as CSV is at /api/v1/notes.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -13485,16 +13497,21 @@ export const Route = createFileRoute("/api/v1/notes.csv")({
       GET: ({ request }) =>
         apiCall(request, async (viewer) => {
           const query = new URL(request.url).searchParams;
-          const { items } = await noteData.find(viewer, {
+          const { items, total } = await noteData.find(viewer, {
             where: whereFromQuery(query, ["search", "sort"]),
             search: query.get("search") ?? undefined,
             sort: query.get("sort") ?? undefined,
             limit: 10_000,
           });
+          // Cut at the cap: the file's name says so, as the app's export does, and X-Rows of
+          // X-Total-Count tells a program. The paged JSON list gives every record.
+          const cut = total > items.length ? { shown: items.length, total } : undefined;
           return new Response(csvOf(noteUi, items as never, app.timeZone), {
             headers: {
               "Content-Type": "text/csv; charset=utf-8",
-              "Content-Disposition": \`attachment; filename="\${csvName("notes", app.timeZone)}"\`,
+              "Content-Disposition": \`attachment; filename="\${csvName("notes", app.timeZone, cut)}"\`,
+              "X-Total-Count": String(total),
+              "X-Rows": String(items.length),
             },
           });
         }),
@@ -13664,16 +13681,21 @@ export const Route = createFileRoute("/api/v1/projects.csv")({
       GET: ({ request }) =>
         apiCall(request, async (viewer) => {
           const query = new URL(request.url).searchParams;
-          const { items } = await projectData.find(viewer, {
+          const { items, total } = await projectData.find(viewer, {
             where: whereFromQuery(query, ["search", "sort"]),
             search: query.get("search") ?? undefined,
             sort: query.get("sort") ?? undefined,
             limit: 10_000,
           });
+          // Cut at the cap: the file's name says so, as the app's export does, and X-Rows of
+          // X-Total-Count tells a program. The paged JSON list gives every record.
+          const cut = total > items.length ? { shown: items.length, total } : undefined;
           return new Response(csvOf(projectUi, items as never, app.timeZone), {
             headers: {
               "Content-Type": "text/csv; charset=utf-8",
-              "Content-Disposition": \`attachment; filename="\${csvName("projects", app.timeZone)}"\`,
+              "Content-Disposition": \`attachment; filename="\${csvName("projects", app.timeZone, cut)}"\`,
+              "X-Total-Count": String(total),
+              "X-Rows": String(items.length),
             },
           });
         }),
@@ -13847,16 +13869,21 @@ export const Route = createFileRoute("/api/v1/tasks.csv")({
       GET: ({ request }) =>
         apiCall(request, async (viewer) => {
           const query = new URL(request.url).searchParams;
-          const { items } = await taskData.find(viewer, {
+          const { items, total } = await taskData.find(viewer, {
             where: whereFromQuery(query, ["search", "sort"]),
             search: query.get("search") ?? undefined,
             sort: query.get("sort") ?? undefined,
             limit: 10_000,
           });
+          // Cut at the cap: the file's name says so, as the app's export does, and X-Rows of
+          // X-Total-Count tells a program. The paged JSON list gives every record.
+          const cut = total > items.length ? { shown: items.length, total } : undefined;
           return new Response(csvOf(taskUi, items as never, app.timeZone), {
             headers: {
               "Content-Type": "text/csv; charset=utf-8",
-              "Content-Disposition": \`attachment; filename="\${csvName("tasks", app.timeZone)}"\`,
+              "Content-Disposition": \`attachment; filename="\${csvName("tasks", app.timeZone, cut)}"\`,
+              "X-Total-Count": String(total),
+              "X-Rows": String(items.length),
             },
           });
         }),
@@ -14965,7 +14992,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/actions/reopen.server.ts": "3e08eb91 generated",
   "src/generated/actions/reopen.ts": "3317e68c generated",
   "src/generated/activity.server.ts": "3bfe13cf generated",
-  "src/generated/api.server.ts": "c927ab08 generated",
+  "src/generated/api.server.ts": "ae6bf2d0 generated",
   "src/generated/app.ts": "547ab03a generated",
   "src/generated/ask.server.ts": "e2a697b2 generated",
   "src/generated/custom.ts": "5801b2b0 generated",
@@ -15009,7 +15036,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Ask.tsx": "4f5e2eca kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
-  "src/kit/Combobox.tsx": "cdb85e8b kit",
+  "src/kit/Combobox.tsx": "73dd7d71 kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "ad0742cf kit",
@@ -15019,7 +15046,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Keys.tsx": "ef953ff5 kit",
   "src/kit/ModelForm.tsx": "4f6c649c kit",
-  "src/kit/ModelTable.tsx": "dec9279b kit",
+  "src/kit/ModelTable.tsx": "d40cd535 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -15046,7 +15073,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/dictation.ts": "b6c2894e kit",
   "src/kit/drawn-path.ts": "15964342 kit",
@@ -15119,17 +15146,17 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/api/v1/notes/$id.ts": "8d8c3986 generated",
   "src/routes/api/v1/notes/imports.$id.ts": "ce608828 generated",
   "src/routes/api/v1/notes/index.ts": "6b48f6f2 generated",
-  "src/routes/api/v1/notes[.]csv.ts": "78146a92 generated",
+  "src/routes/api/v1/notes[.]csv.ts": "32e98f13 generated",
   "src/routes/api/v1/openapi[.]json.ts": "ed462bec generated",
   "src/routes/api/v1/projects/$id.ts": "8d2154b5 generated",
   "src/routes/api/v1/projects/imports.$id.ts": "537b11a5 generated",
   "src/routes/api/v1/projects/index.ts": "043d4826 generated",
-  "src/routes/api/v1/projects[.]csv.ts": "f598199b generated",
+  "src/routes/api/v1/projects[.]csv.ts": "fde01f42 generated",
   "src/routes/api/v1/tasks/$id.actions.$action.ts": "3afab909 generated",
   "src/routes/api/v1/tasks/$id.ts": "fa58523b generated",
   "src/routes/api/v1/tasks/imports.$id.ts": "0a104a2f generated",
   "src/routes/api/v1/tasks/index.ts": "da35c448 generated",
-  "src/routes/api/v1/tasks[.]csv.ts": "b9d31159 generated",
+  "src/routes/api/v1/tasks[.]csv.ts": "bdf4b7bc generated",
   "src/routes/api/v1/users.ts": "0798ee24 generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/files/$model.$field.ts": "3be903c8 kit",
@@ -23962,7 +23989,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/AppShell.tsx": "33aa2ef6 kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Calendar.tsx": "16e3c0d5 kit",
-  "src/kit/Combobox.tsx": "cdb85e8b kit",
+  "src/kit/Combobox.tsx": "73dd7d71 kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "ad0742cf kit",
@@ -23974,7 +24001,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/ModelForm.tsx": "4f6c649c kit",
-  "src/kit/ModelTable.tsx": "dec9279b kit",
+  "src/kit/ModelTable.tsx": "d40cd535 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -23998,7 +24025,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/drawn-path.ts": "15964342 kit",
@@ -24961,6 +24988,18 @@ describe("ClassType", () => {
     });
   });
 
+  test("the sessions on a class type's page carry what they add up to, not the records added up", async () => {
+    const viewer = signedIn("member");
+    const parent = insertClassType(viewer.id);
+    const child = insertSession(viewer.id, { classTypeId: parent.id });
+    insertBooking(stranger.id, { sessionId: child.id });
+    const related = (await classTypeData.get(viewer, parent.id))?.sessions.find((row) => row.id === child.id);
+    const listed = (await sessionData.list(viewer)).find((row) => row.id === child.id);
+    expect(related).toBeDefined();
+    expect(related?.placesLeft).toEqual(listed?.placesLeft);
+    for (const list of ["bookings"]) expect(Object.keys(related ?? {})).not.toContain(list);
+  });
+
   test("a visitor reading the classtype is not told who added its sessions", async () => {
     const parent = insertClassType(stranger.id);
     insertSession(stranger.id, { classTypeId: parent.id });
@@ -25060,6 +25099,18 @@ describe("Instructor", () => {
       deleteOthers: false,
       deleteOwn: false,
     });
+  });
+
+  test("the sessions on a instructor's page carry what they add up to, not the records added up", async () => {
+    const viewer = signedIn("member");
+    const parent = insertInstructor(viewer.id);
+    const child = insertSession(viewer.id, { instructorId: parent.id });
+    insertBooking(stranger.id, { sessionId: child.id });
+    const related = (await instructorData.get(viewer, parent.id))?.sessions.find((row) => row.id === child.id);
+    const listed = (await sessionData.list(viewer)).find((row) => row.id === child.id);
+    expect(related).toBeDefined();
+    expect(related?.placesLeft).toEqual(listed?.placesLeft);
+    for (const list of ["bookings"]) expect(Object.keys(related ?? {})).not.toContain(list);
   });
 
   test("a visitor reading the instructor is not told who added its sessions", async () => {
@@ -28104,6 +28155,7 @@ import { sessionData } from "./session.server";
 import { sessionUi } from "./session";
 import { bookingUi } from "./booking";
 import { classTypeUi, type ClassTypeSettable } from "./class-type";
+import { sessionFormulas } from "./session.formulas";
 import "./timers.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
@@ -28513,9 +28565,9 @@ export const classTypeData = {
   getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number) {
     const fetched = q.query.classTypes.findFirst({
       where: and(eq(schema.classTypes.id, id), classTypeData.readable(viewer)),
-      with: { sessions: { where: sessionData.readable(viewer), with: { classType: { columns: { id: true, name: true } }, instructor: { columns: { id: true, name: true } } } } },
+      with: { sessions: { where: sessionData.readable(viewer), with: { classType: { columns: { id: true, name: true } }, instructor: { columns: { id: true, name: true } }, bookings: true } } },
     }).sync();
-    const found = fetched && classTypeData.shownRefs(viewer, [{ ...fetched, sessions: sessionData.shownRefs(viewer, fetched.sessions) }])[0];
+    const found = fetched && classTypeData.shownRefs(viewer, [{ ...fetched, sessions: sessionData.shownRefs(viewer, fetched.sessions.map((row) => { const { bookings, ...listed } = row; return { ...listed, placesLeft: sessionFormulas.placesLeft(row) }; })) }])[0];
     const row = found && { ...shownTo(viewer, found), sessions: found.sessions.map((r) => sessionData.shownTo(viewer, r)) };
     return row ? row : null;
   },
@@ -29855,6 +29907,7 @@ import { sessionData } from "./session.server";
 import { sessionUi } from "./session";
 import { bookingUi } from "./booking";
 import { instructorUi, type InstructorSettable } from "./instructor";
+import { sessionFormulas } from "./session.formulas";
 import "./timers.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
@@ -30276,9 +30329,9 @@ export const instructorData = {
   getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number) {
     const fetched = q.query.instructors.findFirst({
       where: and(eq(schema.instructors.id, id), instructorData.readable(viewer)),
-      with: { sessions: { where: sessionData.readable(viewer), with: { classType: { columns: { id: true, name: true } } } } },
+      with: { sessions: { where: sessionData.readable(viewer), with: { classType: { columns: { id: true, name: true } }, bookings: true } } },
     }).sync();
-    const found = fetched && instructorData.shownRefs(viewer, [{ ...fetched, sessions: sessionData.shownRefs(viewer, fetched.sessions) }])[0];
+    const found = fetched && instructorData.shownRefs(viewer, [{ ...fetched, sessions: sessionData.shownRefs(viewer, fetched.sessions.map((row) => { const { bookings, ...listed } = row; return { ...listed, placesLeft: sessionFormulas.placesLeft(row) }; })) }])[0];
     const row = found && { ...shownTo(viewer, found), sessions: found.sessions.map((r) => sessionData.shownTo(viewer, r)) };
     return row ? row : null;
   },
@@ -40851,7 +40904,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/db/index.ts": "352f425c kit",
   "src/db/schema.ts": "ee00e875 generated",
   "src/db/seed.ts": "64b9d0a4 generated",
-  "src/generated/access.test.ts": "218d9388 generated",
+  "src/generated/access.test.ts": "48fcd49a generated",
   "src/generated/actions/publish.server.ts": "921f0c4a generated",
   "src/generated/actions/publish.ts": "21bb5fc0 generated",
   "src/generated/activity.server.ts": "b8ebc789 generated",
@@ -40866,7 +40919,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/class-type.import.server.ts": "009fb685 generated",
   "src/generated/class-type.import.ts": "8b49796f generated",
   "src/generated/class-type.schema.ts": "c737b98d generated",
-  "src/generated/class-type.server.ts": "3ab64642 generated",
+  "src/generated/class-type.server.ts": "01b5488c generated",
   "src/generated/class-type.ts": "bcd0e6ac generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "1afdb5ab generated",
@@ -40877,7 +40930,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/instructor.import.server.ts": "6844b9d4 generated",
   "src/generated/instructor.import.ts": "127741af generated",
   "src/generated/instructor.schema.ts": "8a3547d1 generated",
-  "src/generated/instructor.server.ts": "4c3e1956 generated",
+  "src/generated/instructor.server.ts": "d6b521a4 generated",
   "src/generated/instructor.ts": "0f2b6dce generated",
   "src/generated/message.import.server.ts": "0f94b4e0 generated",
   "src/generated/message.import.ts": "ed18e31f generated",
@@ -40925,7 +40978,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/Calculator.tsx": "590a4703 kit",
   "src/kit/Calendar.tsx": "16e3c0d5 kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
-  "src/kit/Combobox.tsx": "cdb85e8b kit",
+  "src/kit/Combobox.tsx": "73dd7d71 kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "ad0742cf kit",
@@ -40940,7 +40993,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
   "src/kit/ModelForm.tsx": "4f6c649c kit",
-  "src/kit/ModelTable.tsx": "dec9279b kit",
+  "src/kit/ModelTable.tsx": "d40cd535 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -40969,7 +41022,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/dictation.ts": "b6c2894e kit",
@@ -50266,7 +50319,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/AppLink.tsx": "841a9af0 kit",
   "src/kit/AppShell.tsx": "33aa2ef6 kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
-  "src/kit/Combobox.tsx": "cdb85e8b kit",
+  "src/kit/Combobox.tsx": "73dd7d71 kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/ContactOwner.tsx": "2b0df15c kit",
@@ -50279,7 +50332,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/ModelForm.tsx": "4f6c649c kit",
-  "src/kit/ModelTable.tsx": "dec9279b kit",
+  "src/kit/ModelTable.tsx": "d40cd535 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -50307,7 +50360,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/contact.server.ts": "e8ab0f9d kit",
   "src/kit/contact.test.ts": "0395c6f6 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/drawn-path.ts": "15964342 kit",
@@ -56715,7 +56768,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/AppLink.tsx": "841a9af0 kit",
   "src/kit/AppShell.tsx": "33aa2ef6 kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
-  "src/kit/Combobox.tsx": "cdb85e8b kit",
+  "src/kit/Combobox.tsx": "73dd7d71 kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "ad0742cf kit",
@@ -56726,7 +56779,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/ModelForm.tsx": "4f6c649c kit",
-  "src/kit/ModelTable.tsx": "dec9279b kit",
+  "src/kit/ModelTable.tsx": "d40cd535 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -56749,7 +56802,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/drawn-path.ts": "15964342 kit",
@@ -67516,7 +67569,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Ask.tsx": "4f5e2eca kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
-  "src/kit/Combobox.tsx": "cdb85e8b kit",
+  "src/kit/Combobox.tsx": "73dd7d71 kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/Dashboard.tsx": "8c75857e kit",
@@ -67528,7 +67581,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/MergeDialog.tsx": "9794e745 kit",
   "src/kit/ModelForm.tsx": "4f6c649c kit",
-  "src/kit/ModelTable.tsx": "dec9279b kit",
+  "src/kit/ModelTable.tsx": "d40cd535 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -67556,7 +67609,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/dictation.ts": "b6c2894e kit",
@@ -68246,6 +68299,7 @@ import { AccessDenied } from "#/kit/access";
 import { caller as signedIn } from "#/kit/testing";
 import { forgetInLog, pruneAudit } from "#/kit/audit.server";
 import { businessProfileData } from "./business-profile.server";
+import { clientData } from "./client.server";
 import { invoiceData } from "./invoice.server";
 import { businessProfiles } from "#/generated/use/business-profile.server";
 import { clients } from "#/generated/use/client.server";
@@ -68485,6 +68539,18 @@ describe("Client", () => {
       deleteOthers: false,
       deleteOwn: false,
     });
+  });
+
+  test("the invoices on a client's page carry what they add up to, not the records added up", async () => {
+    const viewer = signedIn("member");
+    const parent = insertClient(viewer.id);
+    const child = insertInvoice(viewer.id, { clientId: parent.id });
+    insertInvoiceLine(stranger.id, { invoiceId: child.id });
+    const related = (await clientData.get(viewer, parent.id))?.invoices.find((row) => row.id === child.id);
+    const listed = (await invoiceData.list(viewer)).find((row) => row.id === child.id);
+    expect(related).toBeDefined();
+    expect(related?.total).toEqual(listed?.total);
+    for (const list of ["lines"]) expect(Object.keys(related ?? {})).not.toContain(list);
   });
 });
 
@@ -71385,6 +71451,7 @@ import { invoiceData } from "./invoice.server";
 import { invoiceUi } from "./invoice";
 import { invoiceLineUi } from "./invoice-line";
 import { clientUi, type ClientSettable } from "./client";
+import { invoiceFormulas } from "./invoice.formulas";
 import "./timers.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
@@ -71788,9 +71855,9 @@ export const clientData = {
   getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number) {
     const fetched = q.query.clients.findFirst({
       where: and(eq(schema.clients.id, id), clientData.readable(viewer)),
-      with: { invoices: { where: invoiceData.readable(viewer) } },
+      with: { invoices: { where: invoiceData.readable(viewer), with: { lines: true } } },
     }).sync();
-    const found = fetched && clientData.shownRefs(viewer, [fetched])[0];
+    const found = fetched && clientData.shownRefs(viewer, [{ ...fetched, invoices: fetched.invoices.map((row) => { const { lines, ...listed } = row; return { ...listed, total: invoiceFormulas.total(row), netTotal: invoiceFormulas.netTotal(row), vatTotal: invoiceFormulas.vatTotal(row) }; }) }])[0];
     const row = found && { ...shownTo(viewer, found), invoices: found.invoices.map((r) => invoiceData.shownTo(viewer, r)) };
     return row ? row : null;
   },
@@ -78834,7 +78901,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/db/index.ts": "352f425c kit",
   "src/db/schema.ts": "f2084aa0 generated",
   "src/db/seed.ts": "f2caa039 generated",
-  "src/generated/access.test.ts": "ed8e3d13 generated",
+  "src/generated/access.test.ts": "d65cdd4a generated",
   "src/generated/actions/mark-overdue.server.ts": "f50317d2 generated",
   "src/generated/actions/mark-overdue.ts": "0a89cc21 generated",
   "src/generated/actions/mark-paid.server.ts": "0d3507ba generated",
@@ -78852,7 +78919,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/client.import.server.ts": "88c127e4 generated",
   "src/generated/client.import.ts": "a34abacb generated",
   "src/generated/client.schema.ts": "45fa8d56 generated",
-  "src/generated/client.server.ts": "8c9743f4 generated",
+  "src/generated/client.server.ts": "016639a6 generated",
   "src/generated/client.ts": "06c9c07c generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "a2aa07de generated",
@@ -78892,7 +78959,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Ask.tsx": "4f5e2eca kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
-  "src/kit/Combobox.tsx": "cdb85e8b kit",
+  "src/kit/Combobox.tsx": "73dd7d71 kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/Dashboard.tsx": "8c75857e kit",
@@ -78907,7 +78974,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/ModelForm.tsx": "4f6c649c kit",
-  "src/kit/ModelTable.tsx": "dec9279b kit",
+  "src/kit/ModelTable.tsx": "d40cd535 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Onboarding.tsx": "b68216f0 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -78937,7 +79004,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/dictation.ts": "b6c2894e kit",
@@ -91869,7 +91936,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/AppLink.tsx": "841a9af0 kit",
   "src/kit/AppShell.tsx": "33aa2ef6 kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
-  "src/kit/Combobox.tsx": "cdb85e8b kit",
+  "src/kit/Combobox.tsx": "73dd7d71 kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "ad0742cf kit",
@@ -91880,7 +91947,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/ModelForm.tsx": "4f6c649c kit",
-  "src/kit/ModelTable.tsx": "dec9279b kit",
+  "src/kit/ModelTable.tsx": "d40cd535 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/OrderPage.tsx": "6b58f0ca kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -91906,7 +91973,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/drawn-path.ts": "15964342 kit",
@@ -97822,7 +97889,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Ask.tsx": "4f5e2eca kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
-  "src/kit/Combobox.tsx": "cdb85e8b kit",
+  "src/kit/Combobox.tsx": "73dd7d71 kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/ContactOwner.tsx": "2b0df15c kit",
@@ -97834,7 +97901,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/ModelForm.tsx": "4f6c649c kit",
-  "src/kit/ModelTable.tsx": "dec9279b kit",
+  "src/kit/ModelTable.tsx": "d40cd535 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -97863,7 +97930,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/contact.server.ts": "e8ab0f9d kit",
   "src/kit/contact.test.ts": "0395c6f6 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/dictation.ts": "b6c2894e kit",
@@ -106000,7 +106067,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/AppLink.tsx": "841a9af0 kit",
   "src/kit/AppShell.tsx": "33aa2ef6 kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
-  "src/kit/Combobox.tsx": "cdb85e8b kit",
+  "src/kit/Combobox.tsx": "73dd7d71 kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/ContactOwner.tsx": "2b0df15c kit",
@@ -106014,7 +106081,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/ModelForm.tsx": "4f6c649c kit",
-  "src/kit/ModelTable.tsx": "dec9279b kit",
+  "src/kit/ModelTable.tsx": "d40cd535 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -106041,7 +106108,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/contact.server.ts": "e8ab0f9d kit",
   "src/kit/contact.test.ts": "0395c6f6 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/drawn-path.ts": "15964342 kit",
@@ -107332,7 +107399,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/AppLink.tsx": "841a9af0 kit",
   "src/kit/AppShell.tsx": "33aa2ef6 kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
-  "src/kit/Combobox.tsx": "cdb85e8b kit",
+  "src/kit/Combobox.tsx": "73dd7d71 kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "ad0742cf kit",
@@ -107340,7 +107407,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/ModelForm.tsx": "4f6c649c kit",
-  "src/kit/ModelTable.tsx": "dec9279b kit",
+  "src/kit/ModelTable.tsx": "d40cd535 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -107359,7 +107426,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
@@ -111964,7 +112031,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Ask.tsx": "4f5e2eca kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
-  "src/kit/Combobox.tsx": "cdb85e8b kit",
+  "src/kit/Combobox.tsx": "73dd7d71 kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "ad0742cf kit",
@@ -111975,7 +112042,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/ModelForm.tsx": "4f6c649c kit",
-  "src/kit/ModelTable.tsx": "dec9279b kit",
+  "src/kit/ModelTable.tsx": "d40cd535 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -112001,7 +112068,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/dictation.ts": "b6c2894e kit",
@@ -120307,7 +120374,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/AppLink.tsx": "841a9af0 kit",
   "src/kit/AppShell.tsx": "33aa2ef6 kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
-  "src/kit/Combobox.tsx": "cdb85e8b kit",
+  "src/kit/Combobox.tsx": "73dd7d71 kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "ad0742cf kit",
@@ -120316,7 +120383,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/InlineRows.tsx": "5a097006 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/ModelForm.tsx": "4f6c649c kit",
-  "src/kit/ModelTable.tsx": "dec9279b kit",
+  "src/kit/ModelTable.tsx": "d40cd535 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -120338,7 +120405,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/drawn-path.ts": "15964342 kit",
@@ -122312,6 +122379,7 @@ export const OPENAPI = {
     "/api/v1/components": {
       "get": {
         "summary": "Components the key's role may read",
+        "description": "The same list as CSV is at /api/v1/components.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
         "parameters": [
           {
             "name": "page",
@@ -122535,6 +122603,7 @@ export const OPENAPI = {
     "/api/v1/incidents": {
       "get": {
         "summary": "Incidents the key's role may read",
+        "description": "The same list as CSV is at /api/v1/incidents.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
         "parameters": [
           {
             "name": "page",
@@ -122942,6 +123011,7 @@ export const VISITOR_OPENAPI = {
     "/api/v1/components": {
       "get": {
         "summary": "Components anyone may read",
+        "description": "The same list as CSV is at /api/v1/components.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
         "parameters": [
           {
             "name": "page",
@@ -123018,6 +123088,7 @@ export const VISITOR_OPENAPI = {
     "/api/v1/incidents": {
       "get": {
         "summary": "Incidents anyone may read",
+        "description": "The same list as CSV is at /api/v1/incidents.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
         "parameters": [
           {
             "name": "page",
@@ -123219,6 +123290,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/components": {
           "get": {
             "summary": "Components the key's role may read",
+            "description": "The same list as CSV is at /api/v1/components.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -123442,6 +123514,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/incidents": {
           "get": {
             "summary": "Incidents the key's role may read",
+            "description": "The same list as CSV is at /api/v1/incidents.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -123850,6 +123923,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/components": {
           "get": {
             "summary": "Components the key's role may read",
+            "description": "The same list as CSV is at /api/v1/components.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -124073,6 +124147,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/incidents": {
           "get": {
             "summary": "Incidents the key's role may read",
+            "description": "The same list as CSV is at /api/v1/incidents.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -132777,16 +132852,21 @@ export const Route = createFileRoute("/api/v1/components.csv")({
       GET: ({ request }) =>
         openApiCall(request, async (viewer) => {
           const query = new URL(request.url).searchParams;
-          const { items } = await componentData.find(viewer, {
+          const { items, total } = await componentData.find(viewer, {
             where: whereFromQuery(query, ["search", "sort"]),
             search: query.get("search") ?? undefined,
             sort: query.get("sort") ?? undefined,
             limit: 10_000,
           });
+          // Cut at the cap: the file's name says so, as the app's export does, and X-Rows of
+          // X-Total-Count tells a program. The paged JSON list gives every record.
+          const cut = total > items.length ? { shown: items.length, total } : undefined;
           return new Response(csvOf(componentUi, items as never, app.timeZone), {
             headers: {
               "Content-Type": "text/csv; charset=utf-8",
-              "Content-Disposition": \`attachment; filename="\${csvName("components", app.timeZone)}"\`,
+              "Content-Disposition": \`attachment; filename="\${csvName("components", app.timeZone, cut)}"\`,
+              "X-Total-Count": String(total),
+              "X-Rows": String(items.length),
             },
           });
         }),
@@ -132957,16 +133037,21 @@ export const Route = createFileRoute("/api/v1/incidents.csv")({
       GET: ({ request }) =>
         openApiCall(request, async (viewer) => {
           const query = new URL(request.url).searchParams;
-          const { items } = await incidentData.find(viewer, {
+          const { items, total } = await incidentData.find(viewer, {
             where: whereFromQuery(query, ["search", "sort"]),
             search: query.get("search") ?? undefined,
             sort: query.get("sort") ?? undefined,
             limit: 10_000,
           });
+          // Cut at the cap: the file's name says so, as the app's export does, and X-Rows of
+          // X-Total-Count tells a program. The paged JSON list gives every record.
+          const cut = total > items.length ? { shown: items.length, total } : undefined;
           return new Response(csvOf(incidentUi, items as never, app.timeZone), {
             headers: {
               "Content-Type": "text/csv; charset=utf-8",
-              "Content-Disposition": \`attachment; filename="\${csvName("incidents", app.timeZone)}"\`,
+              "Content-Disposition": \`attachment; filename="\${csvName("incidents", app.timeZone, cut)}"\`,
+              "X-Total-Count": String(total),
+              "X-Rows": String(items.length),
             },
           });
         }),
@@ -135902,7 +135987,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/actions/resolve.server.ts": "b7ab2596 generated",
   "src/generated/actions/resolve.ts": "ff4366e0 generated",
   "src/generated/activity.server.ts": "dc01d286 generated",
-  "src/generated/api.server.ts": "612331e0 generated",
+  "src/generated/api.server.ts": "cfc34226 generated",
   "src/generated/app.ts": "c7fc730f generated",
   "src/generated/ask.server.ts": "f0e2653c generated",
   "src/generated/component.import.server.ts": "ed7a7b38 generated",
@@ -135953,7 +136038,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/Articles.tsx": "dc0a24cd kit",
   "src/kit/Ask.tsx": "4f5e2eca kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
-  "src/kit/Combobox.tsx": "cdb85e8b kit",
+  "src/kit/Combobox.tsx": "73dd7d71 kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/Dashboard.tsx": "8c75857e kit",
@@ -135967,7 +136052,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
   "src/kit/ModelForm.tsx": "4f6c649c kit",
-  "src/kit/ModelTable.tsx": "dec9279b kit",
+  "src/kit/ModelTable.tsx": "d40cd535 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -135995,7 +136080,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/dictation.ts": "b6c2894e kit",
@@ -136055,12 +136140,12 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/api/v1/components/$id.ts": "cc2ea80b generated",
   "src/routes/api/v1/components/imports.$id.ts": "3f0d0d7b generated",
   "src/routes/api/v1/components/index.ts": "2eeded62 generated",
-  "src/routes/api/v1/components[.]csv.ts": "304e2fb5 generated",
+  "src/routes/api/v1/components[.]csv.ts": "a7517ca4 generated",
   "src/routes/api/v1/incidents/$id.actions.$action.ts": "b5414452 generated",
   "src/routes/api/v1/incidents/$id.ts": "10f4197a generated",
   "src/routes/api/v1/incidents/imports.$id.ts": "a4277996 generated",
   "src/routes/api/v1/incidents/index.ts": "df4858f4 generated",
-  "src/routes/api/v1/incidents[.]csv.ts": "766067c0 generated",
+  "src/routes/api/v1/incidents[.]csv.ts": "e4368ac9 generated",
   "src/routes/api/v1/openapi[.]json.ts": "ed462bec generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/components/$id.tsx": "1bd32eec generated",
@@ -144906,7 +144991,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Ask.tsx": "4f5e2eca kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
-  "src/kit/Combobox.tsx": "cdb85e8b kit",
+  "src/kit/Combobox.tsx": "73dd7d71 kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/FieldInput.tsx": "ad0742cf kit",
@@ -144917,7 +145002,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Live.tsx": "fbaa47cd kit",
   "src/kit/ModelForm.tsx": "4f6c649c kit",
-  "src/kit/ModelTable.tsx": "dec9279b kit",
+  "src/kit/ModelTable.tsx": "d40cd535 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -144945,7 +145030,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/dictation.ts": "b6c2894e kit",
@@ -149818,6 +149903,7 @@ export const OPENAPI = {
     "/api/v1/sessions": {
       "get": {
         "summary": "Sessions the key's role may read",
+        "description": "The same list as CSV is at /api/v1/sessions.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
         "parameters": [
           {
             "name": "page",
@@ -150143,6 +150229,7 @@ export const VISITOR_OPENAPI = {
     "/api/v1/sessions": {
       "get": {
         "summary": "Sessions anyone may read",
+        "description": "The same list as CSV is at /api/v1/sessions.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
         "parameters": [
           {
             "name": "page",
@@ -150312,6 +150399,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/sessions": {
           "get": {
             "summary": "Sessions the key's role may read",
+            "description": "The same list as CSV is at /api/v1/sessions.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -150638,6 +150726,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/sessions": {
           "get": {
             "summary": "Sessions the key's role may read",
+            "description": "The same list as CSV is at /api/v1/sessions.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -150964,6 +151053,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/sessions": {
           "get": {
             "summary": "Sessions the key's role may read",
+            "description": "The same list as CSV is at /api/v1/sessions.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -151290,6 +151380,7 @@ export const OPENAPI_BY_ROLE: ReadonlyMap<string, unknown> = new Map([
         "/api/v1/sessions": {
           "get": {
             "summary": "Sessions the key's role may read",
+            "description": "The same list as CSV is at /api/v1/sessions.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them.",
             "parameters": [
               {
                 "name": "page",
@@ -175517,16 +175608,21 @@ export const Route = createFileRoute("/api/v1/sessions.csv")({
       GET: ({ request }) =>
         openApiCall(request, async (viewer) => {
           const query = new URL(request.url).searchParams;
-          const { items } = await sessionData.find(viewer, {
+          const { items, total } = await sessionData.find(viewer, {
             where: whereFromQuery(query, ["search", "sort"]),
             search: query.get("search") ?? undefined,
             sort: query.get("sort") ?? undefined,
             limit: 10_000,
           });
+          // Cut at the cap: the file's name says so, as the app's export does, and X-Rows of
+          // X-Total-Count tells a program. The paged JSON list gives every record.
+          const cut = total > items.length ? { shown: items.length, total } : undefined;
           return new Response(csvOf(sessionUi, items as never, app.timeZone), {
             headers: {
               "Content-Type": "text/csv; charset=utf-8",
-              "Content-Disposition": \`attachment; filename="\${csvName("sessions", app.timeZone)}"\`,
+              "Content-Disposition": \`attachment; filename="\${csvName("sessions", app.timeZone, cut)}"\`,
+              "X-Total-Count": String(total),
+              "X-Rows": String(items.length),
             },
           });
         }),
@@ -185974,7 +186070,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/actions/record-collection.server.ts": "0a426750 generated",
   "src/generated/actions/record-collection.ts": "07868952 generated",
   "src/generated/activity.server.ts": "8429d119 generated",
-  "src/generated/api.server.ts": "a8c07040 generated",
+  "src/generated/api.server.ts": "2df4f94c generated",
   "src/generated/app.ts": "9c6df4b4 generated",
   "src/generated/appointment.import.server.ts": "4fc0336d generated",
   "src/generated/appointment.import.ts": "f0eeac85 generated",
@@ -186106,7 +186202,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/Calculator.tsx": "590a4703 kit",
   "src/kit/Calendar.tsx": "16e3c0d5 kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
-  "src/kit/Combobox.tsx": "cdb85e8b kit",
+  "src/kit/Combobox.tsx": "73dd7d71 kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/Dashboard.tsx": "8c75857e kit",
@@ -186125,7 +186221,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
   "src/kit/ModelForm.tsx": "4f6c649c kit",
-  "src/kit/ModelTable.tsx": "dec9279b kit",
+  "src/kit/ModelTable.tsx": "d40cd535 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Onboarding.tsx": "b68216f0 kit",
   "src/kit/OrderPage.tsx": "6b58f0ca kit",
@@ -186166,7 +186262,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/csv-read.ts": "324bc527 kit",
-  "src/kit/csv.ts": "7d2a0f31 kit",
+  "src/kit/csv.ts": "50e84af3 kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/dictation.ts": "b6c2894e kit",
@@ -186241,7 +186337,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/api/v1/sessions/$id.ts": "56ae2808 generated",
   "src/routes/api/v1/sessions/imports.$id.ts": "83a8e73a generated",
   "src/routes/api/v1/sessions/index.ts": "09b974c2 generated",
-  "src/routes/api/v1/sessions[.]csv.ts": "d8e61020 generated",
+  "src/routes/api/v1/sessions[.]csv.ts": "86310d71 generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/appointments/$id.tsx": "8390eb2c generated",
   "src/routes/appointments/index.tsx": "aeeba468 generated",

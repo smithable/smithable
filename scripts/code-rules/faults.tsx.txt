@@ -124,3 +124,19 @@ export const Assigned = ({ note }: { note: string }) => {
   Object.assign(assigned, { __html: note }); // raw-html
   return <p dangerouslySetInnerHTML={assigned} />;
 };
+export const z6 = (request: Request, allowed: string[]) => {
+  if (!allowed.includes(request.headers.get("origin") ?? "")) return new Response(null, { status: 403, headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } }); // open-to-every-site
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } });
+};
+export const z7 = (request: Request, allowed: Set<string>) => {
+  if (!request.headers.get("origin") || !allowed.has(request.headers.get("origin")!)) {
+    console.warn("unknown site");
+    return new Response(null, { status: 403, headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } }); // open-to-every-site
+  }
+  return new Response("x");
+};
+export const z8 = (request: Request) => {
+  if (request.headers.get("origin") !== "https://example.com") return Response.json({ error: "no" }, { status: 403, headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } }); // open-to-every-site
+  if (request.method !== "GET") return new Response(null, { status: 405 });
+  return new Response("x", { headers: { "Access-Control-Allow-Origin": request.headers.get("origin")!, "Access-Control-Allow-Credentials": "true" } });
+};
