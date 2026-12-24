@@ -44,10 +44,12 @@ const element = (type: unknown, props: Props) => ({ type, props });
 vi.mock("react/jsx-runtime", () => ({ jsx: element, jsxs: element, Fragment: "fragment" }));
 vi.mock("react/jsx-dev-runtime", () => ({ jsxDEV: element, Fragment: "fragment" }));
 vi.mock("lucide-react", () => ({
+  Calculator: "i",
   ChevronDown: "i",
   ChevronLeft: "i",
   ChevronRight: "i",
   ChevronUp: "i",
+  CircleAlert: "i",
   FilePlus: "i",
   FileText: "i",
   ImagePlus: "i",
@@ -55,10 +57,30 @@ vi.mock("lucide-react", () => ({
 }));
 // An app has core's reader as this file (scripts/embed.mjs copies it); named as the kit imports it.
 vi.mock("./csv-read", () => import("../../core/src/csv.js"));
-vi.mock("@tanstack/react-router", () => ({ useRouter: () => ({ invalidate() {} }) }));
+vi.mock("@tanstack/react-router", () => ({
+  useBlocker: () => ({ status: "idle" }),
+  useRouter: () => ({ invalidate() {} }),
+}));
+// Not drawn here: only the page around them is.
+vi.mock("../templates/src/kit/FieldInput.tsx", () => ({ FieldInput: "input" }));
+vi.mock("../templates/src/kit/ModelTable.tsx", () => ({ ModelTable: "table" }));
+vi.mock("#/components/ui/badge", () => ({ Badge: "span" }));
+vi.mock("#/components/ui/table", () => ({
+  Table: "table",
+  TableBody: "tbody",
+  TableCell: "td",
+  TableHead: "th",
+  TableHeader: "thead",
+  TableRow: "tr",
+}));
 vi.mock("#/components/ui/button", () => ({ Button: "button" }));
 vi.mock("#/components/ui/card", () => ({ Card: "section" }));
-vi.mock("#/components/ui/input", () => ({ Input: "input", Label: "label", fieldClassName: "" }));
+vi.mock("#/components/ui/input", () => ({
+  Input: "input",
+  Label: "label",
+  NativeSelect: "select",
+  fieldClassName: "",
+}));
 vi.mock("#/lib/utils", () => ({ cn: () => "" }));
 
 const childrenMatching = (node: unknown, filter: (e: Element) => boolean): Element[] => {
@@ -426,4 +448,130 @@ test("a picture that failed or was removed can be chosen again (T5167)", async (
   choose(picture);
   await vi.waitFor(() => expect(value).toBe(JSON.stringify({ ...stored, alt: "" })));
   expect(fetched).toHaveBeenCalledTimes(3);
+});
+
+const recordUi = { label: "Customer", pluralLabel: "Customers", titleField: "name" };
+const twoRows = [
+  { id: 1, name: "Ada" },
+  { id: 2, name: "Bo" },
+];
+
+test.each([
+  {
+    file: "Trash",
+    component: "TrashTable",
+    action: "Empty trash",
+    props: (erase: () => unknown) => ({
+      ui: { ...recordUi, columns: [], fields: [] },
+      app: {},
+      rows: twoRows,
+      restore: vi.fn(),
+      erase,
+      onDone: async () => {},
+      onOpen: vi.fn(),
+    }),
+  },
+  {
+    file: "SelectionBar",
+    component: "SelectionBar",
+    action: "Delete",
+    props: (erase: () => unknown) => ({
+      count: 2,
+      noun: ["customer", "customers"],
+      actions: [],
+      deletable: 2,
+      onDelete: erase,
+      titleOf: String,
+      app: {},
+      onDone: async () => {},
+    }),
+  },
+  {
+    file: "ModelForm",
+    component: "ModelForm",
+    action: "Delete customer",
+    props: (erase: () => unknown) => ({
+      ui: {
+        ...recordUi,
+        fields: [{ name: "name", label: "Name", kind: "string", required: true }],
+      },
+      app: {},
+      schema: {},
+      initial: twoRows[0],
+      submitLabel: "Save",
+      onSubmit: vi.fn(),
+      onDelete: erase,
+    }),
+  },
+  {
+    file: "Users",
+    component: "Users",
+    action: "Remove user",
+    opens: "Remove",
+    props: (erase: () => unknown) => ({
+      roles: [{ value: "staff", label: "Staff" }],
+      users: [{ id: "u1", name: "Ada", email: "ada@example.com", role: "staff" }],
+      invitations: [],
+      onRemove: erase,
+    }),
+  },
+])(
+  "$component asks before it deletes, on Cancel (T5166)",
+  async ({ file, component, action, opens, props }) => {
+    const page = (await import(`../templates/src/kit/${file}.tsx`)) as Record<string, Component>;
+    const kit: string = "../templates/src/kit/ConfirmDialog.tsx";
+    const { ConfirmDialog } = (await import(kit)) as { ConfirmDialog: Component };
+    const erase = vi.fn(async () => ({ deleted: 2, skipped: 0 }));
+    const draw = () => render(page[component] as Component, props(erase));
+    const buttons = (node: unknown) => childrenMatching(node, (e) => e.type === "button");
+    const press = (button?: Element) => {
+      if (!button) throw new Error("the button is missing");
+      return (button.props.onClick as () => unknown)();
+    };
+    // The dialog as a browser has it, its first button the one that gets the focus.
+    const asked = () => {
+      const [confirm, ...more] = childrenMatching(draw(), (e) => e.type === ConfirmDialog);
+      if (!confirm || more.length) throw new Error("not one confirm dialog");
+      return ConfirmDialog(confirm.props);
+    };
+    const native = { showModal: vi.fn(), close: vi.fn() };
+    (asked().props.ref as { current: unknown }).current = native;
+    if (opens) {
+      press(buttons(draw()).find((b) => b.props.children === opens));
+      expect(native.showModal).toHaveBeenCalledOnce();
+    }
+
+    expect(buttons(asked()).map((b) => b.props.children)).toEqual(["Cancel", action]);
+    press(buttons(asked())[0]);
+    expect(native.close).toHaveBeenCalledOnce();
+    expect(erase).not.toHaveBeenCalled();
+
+    await press(buttons(asked())[1]);
+    expect(erase).toHaveBeenCalledOnce();
+    expect(native.close).toHaveBeenCalledTimes(2);
+  },
+);
+
+test("a delete that waits says why and is tied to its reason (T5166)", async () => {
+  const kit: string = "../templates/src/kit/ConfirmDialog.tsx";
+  const { ConfirmDialog } = (await import(kit)) as { ConfirmDialog: Component };
+  const last = (props: Props) => {
+    const node = render(ConfirmDialog, {
+      dialog: { current: null },
+      title: "Remove Ada?",
+      action: "Remove",
+      onConfirm: vi.fn(),
+      ...props,
+    });
+    const button = childrenMatching(node, (e) => e.type === "button").at(-1);
+    const why = button?.props["aria-describedby"];
+    const [reason] = childrenMatching(node, (e) => why !== undefined && e.props.id === why);
+    return { disabled: button?.props.disabled, reason: reason?.props.children };
+  };
+  expect(last({})).toEqual({ disabled: false, reason: undefined });
+  expect(last({ disabled: true })).toEqual({ disabled: true, reason: undefined });
+  expect(last({ waits: "Choose who takes these over." })).toEqual({
+    disabled: true,
+    reason: "Choose who takes these over.",
+  });
 });

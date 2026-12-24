@@ -9,6 +9,7 @@ import { Card } from "#/components/ui/card";
 import { Label } from "#/components/ui/input";
 import { cn } from "#/lib/utils";
 import { AiMarked, type PictureKind } from "./AiMark";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { contactHref } from "./contact-href";
 import { FieldInput } from "./FieldInput";
 import { pictureSet, versioned } from "./file-address";
@@ -738,40 +739,25 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
             </dialog>
           )}
           {onDelete && !trash && (
-            // Opening it focuses Cancel, the first button; Escape closes it.
-            <dialog
-              ref={confirmDelete}
-              aria-labelledby="delete-title"
-              className="m-auto w-[calc(100%-2.5rem)] max-w-md rounded-xl border bg-card p-card text-card-foreground backdrop:bg-black/50"
+            <ConfirmDialog
+              dialog={confirmDelete}
+              title={
+                <>
+                  {w.delete}{" "}
+                  {typeof recordName === "string" && recordName
+                    ? `“${recordName}”`
+                    : w.thisOne(ui.label)}
+                  ?
+                </>
+              }
+              action={w.deleteIt(ui.label.toLowerCase())}
+              onConfirm={() => {
+                confirmDelete.current?.close();
+                remove();
+              }}
             >
-              <h2 id="delete-title" className="text-lg font-semibold">
-                {w.delete}{" "}
-                {typeof recordName === "string" && recordName
-                  ? `“${recordName}”`
-                  : w.thisOne(ui.label)}
-                ?
-              </h2>
               <p className="mt-2 text-muted-foreground">{w.cannotBeUndone}</p>
-              <div className="mt-6 flex flex-wrap justify-end gap-3">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => confirmDelete.current?.close()}
-                >
-                  {w.cancel}
-                </Button>
-                <Button
-                  type="button"
-                  variant="destructive"
-                  onClick={() => {
-                    confirmDelete.current?.close();
-                    remove();
-                  }}
-                >
-                  {w.deleteIt(ui.label.toLowerCase())}
-                </Button>
-              </div>
-            </dialog>
+            </ConfirmDialog>
           )}
           {blocker.status === "blocked" && (
             <LeaveDialog onStay={() => blocker.reset?.()} onLeave={() => blocker.proceed?.()} />
