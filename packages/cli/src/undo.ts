@@ -603,10 +603,9 @@ async function undoLocked(
     const number = nextChangeNumber(dir);
     const revert = git(dir, ["revert", "--no-edit", target.sha]);
     if (!revert.ok) {
+      const why = notReverted(dir, revert.out);
       git(dir, ["revert", "--abort"]);
-      io.err(
-        `Cannot undo "${target.subject}": a later change edited the same part. Undo that one first.\n`,
-      );
+      io.err(`Cannot undo "${target.subject}": ${why}\n`);
       return 1;
     }
     git(dir, ["commit", "--amend", "-q", "--no-edit", "--trailer", `Smithable-Change: ${number}`]);
@@ -626,6 +625,15 @@ async function undoLocked(
   );
   return 0;
 }
+
+/** Whether a revert stopped at files that a later change edited too. */
+const clashes = (dir: string) => git(dir, ["ls-files", "-u"]).out !== "";
+
+/** Why a revert stopped: a later change's edits, or else what Git said. */
+const notReverted = (dir: string, said: string) =>
+  clashes(dir)
+    ? "a later change edited the same part. Undo that one first."
+    : `Git could not revert it (${said}).`;
 
 /**
  * Reverts the newest change's files but not its migration, which a published app may have applied: a
@@ -659,13 +667,13 @@ async function revertForward(
   try {
     // The migrations stay as they are now. The revert clashes there with any written since (an
     // undo of a later change writes one), which is no clash of the changes themselves.
-    git(dir, ["revert", "--no-commit", target.sha]);
+    const revert = git(dir, ["revert", "--no-commit", target.sha]);
+    const failed = !revert.ok && !clashes(dir);
     git(dir, ["checkout", "HEAD", "--", "drizzle"]);
-    const clash = git(dir, ["ls-files", "-u"]);
-    if (!clash.ok || clash.out || git(dir, ["diff", "--quiet", "HEAD"]).ok)
-      return fail(
-        `Cannot undo "${target.subject}": a later change edited the same part. Undo that one first.`,
-      );
+    if (failed || clashes(dir))
+      return fail(`Cannot undo "${target.subject}": ${notReverted(dir, revert.out)}`);
+    if (git(dir, ["diff", "--quiet", "HEAD"]).ok)
+      return fail(`Cannot undo "${target.subject}": nothing of it is left to take back.`);
     git(dir, ["revert", "--quit"]);
     if (copy) restoreDatabase(dir, copy);
     const name = `undo_${target.sha.slice(0, 7)}`;

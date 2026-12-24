@@ -354,6 +354,36 @@ test("an undo whose migration fails leaves the files, the history and the databa
   expect(sql(databasePath(dir), "SELECT * FROM dishes")).toEqual([{ id: 1, name: "Soup" }]);
 });
 
+test.each([
+  ["with a migration", true],
+  ["without one", false],
+])(
+  "an undo %s that Git cannot make for another reason than a clash says what Git said",
+  async (_, migrates) => {
+    const dir = await project();
+    write(dir, { "own.txt": "kept by hand" });
+    git(dir, ["add", "-A"]);
+    git(dir, ["commit", "-q", "-m", "smithable: own"]);
+    const blob = git(dir, ["rev-parse", "HEAD:own.txt"]).out;
+    rmSync(join(dir, "own.txt"));
+    if (migrates) await change(dir, { name: "string!" }, removed);
+    else {
+      git(dir, ["add", "-A"]);
+      git(dir, ["commit", "-q", "-m", "smithable: own gone"]);
+    }
+    const head = git(dir, ["rev-parse", "HEAD"]).out;
+    // The file's old content is gone from the repository, as on a damaged disk.
+    rmSync(join(dir, ".git/objects", blob.slice(0, 2), blob.slice(2)), { force: true });
+    const io = captureIo();
+    expect(await undoLatest(dir, io, { yes: true })).toBe(1);
+    expect(io.stderr).toContain("Git could not revert it (");
+    expect(io.stderr).toContain(blob);
+    expect(io.stderr).not.toContain("a later change");
+    expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(head);
+    expect(git(dir, ["status", "--porcelain"]).out).toBe("");
+  },
+);
+
 test("an app whose undo of before took the migration away says at its start what is missing", async () => {
   const dir = await project();
   cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
