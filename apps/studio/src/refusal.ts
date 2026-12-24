@@ -1,6 +1,6 @@
 // A refused change in Builder's words: what the files say (a file's line and column, an
 // operation's name, the rule for writing a name) is for Code mode and the command line.
-import { humanize } from "@smithable/core";
+import { type Diagnostic, humanize } from "@smithable/core";
 
 const KINDS: Record<string, string> = {
   Model: "a kind of record",
@@ -41,6 +41,11 @@ export function ownerReason(message: string, file: string): string | undefined {
   return undefined;
 }
 
+/** Why the validator refused a change, from one of its errors: the owner's words, or its own with its hint. */
+export function refusalReason({ message, hint, file }: Diagnostic): string {
+  return ownerReason(message, file) ?? (hint ? `${message}\n${hint}` : message);
+}
+
 /** Smith's "nothing worked" answer, in plain words when its whole reason is one known here. */
 export function plainFailure(message: string): string {
   // propose.ts: the operation's name, its refusal, then the problems, all on one line.
@@ -57,7 +62,7 @@ function line(text: string): string {
   // "removeField would make smithable.yml invalid.": the problems that follow say why.
   if (/^\w+ would make \S+ invalid\.$/.test(text)) return "";
   // "smithable.yml:39:18  error  …" and its hint: the message alone.
-  const diagnostic = /^\S+:\d+:\d+\s+(error|warning|info)\s+(.*)$/.exec(text);
+  const diagnostic = /^\S+:\d+:\d+\s+(error|warning|note)\s+(.*)$/.exec(text);
   if (diagnostic) return diagnostic[1] === "error" ? (diagnostic[2] ?? "") : "";
   const hint = /^\s+hint: (.*)$/.exec(text);
   if (hint) return hint[1] ?? "";
@@ -85,17 +90,18 @@ export function plainRefusal(output: string): string {
       .filter(Boolean);
     return `${files.join(", ")} changed outside Studio. This would take those edits along, so it waits until they are saved as a change or put back.`;
   }
-  // A reason said for the owner carries its own next step, so the hint under it goes.
-  let said = false;
+  // The hint under a warning or a note goes with it, and so does the one under a reason said for
+  // the owner, which carries its own next step. "do: …" is a command for the command line.
+  let dropped = false;
   const lines = output
     .split("\n")
     .map((text) => {
-      if (said && /^\s+hint: /.test(text)) return "";
+      if (/^\s+do: smithable /.test(text) || (dropped && /^\s+hint: /.test(text))) return "";
       const found = /^(\S+):\d+:\d+\s+error\s+(.*)$/.exec(text);
       const reason = found
         ? ownerReason(found[2] ?? "", found[1] ?? "")
         : ownerReason(text.replace(/^\w+: /, ""), "");
-      said = Boolean(reason);
+      dropped = Boolean(reason) || /^\S+:\d+:\d+\s+(warning|note)\s/.test(text);
       return reason ?? line(text);
     })
     .filter((l) => l.trim());

@@ -135,13 +135,14 @@ export async function checkStudioValidation(browser, base) {
       await form.locator(":scope > div > details").last().locator(":scope > summary").click();
     if (!(await timers.evaluate((el) => el.open))) await timers.locator(":scope > summary").click();
     await refuse();
-    const fallback = page
-      .getByRole("alert")
-      .filter({ hasText: "A setting in this app needs attention" });
+    const fallback = page.getByRole("alert").filter({ hasText: "so nothing was changed" });
     await fallback.waitFor();
-    assert.equal(await timerError.getByText(/one of the three/).isVisible(), false);
-    await timerError.getByText("Code details", { exact: true }).click();
-    await timerError.getByText(/one of the three/).waitFor();
+    // With no plain wording the validator's own is the reason, and the app is not said to be broken.
+    await timerError
+      .getByText(/one of the three/)
+      .first()
+      .waitFor();
+    assert.equal(await fallback.getByText(/needs attention/).count(), 0);
     await fallback.getByRole("button", { name: "Dismiss", exact: true }).click();
     console.log(
       "  ✓ Validation: real refusal diagnostics, plain banner, timer target, Code grammar, older-engine fallback",
