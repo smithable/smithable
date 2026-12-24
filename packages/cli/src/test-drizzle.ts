@@ -17,6 +17,8 @@ export class Column {
     readonly table: string,
     readonly name: string,
     readonly enumValues?: readonly string[],
+    /** A required field's column is never empty. */
+    readonly notNull = false,
   ) {}
 }
 

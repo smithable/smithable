@@ -119,7 +119,23 @@ test("a choice is one of its values, or any of several", () => {
   expect(() => found({ status: "lost" })).toThrow(kit.NoSuchValue);
 });
 
-test("yes or no, in both ways of writing it", () => {
+test("yes or no, in both ways of writing it; one left empty is no (T5322)", () => {
+  const asked = (where: object) => {
+    database.exec("insert into jobs (id, title) values (4, 'Not said')");
+    try {
+      return found(where);
+    } finally {
+      database.exec("delete from jobs where id = 4");
+    }
+  };
+  expect(asked({ urgent: false })).toEqual([2, 3, 4]);
+  expect(asked({ urgent: "false" })).toEqual([2, 3, 4]);
+  expect(asked({ urgent: true })).toEqual([1]);
+  // A required one is never empty, and is compared plainly.
+  const required = {
+    urgent: { kind: "bool", column: new Column("jobs", "urgent", undefined, true) },
+  };
+  expect(kit.whereOf(required, { urgent: false })?.text).toBe('"jobs"."urgent" = ?');
   expect(found({ urgent: true })).toEqual([1]);
   expect(found({ urgent: "true" })).toEqual([1]);
   expect(found({ urgent: false })).toEqual([2, 3]);

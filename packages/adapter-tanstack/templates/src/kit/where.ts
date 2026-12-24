@@ -17,6 +17,7 @@ import {
   sql,
   type Table,
 } from "drizzle-orm";
+import { emptyIsNo } from "./condition";
 import { BadInput } from "./refusal";
 import { relatedContains } from "./search";
 
@@ -111,7 +112,8 @@ export function whereOf(
     } else if (field.kind === "bool") {
       if (![true, false, "true", "false"].includes(v as never))
         throw new BadInput(`"${name}" is true or false.`);
-      parts.push(eq(field.column, v === true || v === "true"));
+      const wanted = v === true || v === "true";
+      parts.push(emptyIsNo(field.column, [wanted], eq(field.column, wanted)));
     } else if (field.kind === "reference") {
       // "me" is the caller, for a reference to a user.
       if (v === "me") {
