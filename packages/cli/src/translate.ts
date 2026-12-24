@@ -1,13 +1,30 @@
 // `smithable translate <language>`: a language file's first draft by the configured model
-// (docs/design/languages.md §1). The texts still empty in that language are put into it in one
-// request and saved with setTexts as one change, which undo takes back.
+// (docs/design/languages.md §1). The texts still empty in that language are put into it a
+// part at a time and saved with setTexts as one change, which undo takes back.
 
-import { draftTranslation } from "@smithable/ai";
+import { draftTranslation, type TranslationDraft, type Untranslated } from "@smithable/ai";
 import { LANGUAGES, type Language, textPaths, textsToTranslate } from "@smithable/core";
-import { providersFor, unsaidLocations } from "./ask.js";
+import { pausedText, providersFor, unsaidLocations } from "./ask.js";
 import type { Io } from "./io.js";
 import { withOperationMutation } from "./op.js";
 import { loadSpec } from "./validate.js";
+
+const WHY: Record<Untranslated, string> = {
+  "cut-off": "the model's answer was cut off",
+  unreadable: "the model's answer could not be read",
+  unreachable: "the model could not be reached or did not answer in time",
+  paused: "free building is paused",
+  placeholders: "the model changed a placeholder like {name}",
+  "left-out": "the model left them out",
+};
+
+/** What a draft left empty and why, on one line: Studio shows only the last line said. */
+function leftEmpty({ missing, paused }: TranslationDraft): string {
+  const parts = Object.entries(missing).map(
+    ([why, paths]) => `${paths.length} (${WHY[why as Untranslated]})`,
+  );
+  return `${parts.length ? ` Still empty: ${parts.join(", ")}.` : ""}${paused ? ` ${pausedText(paused)}` : ""}`;
+}
 
 export async function translate(
   dir: string,
@@ -51,10 +68,13 @@ export async function translate(
     providers,
   });
   const drafted = Object.keys(draft.texts).length;
+  const left = leftEmpty(draft);
   if (!drafted) {
-    io.err("The model gave no texts back; nothing was changed.\n");
+    io.err(`No texts were drafted; nothing was changed.${left}\n`);
     return 1;
   }
+  for (const [why, paths] of Object.entries(draft.missing))
+    io.out(`Left empty, ${WHY[why as Untranslated]}: ${paths.join(", ")}\n`);
   const last = draft.usage.at(-1);
   const trailer = `Smithable-AI: ${JSON.stringify({
     request: `translate ${language}`,
@@ -88,13 +108,15 @@ export async function translate(
     );
     const saved = Object.keys(texts).length;
     if (!saved) {
-      io.out("The drafted texts changed or already have translations. Nothing was written.\n");
+      io.out(
+        `The drafted texts changed or already have translations. Nothing was written.${left}\n`,
+      );
       return 0;
     }
     const code = await run("setTexts", { texts, language }, { yes: true, trailer });
     if (code === 0)
       io.out(
-        `${saved} of ${count} texts drafted in ${language} by ${last?.model ?? "the model"}: read them in Studio's Languages tab or smithable.content.${language}.yml.\n`,
+        `${saved} of ${count} texts drafted in ${language} by ${draft.models.join(" and ") || "the model"}: read them in Studio's Languages tab or smithable.content.${language}.yml.${left}\n`,
       );
     return code;
   });
