@@ -276,6 +276,43 @@ describe("an action whose code nobody has written", () => {
       expect(at(siren)).toBeUndefined();
     });
 
+    test("one part that became two keeps earlier work for neither", () => {
+      const action = (name: string) => step("addAction", { action: name, intent: `Do ${name}.` });
+      const work = (name: string, of: number[]) => ({
+        does: name,
+        place: "action",
+        at: `action:${name}`,
+        steps: [action(name)],
+        for: of,
+      });
+      const first = { ...later, leaves: [{ wants: "Fax them" }], work: [work("faxOwners", [1])] };
+      const leaves = ["Fax owners", "Fax customers"].map((said) => ({ part: 1, wants: said }));
+      const split = (...now: unknown[]) => at(first, { ...later, leaves, work: now });
+      expect(split(work("notifyOwners", [1]))).toBeUndefined();
+      expect(split(work("notifyOwners", [2]))).toBeUndefined();
+      expect(split()).toBeUndefined();
+      expect(split(work("notifyOwners", [1]), work("tellCustomers", [2]))).toEqual([
+        "action:notifyOwners",
+        "action:tellCustomers",
+      ]);
+      // Withheld, the earlier work is still told, and a later answer does not make it sure again.
+      const named = namedAfter(namedAfter(NOTHING_NAMED, first, []), { ...later, leaves }, []);
+      expect(named.work.map(({ does }) => does)).toEqual(["faxOwners"]);
+      expect(at(first, { ...later, leaves }, later)).toBeUndefined();
+    });
+
+    test("a number that points at no part does not point at a left-out action", () => {
+      const owners = step("addAction", { action: "faxOwners", intent: "Fax each owner." });
+      const customers = step("addAction", { action: "sendFax", intent: "Fax each customer." });
+      const hooks = { does: "Print.", place: "hooks", at: "hooks", for: [1] };
+      const stray = { ...faxed, steps: [customers], for: [2] };
+      const answer = { ...operations(owner, owners), leaves: [{ wants: "Print receipts" }] };
+      const both = ["hooks", "action:faxOwners"];
+      expect(at({ ...answer, work: [hooks] })).toEqual(both);
+      expect(at({ ...answer, work: [hooks, stray] })).toEqual(both);
+      expect(at({ ...answer, work: [stray] })).toBeUndefined();
+    });
+
     test("two actions said in the same words are two parts", () => {
       const them = ["faxOwners", "faxCustomers"].map((action) =>
         step("addAction", { action, intent: "Fax them." }),

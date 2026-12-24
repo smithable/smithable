@@ -200,15 +200,20 @@ export function namedAfter(before: Named, answer: PlanAnswer, steps: readonly st
   ) {
     // Each piece says which parts it is for. What this answer names for a part takes the place of
     // the earlier work for it; a part it names none for keeps its own, and one that is done takes
-    // its own away. Where one part became two, the earlier work is sure only for the first.
+    // its own away. Where one part became two, the earlier work is sure for neither: it is told.
     const kept = before.work.flatMap((item) => {
-      const parts = before.gaps.flatMap((_, from) => {
-        const i = all.findIndex((one, n) => one.from === from && !has(mine, told[n] as number));
-        return item.for?.includes(from + 1) && i >= 0 ? [told[i] as number] : [];
-      });
-      return parts.length ? [{ ...item, for: parts }] : [];
+      const parts = before.gaps.map((_, from) =>
+        item.for?.includes(from + 1)
+          ? [...new Set(told.filter((_, i) => all[i]?.from === from))]
+          : [],
+      );
+      if (!parts.flat().some((gap) => !has(mine, gap))) return [];
+      const sure = parts.flatMap((now) =>
+        now.length === 1 && !has(mine, now[0] as number) ? now : [],
+      );
+      return [{ ...item, for: sure }];
     });
-    const work = [...mine.filter((item) => item.for.length), ...kept];
+    const work = [...mine, ...kept].filter((item) => item.for.length);
     const whole = covers(work);
     return {
       gaps,

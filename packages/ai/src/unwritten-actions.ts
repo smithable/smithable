@@ -77,7 +77,11 @@ export function withoutUnwritten<
   });
   // What is built goes by "at" (buildOf), so that says which action a piece of work is for, and
   // without it the steps do: its words may only mention one.
-  const work = workOf(answer);
+  // A number is one of the answer's own parts: none becomes right by the parts added here.
+  const parted = list(answer.leaves).length;
+  const work = workOf(answer).map((item) =>
+    item.for ? { ...item, for: item.for.filter((n) => n <= parted) } : item,
+  );
   const placed = work.map(({ at, steps = [] }) =>
     parts.filter(({ at: place, name }) =>
       at ? at === place || at === name : steps.some(({ args }) => args.action === name),

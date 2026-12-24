@@ -42,7 +42,9 @@ const args = process.argv.slice(2);
 const option = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 const rulesOnly = args.includes("--rules");
 const builds = args.includes("--builds");
-const setups = args.filter((a, i) => !a.startsWith("--") && !args[i - 1]?.startsWith("--"));
+const setups = args.filter(
+  (a, i) => !a.startsWith("--") && (args[i - 1] === "--builds" || !args[i - 1]?.startsWith("--")),
+);
 const label = option("--label") ?? (rulesOnly ? "rules" : "today");
 const only = option("--only")?.split(",");
 if (!rulesOnly && !setups.length)
