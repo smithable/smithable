@@ -214,6 +214,7 @@ export function calendarRoute(page: CalendarPage, ctx: GenContext): string {
     if (filtering.imports.lists) imports.add("drizzle-orm", "inArray");
     if (filtering.imports.choices) imports.add(n.module, n.ui);
     if (filtering.imports.toggles || filtering.imports.people) imports.add("drizzle-orm", "eq");
+    if (filtering.imports.blanks) imports.add("drizzle-orm", "or", "isNull");
     if (filtering.imports.people)
       imports.add("drizzle-orm", "or", "isNull", "asc").add("#/db", "db");
     if (filtering.imports.ranges) imports.add("#/kit/filter", "inRange");
