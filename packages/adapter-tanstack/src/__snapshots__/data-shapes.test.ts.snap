@@ -4344,6 +4344,7 @@ import { invoiceData } from "./invoice.server";
 import { invoiceUi } from "./invoice";
 import { invoiceLineUi } from "./invoice-line";
 import { clientUi, type ClientSettable } from "./client";
+import { invoiceFormulas } from "./invoice.formulas";
 import "./timers.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
@@ -4747,9 +4748,9 @@ export const clientData = {
   getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number) {
     const fetched = q.query.clients.findFirst({
       where: and(eq(schema.clients.id, id), clientData.readable(viewer)),
-      with: { invoices: { where: invoiceData.readable(viewer) } },
+      with: { invoices: { where: invoiceData.readable(viewer), with: { lines: true } } },
     }).sync();
-    const found = fetched && clientData.shownRefs(viewer, [fetched])[0];
+    const found = fetched && clientData.shownRefs(viewer, [{ ...fetched, invoices: fetched.invoices.map((row) => { const { lines, ...listed } = row; return { ...listed, total: invoiceFormulas.total(row), netTotal: invoiceFormulas.netTotal(row), vatTotal: invoiceFormulas.vatTotal(row) }; }) }])[0];
     const row = found && { ...shownTo(viewer, found), invoices: found.invoices.map((r) => invoiceData.shownTo(viewer, r)) };
     return row ? row : null;
   },

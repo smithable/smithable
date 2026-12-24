@@ -573,17 +573,21 @@ ${expectedRows}
           (f) => f.type.kind === "relation" && !f.type.many && f.type.model === to.name,
         );
       const back = child && refTo(child, model);
-      const role = roles.find(
-        (r) =>
-          r !== null &&
-          child &&
-          expected(access, r).readOwn &&
-          expected(modelAccess(child, auth), r).readOwn,
-      );
-      if (!child || !total || !back || !role) continue;
+      if (!child || !total || !back) continue;
       const inner = aggregatedLists(child);
       const under = listFields(child).find((f) => f.name === inner[0]);
       const added = ir.models.find((m) => m.name === under?.type.model);
+      const readers = roles.filter(
+        (r) =>
+          r !== null &&
+          expected(access, r).readOwn &&
+          expected(modelAccess(child, auth), r).readOwn,
+      );
+      // Someone who may not read another's of the records added up, where a role is held to its own.
+      const role =
+        readers.find((r) => added && !expected(modelAccess(added, auth), r).readOthers) ??
+        readers[0];
+      if (!role) continue;
       const childBack = added && refTo(added, child);
       const childWhere = Object.entries(modelAccess(child, auth).read.where ?? {}).map(([k, v]) => [
         k,
