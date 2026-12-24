@@ -58,17 +58,8 @@ async function redoLocked(
     );
     return 1;
   }
-  const record = trailer(
-    git(dir, ["show", "-s", "--format=%b", target.change]).out,
-    "Smithable-Op",
-  );
-  let recorded: { op?: string; args?: Record<string, unknown> } = {};
-  try {
-    recorded = JSON.parse(record ?? "{}");
-  } catch {}
-  // A whole edited spec keeps no arguments to run again.
-  const queryRemoval = recorded.op === "editSpec" ? queryRemovalArgs(recorded.args) : undefined;
-  if (!recorded.op || (recorded.op === "editSpec" && !queryRemoval)) {
+  const recorded = recordedOperation(dir, target.change);
+  if (!recorded) {
     io.err("This change cannot be redone: make it again.\n");
     return 1;
   }
@@ -89,11 +80,7 @@ async function redoLocked(
   // A theme Apply's precondition and request id are the host's, not the record's: this redo is
   // a request of its own, against the source as it is now. A record from before 2026-11-03 still
   // has them among its arguments; they are left out.
-  const {
-    expectedRevision: _revision,
-    requestId: _request,
-    ...args
-  } = queryRemoval ?? recorded.args ?? {};
+  const { expectedRevision: _revision, requestId: _request, ...args } = recorded.args ?? {};
   const picture =
     recorded.op === "setSectionPicture" &&
     typeof args.generated === "boolean" &&
@@ -157,10 +144,36 @@ async function redoLocked(
 }
 
 /**
+ * The operation a change recorded, with the arguments to run it again; undefined when it cannot be:
+ * the change came from no operation, or edited the spec's text, whose arguments are not kept.
+ */
+function recordedOperation(
+  dir: string,
+  change: string,
+): { op: string; args?: Record<string, unknown> } | undefined {
+  const body = git(dir, ["show", "-s", "--format=%b", change]).out;
+  let recorded: { op?: string; args?: Record<string, unknown> } = {};
+  try {
+    recorded = JSON.parse(trailer(body, "Smithable-Op") ?? "{}");
+  } catch {}
+  const { op, args } = recorded;
+  if (!op) return undefined;
+  if (op !== "editSpec") return { op, ...(args ? { args } : {}) };
+  const removal = queryRemovalArgs(args);
+  return removal && { op, args: removal };
+}
+
+/** Whether Redo has a change it can make again: not one that `redo` would refuse as unrepeatable. */
+export function canRedo(dir: string): boolean {
+  const target = redoTarget(dir);
+  return Boolean(target && recordedOperation(dir, target.change));
+}
+
+/**
  * What Redo would make again: from the newest commit back, a redo takes back the undo it names,
  * an undo not taken back is the one, and any other change ends what can be redone.
  */
-export function redoTarget(dir: string): { undo: string; change: string } | undefined {
+function redoTarget(dir: string): { undo: string; change: string } | undefined {
   if (!ownRepository(dir)) return undefined;
   const log = git(dir, ["log", "--format=%H%x1f%s%x1f%b%x1e"])
     .out.split("\x1e")

@@ -9,7 +9,7 @@ import { git } from "./git.js";
 import { syncMedia } from "./media-cache.js";
 import type { Outcome } from "./op.js";
 import { withProjectMutation } from "./project-mutation.js";
-import { redo } from "./redo.js";
+import { canRedo, redo } from "./redo.js";
 import { captureIo } from "./test-io.js";
 import {
   numberedChanges,
@@ -249,6 +249,17 @@ test.each(["undo", "redo"] as const)(
   },
 );
 
+test("redo is not offered after undoing a change that recorded no operation", async () => {
+  const { dir } = history([base, withPhone]);
+  dirs.push(dir);
+  git(dir, ["commit", "--amend", "-qm", "smithable: Change 1\n\nSmithable-Snapshot: none"]);
+  expect(await undoLatest(dir, captureIo())).toBe(0);
+  expect(canRedo(dir)).toBe(false);
+  const io = captureIo();
+  expect(await redo(dir, io)).toBe(1);
+  expect(io.stderr).toContain("This change cannot be redone");
+});
+
 test("an earlier change a later one depends on is refused with the validator's words", async () => {
   const { dir, shas } = history([base, withOrder, withOrderPage]);
   dirs.push(dir);
@@ -370,11 +381,11 @@ test("a guarded picker undo refuses an intervening source edit and another newes
   dirs.push(dir);
   const before = git(dir, ["rev-parse", "HEAD"]).out;
   const io = captureIo();
-  expect(undo(dir, io, { change: shas[0] ?? "", revision: projectRevision(dir) })).toBe(1);
+  expect(await undo(dir, io, { change: shas[0] ?? "", revision: projectRevision(dir) })).toBe(1);
   expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(before);
   const revision = projectRevision(dir);
   writeFileSync(join(dir, "smithable.yml"), `${withOrder}\n# Someone else's edit\n`);
-  expect(undo(dir, io, { change: shas[1] ?? "", revision })).toBe(1);
+  expect(await undo(dir, io, { change: shas[1] ?? "", revision })).toBe(1);
   expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(before);
 });
 
@@ -386,7 +397,7 @@ test("a guarded picker undo returns its post-undo revision while holding the loc
   const io = captureIo();
   let returned: string | undefined;
   expect(
-    undo(dir, io, {
+    await undo(dir, io, {
       change: shas[0] ?? "",
       revision: projectRevision(dir),
       onResult: (value) => {
@@ -438,7 +449,7 @@ test("the look picker's guarded undo asks, not drops, when records were added si
       preview = value;
     },
   };
-  expect(undo(dir, io, guard, flags)).toBe(1);
+  expect(await undo(dir, io, guard, flags)).toBe(1);
   expect(preview).toMatchObject({ added: 1 });
   expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(head);
 });

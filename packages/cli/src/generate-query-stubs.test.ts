@@ -7,7 +7,7 @@ import { generate, readRecord } from "./generate.js";
 import { git } from "./git.js";
 import { runOperation } from "./op.js";
 import { withProjectWrites } from "./project-writes.js";
-import { redo } from "./redo.js";
+import { canRedo, redo } from "./redo.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 import { undoLatest } from "./undo.js";
@@ -201,6 +201,7 @@ test.each([
     expect(await undoLatest(app.dir, io), io.stderr).toBe(0);
     expect(readFileSync(join(app.dir, stub))).toEqual(original);
     expect(readRecord(app.dir).contractStubs?.[stub]).toBeDefined();
+    expect(canRedo(app.dir)).toBe(true);
 
     io = captureIo();
     expect(await redo(app.dir, io), io.stderr).toBe(0);
@@ -211,21 +212,19 @@ test.each([
   },
 );
 
-test("redo still refuses unrelated structured spec edits", async () => {
+test.each([
+  ["a structured edit", () => ({ path: ["app", "description"], value: "A new CRM description." })],
+  ["a whole saved file", (spec: string) => ({ text: `${spec}# Saved in Code.\n` })],
+])("redo is not offered for %s of the spec, and refuses it", async (_label, args) => {
   const app = await checkpointedProject();
   const original = readFileSync(join(app.dir, "smithable.yml"));
   const edited = captureIo();
   expect(
-    await runOperation(
-      app.dir,
-      edited,
-      "editSpec",
-      { path: ["app", "description"], value: "A new CRM description." },
-      { yes: true },
-    ),
+    await runOperation(app.dir, edited, "editSpec", args(original.toString()), { yes: true }),
     edited.stderr,
   ).toBe(0);
   expect(await undoLatest(app.dir, captureIo())).toBe(0);
+  expect(canRedo(app.dir)).toBe(false);
 
   const io = captureIo();
   expect(await redo(app.dir, io)).toBe(1);

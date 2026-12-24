@@ -10,6 +10,7 @@ import {
   THEME_AREAS,
   type ThemeArea,
 } from "@smithable/core";
+import { android } from "./android.js";
 import { ask } from "./ask.js";
 import { backup, restore } from "./backup.js";
 import { backupMisuse, namesIn, restoreMisuse } from "./backup-options.js";
@@ -612,6 +613,12 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         port: Number(values.port ?? 3000),
         ...(values.url ? { url: values.url } : {}),
       });
+    case "android":
+      return android(values.dir ?? dir, io, {
+        ...(values.url ? { url: values.url } : {}),
+        ...(values.package ? { id: values.package } : {}),
+        ...(values.fingerprint ? { fingerprints: values.fingerprint } : {}),
+      });
     case "backup":
       if (refused(backupMisuse(values), io)) return 2;
       if (values.continuous && values.to)
@@ -732,6 +739,8 @@ const CONFIG = {
     "undo-changes": { type: "string" },
     container: { type: "string" },
     url: { type: "string" },
+    package: { type: "string" },
+    fingerprint: { type: "string" },
     yes: { type: "boolean" },
     part: { type: "boolean" },
     build: { type: "boolean" },

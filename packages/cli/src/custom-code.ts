@@ -10,9 +10,11 @@ import { declaredPackages } from "./generate.js";
 import { git } from "./git.js";
 import { treeText } from "./secrets.js";
 import {
+  DRAWN,
   type Import,
   importsOf,
   isCode,
+  isTypes,
   type Outside,
   outsideLine,
   outsideOf,
@@ -37,14 +39,19 @@ function ownIn(text: string): string[] {
 
 /** Whether the owner may take it as their own: a file of code in src/custom/ that is held to the surface. */
 export const mayBeOwn = (dir: string, path: string): boolean =>
-  customSources(dir).files.some((f) => f.path === path);
+  ownable(dir).some((f) => f.path === path);
+
+const ownable = (dir: string) => {
+  const { files, types } = customSources(dir);
+  return [...files, ...types];
+};
 
 /** The owner's own files that are there (§5). What a link leads to is never one. */
 export function ownFiles(dir: string): string[] {
   const path = join(dir, CUSTOM_CODE);
   const named = existsSync(path) ? ownIn(treeText(path)) : [];
   if (!named.length) return [];
-  const { files } = customSources(dir);
+  const files = ownable(dir);
   return named.filter((name) => files.some((f) => f.path === name));
 }
 
@@ -59,7 +66,7 @@ export function withoutGone(dir: string): { path: string; data: string }[] {
   const gone = named.filter((name) => !own.includes(name));
   if (!gone.length) return [];
   const before = Object.entries(outsideBefore(dir) ?? {}).filter(([file]) => !gone.includes(file));
-  return [{ path, data: listText(own, before) }];
+  return [{ path, data: listText(own, before, versionOf(dir)) }];
 }
 
 /** The list with what a file had before under the file's new path: the same code, moved. */
@@ -70,7 +77,7 @@ export function movedInList(
   const before = Object.entries(outsideBefore(dir) ?? {});
   if (!before.some(([file]) => moved.has(file))) return [];
   const now = before.map(([file, uses]): [string, string[]] => [moved.get(file) ?? file, uses]);
-  return [{ path: join(dir, CUSTOM_CODE), data: listText(ownFiles(dir), now) }];
+  return [{ path: join(dir, CUSTOM_CODE), data: listText(ownFiles(dir), now, versionOf(dir)) }];
 }
 
 /** What undoing a change would make the owner's own again. */
@@ -111,9 +118,14 @@ export interface Loaded {
 /** Its sign-in has a contract of its own (§2). */
 const OWN_CONTRACT = "src/custom/auth.ts";
 
-/** The files of code in src/custom/ that are held to the surface, or `all` of them. */
-function customSources(dir: string, all = false): { files: SourceText[]; links: string[] } {
+/** The files of code in src/custom/ that are held to the surface, or `all` of them; its files of types apart. */
+function customSources(
+  dir: string,
+  all = false,
+  root = "src/custom",
+): { files: SourceText[]; links: string[]; types: SourceText[] } {
   const files: SourceText[] = [];
+  const types: SourceText[] = [];
   const links: string[] = [];
   const walk = (folder: string) => {
     for (const entry of readdirSync(join(dir, folder), { withFileTypes: true })) {
@@ -122,12 +134,14 @@ function customSources(dir: string, all = false): { files: SourceText[]; links: 
       else if (entry.isSymbolicLink()) links.push(path);
       else if (isCode(path) && (all || path !== OWN_CONTRACT))
         files.push({ path, text: treeText(join(dir, path)) });
+      else if (isTypes(path)) types.push({ path, text: treeText(join(dir, path)) });
     }
   };
-  if (lstatSync(join(dir, "src/custom"), { throwIfNoEntry: false })?.isDirectory())
-    walk("src/custom");
+  const stat = lstatSync(join(dir, root), { throwIfNoEntry: false });
+  if (stat?.isDirectory()) walk(root);
+  else if (stat?.isSymbolicLink()) links.push(root);
   files.sort((a, b) => (a.path < b.path ? -1 : 1));
-  return { files, links: links.sort() };
+  return { files, links: links.sort(), types };
 }
 
 /** The files of code in src/custom/ that the code scan is to read, so not its tests, and the links there. */
@@ -160,9 +174,11 @@ export function startingImports(
   return pages;
 }
 
-/** Everything in src/custom/ that is not on the surface, whoever wrote it and when. */
+/** Everything in src/custom/, and in the drawing components it may use, that is not on the surface, whoever wrote it and when. */
 export function customOutside(dir: string, loaded: Loaded): Outside[] {
-  const { files, links } = customSources(dir);
+  const { files, links, types } = customSources(dir);
+  // What custom code draws with is on the surface by its folder, so what is in it is read too.
+  const drawn = customSources(dir, true, DRAWN.slice(0, -1));
   const packages = declaredPackages(dir);
   const rules: Rules = {
     ir: loaded.ir,
@@ -172,14 +188,31 @@ export function customOutside(dir: string, loaded: Loaded): Outside[] {
     pages: startingImports(loaded, files),
   };
   return [
-    ...links.map((file) => ({
+    ...[...links, ...drawn.links].map((file) => ({
       file,
       line: 1,
       what: "link",
       says: "is a link, so what it is cannot be read. Put the file itself there.",
     })),
-    ...outsideOf(files, rules),
+    ...outsideOf([...files, ...drawn.files, ...types, ...drawn.types], rules),
   ];
+}
+
+/** What the check has read since its first version, so a list of that version says nothing of it. */
+const readSince = ({ file, what }: Outside) =>
+  file === "src/custom" ||
+  `${file}/`.startsWith(DRAWN) ||
+  (isTypes(file) && what !== "link") ||
+  /^#\/components\/ui\/.*\.(?:test|spec)(?: |$)/.test(what);
+
+/** The list's version: 1 until `customCodeText` has added to it what `readSince` is there. */
+function versionOf(dir: string): 1 | 2 {
+  try {
+    const { version } = JSON.parse(treeText(join(dir, CUSTOM_CODE))) as { version?: unknown };
+    return version === 1 ? 1 : 2;
+  } catch {
+    return 2;
+  }
 }
 
 /** What was written down, or undefined for an app that has not been generated since the check. */
@@ -212,19 +245,24 @@ export function customCodeText(
   own: readonly string[] = ownFiles(dir),
 ): string {
   const before = outsideBefore(dir);
+  const first = versionOf(dir) === 1;
   const outside: Before = {};
-  for (const { file, what } of found)
-    if (!before || (!own.includes(file) && before[file]?.includes(what)))
+  for (const { file, what, ...rest } of found)
+    if (
+      !before ||
+      (first && readSince({ file, what, ...rest })) ||
+      (!own.includes(file) && before[file]?.includes(what))
+    )
       outside[file] = [...(outside[file] ?? []), what];
   for (const file of own) if (before?.[file]) outside[file] = before[file];
-  return listText(own, Object.entries(outside));
+  return listText(own, Object.entries(outside), 2);
 }
 
-function listText(own: readonly string[], outside: [string, string[]][]): string {
+function listText(own: readonly string[], outside: [string, string[]][], version: 1 | 2): string {
   const sorted = outside
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([file, uses]) => [file, [...new Set(uses)].sort()]);
-  const list = { version: 1, ...(own.length ? { own: [...own].sort() } : {}) };
+  const list = { version, ...(own.length ? { own: [...own].sort() } : {}) };
   return `${JSON.stringify({ ...list, outside: Object.fromEntries(sorted) }, null, 2)}\n`;
 }
 
@@ -240,10 +278,11 @@ export function customNew(
 ): Outside[] | undefined {
   const before = outsideBefore(dir);
   const own = refusesOwn ? [] : ownFiles(dir);
+  const first = versionOf(dir) === 1;
   return (
     before &&
     customOutside(dir, loaded).filter(
-      (o) => !own.includes(o.file) && !before[o.file]?.includes(o.what),
+      (o) => !own.includes(o.file) && !before[o.file]?.includes(o.what) && !(first && readSince(o)),
     )
   );
 }

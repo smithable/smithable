@@ -257,6 +257,16 @@ export const COMMANDS: Command[] = [
     options: ["target", "port", "url"],
   },
   {
+    name: "android",
+    usage: "android [dir] --url <https address>",
+    text: [
+      "Write an Android project (android/) that opens the published app full screen in the",
+      "phone's browser; --package <id> names it (else from the address). Then --fingerprint",
+      "<SHA-256>[,…] writes the proof that the app and the site belong together",
+    ],
+    options: ["url", "package", "fingerprint"],
+  },
+  {
     name: "backup",
     usage: "backup [dir]",
     text: [

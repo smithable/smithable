@@ -49,6 +49,32 @@ test("a change of everyone's records leaves out a reference the role may not rea
   );
 });
 
+test("a person whom only one record may name is another one for each", () => {
+  const { ir } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Desks }
+models:
+  Desk: { fields: { name: string!, person: { type: User, required: true, unique: app } } }
+  Profile: { ownedBy: person, fields: { person: { type: User, required: true, unique: app }, about: text } }
+  Note: { fields: { name: string!, person: User! } }
+`,
+  });
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: shared\n",
+    },
+    ir as SpecIR,
+  ).auth as AuthIR;
+  const source = accessTestSource(ir as SpecIR, auth, [], emptyUx());
+  const values = (model: string) => source.split(`function ${model}Values(`)[1]?.split("\n}")[0];
+  expect(values("desk")).toContain('personId: signedIn("member").id');
+  expect(values("note")).toContain("personId: owner ?? stranger.id");
+  // One record of an owner at a time.
+  expect(source.split('describe("Profile"')[1]).toContain("await isolatedFixture(");
+});
+
 test("the same where records are unique by more than one field", () => {
   const unique = visits.replace("Visit: {", "Visit: { unique: [[what, pet]],");
   const roles = "  staff: { read: [Visit], write: [Visit] }\n";
@@ -133,4 +159,112 @@ test("other tests on the records need no file an app made before does not have",
   expect(source).toContain("function signedIn(role: string): Viewer {");
   expect(source).toMatch(/import \{ (auditLog, )?user \} from "#\/db\/schema";/);
   expect(source).not.toMatch(/#\/kit\/testing|generated\/use|asCaller/);
+});
+
+test("an action that asks is given what its role may use, and values of the fields' own types", () => {
+  const text = `smithable: 0.1
+app: { name: Small }
+models:
+  Client: { fields: { name: string! } }
+  Bill: { fields: { name: string!, client: Client, kind: low | high, paper: { type: file, required: { state: sent } }, state: open | sent } }
+actions:
+  assign: { on: Bill, when: { state: open }, set: { client: } }
+  send: { on: Bill, when: { state: open }, set: { state: sent, name: , kind: } }
+`;
+  const { ir, diagnostics } = validateSpec({ path: "smithable.yml", text });
+  expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\n",
+    },
+    ir as SpecIR,
+  ).auth as AuthIR;
+  const source = accessTestSource(ir as SpecIR, auth, [], emptyUx());
+  const of = (action: string, name: string) =>
+    source
+      .split(`describe("the ${action} action"`)[1]
+      ?.split(`test("${name}"`)[1]
+      ?.split("\n  });")[0];
+  // An administrator reads a stranger's client; a member only their own.
+  expect(of("assign", "admin")).toContain('{ "clientId": insertClient(stranger.id).id }');
+  expect(of("assign", "member")).toContain('{ "clientId": insertClient(viewer.id).id }');
+  const send = of("send", "member");
+  expect(send).toContain('"kind": "low" as const');
+  expect(send).toContain("const by = viewer.id;");
+  expect(send).toContain('...receipt(by, "bill", "paper"');
+  expect(of("send", "a visitor who has not signed in")).toContain("const by = null;");
+  expect(source).toContain("function receipt(");
+});
+
+test("a visitor's run over chosen records sends its own values, and a record shown to all is one that is", () => {
+  const { ir } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Small }
+models:
+  Client: { fields: { name: string!, stage: draft | listed } }
+  Bill: { fields: { name: string!, client: Client, state: open | sent, paper: { type: file, required: { state: sent } } } }
+  Paper: { fields: { name: string!, state: open | sent, scan: { type: file, required: { state: open } } } }
+actions:
+  assign: { on: Bill, set: { client: } }
+  send: { on: Bill, when: { state: open }, set: { state: sent } }
+`,
+  });
+  const authOf = (read: string) =>
+    validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: `smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\npublic: { read: [${read}] }\n`,
+      },
+      ir as SpecIR,
+    ).auth as AuthIR;
+  const listed = accessTestSource(
+    ir as SpecIR,
+    authOf("Bill, { Client: { where: { stage: listed } } }"),
+    [],
+    emptyUx(),
+  );
+  expect(listed).toContain(
+    "const askAsVisitor = () => {\n      const n = next();\n      const by = null;",
+  );
+  expect(listed).toContain("await runSendMany(null, [again.id], askAsVisitor())");
+  expect(listed).toMatch(/insertClient\(stranger\.id, \{ stage: "listed" \}\)\.id/);
+  // A file its first state requires is one the record's own values send.
+  expect(listed).toContain("function paperValues(_owner: string | null, by?: string | null)");
+  // Nothing a visitor may read: the field is left empty, so only the action's access can refuse.
+  expect(accessTestSource(ir as SpecIR, authOf("Bill"), [], emptyUx())).toContain(
+    '{ "clientId": null }',
+  );
+});
+
+test("an owner whose role may not create what the action adds is expected to be refused", () => {
+  const { ir } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Small }
+models:
+  Job: { fields: { name: string!, note: text } }
+  Remark: { fields: { text: string!, job: Job! } }
+actions:
+  remarkJob: { on: Job, set: { note: }, add: { Remark: { text: } } }
+  jot: { on: Job, set: { note: } }
+`,
+  });
+  const own = (action: string, create: string) => {
+    const { auth } = validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: `smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: shared\ndefaultRole: member\nroles: { admin: all, member: { create: ${create} } }\n`,
+      },
+      ir as SpecIR,
+    );
+    return accessTestSource(ir as SpecIR, auth as AuthIR, [], emptyUx())
+      .split(`describe("the ${action} action"`)[1]
+      ?.split('test("member"')[1]
+      ?.match(/toEqual\(\{ others: \w+, own: (\w+) \}\)/)?.[1];
+  };
+  expect(own("remarkJob", "[Job]")).toBe("false");
+  expect(own("remarkJob", "[Job, Remark]")).toBe("true");
+  expect(own("jot", "[Job]")).toBe("true");
 });

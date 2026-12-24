@@ -4483,6 +4483,33 @@ async function productionRefusalFlow(dir, port) {
 }
 
 /**
+ * The browser asks for the web app manifest as the visitor it is on. Without their cookie each page
+ * load would be a new visitor, and the address (an office's, a school's) refused after twenty.
+ */
+async function manifestAsVisitor(page, base) {
+  await open(page, base);
+  const cdp = await page.context().newCDPSession(page);
+  const manifests = new Set();
+  const cookies = new Map();
+  cdp.on("Network.requestWillBeSent", ({ requestId, request }) => {
+    if (request.url === `${base}/manifest.webmanifest`) manifests.add(requestId);
+  });
+  cdp.on("Network.requestWillBeSentExtraInfo", ({ requestId, headers }) =>
+    cookies.set(requestId, headers.Cookie ?? headers.cookie ?? ""),
+  );
+  await cdp.send("Network.enable");
+  const { url, data } = await cdp.send("Page.getAppManifest");
+  if (!url.endsWith("/manifest.webmanifest") || !JSON.parse(data || "{}").start_url)
+    throw new Error(`the manifest: ${url} ${data}`);
+  const sent = [...manifests].map((id) => cookies.get(id) ?? "");
+  if (!sent.length || !sent.every((cookie) => cookie.includes("demo_visitor=")))
+    throw new Error(
+      `the manifest is asked for without the visitor's cookie (${sent.length} asked)`,
+    );
+  await cdp.detach();
+}
+
+/**
  * A demo (DEMO_VISITORS=1) gives each visitor a copy of the app's data of their own
  * (src/kit/visitor.ts): what one visitor adds, another never sees, and the app's own data is left
  * as the seed made it.
@@ -4516,9 +4543,16 @@ async function demoVisitorsFlow(dir, port) {
     }
     if (!statuses.every((status) => status === 404))
       throw new Error(`the development door in a demo: ${statuses.join(", ")}`);
+    // The proof a phone reads for the app's Android project: JSON, at its address, no redirect.
+    const proof = await fetch(`${base}/.well-known/assetlinks.json`, { redirect: "manual" });
+    const type = proof.headers.get("content-type") ?? "";
+    const [said] = proof.status === 200 ? await proof.json() : [];
+    if (!type.startsWith("application/json") || said?.target.package_name !== "com.example.crm")
+      throw new Error(`assetlinks.json: ${proof.status} ${type}`);
     const visitor = async () =>
       (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
     const [a, b] = [await visitor(), await visitor()];
+    await manifestAsVisitor(a, base);
     await signInAs(a, base, "admin");
     await open(a, `${base}/customers/new`);
     await a.getByRole("textbox", { name: "Name *" }).fill("Visitor A Ltd");
@@ -11085,11 +11119,23 @@ function operationsFlow(dir) {
     const asked = smithable(dir, "undo");
     if (asked.code === 0 || !asked.out.includes("drops 1 record added")) throw new Error(asked.out);
     expectOk(smithable(dir, "undo", "--yes"));
-    if (JSON.stringify([list(), customers()]) !== JSON.stringify([listed, records]))
+    // The records as before the change; the list as before it, then the change's migration and the
+    // undo's, each once (a published app may have run the first).
+    const undone = list();
+    if (
+      JSON.stringify([undone.slice(0, listed.length), customers()]) !==
+      JSON.stringify([listed, records])
+    )
       throw new Error("Undo did not put the database back as it was before the change");
+    if (
+      undone.length !== listed.length + 2 ||
+      undone[listed.length].hash !== last ||
+      new Set(undone.map((m) => m.created_at)).size !== undone.length
+    )
+      throw new Error(`the migrations listed after the undo: ${JSON.stringify(undone)}`);
     // The change can be made again.
     expectOk(smithable(dir, "op", "addField", "Customer", "fax", "phone"));
-    if (list().length !== listed.length + 1) throw new Error(JSON.stringify(list()));
+    if (list().length !== undone.length + 1) throw new Error(JSON.stringify(list()));
     expectOk(smithable(dir, "undo", "--yes"));
   });
   step("op addField keeps existing rows and adds the column", () => {
@@ -11933,6 +11979,17 @@ for (const [index, example] of examples.entries()) {
             throw new Error("the undo left the Swedish words");
         },
       );
+    if (example === "crm")
+      step("smithable android writes its project, and the site's half of the proof", () => {
+        for (const [option, value] of [
+          ["--url", "https://crm.example.com"],
+          ["--fingerprint", Array(32).fill("AB").join(":")],
+        ]) {
+          const { code, out } = smithable(dir, "android", option, value);
+          if (code !== 0) throw new Error(out);
+        }
+        rmSync(join(dir, "android"), { recursive: true });
+      });
     step("builds, and the production build contains no preview-editor markers", () => {
       run("pnpm", ["build"], dir);
       const found = spawnSync("grep", ["-rl", "data-sm-\\|smithable-editor", "dist"], {
@@ -12059,7 +12116,7 @@ for (const [index, example] of examples.entries()) {
 
     if (example === "crm")
       await asyncStep(
-        "a demo (DEMO_VISITORS=1) gives each visitor a copy of the data of their own: one visitor's new customer, another never sees; its development door is shut (every /_dev/ path a 404)",
+        "a demo (DEMO_VISITORS=1) gives each visitor a copy of the data of their own: one visitor's new customer, another never sees; its development door is shut (every /_dev/ path a 404), the manifest is asked for as the visitor, and the Android proof is served as JSON",
         () => demoVisitorsFlow(dir, port + APP_PORT.demoVisitors),
       );
 

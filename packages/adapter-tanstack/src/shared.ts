@@ -696,7 +696,7 @@ export function optionsFor(
   t: Texts,
   ir: SpecIR,
   auth?: AuthIR,
-): { imports: string[]; expr: string } {
+): { imports: string[]; names: string[]; expr: string } {
   const refs = references(model);
   const modules = new Map<string, string[]>();
   for (const ref of refs) {
@@ -740,6 +740,7 @@ export function optionsFor(
   }
   return {
     imports: [...modules].map(([module, fns]) => `import { ${fns.join(", ")} } from "${module}";`),
+    names: [...modules.values()].flat(),
     expr: `{ ${entries.join(", ")} }`,
   };
 }
