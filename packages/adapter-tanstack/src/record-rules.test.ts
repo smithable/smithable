@@ -38,6 +38,10 @@ test("a required condition on a computed field is read on the new record with it
   );
 });
 
+test("a change that gives nothing still has something to save", () => {
+  expect(data).toContain(".set({ updatedAt: new Date(), ...checked })");
+});
+
 test("on a change, the condition is read on the stored record with its formulas, then the change laid over it", () => {
   expect(data).toContain(
     "const loaded: Record<string, unknown> = orderData.getIn(db, viewer, id) ?? {};",

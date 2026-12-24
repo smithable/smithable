@@ -255,7 +255,7 @@ export const customerData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = customerData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.customers).set(checked).where(eq(schema.customers.id, id)).returning().get();
+        const after = tx.update(schema.customers).set({ updatedAt: new Date(), ...checked }).where(eq(schema.customers.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Customer", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -788,7 +788,7 @@ export const bookingData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = bookingData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.bookings).set(checked).where(eq(schema.bookings.id, id)).returning().get();
+        const after = tx.update(schema.bookings).set({ updatedAt: new Date(), ...checked }).where(eq(schema.bookings.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Booking", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -1287,7 +1287,7 @@ export const sessionData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = sessionData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.sessions).set(checked).where(eq(schema.sessions.id, id)).returning().get();
+        const after = tx.update(schema.sessions).set({ updatedAt: new Date(), ...checked }).where(eq(schema.sessions.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Session", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -1748,7 +1748,7 @@ export const orderData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = orderData.checkUpdate(tx, viewer, id, updated, before, loaded);
-        const after = tx.update(schema.orders).set(checked).where(eq(schema.orders.id, id)).returning().get();
+        const after = tx.update(schema.orders).set({ updatedAt: new Date(), ...checked }).where(eq(schema.orders.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Order", record: id, fields: before && changedFields(before, after, Object.keys(updated).filter((k) => !["big"].includes(k))) });
         return after;
       });
@@ -2241,7 +2241,7 @@ export const messageData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = messageData.checkUpdate(tx, viewer, id, updated, before, what, frees);
-        const after = tx.update(schema.messages).set(checked).where(eq(schema.messages.id, id)).returning().get();
+        const after = tx.update(schema.messages).set({ updatedAt: new Date(), ...checked }).where(eq(schema.messages.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Message", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -4081,7 +4081,7 @@ export const businessProfileData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = businessProfileData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.businessProfiles).set(checked).where(eq(schema.businessProfiles.id, id)).returning().get();
+        const after = tx.update(schema.businessProfiles).set({ updatedAt: new Date(), ...checked }).where(eq(schema.businessProfiles.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "BusinessProfile", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -4838,7 +4838,7 @@ export const clientData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = clientData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.clients).set(checked).where(eq(schema.clients.id, id)).returning().get();
+        const after = tx.update(schema.clients).set({ updatedAt: new Date(), ...checked }).where(eq(schema.clients.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Client", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -5684,7 +5684,7 @@ export const invoiceData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = invoiceData.checkUpdate(tx, viewer, id, updated, before, what, frees);
-        const after = tx.update(schema.invoices).set(checked).where(eq(schema.invoices.id, id)).returning().get();
+        const after = tx.update(schema.invoices).set({ updatedAt: new Date(), ...checked }).where(eq(schema.invoices.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Invoice", record: id, fields: before && changedFields(before, after, Object.keys(updated).filter((k) => !["total", "netTotal", "vatTotal"].includes(k))) });
         outgoing(tx, viewer, "Invoice", what, after, before);
         return after;
@@ -6664,7 +6664,7 @@ export const invoiceLineData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = invoiceLineData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.invoiceLines).set(checked).where(eq(schema.invoiceLines.id, id)).returning().get();
+        const after = tx.update(schema.invoiceLines).set({ updatedAt: new Date(), ...checked }).where(eq(schema.invoiceLines.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "InvoiceLine", record: id, fields: before && changedFields(before, after, Object.keys(updated).filter((k) => !["amount", "vatAmount"].includes(k))) });
         return after;
       });
@@ -7149,7 +7149,7 @@ export const authorData = {
         if (typeof values === "function") given = values(structuredClone(before));
         const updated = withOwner(before);
         const checked = authorData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.authors).set(checked).where(eq(schema.authors.id, id)).returning().get();
+        const after = tx.update(schema.authors).set({ updatedAt: new Date(), ...checked }).where(eq(schema.authors.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Author", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -7637,7 +7637,7 @@ export const bookData = {
         if (typeof values === "function") given = values(structuredClone(before));
         const updated = withOwner(before);
         const checked = bookData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.books).set(checked).where(eq(schema.books.id, id)).returning().get();
+        const after = tx.update(schema.books).set({ updatedAt: new Date(), ...checked }).where(eq(schema.books.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Book", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -8245,7 +8245,7 @@ export const orderData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = orderData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.orders).set(checked).where(eq(schema.orders.id, id)).returning().get();
+        const after = tx.update(schema.orders).set({ updatedAt: new Date(), ...checked }).where(eq(schema.orders.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Order", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -8709,7 +8709,7 @@ export const requestData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = requestData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.requests).set(checked).where(eq(schema.requests.id, id)).returning().get();
+        const after = tx.update(schema.requests).set({ updatedAt: new Date(), ...checked }).where(eq(schema.requests.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Request", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -9725,7 +9725,7 @@ export const listingData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = listingData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.listings).set(checked).where(eq(schema.listings.id, id)).returning().get();
+        const after = tx.update(schema.listings).set({ updatedAt: new Date(), ...checked }).where(eq(schema.listings.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Listing", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         queueReviews(tx, viewer, id, before, after);
         return after;
@@ -10290,7 +10290,7 @@ export const tenantData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = tenantData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.tenants).set(checked).where(eq(schema.tenants.id, id)).returning().get();
+        const after = tx.update(schema.tenants).set({ updatedAt: new Date(), ...checked }).where(eq(schema.tenants.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Tenant", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         queueReviews(tx, viewer, id, before, after);
         return after;
@@ -10758,7 +10758,7 @@ export const messageData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = messageData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.messages).set(checked).where(eq(schema.messages.id, id)).returning().get();
+        const after = tx.update(schema.messages).set({ updatedAt: new Date(), ...checked }).where(eq(schema.messages.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Message", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -11300,7 +11300,7 @@ export const supportCaseData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = supportCaseData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.supportCases).set(checked).where(eq(schema.supportCases.id, id)).returning().get();
+        const after = tx.update(schema.supportCases).set({ updatedAt: new Date(), ...checked }).where(eq(schema.supportCases.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "SupportCase", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
