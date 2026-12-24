@@ -21,7 +21,8 @@ import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { generate } from "./generate.js";
 
 // The same project gives the same bytes: every example, made by `smithable generate` itself, so
-// with all its files (texts, look, languages, samples, sample users, its own pages).
+// with all the files it has (texts, look, samples, sample users, its own pages). No example has
+// another language, a theme of its own or a plugin yet.
 vi.mock("@smithable/adapter-tanstack", async (original) => {
   const real = await original<typeof import("@smithable/adapter-tanstack")>();
   return { ...real, generateApp: vi.fn(real.generateApp) };
