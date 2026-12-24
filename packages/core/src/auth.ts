@@ -13,7 +13,14 @@ import {
   readString,
 } from "./context.js";
 import { type Diagnostic, hasErrors } from "./diagnostics.js";
-import { type Condition, channelsOf, conditionFits, type SpecIR, USER_MODEL } from "./ir.js";
+import {
+  type Condition,
+  channelsOf,
+  conditionFits,
+  type PageIR,
+  type SpecIR,
+  USER_MODEL,
+} from "./ir.js";
 import { rejectUnsafeText } from "./text-safety.js";
 
 export type { Condition } from "./ir.js";
@@ -1130,8 +1137,10 @@ function checkAgainstSpec(
       ctx.warning(
         at,
         "public-create-unseen",
-        `Visitors may add ${article(name)}, but no page shows them and no message tells anyone, so nobody sees what is sent.`,
-        `Add a page that lists them ("crud: ${name}"), which the team opens after signing in, or an "outgoing" entry that mails a role "when: ${name} created".`,
+        `Visitors may add ${article(name)}, but the spec has no page that shows them and no message when one is added, so what visitors send may never be read.`,
+        auth.signIn === "none"
+          ? `Without sign-in no page can show them to you alone: turn on sign-in and add an administrators' page ("data: [${name}]"), send each new one to a service of yours with an "outgoing" entry, or give an e-mail address in place of the form.`
+          : `Add a page only administrators open ("data: [${name}]"), or an "outgoing" entry that mails admin "when: ${name} created". Code of your own that shows them is not seen here.`,
       );
   }
   // A choice visitors pick that the app reads (T2459): one that decides what people may do is
@@ -1369,37 +1378,48 @@ function checkAgainstSpec(
   }
 }
 
-/** Whether the app's API offers a model's records. */
-const offered = (auth: AuthIR, name: string) =>
-  auth.api !== undefined &&
-  (auth.api.models === "all" ? !auth.api.except.includes(name) : auth.api.models.includes(name));
+/** The models a page puts records of on the screen, for the people who open it: not a number or a chart of them. */
+function recordsShown(page: PageIR, ir: SpecIR): string[] {
+  const p = page.pattern;
+  const parts = page.sections.flatMap((s) => (s.kind === "records" && s.model ? [s.model] : []));
+  switch (p.kind) {
+    case "crud": {
+      // A record's page shows its lists too. What nobody signed in sent is on nobody's own list.
+      const lists = ir.models.find((m) => m.name === p.model)?.fields ?? [];
+      const own = page.mine || page.favorites === "only";
+      return [
+        ...parts,
+        ...(own ? [] : [p.model]),
+        ...lists.flatMap(({ type }) => (type.kind === "relation" && type.many ? [type.model] : [])),
+      ];
+    }
+    case "dashboard":
+      return [...parts, ...p.items.flatMap((i) => (i.kind === "list" ? [i.model] : []))];
+    case "data":
+    case "review":
+      return [...parts, ...p.models];
+    case "calendar":
+    case "articles":
+      return [...parts, p.model];
+    default:
+      return parts;
+  }
+}
 
 /**
- * The models visitors may add whose records reach nobody, by the spec's shape (T5349): no page shows
- * them, by themselves or in the list of a record it shows, no message or call tells of them, and
- * neither the API nor a query gives them out. What code of the app's own shows cannot be told, so
- * an app with a page of its own, or an action said to read them, is not said to hide them. Without
- * sign-in there is no team to show them to.
+ * The models visitors may add whose records reach nobody, by the spec's shape (T5349): no page
+ * somebody may open shows them, and no message or call tells of a new one. What code of the app's
+ * own does with them is not in the spec, so it is not counted: the warning says what was looked for.
  */
 export function unseenCreates(ir: SpecIR, auth: AuthIR): string[] {
-  if (auth.signIn === "none") return [];
-  if (
-    ir.pages.some(
-      (p) =>
-        p.pattern.kind === "custom" ||
-        (!auth.public.pages.includes(p.id) && p.sections.some((s) => s.kind === "custom")),
-    )
-  )
-    return [];
-  // An order page only writes the order and its lines: what it reads is what it shows.
+  // Without sign-in the pages are the visitors', showing what visitors may read.
+  const open = auth.signIn === "none";
   const shown = new Set(
-    ir.pages.flatMap((p) =>
-      p.pattern.kind === "order" ? patternInfo(p).reads() : patternInfo(p).models(),
-    ),
+    ir.pages
+      .filter((p) => !open || auth.public.pages.includes(p.id))
+      .flatMap((p) => recordsShown(p, ir))
+      .filter((name) => !open || auth.public.read.includes(name)),
   );
-  for (const model of ir.models.filter((m) => shown.has(m.name)))
-    for (const { type } of model.fields)
-      if (type.kind === "relation" && type.many) shown.add(type.model);
   const told = (name: string) =>
     ir.outgoing.some(({ when, recipient }) => {
       if (!("model" in when) || when.model !== name) return false;
@@ -1412,12 +1432,7 @@ export function unseenCreates(ir: SpecIR, auth: AuthIR): string[] {
     }) ||
     // A record page's contact block mails a user and keeps a copy.
     ir.pages.some((p) => p.contact?.keep === name && p.contact.to !== undefined);
-  const read = (name: string) =>
-    ir.queries.some((q) => q.returns === name) ||
-    ir.actions.some((a) => a.custom && a.touches?.reads.includes(name));
-  return auth.public.create.filter(
-    (name) => !shown.has(name) && !told(name) && !read(name) && !offered(auth, name),
-  );
+  return auth.public.create.filter((name) => !shown.has(name) && !told(name));
 }
 
 /** The models visitors may add with no public page, and no API, to add them by. */
@@ -1426,9 +1441,12 @@ export function unreachedCreates(ir: SpecIR, auth: AuthIR): string[] {
   const publicPages = ir.pages.filter((p) => auth.public.pages.includes(p.id));
   // Offered by the API, the model is reached without a key too: a program with none is a visitor,
   // which adds what public.create allows (api in docs/spec/v0.1.md).
+  const offered = (name: string) =>
+    auth.api !== undefined &&
+    (auth.api.models === "all" ? !auth.api.except.includes(name) : auth.api.models.includes(name));
   return auth.public.create.filter(
     (name) =>
-      !offered(auth, name) &&
+      !offered(name) &&
       !publicPages.some((p) => patternInfo(p).forms().includes(name) || pageModel(p) === name),
   );
 }

@@ -858,24 +858,36 @@ ${more.pages ?? ""}${more.rest ?? ""}`,
   const mail = (to: string) =>
     `outgoing:\n  told: { when: Message created, to: mail, recipient: ${to} }\n`;
   const course = '  Course:\n    fields: { title: string!, messages: "Message[]" }\n';
+  const custom = 'queries:\n  hot: { custom: true, returns: "Message[]" }\n';
   const said = unseen();
   expect(said.map((d) => d.severity)).toEqual(["warning"]);
-  expect(said[0]?.message).toContain("Visitors may add a Message, but no page shows them");
-  expect(said[0]?.hint).toContain('"crud: Message"');
-  // A receipt to the visitor's own address, and a list no page shows, reach nobody else.
-  expect(unseen({ rest: mail("email") })).toHaveLength(1);
-  expect(unseen({ models: course })).toHaveLength(1);
-  // Shown by itself, in a record's list or to administrators; or told of; or read by a program or
-  // by code of the app's own.
+  expect(said[0]?.message).toContain("Visitors may add a Message, but the spec has no page");
+  // The page to add is the administrators', not a list every member opens.
+  expect(said[0]?.hint).toContain('"data: [Message]"');
+  expect(said[0]?.hint).not.toContain("crud");
+  // Without sign-in too, where no page could keep the messages from other visitors.
+  const open = unseen({ signIn: "none" });
+  expect(open).toHaveLength(1);
+  expect(open[0]?.hint).toContain("turn on sign-in");
+  // A receipt to the visitor's own address, a list no page shows, a number of them, the viewer's
+  // own ones, a page of other code, and what a query or a program could read show nobody a message.
+  for (const hidden of [
+    { rest: mail("email") },
+    { models: course },
+    { pages: "  numbers: { dashboard: { sent: { count: Message } } }\n" },
+    { pages: "  mine: { crud: Message, mine: true }\n" },
+    { pages: "  prices: { custom: Prices }\n" },
+    { rest: custom },
+    { auth: "api: { models: [Message] }\n" },
+  ])
+    expect(unseen(hidden), JSON.stringify(hidden)).toHaveLength(1);
+  // Shown by itself, on a dashboard, in a record's list or to administrators; or told of.
   for (const seen of [
     { pages: "  messages: { crud: Message }\n" },
-    { pages: "  admin: { data: all }\n" },
-    { pages: "  numbers: { dashboard: { sent: { count: Message } } }\n" },
+    { pages: "  admin: { data: [Message] }\n" },
+    { pages: "  start: { dashboard: { latest: { list: Message } } }\n" },
     { models: course, pages: "  courses: { crud: Course }\n" },
     { rest: mail("admin") },
-    { auth: "api: { models: [Message] }\n" },
-    { pages: "  own: { custom: Inbox }\n" },
-    { signIn: "none" },
   ])
     expect(unseen(seen), JSON.stringify(seen)).toEqual([]);
 });

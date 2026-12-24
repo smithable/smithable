@@ -282,6 +282,8 @@ test("what visitors send by an added form is read on a page of the administrator
   expect(has.ir.pages.map((p) => p.id)).not.toContain("enquiries");
   const open = sample(draft, [filler("/"), write("/a")]);
   expect(open.ir.pages.map((p) => p.id)).not.toContain("enquiries");
+  // There the check says so, with what can be done.
+  expect(unseen(open.placed, open.ir)).toHaveLength(1);
 });
 
 test("a sample's main action leads to the form that is there, or where the draft said", () => {
