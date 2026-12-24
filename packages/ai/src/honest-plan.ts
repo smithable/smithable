@@ -144,22 +144,21 @@ export function namedAfter(before: Named, answer: PlanAnswer, steps: readonly st
       gaps.push({ wants, why: why || NO_REASON });
   if (!gaps.length) return NOTHING_NAMED;
   const work = workOf(answer);
-  // This answer's work takes the place of the earlier one's, if it had any, so a part it does not
-  // speak of has none. And no work says which part it is for: with several left, two places may both
-  // serve the first, so they are sure to be covered only when every earlier place is kept and no part
-  // is new.
+  // Every part left must be sure to have its place, and no work says which part it is for. Work named
+  // now takes the place of the earlier work: a part this answer does not speak of has lost its own,
+  // and of several left each keeps its own only where every earlier place is kept. A part that is new
+  // beside another has none that is sure to be its own.
   const among = (parts: readonly { wants: string }[], wants: string) =>
     parts.some((part) => sameWords(part.wants, wants));
-  const lost =
-    work.length > 0 &&
-    before.gaps.length > 0 &&
-    (silent.some(({ wants }) => !among(left, wants)) ||
-      (left.length > 1 &&
-        !(
-          new Set(before.work.map(({ at }) => at)).size >= before.gaps.length &&
-          before.work.every((old) => old.at && work.some(({ at }) => at === old.at)) &&
-          left.every(({ part, wants }) => part || among(before.gaps, wants))
-        )));
+  const fresh = left.some(({ part, wants }) => !part && !among(before.gaps, wants));
+  const kept =
+    new Set(before.work.map(({ at }) => at)).size >= before.gaps.length &&
+    before.work.every((old) => old.at && work.some(({ at }) => at === old.at));
+  const unspoken = silent.some(({ wants }) => !among(left, wants));
+  const several = before.gaps.length > 0 && gaps.length > 1;
+  const lost = work.length
+    ? unspoken || (several && (fresh || !kept))
+    : several && fresh && before.work.length > 0;
   // It stands while any part is left: which of them a later answer means is not sure from its words.
   const short = before.short || lost || list(answer.leaves).some((item) => fields(item).short);
   const lacks = short ? { short: true as const } : {};

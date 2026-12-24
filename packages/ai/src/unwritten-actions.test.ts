@@ -133,6 +133,17 @@ describe("an action whose code nobody has written", () => {
     expect(two(placed, logged)).toBeUndefined();
     expect(two(faxed, faxed)).toBeUndefined();
     expect(two(placed, faxed)).toEqual(["action:checkWebsites", "action:sendFax"]);
+    // Nor when it does the one part and does not speak of the other, whose work it replaces.
+    const settled = [{ part: 2, by: ["addField"] }];
+    const silent = { ...operations(owner), settled, work: [logged] };
+    expect(rest(operations(owner, check, fax), silent)).toBeUndefined();
+    // Nor when it adds a part and names no work, so that the earlier work would stand for both.
+    const adds = { ...operations(owner), leaves: [{ part: 1 }, { wants: "an export" }], work: [] };
+    expect(rest(operations(owner, check), adds)).toBeUndefined();
+    expect(rest(operations(owner, check), { ...adds, leaves: [adds.leaves[1]] })).toBeUndefined();
+    expect(rest(operations(owner, check), { ...adds, leaves: [{ part: 1 }] })?.places).toHaveLength(
+      1,
+    );
     // Nor when the earlier answer had no work at all.
     const bare = { ...operations(owner), leaves: [{ wants: "a siren" }, { wants: "a flag" }] };
     expect(rest(bare, { ...numbered, work: [logged] })).toBeUndefined();
