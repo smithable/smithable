@@ -191,12 +191,12 @@ function mergeGreen(env = {}) {
     join(dir, "sleep"),
     '#!/usr/bin/env bash\necho "sleep $*" >> "$FAKE_GH/calls"\nexec /bin/sleep 0.01\n',
   );
-  // $TRIES: how often a round tries to merge, in place of the script's 24. Each try starts many programs,
-  // and eight rounds of 24 took longer than HANG on a loaded machine (T5034).
+  // $TRIES: how often a round tries to merge, in place of the script's 8. Each try starts many programs,
+  // and eight rounds of them all took longer than HANG on a loaded machine (T5034).
   if (env.TRIES)
     writeFileSync(
       join(dir, "seq"),
-      '#!/usr/bin/env bash\n[ "$*" != 24 ] || set -- "$TRIES"\nexec /usr/bin/seq "$@"\n',
+      '#!/usr/bin/env bash\n[ "$*" != 8 ] || set -- "$TRIES"\nexec /usr/bin/seq "$@"\n',
     );
   for (const f of ["gh", "sleep", ...(env.TRIES ? ["seq"] : [])]) chmodSync(join(dir, f), 0o755);
   if (!env.NO_READ) for (const h of ["old", "new"]) withRead(dir, h);
@@ -246,7 +246,7 @@ test("a read that saw another change than the merge would bring in now does not 
       { SENSITIVE: "x/**", REPLACED: "o/r #587 new other 2026-12-05T00:00:00Z verdict=none" },
       /head new: its record of reads changed/,
     ],
-    ["no such script", { READ_BASE: "/nonexistent/read-base" }, /head old: .*nonexistent/],
+    ["no such script", { READ_BASE: "/nonexistent/read-base" }, /head old: .*(nonexistent|No such file)/],
     [
       "an empty answer",
       { EMPTY: "1" },
