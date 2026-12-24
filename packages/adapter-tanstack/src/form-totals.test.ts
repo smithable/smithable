@@ -1,0 +1,146 @@
+// A total over related records is the server's: someone may read a record and not all of its
+// lines, so the form keeps the total it was given until an entry the total reads is changed.
+import { afterEach, expect, test, vi } from "vitest";
+
+type Props = Record<string, unknown>;
+type Element = { type: unknown; props: Props };
+const hooks = vi.hoisted(() => ({ values: new Map<number, unknown>(), cursor: 0 }));
+
+vi.mock("react", () => {
+  function useState(initial?: unknown) {
+    const at = hooks.cursor++;
+    if (!hooks.values.has(at)) {
+      hooks.values.set(at, typeof initial === "function" ? initial() : initial);
+    }
+    return [
+      hooks.values.get(at),
+      (next: unknown) =>
+        hooks.values.set(at, typeof next === "function" ? next(hooks.values.get(at)) : next),
+    ];
+  }
+  return {
+    useState,
+    useRef: (current: unknown) => useState(() => ({ current }))[0],
+    useId: () => "form",
+    useEffect: () => {},
+  };
+});
+const element = (type: unknown, props: Props) => ({ type, props });
+vi.mock("react/jsx-runtime", () => ({ jsx: element, jsxs: element, Fragment: "fragment" }));
+vi.mock("react/jsx-dev-runtime", () => ({ jsxDEV: element, Fragment: "fragment" }));
+vi.mock("lucide-react", () =>
+  Object.fromEntries(
+    "Calculator CircleAlert ChevronLeft ChevronRight ImageIcon X"
+      .split(" ")
+      .map((name) => [name, "svg"]),
+  ),
+);
+vi.mock("@tanstack/react-router", () => ({ useBlocker: () => ({ status: "idle" }) }));
+vi.mock("#/components/ui/button", () => ({ Button: "button" }));
+vi.mock("#/components/ui/card", () => ({ Card: "section" }));
+vi.mock("#/components/ui/input", () => ({ Input: "input", Label: "label", fieldClassName: "" }));
+vi.mock("#/lib/utils", () => ({ cn: () => "" }));
+vi.mock("../templates/src/kit/FieldInput", () => ({ FieldInput: "field-input" }));
+
+const all = (node: unknown): Element[] => {
+  if (Array.isArray(node)) return node.flatMap(all);
+  if (!node || typeof node !== "object") return [];
+  const e = node as Element;
+  return [e, ...all(e.props?.children)];
+};
+const text = (node: unknown): string => {
+  if (Array.isArray(node)) return node.map(text).join(" ");
+  if (node && typeof node === "object") return text((node as Element).props?.children);
+  return typeof node === "string" || typeof node === "number" ? String(node) : "";
+};
+
+afterEach(() => hooks.values.clear());
+
+/** The form of an order with a discount; the reader is sent one line of 300 out of a total of 900. */
+async function form(props: Props) {
+  const path: string = "../templates/src/kit/ModelForm.tsx";
+  const { ModelForm } = (await import(path)) as { ModelForm: (props: Props) => Element };
+  const field = (name: string, kind: string, more: Props = {}) => ({
+    name,
+    label: name,
+    kind,
+    required: false,
+    get: (row: Props) => row[name],
+    ...more,
+  });
+  const ui = {
+    model: "Order",
+    label: "Order",
+    pluralLabel: "Orders",
+    titleField: "note",
+    columns: ["note"],
+    fields: [
+      field("note", "string"),
+      field("discount", "int"),
+      field("total", "int", { computed: true }),
+    ],
+    compute: (row: Props) => ({
+      total:
+        ((row.lines as { amount: number }[] | undefined) ?? []).reduce((s, l) => s + l.amount, 0) -
+        Number(row.discount ?? 0),
+    }),
+  };
+  const draw = () => {
+    hooks.cursor = 0;
+    return ModelForm({
+      ui,
+      app: {},
+      schema: { safeParse: (data: unknown) => ({ success: true, data }) },
+      submitLabel: "Save",
+      onSubmit: async () => {},
+      ...props,
+    });
+  };
+  return {
+    draw,
+    total: () => text(all(draw()).find((e) => e.props.id === "formfield-total")).trim(),
+    enter: (name: string, value: string) => {
+      const input = all(draw()).find(
+        (e) => e.type === "field-input" && (e.props.field as { name: string }).name === name,
+      );
+      if (!input) throw new Error(`no input for ${name}`);
+      (input.props.onChange as (value: string) => void)(value);
+    },
+    save: async () => {
+      const save = all(draw()).find((e) => e.type === "form");
+      if (!save) throw new Error("no form");
+      await (save.props.onSubmit as (event: unknown) => Promise<void>)({ preventDefault() {} });
+    },
+  };
+}
+
+const order = { id: 1, note: "a", discount: 0, total: 900, lines: [{ amount: 300 }] };
+
+test("someone who only reads sees the server's total", async () => {
+  const { draw } = await form({ initial: order, readOnly: true });
+  expect(text(draw())).toContain("900");
+});
+
+test("the form keeps the server's total until an entry it reads is changed", async () => {
+  const { total, enter } = await form({ initial: order });
+  expect(total()).toContain("900");
+  enter("note", "b");
+  expect(total()).toContain("900");
+  enter("discount", "50");
+  expect(total()).toContain("250");
+  enter("discount", "0");
+  expect(total()).toContain("900");
+});
+
+test("a saved change stays worked out while the record given is the old one", async () => {
+  const { total, enter, save } = await form({ initial: order });
+  enter("discount", "50");
+  await save();
+  expect(total()).toContain("250");
+});
+
+test("a new record is worked out from what is entered", async () => {
+  const { total, enter } = await form({});
+  enter("discount", "5");
+  expect(total()).toContain("−5");
+});
