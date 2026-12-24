@@ -260,9 +260,12 @@ export function rootRoute(
       : [];
   // A path under a visitor page; under a catalog at "/", only its records and new form.
   const under = `pathname.startsWith(\`\${r}/\`)`;
-  const framedBySite = sites.length
-    ? `landingRoutes.includes(pathname) || siteRoutes.some((r) => pathname === r || pathname.startsWith(\`\${r}/\`))`
-    : "landingRoutes.includes(pathname)";
+  const framedBySite = [
+    ...(landings.length ? ["landingRoutes.includes(pathname)"] : []),
+    ...(sites.length
+      ? [`siteRoutes.some((r) => pathname === r || pathname.startsWith(\`\${r}/\`))`]
+      : []),
+  ].join(" || ");
   // A page in the site's frame whose placement (its own, else the app's) is none draws no menu
   // links: found by its route, so a page that says auto or top keeps them under the app's none.
   const noMenu = ir.pages
@@ -308,7 +311,7 @@ clockFrom(() => "${ir.app.clock ?? "24h"}");
 const menus: MenuUi[] = [
 ${menus.join("\n")}
 ];
-${landings.length || sites.length ? `\nconst landingRoutes = ${literal(landings)};\n` : ""}${sites.length ? `/** Public articles: their list and each article have the site's frame. */\nconst siteRoutes = ${literal(sites)};\n` : ""}${visitorPages.length ? `/** Public pages that visitors see in the site's frame (signed in, the app's). */\nconst visitorRoutes = ${literal(visitorPages)};\n` : ""}${noMenu.length ? `/** Pages in the site's frame that draw no menu links (menu placement none in the ux file). */\nconst menuNoneRoutes = ${literal(noMenu)};\n` : ""}${sitePages.length ? `/** Pages in the site's frame for everyone (their frame in smithable.ux.yml). */\nconst sitePageRoutes = ${literal(sitePages)};\n` : ""}${barePages.length ? `/** Pages with no frame: no menu, no header. */\nconst bareRoutes = ${literal(barePages)};\n` : ""}${workspace.length ? `/** The workspace's pages, in the menu's order: the site frame links to the first the viewer may open. */\nconst workspacePages = [\n  ${workspace.join(",\n  ")},\n] as const;\n` : ""}
+${landings.length || sites.length ? "\n" : ""}${landings.length ? `const landingRoutes = ${literal(landings)};\n` : ""}${sites.length ? `/** Public articles: their list and each article have the site's frame. */\nconst siteRoutes = ${literal(sites)};\n` : ""}${visitorPages.length ? `/** Public pages that visitors see in the site's frame (signed in, the app's). */\nconst visitorRoutes = ${literal(visitorPages)};\n` : ""}${noMenu.length ? `/** Pages in the site's frame that draw no menu links (menu placement none in the ux file). */\nconst menuNoneRoutes = ${literal(noMenu)};\n` : ""}${sitePages.length ? `/** Pages in the site's frame for everyone (their frame in smithable.ux.yml). */\nconst sitePageRoutes = ${literal(sitePages)};\n` : ""}${barePages.length ? `/** Pages with no frame: no menu, no header. */\nconst bareRoutes = ${literal(barePages)};\n` : ""}${workspace.length ? `/** The workspace's pages, in the menu's order: the site frame links to the first the viewer may open. */\nconst workspacePages = [\n  ${workspace.join(",\n  ")},\n] as const;\n` : ""}
 ${analytics ? `${analyticsConstants(analytics)}\n` : ""}${live ? `/** The kind of record each page shows: its lists load again when a notice is about one. */\nconst pageModels: Record<string, string> = ${literal(pageModels)};\n\n` : ""}${texting ? `/** The Texts part's server functions. */\nconst SMS = { list: () => smsNotifications(), sendCode: (data: { phone: string }) => sendSmsCode({ data }), confirm: (data: { code: string }) => confirmSmsCode({ data }), remove: () => removeSmsPhone(), set: (data: { entry: string; on: boolean }) => setSmsNotification({ data }) };\n\n` : ""}${windowed.length ? `/** The choice to see what is not on show: its server functions. */\nconst SEES_ALL = { get: () => mySeesAll(), set: (on: boolean) => saveMySeesAll({ data: on }) };\n\n` : ""}${pushing ? `/** The Notifications part's server functions. */\nconst PUSH = { list: () => pushNotifications(), set: (data: Parameters<typeof setPushNotification>[0]["data"]) => setPushNotification({ data }), forget: (data: { endpoint: string }) => forgetPushBrowser({ data }) };\n\n` : ""}/** Each page's route and name, longest route first. */
 const pageRoutes: [string, string][] = ${literal(pageRoutes)};
 
