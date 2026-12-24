@@ -22,7 +22,7 @@ Run the touched tests with `pnpm test <path>` in the same shell. The script copi
 
 - `pnpm build`: `tsc -b` over the project references in `tsconfig.json`.
 - `pnpm test <path>`: Vitest, tests live next to the code as `src/**/*.test.ts`. With no path it is refused outside CI and a gate (see `scripts/verify.sh` below).
-- `pnpm lint`: Biome lint and format check, and `scripts/kit-words.mjs` (the app kit writes no visible English of its own: its words are in `words/<language>.ts`). `pnpm fix` applies Biome's fixes. It also runs `scripts/workflow-guards.mjs`: every workflow job has `timeout-minutes`, and every required check of main (the list `REQUIRED` in it; `--live` compares it with branch protection) names a job some workflow defines.
+- `pnpm lint`: Biome lint and format check, and `scripts/kit-words.mjs` (the app kit writes no visible English of its own: its words are in `words/<language>.ts`). `pnpm fix` applies Biome's fixes. It also runs `scripts/workflow-guards.mjs`: every workflow job has `timeout-minutes`, and every required check of main (the list `REQUIRED` in it; `--live` compares it with branch protection) names a job some workflow defines. And `scripts/unrun-tests.mjs`: every test file is run by a list, Vitest or a walk. A new test of a script goes in the `lint` list of `package.json`, or in `vitest.config.ts` when it needs the build (the `lint` job has none); one that is only run by hand says why at its top: `// Run by hand: <why>`.
 - `pnpm changelog`: at a release, moves the entries in `docs/changes/` into CHANGELOG.md ([CONTRIBUTING.md](../.github/CONTRIBUTING.md#changelog)).
 - `pnpm schema`: regenerate `packages/core/schema/smithable.schema.json` after changing a section's schema. A test fails if it is stale.
 
