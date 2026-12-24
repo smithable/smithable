@@ -147,3 +147,23 @@ test.each([
   const read = readRecords(`name\r\n"${cell}"\r\n`, customer as NonNullable<typeof customer>);
   expect(read.rows).toEqual([{ name: text }]);
 });
+
+test.each(["+Phone", "@Handle"])(
+  "a column an app's export heads %j, guarded, is still filled (T5336)",
+  (label) => {
+    const content = validateContent(
+      {
+        path: "smithable.content.yml",
+        text: `smithableContent: 0.1\nmodels:\n  Customer:\n    fields:\n      name: { label: "${label}" }\n`,
+      },
+      ir,
+    ).content;
+    const read = readRecords(
+      `'${label}\r\n'+358\r\n`,
+      customer as NonNullable<typeof customer>,
+      content,
+    );
+    expect(read.ignored).toEqual([]);
+    expect(read.rows).toEqual([{ name: "+358" }]);
+  },
+);

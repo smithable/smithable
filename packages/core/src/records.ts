@@ -81,7 +81,10 @@ export function readRecords(
     const field = named
       ? model.fields.find((f) => f.name === named)
       : model.fields.find((f) =>
-          [f.name, humanize(f.name), label(f)].some((n) => n && loose(n) === loose(column)),
+          // A label like "+Phone" comes from an app's export with the apostrophe, as a value does.
+          [f.name, humanize(f.name), label(f)].some(
+            (n) => n && loose(n) === loose(unguard(column)),
+          ),
         );
     if (named && !field) {
       refusals.push({ line: 1, column, message: `${model.name} has no field "${named}".` });
