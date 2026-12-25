@@ -155,10 +155,17 @@ function recordedOperation(
   return { op, ...(args ? { args } : {}) };
 }
 
+/** The answer as last given, by the head it was read at: Studio asks for it at every project read. */
+let answered: { dir: string; head: string; can: boolean } | undefined;
+
 /** Whether Redo has a change it can make again: not one that `redo` would refuse as unrepeatable. */
 export function canRedo(dir: string): boolean {
+  const head = git(dir, ["rev-parse", "HEAD"]);
+  if (head.ok && answered?.dir === dir && answered.head === head.out) return answered.can;
   const target = redoTarget(dir);
-  return Boolean(target && recordedOperation(dir, target.change));
+  const can = Boolean(target && recordedOperation(dir, target.change));
+  answered = head.ok ? { dir, head: head.out, can } : undefined;
+  return can;
 }
 
 /**
