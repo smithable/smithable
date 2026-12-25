@@ -36,8 +36,8 @@ import {
 } from "@smithable/core";
 import { hasSignIn } from "../auth.js";
 import { calculatorModel } from "../calculators.js";
-import { wantedCode } from "../data/helpers.js";
-import { looks } from "../data.js";
+import { fits } from "../data/helpers.js";
+import { listArguments, looks } from "../data.js";
 import { siteValue } from "../menu-rules.js";
 import { nameFunction } from "../names.js";
 import {
@@ -241,9 +241,7 @@ export function landingRoute(
   );
   // A kind's own part (its list) is the kind's page, which loads its own records.
   const records = sections.filter((s) => s.model && !s.own);
-  // Each model's list read once; the page gets each section's rows already filtered and cut to
-  // what it shows (A 154), not the whole list.
-  // The hero's facts (look-gap §4): each model's count, read with the same lists.
+  // The hero's facts (look-gap §4): how many records of each model the viewer may read.
   const hero = sections.find((s) => s.kind === "hero");
   const facts = (hero && ux.pages[page.id]?.looks?.[hero.name]?.facts) || [];
   // A stage hero (look-breadth §3): its list page's first six records in the list's own order.
@@ -254,65 +252,109 @@ export function landingRoute(
   // section, figure or stage is left out for them, as a chart is (below), and the rest of the page
   // shows. The refusal stays the list's own.
   const refusable = (name: string) => closedToVisitors(page, modelNamed(ir, name), auth);
-  const unlessRefused = (name: string, code: string) =>
-    refusable(name) ? `${camel(plural(name))} && ${code}` : code;
-  const lists = [
-    ...new Set([
-      ...records.map((s) => s.model as string),
-      ...facts,
-      ...(stagedModel ? [stagedModel] : []),
-    ]),
-  ].map((name) => {
-    const n = names(modelNamed(ir, name), t);
-    imports.add(n.module, n.list);
+  // What the page shows of its records is read by one server function (T5261): each section's own
+  // rows, filtered, ordered and cut in the query, and the facts as counts. A loader also runs in
+  // the browser, where a whole list read to be cut there would travel to every visitor.
+  // A public page looked at another time is previewed as its visitors get it (show-window.md §6).
+  const open = looks(ir) && auth.public.pages.includes(page.id);
+  /** What narrows a model's rows beside the viewer's own read, if anything. */
+  const narrowed = (name: string) => {
+    const { data } = names(modelNamed(ir, name), t);
     // A reading page: what is on show now, for the crew too (show-window.md §5).
-    // A public page looked at another time is previewed as its visitors get it (show-window.md §6).
-    const open = looks(ir) && auth.public.pages.includes(page.id);
-    const asked = modelNamed(ir, name).window
-      ? `{ data: { reading: true${open ? ", visitors: true" : ""} } }`
-      : open
-        ? "{ data: { visitors: true } }"
-        : "";
-    if (refusable(name)) {
-      imports.add("#/kit/access", "unlessRefused");
-      return `    const ${camel(plural(name))} = (await ${n.list}(${asked}).catch(unlessRefused))?.rows;`;
-    }
-    return `    const ${camel(plural(name))} = (await ${n.list}(${asked})).rows;`;
-  });
-  const shown = records.map((s) => {
-    const rows = `${camel(plural(s.model as string))}${kept(s.where)}`;
+    if (modelNamed(ir, name).window) return `${data}.reading(viewer${open ? ", true" : ""})`;
+    return open ? `${data}.previewed(viewer)` : undefined;
+  };
+  /** The first `limit` records that fit `where`, by `order` (else the newest first). */
+  const rowsOf = (name: string, where: Condition | undefined, order: Order, limit: number) => {
+    const model = modelNamed(ir, name);
+    const n = names(model, t);
+    imports.add(`${n.module}.server`, n.data);
+    const conditions = [
+      narrowed(name),
+      ...Object.entries(where ?? {}).map((entry) => fits(n.table, entry, model)),
+    ].filter((c) => c !== undefined);
+    const condition = conditions.length > 1 ? `and(${conditions.join(", ")})` : conditions[0];
+    // An order by a computed field is not the query's: all are read and cut here, on the server.
+    const args = [
+      condition,
+      ...listArguments(model, ir).map((a) =>
+        a === "order" ? order?.sql : order?.code ? undefined : String(limit),
+      ),
+    ];
+    while (args.length && args.at(-1) === undefined) args.pop();
+    const list = `${n.data}.list(${["viewer", ...args.map(String)].join(", ")})`;
+    const then = [
+      ...(order?.code ? [`.then((rows) => rows.sort(${order.code}).slice(0, ${limit}))`] : []),
+      ...(open ? [`.then((rows) => ${n.data}.asVisitors(viewer, rows))`] : []),
+      ...(refusable(name) ? [".catch(unlessRefused)"] : []),
+    ].join("");
+    return `await ${list}${then}`;
+  };
+  // Parts beside a kind's own have no loader: the kind's page loads its records.
+  const loads = framed !== "parts";
+  const read = (loads ? records : []).map((s) => {
+    const model = modelNamed(ir, s.model as string);
     // A week's records in their days' order (A 215), so its first days are the ones shown.
     const look = ux.pages[page.id]?.looks?.[s.name];
-    const day =
-      look?.layout === "week" ? weekBy(modelNamed(ir, s.model as string), look.by) : undefined;
+    const day = look?.layout === "week" ? weekBy(model, look.by) : undefined;
     // Else in its list page's own order (T1945), as the list itself shows them.
     const listPage = ir.pages.find((p) => p.pattern.kind === "crud" && p.pattern.model === s.model);
-    const ordered = day
-      ? `[...${rows}].sort((a, b) => Number(new Date(a.${day.name} ?? 0)) - Number(new Date(b.${day.name} ?? 0)))`
-      : listPage?.id && ux.pages[listPage.id]?.sort
-        ? `[...${rows}].sort(${listOrder(ir, ux, listPage.id, s.model as string)})`
-        : rows;
-    return `${JSON.stringify(s.name)}: ${unlessRefused(s.model as string, `${ordered}.slice(0, ${s.limit ?? 6})`)}`;
+    const order = day
+      ? day.formula
+        ? {
+            code: `(a, b) => Number(new Date(a.${day.name} ?? 0)) - Number(new Date(b.${day.name} ?? 0))`,
+          }
+        : { sql: `asc(${names(model, t).table}.${day.name})` }
+      : listOrder(ux, listPage?.id, model, t);
+    return `${JSON.stringify(s.name)}: ${rowsOf(model.name, s.where, order, s.limit ?? 6)}`;
   });
-  if (hero && facts.length)
-    shown.push(
-      `${JSON.stringify(`${hero.name}Facts`)}: [${facts
-        .map((name) => {
-          // The model's own label, as its module has it (each word written once).
-          const n = names(modelNamed(ir, name), t);
-          imports.add(n.module, n.ui);
-          const fact = `{ label: ${n.ui}.pluralLabel, value: ${camel(plural(name))}.length }`;
-          return refusable(name) ? `...(${camel(plural(name))} ? [${fact}] : [])` : fact;
-        })
-        .join(", ")}]`,
+  if (loads && hero && facts.length) {
+    const figures = facts.map((name) => {
+      // The model's own label, as its module has it (each word written once).
+      const n = names(modelNamed(ir, name), t);
+      imports.add(n.module, n.ui).add(`${n.module}.server`, n.data);
+      return `{ label: ${n.ui}.pluralLabel, value: ${n.data}.count(${["viewer", narrowed(name)].filter(Boolean).join(", ")}) }`;
+    });
+    // A figure of what the viewer may not read is left out.
+    read.push(
+      `${JSON.stringify(`${hero.name}Facts`)}: [${figures.join(", ")}].flatMap(({ label, value }) => (value === null ? [] : [{ label, value }]))`,
     );
-  if (hero && staged && stagedModel)
-    shown.push(
-      `${JSON.stringify(`${hero.name}Stage`)}: ${unlessRefused(stagedModel, `[...${camel(plural(stagedModel))}].sort(${listOrder(ir, ux, staged.id, stagedModel)}).slice(0, 6)`)}`,
+  }
+  if (loads && hero && staged && stagedModel)
+    read.push(
+      `${JSON.stringify(`${hero.name}Stage`)}: ${rowsOf(stagedModel, undefined, listOrder(ux, staged.id, modelNamed(ir, stagedModel), t), 6)}`,
     );
+  // What the loader gives: the rows, and the charts under a key of their own.
+  let rows: string | undefined;
+  let charts: string | undefined;
+  let rowsFn = "";
+  if (read.length) {
+    const fn = `get${pascal(page.id)}Rows`;
+    const code = read.join(",\n    ");
+    imports
+      .add("@tanstack/react-start", "createServerFn")
+      .add("#/lib/viewer.server", "currentViewer");
+    if (code.includes("schema.")) imports.add("#/db/schema", "* as schema");
+    if (code.includes("(unlessRefused)")) imports.add("#/kit/access", "unlessRefused");
+    // Each as it is written in the query: a call, or sql`…` (whose own text may say desc).
+    const drizzle = ["and(", "asc(", "eq(", "inArray(", "isNull(", "or(", "sql`"]
+      .filter((f) => new RegExp(`(^|[^.\\w])${f.replace("(", "\\(")}`).test(code))
+      .map((f) => f.slice(0, -1));
+    if (drizzle.length) imports.add("drizzle-orm", ...drizzle);
+    rowsFn = `
+/** What the page shows of its records: each section's own rows and no more, as the viewer may read them. */
+const ${fn} = createServerFn().handler(async () => {
+  const viewer = await currentViewer();
+  return {
+    ${code},
+  };
+});
+`;
+    rows = `${fn}()`;
+  }
   // Charts (dashboard-and-section-charts.md §2): worked out on the server over the rows the
   // viewer may read, so the page gets only their numbers; a model they may not read, no chart.
-  const charted = framed === "parts" ? [] : sections.filter((s) => s.chart);
+  const charted = loads ? sections.filter((s) => s.chart) : [];
   const chartCode = new Map<string, string>();
   let chartsFn = "";
   if (charted.length) {
@@ -323,13 +365,13 @@ export function landingRoute(
       .add("#/kit/access", "AccessDenied")
       .add("#/generated/app", "app");
     const models = [...new Set(charted.map((s) => (s.chart as DashboardItem).model))];
-    const rowsOf = (model: string) => `${camel(plural(model))}Charted`;
+    const chartedRows = (model: string) => `${camel(plural(model))}Charted`;
     const values = charted.map((s) => {
       const item = s.chart as DashboardItem;
       const label = t.section(page.id, s.name).title ?? humanize(s.name);
       const chart = chartParts(
         item,
-        whereRows(rowsOf(item.model), item.where),
+        whereRows(chartedRows(item.model), item.where),
         ir,
         t,
         imports,
@@ -341,7 +383,7 @@ export function landingRoute(
         },
       );
       chartCode.set(s.name, chart.code(`data.charts[${JSON.stringify(s.name)}]`));
-      return `    ${JSON.stringify(s.name)}: ${rowsOf(item.model)} === null ? null : ${chart.value},`;
+      return `    ${JSON.stringify(s.name)}: ${chartedRows(item.model)} === null ? null : ${chart.value},`;
     });
     chartsFn = `
 const ${fn} = createServerFn().handler(async () => {
@@ -354,7 +396,7 @@ ${models
   .map((name) => {
     const n = names(modelNamed(ir, name), t);
     imports.add(`#/generated/${kebab(name)}.server`, n.data);
-    return `  const ${rowsOf(name)} = await ${n.data}.list(viewer).catch(denied);`;
+    return `  const ${chartedRows(name)} = await ${n.data}.list(viewer).catch(denied);`;
   })
   .join("\n")}
   return {
@@ -362,13 +404,12 @@ ${values.join("\n")}
   };
 });
 `;
-    lists.push(`    const charts = await ${fn}();`);
     // Under a key of their own, so no chart's name meets another section's rows.
-    shown.push("charts");
+    charts = `charts: await ${fn}()`;
   }
-  const loaded = records.length > 0 || facts.length > 0 || Boolean(staged) || charted.length > 0;
+  const loaded = Boolean(rows || charts);
   const loader = loaded
-    ? `  loader: async () => {\n${lists.join("\n")}\n    return { ${shown.join(", ")} };\n  },\n`
+    ? `  loader: ${charts ? `async () => ({ ${rows ? `...(await ${rows}), ` : ""}${charts} })` : `() => ${rows}`},\n`
     : "";
   const items = (name: string, featurePictures = false) =>
     literal(
@@ -953,7 +994,7 @@ ${
   const headed = !framed && !sections.some((s) => s.kind === "hero");
   if (headed) imports.add("#/kit/AppShell", "PageHeader").add("#/generated/pages", "pageUi");
   if (!framed)
-    return `${HEADER}${imports.render()}${chartsFn}
+    return `${HEADER}${imports.render()}${rowsFn}${chartsFn}
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
 ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}${loader}  component: ${component},
 });
@@ -1012,7 +1053,7 @@ ${loaded ? "  const data = Route.useLoaderData();\n" : ""}${needsViewer(parts) ?
     : "";
   const width = ux.pages[page.id]?.width;
   const widthProp = width ? ` width="${width}"` : "";
-  return `${HEADER}${imports.render()}${chartsFn}
+  return `${HEADER}${imports.render()}${rowsFn}${chartsFn}
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
 ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}${loader}  component: ${component},
 });
@@ -1128,17 +1169,26 @@ export const site: LandingSite = ${literal({
 `;
 }
 
+/** An order in the query, or, by a computed field, which is no column, as a comparator of its rows. */
+type Order = { sql: string; code?: undefined } | { code: string; sql?: undefined } | undefined;
+
 /**
- * A list page's own order as a comparator: the ux file's sort, else the newest first. Records
- * without a value come last, whichever way the list runs.
+ * A list page's own order: the ux file's sort, else none, the newest first. Records without a
+ * value come last, whichever way the list runs.
  */
-function listOrder(ir: SpecIR, ux: UxIR, pageId: string, modelName: string): string {
-  const sort = ux.pages[pageId]?.sort;
-  const field = sort?.replace(/^-/, "");
-  const key = field ? keyOf(modelNamed(ir, modelName), field) : undefined;
-  return key
-    ? `(a, b) => { const x = a.${key}; const y = b.${key}; if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1; return (x < y ? -1 : x > y ? 1 : 0) * ${sort?.startsWith("-") ? -1 : 1}; }`
-    : "(a, b) => b.id - a.id";
+function listOrder(ux: UxIR, pageId: string | undefined, model: ModelIR, t: Texts): Order {
+  const sort = pageId === undefined ? undefined : ux.pages[pageId]?.sort;
+  const field = model.fields.find((f) => f.name === sort?.replace(/^-/, ""));
+  // A list of other records has nothing to order by, as on the list page.
+  if (!sort || !field || (field.type.kind === "relation" && field.type.many)) return undefined;
+  const key = dataKey(field);
+  const down = sort.startsWith("-");
+  if (field.formula)
+    return {
+      code: `(a, b) => { const x = a.${key}; const y = b.${key}; if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1; return (x < y ? -1 : x > y ? 1 : 0) * ${down ? -1 : 1}; }`,
+    };
+  const column = `\${${names(model, t).table}.${key}}`;
+  return { sql: `sql\`${column} is null, ${column}${down ? " desc" : ""}\`` };
 }
 
 /**
@@ -1171,16 +1221,6 @@ function lineCode(
   if (type === "datetime") imports.add("#/generated/app", "app");
   const when = type === "date" ? `dayText(${value})` : `instantText(${value}, app.timeZone)`;
   return `${value} == null ? undefined : [${own}?.label, ${when}].filter(Boolean).join(" ")`;
-}
-
-/** A records section's `where` as a filter on the rows the viewer may read; none keeps them all. */
-function kept(where: Condition | undefined): string {
-  const conditions = Object.entries(where ?? {}).map(([key, value]) =>
-    Array.isArray(value)
-      ? `${JSON.stringify(value)}.includes(row.${key})`
-      : wantedCode(`row.${key}`, value),
-  );
-  return conditions.length ? `.filter((row) => ${conditions.join(" && ")})` : "";
 }
 
 /** Whether the parts read the viewer (a shortcut shown only to those who may open its page). */

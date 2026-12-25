@@ -116,6 +116,7 @@ export function Ask({
   show,
   stage = "window",
   previewRuns = false,
+  previewStuck = false,
   onClose,
   beta,
   guide,
@@ -194,6 +195,8 @@ export function Ask({
   stage?: "overlay" | "panel" | "window";
   /** The preview runs: the overlay's last part offers Show me the app. */
   previewRuns?: boolean;
+  /** The preview did not come after its tries: the last part offers Studio without it. */
+  previewStuck?: boolean;
   /** Show me the app: the overlay closes. */
   onClose?: () => void;
   /** What the draft assumed, asked at the part each concerns (smith-first.md §4). */
@@ -1074,6 +1077,7 @@ export function Ask({
             overlay={overlay}
             runsAt={runsLine ? runsAt : undefined}
             previewRuns={previewRuns}
+            previewStuck={previewStuck}
             onNext={show.next}
             onSkip={show.stop}
             onShow={onClose}

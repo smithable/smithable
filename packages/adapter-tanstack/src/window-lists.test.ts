@@ -142,9 +142,11 @@ test("each reading page reads through reading(viewer) and badges a record outsid
   const files = bookingApp();
   const file = (path: string) => files.find(([p]) => p === path)?.[1] ?? "";
   const containing = (text: string) => files.filter(([, c]) => c.includes(text)).map(([p]) => p);
-  // The landing section asks for the reading read, and the list function applies it; a public
-  // page is previewed as visitors get it while a person looks at another time (show-window.md §6).
-  expect(containing("({ data: { reading: true, visitors: true } })").length).toBeGreaterThan(0);
+  // The landing section reads by it; a public page is previewed as visitors get it while a person
+  // looks at another time (show-window.md §6). The list function offers both to custom code.
+  expect(file("src/routes/index.tsx")).toContain(
+    "await postData.list(viewer, postData.reading(viewer, true), 6).then((rows) => postData.asVisitors(viewer, rows)),",
+  );
   expect(file("src/generated/post.ts")).toContain(
     "postData.list(viewer, data?.reading ? postData.reading(viewer, data.visitors) : data?.visitors ? postData.previewed(viewer) : undefined)",
   );
@@ -364,8 +366,12 @@ test("a public page looked at another time is previewed as its visitors get it, 
   const files = app(at("smithable.yml"));
   const home = files.get("src/routes/index.tsx") ?? "";
   // The windowed model and the ordinary one on the public landing both ask as visitors.
-  expect(home).toContain("listProjects({ data: { reading: true, visitors: true } })");
-  expect(home).toContain("listServices({ data: { visitors: true } })");
+  expect(home).toMatch(
+    /projectData\.list\(viewer, projectData\.reading\(viewer, true\),.*projectData\.asVisitors\(viewer, rows\)/,
+  );
+  expect(home).toMatch(
+    /serviceData\.list\(viewer, serviceData\.previewed\(viewer\),.*serviceData\.asVisitors\(viewer, rows\)/,
+  );
   const service = files.get("src/generated/service.server.ts") ?? "";
   const project = files.get("src/generated/project.server.ts") ?? "";
   // An ordinary model narrows to the visitors' whole read; a windowed one to their read scope,
@@ -387,7 +393,8 @@ test("a public page looked at another time is previewed as its visitors get it, 
   // An app with no window has nothing to look at: no preview.
   const plain = app(at("smithable.yml").replace(/\n\s*window: true[^\n]*/, ""));
   expect(plain.get("src/generated/service.server.ts") ?? "").not.toContain("asVisitors");
-  expect(plain.get("src/routes/index.tsx") ?? "").not.toContain("visitors: true");
+  expect(plain.get("src/routes/index.tsx") ?? "").toContain("serviceData.list(viewer, ");
+  expect(plain.get("src/routes/index.tsx") ?? "").not.toMatch(/previewed|asVisitors/);
 });
 
 test("a show window's own words from the content file: the form's group and times, the filter, the marks (T3088)", () => {

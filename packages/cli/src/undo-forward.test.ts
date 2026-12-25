@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { validateSpec } from "@smithable/core";
 import { afterEach, expect, test } from "vitest";
-import { conversions } from "./convert-fields.js";
+import { conversionFills, conversions } from "./convert-fields.js";
 import { databasePath, snapshotDatabase } from "./database.js";
 import { runTools } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
@@ -119,8 +119,8 @@ const app = (fields: Fields) => ({
           name,
           {
             name,
-            type: STORED[type?.replace("!", "") ?? ""] ?? "text",
-            notNull: type?.endsWith("!"),
+            type: STORED[type?.replace(/!.*/, "") ?? ""] ?? "text",
+            notNull: type?.includes("!"),
           },
         ]),
       ),
@@ -202,8 +202,9 @@ async function change(
   write(dir, app(fields));
   const next = validateSpec({ path: "smithable.yml", text: app(fields)["smithable.yml"] }).ir;
   const converts = today && next ? conversions(today, next, { renames }) : [];
+  const fill = today && next ? conversionFills(today, next, { renames }) : [];
   const io = captureIo();
-  const plan = { name: recorded.op, renames, converts, apply: true };
+  const plan = { name: recorded.op, renames, converts, fill, apply: true };
   // As an operation says it: the files that changed.
   const same = readFileSync(join(dir, "src/db/schema.ts"), "utf8") === schema;
   const files = ["smithable.yml", ...(same ? [] : ["src/db/schema.ts"])];
@@ -375,6 +376,33 @@ test("a required number undone to a required date lets a published app start (T5
   expect(live(dir)[0]).toEqual({ id: 1, name: "Soup", due: "2026-12-25" });
   expect(live(dir)).toHaveLength(2);
 });
+
+test.each([
+  // The same column: the record keeps what it has. A table built again: it is without.
+  ["date!", "2026-12-25", "2026-12-25", "soon"],
+  ["int!", "8", 8, null],
+  ["int! unique", "8", 8, null],
+])(
+  "a required text made %s lets a published app with other values start (T5411)",
+  async (type, here, is, other) => {
+    const dir = await project({ name: "string!", due: type.replace(/\w+/, "string") });
+    const db = new DatabaseSync(databasePath(dir));
+    db.exec(`UPDATE dishes SET due = '${here}'`);
+    db.close();
+    cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+    sql(join(dir, "live/db/app.db"), "INSERT INTO dishes VALUES (2, 'Bread', 'soon')");
+    const op = { op: "changeField", args: { model: "Dish", field: "due", type } };
+    await change(dir, { name: "string!", due: type }, op);
+    expect(publish(dir)).toBe("");
+    const due = () => live(dir).map((r) => (r as { due?: unknown }).due);
+    expect(due()).toEqual([is, other]);
+    // And at the next change, which builds the table again.
+    const free = { op: "changeField", args: { model: "Dish", field: "name", type: "string" } };
+    await change(dir, { name: "string", due: type }, free);
+    expect(publish(dir)).toBe("");
+    expect(due()).toEqual([is, other]);
+  },
+);
 
 test("changes undone one after the other each follow in a published app", async () => {
   const dir = await project();

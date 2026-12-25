@@ -66,11 +66,13 @@ export function conversions(before: SpecIR, after: SpecIR, names: Names): Column
 }
 
 /** Whether the field's default can stand in for a value: not where no two records may share one. */
-const hasFill = (field: FieldIR) => field.default !== undefined && emptyValue(field) !== undefined;
+const hasFill = (field: FieldIR) => field.default !== undefined && !field.unique && !field.sequence;
 
 /**
- * What a record gets in a required field when its value does not fit: the field's default. An undo
- * asks nobody, and takes what stands for "empty" (emptyValue), or lets the record be without.
+ * What a record gets in a required field when its value does not fit: the field's default. Without
+ * one the change is refused here, but a published app may hold values this project never saw, and
+ * must start: such a record is without (a fill with no value), or keeps what it has where the column
+ * stays (convertColumns). An undo asks nobody, and takes what stands for "empty" first (emptyValue).
  */
 export function conversionFills(
   before: SpecIR,
@@ -79,8 +81,8 @@ export function conversionFills(
   undo = false,
 ): ColumnFill[] {
   return converted(before, after, names).flatMap(({ model, field }) => {
-    if (!field.required || (!undo && !hasFill(field))) return [];
-    const value = emptyValue(field);
+    if (!field.required) return [];
+    const value = undo || hasFill(field) ? emptyValue(field, after.app.timezone) : undefined;
     return [{ ...columnOf(model, field.name), ...(value === undefined ? {} : { value }) }];
   });
 }
@@ -96,7 +98,7 @@ export function defaultFills(before: SpecIR, after: SpecIR, names: Names): Colum
       const { old, was } = fieldBefore(before, names, model.name, field.name);
       if (!old || !field.required || storageOf(field) !== "value" || !hasFill(field)) return [];
       if (was?.required && storageOf(was) === "value") return [];
-      return [{ ...columnOf(model.name, field.name), value: emptyValue(field) }];
+      return [{ ...columnOf(model.name, field.name), value: emptyValue(field, after.app.timezone) }];
     }),
   );
 }

@@ -51,6 +51,7 @@ import { projectRevision } from "./project-revision.js";
 import { mayBeAnother, undoneNames } from "./recorded-steps.js";
 import { reopenScratchForCleanup, scratchDir, sealScratch, treeText } from "./secrets.js";
 import { changeTree, copyCoderPackages, removeTree } from "./tree-files.js";
+import { nothingBack, revertedPictures } from "./undo-files.js";
 import { carriesMigration, heldBeyond, takenBack, undoMigration } from "./undo-forward.js";
 import { undoLookFields } from "./undo-look-fields.js";
 import { installing } from "./vite-cache.js";
@@ -314,6 +315,28 @@ async function undoChangeLocked(
     return 1;
   }
   const files = reverted.files;
+  // The pictures an earlier style placed are in the sample records too, which no file holds.
+  if (target.op === "setPictureStyle") {
+    io.err(
+      `Cannot undo "${target.subject}": the sample records would keep its pictures. Choose the picture style you want again instead.\n`,
+    );
+    return 1;
+  }
+  const now = managedOnDisk(dir);
+  const texts = Object.values({ ...now, ...files }).filter((text) => text !== null);
+  const pictures = revertedPictures(dir, target.sha, texts);
+  if ("conflict" in pictures) {
+    io.err(
+      `Cannot undo "${target.subject}": a later change replaced the same picture (${pictures.conflict}). Undo that one first.\n`,
+    );
+    return 1;
+  }
+  const same = Object.entries(files).every(([path, text]) => (now[path] ?? null) === text);
+  if (same && !pictures.files.length && !flags.lookRevision) {
+    io.err(`Cannot undo "${target.subject}": ${nothingBack(dir, target)}\n`);
+    return 1;
+  }
+  for (const { path, bytes } of pictures.files) if (!bytes) files[path] = null;
   if (forward && target.lost)
     io.out(
       "The values deleted when this version was applied do not come back: the copy of the database from before it is gone.\n",
@@ -353,7 +376,11 @@ async function undoChangeLocked(
       description: `Undid: ${target.subject}`,
       recorded: { op: "undo", args: { change: target.sha } },
     },
-    { yes: flags.yes === true, ...(flags.outcome ? { outcome: flags.outcome } : {}) },
+    {
+      yes: flags.yes === true,
+      files: pictures.files.flatMap(({ path, bytes }) => (bytes ? [{ path, bytes }] : [])),
+      ...(flags.outcome ? { outcome: flags.outcome } : {}),
+    },
     run,
   );
 }
