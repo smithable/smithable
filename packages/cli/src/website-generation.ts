@@ -9,12 +9,11 @@ import {
   withoutReplyTo,
 } from "@smithable/adapter-tanstack";
 import { cardFiles } from "./card.js";
-import { templateKitRevision } from "./maintenance.js";
+import { engineRecord } from "./maintenance.js";
 import { taggedContent } from "./picture-style.js";
 import { treeText } from "./secrets.js";
 import { replaceSitePersonalText } from "./site-personal.js";
 import { loadSpec } from "./validate.js";
-import { VERSION } from "./version.js";
 import { digest } from "./website-input.js";
 import {
   besideLibraryRecords,
@@ -97,8 +96,7 @@ function compilerIdentity(
   // create() admits only the four drafting DSL files and optional content translations.
   // There are no context packages/analytics or pre-existing custom pages at this first build.
   const options = {
-    smithableVersion: VERSION,
-    kitRevision: templateKitRevision,
+    ...engineRecord,
     auth,
     // The same spec files generate() passes, so the app card's facts match the written ones.
     cardFiles: cardFiles(dir, content ?? {}),
@@ -603,8 +601,7 @@ function identityProblemIn(
   // A draft that does not load is the other checks' to say.
   if (!ir || !auth) return undefined;
   for (const file of generateApp(ir, {
-    smithableVersion: VERSION,
-    kitRevision: templateKitRevision,
+    ...engineRecord,
     auth,
     cardFiles: cardFiles(dir, {}),
   })) {

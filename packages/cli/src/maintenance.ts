@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { kitSources, STACK_PINS_HASH, STACK_PROFILE } from "@smithable/adapter-tanstack";
 import { readGenerationLock, recordedStackPins, stackPinsNotice } from "./generation-lock.js";
 import { git } from "./git.js";
@@ -11,12 +12,34 @@ export const templateKitRevision = createHash("sha256")
   )
   .digest("hex");
 
+/** A fingerprint of the generator's built code in `dist`; the kit's files have their own above. */
+export function generatorRevisionOf(dist: string): string {
+  const files = readdirSync(dist, { recursive: true, encoding: "utf8" })
+    .filter((file) => file.endsWith(".js") && file !== "templates.gen.js")
+    .map((file) => [file.split(sep).join("/"), readFileSync(join(dist, file), "utf8")] as const)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return createHash("sha256").update(JSON.stringify(files)).digest("hex");
+}
+
+/** Read at start, with the code itself: a build made while this process runs is not what it runs. */
+export const generatorRevision = generatorRevisionOf(
+  fileURLToPath(new URL(".", import.meta.resolve("@smithable/adapter-tanstack"))),
+);
+
+/** What generateApp writes in smithable.lock about the engine that made the app. */
+export const engineRecord = {
+  smithableVersion: VERSION,
+  kitRevision: templateKitRevision,
+  generatorRevision,
+};
+
 /** An absent value in an old lock is unknown, not a difference by itself. */
 export function runtimeDrift(dir: string): { compatible: boolean; differences: string[] } {
   const lock = readGenerationLock(dir);
   const differences = [
     ["engine version", lock?.smithable, VERSION],
     ["kit revision", lock?.kitRevision, templateKitRevision],
+    ["generator revision", lock?.generatorRevision, generatorRevision],
     ["stack pins", recordedStackPins(lock), STACK_PINS_HASH],
   ].flatMap(([name, recorded, current]) =>
     typeof name === "string" && typeof recorded === "string" && recorded && recorded !== current
@@ -68,6 +91,7 @@ export function maintenanceInfo(dir: string) {
       )
         upgrade = { commit, from: record.from, to: record.to, engine: record.smithable };
     } catch {}
+  const { differences } = runtimeDrift(dir);
   const status = !lock
     ? "Generation metadata unavailable"
     : generatedProfile !== STACK_PROFILE.id
@@ -76,7 +100,7 @@ export function maintenanceInfo(dir: string) {
         ? "Template revision unknown; test a staged upgrade"
         : generatedKit !== templateKitRevision
           ? "Template revision differs; test a staged upgrade"
-          : generatedEngine !== VERSION
+          : generatedEngine !== VERSION || differences.includes("generator revision")
             ? "Generator version differs; test a staged upgrade"
             : VERSION === "0.0.0"
               ? "Development version; source compatibility needs verification"

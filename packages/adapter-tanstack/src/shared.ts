@@ -81,6 +81,8 @@ export interface GenerateOptions {
   smithableVersion: string;
   /** Template inventory fingerprint supplied by the host; absent in older generated projects. */
   kitRevision?: string;
+  /** Fingerprint of the generator's own built code, supplied by the host like the kit's. */
+  generatorRevision?: string;
   /** Visible text from smithable.content.yml; anything missing is derived from names. */
   content?: ContentIR;
   auth: AuthIR;

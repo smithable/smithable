@@ -5,12 +5,11 @@ import { YamlEditor } from "@smithable/core";
 import { expect, test } from "vitest";
 import { cardFiles } from "./card.js";
 import { extractImageContexts } from "./image-context.js";
-import { templateKitRevision } from "./maintenance.js";
+import { engineRecord } from "./maintenance.js";
 import { extractSiteFacts } from "./site-facts.js";
 import { parseSitePersonalMap, projectSitePersonal } from "./site-personal.js";
 import { tempDir } from "./test-dir.js";
 import { loadSpec } from "./validate.js";
-import { VERSION } from "./version.js";
 import type { WebsiteContext } from "./website-context.js";
 import {
   replaceWebsitePersonalArtifacts,
@@ -70,8 +69,7 @@ function lastCheck(
   const { ir, auth } = loadSpec(dir, { out() {}, err() {} });
   if (!ir || !auth) throw new Error("spec invalid");
   const app = generateApp(ir, {
-    smithableVersion: VERSION,
-    kitRevision: templateKitRevision,
+    ...engineRecord,
     auth,
     cardFiles: cardFiles(dir, {}),
   });
