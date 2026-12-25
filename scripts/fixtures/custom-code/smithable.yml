@@ -20,7 +20,7 @@ models:
   Site: { fields: { name: string! } }
   Visit:
     ownedBy: technician
-    fields: { title: string!, site: Site!, technician: User!, report: text }
+    fields: { title: string!, site: Site!, technician: User!, checker: User!, report: text }
   Renter:
     ownedBy: email
     fields: { name: string!, email: email! }

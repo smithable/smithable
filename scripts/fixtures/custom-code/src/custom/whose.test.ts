@@ -8,20 +8,25 @@ import { caller } from "#/kit/testing";
 
 const site = (name: string) => db.insert(sites).values({ name }).returning().get().id;
 
-test("a visit is saved by its technician with the site they may not read, and not moved to another", async () => {
-  const [viewer, kept, other] = [caller("sales"), site("North"), site("South")];
+test("a visit is saved by its technician with the site and the people they may not choose, and not moved to another", async () => {
+  const [viewer, admin] = [caller("sales"), caller("admin")];
+  const [kept, other] = [site("North"), site("South")];
   const visit = db
     .insert(visits)
-    .values({ title: "Yearly", siteId: kept, technicianId: viewer.id })
+    .values({ title: "Yearly", siteId: kept, technicianId: viewer.id, checkerId: admin.id })
     .returning()
     .get();
-  const sent = { title: "Yearly", siteId: kept, technicianId: viewer.id, report: "Done" };
+  const own = { siteId: kept, technicianId: viewer.id, checkerId: admin.id };
+  const sent = { title: "Yearly", ...own, report: "Done" };
   expect(await visitData.update(viewer, visit.id, sent)).toMatchObject({
     report: "Done",
-    siteId: kept,
+    ...own,
   });
   const moved = visitData.update(viewer, visit.id, { ...sent, siteId: other });
   await expect(moved).rejects.toThrow(AccessDenied);
+  // Whose it is never passes on by them, whatever is sent.
+  const given = await visitData.update(viewer, visit.id, { ...sent, technicianId: admin.id });
+  expect(given.technicianId).toBe(viewer.id);
 });
 
 test("the people a visit can be given to are named for who may change every visit, and nobody else", () => {
