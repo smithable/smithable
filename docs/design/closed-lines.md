@@ -1,6 +1,6 @@
 # A record that closes its lines (design)
 
-Status: 2026-12-25, proposed. No code yet: the shape (§3) is chosen first.
+Status: 2026-12-25, the shape is chosen (A, §3). No code yet.
 
 A week's hours are approved, an invoice is sent, an order is packed. From then on the record's own
 fields can be read-only (`locked` with a condition, [record-rules.md](record-rules.md) §2), but
@@ -99,7 +99,7 @@ record-rules.md §2 kept such a shorthand for the day the field form proves word
 | Without a list on the record | no: add the list | yes | no: add the list |
 | Can grow into the others | yes | yes | yes |
 
-**Proposed: A.** It covers the approved week, the sent invoice and the packed order without a new
+**Chosen: A.** It covers the approved week, the sent invoice and the packed order without a new
 word in the language. B's own case, one field of a line, has not been asked for yet, and nothing
 in A stands in its way. C can come later as a shorthand that means the same as A and the field
 locks together.
@@ -115,6 +115,28 @@ locks together.
   ([delete-together.md](delete-together.md)) deletes lines, so it is refused while the list is
   closed and has any. An invoice without lines can be deleted, as today. A line in the trash comes
   back only to an open record; one that went together with its record comes back with it.
+- **What reaches a line from its other references.** A line names more than the record that closes
+  it: a product, a customer. Deleting that record would take the line along (a required reference)
+  or leave it without its product (an optional one, emptied when the product is removed for good).
+  Either changes a closed line, so the delete, or the move to the trash, is refused, with `together`
+  too, as for a reference that a condition requires (delete-together.md §2): "Paint 10 l is used by
+  3 closed invoice lines, so it cannot be deleted." One that went to the trash before stays there
+  for as long as a closed line names it, and the trash says so. What the product itself says can
+  still be changed: its own fields are not closed.
+- **Removing a person is the one way past.** Removing a user gives what names them, and what is
+  theirs, to the member chosen, or empties it (`removeUser` in the generated `users` module). It
+  writes the rows directly and asks no lock today, one with `locked: true` included, and it stays
+  so for a closed line: an app's rule does not stop somebody from being removed. Only the
+  column that names the person changes, no amount or text, and the activity log has the line. A
+  required reference still needs a member to give it to. For a person kept as a record of the app
+  (a customer), the rule above holds the record, and its fields can be emptied, which removes the
+  personal data without touching the line.
+- **The trash emptying itself.** A line that went to the trash while the record was open is removed
+  for good when its time is up, also when the record has been closed since: it was in no list and no
+  sum when the record was closed, and nothing that was approved changes.
+- **Undoing an import** is refused whole when any of its lines is closed by then: "3 of the 40 lines
+  belong to closed invoices, so the import was not undone." The undo deletes in parts of 500, each
+  a transaction of its own, so all are looked at before the first part goes.
 - **Two steps deep.** The rule closes the records in the list, not the lists of those records. A
   list further down gets its own `locked`.
 - **Actions.** What the spec spells out goes through, as with a locked field: an action on a line
@@ -166,9 +188,21 @@ locks together.
 An app that does not say it is generated as before, byte for byte. No column and no migration: the
 rule is read from the record when a line is written.
 
-One exception, to be looked for before the build: an app that has the condition on a list already
-(valid and without effect, §1) starts to refuse changes. That is what its spec says, but its people
-have not met it. `smithable upgrade` names such a list, and the changelog says it.
+One exception: an app that has the condition on a list already (valid and without effect, §1)
+starts to refuse changes. That is what its spec says, but its people have not met it, so its owner
+is told before it happens.
+
+**Checkout and hosted:** the same generated code, the same rule and the same words on both. What
+differs is how an app that has the condition already meets the change:
+
+- **In a checkout,** `smithable upgrade` names each such list before it writes anything, with the
+  condition and what will be refused, and the changelog says it.
+- **Hosted,** nothing changes until the app is rebuilt. The build's fix file (`fixes/`) offers the
+  rebuild to the apps that have such a list and to no others, for which `affects` gets a feature of
+  its own; its `owner_action` says what to do first: "Tell those who change the lines of a closed
+  record that they reopen it first, or take the condition off the list." An app without the
+  condition is not asked. A rebuild for another reason brings the rule too, so the same words are
+  shown before any rebuild of such an app, not the offered one alone.
 
 The invoicing example gets the condition on its lines in a step of its own, with its rule in words
 ("can no longer be edited") then kept by the app.
@@ -183,14 +217,15 @@ The invoicing example gets the condition on its lines in a step of its own, with
 | Technology-neutral? | A list and a condition on the record. |
 | Better than free text and custom code? | The page, the API, the assistant, import, trash and merge must agree on what is closed; only the engine writes all of them. |
 
-## 9. Steps, once the shape is chosen
+## 9. Steps
 
 1. Core: the meaning of `locked` on a list, its errors and notes, `setFieldRules`, `--explain`, the
    schema's description and the spec reference. The combination without effect goes in the same
    step as 2, never before it.
 2. The adapter: one check in the line's data module that create, change, move, delete, trash and
    restore pass through, and the same one in split and merge; the generated tests; `upgrade`'s
-   note. `owner-shapes.test.ts` gets a closed parent whose child is refused on each path.
+   note. `owner-shapes.test.ts` gets a closed parent whose child is refused on each path; a product
+   named by a closed line, a removed user and an import undone have a test each.
 3. The kit: the list, the rows and the line's page as in §5; a browser step in an example app.
 4. Studio's sentence and field panel; the invoicing example.
 
@@ -203,8 +238,9 @@ Steps 1 and 2 are one pull request.
 - Closing by a time: a capacity's deadline does that for bookings; a week that closes on Monday is a
   timed action that sets its status.
 
-## 11. To decide
+## 11. Decided (2026-12-25)
 
-1. The shape: A (proposed), B or C.
-2. Whether a closed record that has lines may still be deleted. Proposed: no, since its lines would
-   go with it.
+1. The shape is A, the condition on the list.
+2. A closed record that has lines is not deleted or moved to the trash, since its lines would go
+   with it.
+3. `validate` gets no note of its own for the time until the build: steps 1 and 2 come next.
