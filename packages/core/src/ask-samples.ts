@@ -157,7 +157,7 @@ function readExpectation(
       ctx.warning(
         measureEntry.value,
         "unknown-field",
-        `${model.name} has no field "${measure}" to measure (${what}).`,
+        `${model.name} has no field named "${measure}" to measure (${what}).`,
         didYouMean(measure, numbers(model)) ?? hint,
       );
     else if (measured && !isNumber(measured))
@@ -183,7 +183,7 @@ function readExpectation(
           ctx.warning(
             condition.keyNode,
             "unknown-field",
-            `${model.name} has no field "${condition.key}" (${what}).`,
+            `${model.name} has no field named "${condition.key}" (${what}).`,
             didYouMean(
               condition.key,
               model.fields.map((f) => f.name),

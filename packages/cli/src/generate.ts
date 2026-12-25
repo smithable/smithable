@@ -15,6 +15,7 @@ import {
   RELEASE_AGE_EXCEPTIONS,
   RELEASE_EXCLUSIONS,
   RELEASE_POLICY,
+  rebuiltFor,
   renameColumnSql,
   renameInSnapshot,
   renameModelInSnapshot,
@@ -629,20 +630,25 @@ function migrate(
     }
   };
   const before = newest();
-  if (!run(["exec", "drizzle-kit", "generate", ...name])) return false;
+  // A unique field's values are converted in a rebuilt table: drizzle-kit reads the snapshot that
+  // says so, which is then put back as it was.
+  const last = before && join(dir, "drizzle", "meta", `${before.slice(0, 4)}_snapshot.json`);
+  const was = last && existsSync(last) ? treeText(last) : undefined;
+  if (last && was) writeTreeFile(last, rebuiltFor(was, migration?.converts));
+  const ran = run(["exec", "drizzle-kit", "generate", ...name]);
+  if (last && was) writeTreeFile(last, was);
+  if (!ran) return false;
   let tag = newest();
   // Values converted where no table is rebuilt (convertColumns).
   let own = convertColumns([], migration?.converts, migration?.fill);
   if (tag && tag !== before) {
     const file = join(dir, "drizzle", `${tag}.sql`);
-    const from = before && join(dir, "drizzle", "meta", `${before.slice(0, 4)}_snapshot.json`);
     const sql = quoteReferences(treeText(file));
-    const base = from && existsSync(from) ? treeText(from) : undefined;
     const fills = [...(migration?.fill ?? [])];
-    if (base && sql.includes("`__new_"))
-      fills.push(...looseColumns(dir, journalTags(dir).slice(0, -1), base));
+    if (was && sql.includes("`__new_"))
+      fills.push(...looseColumns(dir, journalTags(dir).slice(0, -1), was));
     const [text = "", ...rest] = convertColumns(
-      [fillColumns(base ? copyKeptColumns(sql, base) : sql, fills)],
+      [fillColumns(was ? copyKeptColumns(sql, was) : sql, fills)],
       migration?.converts,
       migration?.fill,
     );

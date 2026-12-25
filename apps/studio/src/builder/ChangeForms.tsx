@@ -1,19 +1,10 @@
 // What the Builder's forms share: how an operation is run, and a field's shape as controls
 // (the field form in Behavior). Adding a kind of record, a page or an action is the creation
 // wizard's (Wizard.tsx, docs/design/studio-v3.md §4).
-import {
-  defaultColumns,
-  type FieldIR,
-  formatFormula,
-  humanize,
-  identifier,
-  pageModel,
-  typeKey,
-} from "@smithable/core";
+import { type FieldIR, formatFormula, humanize, identifier, typeKey } from "@smithable/core";
 import { useState } from "react";
 import type { OperationEnvelope } from "../api";
 import { useCodeModeOn } from "../code-jump";
-import type { Spec } from "../engine";
 import { Button, Check, Input, Label, Select } from "../ui";
 import { usePendingEdit } from "./pending-edit";
 import { ReferencePicker } from "./ReferencePicker";
@@ -64,7 +55,7 @@ export function shorthandOf(field: FieldIR): string {
 }
 
 /** A field's default as the spec writes it: a value, ME() or a formula such as TODAY(); "" for none. */
-export function defaultOf(field: FieldIR): string {
+function defaultOf(field: FieldIR): string {
   if (field.defaultMe) return "ME()";
   if (field.defaultFormula) return formatFormula(field.defaultFormula);
   return field.default === undefined ? "" : String(field.default);
@@ -271,21 +262,6 @@ function Form({
       </fieldset>
     </form>
   );
-}
-
-/**
- * A kind of record's list page and the columns it shows now: those its look names, or the ones
- * the app picks (core's defaultColumns).
- */
-export function listOf(
-  spec: Spec,
-  modelName: string,
-): { page: string; columns: string[]; chosen: boolean } | undefined {
-  const page = spec.ir?.pages.find((p) => p.pattern.kind === "crud" && pageModel(p) === modelName);
-  const model = spec.ir?.models.find((m) => m.name === modelName);
-  if (!page || !model) return undefined;
-  const chosen = spec.ux?.pages[page.id]?.columns;
-  return { page: page.id, columns: chosen ?? defaultColumns(model), chosen: Boolean(chosen) };
 }
 
 export function FieldShapeForm({

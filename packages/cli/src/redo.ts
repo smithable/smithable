@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { git, gitRead, ownRepository, trailer, uncommittedRefusal } from "./git.js";
+import { git, gitRead, history, ownRepository, trailer, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
 import { hostRecord, type MediaSource } from "./media-cache.js";
 import { type LockedOperation, type Outcome, withOperationMutation } from "./op.js";
@@ -155,10 +155,17 @@ function recordedOperation(
   return { op, ...(args ? { args } : {}) };
 }
 
+/** The answer as last given, by the head it was read at: Studio asks for it at every project read. */
+let answered: { dir: string; head: string; can: boolean } | undefined;
+
 /** Whether Redo has a change it can make again: not one that `redo` would refuse as unrepeatable. */
 export function canRedo(dir: string): boolean {
+  const head = git(dir, ["rev-parse", "HEAD"]);
+  if (head.ok && answered?.dir === dir && answered.head === head.out) return answered.can;
   const target = redoTarget(dir);
-  return Boolean(target && recordedOperation(dir, target.change));
+  const can = Boolean(target && recordedOperation(dir, target.change));
+  answered = head.ok ? { dir, head: head.out, can } : undefined;
+  return can;
 }
 
 /**
@@ -167,9 +174,7 @@ export function canRedo(dir: string): boolean {
  */
 function redoTarget(dir: string): { undo: string; change: string } | undefined {
   if (!ownRepository(dir)) return undefined;
-  const log = git(dir, ["log", "--format=%H%x1f%s%x1f%b%x1e"])
-    .out.split("\x1e")
-    .filter((e) => e.trim());
+  const log = history(dir, ["--format=%H%x1f%s%x1f%b%x1e"]);
   const redone = new Set<string>();
   for (const entry of log) {
     const [sha = "", subject = "", body = ""] = entry.trim().split("\x1f");

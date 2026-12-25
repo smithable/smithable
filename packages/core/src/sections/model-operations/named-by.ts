@@ -1,4 +1,5 @@
 // setNamedBy (../model-operations.ts): what names a record of a model, one part or several.
+import { article } from "../../naming.js";
 import { type Operation, OperationError, refTo } from "../../operation.js";
 import { nameCircle, partText, readNamePart } from "../name-parts.js";
 
@@ -31,7 +32,7 @@ const setNamedBy: Operation<{ model: string; parts?: string[]; field?: string; n
   positional: ["model", "...parts"],
   describe: ({ model, parts, field, none }) =>
     none
-      ? `Let the rule say what names a ${model}`
+      ? `Let the rule say what names ${article(model)}`
       : `A ${model} is named by its ${(parts ?? (field ? [field] : [])).join(" · ")}`,
   destructive: () => false,
   apply({ spec }, { model, parts, field, none }, ir) {

@@ -1,4 +1,9 @@
-import { CutOffAnswerError, type Provider } from "@smithable/ai";
+import {
+  CutOffAnswerError,
+  DeclinedAnswerError,
+  FailedAnswerError,
+  type Provider,
+} from "@smithable/ai";
 import { expect, test, vi } from "vitest";
 import { generationBudget } from "./generation-budget.js";
 
@@ -91,4 +96,34 @@ test("a token stop says the call's estimate and what was used, so it can be told
   await expect(budget.providers[0]?.complete({ ...request, user: "x".repeat(30) })).rejects.toThrow(
     "token limit for this app was reached before call 2 (local model), estimated at 11 tokens, with 5 used and 0 in flight of 10.",
   );
+});
+
+test.each([
+  ["an answer", undefined],
+  ["a cut-off answer", new CutOffAnswerError(answer)],
+  ["a failed run", new FailedAnswerError("It ended.", "error", answer)],
+  ["a refusal", new DeclinedAnswerError(answer)],
+])("%s is in the receipt with its tokens, an unknown price as unknown", async (_, error) => {
+  const onUsage = vi.fn();
+  const complete = async () => {
+    if (error) throw error;
+    return answer;
+  };
+  const { price: _price, ...unpriced } = provider(complete);
+  const { providers } = generationBudget([provider(complete), unpriced], { onUsage });
+  for (const asked of providers) await asked.complete(request).catch(() => {});
+  const used = { provider: "fixture", tier: "local", model: "fixture", currency: "EUR" };
+  expect(onUsage.mock.calls).toStrictEqual([
+    [{ ...used, inputTokens: 2, outputTokens: 3, cost: 0 }],
+    [{ ...used, inputTokens: 2, outputTokens: 3 }],
+  ]);
+});
+
+test("failed runs that cost stop at the token limit", async () => {
+  const run = { ...answer, inputTokens: 16_000, outputTokens: 1_000 };
+  const complete = vi.fn().mockRejectedValue(new FailedAnswerError("It ended.", "error", run));
+  const budget = generationBudget([provider(complete)], { maxTokens: 20_000 });
+  for (let i = 0; i < 4; i++) await budget.providers[0]?.complete(request).catch(() => {});
+  expect(complete).toHaveBeenCalledTimes(2);
+  expect(budget.failure()?.bound).toBe("tokens");
 });

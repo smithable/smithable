@@ -14,7 +14,7 @@ import {
 } from "@smithable/core";
 import "./database.js";
 import "./generate.js";
-import "./git.js";
+import { HistoryError } from "./git.js";
 import { unknownOperation } from "./help.js";
 import "./import.js";
 import "./io.js";
@@ -196,7 +196,14 @@ export async function withOperationMutation(
         : Promise.resolve(1),
     );
   } catch (error) {
-    if (!(error instanceof ProjectBusyError || error instanceof ProjectLockError)) throw error;
+    if (
+      !(
+        error instanceof ProjectBusyError ||
+        error instanceof ProjectLockError ||
+        error instanceof HistoryError
+      )
+    )
+      throw error;
     io.err(`${error.message}\n`);
     return 1;
   }

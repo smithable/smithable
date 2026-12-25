@@ -42,7 +42,12 @@ export function PaymentsPage({
     <>
       <PageHeader title={w.payments} />
       <fieldset className="mb-4 flex flex-wrap gap-2" aria-label={w.payments}>
-        <Button variant={status ? "outline" : "default"} size="sm" onClick={() => choose()}>
+        <Button
+          variant={status ? "outline" : "default"}
+          size="sm"
+          aria-pressed={!status}
+          onClick={() => choose()}
+        >
           {w.all}
         </Button>
         {STATES.map((s) => (
@@ -50,6 +55,7 @@ export function PaymentsPage({
             key={s}
             variant={status === s ? "default" : "outline"}
             size="sm"
+            aria-pressed={status === s}
             onClick={() => choose(s)}
           >
             {w.paymentStatus(s)}

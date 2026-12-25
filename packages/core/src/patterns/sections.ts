@@ -588,7 +588,12 @@ export function readSections(
         }
       } else if (key === "calculator") {
         // A calculator of any name: inputs and results, stored nowhere (docs/design/calculator.md).
-        const calculator = readCalculator(ctx, option, sectionWhere, `${where}.${name}`);
+        const calculator = readCalculator(
+          ctx,
+          option,
+          sectionWhere,
+          `${/^page "([^"]+)"/.exec(where)?.[1] ?? where}.${name}`,
+        );
         if (calculator) {
           section.kind = "calculator";
           section.calculator = calculator;

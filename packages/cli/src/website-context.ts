@@ -1,6 +1,6 @@
 // What a website's generation knows: its context, prepared from the input.
 
-import { completeJson, type Provider, writtenIn } from "@smithable/ai";
+import { completeJson, type Provider, type Usage, writtenIn } from "@smithable/ai";
 import { LANGUAGES, type Language } from "@smithable/core";
 import {
   IMAGE_INFERENCE_SCHEMA,
@@ -50,6 +50,7 @@ export async function prepareWebsiteContext(
   instructions = "",
   ownerDescription = false,
   layout: ReturnType<typeof sourceLayout> = [],
+  usage: Usage[] = [],
 ): Promise<WebsiteContext> {
   const projection = projectSitePersonal(input, {
     contentMode: input.options?.contentMode ?? "sample",
@@ -140,7 +141,7 @@ export async function prepareWebsiteContext(
             additionalProperties: false,
           },
         },
-        [],
+        usage,
       );
       interpretations = validateImageInference(
         (response as { interpretations?: unknown }).interpretations,

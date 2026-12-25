@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { promptTokens } from "@smithable/ai";
 import { expect, test, vi } from "vitest";
 import {
   aiProviders,
@@ -8,6 +9,7 @@ import {
   ask,
   folderStore,
   proposalOutcome,
+  proposeFor,
   providersFor,
   speechProviders,
   usageLine,
@@ -15,6 +17,7 @@ import {
 import * as operations from "./op.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
+import { loadSpec } from "./validate.js";
 
 test.each([false, true])(
   "a proposal carries the last operation's revision (another writer: %s)",
@@ -61,6 +64,32 @@ test.each([false, true])(
   },
 );
 
+test("a change's record leaves an unknown cost out, never as 0", async () => {
+  const run = vi.spyOn(operations, "runOperation").mockResolvedValue(0);
+  const call = { provider: "smithable", model: "m", tier: "smithable", currency: "EUR" } as const;
+  const recorded = async (cost?: number) => {
+    const usage = [{ ...call, inputTokens: 1, outputTokens: 1, ...(cost ? { cost } : {}) }];
+    const operation = { op: "addField", args: {}, description: "", destructive: false };
+    await applyProposal(
+      tempDir("smithable-proposal-"),
+      captureIo(),
+      "A field",
+      { kind: "change", files: { spec: "" }, operations: [operation], usage },
+      "original",
+    );
+    const trailer = run.mock.lastCall?.[4].trailer ?? "";
+    return JSON.parse(trailer.slice("Smithable-AI: ".length));
+  };
+  try {
+    expect(await recorded(0.25)).toMatchObject({ tokens: 2, cost: 0.25 });
+    const unknown = await recorded();
+    expect(unknown).toMatchObject({ tokens: 2 });
+    expect(unknown).not.toHaveProperty("cost");
+  } finally {
+    run.mockRestore();
+  }
+});
+
 test("a change a wording rule read says so, not that no model was used", () => {
   expect(usageLine([], "required-field")).toBe("Generator (required-field) · 0 tokens");
   expect(usageLine([])).toBe("No model was used");
@@ -80,6 +109,13 @@ test("what a request used: tokens in and out, the cost, and the calls the cache 
     ]),
   ).toBe(
     "Smithable model (m) · 1,200 tokens (1,000 in, 200 out) · $0.0030 · 1 of 2 calls from the cache",
+  );
+  const unknown = { ...call, inputTokens: 10, outputTokens: 0 };
+  expect(usageLine([unknown])).toBe(
+    "Smithable model (m) · 10 tokens (10 in, 0 out) · unknown cost",
+  );
+  expect(usageLine([{ ...unknown, cost: 0.003 }, unknown])).toBe(
+    "Smithable model (m) · 20 tokens (20 in, 0 out) · $0.0030 + unknown cost",
   );
 });
 
@@ -190,6 +226,58 @@ test("a request half of which can be done says both; only --part does the half (
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   }
+});
+
+test("the largest example's change request stays under 85,000 tokens in the engine's own count", async () => {
+  vi.stubEnv("SMITHABLE_MODEL", "stand-in");
+  vi.stubEnv("SMITHABLE_MODEL_URL", "http://model.invalid/v1");
+  vi.stubEnv("SMITHABLE_MODEL_KEY", "none");
+  // A coder is set up, so the prompt also asks where each piece of custom code goes.
+  vi.stubEnv("SMITHABLE_CODER_COMMAND", "exit 1");
+  vi.stubEnv("SMITHABLE_CODER_LOCATION", "local");
+  let size = 0;
+  vi.stubGlobal("fetch", async (_url: string, init: { body: string }) => {
+    const { messages, response_format } = JSON.parse(init.body);
+    const [system, user] = messages.map((m: { content: string }) => m.content);
+    size = promptTokens({ system, user, schema: response_format.json_schema.schema });
+    return Response.json({
+      model: "stand-in",
+      choices: [{ message: { content: '{"kind":"none","reason":"No."}' }, finish_reason: "stop" }],
+    });
+  });
+  // As much of a conversation as Studio sends: six turns, each side cut at 500 characters.
+  const said = "words ".repeat(100).slice(0, 500);
+  const conversation = Array.from({ length: 6 }, () => ({ request: said, reply: said }));
+  const examples = new URL("../../../examples/", import.meta.url);
+  const sizes: Record<string, number> = {};
+  try {
+    for (const name of readdirSync(examples)) {
+      const from = new URL(`${name}/`, examples);
+      if (!existsSync(new URL("smithable.yml", from))) continue;
+      const dir = tempDir("smithable-size-");
+      for (const file of readdirSync(from).filter((f) => /^smithable\..*yml$/.test(f)))
+        writeFileSync(join(dir, file), readFileSync(new URL(file, from)));
+      const io = captureIo();
+      const { ir } = loadSpec(dir, io);
+      size = 0;
+      // Every kind of record and every page is named: in the largest, every operation fits then.
+      const names = [
+        ...(ir?.models ?? []).map((m) => m.name),
+        ...(ir?.pages ?? []).map((p) => p.id),
+      ];
+      await proposeFor(dir, io, `Rework ${names.join(", ")} for the new season`, name, {
+        conversation,
+      });
+      expect(size, `${name}: ${io.stderr}`).toBeGreaterThan(0);
+      sizes[name] = size;
+    }
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+  const [largest] = Object.entries(sizes).sort(([, a], [, b]) => b - a);
+  // Past it, list fewer operations with their arguments; the provider refuses 100,000.
+  expect(largest?.[1], `${largest?.[0]} is the largest`).toBeLessThanOrEqual(85_000);
 });
 
 test("a proposal's outcome is logged under its id, for training data", () => {

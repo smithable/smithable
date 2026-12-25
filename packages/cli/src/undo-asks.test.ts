@@ -3,11 +3,14 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { columnOf } from "@smithable/adapter-tanstack";
 import { beforeEach, expect, test, vi } from "vitest";
 import { databasePath } from "./database.js";
 import { generate } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
+import { mcpServer } from "./mcp.js";
 import { runOperation } from "./op.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
@@ -101,6 +104,10 @@ test.each([
   expect(await undoChange(dir, asked, change)).toBe(1);
   expect(asked.stderr).toContain(question);
   expect(asked.stderr).toContain("--yes");
+  const agent = captureIo();
+  expect(await undoChange(dir, agent, change, { mcp: true })).toBe(1);
+  expect(agent.stderr).toContain(`${question}\nRun again with confirm: true to apply it.`);
+  expect(agent.stderr).not.toContain("--yes");
   expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toBe(text);
 
   const io = captureIo();
@@ -125,6 +132,52 @@ test("a type goes back only after a yes, with the number of values that do not f
   const io = captureIo();
   expect(await undoChange(dir, io, change, { yes: true }), io.stderr).toBe(0);
   expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toContain("score: int");
+});
+
+test("an agent is asked before records added since are lost, and goes on with confirm", async () => {
+  const dir = project();
+  records(dir, [["Ada", 7, "low"]]);
+  await op(dir, "changeField", type("level", "low | mid | top"));
+  const { table } = columnOf("Customer", "id");
+  const names = (add = "") => {
+    const db = new DatabaseSync(databasePath(dir));
+    try {
+      if (add) db.prepare(`INSERT INTO "${table}" (name) VALUES (?)`).run(add);
+      return db.prepare(`SELECT name FROM "${table}" ORDER BY id`).all();
+    } finally {
+      db.close();
+    }
+  };
+  expect(names("Bo")).toEqual([{ name: "Ada" }, { name: "Bo" }]);
+  const head = () => git(dir, ["rev-parse", "HEAD"]).out;
+  const start = head();
+
+  const [near, far] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "test", version: "0" });
+  await Promise.all([mcpServer(dir).connect(far), client.connect(near)]);
+  const { tools } = await client.listTools();
+  const { inputSchema } = tools.find((t) => t.name === "smithable_undo") ?? {};
+  expect(inputSchema).toMatchObject({ additionalProperties: false });
+  expect(Object.keys(inputSchema?.properties ?? {})).toEqual(["confirm"]);
+  const undo = async (args: Record<string, unknown>) => {
+    const result = await client.callTool({ name: "smithable_undo", arguments: args });
+    return { failed: result.isError, says: (result.content as { text: string }[])[0]?.text ?? "" };
+  };
+  for (const args of [{}, { confirm: false }]) {
+    const asked = await undo(args);
+    expect(asked.failed).toBe(true);
+    expect(asked.says).toContain("Undo also drops 1 record added since");
+    expect(asked.says).toContain("Run again with confirm: true to undo anyway.");
+    expect(asked.says).not.toContain("--yes");
+  }
+  expect(head()).toBe(start);
+  expect(names()).toHaveLength(2);
+
+  const undone = await undo({ confirm: true });
+  expect(undone.failed, undone.says).toBe(false);
+  expect(undone.says).toContain("Undid: ");
+  expect(names()).toEqual([{ name: "Ada" }]);
+  expect(readFileSync(join(dir, "smithable.yml"), "utf8")).not.toContain("top");
 });
 
 test("nothing is asked when no record holds what goes", async () => {

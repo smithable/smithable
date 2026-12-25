@@ -40,7 +40,7 @@ import { textSchema } from "./text-schema.js";
 
 export { deadlineText, readDeadline } from "./models/capacity.js";
 export { readField } from "./models/fields.js";
-export { checkModelFormulas } from "./models/formulas.js";
+export { checkExampleValue, checkModelFormulas } from "./models/formulas.js";
 
 // The parts load after the modules above, which load in the order they always have: core's
 // modules import one another, and a part loaded first would reach them in another order.

@@ -2,6 +2,7 @@
 // Effect): over the example apps, and each place on its own.
 import { expect, test } from "vitest";
 import { applyOperation, type ProjectFiles } from "./apply.js";
+import { validateAuth } from "./auth.js";
 import { validateSpec } from "./spec.js";
 
 const raw = import.meta.glob("../../../examples/*/smithable*.yml", {
@@ -186,4 +187,93 @@ test("a removed message takes its texts in every language, by its operation and 
     expect(result.files.content).toContain("jobChanged");
     expect(result.files.translations?.sv).not.toContain("jobMade");
   }
+});
+
+/** What each role may open and run, by the auth file. */
+const grantsOf = (auth: string) =>
+  Object.fromEntries(
+    (validateAuth({ path: "smithable.auth.yml", text: auth }).auth?.roles ?? []).map((r) => [
+      r.name,
+      r.grants,
+    ]),
+  );
+
+test("a page or an action of the example apps goes out of the roles that name it, and out of no more", () => {
+  let told = 0;
+  for (const app of apps) {
+    const files = project(app);
+    if (!files.auth) continue;
+    const before = grantsOf(files.auth);
+    for (const [op, key] of [
+      ["removePage", "pages"],
+      ["removeAction", "actions"],
+    ] as const) {
+      const lists = Object.entries(before).flatMap(([role, grants]) => {
+        const names = grants === "all" ? undefined : grants[key];
+        return Array.isArray(names) ? [{ role, names }] : [];
+      });
+      for (const name of new Set(lists.flatMap((l) => l.names))) {
+        const at = `${app} ${op} ${name}`;
+        const result = applyOperation(files, op, { [key.slice(0, -1)]: name });
+        if (!result.ok) {
+          // Something else may still need it (the page people are invited on), never a role's list.
+          for (const d of result.diagnostics)
+            expect(d.code, at).not.toBe(`unknown-${key.slice(0, -1)}`);
+          continue;
+        }
+        told++;
+        // Each role has what it had but the name that went: nothing is widened.
+        const had = lists.filter((l) => l.names.includes(name)).map((l) => l.role);
+        const wanted = Object.fromEntries(
+          Object.entries(before).map(([role, grants]) => [
+            role,
+            grants !== "all" && had.includes(role)
+              ? { ...grants, [key]: (grants[key] as string[]).filter((x) => x !== name) }
+              : grants,
+          ]),
+        );
+        expect(grantsOf(result.files.auth ?? ""), at).toEqual(wanted);
+        expect(result.description, at).toContain(`${had.join(", ")} no longer ha`);
+      }
+    }
+  }
+  expect(told).toBeGreaterThan(20);
+}, 120_000);
+
+test("a removal says which roles lost the page or the action, and when one is left with no page", () => {
+  const files: ProjectFiles = {
+    spec: small.spec,
+    auth: `smithableAuth: 0.1
+signIn: { providers: [email] }
+defaultAccess: shared
+roles:
+  admin: all
+  office: { pages: [jobs, clients], read: all, actions: [close] }
+  desk: { pages: [clients], read: all }
+  boss: { pages: all, read: all }
+defaultRole: desk
+admins: [ann@example.invalid]
+`,
+  };
+  const page = applyOperation(files, "removePage", { page: "clients" });
+  if (!page.ok) throw new Error(page.message);
+  expect(page.description).toBe(
+    "Remove page clients; the roles office, desk no longer have it; the role desk can open no page now",
+  );
+  // An empty list opens nothing; the key left out would say the same, and "all" is untouched.
+  expect(page.files.auth).toContain("desk: { pages: [], read: all }");
+  expect(page.files.auth).toContain("office: { pages: [jobs], read: all, actions: [close] }");
+  expect(page.files.auth).toContain("boss: { pages: all, read: all }");
+  const action = applyOperation(files, "removeAction", { action: "close" });
+  if (!action.ok) throw new Error(action.message);
+  expect(action.description).toContain("; the role office no longer has it");
+  expect(grantsOf(action.files.auth ?? "")).toMatchObject({ office: { actions: [] } });
+  // A page of the same name made later is not theirs: a role gets it by being given it.
+  const again = after(page.files, "addPage", { page: "clients", model: "Client" });
+  expect(again.auth).toContain("desk: { pages: [], read: all }");
+});
+
+test("a text whose placeholders are other fields' is left as it is written", () => {
+  const files = after(small, "renameField", { model: "Job", from: "title", to: "what" });
+  expect(files.content).toContain('text: "Due { due }"');
 });

@@ -44,6 +44,7 @@ import { inspect, test } from "./inspect.js";
 import { type Io, keepStdoutForProtocol, processIo } from "./io.js";
 import { checkKept } from "./kept-run.js";
 import { mediaInUseCommand } from "./media-cache.js";
+import { noProject } from "./needs-project.js";
 import { op } from "./op.js";
 import { own } from "./own.js";
 import { backupContinuous, restoreAt } from "./pitr.js";
@@ -177,6 +178,12 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
     }
     io.out(about);
     return 0;
+  }
+  // Before anything is read or written: a folder that is no project is left as it is.
+  const missing = noProject(command, args, values);
+  if (missing) {
+    io.err(missing);
+    return 1;
   }
   if (command === "completion") {
     const text = script(args[0] ?? "");
@@ -364,12 +371,16 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
     io.out(`${projectRevision(values.dir ?? ".")}\n`);
     return 0;
   }
-  if (command === "theme" && args[0] === "lab")
-    return (await import("./theme-lab.js")).themeLab(io, Number(values.port ?? 4330), {
+  if (command === "theme" && args[0] === "lab") {
+    // The app it shows runs on the port after its own.
+    const port = portOf(values.port, 4330, io, 65534);
+    if (port === undefined) return 2;
+    return (await import("./theme-lab.js")).themeLab(io, port, {
       ...(values.project ? { project: values.project } : {}),
       ...(values.app ? { app: values.app } : {}),
       ...(values.starter ? { starter: values.starter } : {}),
     });
+  }
   if (command === "theme") {
     if (!values.from) {
       io.err("theme needs a site to read, like: smithable theme --from https://example.com\n");
@@ -610,11 +621,12 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
       return runDev(dir, io, values.open !== false);
     case "preview": {
       const minutes = Number(values.for ?? 60);
-      const port = Number(values.port ?? 3000);
-      if (!(minutes > 0 && minutes <= 24 * 60) || !Number.isInteger(port)) {
-        io.err("--for is a number of minutes (at most a day), --port a port number.\n");
+      if (!(minutes > 0 && minutes <= 24 * 60)) {
+        io.err("--for is a number of minutes (at most a day).\n");
         return 2;
       }
+      const port = portOf(values.port, 3000, io);
+      if (port === undefined) return 2;
       return preview(dir, io, {
         live: values.live === true,
         fast: values.fast === true,
@@ -635,12 +647,15 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
       }
       return security(values.dir ?? dir, io, level as Level);
     }
-    case "deploy":
+    case "deploy": {
+      const port = portOf(values.port, 3000, io);
+      if (port === undefined) return 2;
       return deploy(values.dir ?? dir, io, {
         target: values.target ?? "docker",
-        port: Number(values.port ?? 3000),
+        port,
         ...(values.url ? { url: values.url } : {}),
       });
+    }
     case "android":
       return android(values.dir ?? dir, io, {
         ...(values.url ? { url: values.url } : {}),
@@ -704,19 +719,18 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         ...(values.as ? { as: values.as } : {}),
         ...(values.states ? { states: true } : {}),
       });
-    case "studio":
-      return (await import("./studio.js")).studio(
-        values.dir ?? dir,
-        io,
-        Number(values.port ?? 4321),
-        {
-          ...(values.host ? { host: values.host } : {}),
-          ...(values["preview-url"] ? { previewUrl: values["preview-url"] } : {}),
-          ...(values.home ? { home: values.home } : {}),
-          ...(values.insecure ? { insecure: true } : {}),
-          ...(values.replaceable ? { replaceable: true } : {}),
-        },
-      );
+    case "studio": {
+      // The app's preview runs on the port after Studio's.
+      const port = portOf(values.port, 4321, io, 65534);
+      if (port === undefined) return 2;
+      return (await import("./studio.js")).studio(values.dir ?? dir, io, port, {
+        ...(values.host ? { host: values.host } : {}),
+        ...(values["preview-url"] ? { previewUrl: values["preview-url"] } : {}),
+        ...(values.home ? { home: values.home } : {}),
+        ...(values.insecure ? { insecure: true } : {}),
+        ...(values.replaceable ? { replaceable: true } : {}),
+      });
+    }
     default:
       io.err(unknownCommand(command));
       return 2;
@@ -729,6 +743,20 @@ const CONFIG = {
   allowNegative: true,
   options: OPTIONS,
 } as const;
+
+/** The port `--port` names, or the command's own without it; says so when it names none. */
+function portOf(
+  said: string | undefined,
+  own: number,
+  io: Io,
+  highest = 65535,
+): number | undefined {
+  if (said === undefined) return own;
+  const port = /^\d+$/.test(said) ? Number(said) : 0;
+  if (port >= 1 && port <= highest) return port;
+  io.err(`--port is a port number from 1 to ${highest}, not "${said}".\n`);
+  return undefined;
+}
 
 /** Says why a command is not run as written, if it is not. */
 function refused(why: string | undefined, io: Io): boolean {
