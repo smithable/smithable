@@ -69,6 +69,18 @@ test("a history that cannot be read is said, and nothing is changed", async () =
   expect(name(dir)?.[1]).toBe("Store");
 }, 60_000);
 
+test("whether Redo is open is read once for each newest commit", async () => {
+  const { dir, first } = await project(0);
+  const io = captureIo();
+  expect(await undoLatest(dir, io, { yes: true }), io.stderr).toBe(0);
+  expect(canRedo(dir)).toBe(true);
+  // Without a commit the history cannot be read a second time: the answer is the kept one.
+  rmSync(join(dir, ".git", "objects", first.slice(0, 2), first.slice(2)));
+  expect(canRedo(dir)).toBe(true);
+  expect(git(dir, ["commit", "-q", "--allow-empty", "-m", "smithable: Later"]).ok).toBe(true);
+  expect(() => canRedo(dir)).toThrow("The project's history could not be read.");
+}, 60_000);
+
 test("a repository without a commit has an empty history", () => {
   const dir = tempDir("smithable-long-");
   git(dir, ["init", "-q"]);
