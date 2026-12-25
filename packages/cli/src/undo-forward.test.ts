@@ -43,6 +43,7 @@ module.exports = class {
     return { all: (...a) => q.all(...a), get: (...a) => q.get(...a), run: (...a) => q.run(...a),
       pluck: () => ({ all: (...a) => q.all(...a).map((r) => Object.values(r)[0]) }) };
   }
+  function(...a) { this.db.function(...a); }
   transaction(run) {
     return () => { this.db.exec("BEGIN"); try { run(); this.db.exec("COMMIT"); } catch (e) { this.db.exec("ROLLBACK"); throw e; } };
   }
@@ -167,6 +168,7 @@ async function project(start = START): Promise<string> {
     "src/db/index.ts": index.replace('"./schema"', '"./schema.ts"'),
     "src/kit/visitor.ts":
       'export const dataDir = process.env.DATA_DIR ?? "data", demo = false, visitor = () => undefined;\n',
+    "src/kit/people-match.ts": "export const fold = (text) => text;\n",
     "drizzle/0000_start.sql": `CREATE TABLE \`dishes\` (\`id\` integer PRIMARY KEY, ${Object.entries(
       start,
     )

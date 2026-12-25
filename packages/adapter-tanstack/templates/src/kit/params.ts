@@ -4,9 +4,20 @@
 
 export type Search = Record<string, unknown>;
 
-/** A text, at most `max` characters, else nothing. */
+/**
+ * One value of an address, as the router reads it: a text in quotation marks (as the router writes
+ * one that looks like something else) and an object are read, and anything else stays as it was
+ * typed. Read as a number, 1e3 would become 1000 and a long number would lose its last digits.
+ */
+export function asTyped(value: string): unknown {
+  const read: unknown = JSON.parse(value);
+  return typeof read === "string" || (typeof read === "object" && read) ? read : value;
+}
+
+/** A text, at most `max` characters, else nothing. The router gives 1984 and true as such. */
 export function text(value: unknown, max = 200): string | undefined {
-  return typeof value === "string" && value.length <= max ? value : undefined;
+  const given = typeof value === "number" || typeof value === "boolean" ? String(value) : value;
+  return typeof given === "string" && given.length <= max ? given : undefined;
 }
 
 /** A text of the given shape (`?week=2026-W41`), else nothing. */
@@ -40,9 +51,10 @@ export function listQuery(data: unknown) {
   const f =
     d.f && typeof d.f === "object"
       ? Object.fromEntries(
-          Object.entries(d.f as Search).flatMap(([k, v]) =>
-            text(v) === undefined ? [] : [[k, v as string]],
-          ),
+          Object.entries(d.f as Search).flatMap(([k, v]) => {
+            const value = text(v);
+            return value === undefined ? [] : [[k, value]];
+          }),
         )
       : undefined;
   return {

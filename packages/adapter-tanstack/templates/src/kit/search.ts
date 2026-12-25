@@ -1,11 +1,12 @@
 // Smithable app kit: the condition for records matching a search box's text.
 import { type Column, getTableName, or, type SQL, sql, type Table } from "drizzle-orm";
 
-/** Records where any of the columns contains the text, ignoring case (SQLite's LIKE). */
+/** The text is in the column, whatever the case of any letter: fold() is the app's own (src/db/index.ts). */
+const has = (column: Column | SQL, text: string) => sql`instr(fold(${column}), fold(${text})) > 0`;
+
+/** Records where any of the columns contains the text, ignoring case. */
 export function contains(columns: Column[], text: string): SQL | undefined {
-  // % and _ are wildcards in LIKE; the text is matched literally.
-  const pattern = `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-  return or(...columns.map((column) => sql`${column} like ${pattern} escape '\\'`));
+  return or(...columns.map((column) => has(column, text)));
 }
 
 /**
@@ -19,10 +20,7 @@ export function relatedContains(
   columns: Column[],
   text: string,
 ): SQL {
-  const pattern = `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
   const name = sql.identifier(getTableName(table));
-  const matches = or(
-    ...columns.map((c) => sql`${name}.${sql.identifier(c.name)} like ${pattern} escape '\\'`),
-  );
+  const matches = or(...columns.map((c) => has(sql`${name}.${sql.identifier(c.name)}`, text)));
   return sql`${reference} in (select ${name}."id" from ${name} where ${matches})`;
 }
