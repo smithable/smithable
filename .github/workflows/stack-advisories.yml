@@ -4,6 +4,8 @@
 # version has a published hole, or a list could not be read; GitHub mails whoever last changed
 # this file. The fix is to move the pin in packages/adapter-tanstack/src/stack.ts, through the
 # gate. The run's summary also names the pins with a newer patch release, for the weekly bump.
+# The same run holds the versions smithable android writes against their sources: it fails when
+# Google Play asks for a higher target SDK (packages/cli/src/android-versions.ts), and names the rest.
 name: Stack advisories
 on:
   schedule:

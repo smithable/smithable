@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
+import { ANDROID_VERSIONS } from "./android-versions.js";
 import { run } from "./cli.js";
 import { tempDir } from "./test-dir.js";
 
@@ -39,6 +40,15 @@ test.each([false, true])(
     const first = await android("--url", "https://app.my-shop.com/");
     expect(first.status, first.said).toBe(0);
     expect(read("android/app/build.gradle.kts")).toContain('applicationId = "com.my_shop.app"');
+    const { gradle, gradlePlugin, browserHelper, targetSdk } = ANDROID_VERSIONS;
+    const wrapper = read("android/gradle/wrapper/gradle-wrapper.properties");
+    expect(wrapper).toContain(`/gradle-${gradle}-bin.zip`);
+    expect(read("android/build.gradle.kts")).toContain(`version "${gradlePlugin}"`);
+    const app = read("android/app/build.gradle.kts");
+    expect(app).toContain(`:androidbrowserhelper:${browserHelper}"`);
+    expect(app).toContain(`compileSdk = ${targetSdk}\n`);
+    expect(app).toContain(`targetSdk = ${targetSdk}\n`);
+    expect(read("android/README.md")).toContain("## Renew the versions");
     const manifest = read("android/app/src/main/AndroidManifest.xml");
     expect(manifest).toContain('android:value="https://app.my-shop.com/"');
     expect(manifest).toContain('android:host="app.my-shop.com"');
