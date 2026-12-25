@@ -2355,11 +2355,8 @@ test("unheld and unpaid only for a role that changes everyone's orders", async (
     else if (!JSON.parse(made)?.n || lines() !== made)
       wrong(`the payments made were ${made}, then ${lines()}`);
     const back = smithable(dir, "op", "removeField", "Order", "paid", "--yes");
-    // The operation leaves the blank line that stood before the section.
-    const said = (text) => text.replace(/\n{2,}/g, "\n\n");
     if (back.code !== 0) wrong(back.out);
-    else if (said(readFileSync(spec, "utf8")) !== said(original))
-      wrong("smithable.yml is not as it was");
+    else if (readFileSync(spec, "utf8") !== original) wrong("smithable.yml is not as it was");
   }
 }
 
@@ -10719,12 +10716,10 @@ async function invoicePaymentFlow(dir, base) {
     // The mail's text by hand, the payment with its operation.
     writeFileSync(contentFile, content);
     const back = smithable(dir, "op", "removePayment", "invoicePayment", "--yes");
-    // The operation leaves the blank line that stood before the section.
-    const said = (text) => text.replace(/\n{2,}/g, "\n\n");
     const wrong =
       back.code !== 0
         ? back.out
-        : said(readFileSync(spec, "utf8")) !== said(original) && "smithable.yml is not as it was";
+        : readFileSync(spec, "utf8") !== original && "smithable.yml is not as it was";
     if (wrong) {
       console.log(`  ✗ invoice payments put back: ${wrong}`);
       failures.push("invoice payments put back");
