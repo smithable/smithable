@@ -270,6 +270,34 @@ function provenEngineText(
   );
 }
 
+const ROUTE_TREE = "src/routeTree.gen.ts";
+
+/**
+ * Whether the held words in the list of routes are the engine's own (T5397: "/icon-512.png"). The
+ * router's tool writes it after the compiler, out of the route files' paths alone, so a word there
+ * is the engine's when it stands in a path of the probed output and no input may have given it.
+ */
+function provenRouteTree(
+  source: string,
+  probe: Probe | undefined,
+  replace: ReturnType<typeof personalReplacer>,
+): boolean {
+  if (!probe) return false;
+  const words = (text: string) => (text.match(/\p{L}\p{Ll}+/gu) ?? []).map(folded);
+  const inPaths = new Set(
+    [...probe.files.keys()].filter((path) => path.startsWith("src/routes/")).flatMap(words),
+  );
+  const own = (stretch: string) =>
+    probe.ownWords(stretch) && words(stretch).every((word) => inPaths.has(word));
+  return !programHasPersonalText(
+    source,
+    ROUTE_TREE,
+    (value, context) =>
+      replace(value, context, (start, end) => context === "code" && own(value.slice(start, end))),
+    (text) => text.replace(/[\p{L}\p{M}]+/gu, (word) => (own(word) ? "~" : word)),
+  );
+}
+
 /**
  * A migration snapshot's names, by the kind of object that holds them (T2561); a check's
  * expression is not among them, so it is read as text.
@@ -686,6 +714,11 @@ export function replaceWebsitePersonalArtifacts(
               !(
                 expected?.actual === source &&
                 provenEngineText(name, expected.neutral, compiler?.probe(), replacePersonal)
+              ) &&
+              !(
+                name === ROUTE_TREE &&
+                compiler &&
+                provenRouteTree(source, compiler.probe(), replacePersonal)
               )
             : replacePersonal(checkedSource, matchContext) !== checkedSource;
           if (
