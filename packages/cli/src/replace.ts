@@ -52,6 +52,8 @@ export interface Replacement {
   instructions?: string;
   starter?: string;
   answers?: string;
+  /** Who sends the forms the description names, as the questions step read it. */
+  teamSendsForm?: boolean;
   /** The app's name as the person typed it, and their address as its administrator. */
   name?: string;
   admin?: string;
@@ -415,6 +417,7 @@ export async function replaceProject(
         ...options,
         describe: to.describe,
         answers: to.answers,
+        teamSendsForm: to.teamSendsForm,
         instructions: to.instructions,
         ...(control
           ? {

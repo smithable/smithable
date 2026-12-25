@@ -778,6 +778,8 @@ export async function draftProjectByOperations(options: {
   providers: Provider[];
   /** The closest starter (clarify's choice): the example of shape, and the access default. */
   starter?: { name: string; files: SpecFiles };
+  /** The forms the description names are the team's own to send (clarify's reading). */
+  teamSendsForm?: boolean | undefined;
   operations?: AnyOperation[];
   /** Rounds of corrections after the first answer (default REPAIRS; 0 is a single call). */
   repairs?: number;
@@ -1051,7 +1053,7 @@ export async function draftProjectByOperations(options: {
           const unkept =
             imported || (critique && round === 1)
               ? []
-              : unkeptPromises(toFiles(files), options.description);
+              : unkeptPromises(toFiles(files), options.description, options.teamSendsForm);
           const flawed = flawsOf(files, options.fullWebsiteImport, options.requireHeroTarget);
           const broken = [
             ...flawed,
