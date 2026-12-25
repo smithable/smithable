@@ -97,6 +97,7 @@ import { previewPaths, readPreview, removePreviews, writePreview } from "./new-p
 import { missingAssumption, photosAssumption } from "./new-promises.js";
 import { askQuestions, starterSummaries, withLanguage } from "./new-questions.js";
 import { sampleSpec } from "./new-site-samples.js";
+import { formAsAnswered } from "./new-visitor-form.js";
 import { type LibraryVersion, libraryVersion } from "./picture-style.js";
 import { addLibraryPictures, placePictures } from "./pictures.js";
 import type { SiteReadPage } from "./site-bundle.js";
@@ -790,6 +791,9 @@ export async function create(
   const given = website ? (answeredAlone ?? "") : (description ?? edited ?? answeredAlone);
   const kept = keptPrivate(files, given);
   files = kept.files;
+  // The form the owner said visitors may send, where the draft gave none; the buttons lead to it.
+  const form = draft && description && !website ? formAsAnswered(files, description) : { files };
+  files = form.files;
   if (given !== undefined && !website) files = withOpenButtons(files);
   if (kept.assumption && draft) draft.assumptions = [...(draft.assumptions ?? []), kept.assumption];
   else if (kept.assumption) {
@@ -798,6 +802,7 @@ export async function create(
     options.onDraft?.(files, [kept.assumption]);
     options.onAssumptions?.([kept.assumption]);
   }
+  if (draft && form.assumption) draft.assumptions = [...(draft.assumptions ?? []), form.assumption];
   if (draft && description) {
     if (!website) {
       // And each person's records their own, where the draft made everyone's shared (T857).
