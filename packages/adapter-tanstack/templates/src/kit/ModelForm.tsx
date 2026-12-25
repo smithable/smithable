@@ -530,7 +530,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
             {onCancel && (
               <div data-part="actions" className="border-t pt-6">
                 <Button type="button" variant="outline" onClick={onCancel}>
-                  {cancelLabel ?? "Back"}
+                  {cancelLabel ?? w.back}
                 </Button>
               </div>
             )}
@@ -657,7 +657,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
           )}
           {onCancel && (
             <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>
-              {cancelLabel ?? (readOnly || settled ? "Back" : "Cancel")}
+              {cancelLabel ?? (readOnly || settled ? w.back : w.cancel)}
             </Button>
           )}
         </div>
@@ -815,7 +815,7 @@ function LeaveDialog({ onStay, onLeave }: { onStay: () => void; onLeave: () => v
 
 /** A message a non-developer understands, instead of Zod's technical text. */
 function friendly(field: FieldUi, issue: z.core.$ZodIssue, value: unknown): string {
-  if (value === null || value === undefined) return "Required";
+  if (value === null || value === undefined) return w.required;
   if (issue.code !== "invalid_type") return issue.message;
   switch (field.kind) {
     case "int":
