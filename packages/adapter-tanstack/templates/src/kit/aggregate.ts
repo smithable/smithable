@@ -18,19 +18,22 @@ export type Period = "week" | "month" | "quarter" | "year";
 /** How many bars a period has: eight weeks, six months, four quarters, three years. */
 const SPAN: Record<Period, number> = { week: 8, month: 6, quarter: 4, year: 3 };
 
-/** A day as "2026-10-29": a date as it is, a date and time in the app's time zone. */
-function dayOf(value: unknown, timeZone: string): string | undefined {
-  if (value === null || value === undefined || value === "") return undefined;
-  // A date and time, as a Date or as its text, is the day it is in the app's time zone.
-  const text = String(value);
-  if (value instanceof Date || text.includes("T"))
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(value instanceof Date ? value : new Date(text));
-  return text.slice(0, 10);
+/** Says a value's day as "2026-10-29": a date as it is, a date and time in the app's time zone. */
+function dayIn(timeZone: string): (value: unknown) => string | undefined {
+  const format = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  return (value) => {
+    if (value === null || value === undefined || value === "") return undefined;
+    // A date and time, as a Date, its milliseconds or its text, is the day it is in the app's time zone.
+    if (value instanceof Date || typeof value === "number") return format.format(value);
+    const text = String(value);
+    if (text.includes("T")) return format.format(new Date(text));
+    return text.slice(0, 10);
+  };
 }
 
 /** The bar a day falls in: its week's Monday ("2026-10-26"), "2026-10", "2026-Q4" or "2026". */
@@ -95,6 +98,12 @@ export type Grouping<R> =
 type Tally = { total: number; count: number };
 
 /**
+ * Records added up already, by the database (a data module's `tally`): those with this key and
+ * series value, how many there are, the sum of their numbers and how many of them have one.
+ */
+export type Tallied = Tally & { key: unknown; part?: unknown; records: number };
+
+/**
  * The one calculation every chart shares, over the records the viewer may read, already narrowed.
  * A record with no date or no choice value is left out. By a date: up to the latest record's
  * period, eight weeks (from Monday), six months, four quarters or three years, in the app's time
@@ -111,35 +120,59 @@ export function aggregate<R>(
   group: Grouping<R>,
   series?: Series<R>,
 ): Aggregate {
+  const keyOf = group.by === "period" ? group.date : group.choice;
+  return chart(
+    rows.map((row) => {
+      const raw = measure === "count" ? 1 : value(row);
+      const none = raw === null || raw === undefined || raw === "";
+      return {
+        key: keyOf(row),
+        part: series?.of(row),
+        records: 1,
+        total: none ? 0 : measure === "average" ? Number(raw) : Number(raw) || 0,
+        count: none ? 0 : 1,
+      };
+    }),
+    measure,
+    group,
+    series?.values,
+  );
+}
+
+/** aggregate, over records the database has added up: by a date's periods or a choice's values. */
+export function chart(
+  groups: Tallied[],
+  measure: Measure,
+  by:
+    | { by: "period"; period: Period; timeZone: string; inside?: boolean }
+    | { by: "choice"; values: readonly string[] },
+  series?: readonly string[],
+): Aggregate {
+  const day = by.by === "period" ? dayIn(by.timeZone) : undefined;
   const tallies = new Map<string, Tally>();
   /** Each bucket's tallies by series value. */
   const split = new Map<string, Map<string, Tally>>();
   let records = 0;
-  for (const row of rows) {
-    const key =
-      group.by === "period"
-        ? bucketOfDay(dayOf(group.date(row), group.timeZone), group.period)
-        : textOf(group.choice(row));
+  for (const group of groups) {
+    const key = by.by === "period" ? bucketOfDay(day?.(group.key), by.period) : textOf(group.key);
     // A series value the choice no longer has counts nowhere, as a missing one: the bar's total
     // stays the sum of its parts.
-    const part = series ? textOf(series.of(row)) : undefined;
-    if (key === undefined || (series && (part === undefined || !series.values.includes(part))))
-      continue;
-    records++;
-    const raw = measure === "count" ? 1 : value(row);
-    tallies.set(key, add(tallies.get(key), raw));
+    const part = series ? textOf(group.part) : undefined;
+    if (key === undefined || (series && (part === undefined || !series.includes(part)))) continue;
+    records += group.records;
+    tallies.set(key, add(tallies.get(key), group));
     if (part !== undefined) {
       const parts = split.get(key) ?? new Map<string, Tally>();
-      parts.set(part, add(parts.get(part), raw));
+      parts.set(part, add(parts.get(part), group));
       split.set(key, parts);
     }
   }
   const figureOf = (tally: Tally | undefined): number | null =>
     measure === "average" ? (tally?.count ? tally.total / tally.count : null) : (tally?.total ?? 0);
   const figure = (key: string) => figureOf(tallies.get(key));
-  const keys = keysOf(group, [...tallies.keys()]);
+  const keys = keysOf([...tallies.keys()]);
   // The series some record in a shown bucket has: one seen only outside the window is not named.
-  const shown = series?.values.filter((v) => keys.some((key) => split.get(key)?.has(v)));
+  const shown = series?.filter((v) => keys.some((key) => split.get(key)?.has(v)));
   return {
     measure,
     buckets: keys.map((key) => ({
@@ -153,27 +186,23 @@ export function aggregate<R>(
     ...(shown ? { series: shown } : {}),
   };
 
-  function add(tally: Tally | undefined, raw: unknown): Tally {
-    const next = tally ?? { total: 0, count: 0 };
-    if (raw !== null && raw !== undefined && raw !== "") {
-      next.total += measure === "average" ? Number(raw) : Number(raw) || 0;
-      next.count += 1;
-    }
-    return next;
+  function add(tally: Tally | undefined, more: Tally): Tally {
+    const { total, count } = tally ?? { total: 0, count: 0 };
+    return { total: total + more.total, count: count + more.count };
   }
 
-  function keysOf(g: Grouping<R>, seen: string[]): string[] {
-    if (g.by === "choice")
-      return g.values.filter(
+  function keysOf(seen: string[]): string[] {
+    if (by.by === "choice")
+      return by.values.filter(
         (v) => tallies.has(v) && (measure !== "average" || figure(v) !== null),
       );
     const sorted = seen.sort();
     const last = sorted.at(-1);
     if (!last) return [];
     const first = sorted[0] ?? last;
-    let count = SPAN[g.period];
-    if (g.inside) for (count = 1; before(last, g.period, count - 1) > first; ) count++;
-    return Array.from({ length: count }, (_, i) => before(last, g.period, count - 1 - i));
+    let count = SPAN[by.period];
+    if (by.inside) for (count = 1; before(last, by.period, count - 1) > first; ) count++;
+    return Array.from({ length: count }, (_, i) => before(last, by.period, count - 1 - i));
   }
 }
 
@@ -212,6 +241,18 @@ const dayAfter = (day: string, days: number) =>
   new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
 /**
+ * The day what is due ends before, in the app's time zone. A query keeps to a date before it; for
+ * a date and time `dueInstant` is a moment no zone's day is past, and `due` settles the rest.
+ */
+export const dueBefore = (
+  within: { amount: number; unit: "day" | "week" },
+  timeZone: string,
+  now = new Date(),
+) =>
+  dayAfter(wallTime(now, timeZone).slice(0, 10), within.amount * (within.unit === "week" ? 7 : 1));
+export const dueInstant = (day: string) => new Date(Date.parse(`${dayAfter(day, 1)}T00:00:00Z`));
+
+/**
  * What is due (look-gap §4): the rows whose date falls before the end of the span from today, in
  * the app's time zone, earliest first, the overdue (before today) marked. A date-time counts by
  * its day there; a row without one is left out.
@@ -224,7 +265,7 @@ export function due<R>(
   now = new Date(),
 ): { row: R; day: string; overdue: boolean }[] {
   const today = wallTime(now, timeZone).slice(0, 10);
-  const end = dayAfter(today, within.amount * (within.unit === "week" ? 7 : 1));
+  const end = dueBefore(within, timeZone, now);
   const dayOf = (value: unknown) =>
     value instanceof Date
       ? wallTime(value, timeZone).slice(0, 10)

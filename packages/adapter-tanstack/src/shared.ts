@@ -506,6 +506,12 @@ export function storedLiteral(field: FieldIR, value: unknown): string {
   return JSON.stringify(value);
 }
 
+/** Whether a date field is a day or a moment. */
+export function kindOfDate(model: ModelIR, field: string | undefined): "date" | "instant" {
+  const type = model.fields.find((f) => f.name === field)?.type;
+  return type?.kind === "scalar" && type.name === "date" ? "date" : "instant";
+}
+
 /** A field's column key by the field's name in the spec (the spec has already checked it). */
 export function keyOf(model: ModelIR, name: string): string {
   return dataKey(model.fields.find((f) => f.name === name) as FieldIR);

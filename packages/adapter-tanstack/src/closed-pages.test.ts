@@ -83,11 +83,14 @@ test("a page whose own records visitors may not read refuses them, before it rea
 
 test("a dashboard leaves out what visitors may not read, and never shows it as none", () => {
   const figures = app("Visit")(page("figures"));
-  expect(figures).toContain("const visits = await visitData.list(viewer);");
-  expect(figures).toContain("const bills = await billData.list(viewer).catch(unlessRefused);");
-  expect(figures).toContain("billed: bills && sum(bills, (row) => row.amount),");
-  expect(figures).toContain("latestBills: bills && latest(bills, 3),");
-  expect(figures).toContain("perMonth: bills && aggregate(bills, ");
+  expect(figures).toContain("const visits = await visitData.tally(viewer);");
+  expect(figures).toContain("const bills = await billData.tally(viewer).catch(unlessRefused);");
+  expect(figures).toContain("visits: visitData.count(viewer) ?? 0,");
+  expect(figures).toContain(
+    "billed: bills && (await billData.tally(viewer, { value: schema.bills.amount }).then(([all]) => all?.total ?? 0)),",
+  );
+  expect(figures).toContain("latestBills: bills && (await billData.list(viewer, undefined, 3)),");
+  expect(figures).toContain("perMonth: bills && (await billData.tally(viewer, { key: ");
   for (const tile of ["billed", "latestBills", "perMonth"])
     expect(figures).toContain(`{data.${tile} !== undefined && (`);
   expect(figures).not.toContain("data.visits !== undefined");

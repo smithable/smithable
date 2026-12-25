@@ -13,6 +13,7 @@ import {
   type SpecIR,
   type UxIR,
 } from "@smithable/core";
+import { listArguments } from "../data.js";
 import {
   adminPage,
   attr,
@@ -23,6 +24,7 @@ import {
   indexPath,
   join,
   keyOf,
+  kindOfDate,
   literal,
   modelNamed,
   names,
@@ -31,11 +33,21 @@ import {
   type Texts,
   titleField,
 } from "../shared.js";
-import { chartParts, tileKind, whereRows } from "./charts.js";
+import {
+  addsComputed,
+  allOf,
+  chartParts,
+  queryImports,
+  tallyCall,
+  tileKind,
+  tileWhere,
+  whereRows,
+} from "./charts.js";
 
 /**
- * A dashboard: its numbers are worked out in a server function from the records the viewer
- * may read, so they follow the same access rules as the lists.
+ * A dashboard: its numbers are added up in the query over the records the viewer may read
+ * (T5263), so they follow the same access rules as the lists. A computed field is no column: the
+ * records of a tile that adds one up, or lists what is due by one, are read and worked out here.
  */
 export function dashboardParts(
   page: PageIR,
@@ -61,7 +73,7 @@ export function dashboardParts(
   // The latest changes need the activity, kept where people sign in (the team page has it).
   const team = adminPage(ir);
   items = items.filter((i) => i.kind !== "activity" || team);
-  // A query reads its own records; the other tiles share one list per model.
+  // A query reads its own records.
   const models = [
     ...new Set(items.filter((i) => !i.query && i.kind !== "activity").map((i) => i.model)),
   ];
@@ -81,6 +93,13 @@ export function dashboardParts(
   // there is anything at all look at all of them.
   const period = page.period;
   const within = (model: string) => (period?.[model] ? `${rowsOf(model)}Within` : rowsOf(model));
+  const inPeriod = (model: string) => (period?.[model] ? `${rowsOf(model)}In` : undefined);
+  const computedDue = (i: DashboardItem) =>
+    Boolean(i.when && modelNamed(ir, i.model).fields.find((f) => f.name === i.when)?.formula);
+  /** Whether a tile needs its model's records themselves, all of them. */
+  const needsRows = (i: DashboardItem) =>
+    i.kind !== "activity" && !i.query && (addsComputed(i, ir) || computedDue(i));
+  const listed = (model: string) => items.some((i) => i.model === model && needsRows(i));
   if (period)
     route
       .add("#/db/schema", "* as schema")
@@ -116,8 +135,19 @@ export function dashboardParts(
       };
     }
     const model = modelNamed(ir, item.model);
-    const rows = item.kind === "list" && item.when ? rowsOf(item.model) : within(item.model);
-    const filtered = whereRows(rows, item.where);
+    const n = names(model, t);
+    const whole = needsRows(item);
+    const filtered = whereRows(item.when ? rowsOf(item.model) : within(item.model), item.where);
+    const where = tileWhere(item, ir, t, item.when ? undefined : inPeriod(item.model));
+    /** The first records of the model that fit, by `order` (else the newest first). */
+    const first = (condition: string | undefined, limit?: number, order?: string) => {
+      const args = [
+        condition,
+        ...listArguments(model, ir).map((a) => (a === "order" ? order : limit?.toString())),
+      ];
+      while (args.length && args.at(-1) === undefined) args.pop();
+      return `await ${n.data}.list(${["viewer", ...args.map(String)].join(", ")})`;
+    };
     const value = `(row) => row.${item.field}`;
     const kind = tileKind(item, ir);
     const label = t.section(page.id, item.name).label ?? humanize(item.name);
@@ -127,10 +157,23 @@ export function dashboardParts(
       route.add("#/kit/aggregate", "due");
       view.add("#/kit/Dashboard", "DueList");
       const title = titleField(model);
+      const span = `${literal(item.within ?? DUE_WITHIN)}, ${JSON.stringify(ir.app.timezone ?? "UTC")}`;
+      // The query keeps to what may be due; by a day it also settles the order and the first few.
+      const day = kindOfDate(model, item.when) === "date";
+      const column = `${n.table}.${item.when}`;
+      if (!whole) route.add("#/kit/aggregate", "dueBefore", ...(day ? [] : ["dueInstant"]));
+      const before = day ? `dueBefore(${span})` : `dueInstant(dueBefore(${span}))`;
+      const found = whole
+        ? filtered
+        : first(
+            allOf([where, `lt(${column}, ${before})`]),
+            day ? (item.limit ?? 5) : undefined,
+            day ? `asc(${column})` : undefined,
+          );
       if (shownTitle(model, "x").startsWith("titleOf")) route.add("#/kit/format", "titleOf");
       const target = ir.pages.find((p) => pageModel(p) === model.name);
       values.push(
-        `${item.name}: due(${filtered}, (row) => row.${item.when}, ${literal(item.within ?? DUE_WITHIN)}, ${JSON.stringify(ir.app.timezone ?? "UTC")}).slice(0, ${item.limit ?? 5}).map(({ row, day, overdue }) => ({ id: row.id, title: ${shownTitle(model, `row.${title}`)}, day, overdue }))`,
+        `${item.name}: due(${found}, (row) => row.${item.when}, ${span}).slice(0, ${item.limit ?? 5}).map(({ row, day, overdue }) => ({ id: row.id, title: ${shownTitle(model, `row.${title}`)}, day, overdue }))`,
       );
       return {
         block: "panel",
@@ -142,8 +185,6 @@ export function dashboardParts(
         route
           .add(`#/custom/queries/${kebab(item.query)}`, item.query)
           .add("#/kit/caller.server", "asCaller");
-      else route.add("#/kit/aggregate", "latest");
-      const n = names(model, t);
       view
         .add("@tanstack/react-router", "useNavigate")
         .add(n.module, n.ui)
@@ -151,7 +192,7 @@ export function dashboardParts(
       values.push(
         item.query
           ? `${item.name}: (await ${refusable(item.model) ? `Promise.resolve().then(() => asCaller(viewer, ${item.query})).catch(unlessRefused))?` : `asCaller(viewer, ${item.query}))`}.slice(0, ${item.limit ?? 5})`
-          : `${item.name}: latest(${filtered}, ${item.limit ?? 5})`,
+          : `${item.name}: ${first(where, item.limit ?? 5)}`,
       );
       const target = ir.pages.find((p) => pageModel(p) === model.name);
       // The same columns as the model's own list page.
@@ -174,7 +215,7 @@ export function dashboardParts(
       };
     }
     if (item.kind === "chart") {
-      const chart = chartParts(item, filtered, ir, t, route, view, {
+      const chart = chartParts(item, whole ? { rows: filtered } : { where }, ir, t, route, view, {
         label,
         kind,
         inside: period?.[item.model] ? "Boolean(data.period)" : undefined,
@@ -183,13 +224,19 @@ export function dashboardParts(
       return { block: "chart", code: chart.code(`data.${item.name}`) };
     }
     view.add("#/kit/Dashboard", "StatCard", "formatNumber");
-    if (item.measure === "count") values.push(`${item.name}: ${filtered}.length`);
-    else {
+    if (item.measure === "count")
+      values.push(
+        `${item.name}: ${n.data}.count(${["viewer", ...(where ? [where] : [])].join(", ")}) ?? 0`,
+      );
+    else if (whole) {
       route.add("#/kit/aggregate", item.measure === "sum" ? "sum" : "average");
       values.push(
         `${item.name}: ${item.measure === "sum" ? "sum" : "average"}(${filtered}, ${value})`,
       );
-    }
+    } else
+      values.push(
+        `${item.name}: await ${tallyCall(item, ir, t, where)}.then(([all]) => ${item.measure === "sum" ? "all?.total ?? 0" : "(all?.count ? all.total / all.count : null)"})`,
+      );
     return {
       block: "stat",
       code: `<StatCard label=${attr(label)} value={formatNumber("${kind}", data.${item.name}, app)} />`,
@@ -202,7 +249,7 @@ export function dashboardParts(
     // The value is the tile's own expression, after its name (a query's says it itself).
     if (!item.query)
       values[values.length - 1] =
-        `${name}: ${within(item.model)} && ${(values.at(-1) as string).slice(name.length + 2)}`;
+        `${name}: ${needsRows(item) ? within(item.model) : rowsOf(item.model)} && (${(values.at(-1) as string).slice(name.length + 2)})`;
     const drawn = tile.code.startsWith("{") ? `<>${tile.code}</>` : tile.code;
     return { ...tile, code: `{data.${name} !== undefined && (${drawn})}` };
   });
@@ -219,10 +266,6 @@ export function dashboardParts(
       : (g.codes[0] as string),
   );
   const navigate = Boolean(period) || tiles.some((tile) => tile.block === "list");
-  const dateKind = (model: string, field: string) => {
-    const type = modelNamed(ir, model).fields.find((f) => f.name === field)?.type;
-    return type?.kind === "scalar" && type.name === "date" ? "date" : "instant";
-  };
   const serverFn = `const ${fn} = createServerFn()${
     period
       ? `
@@ -231,18 +274,23 @@ export function dashboardParts(
       : ".handler(async () => {"
   }
   const viewer = await currentViewer();
-${models.map((name) => `  const ${rowsOf(name)} = await ${names(modelNamed(ir, name), t).data}.list(viewer)${refusable(name) ? ".catch(unlessRefused)" : ""};`).join("\n")}${models
+${models.map((name) => `  const ${rowsOf(name)} = await ${names(modelNamed(ir, name), t).data}.${listed(name) ? "list" : "tally"}(viewer)${refusable(name) ? ".catch(unlessRefused)" : ""};`).join("\n")}${models
   .filter((name) => period?.[name])
   .map((name) => {
     const n = names(modelNamed(ir, name), t);
     const field = period?.[name] as string;
-    return `\n  const ${within(name)} = data.period${refusable(name) ? ` && ${rowsOf(name)}` : ""} ? await ${n.data}.list(viewer, inRange(${n.table}.${field}, data.period, "${dateKind(name, field)}", 1, personZone(app.timeZone))) : ${rowsOf(name)};`;
+    const said = `\n  const ${inPeriod(name)} = data.period ? inRange(${n.table}.${field}, data.period, "${kindOfDate(modelNamed(ir, name), field)}", 1, personZone(app.timeZone)) : undefined;`;
+    return listed(name)
+      ? `${said}\n  const ${within(name)} = ${inPeriod(name)}${refusable(name) ? ` && ${rowsOf(name)}` : ""} ? await ${n.data}.list(viewer, ${inPeriod(name)}) : ${rowsOf(name)};`
+      : said;
   })
   .join("")}
   return {
 ${values.map((v) => `    ${v},`).join("\n")}${models.length ? `\n    empty: ${models.map((name) => (refusable(name) ? `${rowsOf(name)}?.length === 0` : `${rowsOf(name)}.length === 0`)).join(" && ")},` : ""}
   };
 });`;
+
+  queryImports(route, values.join("\n"));
 
   const routeDef = `export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
 ${guard(`pageAccess[${JSON.stringify(page.id)}]`, closed)}${t.head(page)}${
