@@ -43,7 +43,7 @@ const LINES: Record<string, number> = {
   "Markdown.tsx": 68,
   "MarkdownFormatted.tsx": 40,
   "MergeDialog.tsx": 419,
-  "ModelForm.tsx": 1185,
+  "ModelForm.tsx": 1189,
   "ModelTable.tsx": 995,
   "MoreOnScroll.tsx": 56,
   "Onboarding.tsx": 48,
