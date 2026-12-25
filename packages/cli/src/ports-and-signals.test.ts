@@ -1,0 +1,178 @@
+// What a command says and exits with when its port is taken or no port at all, when the server it
+// started ends, and while its checks run.
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { run } from "./cli.js";
+import { runDev } from "./dev.js";
+import { listening, portFault, portTaken } from "./io.js";
+import { preview } from "./preview.js";
+import { security } from "./security.js";
+import { studio } from "./studio.js";
+import { tempDir } from "./test-dir.js";
+import { captureIo } from "./test-io.js";
+import { themeLab } from "./theme-lab.js";
+
+// The app is not generated again first: what matters is the server that is started.
+vi.mock("./generate.js", async (original) => ({
+  ...(await original<typeof import("./generate.js")>()),
+  generateStandalone: () => 0,
+}));
+
+const root = new URL("../../../", import.meta.url).pathname;
+let dir = "";
+let port = 0;
+const others: Server[] = [];
+
+/** A program of the app's own that is a stand-in, as a script. */
+const standIn = (path: string, text: string) => {
+  writeFileSync(path, text);
+  chmodSync(path, 0o755);
+};
+
+beforeEach(() => {
+  // Off the gates' port ranges, and new each time.
+  port = 20000 + Math.floor(Math.random() * 6000) * 2;
+  dir = tempDir("ports-and-signals-");
+  cpSync(join(root, "examples/booking/samples"), join(dir, "samples"), { recursive: true });
+  for (const name of ["", "auth.", "ux.", "content."])
+    cpSync(join(root, `examples/booking/smithable.${name}yml`), join(dir, `smithable.${name}yml`));
+  // An address that can get mail, or every read of the spec warns that nobody can sign in.
+  const auth = join(dir, "smithable.auth.yml");
+  writeFileSync(auth, readFileSync(auth, "utf8").replaceAll("stillwater.example", "smithable.ai"));
+  writeFileSync(join(dir, "package.json"), '{ "name": "app", "private": true }\n');
+  mkdirSync(join(dir, "node_modules/.bin"), { recursive: true });
+  // Answers as an app does, and ends as the file `ends` says soon after its first answer.
+  standIn(
+    join(dir, "node_modules/.bin/vite"),
+    `#!/usr/bin/env node
+const { existsSync, readFileSync } = require("node:fs");
+const args = process.argv;
+const ends = existsSync("ends") ? readFileSync("ends", "utf8") : "";
+require("node:http").createServer((req, res) => {
+  res.end("{}");
+  if (ends === "killed") setTimeout(() => process.kill(process.pid, "SIGKILL"), 300);
+  if (ends === "by itself") setTimeout(() => process.exit(0), 300);
+}).listen(Number(args[args.indexOf("--port") + 1]), "127.0.0.1");
+`,
+  );
+});
+
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  for (const other of others.splice(0)) await new Promise((done) => other.close(done));
+});
+
+/** Another program that has the port. */
+async function otherProgram(on: number): Promise<Server> {
+  const server = createServer((_, res) => res.end("another program"));
+  expect(await listening(server, on, "127.0.0.1")).toBeUndefined();
+  others.push(server);
+  return server;
+}
+
+test.each([
+  ["studio", ["studio"], 65534],
+  ["theme lab", ["theme", "lab"], 65534],
+  ["preview", ["preview"], 65535],
+  ["deploy", ["deploy", "--target", "compose"], 65535],
+])("%s refuses a --port that is no port number", async (_, words, highest) => {
+  for (const said of ["abc", "", "0", "3000.5", String(highest + 1)]) {
+    const io = captureIo();
+    const at = words[0] === "theme" ? [] : ["--dir", dir];
+    expect(await run([...words, ...at, "--port", said], io)).toBe(2);
+    expect(io.stderr).toBe(`--port is a port number from 1 to ${highest}, not "${said}".\n`);
+    expect(io.stdout).toBe("");
+  }
+  expect(existsSync(join(dir, "compose.yaml"))).toBe(false);
+});
+
+test.each([
+  ["Studio", (io: ReturnType<typeof captureIo>) => studio(dir, io, port)],
+  ["the theme lab", (io: ReturnType<typeof captureIo>) => themeLab(io, port, { app: dir })],
+])(
+  "%s says in one line that a port is taken, before it starts anything",
+  async (_, start) => {
+    for (const taken of [port, port + 1]) {
+      const other = await otherProgram(taken);
+      const io = captureIo();
+      expect(await start(io)).toBe(1);
+      expect(io.stderr).toBe(portTaken(taken));
+      expect(io.stdout).toBe("");
+      expect(existsSync(join(dir, "data"))).toBe(false);
+      await new Promise((done) => other.close(done));
+    }
+  },
+  30_000,
+);
+
+test("a port that is let go of in time is no fault", async () => {
+  const other = await otherProgram(port);
+  setTimeout(() => other.close(), 300);
+  expect(await portFault(port, 10_000)).toBeUndefined();
+});
+
+test("a run whose server is killed does not end well", async () => {
+  const bin = tempDir("ports-and-signals-bin-");
+  standIn(join(bin, "pnpm"), "#!/bin/sh\nkill -KILL $$\n");
+  vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+  expect(await runDev(dir, captureIo(), false)).toBe(1);
+});
+
+const options = { live: false, fast: true, minutes: 1 };
+
+test("a preview whose server is killed does not end well; one stopped with Ctrl+C does", async () => {
+  writeFileSync(join(dir, "ends"), "killed");
+  expect(await preview(dir, captureIo(), { ...options, port })).toBe(1);
+
+  writeFileSync(join(dir, "ends"), "");
+  const before = process.listeners("SIGINT");
+  const io = captureIo();
+  const ended = preview(dir, io, { ...options, port: port + 1 });
+  await vi.waitFor(() => expect(io.stdout).toContain("The app is at"), { timeout: 20_000 });
+  const own = process.listeners("SIGINT").filter((listener) => !before.includes(listener));
+  expect(own).toHaveLength(1);
+  own[0]?.("SIGINT");
+  expect(await ended).toBe(0);
+}, 40_000);
+
+test.each(["killed", "by itself"])(
+  "preview --live ends when its server ends, %s",
+  async (ends) => {
+    writeFileSync(join(dir, "ends"), ends);
+    const io = captureIo();
+    expect(await preview(dir, io, { ...options, live: true, port })).toBe(1);
+    expect(io.stdout).toContain("Maja Lindqvist");
+    expect(io.stderr).toContain("The app's server stopped, so the run ended early.\n");
+  },
+  // Well under the minute the run was asked for.
+  30_000,
+);
+
+test("security says each check as it starts, not when all are done", async () => {
+  const bin = tempDir("ports-and-signals-bin-");
+  const said = join(bin, "said");
+  // Each check notes what had been said when it began.
+  standIn(join(bin, "pnpm"), `#!/bin/sh\ncp "${said}" "${said}-$1"\n`);
+  vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+  let all = "";
+  const out = (text: string) => {
+    all += text;
+    writeFileSync(said, all);
+  };
+  expect(await security(dir, { out, err: out }, "fast")).toBe(0);
+  expect(readFileSync(`${said}-typecheck`, "utf8")).toBe("  Type check…\n");
+  expect(readFileSync(`${said}-test`, "utf8")).toBe("  Type check…\n  Tests…\n");
+  expect(all).toMatch(/^ {2}Type check…\n {2}Tests…\nSecurity check \(fast\):\n/);
+});
+
+test("timers refuses a word it does not know, and lists the timers without one", async () => {
+  const wrong = captureIo();
+  expect(await run(["timers", "show", "--dir", dir], wrong)).toBe(2);
+  expect(wrong.stderr).toBe('timers takes run <name>, or nothing to list them, not "show".\n');
+  expect(wrong.stdout).toBe("");
+  const list = captureIo();
+  expect(await run(["timers", "--dir", dir], list)).toBe(0);
+  expect(list.stdout).not.toBe("");
+});

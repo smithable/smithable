@@ -74,10 +74,14 @@ export async function preview(
     detached: true,
   });
   void sayAsApp(server.stdout, io.out);
+  // Whether the server ends because this command stops it, or by itself.
+  let stopping = false;
   const exited = new Promise<number>((resolve) =>
-    server.on("exit", (status) => resolve(status ?? 0)),
+    // No status: a signal ended it, which is well only when the signal was ours.
+    server.on("exit", (status) => resolve(status ?? (stopping ? 0 : 1))),
   );
   const stopServer = () => {
+    stopping = true;
     try {
       if (server.pid) process.kill(-server.pid);
     } catch {}
@@ -150,12 +154,17 @@ export async function preview(
   runner.start(options.fast, options.everything ? "everything" : "sensible");
   // Nobody uses Studio here: the run lasts as long as it was asked to.
   const keep = setInterval(() => runner.touch(), 60_000);
-  await new Promise<void>((resolve) => {
-    const end = setTimeout(resolve, options.minutes * 60_000);
+  // It ends with the server too: without one the sample users have no app to use.
+  const alone = await new Promise<boolean>((resolve) => {
+    const end = setTimeout(() => resolve(false), options.minutes * 60_000);
     finish = interrupted = () => {
       clearTimeout(end);
-      resolve();
+      resolve(false);
     };
+    void exited.then(() => {
+      clearTimeout(end);
+      resolve(!stopping);
+    });
   });
   clearInterval(keep);
   runner.pause();
@@ -169,6 +178,10 @@ export async function preview(
     // From the log, which keeps the whole run (the feed only its last lines).
     for (const e of runner.log().filter((e) => e.outcome === "finding"))
       io.out(`  turn ${e.turn}, ${e.id}: ${e.move ?? "no move"}: ${e.message ?? ""}\n`);
+  }
+  if (alone) {
+    io.err("The app's server stopped, so the run ended early.\n");
+    return 1;
   }
   stopServer();
   await exited;
