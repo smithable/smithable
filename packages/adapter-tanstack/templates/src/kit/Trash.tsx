@@ -27,13 +27,17 @@ export function rememberTrashed(model: string, id: number, title: string): void 
 /** "… is in the trash. Undo", once, on the list after a record was moved there. */
 export function TrashNotice({
   model,
+  ui = { label: w.record, fields: [] },
   onUndo,
 }: {
   model: string;
+  /** The model's words, for why an Undo was refused. */
+  ui?: Pick<ModelUi, "label" | "fields">;
   onUndo: (id: number) => Promise<unknown>;
 }) {
   const [moved, setMoved] = useState<{ id: number; title: string }>();
   const [stayed, setStayed] = useState<number>();
+  const [refused, setRefused] = useState<string>();
   useEffect(() => {
     const read = () => {
       try {
@@ -42,6 +46,7 @@ export function TrashNotice({
           sessionStorage.removeItem(NOTICE);
           setMoved({ id: kept.id, title: kept.title });
           setStayed(undefined);
+          setRefused(undefined);
         }
       } catch {
         // Nothing to say.
@@ -67,20 +72,30 @@ export function TrashNotice({
     <div
       role="status"
       data-part="trash-notice"
-      className="mb-4 flex items-center gap-3 rounded-md border bg-card px-4 py-2 text-sm"
+      className="mb-4 flex flex-wrap items-center gap-3 rounded-md border bg-card px-4 py-2 text-sm"
     >
       <span className="flex-1">{w.movedToTrash(moved.title)}</span>
       <Button
         variant="outline"
         size="sm"
         onClick={async () => {
-          const result = await onUndo(moved.id);
-          setMoved(undefined);
-          setStayed((result as { stayed?: number } | undefined)?.stayed || undefined);
+          setRefused(undefined);
+          try {
+            const result = await onUndo(moved.id);
+            setMoved(undefined);
+            setStayed((result as { stayed?: number } | undefined)?.stayed || undefined);
+          } catch (error) {
+            setRefused(restoreRefusal(ui, error));
+          }
         }}
       >
         {w.undoIt}
       </Button>
+      {refused && (
+        <p role="alert" className="w-full text-destructive">
+          {refused}
+        </p>
+      )}
     </div>
   );
 }

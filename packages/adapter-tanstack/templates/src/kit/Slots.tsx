@@ -47,6 +47,9 @@ function Slots({
   // A booking being changed opens on its own day; a new one on the first day with a free time.
   const [day, setDay] = useState<string | undefined>(value ? value.slice(0, 10) : undefined);
   const [times, setTimes] = useState<Times | null>();
+  // The times that could not be read are said so, never as none; each look again counts one.
+  const [failed, setFailed] = useState(false);
+  const [look, setLook] = useState(0);
   // A new choice of what to book looks again from today, for the first day with a free time.
   const [lengthSeen, setLengthSeen] = useState(length);
   if (length !== lengthSeen) {
@@ -57,18 +60,23 @@ function Slots({
     if (length === null) return setTimes(null);
     let current = true;
     setTimes(undefined);
+    setFailed(false);
     load({ data: { resource, length, date: day ?? today, first: day === undefined } }).then(
       (found) => {
         if (!current) return;
         setTimes(found);
         if (day === undefined) setDay(found.date);
       },
-      () => current && setTimes({ date: day ?? today, times: [] }),
+      () => {
+        if (!current) return;
+        setTimes({ date: day ?? today, times: [] });
+        setFailed(true);
+      },
     );
     return () => {
       current = false;
     };
-  }, [load, resource, length, day, today]);
+  }, [load, resource, length, day, today, look]);
 
   /** A wall time in the app's zone ("2026-10-21T10:15") as the language writes a clock. */
   const clock = (wall: string) => {
@@ -114,10 +122,20 @@ function Slots({
           </button>
         ))}
       </fieldset>
+      {failed && (
+        <div className="flex flex-wrap items-center gap-3">
+          <p role="alert" className="text-sm text-destructive">
+            {w.timesNotRead}
+          </p>
+          <Button type="button" variant="outline" size="sm" onClick={() => setLook(look + 1)}>
+            {w.lookAgain}
+          </Button>
+        </div>
+      )}
       {times === undefined ? (
         <p className="text-sm text-muted-foreground">{w.findingTimes}</p>
       ) : !listed.length ? (
-        <p className="text-sm text-muted-foreground">{w.noFreeTimes}</p>
+        !failed && <p className="text-sm text-muted-foreground">{w.noFreeTimes}</p>
       ) : (
         <fieldset className="flex min-w-0 flex-wrap gap-2">
           <legend className="sr-only">{w.chooseTime}</legend>
