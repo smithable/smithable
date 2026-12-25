@@ -48,7 +48,7 @@ These are the problems users of prompt-to-code builders commonly hit, and each o
 | Problem | Smithable's answer |
 |---|---|
 | Credits burned on the AI fixing its own bugs, sometimes in loops | Standard features are generated, not AI-written, so there is nothing to fix. Those changes cost 0 tokens |
-| One change breaks something else | Generated tests run on every change. A failing change rolls back automatically |
+| One change breaks something else | Every change is checked and can be undone, and one that loses stored values it did not set out to remove is rolled back. The generated tests run when you ask |
 | The AI loses track as the project grows | The spec is the memory. AI only ever sees a small, relevant slice |
 | Security holes, such as data exposed through misconfigured access rules | Access rules are declared in the spec, enforced server-side by generated code, and covered by generated tests |
 | Unpredictable costs | Most changes are free or nearly free. Every change shows what handled it and what it cost |
