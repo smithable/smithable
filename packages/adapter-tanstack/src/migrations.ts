@@ -666,6 +666,7 @@ export function unsaidChanges(snapshotJson: string, models: ModelIR[]): string[]
       columnOf(model.name, "id").table,
       {
         model: model.name,
+        fields: model.fields.map((field) => field.name),
         columns: new Map(
           model.fields.flatMap((field) => {
             // A formula's column is there too, though nothing is kept in it.
@@ -694,11 +695,15 @@ export function unsaidChanges(snapshotJson: string, models: ModelIR[]): string[]
     const fresh = [...is.columns].filter(([c]) => !was.columns[c]).map(([, field]) => field);
     return Object.keys(was.columns)
       .filter((column) => !KIT_COLUMNS.has(column) && !is.columns.has(column))
-      .map((column) =>
-        fresh.length
+      .map((column) => {
+        // The field is there, kept in another way: a value, one reference and many each have their own.
+        const same = is.fields.find((f) => [snake(f), `${snake(f)}_id`].includes(column));
+        if (same)
+          return `${is.model}.${same} is kept in another way than ${table}.${column}. To change its type, use "smithable op changeField ${is.model} ${same} <type>".`;
+        return fresh.length
           ? `${table}.${column} has no field any more, and ${is.model}.${fresh.join(`, ${is.model}.`)} ${fresh.length === 1 ? "is" : "are"} new. If it is a rename, use "smithable op renameField ${is.model} <old> <new>"; to take the old one out, "smithable op removeField ${is.model} <old>".`
-          : `${table}.${column} has no field any more. To take it out with its values, use "smithable op removeField ${is.model} <field>".`,
-      );
+          : `${table}.${column} has no field any more. To take it out with its values, use "smithable op removeField ${is.model} <field>".`;
+      });
   });
 }
 

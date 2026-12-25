@@ -95,6 +95,16 @@ const untouched = (dir: string) => {
 const CASES: [string, string, string][] = [
   ["a field renamed", RENAMED, "smithable op renameField Fault <old> <new>"],
   ["a field taken out", REMOVED, "smithable op removeField Fault <field>"],
+  [
+    "a value made a reference",
+    SPEC.replace("place: string", "place: Part"),
+    "smithable op changeField Fault place <type>",
+  ],
+  [
+    "a reference made a list",
+    SPEC.replace("fault: Fault", "fault: Fault[]").replace("place: string", "place: Part"),
+    "smithable op changeField Part fault <type>",
+  ],
   ["a model renamed", MODEL_RENAMED, "smithable op renameModel <old> <new>"],
   ["a model taken out", MODEL_REMOVED, "smithable op editSpec"],
 ];
