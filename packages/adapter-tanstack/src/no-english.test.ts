@@ -78,17 +78,23 @@ test("an action is said by its label, an event by the app's words, else by its n
   expect(didText("mail to nobody")).toBe("mail not sent: nobody has the role it is for");
 });
 
-const sources = import.meta.glob(
-  ["./**/*.ts", "../templates/src/kit/*.ts", "!./**/*.test.ts", "!./**/*.gen.ts"],
-  { query: "?raw", import: "default", eager: true },
-) as Record<string, string>;
+const sources = {
+  ...import.meta.glob("./**/*.ts", { query: "?raw", import: "default", eager: true }),
+  ...import.meta.glob("../templates/src/kit/*.ts", {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  }),
+} as Record<string, string>;
 
 test("every event the app writes down in its log has words, in each language", async () => {
   const events = new Set<string>();
   // What an audit line names itself: a text, or a choice between two.
-  for (const code of Object.values(sources))
+  for (const [file, code] of Object.entries(sources)) {
+    if (/\.(test|gen)\.ts$/.test(file)) continue;
     for (const [, said = ""] of code.matchAll(/\baction: ((?:[^,"{}]*"[a-z][a-z ,-]*")+)/g))
       for (const [, event = ""] of said.matchAll(/"([a-z][a-z ,-]*)"/g)) events.add(event);
+  }
   expect(events.size).toBeGreaterThan(45);
   for (const language of ["en", "sv"]) {
     const path: string = `../templates/src/kit/words/${language}.ts`;
