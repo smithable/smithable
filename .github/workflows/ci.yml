@@ -84,9 +84,15 @@ jobs:
       changed: ${{ steps.scope.outputs.changed }}
       lane: ${{ steps.scope.outputs.lane }}
       covers: ${{ steps.covers.outputs.range }}
+      main: ${{ steps.main.outputs.commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0 }
+      # A pull request's run is of its merge with main: the first parent is main as it was then.
+      - name: The commit of main this is built with
+        id: main
+        if: github.event_name == 'pull_request'
+        run: if git rev-parse -q --verify 'HEAD^2' >/dev/null; then echo "commit=$(git rev-parse 'HEAD^1')" >> "$GITHUB_OUTPUT"; fi
       - name: Full check or short run
         id: scope
         env:
@@ -675,6 +681,9 @@ jobs:
     timeout-minutes: 5
     permissions: {}
     steps:
+      # For scripts/main-state.mjs, which reads the name.
+      - name: Built with main ${{ needs.scope.outputs.main }}
+        run: "true"
       - name: Every job passed
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}

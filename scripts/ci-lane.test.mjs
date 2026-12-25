@@ -258,7 +258,8 @@ function report(name, results = {}, outputs = {}) {
       .replace(/\$\{\{ needs\.scope\.outputs\.(\w+) \}\}/, (_, n) => outputs[n] ?? "")
       .replace(/\$\{\{ github\.event_name \}\}/, outputs.event ?? "pull_request")
       .replace(/\$\{\{ github\.event\.pull_request\.head.* \}\}/, outputs.fork ?? "false");
-  const [step] = jobs[name].steps;
+  // The one that judges; `check` names the commit of main it was built with before it.
+  const step = jobs[name].steps.find((s) => s.env);
   const env = Object.fromEntries(Object.entries(step.env).map(([k, v]) => [k, value(v)]));
   assert.ok(!Object.values(env).join().includes("${{"));
   return bash(step.run, { ...env, GITHUB_STEP_SUMMARY: "/dev/null" }).status === 0;
