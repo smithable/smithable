@@ -101,7 +101,7 @@ const LINES: Record<string, number> = {
   "drawn-path.ts": 21,
   "file-address.ts": 27,
   "filter.ts": 69,
-  "format.ts": 313,
+  "format.ts": 317,
   "formats.ts": 32,
   "formula.ts": 187,
   "grounded.ts": 126,
