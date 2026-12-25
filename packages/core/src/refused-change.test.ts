@@ -191,3 +191,15 @@ test("a text with an alias that stands for nothing is refused in words, not a cr
   expect(found.map((d) => d.message).join("\n")).toContain("aliases");
   expect(found.every((d) => d.changed)).toBe(true);
 });
+
+test("a list or mapping left empty is placed where it stands on disk", () => {
+  const spec = `smithable: 0.1
+app: { name: Work }
+models:
+  Task: { fields: { title: string! } }
+`;
+  const args = { path: ["models", "Task"], value: null };
+  const [d] = problems(applyOperation({ spec }, "editSpec", args));
+  expect(d?.message).toBe('"models" must be a mapping of keys to values.');
+  expect(onDiskAt(spec, d as never)).toMatch(/^Task: /);
+});

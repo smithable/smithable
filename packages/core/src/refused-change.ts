@@ -71,12 +71,18 @@ function placeOf({ lines, value, places }: FileText, { line, column }: Diagnosti
   if (first === undefined) return undefined;
   const start = first + column - 1;
   if (start === 0) return { id: "", start, end: 0, value };
-  return places
-    .filter((p) => p.start <= start && start < p.end)
-    .reduce<Place | undefined>(
-      (best, p) => (best && best.end - best.start < p.end - p.start ? best : p),
-      undefined,
-    );
+  return (
+    places
+      // At its start, or inside a text; a key left with nothing after it holds no characters.
+      .filter(
+        (p) =>
+          p.start === start || (typeof p.value !== "object" && p.start <= start && start < p.end),
+      )
+      .reduce<Place | undefined>(
+        (best, p) => (best && best.end - best.start < p.end - p.start ? best : p),
+        undefined,
+      )
+  );
 }
 
 /** Whether something of what was there is not there now. */
@@ -117,9 +123,9 @@ function comparer(edited: Texts, before: Texts) {
       return { wrote: lacks(old.value, place.value), line: 1, column: 1 };
     const there = old.places.find((p) => p.id === place.id);
     if (!there || lacks(there.value, place.value)) return { wrote: true };
-    const { line, col } = old.lines.linePos(there.start);
     const within = (after.lines.lineStarts[d.line - 1] ?? 0) + d.column - 1 - place.start;
-    return { wrote: false, line, column: col + within };
+    const { line, col } = old.lines.linePos(there.start + within);
+    return { wrote: false, line, column: col };
   };
   const takesAway = () =>
     Object.keys(before).some(
