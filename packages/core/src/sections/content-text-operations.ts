@@ -1,3 +1,4 @@
+import { notText } from "../content/texts.js";
 import {
   ASSISTANT_TEXTS,
   BUSINESS_TEXTS,
@@ -6,7 +7,7 @@ import {
   sectionItemTexts,
 } from "../content.js";
 import { humanize, plural } from "../naming.js";
-import { type Operation, OperationError, refTo } from "../operation.js";
+import { type Editors, type Note, type Operation, OperationError, refTo } from "../operation.js";
 import { pageModel } from "../patterns.js";
 import { contentIn, put } from "./content-edit.js";
 
@@ -351,7 +352,68 @@ export const setItems: Operation<{
     const content = contentIn(editors, language);
     const path = ["pages", page, section, "items"];
     const kept = items.filter((item) => Object.values(item).some((v) => v.trim()));
+    const before = content.get(path);
     content.put(path, kept.length ? kept : undefined, { prune: 0 });
-    return [];
+    return content === editors.content ? translationsFollow(editors, path, before, kept) : [];
   },
 };
+
+/**
+ * The other languages match a section's items by their place, so each language's list is written
+ * again in the new order (languages.md §2): a text that is as before keeps its translation, a new
+ * or changed one is left empty, to be filled in.
+ */
+function translationsFollow(
+  { content, translations }: Editors,
+  path: string[],
+  before: unknown,
+  items: Record<string, string>[],
+): Note[] {
+  const old: Record<string, unknown>[] = Array.isArray(before) ? before : [];
+  // For each new item, the places it may have had: the one with most of its texts first, then its own.
+  const from = items.map((item, i) => {
+    const alike = (at: number) =>
+      Object.entries(item).filter(([key, text]) => text.trim() && old[at]?.[key] === text).length;
+    return [...old.keys()]
+      .filter(alike)
+      .sort((a, b) => alike(b) - alike(a) || Number(b === i) - Number(a === i));
+  });
+  const texts = items.map((item) =>
+    Object.entries(item).filter(([key, text]) => text.trim() && !notText(key, text)),
+  );
+  const moved: string[] = [];
+  const written: string[] = [];
+  for (const language of (content.get(["languages"]) as string[] | undefined) ?? []) {
+    const file = translations.get(language);
+    if (!file) continue;
+    const now = file.get(path);
+    const said: Record<string, unknown>[] = Array.isArray(now) ? now : [];
+    // Written before the app's own list was: its places are all there is to go by.
+    if (!old.length && said.length) continue;
+    const next = texts.map((entries, i) =>
+      Object.fromEntries(
+        entries.map(([key, text]) => {
+          const at = from[i]?.find((j) => old[j]?.[key] === text && said[j]?.[key]);
+          const word = at === undefined ? "" : (said[at]?.[key] as string);
+          if (word && at !== i && !moved.includes(language)) moved.push(language);
+          return [key, word];
+        }),
+      ),
+    );
+    file.put(path, next.length ? next : undefined, { prune: 0 });
+    written.push(language);
+  }
+  const fresh = texts.flatMap((entries, i) =>
+    entries.filter(([key, text]) => !from[i]?.some((j) => old[j]?.[key] === text)),
+  ).length;
+  return [
+    ...(moved.length ? [{ note: `the texts in ${moved.join(", ")} moved with their items` }] : []),
+    ...(fresh && written.length
+      ? [
+          {
+            note: `${fresh} new ${fresh === 1 ? "text is" : "texts are"} left empty in ${written.join(", ")}, to be translated`,
+          },
+        ]
+      : []),
+  ];
+}
