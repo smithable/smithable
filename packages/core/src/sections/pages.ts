@@ -354,10 +354,18 @@ function readPage(
     } else if (key === "actions") {
       const listed = readNameList(ctx, value, `the actions of ${where}`);
       for (const { name, at } of listed) {
+        if (actionNodes.has(name)) {
+          ctx.error(
+            at,
+            "duplicate-action",
+            `"${name}" is listed twice in the actions of ${where}.`,
+          );
+          continue;
+        }
         ctx.reference("action", name, at);
         actionNodes.set(name, at);
       }
-      actions = listed.map(({ name }) => name);
+      actions = [...actionNodes.keys()];
     } else if (key === "search") {
       search = readNameList(ctx, value, `the search of ${where}`);
     } else if (key === "filters") {

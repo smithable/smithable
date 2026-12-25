@@ -126,11 +126,9 @@ function readOnboarding(
   const model = parsed.models?.find((m) => m.name === modelName);
   const steps: OnboardingStep[] = [];
   for (const step of mapEntries(ctx, stepsEntry.value, `the steps of ${onboardingWhere}`) ?? []) {
-    const fields = readNameList(
-      ctx,
-      step.value,
-      `step "${step.key}" of ${onboardingWhere}`,
-    ).flatMap(({ name, at }) => {
+    const stepWhere = `step "${step.key}" of ${onboardingWhere}`;
+    const listed = new Set<string>();
+    const fields = readNameList(ctx, step.value, stepWhere).flatMap(({ name, at }) => {
       const field = model?.fields.find((f) => f.name === name);
       if (model && !field) {
         ctx.error(
@@ -152,6 +150,11 @@ function readOnboarding(
         );
         return [];
       }
+      if (listed.has(name)) {
+        ctx.error(at, "duplicate-field", `"${name}" is listed twice in ${stepWhere}.`);
+        return [];
+      }
+      listed.add(name);
       return [name];
     });
     steps.push({ name: step.key, fields });

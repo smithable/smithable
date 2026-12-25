@@ -224,6 +224,42 @@ export function parseDefault(type: FieldType, raw: FieldValue): Result<FieldValu
   }
 }
 
+/**
+ * What a formula example's value for a field should have been ("a whole number"), or undefined
+ * when it fits. Stricter than a default, which is read from text: the value goes into the app's
+ * test as it is written, so "10" in quotes is not a number. An empty text is a blank date, choice
+ * or text, as formulas give it; a computed int is whatever number its formula gives.
+ */
+export function exampleKind(field: FieldIR, value: FieldValue): string | undefined {
+  const unless = (fits: boolean, kind: string) => (fits ? undefined : kind);
+  const text = typeof value === "string" ? value : undefined;
+  if (field.type.kind === "choice")
+    return unless(
+      text === "" || (text !== undefined && field.type.values.includes(text)),
+      `one of ${field.type.values.join(", ")}`,
+    );
+  switch (valueTypeOf(field)) {
+    case "number":
+      return field.type.kind === "scalar" && field.type.name === "int" && !field.formula
+        ? unless(Number.isInteger(value), "a whole number")
+        : unless(Number.isFinite(value), "a number");
+    case "bool":
+      return unless(typeof value === "boolean", "true or false");
+    case "date":
+      return unless(text === "" || isDate(text ?? ""), "a date like 2026-09-01");
+    case "datetime":
+      // A plain date is the start of its day, as in a formula; parts of a second are the app's own.
+      return unless(
+        text === "" || isDate(text ?? "") || isDateTime((text ?? "").replace(/\.\d+/, "")),
+        "a date and time like 2026-09-01T09:30",
+      );
+    case "text":
+      return unless(text !== undefined, "a text, in quotes");
+    default:
+      return undefined;
+  }
+}
+
 function isDate(text: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
   const date = new Date(`${text}T00:00:00Z`);
