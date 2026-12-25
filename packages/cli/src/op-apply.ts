@@ -80,7 +80,7 @@ import {
 } from "./op-files.js";
 import type { OpFlags } from "./op-flags.js";
 import { type FilesPlan, type PlanBuilder, planResult } from "./op-plan.js";
-import { beginOp, endOp, keepFailed, recoverCutOff } from "./op-recovery.js";
+import { beginOp, endOp, keepFailed, recoverCutOff, stillCutOff } from "./op-recovery.js";
 import { followInSamples } from "./op-samples.js";
 import { currentHashes, placedRealistic, placeStyle, reseedPictures } from "./picture-style.js";
 import { loadPlugins } from "./plugins.js";
@@ -238,6 +238,8 @@ export async function applyAndCheckpoint(
   // Recover the prior authored operation before evaluating drift against its generation lock.
   const recovered = name === "applyTheme" ? undefined : recoverCutOff(dir);
   if (recovered) io.err(recovered);
+  // Not put back whole: this change would go on from files and a database that do not belong together.
+  if (name !== "applyTheme" && stillCutOff(dir)) return 1;
   if (replacesFile && recovered && !resumedRuntime && projectRevision(dir) !== requestedRevision) {
     io.err("The project changed during recovery. Reload the file before saving.\n");
     return 1;
@@ -674,14 +676,27 @@ export async function applyAndCheckpoint(
     }
     // A tree that had someone's edits at the start keeps what it kept before (staged ones).
     const discarded = discardChanges(dir, startedClean);
-    if (snapshot) restoreDatabase(dir, id);
-    if (prepared) dropImport(dir, id);
-    if (discarded && flags.outcome) flags.outcome.rolledBack = true;
+    let ahead: string | undefined;
+    try {
+      if (snapshot) restoreDatabase(dir, id);
+    } catch (error) {
+      // The marker stays, so that the next change puts the database back before anything else.
+      leftAsIs = true;
+      ahead = error instanceof Error ? error.message : String(error);
+    }
+    if (prepared && !ahead) dropImport(dir, id);
+    if (discarded && !ahead && flags.outcome) flags.outcome.rolledBack = true;
     // Before the failure's own line, which stays the last: a report takes that one.
     if (kept)
       io.err(
         `The project's files as they were when the change failed, with anything else written meanwhile, are kept in ${kept} (git show ${kept}:<file>).\n`,
       );
+    if (ahead) {
+      io.err(
+        `${message} The development database could not be put back (${ahead}), so it is ahead of the files. ${began ? "The next change tries again." : `From before the change it is the snapshot ${id}.`}\n`,
+      );
+      return FAILED;
+    }
     io.err(
       discarded
         ? `${message} Nothing was changed.\n`
