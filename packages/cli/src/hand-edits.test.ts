@@ -177,7 +177,9 @@ test("a required field with no default is asked about while the records are only
   expect(said).toContain("--yes");
   // A default worked out as a record is made gives the ones already there nothing.
   const late = await add("datetime! = NOW()");
-  expect(late).toContain("worked out as a record is made, does not reach the records already there");
+  expect(late).toContain(
+    "worked out as a record is made, does not reach the records already there",
+  );
   expect(late).toContain("give it a fixed default");
   // Said yes to, optional, or with a default: on to the writing, where this test stops it.
   expect(await add("string!", true)).toContain("before this request could write");
