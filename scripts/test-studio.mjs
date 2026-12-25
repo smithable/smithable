@@ -2199,7 +2199,9 @@ try {
       await preview
         .locator("html[data-sm-selecting]")
         .waitFor({ state: "attached", timeout: 60000 * P });
-      const header = (field) => preview.locator(`th[data-sm-concept="field:Customer.${field}"]`);
+      // The column's heading: a row is headed too, by the cell with the record's name.
+      const header = (field) =>
+        preview.locator(`th[data-sm-part="column"][data-sm-concept="field:Customer.${field}"]`);
       // A drag that lands while the preview is still reloading after the step before, or one
       // Playwright's HTML5 drag drops, makes no change: tried once more before failing.
       const moved = last.getByText("in the customers table").first();
@@ -2248,7 +2250,9 @@ try {
           if (i > 12 * P) throw new Error("the click selected nothing");
         }
       };
-      const email = preview.locator('th[data-sm-concept="field:Customer.email"]');
+      const email = preview.locator(
+        'th[data-sm-part="column"][data-sm-concept="field:Customer.email"]',
+      );
       await choose(email, () => email.click({ timeout: 60000 * P }));
       // Selected, it takes the keys (focused, as a click leaves it).
       await email.press("Alt+ArrowRight");
