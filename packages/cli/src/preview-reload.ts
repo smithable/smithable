@@ -25,6 +25,7 @@ function ownMaps<T extends object>(original: T, filled: boolean): T {
 
 /** The parts of Vite's dev server the plugin uses. */
 export interface DevServer {
+  config?: { plugins?: readonly { name: string; watchChange?: unknown }[] };
   watcher: { on(event: string, listener: (file: string) => void): void };
   /** Node's HTTP server under the dev server; none in middleware mode. */
   httpServer?: UpgradeServer | null;

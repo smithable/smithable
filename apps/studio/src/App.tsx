@@ -1277,6 +1277,8 @@ export function App() {
   const [previewUp, setPreviewUp] = useState(false);
   // The preview's page has said it is there: the overlay's way out (smith-first.md §12.1).
   const [previewRuns, setPreviewRuns] = useState(false);
+  // It did not come after its tries: the overlay offers Studio without it (T5409).
+  const [previewStuck, setPreviewStuck] = useState(false);
   useEffect(() => {
     if (previewRuns) return;
     const ready = (e: MessageEvent) => {
@@ -1627,7 +1629,8 @@ export function App() {
   // Show me the app (or Enter on the last part) walks through the preview after; Skip does not.
   const closeOverlay = (walkAfter = false) => {
     if (layer !== "overlay") return;
-    walkWanted.current = walkAfter && !narrow;
+    // With no preview there is nothing to walk through.
+    walkWanted.current = walkAfter && previewRuns && !narrow;
     if (project) finishOnboarding("welcome", projectKey);
     show.stop();
     setPanelOpen(true);
@@ -1850,6 +1853,7 @@ export function App() {
         stage={stage}
         show={show}
         previewRuns={previewRuns}
+        previewStuck={previewStuck}
         onClose={() => closeOverlay(true)}
         peopleRunning={people?.running}
         guiding={guiding && !guideBlocked}
@@ -2594,6 +2598,7 @@ export function App() {
                     version={previewVersion.version}
                     quiet={previewVersion.quiet}
                     onQuietReady={keptLookReady}
+                    onStuck={setPreviewStuck}
                     updating={updating || busy}
                     checkingRuntime={checkingRuntime}
                     runtimeProgress={runtimeProgress}
@@ -3001,7 +3006,7 @@ export function App() {
               onNext={() =>
                 show.said >= briefParts.length
                   ? // An open question of the last part is answered before the app is shown.
-                    previewRuns &&
+                    (previewRuns || previewStuck) &&
                     !assumptions.some(
                       (a) =>
                         asksIn(briefParts.at(-1), a, briefParts[0]) &&
