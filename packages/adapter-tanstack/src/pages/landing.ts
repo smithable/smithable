@@ -75,6 +75,13 @@ const filmTag = (film: ContentFilm) => {
   return `<Film src=${attr(`/${src}`)}${smaller ? ` smaller=${attr(`/${smaller}`)}` : ""}${film.generated ? " generated" : ""}${film.kind ? ` kind=${attr(film.kind)}` : ""} framed={framed} />`;
 };
 
+/** The one value a condition leaves a choice field, when it leaves only one. */
+const onlyValue = (where: Condition | undefined, field: string): string | undefined => {
+  const wanted = where?.[field];
+  const [value, more] = Array.isArray(wanted) ? wanted : [wanted];
+  return typeof value === "string" && more === undefined ? value : undefined;
+};
+
 /** A picture's files by width for the browser to choose from: its copies, and itself when its width is known. */
 const srcSetOf = (image: ContentImage) =>
   image.widths &&
@@ -613,7 +620,15 @@ ${values.join("\n")}
         const summary = model.fields.find(
           (f) => f.type.kind === "scalar" && f.type.name === "text",
         );
-        const choice = model.fields.find((f) => f.type.kind === "choice");
+        const firstChoice = model.fields.find((f) => f.type.kind === "choice");
+        // A badge tells the cards apart: none where the section's own condition fixes its value and
+        // its title says what they are ("Recently resolved"); without a title, only the badge does.
+        const choice =
+          firstChoice && own.title && onlyValue(section.where, firstChoice.name)
+            ? undefined
+            : firstChoice;
+        // Every record visitors read has this value: said of the others only, which roles may see.
+        const usual = choice && onlyValue(auth.public.readWhere[model.name], choice.name);
         // Its first amount of money, stored or computed: for a thing for sale, its price.
         const money = model.fields.find((f) => f.type.kind === "scalar" && f.type.name === "money");
         // A week places each card under its day (A 215): `by`, else the model's first date.
@@ -707,13 +722,15 @@ ${values.join("\n")}
         if (mark) imports.add("#/kit/show-window", "windowMark");
         if (fromWord) imports.add(n.module, n.ui);
         const choiceBadge = choice
-          ? `${n.ui}.fields.find((f) => f.name === ${JSON.stringify(choice.name)})?.choices?.find((c) => c.value === row.${choice.name})?.label`
+          ? `${usual ? `row.${choice.name} === ${JSON.stringify(usual)} ? undefined : ` : ""}${n.ui}.fields.find((f) => f.name === ${JSON.stringify(choice.name)})?.choices?.find((c) => c.value === row.${choice.name})?.label`
           : undefined;
         const choiceTone =
           tones && Object.keys(tones).length
             ? `(${literal(tones)} as Record<string, "success" | "warning" | "danger">)[row.${choice?.name}]`
             : undefined;
-        const badge = mark ? `${mark} ?? ${choiceBadge ?? "undefined"}` : choiceBadge;
+        const badge = mark
+          ? `${mark} ?? ${usual ? `(${choiceBadge})` : (choiceBadge ?? "undefined")}`
+          : choiceBadge;
         const tone = mark ? `${mark} ? "warning" : ${choiceTone ?? "undefined"}` : choiceTone;
         const cards = `data[${JSON.stringify(section.name)}]`;
         const closed = refusable(model.name);
