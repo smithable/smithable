@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { expect, test, vi } from "vitest";
-import { Column, eq, idsWhere, type SQL, Table } from "./test-drizzle.js";
+import { Column, eq, idsWhere, type SQL, Table, withFold } from "./test-drizzle.js";
 
 vi.mock("drizzle-orm", () => import("./test-drizzle.js"));
 
@@ -19,6 +19,7 @@ const kit = (await import(path)) as {
 };
 
 const database = new DatabaseSync(":memory:");
+await withFold(database);
 database.exec(`
   create table users (id text primary key, name text);
   insert into users values ('u1', 'Maja Berg'), ('u2', 'Olle Ek'), ('u3', 'Maja Lund');
