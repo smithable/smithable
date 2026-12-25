@@ -767,7 +767,7 @@ function LandingLayoutView({
                 over === "dark"
                   ? "from-black/60 to-transparent max-lg:from-black/65 max-lg:via-black/65"
                   : over === "paper"
-                    ? "-bottom-8 from-(--paper) via-(--paper) via-[3.5rem] to-transparent [--paper:color-mix(in_oklab,var(--background)_calc(var(--paper-strength,1)*100%),transparent)]"
+                    ? "-bottom-8 from-(--paper) via-(--paper) via-[calc(100%_-_2rem)] max-lg:via-[calc(100%_-_2rem)] to-transparent [--paper:color-mix(in_oklab,var(--background)_calc(var(--paper-strength,1)*100%),transparent)]"
                     : "from-primary to-primary/0 max-lg:via-primary dark:from-(--cover-wash,var(--background)) dark:to-transparent dark:max-lg:via-(--cover-wash,var(--background))",
                 clear ? "opacity-100" : "opacity-0",
               )}
