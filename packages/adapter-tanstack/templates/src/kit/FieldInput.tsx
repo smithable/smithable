@@ -2,7 +2,7 @@
 import { Button } from "#/components/ui/button";
 import { Checkbox, Input, NativeSelect, Textarea } from "#/components/ui/input";
 import { Combobox } from "./Combobox";
-import { readNumber } from "./format";
+import { readNumber, toInput } from "./format";
 import type { FieldUi, Options } from "./model";
 import { w } from "./words";
 
@@ -237,6 +237,7 @@ export function FieldInput({
     <Input
       {...common}
       type={inputTypes[field.kind] ?? "text"}
+      min={field.earliest && String(toInput(field, field.earliest, timeZone))}
       inputMode={numeric ? (field.kind === "int" ? "numeric" : "decimal") : undefined}
       value={text}
       onChange={(e) => onChange(e.target.value)}

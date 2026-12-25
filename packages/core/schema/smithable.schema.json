@@ -2861,6 +2861,14 @@
                 "type": "integer",
                 "minimum": 0,
                 "description": "Minutes from now to the earliest time a customer may want the order."
+              },
+              "wanted": {
+                "type": "string",
+                "description": "The date-and-time field in \"ask\" that is when the order is wanted, when there are several: it is held to \"lead\" and \"hours\"; none for no such field."
+              },
+              "group": {
+                "type": "string",
+                "description": "The choice field of \"from\" the page shows its records under, when it has several (else its first); none for one list."
               }
             }
           },

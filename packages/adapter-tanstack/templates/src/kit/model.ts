@@ -46,6 +46,8 @@ export interface FieldUi {
   /** Bounds for numbers (a slider or stepper needs them). */
   min?: number;
   max?: number;
+  /** A date-time's earliest moment (an ISO time), where the browser's picker starts. */
+  earliest?: string;
   /** How the field is entered, when the ux file chose one (docs/design/look.md §1.1). */
   control?: "slider" | "stepper" | "radio" | "select" | "combobox" | "textarea" | "switch";
   /** Filled by the app (its default, an action, code): the form never shows it (record-rules.md §1). */

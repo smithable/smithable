@@ -1,0 +1,8 @@
+id: order-page-holds
+title: An order page took an order wanted at a time already past, too soon or outside its hours, showed the prices it was opened with on the confirmation, and lost what was chosen when the visitor went back.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [page:order]
+migration: none
