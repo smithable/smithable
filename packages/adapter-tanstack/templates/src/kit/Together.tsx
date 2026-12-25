@@ -1,7 +1,7 @@
 // Smithable app kit: deleting a record that other records point to (docs/design/delete-together.md).
 // The server refuses with the facts; the dialog here says what would go with it to the trash
 // and offers to move them all, or says why it cannot be deleted.
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { type InUse, inUseFacts } from "./refusal";
@@ -42,18 +42,19 @@ export function TogetherDialog({
   const list = listOf(facts);
   const n = facts.with.reduce((sum, e) => sum + (e.count ?? 2), 0);
   const dialog = useRef<HTMLDialogElement>(null);
+  const title = useId();
   // Shown as soon as the facts are there; Escape closes it.
   useEffect(() => dialog.current?.showModal(), []);
   return (
     <dialog
       ref={dialog}
       data-part="together"
-      aria-labelledby="together-title"
+      aria-labelledby={title}
       className="m-auto w-[calc(100%-2.5rem)] max-w-md rounded-lg border bg-card p-0 text-card-foreground backdrop:bg-black/50"
       onClose={onClose}
     >
       <Card className="space-y-4 border-0 p-card shadow-none">
-        <h2 id="together-title" className="text-lg font-semibold">
+        <h2 id={title} className="text-lg font-semibold">
           {facts.together ? w.moveToTrashAsk(what) : w.cannotDeleteUsed(facts.title, list)}
         </h2>
         <div className="space-y-2 text-muted-foreground">

@@ -5,7 +5,6 @@ import { humanize, LANGUAGES, pageModel } from "@smithable/core";
 import { useId } from "react";
 import type { Project } from "../api";
 import type { Spec } from "../engine";
-import { ICON_CHOICES } from "../properties";
 import { Select } from "../ui";
 import type { Run } from "./ChangeForms";
 import { StyleRules } from "./StyleRules";
@@ -26,6 +25,31 @@ export const LANGUAGE_NAMES: Record<(typeof LANGUAGES)[number], string> = {
   en: "English",
   sv: "Svenska",
 };
+
+/** Icons a page may have in the menu; "auto" picks one from its records. */
+const ICON_CHOICES = [
+  "auto",
+  "users",
+  "user",
+  "file",
+  "receipt",
+  "cart",
+  "package",
+  "calendar",
+  "layers",
+  "book",
+  "briefcase",
+  "building",
+  "chart",
+  "clipboard",
+  "home",
+  "mail",
+  "settings",
+  "star",
+  "tag",
+  "truck",
+  "list",
+];
 
 const TONE_CHOICES: [string, string][] = [
   ["neutral", "Gray (neutral)"],

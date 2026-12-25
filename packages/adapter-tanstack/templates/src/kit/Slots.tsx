@@ -3,7 +3,7 @@
 // first day with any chosen at first. Who (or anyone, when the form leaves it empty) and how long
 // come from the form; a time chosen for anyone sets who in the form too. The server checks the
 // time again where the record is written. To change it, copy this file into src/custom/components/.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { cn } from "#/lib/utils";
 import type { FieldControlProps } from "./model";
@@ -172,6 +172,14 @@ export function CancelOwn({
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
+  // The button and its question replace each other, and the focus goes along: to the answer that
+  // changes nothing, so Enter pressed twice cancels nothing, and back.
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const keepButton = useRef<HTMLButtonElement>(null);
+  const ask = (on: boolean) => {
+    setAsking(on);
+    requestAnimationFrame(() => (on ? keepButton : cancelButton).current?.focus());
+  };
   useEffect(() => {
     load({ data: id }).then(setState, () => setState(null));
   }, [id, load]);
@@ -204,12 +212,18 @@ export function CancelOwn({
           <Button type="button" variant="destructive" disabled={busy} onClick={run}>
             {w.yesCancelIt}
           </Button>
-          <Button type="button" variant="outline" disabled={busy} onClick={() => setAsking(false)}>
+          <Button
+            ref={keepButton}
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={() => ask(false)}
+          >
             {w.keepIt}
           </Button>
         </div>
       ) : (
-        <Button type="button" variant="outline" onClick={() => setAsking(true)}>
+        <Button ref={cancelButton} type="button" variant="outline" onClick={() => ask(true)}>
           {w.cancelBooking}
         </Button>
       )}

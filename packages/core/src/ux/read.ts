@@ -11,6 +11,7 @@ import {
   readString,
 } from "../context.js";
 import type { FieldIR, ModelIR, ScalarType, SpecIR } from "../ir.js";
+import { article } from "../naming.js";
 import { didYouMean } from "../suggest.js";
 
 export const READ_KEYS = [
@@ -313,7 +314,7 @@ export function readReading(
     ctx.warning(
       partsAt,
       "parts-without-rule",
-      `Visitors may read only some ${model.name} records, but every ${target.name}: the parts of a ${model.name} they may not read can be read by other ways into the app.`,
+      `Visitors may read only some ${model.name} records, but every ${target.name}: the parts of ${article(model.name)} they may not read can be read by other ways into the app.`,
       `Give ${target.name} a "where" of its own under "public: read" in smithable.auth.yml.`,
     );
   return read;

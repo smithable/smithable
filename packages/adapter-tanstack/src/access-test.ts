@@ -1301,6 +1301,21 @@ ${cases.join("\n")}
     // A merge (intents.md §3): two of the viewer's own records, merged by whoever its rule lets.
     // A split needs records of a list to pick: its rule is core's, its run the app's flows.
     if (action.split) continue;
+    // What it makes, and who makes one without paying where it is paid for when it is made
+    // (payments.md §4.7): anyone else is refused, though the action is theirs to run.
+    const made = [
+      ...(action.copy || action.merge?.into === "new" ? [model] : []),
+      ...(action.with ?? []).map((name) => {
+        const { type } = model.fields.find((f) => f.name === name) as FieldIR;
+        return modelNamed(ir, (type as { model: string }).model);
+      }),
+      ...(action.add ?? []).map((add) => modelNamed(ir, add.model)),
+    ];
+    const mayMake = (role: string | null) =>
+      made.every(
+        (m) =>
+          !m.heldByPayment || (role !== null && modelAccess(m, auth).write.roles.includes(role)),
+      );
     if (action.merge) {
       // Every field the merge asks about decided: the kept record's (a missing one is refused).
       const choices = literal(
@@ -1329,7 +1344,7 @@ ${roles
       : "";
     return `  test(${JSON.stringify(role === null ? "a visitor who has not signed in" : role)}, async () => {
     const viewer = ${role === null ? "null" : `signedIn(${JSON.stringify(role)})`};
-${pairOf(role === null ? (signedIn ? "stranger.id" : "null") : "viewer.id")}${oneRow}    expect(await can(() => ${run}(viewer, [one.id, two.id], ${choices}))).toBe(${mayMerge});
+${pairOf(role === null ? (signedIn ? "stranger.id" : "null") : "viewer.id")}${oneRow}    expect(await can(() => ${run}(viewer, [one.id, two.id], ${choices}))).toBe(${mayMerge && mayMake(role)});
   });`;
   })
   .join("\n\n")}
@@ -1397,8 +1412,8 @@ ${pairOf(role === null ? (signedIn ? "stranger.id" : "null") : "viewer.id")}${on
         allowed.owner &&
         (!allowed.among || allowed.among.includes(role)) &&
         mayAdd(role);
-      const othersOk = can.readOthers && listed;
-      const ownOk = can.readOwn && (listed || asOwner);
+      const othersOk = can.readOthers && listed && mayMake(role);
+      const ownOk = can.readOwn && (listed || asOwner) && mayMake(role);
       return `  test(${JSON.stringify(role === null ? "a visitor who has not signed in" : role)}, async () => {
     const viewer = ${viewer};
 ${counter}    const others = insert${model.name}(${signedIn ? "stranger.id" : "null"}, ${values});
@@ -1421,7 +1436,9 @@ ${othersOk ? "" : unchanged("others")}${role !== null && !ownOk ? unchanged("own
         : typeof wanted === "boolean"
           ? !wanted
           : undefined;
-    const runner = roles.find((role) => role !== null && allowed.roles.includes(role));
+    const runner = roles.find(
+      (role) => role !== null && allowed.roles.includes(role) && mayMake(role),
+    );
     // A role that runs the action without changing everyone's records leaves the record its
     // owner's: running it never hands the record over (T819).
     const nonWriter = roles.find(

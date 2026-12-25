@@ -151,7 +151,9 @@ test("where its port is taken, Studio ends with nothing of the app's started", a
   try {
     const { port } = other.address() as AddressInfo;
     const options = { host: "127.0.0.1", insecure: true };
-    await expect(studio(dir, captureIo(), port, options)).rejects.toThrow("EADDRINUSE");
+    const io = captureIo();
+    expect(await studio(dir, io, port, options)).toBe(1);
+    expect(io.stderr).toContain(`Port ${port} is taken by another program.`);
     await new Promise((done) => setTimeout(done, 1000));
     expect(existsSync(started)).toBe(false);
   } finally {

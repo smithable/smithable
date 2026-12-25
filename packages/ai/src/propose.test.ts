@@ -191,6 +191,31 @@ describe("proposeChange", () => {
     expect(proposal.usage).toHaveLength(2);
   });
 
+  test("the repair hears the errors with their hints, and no warning beside them", async () => {
+    const wrong = {
+      kind: "operations",
+      operations: [{ op: "addField", args: { model: "Customer", field: "mobile", type: "Ordr" } }],
+    };
+    const model = scripted([wrong, addPhone]);
+    // An example administrator is a warning in every project of this kind.
+    await propose("Sales people keep asking where to put a customer's mobile", [model]);
+    const told = model.prompts[1]?.split("It cannot be applied: ")[1]?.split("\n")[0];
+    expect(told).toBe(
+      'addField: addField would make smithable.yml invalid. There is no model named "Ordr". Did you mean "Order"?',
+    );
+  });
+
+  test("a request no model could do says the errors without the hints", async () => {
+    const wrong = {
+      kind: "operations",
+      operations: [{ op: "addField", args: { model: "Customer", field: "mobile", type: "Ordr" } }],
+    };
+    const model = scripted(Array(6).fill(wrong));
+    expect(
+      await propose("Sales people keep asking where to put a customer's mobile", [model]),
+    ).toMatchObject({ kind: "failed", message: expect.stringMatching(/named "Ordr"\.$/) });
+  });
+
   test("when a tier cannot do it, the next tier gets the same request; costs add up", async () => {
     const local = scripted(["not json"]);
     const hosted = scripted([addPhone], {
@@ -501,6 +526,12 @@ describe("small talk (A 151)", () => {
     expect(system).toContain("also for a greeting, thanks or other small talk");
     expect(system).toContain('Never answer "none" to small talk.');
   });
+});
+
+test("the models are told that a year is text, unless it is a number to the app (T4755)", () => {
+  const { system } = promptFor({ tier: "local" }, buildContext(index, "Add the year it was built"));
+  expect(system).toContain("A year on its own is a string");
+  expect(system).toContain("unless a formula calculates with it or it is held within bounds");
 });
 
 test("a question's context leaves out the operations, and keeps the custom code after them", () => {

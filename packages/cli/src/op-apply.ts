@@ -33,7 +33,7 @@ import {
   validateUx,
   verificationBefore,
 } from "@smithable/core";
-import { conversionFills, conversions, defaultFills, requiredMisfits } from "./convert-fields.js";
+import { conversionFills, conversions, requiredFills, requiredMisfits } from "./convert-fields.js";
 import { movedInList, ownTaken } from "./custom-code.js";
 import {
   endSessions,
@@ -85,6 +85,7 @@ import { ProjectWrites } from "./project-writes.js";
 import { RULE_BASELINE, recordRules } from "./rules.js";
 import { runtimeContinues, runtimeMatches, runtimePreflight } from "./runtime-preflight.js";
 import { themeTransaction } from "./theme-transaction.js";
+import { trashMayLose, trashStillNeeded } from "./trash-off.js";
 import { changeTree, type TreeChange } from "./tree-files.js";
 import {
   browserNotRun,
@@ -438,7 +439,10 @@ export async function applyAndCheckpoint(
   // they keep their values until edited, when the new bounds apply.
   for (const says of outsideBounds(dir, before, after))
     v.consequences.push({ about: "records", says, undo: "full" });
-  const blocker = required ?? choicesInUse(dir, before, after, result.effects);
+  const blocker =
+    required ??
+    trashStillNeeded(dir, before, result.effects) ??
+    choicesInUse(dir, before, after, result.effects);
   lap("required but empty");
   if (blocker) {
     setCheck(v, "spec", "passed", "The spec and its companion files have no errors.");
@@ -839,7 +843,7 @@ export async function applyAndCheckpoint(
       values,
       models,
       converts: conversions(before, after, names),
-      fill: [...conversionFills(before, after, names), ...defaultFills(before, after, names)],
+      fill: [...conversionFills(before, after, names), ...requiredFills(before, after, names)],
       apply: true,
     } as MigrationPlan;
     const code = await generate(dir, io, {
@@ -902,7 +906,7 @@ export async function applyAndCheckpoint(
           : [],
       ),
     );
-    for (const e of result.effects) if (e.kind === "remove-trash") mayLose.add(e.model);
+    for (const key of trashMayLose(before, result.effects)) mayLose.add(key);
     for (const key of [...lost, ...asks.map((a) => a.key)]) mayLose.add(key);
     const data = dataCheck(
       countedBefore,

@@ -65,6 +65,7 @@ export function readModels(
         `the fields of ${where}`,
         spec.fields.map((f) => f.name),
         "field",
+        spec.name,
       )) {
         const fieldWhere = `field "${model.key}.${field.key}"`;
         const specField = spec.fields.find((f) => f.name === field.key);

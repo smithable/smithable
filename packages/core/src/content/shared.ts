@@ -10,6 +10,8 @@ export function named(
   what: string,
   known: string[],
   kind: string,
+  /** What has the names, when it is not the file itself: the model of a field. */
+  owner?: string,
 ): Entry[] {
   const entries = mapEntries(ctx, node, what) ?? [];
   return entries.filter((entry) => {
@@ -17,7 +19,9 @@ export function named(
     ctx.error(
       entry.keyNode,
       `unknown-${kind}`,
-      `There is no ${kind} named "${entry.key}" in smithable.yml.`,
+      owner
+        ? `${owner} has no ${kind} named "${entry.key}".`
+        : `There is no ${kind} named "${entry.key}" in smithable.yml.`,
       didYouMean(entry.key, known),
     );
     return false;
