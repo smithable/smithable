@@ -4,6 +4,7 @@
 
 import type { Language } from "@smithable/core";
 import { questionsNote } from "./language.js";
+import { asksForm } from "./promises.js";
 import { completeJson, type Provider, type Usage } from "./provider.js";
 
 export interface Question {
@@ -16,6 +17,11 @@ export interface Clarification {
   /** The starter chosen as the example, when the model chose one that exists. */
   starter?: string;
   questions: Question[];
+  /**
+   * Every form the description names is the owner's own people's to send, as the model read it.
+   * It only takes back a promise of a form for visitors (unkeptPromises), never makes one.
+   */
+  teamSendsForm?: true;
   usage: Usage[];
   /** Why the model gave no questions, when its call failed (a timeout, say): shown, not hidden. */
   failure?: string;
@@ -26,12 +32,35 @@ The description may be in any language: judge it by what the app is, never by wh
 Two jobs: pick the starter that is the best example for this description, and ask at most three short questions, only about what changes the app's shape and the description leaves open: who uses it (only the person, a team, anyone on the internet), what visitors may see without signing in, what the main kinds of records are and what they hold. Read the description closely first: what it already says is settled, and asking it again is a mistake (if it says only the team posts, never ask who may post). Never ask about looks, colors or names. Give each question two to four suggested answers. When the description already says enough, ask nothing. Pick a starter only when its main records are what this app is mainly about (people reserving times: a booking starter; a team's customers and their orders: a CRM; invoices and payments; things people list for others to find; services and their incidents); a shared detail is not a match (a car log is not a status page, a museum's collection is not a marketplace). When no starter's main records are the app's, the answer is "records".
 Answer with JSON only: {"starter": "<name>", "questions": [{"question": "...", "options": ["...", "..."]}]}.`;
 
-const schema = (starters: string[]) => ({
+/** Asked too where the description names a form, so that no other description is asked anything more. */
+const WHO_SENDS = `
+A third job, before the questions: "senders" lists everyone the description says fills in or sends a contact form, enquiry, feedback or request for a quote, each on their own, in its words. "side" is "team" for people who belong to the owner's own side, whatever they are called, and "outside" for anybody else (visitors, customers, the public). Who only looks at something, or only asks or helps others to send it, is no sender. When it names a form and does not say who sends it, the list is one sender, "anyone", "outside".
+Answer with it too: {"starter": "<name>", "senders": [{"who": "...", "side": "team" | "outside"}], "questions": [...]}.`;
+
+const SENDERS = {
+  type: "array",
+  items: {
+    type: "object",
+    required: ["who", "side"],
+    additionalProperties: false,
+    properties: {
+      who: { type: "string" },
+      side: { type: "string", enum: ["team", "outside"] },
+    },
+  },
+};
+
+/** Every sender is the team's; no list, an empty one or anything else in it says nothing. */
+const allTeam = (senders: unknown): boolean =>
+  Array.isArray(senders) && senders.length > 0 && senders.every((s) => s?.side === "team");
+
+const schema = (starters: string[], form: boolean) => ({
   type: "object",
-  required: ["starter", "questions"],
+  required: ["starter", ...(form ? ["senders"] : []), "questions"],
   additionalProperties: false,
   properties: {
     starter: { type: "string", enum: starters },
+    ...(form ? { senders: SENDERS } : {}),
     questions: {
       type: "array",
       maxItems: 3,
@@ -71,12 +100,13 @@ export async function clarifyProject(options: {
     )
     .join("\n");
   const user = `Description: ${options.description}${questionsNote(options.description, options.askIn)}\n\nStarters:\n${list}`;
+  const form = asksForm(options.description);
   try {
     const answer = (await completeJson(
       provider,
-      { system: SYSTEM, user, schema: schema(names) },
+      { system: form ? SYSTEM + WHO_SENDS : SYSTEM, user, schema: schema(names, form) },
       usage,
-    )) as { starter?: unknown; questions?: unknown };
+    )) as { starter?: unknown; senders?: unknown; questions?: unknown };
     const starter =
       typeof answer.starter === "string" && names.includes(answer.starter)
         ? answer.starter
@@ -92,7 +122,12 @@ export async function clarifyProject(options: {
               .slice(0, 4),
           }))
       : [];
-    return { ...(starter ? { starter } : {}), questions, usage };
+    return {
+      ...(starter ? { starter } : {}),
+      questions,
+      ...(form && allTeam(answer.senders) ? { teamSendsForm: true as const } : {}),
+      usage,
+    };
   } catch (error) {
     return {
       questions: [],

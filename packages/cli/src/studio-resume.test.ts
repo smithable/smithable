@@ -31,8 +31,13 @@ const args = process.argv.slice(2);
 createServer((req, res) => res.end("ok")).listen(Number(args[args.indexOf("--port") + 1]), "127.0.0.1");
 `;
 
-/** A model that is asked and never answers. */
+/** A model that is asked and answers only who sends a description's form. */
 let model: Server;
+const senders = {
+  starter: "records",
+  senders: [{ who: "our new drivers", side: "team" }],
+  questions: [],
+};
 let asked = 0;
 let dir = "";
 let studio: ChildProcess | undefined;
@@ -98,8 +103,15 @@ async function stop() {
 }
 
 beforeAll(async () => {
-  model = createServer(() => {
+  model = createServer(async (req, res) => {
     asked++;
+    let body = "";
+    for await (const part of req) body += part;
+    if (!body.includes("our volunteers")) return;
+    if (!body.includes("senders")) return;
+    const message = { role: "assistant", content: JSON.stringify(senders) };
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ choices: [{ message, finish_reason: "stop" }] }));
   });
   await new Promise<void>((done) => model.listen(0, "127.0.0.1", done));
   dir = realpathSync(mkdtempSync(join(tmpdir(), "studio-resume-")));
@@ -173,6 +185,24 @@ test("a mark that cannot be read holds the project, replacements too", async () 
   expect(refused.status).toBe(409);
   await stop();
   rmSync(join(dir, MAKING), { recursive: true });
+}, 90_000);
+
+test("what the questions step read of a form's senders goes with the draft", async () => {
+  await start(true);
+  const describe = "Visitors read our news and our new drivers can fill in the feedback form";
+  await call("/api/project/replace", {
+    method: "POST",
+    body: JSON.stringify({ describe, wait: false, ask: true }),
+  });
+  await until(async () => {
+    const { making } = await project();
+    if (making?.stage === "asking")
+      await call("/api/making/answer", { method: "POST", body: JSON.stringify({ answers: [] }) });
+    return readMark(dir)?.drafts === 1;
+  });
+  expect(readMark(dir)?.to).toMatchObject({ teamSendsForm: true });
+  await stop();
+  rmSync(join(dir, MAKING), { force: true });
 }, 90_000);
 
 test("a mark that names a folder to copy is not one", () => {

@@ -922,7 +922,9 @@ export async function studio(
     const open = await openQuestions(description, showModel).catch(() => undefined);
     if (!open) return to;
     const starter = to.starter ?? open.starter;
-    if (open.questions.length === 0) return { ...to, ...(starter ? { starter } : {}) };
+    const { teamSendsForm } = open;
+    const read = { ...to, ...(teamSendsForm ? { teamSendsForm } : {}) };
+    if (open.questions.length === 0) return { ...read, ...(starter ? { starter } : {}) };
     if (making) making = { ...making, stage: "asking", questions: open.questions };
     send("making", making ?? null);
     const answers = await new Promise<string[]>((resolve) => {
@@ -936,7 +938,7 @@ export async function studio(
     // A public starter picked here is weighed again, now with what was answered (T4951).
     const weighed = open.picked ?? starter;
     const picked = to.starter ?? (weighed && starterFor(describe, weighed).name);
-    return { ...to, ...(picked ? { starter: picked } : {}), describe };
+    return { ...read, ...(picked ? { starter: picked } : {}), describe };
   };
   /** Takes a described app on and answers for it later, through `making`. */
   const startMaking = (to: Asked, drafts = 0, resumes = 0) => {
