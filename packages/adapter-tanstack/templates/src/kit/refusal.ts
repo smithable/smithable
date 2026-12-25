@@ -95,6 +95,7 @@ export function conflict(code: string): string {
     return "The business details the document is from are not filled in, so nothing was changed and nothing was sent.";
   if (code === "closed") return "Booking has closed.";
   if (code === "cancel-closed") return "Cancelling has closed.";
+  if (code === "time-passed") return "That time has passed.";
   if (code === "change-closed") return "It is too late for its owner to move or cancel this.";
   const booked = /^booked:(\d+)$/.exec(code)?.[1];
   if (booked) return `${booked} are already taken.`;
@@ -241,6 +242,7 @@ export function refusalText(
   if (message === "This cannot be done now.") return w.cannotBeDoneNow;
   if (message === "cancel-closed") return w.cancellingClosed;
   if (message === "change-closed") return w.changingClosed;
+  if (message === "time-passed") return w.timePassed;
   const booked = /^booked:(\d+)$/.exec(message)?.[1];
   if (booked) return w.alreadyTaken(booked);
   // A time someone does not have free, with the next free times that day.

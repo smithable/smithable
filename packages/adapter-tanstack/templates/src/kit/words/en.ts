@@ -255,6 +255,7 @@ export const w = {
     times
       ? `That time is not free. Free that day: ${times}.`
       : "That time is not free, and that day has no other.",
+  timePassed: "That time has passed. Choose a later one.",
   notInCalendar:
     "This is not on the calendar shown, or you cannot see it. Close this and choose another.",
   tooLateToCancel: "It is too late to cancel here: contact us to change it.",

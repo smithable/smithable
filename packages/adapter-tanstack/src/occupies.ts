@@ -28,6 +28,8 @@ export interface Occupying {
   lengthKey: string;
   /** The record the length is read from, when it is one reference away ("service.minutes"). */
   lengthTarget?: { model: ModelIR; minutesKey: string };
+  /** The minutes a new record gets, when the app fills them in: its form has no length to read. */
+  fixedLength?: number;
   /** How the length is read in a transaction from a record `r` (a number or null). */
   lengthOf: (r: string) => string;
 }
@@ -58,6 +60,9 @@ export function occupying(model: ModelIR, ir: SpecIR): Occupying | undefined {
     startsKey: dataKey(field(occupies.starts)),
     lengthKey,
     lengthTarget,
+    ...(second === undefined && own.byApp && typeof own.default === "number"
+      ? { fixedLength: own.default }
+      : {}),
     lengthOf,
   };
 }
@@ -97,6 +102,7 @@ export function occupiesHelpers(
   o: Occupying,
   /** Whether a record of it can come back or be moved with another one (comesBack). */
   back: boolean,
+  access: string,
 ): string {
   const table = tableRef(model);
   const schedule = o.resource.schedule;
@@ -147,6 +153,12 @@ ${back ? "  if (was && starts.getTime() + minutes * 60_000 <= now().getTime()) r
   const next = freeTimes(SCHEDULE, wallTime(starts, app.timeZone).slice(0, 10), minutes, taken, app.timeZone).slice(0, 3);
   throw new Conflict(\`not-free:\${next.map((t) => t.toISOString()).join(",")}\`);
 }
+
+/** Refuses a start that has passed, but to who may change everyone's: they may note one afterwards. */
+function checkPast(viewer: Viewer | null, row: Record<string, unknown>) {
+  if (row.${o.startsKey} == null || !holdsTime(row) || allows(${access}.write, viewer)) return;
+  if (new Date(row.${o.startsKey} as Date | string | number).getTime() < now().getTime()) throw new Conflict("time-passed");
+}
 `;
 }
 
@@ -168,20 +180,30 @@ export function movingKeys(o: Occupying): string[] {
 }
 
 /** The data module's member that answers the picker: a day's free times. */
-export function freeTimesMember(o: Occupying, resourceData: string, lengthData?: string): string {
+export function freeTimesMember(
+  o: Occupying,
+  n: { table: string; data: string },
+  resourceData: string,
+  lengthData?: string,
+): string {
   const table = tableRef(o.resource);
   const target = o.lengthTarget && tableRef(o.lengthTarget.model);
-  // The length is the minutes given, or those of the record given (a service), if the viewer may read it.
+  // The length is the minutes given, or those of the record given (a service), if the viewer may read
+  // it. One the app fills in is the booking's own, when one is changed.
   const minutes =
     target && lengthData
       ? `${lengthData}.canRead(viewer, input.length) ? (db.select({ n: ${target}.${o.lengthTarget?.minutesKey} }).from(${target}).where(eq(${target}.id, input.length)).get()?.n ?? null) : null`
-      : "input.length";
+      : o.fixedLength === undefined
+        ? "input.length"
+        : `(own === undefined ? undefined : db.select({ n: ${n.table}.${o.lengthKey} }).from(${n.table}).where(eq(${n.table}.id, own)).get()?.n) ?? input.length`;
   return `  /**
    * A day's free times for the picker: of one ${o.occupies.resource}, or of every one the viewer may read, the
    * first free one in their order taking each time. With \`first\`, the first day from \`date\` that
-   * has any, within 60 days.
+   * has any, within 60 days. The booking being changed (\`record\`) is not in its own way, for a
+   * viewer who may read it: nobody learns another's hour by its number.
    */
-  freeTimes(viewer: Viewer | null, input: { resource?: number | null; length: number; date: string; first?: boolean }): { date: string; times: { at: string; resource: number }[] } {
+  freeTimes(viewer: Viewer | null, input: { resource?: number | null; length: number; date: string; first?: boolean; record?: number }): { date: string; times: { at: string; resource: number }[] } {
+    const own = input.record !== undefined && ${n.data}.canRead(viewer, input.record) ? input.record : undefined;
     const minutes = ${minutes};
     const resources =
       input.resource == null
@@ -192,7 +214,7 @@ export function freeTimesMember(o: Occupying, resourceData: string, lengthData?:
       const [from, until] = around(date, app.timeZone);
       const free = new Map<number, number>();
       for (const resource of resources)
-        for (const at of freeTimes(SCHEDULE, date, minutes, takenOf(db, resource, from, until), app.timeZone))
+        for (const at of freeTimes(SCHEDULE, date, minutes, takenOf(db, resource, from, until, own), app.timeZone))
           if (!free.has(at.getTime())) free.set(at.getTime(), resource);
       if (free.size || !input.first)
         return { date, times: [...free].sort((a, b) => a[0] - b[0]).map(([at, resource]) => ({ at: new Date(at).toISOString(), resource })) };
@@ -361,22 +383,20 @@ export function cancelMembers(
 export const TEST_MINUTES = 30;
 
 /**
- * A wall time in the week of Monday 12 January 2026 (2099 with closesChanges, a Monday too) that a booking of TEST_MINUTES fits, the
- * first in the schedule's hours outside its breaks: the generated tests book it.
+ * A wall time in the week of Monday 12 January 2099 that a booking of TEST_MINUTES fits, the first
+ * in the schedule's hours outside its breaks: the generated tests book it. Far ahead, since a time
+ * that has passed is refused, closes to its owner, and is not asked for when it comes back.
  */
 export function testStart(model: ModelIR, ir: SpecIR): string | undefined {
   const o = occupying(model, ir);
   const schedule = o?.resource.schedule;
   if (!schedule) return undefined;
   const days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
-  // Far ahead where a record's time closes to its owner, so the tests change and delete their own,
-  // and where one comes back from the trash: it asks for its time only when that is not over.
-  const year = model.occupies?.closesChanges || model.trash ? 2099 : 2026;
   for (const [i, day] of days.entries())
     for (const [opens, closes] of schedule.hours[day] ?? [])
       for (let m = opens; m + TEST_MINUTES <= closes; m += 15)
         if (!schedule.breaks.some(([a, b]) => m < b && m + TEST_MINUTES > a))
-          return `${year}-01-${String(12 + i).padStart(2, "0")}T${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+          return `2099-01-${String(12 + i).padStart(2, "0")}T${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
   return undefined;
 }
 

@@ -258,6 +258,7 @@ export const w = {
     times
       ? `Den tiden är inte ledig. Lediga samma dag: ${times}.`
       : "Den tiden är inte ledig, och dagen har ingen annan.",
+  timePassed: "Den tiden har passerat. Välj en senare.",
   notInCalendar:
     "Det här finns inte i kalendern som visas, eller så kan du inte se det. Stäng och välj ett annat.",
   tooLateToCancel: "Det är för sent att avboka här: kontakta oss för att ändra.",

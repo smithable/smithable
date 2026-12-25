@@ -101,6 +101,47 @@ test("the picker's free times, and the owner's Cancel inside its window", () => 
   expect(file("src/kit/slots.ts")).toBeDefined();
 });
 
+test("a start that has passed is refused, but to who may change everyone's", () => {
+  const data = file("src/generated/appointment.server.ts") ?? "";
+  expect(data).toContain(
+    "if (row.startsAt == null || !holdsTime(row) || allows(appointmentAccess.write, viewer)) return;",
+  );
+  expect(data).toContain(
+    'if (new Date(row.startsAt as Date | string | number).getTime() < now().getTime()) throw new Conflict("time-passed");',
+  );
+  // A new one, and one whose start is moved; a change of anything else asks nothing of the clock.
+  expect(data).toMatch(/checkTime\(tx, .*\);\n\s+checkPast\(viewer, \{ status: "requested"/);
+  expect(data).toMatch(
+    /if \(moving\.startsAt !== undefined && .*\)\n\s+checkPast\(viewer, \{ \.\.\.before, \.\.\.moving \}\);/,
+  );
+});
+
+test("a booking being moved is not in its own way, for who may read it", () => {
+  const data = file("src/generated/appointment.server.ts") ?? "";
+  expect(data).toContain(
+    "const own = input.record !== undefined && appointmentData.canRead(viewer, input.record) ? input.record : undefined;",
+  );
+  expect(data).toContain("takenOf(db, resource, from, until, own)");
+  expect(file("src/generated/appointment.ts")).toContain(
+    "record: z.number().int().positive().optional() })",
+  );
+});
+
+test("a length the app fills in reaches the picker, and a booking changed keeps its own", () => {
+  const fixed = generate(
+    SPEC.replace(
+      "      name: string!\n      status",
+      "      minutes: { type: int!, default: 120, by: app }\n      name: string!\n      status",
+    ).replace("duration: service.minutes\n      while", "duration: minutes\n      while"),
+  );
+  expect(fixed("src/generated/appointment.ts")).toContain(
+    'bindSlots(appointmentTimes, { resource: "barberId", length: "minutes", minutes: 120 })',
+  );
+  expect(fixed("src/generated/appointment.server.ts")).toContain(
+    "const minutes = (own === undefined ? undefined : db.select({ n: schema.appointments.minutes }).from(schema.appointments).where(eq(schema.appointments.id, own)).get()?.n) ?? input.length;",
+  );
+});
+
 test("the calendar has a day view with a column for each barber", () => {
   const route = file("src/routes/day/index.tsx") ?? "";
   expect(route).toContain("lane: row.barberId,");
@@ -113,8 +154,8 @@ test("the calendar has a day view with a column for each barber", () => {
 
 test("the access test books a time the schedule has, and the same time twice is refused", () => {
   const access = file("src/generated/access.test.ts") ?? "";
-  // Monday 12 January 2026 opens at 09:00; a service of thirty minutes fits it.
-  expect(access).toContain('startsAt: instantOf("2026-01-12T09:00", app.timeZone)');
+  // Monday 12 January 2099 opens at 09:00; a service of thirty minutes fits it.
+  expect(access).toContain('startsAt: instantOf("2099-01-12T09:00", app.timeZone)');
   expect(access).toMatch(/function serviceValues[\s\S]*?minutes: 30,/);
   expect(access).toContain('describe("Appointment takes its barber\'s time", () => {');
   expect(access).toContain(".rejects.toThrow(/^not-free:/);");
@@ -236,8 +277,6 @@ test("an appointment that comes back or moves with a merge finds its time free, 
   expect(appointment("src/generated/access.test.ts")).toContain(
     'expect(() => appointmentData.restore(signedIn("admin"), [trashed.id])).toThrow(/^not-free:/);',
   );
-  // At a time that is not over, or it would come back unasked.
-  expect(appointment("src/generated/access.test.ts")).toContain('instantOf("2099-01-');
   // Without either, the check is as it was.
   expect(file("src/generated/appointment.server.ts")).not.toMatch(/checkPlace|ANY_TIME/);
 });
