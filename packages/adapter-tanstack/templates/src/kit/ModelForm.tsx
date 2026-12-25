@@ -137,10 +137,14 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
   const workedOut = (entered: Record<string, string | boolean>) =>
     ui.compute?.({ ...initial, ...storedValues(ui, entered, app.timeZone) }) ?? {};
   // The server's value stays until an entry changes the result: it was worked out from all the
-  // related records, and this person may be sent only some of them.
-  const asGiven = workedOut(initialInputs(ui, initial, app.timeZone));
+  // related records, and this person may be sent only some of them. With none sent (a new record)
+  // there is nothing to keep, and the record as given is not worked out.
+  const asEntered = workedOut(inputs);
+  const asGiven = Object.keys(asEntered).some((name) => initial?.[name] !== undefined)
+    ? workedOut(initialInputs(ui, initial, app.timeZone))
+    : {};
   const computed = Object.fromEntries(
-    Object.entries(workedOut(inputs)).map(([name, value]) => [
+    Object.entries(asEntered).map(([name, value]) => [
       name,
       // An empty one the server sent (null) is its answer too; one it did not send is not.
       initial?.[name] !== undefined && same(value, asGiven[name]) ? initial[name] : value,
