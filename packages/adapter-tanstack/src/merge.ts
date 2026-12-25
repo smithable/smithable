@@ -803,7 +803,15 @@ function unmerge(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], viewer
     // Put back already, by the Restore of another record of the same merge: nothing to count.
     const back = keys.filter((key) => !untouched.includes(key) && JSON.stringify(now[key]) === JSON.stringify(merged.before[key]));
     stayed += keys.length - untouched.length - back.length;
-    if (untouched.length) tx.update(${n.table}).set(Object.fromEntries(untouched.map((key) => [key, revived(kept[key as keyof typeof kept], merged.before[key])]))).where(eq(${n.table}.id, merged.into)).run();
+    ${
+      model.review
+        ? `if (untouched.length) {
+      const after = tx.update(${n.table}).set(Object.fromEntries(untouched.map((key) => [key, revived(kept[key as keyof typeof kept], merged.before[key])]))).where(eq(${n.table}.id, merged.into)).returning().get();
+      // A file it gives back was taken off the review list by the merge: it waits for review again.
+      queueReviews(tx, viewer, merged.into, kept, after);
+    }`
+        : `if (untouched.length) tx.update(${n.table}).set(Object.fromEntries(untouched.map((key) => [key, revived(kept[key as keyof typeof kept], merged.before[key])]))).where(eq(${n.table}.id, merged.into)).run();`
+    }
   }
   return stayed;
 }
