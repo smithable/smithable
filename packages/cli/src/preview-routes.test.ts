@@ -74,6 +74,29 @@ test("whoever waits for a change to settle has the routes looked at at once, joi
   expect(s.watchChange.mock.calls.length).toBe(looks);
 });
 
+test("a look that fails out loud stops neither the preview nor whoever waits, and is made again", async () => {
+  const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  try {
+    const s = served(new Set(["__root.tsx", "a.tsx"]));
+    // By the timer, both times: a rejection nobody caught would fail this run.
+    s.watchChange.mockRejectedValueOnce(new Error("gone")).mockRejectedValueOnce(new Error("gone"));
+    s.watcher.emit("add", "/app/src/routes/b.tsx");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(s.watchChange).toHaveBeenCalledTimes(2);
+    expect(logged).toHaveBeenCalledTimes(2);
+    // For whoever waits, the first time: the second look still finds what is there.
+    s.watchChange.mockRejectedValueOnce(new Error("gone"));
+    s.watcher.emit("add", "/app/src/routes/c.tsx");
+    const done = s.again();
+    await vi.advanceTimersByTimeAsync(100);
+    await expect(done).resolves.toBeUndefined();
+    expect(s.watchChange).toHaveBeenCalledTimes(4);
+    expect(s.invalidated).toHaveLength(2);
+  } finally {
+    logged.mockRestore();
+  }
+});
+
 test("a file that is no route is not looked at", async () => {
   const s = served(new Set(["__root.tsx"]));
   s.watcher.emit("add", "/app/src/kit/Chart.tsx");

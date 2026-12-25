@@ -27,9 +27,14 @@ export function keepRoutesListed(server: DevServer, dir: string): () => Promise<
     clearTimeout(timer);
     if (!moved || !look) return;
     moved = false;
-    // Twice: the first may join a look that is under way, and fail with it.
+    // Twice: the first may join a look that is under way, and fail with it. The plugin logs a look
+    // that failed; one that says so instead must not stop the preview, or who waits for it.
     for (let i = 0; i < 2; i++)
-      await look.call({}, join(routes, "__root.tsx"), { event: "create" });
+      try {
+        await look.call({}, join(routes, "__root.tsx"), { event: "create" });
+      } catch (error) {
+        console.error(error);
+      }
     const graph = server.environments?.client?.moduleGraph;
     for (const module of graph?.getModulesByFile(tree.split(sep).join("/")) ?? [])
       graph?.invalidateModule(module);
