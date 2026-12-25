@@ -1368,7 +1368,7 @@ export async function studio(
   const fault = await listening(server, port, options.host ?? "127.0.0.1");
   if (fault) {
     io.err(fault);
-    previewServer.close();
+    await previewServer.close();
     return 1;
   }
   if (options.host === "0.0.0.0") {
@@ -1431,8 +1431,16 @@ export async function studio(
         resolve();
       });
   });
-  previewServer.close();
+  // Asked to stop once more: nothing is waited for any longer.
+  const hurry = () => {
+    previewServer.hurry();
+    server.closeAllConnections();
+  };
+  for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, hurry);
+  const previewGone = previewServer.close();
   ctx.inkWash.clear();
   await closeStudioServer(server, clients);
+  await previewGone;
+  for (const signal of ["SIGINT", "SIGTERM"] as const) process.off(signal, hurry);
   return 0;
 }
