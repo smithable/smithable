@@ -199,7 +199,7 @@ export function ActivityLog({
               {line.details && Object.keys(line.details).length ? (
                 <span className="text-muted-foreground">
                   {Object.entries(line.details)
-                    .map(([k, v]) => `${k}: ${v}`)
+                    .map(([k, v]) => `${(w.detail as Record<string, string>)[k] ?? k}: ${v}`)
                     .join(", ")}
                 </span>
               ) : null}

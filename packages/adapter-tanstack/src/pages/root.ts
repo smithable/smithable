@@ -457,12 +457,12 @@ ${analytics ? "  useEffect(() => startAnalytics(analytics), []);\n" : ""}${
       <body data-page={pageOf(pathname)} data-hydrated={hydrated ? "true" : undefined}>
         {asOf && (
           <p role="status" className="bg-warning px-4 py-2 text-center text-sm text-warning-foreground">
-            A copy of this app's data as of {asOf.slice(0, 16).replace("T", " ")} UTC: changes made here are not kept.
+            {w.copyOfData(asOf.slice(0, 16).replace("T", " "))}
           </p>
         )}
         {demo && (
           <p role="status" className="bg-warning px-4 py-2 text-center text-sm text-warning-foreground">
-            This is a demo: sign in as anyone and try things; the data is reset every hour.
+            {w.demoNote}
           </p>
         )}${live ? '\n        {viewer && <Live key={viewer.id} model={pageModels[pageOf(pathname) ?? ""]} />}' : ""}
         ${
