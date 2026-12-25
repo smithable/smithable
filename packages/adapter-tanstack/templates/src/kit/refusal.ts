@@ -101,11 +101,21 @@ export function conflict(code: string): string {
   return code;
 }
 
+/** The field whose value another record has, from a "taken:<column>" refusal. */
+export function takenField<F extends { name: string }>(
+  fields: readonly F[],
+  error: unknown,
+): F | undefined {
+  const column = /^taken:(\w+)$/.exec(error instanceof Error ? error.message : `${error}`)?.[1];
+  return fields.find((f) => f.name.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`) === column);
+}
+
 /**
  * A refused change in the person's words, on every surface that changes records (a form, a row
  * edited in place, an action, a selection, a merge, a message): the server's codes ("taken:email",
  * "in-use", "full", "no-value:Total", …) never reach the screen as they are. `label` is the
- * record's kind; `fields` names a taken column; anything else is said as it came, or `fallback`.
+ * record's kind; `fields` names a taken column; `titleOf` a record still in use; `full` is what a
+ * booking says of its last place. Anything else is said as it came, or `fallback`.
  */
 export function refusalText(
   error: unknown,
@@ -113,23 +123,33 @@ export function refusalText(
   on: {
     label?: string;
     fields?: readonly { name: string; label: string }[];
+    titleOf?: (id: number) => string;
+    full?: string;
     timeZone?: string;
   } = {},
 ): string {
   const label = on.label ?? w.record;
+  // The connection dropped: the browser's own words ("Failed to fetch") are no one's language.
+  if (error instanceof TypeError) return fallback;
   // A thrown string is a message too (a row's save, a selection's delete).
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
   const taken = /^taken:(\w+)$/.exec(message)?.[1];
   if (taken) {
-    const field = on.fields?.find(
-      (f) => f.name.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`) === taken,
-    );
+    const field = takenField(on.fields ?? [], error);
     return w.alreadyHas(label, field?.label ?? taken.replace(/_/g, " "));
   }
-  if (message === "in-use" || inUseFacts(error)) return w.stillUsed(label);
+  // "in-use:12" names the record still in use, of several.
+  const used = /^in-use:(\d+)$/.exec(message)?.[1];
+  if (used && on.titleOf) return w.stillInUse(on.titleOf(Number(used)));
+  if (used || message === "in-use" || inUseFacts(error)) return w.stillUsed(label);
+  // It went to the trash with another that is still there (docs/design/delete-together.md).
+  const root = /^restore-root-first:([^:]+):(.*)$/.exec(message);
+  if (root) return w.restoreRootFirst(root[1] as string, root[2] as string);
   const noRight = /^no-right:(.+)$/.exec(message)?.[1];
   if (noRight) return w.noRightToDelete(noRight);
-  if (message === "full") return w.noPlacesLeft;
+  if (message === "full") return on.full ?? w.noPlacesLeft;
+  const sold = /^sold-out:(.*)$/.exec(message)?.[1];
+  if (sold) return w.orderSoldOut(sold);
   // A worked-out value a mail names, with no value (record-documents.md §3).
   const missing = /^no-value:(.+)$/.exec(message)?.[1];
   if (missing) return w.noValue(missing);

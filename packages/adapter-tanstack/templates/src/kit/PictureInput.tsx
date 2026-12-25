@@ -10,6 +10,7 @@ import { Input, Label } from "#/components/ui/input";
 import { AiMarked, type PictureKind } from "./AiMark";
 import { versioned } from "./file-address";
 import type { FieldControlProps } from "./model";
+import { refusalText } from "./refusal";
 import { w } from "./words";
 
 export interface PictureValue {
@@ -149,7 +150,7 @@ export function PictureInput({
       const alt = parse(latest.current)?.alt ?? "";
       set(JSON.stringify({ ...stored, alt: alt === described ? "" : alt }));
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : w.pictureNotAdded);
+      setFailure(refusalText(error, w.pictureNotAdded));
     } finally {
       setBusy(false);
       working?.(false);
@@ -325,9 +326,7 @@ export function PicturesInput({
           set([...latest.current, { ...saved, alt: "" }]);
         } catch (error) {
           // The others go on; the ones left out are named.
-          failed.push(
-            `${file.name}: ${error instanceof Error ? error.message : w.pictureNotAdded}`,
-          );
+          failed.push(`${file.name}: ${refusalText(error, w.pictureNotAdded)}`);
         }
       }
       if (full) failed.push(w.atMostPictures(max));
@@ -356,7 +355,7 @@ export function PicturesInput({
         ),
       );
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : w.pictureNotAdded);
+      setFailure(refusalText(error, w.pictureNotAdded));
     } finally {
       setBusy(false);
       working?.(false);

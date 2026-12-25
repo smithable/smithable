@@ -18,6 +18,7 @@ import {
 } from "#/components/ui/table";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { instantText } from "./format";
+import { refusalText } from "./refusal";
 import { w } from "./words";
 
 export interface RoleOption {
@@ -135,7 +136,7 @@ export function Users({
       await action();
       if (done) setNotice(typeof done === "function" ? done() : done);
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : w.tryAgain);
+      setFailure(refusalText(error, w.tryAgain));
     } finally {
       setBusy(false);
     }

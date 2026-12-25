@@ -36,7 +36,17 @@ echo "$a" >> "$d/calls"
 after() { [ -n "$1" ] && [ -e "$d/$1" ]; }
 landed() { after merging || { [ -n "$MERGED_ELSEWHERE" ] && after waiting; }; }
 head() { after "$EMPTY_AFTER" && return 1; after "$PUSH_AFTER" && echo pushed && return; [ -e "$d/updated" ] && echo new || echo old; }
+# The state of main (T5511), whole answers for main-state.mjs: $MAIN holds { mark, runs, jobs, built, own, changed }.
+# Main is sound and has changed nothing unless a test says so.
+main() { node -e 'const m=JSON.parse(process.env.MAIN||"{}");const v=eval(process.argv[1]);if(v===undefined){console.error("gh: Not Found (HTTP 404)");process.exit(1)}console.log(JSON.stringify(v))' "$1"; }
 case "$a" in
+  "api repos/o/r/actions/variables/MAIN_BROKEN") main 'm.mark&&{value:m.mark}' ;;
+  "api repos/o/r/actions/workflows/ci.yml/runs?branch=main&per_page="*) main '({workflow_runs:m.runs??[]})' ;;
+  "api --paginate --slurp repos/o/r/actions/runs/8005/jobs?per_page=100") main '[{jobs:[]},{jobs:m.jobs}]' ;;
+  "api repos/o/r/actions/runs?head_sha="*"&per_page=100") main '({workflow_runs:[]})' ;;
+  "api --paginate --slurp repos/o/r/pulls/587/files?per_page=100") main '[(m.own??["docs/a.md"]).map((filename)=>({filename}))]' ;;
+  "api repos/o/r/compare/main...new"|"api repos/o/r/compare/main...old"|"api repos/o/r/compare/main...${"a".repeat(40)}") main '({merge_base_commit:{sha:"f".repeat(40)}})' ;;
+  "api repos/o/r/compare/"*"...main") main '({files:(m.changed??[]).map((filename)=>({filename}))})' ;;
   *"--json state,isDraft,mergeable"*) echo "OPEN false MERGEABLE" ;;
   *"--required --json name,link"*) printf 'check\\t100\\n' ;;
   "api repos/o/r/actions/runs/100 --jq .workflow_id") echo 7 ;;
@@ -48,7 +58,7 @@ case "$a" in
   *"--json mergeStateStatus"*) [ -e "$d/updated" ] && echo BLOCKED || echo BEHIND ;;
   *"--json headRefOid"*) head ;;
   # Whole answers, for full-run.mjs: $FULL holds { labels, events, runs, jobs }; none labelled unless a test says so.
-  "api repos/o/r/pulls/587") node -e 'const f=JSON.parse(process.env.FULL||"{}");console.log(JSON.stringify({head:{sha:process.argv[1],ref:"c/x",repo:{full_name:"o/r"}},number:587,labels:(!f.late||process.argv[2]?f.labels??[]:[]).map((name)=>({name}))}))' "$(head)" "$(if [ -n "$LABEL_AT_LOOK" ]; then [ "$(cat "$d/walk-looks" 2>/dev/null || echo 0)" -ge "$LABEL_AT_LOOK" ]; else after waiting; fi && echo late)" ;;
+  "api repos/o/r/pulls/587") node -e 'const f=JSON.parse(process.env.FULL||"{}");console.log(JSON.stringify({head:{sha:process.argv[1],ref:"c/x",repo:{full_name:"o/r"}},number:587,base:{ref:"main"},labels:(!f.late||process.argv[2]?f.labels??[]:[]).map((name)=>({name}))}))' "$(head)" "$(if [ -n "$LABEL_AT_LOOK" ]; then [ "$(cat "$d/walk-looks" 2>/dev/null || echo 0)" -ge "$LABEL_AT_LOOK" ]; else after waiting; fi && echo late)" ;;
   "api --paginate --slurp repos/o/r/issues/587/events?per_page=100") node -e 'console.log(JSON.stringify([JSON.parse(process.env.FULL).events]))' ;;
   "api --paginate --slurp repos/o/r/actions/runs?head_sha=new&per_page=100")
     if [ -n "$HOLD_FULL" ]; then
@@ -561,7 +571,7 @@ test("full-ci on a head with an older green check: nothing is merged until the o
   const calls = readFileSync(join(dir, "calls"), "utf8");
   assert.doesNotMatch(calls, /--auto/);
   // Four looks until it was green, before the checks were waited for; one more just before the merge.
-  const looks = (part) => part.split("actions/runs?head_sha=new&per").length - 1;
+  const looks = (part) => part.split("--slurp repos/o/r/actions/runs?head_sha=new&per").length - 1;
   const waits = calls.indexOf("statusCheckRollup");
   assert.equal(looks(calls.slice(0, waits)), 4);
   assert.equal(looks(calls.slice(waits, calls.indexOf("--match-head-commit"))), 1);
@@ -1693,4 +1703,41 @@ test("what cannot be read of the dependencies refuses (T4712)", () => {
   assert.ok(!fork.landed);
   assert.match(run.stdout, /could not be read\. Run this in a clone of o\/r/);
   for (const landed of [files.landed, existsSync(join(dir, "merging"))]) assert.ok(!landed);
+});
+
+test("while main is broken only the mend merges, and a file main has changed since brings main in first (T5511)", () => {
+  const merge = (main) => {
+    const { run, dir } = mergeGreen({ MAIN: JSON.stringify(main) });
+    const calls = readFileSync(join(dir, "calls"), "utf8");
+    return {
+      said: run.stdout + run.stderr,
+      status: run.status,
+      asked: calls.includes("--match-head-commit"),
+      held: existsSync(join(dir, "reads", "held.log"))
+        ? readFileSync(join(dir, "reads", "held.log"), "utf8")
+        : "",
+    };
+  };
+  const red = {
+    runs: [{ id: 8005, event: "push", head_sha: "e".repeat(40) }],
+    jobs: [{ name: "build", conclusion: "failure" }],
+  };
+  for (const [main, why] of [
+    [{ mark: "mend #12: no build" }, /Not merging #587: main is marked as broken/],
+    [red, /Not merging #587: main is red: build failed in run 8005/],
+    [
+      { own: ["a.ts", "b.ts"], changed: ["b.ts"] },
+      /Not merging #587: both sides changed b\.ts: main has since fffffffff/,
+    ],
+  ]) {
+    const { said, status, asked, held } = merge(main);
+    assert.match(said, why);
+    assert.deepEqual([status, asked], [1, false]);
+    // One line for each, to be counted later.
+    assert.match(
+      held,
+      /^\d{4}-\d\d-\d\dT[\d:]+Z o\/r#587 test (both sides changed b\.ts:|main is) .*\n$/,
+    );
+  }
+  assert.match(merge({ ...red, mark: "mend #587: no build" }).said, /Merged #587\./);
 });

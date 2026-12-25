@@ -225,7 +225,7 @@ ${options ? "  const { options } = Route.useLoaderData();\n" : ""}  const naviga
       stepTitle={current.title}${steps.some((s) => s.includes("text:")) ? '\n      stepText={"text" in current ? current.text : undefined}' : ""}
       footer={
         <Link to=${attr(start)} className="font-semibold underline-offset-4 hover:underline">
-          Do this later
+          {w.doThisLater}
         </Link>
       }
     >
@@ -235,7 +235,7 @@ ${options ? "  const { options } = Route.useLoaderData();\n" : ""}  const naviga
         app={app}
         schema={current.schema}
         initial={current.fields.some((f) => f in values) ? values : undefined}${options ? "\n        options={options}" : ""}
-        submitLabel={step === steps.length - 1 ? "Finish" : "Continue"}
+        submitLabel={step === steps.length - 1 ? w.finish : w.goOn}
         onSubmit={async (stepValues) => {
           const all = { ...values, ...stepValues };
           if (step < steps.length - 1) {
@@ -246,7 +246,7 @@ ${options ? "  const { options } = Route.useLoaderData();\n" : ""}  const naviga
           // Every required field is asked for in some step (smithable validate checks it).
           await ${n.create}({ data: all as ${n.values} });
           await navigate({ to: ${JSON.stringify(start)} });
-        }}${'\n        onCancel={step > 0 ? () => setStep(step - 1) : undefined}\n        cancelLabel="Back"'}
+        }}${"\n        onCancel={step > 0 ? () => setStep(step - 1) : undefined}\n        cancelLabel={w.back}"}
       />
     </OnboardingLayout>
   );
@@ -743,7 +743,7 @@ ${
         (keys ? "apiKey, auditLog, user" : "auditLog, user") +
         ' } from "#/db/schema";\n'
     : ""
-}import { app } from "#/generated/app";
+}${history ? 'import { did } from "#/generated/activity.server";\n' : ""}import { app } from "#/generated/app";
 import { pageAccess } from "#/generated/pages";
 ${importLines.join("\n")}
 ${options ? `${options.imports.join("\n")}\n` : ""}${offered.length || merges.length || splits.length || gated ? `import { ${[...(offered.length && model.ownerKind === "address" ? ["addressOwner"] : []), "allows"].join(", ")} } from "#/kit/access";\n` : ""}import { guardPage } from "#/kit/page-guard";${offered.length ? '\nimport { ActionButton } from "#/kit/ActionButton";' : ""}
@@ -764,7 +764,7 @@ const getHistory = createServerFn()
         ? `
     // A key's lines name the key ("key:3" is the key made as "Uptime monitor").
     for (const k of db.select({ id: apiKey.id, name: apiKey.name }).from(apiKey).all())
-      people.set(\`key:\${k.id}\`, \`key "\${k.name}"\`);`
+      people.set(\`key:\${k.id}\`, w.keyNamed(k.name));`
         : ""
     }
     return db
@@ -777,8 +777,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));

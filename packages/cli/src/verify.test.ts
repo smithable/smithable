@@ -87,6 +87,15 @@ test("the data check: counts held pass, a lost value fails, a confirmed loss is 
     dataCheck({ Item: 0, "Item.name": 0 }, { Item: 0, "Item.name": 0 }, [], new Set()),
   ).toEqual({ state: "passed", says: "No records to keep." });
   expect(dataCheck({ Item: null }, { Item: 3 }, [], new Set()).state).toBe("inconclusive");
+  // Counted before and not to be found after is a loss, also after one that never could be counted.
+  expect(
+    dataCheck(
+      { Item: 3, "Item.new": null, "Item.name": 3 },
+      { Item: 3, "Item.new": 0, "Item.name": null },
+      [],
+      new Set(["Item"]),
+    ),
+  ).toMatchObject({ state: "failed", says: "Values were lost: Item.name 3 → not found." });
   // A model the spec no longer has is named once with its count, never "no records to keep".
   expect(dataCheck({ Item: 12, "Item.name": 12 }, {}, [], new Set()).says).toBe(
     "Removed with the spec's change: Item (12).",

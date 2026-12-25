@@ -50,7 +50,7 @@ Six groups, each with named modules, typed inputs and outputs, and a test. "Use 
 | **Who is asking** | `currentCaller` and the type `Caller` (`#/generated/use/caller.server`), `guardPage`, `pageAccess`, `app`, `language`, `now` | read |
 | **Hook points** | the types in `#/generated/hooks`, `actions/<name>`, `queries/<name>`, `incoming/<name>` and `custom` | what they are given |
 | **Telling** | `tell`, `tellMail` (`#/kit/tell.server`), `sendMail` (`#/kit/mail`) | send through the app's own settings |
-| **Drawing** | `PageHeader`; `Section`, `Hero`, `TextSection`, `MediaText`, `RecordCards` and the type `LandingLink` (`#/kit/Landing`); `AppLink`, `SaveButton`, `contactHref`; the text functions of `format`, `time-text` and `zoned`; `#/components/ui/*` | nothing but draw |
+| **Drawing** | `PageHeader`; `Section`, `Hero`, `TextSection`, `MediaText`, `RecordCards` and the type `LandingLink` (`#/kit/Landing`); `AiMarked` and the type `PictureKind` (`#/kit/AiMark`), which marks a picture an AI made; `AppLink`, `SaveButton`, `contactHref`; the text functions of `format`, `time-text` and `zoned`; `#/components/ui/*` | nothing but draw |
 
 Beside them: `react`; `createServerFn` and `useServerFn` (`@tanstack/react-start`); `getRouteApi`, `Link` and the navigation hooks (`@tanstack/react-router`); `zod`; the packages `smithable.context.yml` declares; and the project's other files in `src/custom/`. A test may also use `vitest`, `outbox` (`#/kit/mail`) and `#/kit/testing` (§3.4).
 
@@ -196,7 +196,7 @@ As built (`packages/cli/src/own.ts`):
 - **Each entry has a test that names it.** A test in the adapter goes through `surface.ts`: the module exists in every example app that should have it, exports the name, and is covered by the test the entry names. The written signatures are kept as a snapshot, so a changed argument fails until someone has decided on it.
 - **What the generator writes passes.** Every stub, and a customized page of each kind, goes through the check as it is made.
 - **Adding is free.** A name is added with its test and a line in the CHANGELOG. When Smith had to give up for something that is missing, that is worth a task: it is how the list grows.
-- **Taking away takes two releases of the stack profile.** The old name stays, marked `@deprecated` with what replaces it, until the profile after next, and the check warns. `smithable upgrade` lists the files that use one, as it lists those that no longer type-check.
+- **Taking away takes two releases of the stack profile.** The old name stays, marked `@deprecated` with what replaces it, until the profile after next. No name is marked so yet, and neither the check nor `smithable upgrade` reads the mark: a file that uses a marked name is not pointed out. Once the name is gone and the file no longer type-checks, `upgrade` prints the lines that fail.
 - **The rest of `kit/` and `generated/` is ours to change** in any release, as today. The difference is that this is written down.
 - A detached app keeps the use modules as ordinary files.
 

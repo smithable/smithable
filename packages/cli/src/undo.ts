@@ -13,13 +13,12 @@ import {
   hasSnapshot,
   type ImportedRows,
   importedThere,
-  restoreApplied,
   restoreDatabase,
   type SnapshotRows,
   snapshotDatabase,
   snapshotRows,
 } from "./database.js";
-import { runTools } from "./generate.js";
+import { applyPending, runTools } from "./generate.js";
 import {
   discardChanges,
   git,
@@ -56,7 +55,13 @@ import { mayBeAnother, undoneNames } from "./recorded-steps.js";
 import { reopenScratchForCleanup, scratchDir, sealScratch, treeText } from "./secrets.js";
 import { changeTree, copyCoderPackages, removeTree } from "./tree-files.js";
 import { nothingBack, revertedPictures } from "./undo-files.js";
-import { carriesMigration, heldBeyond, takenBack, undoMigration } from "./undo-forward.js";
+import {
+  carriesMigration,
+  goesBetween,
+  heldBeyond,
+  takenBack,
+  undoMigration,
+} from "./undo-forward.js";
 import { undoLookFields } from "./undo-look-fields.js";
 import { installing } from "./vite-cache.js";
 
@@ -620,7 +625,11 @@ async function undoLocked(
     const rows = target.snapshot ? snapshotRows(dir, target.snapshot, target.imported) : undefined;
     // A table whose columns changed asks nothing by itself (adding a field does that): it is
     // only named beside records that are counted.
-    if (rows && (rows.tables.length || rows.unknown.length)) {
+    const gone =
+      rows && target.snapshot && !target.runtime
+        ? goesBetween(dir, target.sha, target.snapshot)
+        : undefined;
+    if (rows && (rows.tables.length || rows.unknown.length || gone)) {
       const added = rows.tables.reduce((total, table) => total + table.added, 0);
       const changed = rows.tables.reduce((total, table) => total + table.changed, 0);
       const records = (n: number) => `${n} ${n === 1 ? "record" : "records"}`;
@@ -630,7 +639,7 @@ async function undoLocked(
           .map((t) => `${t.table}: ${t[key]}`)
           .join(", ");
       const confirmation = createHash("sha256")
-        .update(JSON.stringify([target.sha, target.snapshot, rows]))
+        .update(JSON.stringify([target.sha, target.snapshot, rows, ...(gone ? [gone] : [])]))
         .digest("hex");
       const warning = [
         added
@@ -641,6 +650,7 @@ async function undoLocked(
           : "",
         rows.reshaped.length ? `Edits since to ${rows.reshaped.join(", ")} are undone too.` : "",
         rows.unknown.length ? `Could not count added records in ${rows.unknown.join(", ")}.` : "",
+        gone ?? "",
       ]
         .filter(Boolean)
         .join(" ");
@@ -714,10 +724,11 @@ const notReverted = (dir: string, said: string) =>
 /**
  * Reverts the newest change: its files, and the database to the copy from before it, before the
  * commit that says so. Its migration (`forward`) stays, since a published app may have applied it: a
- * new one takes it back. In development it runs on the copy from before the change, after
- * the change's own, so it has run on real records before anyone publishes it; then the copy is put
- * back once more with both listed as applied, and no value is lost here. All of it or nothing: a
- * marker is there from the first write to the commit, and stays while the way back is not whole.
+ * new one takes it back, and says so. In development it runs on the copy from before the change,
+ * after the change's own, so it has run on real records before anyone publishes it; then the copy is
+ * put back once more and gets what it has yet to run, as a published app does at its start: not the
+ * change and its undo, which leave the values alone (taken-back.ts). All of it or nothing: a marker
+ * is there from the first write to the commit, and stays while the way back is not whole.
  */
 async function revertNewest(
   dir: string,
@@ -766,10 +777,10 @@ async function revertNewest(
     if (copy) restoreDatabase(dir, copy);
     if (forward) {
       const name = `undo_${target.sha.slice(0, 7)}`;
-      const plan = undoMigration(dir, target.sha, name, database);
+      const plan = { ...undoMigration(dir, target.sha, name, database), trial: true };
       if ((await runTools(dir, io, plan, [...touched, "src/db/schema.ts"])) !== 0)
         return fail("The migration that takes the change back failed.");
-      if (copy && !restoreApplied(dir, copy))
+      if (copy && database && !(restoreDatabase(dir, copy) && (await applyPending(dir, io))))
         return fail("The development database could not be put back.");
       git(dir, ["add", "-A"]);
     }
