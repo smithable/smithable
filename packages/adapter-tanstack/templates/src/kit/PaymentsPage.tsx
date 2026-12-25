@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Button } from "#/components/ui/button";
 import { PageHeader } from "./AppShell";
 import { instantText, moneyText } from "./format";
+import { refusalText } from "./refusal";
 import { w } from "./words";
 
 export interface PaymentListed {
@@ -83,7 +84,7 @@ export function PaymentsPage({
                     try {
                       await refund(p.id);
                     } catch (error) {
-                      setProblem((error as Error).message);
+                      setProblem(refusalText(error, w.tryAgain));
                     } finally {
                       setBusy(false);
                     }
