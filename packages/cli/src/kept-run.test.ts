@@ -324,6 +324,35 @@ test("a commit asked for after a newer one is passed over", async () => {
   expect(kept(dir, next).state).toBe("passed");
 });
 
+test("a commit the project was taken back to is checked, though a newer one was", async () => {
+  const dir = project();
+  const old = headOf(dir);
+  const next = commit(dir, "a newer change");
+  const { of, ask, end } = inTurn(dir);
+  end();
+  await ask(next);
+  expect(git(dir, ["reset", "-q", "--hard", old]).ok).toBe(true);
+  await ask(old);
+  expect(of).toEqual([next, old]);
+  expect(kept(dir, old).state).toBe("passed");
+});
+
+test("what a person's own check found stays while the change waits, and when it is passed over", async () => {
+  const dir = project();
+  const { of, ask, end } = inTurn(dir);
+  const first = ask(headOf(dir));
+  await vi.waitFor(() => expect(of).toHaveLength(1));
+  const second = commit(dir, "second");
+  await checkKept(dir, "local", { run: ran(dir, { found: found("allowed", "refused") }) });
+  expect(kept(dir, second).state).toBe("passed");
+  await ask(second);
+  expect(kept(dir, second).state).toBe("passed");
+  await ask(commit(dir, "third"));
+  expect(kept(dir, second).state).toBe("passed");
+  end();
+  await first;
+});
+
 test("a check whose process is gone, or that has hung, holds up no later one", async () => {
   const dir = project();
   const { of, ask, end } = inTurn(dir);

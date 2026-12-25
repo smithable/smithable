@@ -116,8 +116,8 @@ function checking({ pid, since }: { pid: number; since: number }): boolean {
 function takeTurn(root: string, asked: Asked, engine: string): boolean {
   const say = (one: Asked, says: string, ended: boolean) => {
     const there = readRules(root, one.revision, one.where);
-    // A run somebody asked for meanwhile has the word.
-    if (ended && there && there.run !== one.run) return;
+    // A run somebody asked for meanwhile has the word, and so has one that has its answer.
+    if (there && there.run !== one.run && (ended || there.ended)) return;
     const file = { run: one.run, started: Date.now(), engine, ended, check: running(says) };
     writeRules(root, one.revision, one.where, file);
   };
@@ -127,6 +127,8 @@ function takeTurn(root: string, asked: Asked, engine: string): boolean {
   if (
     turn &&
     turn.newest !== revision &&
+    // The project may have been taken back to it since: then it is what the app is now.
+    git(root, ["rev-parse", "HEAD"]).out.trim() !== revision &&
     git(root, ["merge-base", "--is-ancestor", revision, turn.newest]).ok
   ) {
     passed(asked);
