@@ -90,12 +90,8 @@ export const or = joined("or");
 export const asc = (column: Column) => sql`${column} asc`;
 export const desc = (column: Column) => sql`${column} desc`;
 
-// A path the build does not follow, as in the tests.
-const matchPath: string = "../../adapter-tanstack/templates/src/kit/people-match.ts";
-
 /** Gives a database the kit's fold(), as an app's src/db/index.ts gives it to each connection. */
-export async function withFold(database: DatabaseSync): Promise<void> {
-  const { fold } = (await import(matchPath)) as { fold(text: string): string };
+export function withFold(database: DatabaseSync, fold: (text: string) => string): void {
   database.function("fold", { deterministic: true }, (value) =>
     value === null ? null : fold(String(value)),
   );

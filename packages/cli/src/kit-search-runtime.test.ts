@@ -12,7 +12,9 @@ const kit = (await import(path)) as {
 };
 
 const database = new DatabaseSync(":memory:");
-await withFold(database);
+const matchPath: string = "../../adapter-tanstack/templates/src/kit/people-match.ts";
+const { fold } = (await import(matchPath)) as { fold(text: string): string };
+withFold(database, fold);
 // Both tables have an id and a name, as an app's have.
 database.exec(`
   create table customers (id integer primary key, name text, city text);

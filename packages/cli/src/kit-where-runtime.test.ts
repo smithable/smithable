@@ -19,7 +19,9 @@ const kit = (await import(path)) as {
 };
 
 const database = new DatabaseSync(":memory:");
-await withFold(database);
+const matchPath: string = "../../adapter-tanstack/templates/src/kit/people-match.ts";
+const { fold } = (await import(matchPath)) as { fold(text: string): string };
+withFold(database, fold);
 database.exec(`
   create table users (id text primary key, name text);
   insert into users values ('u1', 'Maja Berg'), ('u2', 'Olle Ek'), ('u3', 'Maja Lund');
