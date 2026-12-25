@@ -99,6 +99,20 @@ export function modelAccess(model: ModelIR, auth: AuthIR): ModelAllowed {
 }
 
 /**
+ * Whether a list's page is its form to visitors: they may open it and add a record, and not read
+ * any. Their way in is the New page, and what they sent is thanked for there.
+ */
+export function formForVisitors(page: PageIR, auth: AuthIR): boolean {
+  const model = page.pattern.kind === "crud" ? page.pattern.model : undefined;
+  return (
+    model !== undefined &&
+    auth.public.pages.includes(page.id) &&
+    auth.public.create.includes(model) &&
+    !auth.public.read.includes(model)
+  );
+}
+
+/**
  * Who a list page offers Import from a file to (T1688): `import: true` everyone who may create a
  * record (`all`), `false` nobody; unsaid, the roles that may create one and whose rule for the
  * list is not scoped to their own records (they read everyone's, by a grant or a public read with
