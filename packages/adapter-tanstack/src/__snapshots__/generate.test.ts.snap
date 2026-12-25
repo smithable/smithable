@@ -145415,16 +145415,46 @@ const mailKey = (mail: Mail) =>
   text(mail.messageId) || \`sha256:\${createHash("sha256").update(JSON.stringify([mail.from, mail.date, mail.subject, mail.text, mail.html].map(text))).digest("hex")}\`;
 /**
  * "Ada <ada@example.com>" → ada@example.com: the address itself, never text in the name before it
- * (a quoted name or a comment is set aside first). A From of more than one address gives none.
+ * (a quoted name or a comment is set aside first). A From of more than one address gives none,
+ * and neither does one longer than any address and name are.
  */
 const address = (v: unknown) => {
-  const plain = text(v).replace(/"(?:[^"\\\\]|\\\\.)*"/g, '""').replace(/\\([^()]*\\)/g, " ");
+  const from = text(v);
+  if (from.length > 2_000) return "";
+  const plain = from.replace(/"(?:[^"\\\\]|\\\\.)*"/g, '""').replace(/\\([^()]*\\)/g, " ");
   if (plain.includes(",") || (plain.match(/</g) ?? []).length > 1) return "";
   return (/<([^<>]+)>\\s*$/.exec(plain)?.[1] ?? (plain.includes("<") ? "" : plain)).trim();
 };
-/** The mail's text, or its HTML without the tags when it has no text. */
-const bodyOf = (mail: Mail) =>
-  text(mail.text) || text(mail.html).replace(/<script\\b[^>]*>[\\s\\S]*?<\\/script>/gi, " ").replace(/<style\\b[^>]*>[\\s\\S]*?<\\/style>/gi, " ").replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim();
+/** How much of a mail's HTML is read for its text; what comes after is left out. */
+const HTML_READ = 200_000;
+/** What HTML says, without its tags, scripts and styles: one pass, however it is written. */
+const said = (html: string) => {
+  const read = html.slice(0, HTML_READ);
+  const whole = read.length === html.length;
+  // The kinds of which no more ends are left: not looked for again.
+  const none = new Set<string>();
+  let out = "";
+  let at = 0;
+  for (let open = read.indexOf("<"); open >= 0; open = read.indexOf("<", at)) {
+    const close = read.indexOf(">", open);
+    // No tag ends any more: the rest is text, or a tag the limit cut.
+    if (close < 0) return out + read.slice(at, whole ? undefined : open);
+    out += read.slice(at, open) + " ";
+    at = close + 1;
+    const kind = /^<(script|style)\\b/i.exec(read.slice(open, open + 8))?.[1]?.toLowerCase();
+    if (!kind || none.has(kind)) continue;
+    // Its end as a browser reads it: the end tag, with whatever stands before its bracket.
+    const end = kind === "script" ? /<\\/script(?=[\\s/>])/gi : /<\\/style(?=[\\s/>])/gi;
+    end.lastIndex = at;
+    const shut = end.exec(read) ? read.indexOf(">", end.lastIndex) : -1;
+    if (shut >= 0) at = shut + 1;
+    else if (whole) none.add(kind);
+    else return out;
+  }
+  return out + read.slice(at);
+};
+/** The mail's text, or what its HTML says when it has no text. */
+const bodyOf = (mail: Mail) => text(mail.text) || said(text(mail.html)).replace(/\\s+/g, " ").trim();
 /**
  * Each attachment checked and kept as an upload is (its kind by its first bytes, its size, the
  * app's room), with the receipt that lets this call, and no one else, put it on the record of
@@ -146848,7 +146878,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/health.ts": "0fd7a064 kit",
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
-  "src/routes/incoming/support.ts": "479b305d generated",
+  "src/routes/incoming/support.ts": "6f0f0a7b generated",
   "src/routes/index.tsx": "cc5bad02 generated",
   "src/routes/robots[.]txt.ts": "80b3df7b generated",
   "src/routes/sign-in.tsx": "e52e206e generated",
