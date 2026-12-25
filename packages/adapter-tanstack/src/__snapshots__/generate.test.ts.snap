@@ -1379,10 +1379,14 @@ import * as schema from "#/db/schema";
 import { projectUi } from "#/generated/project";
 import { taskUi } from "#/generated/task";
 import { noteUi } from "#/generated/note";
+import { didText } from "#/kit/format";
 import { w } from "#/kit/words";
 
 /** Each model's label, for the filter and the lines. */
 export const LABELS: Record<string, string> = { Project: projectUi.label, Task: taskUi.label, Note: noteUi.label };
+
+/** What was done, as people read it: an action by its button's label, an event in the app's words. */
+export const did = (action: string) => didText(action);
 
 /** The rows of the activity log, described; the people, for the filter. */
 export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
@@ -1447,8 +1451,8 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
     return {
       id: r.id,
       at: r.at,
-      who: r.who === "visitor" || r.who === "the app" ? r.who : (removedUser(r.who) ?? r.who),
-      action: r.action,
+      who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : removedUser(r.who),
+      action: did(r.action),
       record: now
         ? \`\${label} "\${now}"\`
         : gone
@@ -12448,7 +12452,7 @@ import { and, desc, eq, gte, lt } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "#/db";
 import { auditLog } from "#/db/schema";
-import { describeActivity, LABELS } from "#/generated/activity.server";
+import { describeActivity, did, LABELS } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess } from "#/generated/pages";
 import { AccessDenied } from "#/kit/access";
@@ -12499,7 +12503,7 @@ const getActivity = createServerFn()
     // Undo is the importer's, and here only for the models a list page imports into (an API
     // import is taken back through the API).
     const lines = described.lines.map(({ undo, ...line }) => (undo && undo.who === viewer.id && ([] as string[]).includes(undo.model) ? { ...line, undo: { model: undo.model, id: undo.id } } : line));
-    const actions = db.selectDistinct({ action: auditLog.action }).from(auditLog).all().map((a) => a.action).sort();
+    const actions = db.selectDistinct({ name: auditLog.action }).from(auditLog).all().map(({ name }) => ({ name, label: did(name) })).sort((a, b) => a.label.localeCompare(b.label));
     // The models by label, for the filter (the labels live on the server with the lines).
     const models = Object.entries(LABELS).map(([name, label]) => ({ name, label }));
     return { lines, people, actions, models };
@@ -14257,7 +14261,7 @@ import { and, desc, eq, gte, lt } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "#/db";
 import { auditLog } from "#/db/schema";
-import { describeActivity, LABELS } from "#/generated/activity.server";
+import { describeActivity, did, LABELS } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess } from "#/generated/pages";
 import { AccessDenied } from "#/kit/access";
@@ -14308,7 +14312,7 @@ const getActivity = createServerFn()
     // Undo is the importer's, and here only for the models a list page imports into (an API
     // import is taken back through the API).
     const lines = described.lines.map(({ undo, ...line }) => (undo && undo.who === viewer.id && ([] as string[]).includes(undo.model) ? { ...line, undo: { model: undo.model, id: undo.id } } : line));
-    const actions = db.selectDistinct({ action: auditLog.action }).from(auditLog).all().map((a) => a.action).sort();
+    const actions = db.selectDistinct({ name: auditLog.action }).from(auditLog).all().map(({ name }) => ({ name, label: did(name) })).sort((a, b) => a.label.localeCompare(b.label));
     // The models by label, for the filter (the labels live on the server with the lines).
     const models = Object.entries(LABELS).map(([name, label]) => ({ name, label }));
     return { lines, people, actions, models };
@@ -15090,7 +15094,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "052155e1 kit",
+  "src/db/index.ts": "d36033c9 kit",
   "src/db/schema.ts": "99ac7850 generated",
   "src/db/seed.ts": "224df43d generated",
   "src/generated/access.test.ts": "0e3a04d8 generated",
@@ -15098,7 +15102,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/actions/complete.ts": "cdd6a4a8 generated",
   "src/generated/actions/reopen.server.ts": "3e08eb91 generated",
   "src/generated/actions/reopen.ts": "3317e68c generated",
-  "src/generated/activity.server.ts": "3bfe13cf generated",
+  "src/generated/activity.server.ts": "424b5ce1 generated",
   "src/generated/api.server.ts": "967a7056 generated",
   "src/generated/app.ts": "547ab03a generated",
   "src/generated/ask.server.ts": "e4ba4dcb generated",
@@ -15136,7 +15140,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/generated/users.server.ts": "430996fd generated",
   "src/generated/users.test.ts": "1b241b8a generated",
-  "src/kit/ActivityLog.tsx": "0572317a kit",
+  "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -15153,7 +15157,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/InlineRows.tsx": "974ac31d kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Keys.tsx": "e5579ec3 kit",
-  "src/kit/ModelForm.tsx": "992d0e63 kit",
+  "src/kit/ModelForm.tsx": "83b19d13 kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -15186,7 +15190,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/dictation.ts": "b6c2894e kit",
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
-  "src/kit/format.ts": "8b4977e8 kit",
+  "src/kit/format.ts": "63cead3e kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
@@ -15222,7 +15226,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "ad0bdbdc kit",
+  "src/kit/words/en.ts": "30c4cc16 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "9b4d94be generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -15237,7 +15241,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
   "src/routes/__root.tsx": "7c9a64ac generated",
-  "src/routes/admin/activity.tsx": "225b605d generated",
+  "src/routes/admin/activity.tsx": "a1da3d2d generated",
   "src/routes/admin/ask.tsx": "0430add2 generated",
   "src/routes/admin/index.tsx": "e9f3b1b5 generated",
   "src/routes/admin/notes/$id.tsx": "13f78129 generated",
@@ -15278,7 +15282,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/mcp.ts": "911cee15 generated",
   "src/routes/robots[.]txt.ts": "80b3df7b generated",
   "src/routes/sign-in.tsx": "9eb77c47 generated",
-  "src/routes/team/activity.tsx": "f071bc95 generated",
+  "src/routes/team/activity.tsx": "a6a210a5 generated",
   "src/routes/team/index.tsx": "c1b1e9fc generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "e834a0db kit",
@@ -16853,6 +16857,7 @@ import { serviceUi } from "#/generated/service";
 import { barberUi } from "#/generated/barber";
 import { timeOffUi } from "#/generated/time-off";
 import { appointmentUi } from "#/generated/appointment";
+import { didText } from "#/kit/format";
 import { w } from "#/kit/words";
 
 /** Each model's label, for the filter and the lines. */
@@ -16862,6 +16867,9 @@ export const LABELS: Record<string, string> = {
   TimeOff: timeOffUi.label,
   Appointment: appointmentUi.label,
 };
+
+/** What was done, as people read it: an action by its button's label, an event in the app's words. */
+export const did = (action: string) => didText(action);
 
 /** The rows of the activity log, described; the people, for the filter. */
 export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
@@ -16934,8 +16942,8 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
     return {
       id: r.id,
       at: r.at,
-      who: r.who === "visitor" || r.who === "the app" ? r.who : (removedUser(r.who) ?? r.who),
-      action: r.action,
+      who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : removedUser(r.who),
+      action: did(r.action),
       record: now
         ? \`\${label} "\${now}"\`
         : gone
@@ -22026,6 +22034,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { appointmentCancelState, appointmentUi, cancelOwnAppointment, deleteAppointment, getAppointment, updateAppointment } from "#/generated/appointment";
@@ -22061,8 +22070,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -22391,6 +22400,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { barberUi, deleteBarber, getBarber, updateBarber } from "#/generated/barber";
@@ -22423,8 +22433,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -22916,6 +22926,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteService, getService, serviceUi, updateService } from "#/generated/service";
@@ -22944,8 +22955,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -23315,6 +23326,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteTimeOff, getTimeOff, timeOffUi, updateTimeOff } from "#/generated/time-off";
@@ -23344,8 +23356,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -24165,7 +24177,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "052155e1 kit",
+  "src/db/index.ts": "d36033c9 kit",
   "src/db/schema.ts": "f39ae818 generated",
   "src/db/seed.ts": "aeda6345 generated",
   "src/generated/access.test.ts": "e6884532 generated",
@@ -24173,7 +24185,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/actions/cancel.ts": "8d8449b3 generated",
   "src/generated/actions/confirm.server.ts": "ed86a3c1 generated",
   "src/generated/actions/confirm.ts": "0c570833 generated",
-  "src/generated/activity.server.ts": "67591829 generated",
+  "src/generated/activity.server.ts": "a21f4aaf generated",
   "src/generated/app.ts": "97916622 generated",
   "src/generated/appointment.closes.ts": "16bcb41f generated",
   "src/generated/appointment.import.server.ts": "1abcc278 generated",
@@ -24213,13 +24225,13 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/use/time-off.server.ts": "4958c749 generated",
   "src/generated/use/together.server.ts": "ed353d31 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
-  "src/kit/ActivityLog.tsx": "0572317a kit",
+  "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
   "src/kit/AppShell.tsx": "33aa2ef6 kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
-  "src/kit/Calendar.tsx": "16e3c0d5 kit",
+  "src/kit/Calendar.tsx": "3a9fcd5b kit",
   "src/kit/Combobox.tsx": "e0819eef kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
@@ -24231,7 +24243,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "fc49a177 kit",
-  "src/kit/ModelForm.tsx": "992d0e63 kit",
+  "src/kit/ModelForm.tsx": "83b19d13 kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -24262,7 +24274,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
-  "src/kit/format.ts": "8b4977e8 kit",
+  "src/kit/format.ts": "63cead3e kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/import.server.ts": "e9e1c9e3 kit",
@@ -24295,7 +24307,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "ad0bdbdc kit",
+  "src/kit/words/en.ts": "30c4cc16 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "5ed656f4 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -24313,10 +24325,10 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/api/live.ts": "9bcbdcee generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
-  "src/routes/appointments/$id.tsx": "8c84f37f generated",
+  "src/routes/appointments/$id.tsx": "07aec087 generated",
   "src/routes/appointments/index.tsx": "043b099a generated",
   "src/routes/appointments/new.tsx": "cf4771c5 generated",
-  "src/routes/barbers/$id.tsx": "749d656b generated",
+  "src/routes/barbers/$id.tsx": "b1576773 generated",
   "src/routes/barbers/index.tsx": "a318eada generated",
   "src/routes/barbers/new.tsx": "49d2cb83 generated",
   "src/routes/day/index.tsx": "d7a12fe7 generated",
@@ -24329,12 +24341,12 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/index.tsx": "9e06548d generated",
   "src/routes/privacy/index.tsx": "40726b4d generated",
   "src/routes/robots[.]txt.ts": "0270636b generated",
-  "src/routes/services/$id.tsx": "ac9c1c3d generated",
+  "src/routes/services/$id.tsx": "8993990d generated",
   "src/routes/services/index.tsx": "88c4917f generated",
   "src/routes/services/new.tsx": "5d1280e4 generated",
   "src/routes/sign-in.tsx": "64dbc342 generated",
   "src/routes/sitemap[.]xml.ts": "5c8fa673 generated",
-  "src/routes/time-off/$id.tsx": "0270277f generated",
+  "src/routes/time-off/$id.tsx": "f9b1e30b generated",
   "src/routes/time-off/index.tsx": "84deb182 generated",
   "src/routes/time-off/new.tsx": "007c55c8 generated",
   "src/start.ts": "b0988775 kit",
@@ -26086,6 +26098,7 @@ import { postUi } from "#/generated/post";
 import { messageUi } from "#/generated/message";
 import { sessionName } from "#/generated/session.name";
 import { bookingName } from "#/generated/booking.name";
+import { didText } from "#/kit/format";
 import { w } from "#/kit/words";
 
 /** Each model's label, for the filter and the lines. */
@@ -26097,6 +26110,9 @@ export const LABELS: Record<string, string> = {
   Post: postUi.label,
   Message: messageUi.label,
 };
+
+/** What was done, as people read it: an action by its button's label, an event in the app's words. */
+export const did = (action: string) => didText(action);
 
 /** The rows of the activity log, described; the people, for the filter. */
 export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
@@ -26187,8 +26203,8 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
     return {
       id: r.id,
       at: r.at,
-      who: r.who === "visitor" || r.who === "the app" ? r.who : (removedUser(r.who) ?? r.who),
-      action: r.action,
+      who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : removedUser(r.who),
+      action: did(r.action),
       record: now
         ? \`\${label} "\${now}"\`
         : gone
@@ -36298,7 +36314,7 @@ import { and, desc, eq, gte, lt } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "#/db";
 import { auditLog } from "#/db/schema";
-import { describeActivity, LABELS } from "#/generated/activity.server";
+import { describeActivity, did, LABELS } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess } from "#/generated/pages";
 import { AccessDenied } from "#/kit/access";
@@ -36358,7 +36374,7 @@ const getActivity = createServerFn()
     // Undo is the importer's, and here only for the models a list page imports into (an API
     // import is taken back through the API).
     const lines = described.lines.map(({ undo, ...line }) => (undo && undo.who === viewer.id && (["ClassType","Instructor","Session","Booking","Post","Message"] as string[]).includes(undo.model) ? { ...line, undo: { model: undo.model, id: undo.id } } : line));
-    const actions = db.selectDistinct({ action: auditLog.action }).from(auditLog).all().map((a) => a.action).sort();
+    const actions = db.selectDistinct({ name: auditLog.action }).from(auditLog).all().map(({ name }) => ({ name, label: did(name) })).sort((a, b) => a.label.localeCompare(b.label));
     // The models by label, for the filter (the labels live on the server with the lines).
     const models = Object.entries(LABELS).map(([name, label]) => ({ name, label }));
     return { lines, people, actions, models };
@@ -37996,6 +38012,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { bookingUi, deleteBooking, getBooking, updateBooking } from "#/generated/booking";
@@ -38028,8 +38045,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -38304,6 +38321,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { classTypeUi, deleteClassType, getClassType, updateClassType } from "#/generated/class-type";
@@ -38336,8 +38354,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -38746,6 +38764,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteInstructor, getInstructor, instructorUi, updateInstructor } from "#/generated/instructor";
@@ -38778,8 +38797,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -39019,6 +39038,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteMessage, getMessage, messageUi, updateMessage } from "#/generated/message";
@@ -39047,8 +39067,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -39263,6 +39283,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { bookingUi, deleteBooking, getBooking, updateBooking } from "#/generated/booking";
@@ -39295,8 +39316,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -39546,6 +39567,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deletePost, getPost, postUi, updatePost } from "#/generated/post";
@@ -39574,8 +39596,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -40038,6 +40060,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteSession, getSession, sessionUi, updateSession } from "#/generated/session";
@@ -40074,8 +40097,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -41263,13 +41286,13 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "052155e1 kit",
+  "src/db/index.ts": "d36033c9 kit",
   "src/db/schema.ts": "ee00e875 generated",
   "src/db/seed.ts": "64b9d0a4 generated",
   "src/generated/access.test.ts": "48fcd49a generated",
   "src/generated/actions/publish.server.ts": "921f0c4a generated",
   "src/generated/actions/publish.ts": "21bb5fc0 generated",
-  "src/generated/activity.server.ts": "b8ebc789 generated",
+  "src/generated/activity.server.ts": "f486a10f generated",
   "src/generated/app.ts": "7320a04b generated",
   "src/generated/ask.server.ts": "4aa19127 generated",
   "src/generated/booking.import.server.ts": "470b652d generated",
@@ -41330,7 +41353,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/use/together.server.ts": "291624d7 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
-  "src/kit/ActivityLog.tsx": "0572317a kit",
+  "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -41339,7 +41362,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/Articles.tsx": "dc0a24cd kit",
   "src/kit/Ask.tsx": "4f5e2eca kit",
   "src/kit/Calculator.tsx": "590a4703 kit",
-  "src/kit/Calendar.tsx": "16e3c0d5 kit",
+  "src/kit/Calendar.tsx": "3a9fcd5b kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
   "src/kit/Combobox.tsx": "e0819eef kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
@@ -41355,7 +41378,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/Live.tsx": "fc49a177 kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
-  "src/kit/ModelForm.tsx": "992d0e63 kit",
+  "src/kit/ModelForm.tsx": "83b19d13 kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -41392,7 +41415,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
-  "src/kit/format.ts": "8b4977e8 kit",
+  "src/kit/format.ts": "63cead3e kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
@@ -41431,7 +41454,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "ad0bdbdc kit",
+  "src/kit/words/en.ts": "30c4cc16 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "72496fa8 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -41447,7 +41470,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
   "src/routes/__root.tsx": "200dee53 generated",
   "src/routes/about/index.tsx": "89c4dcc1 generated",
-  "src/routes/admin/activity.tsx": "dc7f9a31 generated",
+  "src/routes/admin/activity.tsx": "df1c612f generated",
   "src/routes/admin/bookings/$id.tsx": "98314f48 generated",
   "src/routes/admin/bookings/index.tsx": "3cede361 generated",
   "src/routes/admin/bookings/new.tsx": "9b91aaca generated",
@@ -41473,10 +41496,10 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
   "src/routes/blog/$address.tsx": "0fa31fdc generated",
   "src/routes/blog/index.tsx": "9ff11305 generated",
-  "src/routes/bookings/$id.tsx": "17fd9fa1 generated",
+  "src/routes/bookings/$id.tsx": "fbdd6357 generated",
   "src/routes/bookings/index.tsx": "593c3d4f generated",
   "src/routes/bookings/new.tsx": "09aebe1c generated",
-  "src/routes/class-types/$id.tsx": "4979a890 generated",
+  "src/routes/class-types/$id.tsx": "a436b460 generated",
   "src/routes/class-types/index.tsx": "15d9f60b generated",
   "src/routes/class-types/new.tsx": "d4e202b3 generated",
   "src/routes/files/$model.$field.ts": "3be903c8 kit",
@@ -41486,23 +41509,23 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
   "src/routes/index.tsx": "6e0fa231 generated",
-  "src/routes/instructors/$id.tsx": "8125c286 generated",
+  "src/routes/instructors/$id.tsx": "029ed726 generated",
   "src/routes/instructors/index.tsx": "4b0b1ad7 generated",
   "src/routes/instructors/new.tsx": "8bd30440 generated",
-  "src/routes/messages/$id.tsx": "8dc293dd generated",
+  "src/routes/messages/$id.tsx": "5ee89bbd generated",
   "src/routes/messages/index.tsx": "ba6a9a3f generated",
   "src/routes/messages/new.tsx": "09a8fde8 generated",
-  "src/routes/my-bookings/$id.tsx": "e4b31c63 generated",
+  "src/routes/my-bookings/$id.tsx": "28f79a81 generated",
   "src/routes/my-bookings/-my-bookings-parts.tsx": "c178be52 generated",
   "src/routes/my-bookings/index.tsx": "126a117f generated",
   "src/routes/my-bookings/new.tsx": "574871aa generated",
-  "src/routes/posts/$id.tsx": "a1a35500 generated",
+  "src/routes/posts/$id.tsx": "f5f9d77c generated",
   "src/routes/posts/index.tsx": "2a4bead4 generated",
   "src/routes/posts/new.tsx": "7be9f470 generated",
   "src/routes/privacy/index.tsx": "354ad8dc generated",
   "src/routes/robots[.]txt.ts": "cdc68cb7 generated",
   "src/routes/schedule/index.tsx": "c66b40c7 generated",
-  "src/routes/sessions/$id.tsx": "c8c55cad generated",
+  "src/routes/sessions/$id.tsx": "dd007889 generated",
   "src/routes/sessions/index.tsx": "e1e2603c generated",
   "src/routes/sessions/new.tsx": "55613a12 generated",
   "src/routes/sign-in.tsx": "64dbc342 generated",
@@ -43533,10 +43556,14 @@ import * as schema from "#/db/schema";
 import { serviceUi } from "#/generated/service";
 import { projectUi } from "#/generated/project";
 import { enquiryUi } from "#/generated/enquiry";
+import { didText } from "#/kit/format";
 import { w } from "#/kit/words";
 
 /** Each model's label, for the filter and the lines. */
 export const LABELS: Record<string, string> = { Service: serviceUi.label, Project: projectUi.label, Enquiry: enquiryUi.label };
+
+/** What was done, as people read it: an action by its button's label, an event in the app's words. */
+export const did = (action: string) => didText(action);
 
 /** The rows of the activity log, described; the people, for the filter. */
 export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
@@ -43598,8 +43625,8 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
     return {
       id: r.id,
       at: r.at,
-      who: r.who === "visitor" || r.who === "the app" ? r.who : (removedUser(r.who) ?? r.who),
-      action: r.action,
+      who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : removedUser(r.who),
+      action: did(r.action),
       record: now
         ? \`\${label} "\${now}"\`
         : gone
@@ -48404,6 +48431,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteEnquiry, enquiryUi, getEnquiry, updateEnquiry } from "#/generated/enquiry";
@@ -48441,8 +48469,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -49017,6 +49045,7 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
 import { createFileRoute, notFound, useNavigate, useRouterState } from "@tanstack/react-router";
 import { and, desc } from "drizzle-orm";
 import { auditLog } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteProject, getProject, projectUi, updateProject } from "#/generated/project";
@@ -49092,8 +49121,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -49426,6 +49455,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteService, getService, serviceUi, updateService } from "#/generated/service";
@@ -49458,8 +49488,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -49929,7 +49959,7 @@ import { and, desc, eq, gte, lt } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "#/db";
 import { auditLog } from "#/db/schema";
-import { describeActivity, LABELS } from "#/generated/activity.server";
+import { describeActivity, did, LABELS } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess } from "#/generated/pages";
 import { AccessDenied } from "#/kit/access";
@@ -49986,7 +50016,7 @@ const getActivity = createServerFn()
     // Undo is the importer's, and here only for the models a list page imports into (an API
     // import is taken back through the API).
     const lines = described.lines.map(({ undo, ...line }) => (undo && undo.who === viewer.id && (["Service","Project","Enquiry"] as string[]).includes(undo.model) ? { ...line, undo: { model: undo.model, id: undo.id } } : line));
-    const actions = db.selectDistinct({ action: auditLog.action }).from(auditLog).all().map((a) => a.action).sort();
+    const actions = db.selectDistinct({ name: auditLog.action }).from(auditLog).all().map(({ name }) => ({ name, label: did(name) })).sort((a, b) => a.label.localeCompare(b.label));
     // The models by label, for the filter (the labels live on the server with the lines).
     const models = Object.entries(LABELS).map(([name, label]) => ({ name, label }));
     return { lines, people, actions, models };
@@ -50770,7 +50800,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "052155e1 kit",
+  "src/db/index.ts": "d36033c9 kit",
   "src/db/schema.ts": "44e1f265 generated",
   "src/db/seed.ts": "263f799f generated",
   "src/generated/access.test.ts": "0c7c3792 generated",
@@ -50784,7 +50814,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/actions/visited.ts": "15b11a8d generated",
   "src/generated/actions/won.server.ts": "0f06ad40 generated",
   "src/generated/actions/won.ts": "27ec39e2 generated",
-  "src/generated/activity.server.ts": "a16cd562 generated",
+  "src/generated/activity.server.ts": "39794c80 generated",
   "src/generated/app.ts": "a910cef8 generated",
   "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "1fa3e519 generated",
@@ -50820,7 +50850,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/users.server.ts": "d10cf8fd generated",
   "src/generated/users.test.ts": "13c9a6d3 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
-  "src/kit/ActivityLog.tsx": "0572317a kit",
+  "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -50830,7 +50860,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/ContactOwner.tsx": "2b0df15c kit",
-  "src/kit/Dashboard.tsx": "8c75857e kit",
+  "src/kit/Dashboard.tsx": "14f2b8a6 kit",
   "src/kit/FieldInput.tsx": "e8f24abe kit",
   "src/kit/FileInput.tsx": "879d1999 kit",
   "src/kit/Filters.tsx": "be95d9ee kit",
@@ -50838,7 +50868,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/InlineRows.tsx": "974ac31d kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
-  "src/kit/ModelForm.tsx": "992d0e63 kit",
+  "src/kit/ModelForm.tsx": "83b19d13 kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -50873,7 +50903,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
-  "src/kit/format.ts": "8b4977e8 kit",
+  "src/kit/format.ts": "63cead3e kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/import.server.ts": "e9e1c9e3 kit",
@@ -50903,7 +50933,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "ad0bdbdc kit",
+  "src/kit/words/en.ts": "30c4cc16 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f5223564 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -50920,7 +50950,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
-  "src/routes/enquiries/$id.tsx": "52913e46 generated",
+  "src/routes/enquiries/$id.tsx": "94931c6c generated",
   "src/routes/enquiries/index.tsx": "c727fbac generated",
   "src/routes/enquiries/new.tsx": "14abb828 generated",
   "src/routes/files/$model.$field.ts": "3be903c8 kit",
@@ -50931,17 +50961,17 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
   "src/routes/index.tsx": "059ed289 generated",
   "src/routes/privacy/index.tsx": "6d5d532b generated",
-  "src/routes/projects/$id.tsx": "6f15bf32 generated",
+  "src/routes/projects/$id.tsx": "409a2524 generated",
   "src/routes/projects/index.tsx": "6f0bd5e9 generated",
   "src/routes/projects/new.tsx": "3bbf2923 generated",
   "src/routes/robots[.]txt.ts": "762fa18b generated",
-  "src/routes/services/$id.tsx": "e03608a3 generated",
+  "src/routes/services/$id.tsx": "a6174a53 generated",
   "src/routes/services/index.tsx": "9ae0d207 generated",
   "src/routes/services/new.tsx": "5d1280e4 generated",
   "src/routes/sign-in.tsx": "fc26205e generated",
   "src/routes/sitemap[.]xml.ts": "1fbdc78e generated",
   "src/routes/start/index.tsx": "eb2fb53e generated",
-  "src/routes/team/activity.tsx": "9fa3785d generated",
+  "src/routes/team/activity.tsx": "defafbaf generated",
   "src/routes/team/index.tsx": "66862ce0 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "e834a0db kit",
@@ -52098,10 +52128,14 @@ import { auditLog, user } from "#/db/schema";
 import * as schema from "#/db/schema";
 import { employeeUi } from "#/generated/employee";
 import { messageUi } from "#/generated/message";
+import { didText } from "#/kit/format";
 import { w } from "#/kit/words";
 
 /** Each model's label, for the filter and the lines. */
 export const LABELS: Record<string, string> = { Employee: employeeUi.label, Message: messageUi.label };
+
+/** What was done, as people read it: an action by its button's label, an event in the app's words. */
+export const did = (action: string) => didText(action);
 
 /** The rows of the activity log, described; the people, for the filter. */
 export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
@@ -52152,8 +52186,8 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
     return {
       id: r.id,
       at: r.at,
-      who: r.who === "visitor" || r.who === "the app" ? r.who : (removedUser(r.who) ?? r.who),
-      action: r.action,
+      who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : removedUser(r.who),
+      action: did(r.action),
       record: now
         ? \`\${label} "\${now}"\`
         : gone
@@ -55616,6 +55650,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteMessage, getMessage, messageUi, updateMessage } from "#/generated/message";
@@ -55648,8 +55683,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -55984,6 +56019,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteEmployee, employeeUi, getEmployee, updateEmployee } from "#/generated/employee";
@@ -56012,8 +56048,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -56547,7 +56583,7 @@ import { and, desc, eq, gte, lt } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "#/db";
 import { auditLog } from "#/db/schema";
-import { describeActivity, LABELS } from "#/generated/activity.server";
+import { describeActivity, did, LABELS } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess } from "#/generated/pages";
 import { AccessDenied } from "#/kit/access";
@@ -56602,7 +56638,7 @@ const getActivity = createServerFn()
     // Undo is the importer's, and here only for the models a list page imports into (an API
     // import is taken back through the API).
     const lines = described.lines.map(({ undo, ...line }) => (undo && undo.who === viewer.id && (["Employee","Message"] as string[]).includes(undo.model) ? { ...line, undo: { model: undo.model, id: undo.id } } : line));
-    const actions = db.selectDistinct({ action: auditLog.action }).from(auditLog).all().map((a) => a.action).sort();
+    const actions = db.selectDistinct({ name: auditLog.action }).from(auditLog).all().map(({ name }) => ({ name, label: did(name) })).sort((a, b) => a.label.localeCompare(b.label));
     // The models by label, for the filter (the labels live on the server with the lines).
     const models = Object.entries(LABELS).map(([name, label]) => ({ name, label }));
     return { lines, people, actions, models };
@@ -57337,7 +57373,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "052155e1 kit",
+  "src/db/index.ts": "d36033c9 kit",
   "src/db/schema.ts": "0092fcc2 generated",
   "src/db/seed.ts": "fc579d34 generated",
   "src/generated/access.test.ts": "2c3fa986 generated",
@@ -57345,7 +57381,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/actions/answered.ts": "05fad648 generated",
   "src/generated/actions/write-note.server.ts": "9c2d545f generated",
   "src/generated/actions/write-note.ts": "de92feb4 generated",
-  "src/generated/activity.server.ts": "04f365e0 generated",
+  "src/generated/activity.server.ts": "de7cdb8a generated",
   "src/generated/app.ts": "c1c059ca generated",
   "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "923620d4 generated",
@@ -57373,7 +57409,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/users.server.ts": "ec12fba5 generated",
   "src/generated/users.test.ts": "4c412bdf generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
-  "src/kit/ActivityLog.tsx": "0572317a kit",
+  "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -57389,7 +57425,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/InlineRows.tsx": "974ac31d kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
-  "src/kit/ModelForm.tsx": "992d0e63 kit",
+  "src/kit/ModelForm.tsx": "83b19d13 kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -57419,7 +57455,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
-  "src/kit/format.ts": "8b4977e8 kit",
+  "src/kit/format.ts": "63cead3e kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/import.server.ts": "e9e1c9e3 kit",
@@ -57447,7 +57483,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "ad0bdbdc kit",
+  "src/kit/words/en.ts": "30c4cc16 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "c893d5b5 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -57472,10 +57508,10 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
   "src/routes/index.tsx": "830226c4 generated",
-  "src/routes/messages/$id.tsx": "8f3988bf generated",
+  "src/routes/messages/$id.tsx": "f4d3bdf3 generated",
   "src/routes/messages/index.tsx": "a9b121f1 generated",
   "src/routes/messages/new.tsx": "09a8fde8 generated",
-  "src/routes/people/$id.tsx": "d65c9f36 generated",
+  "src/routes/people/$id.tsx": "0785fbb6 generated",
   "src/routes/people/index.tsx": "3c6e9178 generated",
   "src/routes/people/new.tsx": "9be71cdd generated",
   "src/routes/privacy/index.tsx": "6fe857b5 generated",
@@ -57483,7 +57519,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/services/index.tsx": "865cf84b generated",
   "src/routes/sign-in.tsx": "11f3b277 generated",
   "src/routes/sitemap[.]xml.ts": "193938e2 generated",
-  "src/routes/team/activity.tsx": "ea69a859 generated",
+  "src/routes/team/activity.tsx": "09e642eb generated",
   "src/routes/team/index.tsx": "19a15a14 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "e834a0db kit",
@@ -58890,10 +58926,14 @@ import * as schema from "#/db/schema";
 import { customerUi } from "#/generated/customer";
 import { orderUi } from "#/generated/order";
 import { followUpUi } from "#/generated/follow-up";
+import { didText } from "#/kit/format";
 import { w } from "#/kit/words";
 
 /** Each model's label, for the filter and the lines. */
 export const LABELS: Record<string, string> = { Customer: customerUi.label, Order: orderUi.label, FollowUp: followUpUi.label };
+
+/** What was done, as people read it: an action by its button's label, an event in the app's words. */
+export const did = (action: string) => didText(action);
 
 /** The rows of the activity log, described; the people, for the filter. */
 export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
@@ -58955,8 +58995,8 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
     return {
       id: r.id,
       at: r.at,
-      who: r.who === "visitor" || r.who === "the app" ? r.who : (removedUser(r.who) ?? r.who),
-      action: r.action,
+      who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : removedUser(r.who),
+      action: did(r.action),
       record: now
         ? \`\${label} "\${now}"\`
         : gone
@@ -65890,6 +65930,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { customerOptions, customerUi, deleteCustomer, getCustomer, restoreCustomers, updateCustomer } from "#/generated/customer";
@@ -65927,8 +65968,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -66402,6 +66443,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { titleOf } from "#/kit/format";
@@ -66433,8 +66475,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -66867,6 +66909,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteOrder, getOrder, orderUi, restoreOrders, updateOrder } from "#/generated/order";
@@ -66897,8 +66940,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -67401,7 +67444,7 @@ import { and, desc, eq, gte, lt } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "#/db";
 import { auditLog } from "#/db/schema";
-import { describeActivity, LABELS } from "#/generated/activity.server";
+import { describeActivity, did, LABELS } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess } from "#/generated/pages";
 import { AccessDenied } from "#/kit/access";
@@ -67457,7 +67500,7 @@ const getActivity = createServerFn()
     // Undo is the importer's, and here only for the models a list page imports into (an API
     // import is taken back through the API).
     const lines = described.lines.map(({ undo, ...line }) => (undo && undo.who === viewer.id && (["Customer","Order","FollowUp"] as string[]).includes(undo.model) ? { ...line, undo: { model: undo.model, id: undo.id } } : line));
-    const actions = db.selectDistinct({ action: auditLog.action }).from(auditLog).all().map((a) => a.action).sort();
+    const actions = db.selectDistinct({ name: auditLog.action }).from(auditLog).all().map(({ name }) => ({ name, label: did(name) })).sort((a, b) => a.label.localeCompare(b.label));
     // The models by label, for the filter (the labels live on the server with the lines).
     const models = Object.entries(LABELS).map(([name, label]) => ({ name, label }));
     return { lines, people, actions, models };
@@ -68317,7 +68360,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/custom/actions/schedule-follow-ups.ts": "fef29671 custom",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "052155e1 kit",
+  "src/db/index.ts": "d36033c9 kit",
   "src/db/schema.ts": "53da9b50 generated",
   "src/db/seed.ts": "e89f9b47 generated",
   "src/generated/access.test.ts": "37db50a4 generated",
@@ -68326,7 +68369,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/actions/schedule-follow-ups.input.ts": "5ecb6336 generated",
   "src/generated/actions/schedule-follow-ups.server.ts": "9ef08d7f generated",
   "src/generated/actions/schedule-follow-ups.ts": "3190ea81 generated",
-  "src/generated/activity.server.ts": "b375128c generated",
+  "src/generated/activity.server.ts": "2ba37b2e generated",
   "src/generated/app.ts": "4f89cb6c generated",
   "src/generated/ask.server.ts": "cce708fa generated",
   "src/generated/custom.ts": "a341f8c4 generated",
@@ -68364,7 +68407,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/users.server.ts": "a3e1c122 generated",
   "src/generated/users.test.ts": "d528ed0e generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
-  "src/kit/ActivityLog.tsx": "0572317a kit",
+  "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -68375,7 +68418,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/Combobox.tsx": "e0819eef kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
-  "src/kit/Dashboard.tsx": "8c75857e kit",
+  "src/kit/Dashboard.tsx": "14f2b8a6 kit",
   "src/kit/FieldInput.tsx": "e8f24abe kit",
   "src/kit/Filters.tsx": "be95d9ee kit",
   "src/kit/ImportDialog.tsx": "354b2035 kit",
@@ -68383,7 +68426,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/MergeDialog.tsx": "86489966 kit",
-  "src/kit/ModelForm.tsx": "992d0e63 kit",
+  "src/kit/ModelForm.tsx": "83b19d13 kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -68419,7 +68462,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
-  "src/kit/format.ts": "8b4977e8 kit",
+  "src/kit/format.ts": "63cead3e kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
@@ -68452,7 +68495,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "ad0bdbdc kit",
+  "src/kit/words/en.ts": "30c4cc16 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "a5f24452 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -68471,12 +68514,12 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
-  "src/routes/customers/$id.tsx": "a6d59a47 generated",
+  "src/routes/customers/$id.tsx": "f72132ad generated",
   "src/routes/customers/actions/schedule-follow-ups.tsx": "0fb22ed7 generated",
   "src/routes/customers/index.tsx": "2eeaf6cf generated",
   "src/routes/customers/new.tsx": "101540c3 generated",
   "src/routes/customers/trash.tsx": "7848b304 generated",
-  "src/routes/follow-ups/$id.tsx": "b99b70c0 generated",
+  "src/routes/follow-ups/$id.tsx": "99ea9188 generated",
   "src/routes/follow-ups/index.tsx": "5288d965 generated",
   "src/routes/follow-ups/new.tsx": "e6b35f58 generated",
   "src/routes/follow-ups/trash.tsx": "182e9c79 generated",
@@ -68484,13 +68527,13 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
   "src/routes/index.tsx": "dfaf9eb3 generated",
-  "src/routes/orders/$id.tsx": "b6da0225 generated",
+  "src/routes/orders/$id.tsx": "c6ed47e1 generated",
   "src/routes/orders/index.tsx": "746c8aba generated",
   "src/routes/orders/new.tsx": "c9d034f0 generated",
   "src/routes/orders/trash.tsx": "80862bb0 generated",
   "src/routes/robots[.]txt.ts": "80b3df7b generated",
   "src/routes/sign-in.tsx": "1155ec62 generated",
-  "src/routes/team/activity.tsx": "7c53973c generated",
+  "src/routes/team/activity.tsx": "a6e4825a generated",
   "src/routes/team/index.tsx": "6349287f generated",
   "src/routes/team/trash.tsx": "bbce40d6 generated",
   "src/start.ts": "b0988775 kit",
@@ -70401,6 +70444,7 @@ import { businessProfileUi } from "#/generated/business-profile";
 import { clientUi } from "#/generated/client";
 import { invoiceUi } from "#/generated/invoice";
 import { invoiceLineUi } from "#/generated/invoice-line";
+import { didText } from "#/kit/format";
 import { w } from "#/kit/words";
 
 /** Each model's label, for the filter and the lines. */
@@ -70410,6 +70454,9 @@ export const LABELS: Record<string, string> = {
   Invoice: invoiceUi.label,
   InvoiceLine: invoiceLineUi.label,
 };
+
+/** What was done, as people read it: an action by its button's label, an event in the app's words. */
+export const did = (action: string) => didText(action);
 
 /** The rows of the activity log, described; the people, for the filter. */
 export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
@@ -70482,8 +70529,8 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
     return {
       id: r.id,
       at: r.at,
-      who: r.who === "visitor" || r.who === "the app" ? r.who : (removedUser(r.who) ?? r.who),
-      action: r.action,
+      who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : removedUser(r.who),
+      action: did(r.action),
       record: now
         ? \`\${label} "\${now}"\`
         : gone
@@ -77860,6 +77907,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { clientUi, deleteClient, getClient, updateClient } from "#/generated/client";
@@ -77892,8 +77940,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -78242,6 +78290,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteInvoice, getInvoice, invoiceUi, updateInvoice } from "#/generated/invoice";
@@ -78280,8 +78329,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -79177,7 +79226,7 @@ function WelcomePage() {
       stepTitle={current.title}
       footer={
         <Link to="/overview" className="font-semibold underline-offset-4 hover:underline">
-          Do this later
+          {w.doThisLater}
         </Link>
       }
     >
@@ -79187,7 +79236,7 @@ function WelcomePage() {
         app={app}
         schema={current.schema}
         initial={current.fields.some((f) => f in values) ? values : undefined}
-        submitLabel={step === steps.length - 1 ? "Finish" : "Continue"}
+        submitLabel={step === steps.length - 1 ? w.finish : w.goOn}
         onSubmit={async (stepValues) => {
           const all = { ...values, ...stepValues };
           if (step < steps.length - 1) {
@@ -79200,7 +79249,7 @@ function WelcomePage() {
           await navigate({ to: "/overview" });
         }}
         onCancel={step > 0 ? () => setStep(step - 1) : undefined}
-        cancelLabel="Back"
+        cancelLabel={w.back}
       />
     </OnboardingLayout>
   );
@@ -79827,7 +79876,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "052155e1 kit",
+  "src/db/index.ts": "d36033c9 kit",
   "src/db/schema.ts": "f2084aa0 generated",
   "src/db/seed.ts": "f2caa039 generated",
   "src/generated/access.test.ts": "d65cdd4a generated",
@@ -79839,7 +79888,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/actions/mark-sent.ts": "ca912866 generated",
   "src/generated/actions/send-invoice.server.ts": "584dd369 generated",
   "src/generated/actions/send-invoice.ts": "2efd6b21 generated",
-  "src/generated/activity.server.ts": "2b56b888 generated",
+  "src/generated/activity.server.ts": "c49acd86 generated",
   "src/generated/app.ts": "74f19a10 generated",
   "src/generated/ask.server.ts": "b3645185 generated",
   "src/generated/business-profile.schema.ts": "7037e2dd generated",
@@ -79881,7 +79930,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/use/invoice.server.ts": "506447d7 generated",
   "src/generated/use/together.server.ts": "7af68b6e generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
-  "src/kit/ActivityLog.tsx": "0572317a kit",
+  "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -79892,7 +79941,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/Combobox.tsx": "e0819eef kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
-  "src/kit/Dashboard.tsx": "8c75857e kit",
+  "src/kit/Dashboard.tsx": "14f2b8a6 kit",
   "src/kit/Document.tsx": "697cd7bc kit",
   "src/kit/FieldInput.tsx": "e8f24abe kit",
   "src/kit/FileInput.tsx": "879d1999 kit",
@@ -79903,7 +79952,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "fc49a177 kit",
-  "src/kit/ModelForm.tsx": "992d0e63 kit",
+  "src/kit/ModelForm.tsx": "83b19d13 kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Onboarding.tsx": "b68216f0 kit",
@@ -79941,7 +79990,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
-  "src/kit/format.ts": "8b4977e8 kit",
+  "src/kit/format.ts": "63cead3e kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
@@ -79980,7 +80029,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "ad0bdbdc kit",
+  "src/kit/words/en.ts": "30c4cc16 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "b135197f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -79999,7 +80048,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/api/live.ts": "88f06afe generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
-  "src/routes/clients/$id.tsx": "693414af generated",
+  "src/routes/clients/$id.tsx": "f46400bf generated",
   "src/routes/clients/index.tsx": "5c472f95 generated",
   "src/routes/clients/new.tsx": "1194d3e4 generated",
   "src/routes/files/$model.$field.ts": "3be903c8 kit",
@@ -80009,7 +80058,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
   "src/routes/index.tsx": "c2dc8302 generated",
-  "src/routes/invoices/$id.tsx": "cf2e010f generated",
+  "src/routes/invoices/$id.tsx": "a3264e0d generated",
   "src/routes/invoices/$id_.document.tsx": "3a477458 generated",
   "src/routes/invoices/index.tsx": "1e52667f generated",
   "src/routes/invoices/new.tsx": "8fcd2b9f generated",
@@ -80019,7 +80068,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/settings/index.tsx": "af7393f3 generated",
   "src/routes/sign-in.tsx": "f931fe7c generated",
   "src/routes/sitemap[.]xml.ts": "5c8fa673 generated",
-  "src/routes/welcome/index.tsx": "ad2a6a87 generated",
+  "src/routes/welcome/index.tsx": "33815061 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "e834a0db kit",
   "src/theme.css": "5c5fc6bd generated",
@@ -83058,6 +83107,7 @@ import { orderUi } from "#/generated/order";
 import { orderLineUi } from "#/generated/order-line";
 import { stopUi } from "#/generated/stop";
 import { cateringEnquiryUi } from "#/generated/catering-enquiry";
+import { didText } from "#/kit/format";
 import { w } from "#/kit/words";
 
 /** Each model's label, for the filter and the lines. */
@@ -83068,6 +83118,9 @@ export const LABELS: Record<string, string> = {
   Stop: stopUi.label,
   CateringEnquiry: cateringEnquiryUi.label,
 };
+
+/** What was done, as people read it: an action by its button's label, an event in the app's words. */
+export const did = (action: string) => didText(action);
 
 /** The rows of the activity log, described; the people, for the filter. */
 export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
@@ -83151,8 +83204,8 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
     return {
       id: r.id,
       at: r.at,
-      who: r.who === "visitor" || r.who === "the app" ? r.who : (removedUser(r.who) ?? r.who),
-      action: r.action,
+      who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : removedUser(r.who),
+      action: did(r.action),
       record: now
         ? \`\${label} "\${now}"\`
         : gone
@@ -90097,6 +90150,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteDish, dishUi, getDish, updateDish } from "#/generated/dish";
@@ -90129,8 +90183,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -90447,6 +90501,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { cateringEnquiryUi, deleteCateringEnquiry, getCateringEnquiry, updateCateringEnquiry } from "#/generated/catering-enquiry";
@@ -90480,8 +90535,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -90955,6 +91010,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteOrder, getOrder, orderUi, updateOrder } from "#/generated/order";
@@ -90992,8 +91048,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -91581,6 +91637,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteStop, getStop, stopUi, updateStop } from "#/generated/stop";
@@ -91609,8 +91666,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -91887,7 +91944,7 @@ import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "#/db";
 import { auditLog } from "#/db/schema";
-import { describeActivity, LABELS } from "#/generated/activity.server";
+import { describeActivity, did, LABELS } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess } from "#/generated/pages";
 import { AccessDenied } from "#/kit/access";
@@ -91948,7 +92005,7 @@ const getActivity = createServerFn()
     // Undo is the importer's, and here only for the models a list page imports into (an API
     // import is taken back through the API).
     const lines = described.lines.map(({ undo, ...line }) => (undo && undo.who === viewer.id && (["Dish","Order","Stop","CateringEnquiry"] as string[]).includes(undo.model) ? { ...line, undo: { model: undo.model, id: undo.id } } : line));
-    const actions = db.selectDistinct({ action: auditLog.action }).from(auditLog).all().map((a) => a.action).sort();
+    const actions = db.selectDistinct({ name: auditLog.action }).from(auditLog).all().map(({ name }) => ({ name, label: did(name) })).sort((a, b) => a.label.localeCompare(b.label));
     // The models by label, for the filter (the labels live on the server with the lines).
     const models = Object.entries(LABELS).map(([name, label]) => ({ name, label }));
     return { lines, people, actions, models, waiting: data.target ? waitingCalls(data.target) : 0 };
@@ -92820,7 +92877,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/sections/UpcomingStops.tsx": "e1bcdf06 custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "052155e1 kit",
+  "src/db/index.ts": "d36033c9 kit",
   "src/db/schema.ts": "0ae89fec generated",
   "src/db/seed.ts": "734ab3ac generated",
   "src/generated/access.test.ts": "9ce1c522 generated",
@@ -92842,7 +92899,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/actions/ready.ts": "4551fcd6 generated",
   "src/generated/actions/sold-out.server.ts": "fcc7ed3a generated",
   "src/generated/actions/sold-out.ts": "d324a1d9 generated",
-  "src/generated/activity.server.ts": "18365fef generated",
+  "src/generated/activity.server.ts": "52f6a7e9 generated",
   "src/generated/app.ts": "26d2d3d8 generated",
   "src/generated/catering-enquiry.formulas.ts": "959c625b generated",
   "src/generated/catering-enquiry.import.server.ts": "faa6ebb8 generated",
@@ -92891,7 +92948,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/users.server.ts": "68623151 generated",
   "src/generated/users.test.ts": "bbe41681 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
-  "src/kit/ActivityLog.tsx": "0572317a kit",
+  "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -92907,7 +92964,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/InlineRows.tsx": "974ac31d kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/Live.tsx": "fc49a177 kit",
-  "src/kit/ModelForm.tsx": "992d0e63 kit",
+  "src/kit/ModelForm.tsx": "83b19d13 kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/OrderPage.tsx": "6b58f0ca kit",
@@ -92940,7 +92997,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
-  "src/kit/format.ts": "8b4977e8 kit",
+  "src/kit/format.ts": "63cead3e kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/hours.ts": "fac9ba0f kit",
@@ -92978,7 +93035,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "ad0bdbdc kit",
+  "src/kit/words/en.ts": "30c4cc16 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "75666ed2 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -92997,10 +93054,10 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
   "src/routes/catering/index.tsx": "f37d7ecd generated",
-  "src/routes/dishes/$id.tsx": "0e3de8f6 generated",
+  "src/routes/dishes/$id.tsx": "3102a1ce generated",
   "src/routes/dishes/index.tsx": "7319f7e0 generated",
   "src/routes/dishes/new.tsx": "7aa588df generated",
-  "src/routes/enquiries/$id.tsx": "d0f4e631 generated",
+  "src/routes/enquiries/$id.tsx": "4cc4643b generated",
   "src/routes/enquiries/index.tsx": "6d245707 generated",
   "src/routes/enquiries/new.tsx": "20d6dfa3 generated",
   "src/routes/files/$model.$field.ts": "3be903c8 kit",
@@ -93010,16 +93067,16 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
   "src/routes/index.tsx": "f89691ae generated",
-  "src/routes/orders/$id.tsx": "0c7061df generated",
+  "src/routes/orders/$id.tsx": "58dd5a45 generated",
   "src/routes/orders/index.tsx": "7886cba1 generated",
   "src/routes/orders/new.tsx": "1739d5ad generated",
   "src/routes/robots[.]txt.ts": "404154a4 generated",
   "src/routes/sign-in.tsx": "11f3b277 generated",
   "src/routes/sitemap[.]xml.ts": "2e83acd6 generated",
-  "src/routes/stops/$id.tsx": "857c7cd6 generated",
+  "src/routes/stops/$id.tsx": "9c5da91a generated",
   "src/routes/stops/index.tsx": "348966c5 generated",
   "src/routes/stops/new.tsx": "18b933d1 generated",
-  "src/routes/team/activity.tsx": "fbc125ec generated",
+  "src/routes/team/activity.tsx": "424175a0 generated",
   "src/routes/team/index.tsx": "d0aa5bca generated",
   "src/routes/where/index.tsx": "7e80c6dc generated",
   "src/start.ts": "b0988775 kit",
@@ -93711,10 +93768,14 @@ import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
 import * as schema from "#/db/schema";
 import { itemUi } from "#/generated/item";
+import { didText } from "#/kit/format";
 import { w } from "#/kit/words";
 
 /** Each model's label, for the filter and the lines. */
 export const LABELS: Record<string, string> = { Item: itemUi.label };
+
+/** What was done, as people read it: an action by its button's label, an event in the app's words. */
+export const did = (action: string) => didText(action);
 
 /** The rows of the activity log, described; the people, for the filter. */
 export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
@@ -93754,8 +93815,8 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
     return {
       id: r.id,
       at: r.at,
-      who: r.who === "visitor" || r.who === "the app" ? r.who : (removedUser(r.who) ?? r.who),
-      action: r.action,
+      who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : removedUser(r.who),
+      action: did(r.action),
       record: now
         ? \`\${label} "\${now}"\`
         : gone
@@ -96694,6 +96755,7 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
 import { createFileRoute, notFound, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { and, desc } from "drizzle-orm";
 import { auditLog } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteItem, getItem, itemUi, toggleSavedItem, updateItem } from "#/generated/item";
@@ -96762,8 +96824,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -97445,6 +97507,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteItem, getItem, itemUi, updateItem } from "#/generated/item";
@@ -97474,8 +97537,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -97832,6 +97895,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteItem, getItem, itemUi, toggleSavedItem, updateItem } from "#/generated/item";
@@ -97862,8 +97926,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -98926,11 +98990,11 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "052155e1 kit",
+  "src/db/index.ts": "d36033c9 kit",
   "src/db/schema.ts": "9107ffae generated",
   "src/db/seed.ts": "c3d62db3 generated",
   "src/generated/access.test.ts": "cff2a74e generated",
-  "src/generated/activity.server.ts": "c6b9630b generated",
+  "src/generated/activity.server.ts": "d0c495bd generated",
   "src/generated/app.ts": "5c3013b9 generated",
   "src/generated/ask.server.ts": "9f850c69 generated",
   "src/generated/custom.ts": "a341f8c4 generated",
@@ -98953,7 +99017,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/generated/use/item.server.ts": "80bf1187 generated",
   "src/generated/use/together.server.ts": "17654a7e generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
-  "src/kit/ActivityLog.tsx": "0572317a kit",
+  "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -98972,7 +99036,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/InlineRows.tsx": "974ac31d kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
-  "src/kit/ModelForm.tsx": "992d0e63 kit",
+  "src/kit/ModelForm.tsx": "83b19d13 kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -99009,7 +99073,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
-  "src/kit/format.ts": "8b4977e8 kit",
+  "src/kit/format.ts": "63cead3e kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
@@ -99045,7 +99109,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "ad0bdbdc kit",
+  "src/kit/words/en.ts": "30c4cc16 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f87d436f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -99055,7 +99119,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
   "src/router.tsx": "4846190c kit",
-  "src/routes/$id.tsx": "c6298502 generated",
+  "src/routes/$id.tsx": "31976dc6 generated",
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/ask.ts": "7678e5fc generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
@@ -99071,14 +99135,14 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
   "src/routes/index.tsx": "91bc7735 generated",
-  "src/routes/my-items/$id.tsx": "28cd403a generated",
+  "src/routes/my-items/$id.tsx": "dc524f1a generated",
   "src/routes/my-items/index.tsx": "131555d3 generated",
   "src/routes/my-items/new.tsx": "d513e438 generated",
   "src/routes/new.tsx": "1d03a21b generated",
   "src/routes/review/file.$id.ts": "e0b138f6 generated",
   "src/routes/review/index.tsx": "3fc62105 generated",
   "src/routes/robots[.]txt.ts": "47a830cb generated",
-  "src/routes/saved/$id.tsx": "9fb75523 generated",
+  "src/routes/saved/$id.tsx": "10bb448d generated",
   "src/routes/saved/index.tsx": "463cd68a generated",
   "src/routes/saved/new.tsx": "6599de80 generated",
   "src/routes/sign-in.tsx": "563d1820 generated",
@@ -101078,10 +101142,14 @@ import { auditLog, user } from "#/db/schema";
 import * as schema from "#/db/schema";
 import { jobUi } from "#/generated/job";
 import { enquiryUi } from "#/generated/enquiry";
+import { didText } from "#/kit/format";
 import { w } from "#/kit/words";
 
 /** Each model's label, for the filter and the lines. */
 export const LABELS: Record<string, string> = { Job: jobUi.label, Enquiry: enquiryUi.label };
+
+/** What was done, as people read it: an action by its button's label, an event in the app's words. */
+export const did = (action: string) => didText(action);
 
 /** The rows of the activity log, described; the people, for the filter. */
 export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
@@ -101132,8 +101200,8 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
     return {
       id: r.id,
       at: r.at,
-      who: r.who === "visitor" || r.who === "the app" ? r.who : (removedUser(r.who) ?? r.who),
-      action: r.action,
+      who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : removedUser(r.who),
+      action: did(r.action),
       record: now
         ? \`\${label} "\${now}"\`
         : gone
@@ -105139,6 +105207,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteEnquiry, enquiryUi, getEnquiry, updateEnquiry } from "#/generated/enquiry";
@@ -105177,8 +105246,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -105768,6 +105837,7 @@ import { createFileRoute, notFound, useNavigate, useRouterState } from "@tanstac
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteJob, getJob, jobUi, updateJob } from "#/generated/job";
@@ -105823,8 +105893,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -106405,7 +106475,7 @@ import { and, desc, eq, gte, lt } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "#/db";
 import { auditLog } from "#/db/schema";
-import { describeActivity, LABELS } from "#/generated/activity.server";
+import { describeActivity, did, LABELS } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess } from "#/generated/pages";
 import { AccessDenied } from "#/kit/access";
@@ -106461,7 +106531,7 @@ const getActivity = createServerFn()
     // Undo is the importer's, and here only for the models a list page imports into (an API
     // import is taken back through the API).
     const lines = described.lines.map(({ undo, ...line }) => (undo && undo.who === viewer.id && (["Job","Enquiry"] as string[]).includes(undo.model) ? { ...line, undo: { model: undo.model, id: undo.id } } : line));
-    const actions = db.selectDistinct({ action: auditLog.action }).from(auditLog).all().map((a) => a.action).sort();
+    const actions = db.selectDistinct({ name: auditLog.action }).from(auditLog).all().map(({ name }) => ({ name, label: did(name) })).sort((a, b) => a.label.localeCompare(b.label));
     // The models by label, for the filter (the labels live on the server with the lines).
     const models = Object.entries(LABELS).map(([name, label]) => ({ name, label }));
     return { lines, people, actions, models };
@@ -107231,7 +107301,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "052155e1 kit",
+  "src/db/index.ts": "d36033c9 kit",
   "src/db/schema.ts": "59836a15 generated",
   "src/db/seed.ts": "4984c031 generated",
   "src/generated/access.test.ts": "1d41637f generated",
@@ -107247,7 +107317,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/actions/won.ts": "27ec39e2 generated",
   "src/generated/actions/write-note.server.ts": "c0ed8ff0 generated",
   "src/generated/actions/write-note.ts": "d983567c generated",
-  "src/generated/activity.server.ts": "73501bf0 generated",
+  "src/generated/activity.server.ts": "6d767352 generated",
   "src/generated/app.ts": "4ee03e5c generated",
   "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "58f2c061 generated",
@@ -107277,7 +107347,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/users.server.ts": "c2757d41 generated",
   "src/generated/users.test.ts": "cce68f5b generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
-  "src/kit/ActivityLog.tsx": "0572317a kit",
+  "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -107287,7 +107357,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
   "src/kit/ContactOwner.tsx": "2b0df15c kit",
-  "src/kit/Dashboard.tsx": "8c75857e kit",
+  "src/kit/Dashboard.tsx": "14f2b8a6 kit",
   "src/kit/FieldInput.tsx": "e8f24abe kit",
   "src/kit/FileInput.tsx": "879d1999 kit",
   "src/kit/Filters.tsx": "be95d9ee kit",
@@ -107296,7 +107366,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "fc49a177 kit",
-  "src/kit/ModelForm.tsx": "992d0e63 kit",
+  "src/kit/ModelForm.tsx": "83b19d13 kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -107330,7 +107400,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
-  "src/kit/format.ts": "8b4977e8 kit",
+  "src/kit/format.ts": "63cead3e kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/import.server.ts": "e9e1c9e3 kit",
@@ -107364,7 +107434,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "ad0bdbdc kit",
+  "src/kit/words/en.ts": "30c4cc16 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "99098064 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -107382,7 +107452,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/api/live.ts": "3a17477e generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
-  "src/routes/enquiries/$id.tsx": "38a61ae4 generated",
+  "src/routes/enquiries/$id.tsx": "159641b0 generated",
   "src/routes/enquiries/index.tsx": "0e8fefb1 generated",
   "src/routes/enquiries/new.tsx": "6dbd7a5c generated",
   "src/routes/files/$model.$field.ts": "3be903c8 kit",
@@ -107392,7 +107462,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
   "src/routes/index.tsx": "f49e1afe generated",
-  "src/routes/jobs/$id.tsx": "a53291ed generated",
+  "src/routes/jobs/$id.tsx": "006445e7 generated",
   "src/routes/jobs/index.tsx": "920f1df2 generated",
   "src/routes/jobs/new.tsx": "2bba833f generated",
   "src/routes/privacy/index.tsx": "a6f55d13 generated",
@@ -107400,7 +107470,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/sign-in.tsx": "fc26205e generated",
   "src/routes/sitemap[.]xml.ts": "57c0d780 generated",
   "src/routes/start/index.tsx": "ff826918 generated",
-  "src/routes/team/activity.tsx": "92da8a85 generated",
+  "src/routes/team/activity.tsx": "1dd280c5 generated",
   "src/routes/team/index.tsx": "a6bc2c30 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "e834a0db kit",
@@ -108702,7 +108772,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/sections/ReleasePlan.tsx": "960fdbe5 custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "052155e1 kit",
+  "src/db/index.ts": "d36033c9 kit",
   "src/db/schema.ts": "a7fcd2b2 generated",
   "src/db/seed.ts": "21502ed9 generated",
   "src/generated/app.ts": "98498b9c generated",
@@ -108712,7 +108782,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/generated/pages.ts": "6455d46a generated",
   "src/generated/site.ts": "58b54dbf generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
-  "src/kit/ActivityLog.tsx": "0572317a kit",
+  "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -108725,7 +108795,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/ImportDialog.tsx": "354b2035 kit",
   "src/kit/InlineRows.tsx": "974ac31d kit",
   "src/kit/Landing.tsx": "82a51194 kit",
-  "src/kit/ModelForm.tsx": "992d0e63 kit",
+  "src/kit/ModelForm.tsx": "83b19d13 kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -108749,7 +108819,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
-  "src/kit/format.ts": "8b4977e8 kit",
+  "src/kit/format.ts": "63cead3e kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/import.server.ts": "e9e1c9e3 kit",
@@ -108774,7 +108844,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "ad0bdbdc kit",
+  "src/kit/words/en.ts": "30c4cc16 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "481d8250 generated",
@@ -109428,10 +109498,14 @@ import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
 import * as schema from "#/db/schema";
 import { itemUi } from "#/generated/item";
+import { didText } from "#/kit/format";
 import { w } from "#/kit/words";
 
 /** Each model's label, for the filter and the lines. */
 export const LABELS: Record<string, string> = { Item: itemUi.label };
+
+/** What was done, as people read it: an action by its button's label, an event in the app's words. */
+export const did = (action: string) => didText(action);
 
 /** The rows of the activity log, described; the people, for the filter. */
 export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
@@ -109471,8 +109545,8 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
     return {
       id: r.id,
       at: r.at,
-      who: r.who === "visitor" || r.who === "the app" ? r.who : (removedUser(r.who) ?? r.who),
-      action: r.action,
+      who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : removedUser(r.who),
+      action: did(r.action),
       record: now
         ? \`\${label} "\${now}"\`
         : gone
@@ -112452,6 +112526,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteItem, getItem, itemUi, updateItem } from "#/generated/item";
@@ -112480,8 +112555,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -113428,11 +113503,11 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "052155e1 kit",
+  "src/db/index.ts": "d36033c9 kit",
   "src/db/schema.ts": "fd74dcf2 generated",
   "src/db/seed.ts": "979701a0 generated",
   "src/generated/access.test.ts": "e9328548 generated",
-  "src/generated/activity.server.ts": "4ed2a764 generated",
+  "src/generated/activity.server.ts": "086f6f2a generated",
   "src/generated/app.ts": "2da3a528 generated",
   "src/generated/ask.server.ts": "4851d80e generated",
   "src/generated/custom.ts": "a341f8c4 generated",
@@ -113454,7 +113529,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/generated/use/item.server.ts": "194959f7 generated",
   "src/generated/use/together.server.ts": "17654a7e generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
-  "src/kit/ActivityLog.tsx": "0572317a kit",
+  "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -113472,7 +113547,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/InlineRows.tsx": "974ac31d kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
-  "src/kit/ModelForm.tsx": "992d0e63 kit",
+  "src/kit/ModelForm.tsx": "83b19d13 kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -113506,7 +113581,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
-  "src/kit/format.ts": "8b4977e8 kit",
+  "src/kit/format.ts": "63cead3e kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
@@ -113541,7 +113616,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "ad0bdbdc kit",
+  "src/kit/words/en.ts": "30c4cc16 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "851ce62b generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -113566,7 +113641,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
   "src/routes/index.tsx": "7d92741a generated",
-  "src/routes/items/$id.tsx": "90120f55 generated",
+  "src/routes/items/$id.tsx": "0d98dd91 generated",
   "src/routes/items/index.tsx": "6196a873 generated",
   "src/routes/items/new.tsx": "a6974492 generated",
   "src/routes/robots[.]txt.ts": "01580117 generated",
@@ -114671,6 +114746,7 @@ import { dishUi } from "#/generated/dish";
 import { serviceHourUi } from "#/generated/service-hour";
 import { venueUi } from "#/generated/venue";
 import { serviceHourName } from "#/generated/service-hour.name";
+import { didText } from "#/kit/format";
 import { w } from "#/kit/words";
 
 /** Each model's label, for the filter and the lines. */
@@ -114680,6 +114756,9 @@ export const LABELS: Record<string, string> = {
   ServiceHour: serviceHourUi.label,
   Venue: venueUi.label,
 };
+
+/** What was done, as people read it: an action by its button's label, an event in the app's words. */
+export const did = (action: string) => didText(action);
 
 /** The rows of the activity log, described; the people, for the filter. */
 export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
@@ -114750,8 +114829,8 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
     return {
       id: r.id,
       at: r.at,
-      who: r.who === "visitor" || r.who === "the app" ? r.who : (removedUser(r.who) ?? r.who),
-      action: r.action,
+      who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : removedUser(r.who),
+      action: did(r.action),
       record: now
         ? \`\${label} "\${now}"\`
         : gone
@@ -119801,6 +119880,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteDish, dishUi, getDish, updateDish } from "#/generated/dish";
@@ -119830,8 +119910,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -120202,6 +120282,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteMenu, getMenu, menuUi, updateMenu } from "#/generated/menu";
@@ -120234,8 +120315,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -120528,6 +120609,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteServiceHour, getServiceHour, serviceHourUi, updateServiceHour } from "#/generated/service-hour";
@@ -120557,8 +120639,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -120987,7 +121069,7 @@ import { and, desc, eq, gte, lt } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "#/db";
 import { auditLog } from "#/db/schema";
-import { describeActivity, LABELS } from "#/generated/activity.server";
+import { describeActivity, did, LABELS } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess } from "#/generated/pages";
 import { AccessDenied } from "#/kit/access";
@@ -121043,7 +121125,7 @@ const getActivity = createServerFn()
     // Undo is the importer's, and here only for the models a list page imports into (an API
     // import is taken back through the API).
     const lines = described.lines.map(({ undo, ...line }) => (undo && undo.who === viewer.id && (["Menu","Dish","ServiceHour"] as string[]).includes(undo.model) ? { ...line, undo: { model: undo.model, id: undo.id } } : line));
-    const actions = db.selectDistinct({ action: auditLog.action }).from(auditLog).all().map((a) => a.action).sort();
+    const actions = db.selectDistinct({ name: auditLog.action }).from(auditLog).all().map(({ name }) => ({ name, label: did(name) })).sort((a, b) => a.label.localeCompare(b.label));
     // The models by label, for the filter (the labels live on the server with the lines).
     const models = Object.entries(LABELS).map(([name, label]) => ({ name, label }));
     return { lines, people, actions, models };
@@ -121870,11 +121952,11 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/custom/sections/ServiceMenu.tsx": "4c3329cb custom",
   "src/custom/sections/VisitToday.tsx": "0e7c5b05 custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "052155e1 kit",
+  "src/db/index.ts": "d36033c9 kit",
   "src/db/schema.ts": "97d5231d generated",
   "src/db/seed.ts": "5c4bd419 generated",
   "src/generated/access.test.ts": "a04af756 generated",
-  "src/generated/activity.server.ts": "1c3531e4 generated",
+  "src/generated/activity.server.ts": "97bf23c2 generated",
   "src/generated/app.ts": "460919da generated",
   "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "0c8d62da generated",
@@ -121912,7 +121994,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/venue.server.ts": "5c2d0fa1 generated",
   "src/generated/venue.ts": "e846e54f generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
-  "src/kit/ActivityLog.tsx": "0572317a kit",
+  "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -121926,7 +122008,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/ImportDialog.tsx": "354b2035 kit",
   "src/kit/InlineRows.tsx": "974ac31d kit",
   "src/kit/Landing.tsx": "82a51194 kit",
-  "src/kit/ModelForm.tsx": "992d0e63 kit",
+  "src/kit/ModelForm.tsx": "83b19d13 kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -121955,7 +122037,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
-  "src/kit/format.ts": "8b4977e8 kit",
+  "src/kit/format.ts": "63cead3e kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/import.server.ts": "e9e1c9e3 kit",
@@ -121981,7 +122063,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "ad0bdbdc kit",
+  "src/kit/words/en.ts": "30c4cc16 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "617e4fd1 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -121998,7 +122080,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
-  "src/routes/dishes/$id.tsx": "b194179f generated",
+  "src/routes/dishes/$id.tsx": "2b0422eb generated",
   "src/routes/dishes/index.tsx": "25e968b5 generated",
   "src/routes/dishes/new.tsx": "eb5a9a82 generated",
   "src/routes/health.ts": "362c9904 kit",
@@ -122006,16 +122088,16 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
   "src/routes/index.tsx": "4acae87e generated",
   "src/routes/menu/index.tsx": "f3c9fe97 generated",
-  "src/routes/menus/$id.tsx": "d9d0bfec generated",
+  "src/routes/menus/$id.tsx": "5bcdd4f8 generated",
   "src/routes/menus/index.tsx": "f81437e0 generated",
   "src/routes/menus/new.tsx": "b1591c18 generated",
   "src/routes/robots[.]txt.ts": "5ad30ce2 generated",
-  "src/routes/service-hours/$id.tsx": "aab512b2 generated",
+  "src/routes/service-hours/$id.tsx": "13bb0672 generated",
   "src/routes/service-hours/index.tsx": "1b774212 generated",
   "src/routes/service-hours/new.tsx": "bb3fae1a generated",
   "src/routes/sign-in.tsx": "11f3b277 generated",
   "src/routes/sitemap[.]xml.ts": "29e35b26 generated",
-  "src/routes/team/activity.tsx": "c577850a generated",
+  "src/routes/team/activity.tsx": "c3cb3768 generated",
   "src/routes/team/index.tsx": "9781ccd6 generated",
   "src/routes/venue/index.tsx": "5574d5f6 generated",
   "src/start.ts": "b0988775 kit",
@@ -123704,6 +123786,7 @@ import { componentUi } from "#/generated/component";
 import { incidentUi } from "#/generated/incident";
 import { incidentUpdateUi } from "#/generated/incident-update";
 import { maintenanceUi } from "#/generated/maintenance";
+import { didText } from "#/kit/format";
 import { w } from "#/kit/words";
 
 /** Each model's label, for the filter and the lines. */
@@ -123713,6 +123796,9 @@ export const LABELS: Record<string, string> = {
   IncidentUpdate: incidentUpdateUi.label,
   Maintenance: maintenanceUi.label,
 };
+
+/** What was done, as people read it: an action by its button's label, an event in the app's words. */
+export const did = (action: string) => didText(action);
 
 /** The rows of the activity log, described; the people, for the filter. */
 export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
@@ -123788,8 +123874,8 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
     return {
       id: r.id,
       at: r.at,
-      who: r.who === "visitor" || r.who === "the app" ? r.who : (removedUser(r.who) ?? r.who),
-      action: r.action,
+      who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : removedUser(r.who),
+      action: did(r.action),
       record: now
         ? \`\${label} "\${now}"\`
         : gone
@@ -134765,6 +134851,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { apiKey, auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { componentUi, deleteComponent, getComponent, updateComponent } from "#/generated/component";
@@ -134790,7 +134877,7 @@ const getHistory = createServerFn()
     const people = new Map(db.select({ id: user.id, name: user.name }).from(user).all().map((p) => [p.id, p.name]));
     // A key's lines name the key ("key:3" is the key made as "Uptime monitor").
     for (const k of db.select({ id: apiKey.id, name: apiKey.name }).from(apiKey).all())
-      people.set(\`key:\${k.id}\`, \`key "\${k.name}"\`);
+      people.set(\`key:\${k.id}\`, w.keyNamed(k.name));
     return db
       .select()
       .from(auditLog)
@@ -134801,8 +134888,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -135282,6 +135369,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { apiKey, auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteIncident, getIncident, incidentUi, updateIncident } from "#/generated/incident";
@@ -135311,7 +135399,7 @@ const getHistory = createServerFn()
     const people = new Map(db.select({ id: user.id, name: user.name }).from(user).all().map((p) => [p.id, p.name]));
     // A key's lines name the key ("key:3" is the key made as "Uptime monitor").
     for (const k of db.select({ id: apiKey.id, name: apiKey.name }).from(apiKey).all())
-      people.set(\`key:\${k.id}\`, \`key "\${k.name}"\`);
+      people.set(\`key:\${k.id}\`, w.keyNamed(k.name));
     return db
       .select()
       .from(auditLog)
@@ -135322,8 +135410,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -135963,6 +136051,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { apiKey, auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteMaintenance, getMaintenance, maintenanceUi, updateMaintenance } from "#/generated/maintenance";
@@ -135984,7 +136073,7 @@ const getHistory = createServerFn()
     const people = new Map(db.select({ id: user.id, name: user.name }).from(user).all().map((p) => [p.id, p.name]));
     // A key's lines name the key ("key:3" is the key made as "Uptime monitor").
     for (const k of db.select({ id: apiKey.id, name: apiKey.name }).from(apiKey).all())
-      people.set(\`key:\${k.id}\`, \`key "\${k.name}"\`);
+      people.set(\`key:\${k.id}\`, w.keyNamed(k.name));
     return db
       .select()
       .from(auditLog)
@@ -135995,8 +136084,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -136503,7 +136592,7 @@ import { and, desc, eq, gte, lt } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "#/db";
 import { auditLog } from "#/db/schema";
-import { describeActivity, LABELS } from "#/generated/activity.server";
+import { describeActivity, did, LABELS } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess } from "#/generated/pages";
 import { AccessDenied } from "#/kit/access";
@@ -136560,7 +136649,7 @@ const getActivity = createServerFn()
     // Undo is the importer's, and here only for the models a list page imports into (an API
     // import is taken back through the API).
     const lines = described.lines.map(({ undo, ...line }) => (undo && undo.who === viewer.id && (["Component","Incident","IncidentUpdate","Maintenance"] as string[]).includes(undo.model) ? { ...line, undo: { model: undo.model, id: undo.id } } : line));
-    const actions = db.selectDistinct({ action: auditLog.action }).from(auditLog).all().map((a) => a.action).sort();
+    const actions = db.selectDistinct({ name: auditLog.action }).from(auditLog).all().map(({ name }) => ({ name, label: did(name) })).sort((a, b) => a.label.localeCompare(b.label));
     // The models by label, for the filter (the labels live on the server with the lines).
     const models = Object.entries(LABELS).map(([name, label]) => ({ name, label }));
     return { lines, people, actions, models };
@@ -136786,6 +136875,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { apiKey, auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { titleOf } from "#/kit/format";
@@ -136808,7 +136898,7 @@ const getHistory = createServerFn()
     const people = new Map(db.select({ id: user.id, name: user.name }).from(user).all().map((p) => [p.id, p.name]));
     // A key's lines name the key ("key:3" is the key made as "Uptime monitor").
     for (const k of db.select({ id: apiKey.id, name: apiKey.name }).from(apiKey).all())
-      people.set(\`key:\${k.id}\`, \`key "\${k.name}"\`);
+      people.set(\`key:\${k.id}\`, w.keyNamed(k.name));
     return db
       .select()
       .from(auditLog)
@@ -136819,8 +136909,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -137671,7 +137761,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/sections/Uptime.tsx": "e62956a5 custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "052155e1 kit",
+  "src/db/index.ts": "d36033c9 kit",
   "src/db/schema.ts": "7e82b7d4 generated",
   "src/db/seed.ts": "5ed3d956 generated",
   "src/generated/access.test.ts": "828b38ea generated",
@@ -137681,7 +137771,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/actions/monitoring.ts": "bcd8c8b0 generated",
   "src/generated/actions/resolve.server.ts": "b7ab2596 generated",
   "src/generated/actions/resolve.ts": "ff4366e0 generated",
-  "src/generated/activity.server.ts": "dc01d286 generated",
+  "src/generated/activity.server.ts": "6b9300d4 generated",
   "src/generated/api.server.ts": "df1e5a78 generated",
   "src/generated/app.ts": "c7fc730f generated",
   "src/generated/ask.server.ts": "a20048bb generated",
@@ -137725,7 +137815,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/users.server.ts": "1ae9bc8b generated",
   "src/generated/users.test.ts": "4e2119d0 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
-  "src/kit/ActivityLog.tsx": "0572317a kit",
+  "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -137737,7 +137827,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/Combobox.tsx": "e0819eef kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
-  "src/kit/Dashboard.tsx": "8c75857e kit",
+  "src/kit/Dashboard.tsx": "14f2b8a6 kit",
   "src/kit/FieldInput.tsx": "e8f24abe kit",
   "src/kit/Filters.tsx": "be95d9ee kit",
   "src/kit/ImportDialog.tsx": "354b2035 kit",
@@ -137747,7 +137837,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
-  "src/kit/ModelForm.tsx": "992d0e63 kit",
+  "src/kit/ModelForm.tsx": "83b19d13 kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -137783,7 +137873,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
-  "src/kit/format.ts": "8b4977e8 kit",
+  "src/kit/format.ts": "63cead3e kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
@@ -137817,7 +137907,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "ad0bdbdc kit",
+  "src/kit/words/en.ts": "30c4cc16 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "944abfcc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -137845,7 +137935,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/api/v1/openapi[.]json.ts": "ed462bec generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
-  "src/routes/components/$id.tsx": "1bd32eec generated",
+  "src/routes/components/$id.tsx": "a73dd48b generated",
   "src/routes/components/index.tsx": "0a0b413b generated",
   "src/routes/components/new.tsx": "0fbd3870 generated",
   "src/routes/health.ts": "362c9904 kit",
@@ -137853,12 +137943,12 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/history/index.tsx": "21415972 generated",
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
-  "src/routes/incidents/$id.tsx": "3f2d6373 generated",
+  "src/routes/incidents/$id.tsx": "066a045e generated",
   "src/routes/incidents/index.tsx": "f27a0c49 generated",
   "src/routes/incidents/new.tsx": "a9f07576 generated",
   "src/routes/incoming/chatCommand.ts": "07df9545 generated",
   "src/routes/index.tsx": "183debc8 generated",
-  "src/routes/maintenance/$id.tsx": "3efcda28 generated",
+  "src/routes/maintenance/$id.tsx": "24610ea5 generated",
   "src/routes/maintenance/index.tsx": "cdc5bb4e generated",
   "src/routes/maintenance/new.tsx": "569f7977 generated",
   "src/routes/mcp.ts": "0d8813db generated",
@@ -137866,9 +137956,9 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/robots[.]txt.ts": "65fb164b generated",
   "src/routes/sign-in.tsx": "11f3b277 generated",
   "src/routes/sitemap[.]xml.ts": "de1b6faa generated",
-  "src/routes/team/activity.tsx": "ded514ba generated",
+  "src/routes/team/activity.tsx": "37c65b0e generated",
   "src/routes/team/index.tsx": "dafa2829 generated",
-  "src/routes/updates/$id.tsx": "1027ea11 generated",
+  "src/routes/updates/$id.tsx": "c6271ccc generated",
   "src/routes/updates/index.tsx": "bb375f29 generated",
   "src/routes/updates/new.tsx": "ac78941b generated",
   "src/start.ts": "b0988775 kit",
@@ -139739,10 +139829,14 @@ import { auditLog, user } from "#/db/schema";
 import * as schema from "#/db/schema";
 import { supportCaseUi } from "#/generated/support-case";
 import { messageUi } from "#/generated/message";
+import { didText } from "#/kit/format";
 import { w } from "#/kit/words";
 
 /** Each model's label, for the filter and the lines. */
 export const LABELS: Record<string, string> = { SupportCase: supportCaseUi.label, Message: messageUi.label };
+
+/** What was done, as people read it: an action by its button's label, an event in the app's words. */
+export const did = (action: string) => didText(action);
 
 /** The rows of the activity log, described; the people, for the filter. */
 export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
@@ -139793,8 +139887,8 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
     return {
       id: r.id,
       at: r.at,
-      who: r.who === "visitor" || r.who === "the app" ? r.who : (removedUser(r.who) ?? r.who),
-      action: r.action,
+      who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : removedUser(r.who),
+      action: did(r.action),
       record: now
         ? \`\${label} "\${now}"\`
         : gone
@@ -144922,6 +145016,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteSupportCase, getSupportCase, supportCaseUi, updateSupportCase } from "#/generated/support-case";
@@ -144961,8 +145056,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -145977,7 +146072,7 @@ import { and, desc, eq, gte, lt } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "#/db";
 import { auditLog } from "#/db/schema";
-import { describeActivity, LABELS } from "#/generated/activity.server";
+import { describeActivity, did, LABELS } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess } from "#/generated/pages";
 import { AccessDenied } from "#/kit/access";
@@ -146032,7 +146127,7 @@ const getActivity = createServerFn()
     // Undo is the importer's, and here only for the models a list page imports into (an API
     // import is taken back through the API).
     const lines = described.lines.map(({ undo, ...line }) => (undo && undo.who === viewer.id && (["SupportCase"] as string[]).includes(undo.model) ? { ...line, undo: { model: undo.model, id: undo.id } } : line));
-    const actions = db.selectDistinct({ action: auditLog.action }).from(auditLog).all().map((a) => a.action).sort();
+    const actions = db.selectDistinct({ name: auditLog.action }).from(auditLog).all().map(({ name }) => ({ name, label: did(name) })).sort((a, b) => a.label.localeCompare(b.label));
     // The models by label, for the filter (the labels live on the server with the lines).
     const models = Object.entries(LABELS).map(([name, label]) => ({ name, label }));
     return { lines, people, actions, models };
@@ -146778,7 +146873,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "052155e1 kit",
+  "src/db/index.ts": "d36033c9 kit",
   "src/db/schema.ts": "f7e7e706 generated",
   "src/db/seed.ts": "59920618 generated",
   "src/generated/access.test.ts": "2aada3aa generated",
@@ -146792,7 +146887,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/actions/reopen.ts": "47cc7a6f generated",
   "src/generated/actions/start-work.server.ts": "b4008c2e generated",
   "src/generated/actions/start-work.ts": "dd76c1d2 generated",
-  "src/generated/activity.server.ts": "958f7815 generated",
+  "src/generated/activity.server.ts": "b2f5fbc7 generated",
   "src/generated/app.ts": "50242584 generated",
   "src/generated/ask.server.ts": "c5999666 generated",
   "src/generated/custom.ts": "a341f8c4 generated",
@@ -146820,7 +146915,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/users.server.ts": "3680833f generated",
   "src/generated/users.test.ts": "a153d273 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
-  "src/kit/ActivityLog.tsx": "0572317a kit",
+  "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -146838,7 +146933,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/InlineRows.tsx": "974ac31d kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Live.tsx": "fc49a177 kit",
-  "src/kit/ModelForm.tsx": "992d0e63 kit",
+  "src/kit/ModelForm.tsx": "83b19d13 kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -146874,7 +146969,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
-  "src/kit/format.ts": "8b4977e8 kit",
+  "src/kit/format.ts": "63cead3e kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
@@ -146913,7 +147008,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "ad0bdbdc kit",
+  "src/kit/words/en.ts": "30c4cc16 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "eb1c3b3c generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -146932,7 +147027,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/api/live.ts": "56fd632f generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
-  "src/routes/cases/$id.tsx": "1c6c7c54 generated",
+  "src/routes/cases/$id.tsx": "cf84f3fa generated",
   "src/routes/cases/index.tsx": "c6f9d367 generated",
   "src/routes/cases/new.tsx": "435e42db generated",
   "src/routes/files/$model.$field.ts": "3be903c8 kit",
@@ -146945,7 +147040,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/index.tsx": "cc5bad02 generated",
   "src/routes/robots[.]txt.ts": "80b3df7b generated",
   "src/routes/sign-in.tsx": "e52e206e generated",
-  "src/routes/team/activity.tsx": "468cb15a generated",
+  "src/routes/team/activity.tsx": "3df01b84 generated",
   "src/routes/team/index.tsx": "b9305ec9 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "e834a0db kit",
@@ -151434,6 +151529,7 @@ import { repairName } from "#/generated/repair.name";
 import { appointmentName } from "#/generated/appointment.name";
 import { kitOrderName } from "#/generated/kit-order.name";
 import { kitLineName } from "#/generated/kit-line.name";
+import { didText } from "#/kit/format";
 import { w } from "#/kit/words";
 
 /** Each model's label, for the filter and the lines. */
@@ -151453,6 +151549,9 @@ export const LABELS: Record<string, string> = {
   KitOrder: kitOrderUi.label,
   KitLine: kitLineUi.label,
 };
+
+/** What was done, as people read it: an action by its button's label, an event in the app's words. */
+export const did = (action: string) => didText(action);
 
 /** The rows of the activity log, described; the people, for the filter. */
 export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
@@ -151626,8 +151725,8 @@ export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
     return {
       id: r.id,
       at: r.at,
-      who: r.who === "visitor" || r.who === "the app" ? r.who : (removedUser(r.who) ?? r.who),
-      action: r.action,
+      who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : removedUser(r.who),
+      action: did(r.action),
       record: now
         ? \`\${label} "\${now}"\`
         : gone
@@ -177678,6 +177777,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { apiKey, auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { appointmentCancelState, appointmentUi, cancelOwnAppointment, deleteAppointment, getAppointment, updateAppointment } from "#/generated/appointment";
@@ -177701,7 +177801,7 @@ const getHistory = createServerFn()
     const people = new Map(db.select({ id: user.id, name: user.name }).from(user).all().map((p) => [p.id, p.name]));
     // A key's lines name the key ("key:3" is the key made as "Uptime monitor").
     for (const k of db.select({ id: apiKey.id, name: apiKey.name }).from(apiKey).all())
-      people.set(\`key:\${k.id}\`, \`key "\${k.name}"\`);
+      people.set(\`key:\${k.id}\`, w.keyNamed(k.name));
     return db
       .select()
       .from(auditLog)
@@ -177712,8 +177812,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -178123,6 +178223,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { apiKey, auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { benchMaintenanceUi, deleteBenchMaintenance, getBenchMaintenance, updateBenchMaintenance } from "#/generated/bench-maintenance";
@@ -178144,7 +178245,7 @@ const getHistory = createServerFn()
     const people = new Map(db.select({ id: user.id, name: user.name }).from(user).all().map((p) => [p.id, p.name]));
     // A key's lines name the key ("key:3" is the key made as "Uptime monitor").
     for (const k of db.select({ id: apiKey.id, name: apiKey.name }).from(apiKey).all())
-      people.set(\`key:\${k.id}\`, \`key "\${k.name}"\`);
+      people.set(\`key:\${k.id}\`, w.keyNamed(k.name));
     return db
       .select()
       .from(auditLog)
@@ -178155,8 +178256,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -178436,6 +178537,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { apiKey, auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { benchUi, deleteBench, getBench, updateBench } from "#/generated/bench";
@@ -178460,7 +178562,7 @@ const getHistory = createServerFn()
     const people = new Map(db.select({ id: user.id, name: user.name }).from(user).all().map((p) => [p.id, p.name]));
     // A key's lines name the key ("key:3" is the key made as "Uptime monitor").
     for (const k of db.select({ id: apiKey.id, name: apiKey.name }).from(apiKey).all())
-      people.set(\`key:\${k.id}\`, \`key "\${k.name}"\`);
+      people.set(\`key:\${k.id}\`, w.keyNamed(k.name));
     return db
       .select()
       .from(auditLog)
@@ -178471,8 +178573,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -178714,6 +178816,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { apiKey, auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { bookingUi, deleteBooking, getBooking, updateBooking } from "#/generated/booking";
@@ -178736,7 +178839,7 @@ const getHistory = createServerFn()
     const people = new Map(db.select({ id: user.id, name: user.name }).from(user).all().map((p) => [p.id, p.name]));
     // A key's lines name the key ("key:3" is the key made as "Uptime monitor").
     for (const k of db.select({ id: apiKey.id, name: apiKey.name }).from(apiKey).all())
-      people.set(\`key:\${k.id}\`, \`key "\${k.name}"\`);
+      people.set(\`key:\${k.id}\`, w.keyNamed(k.name));
     return db
       .select()
       .from(auditLog)
@@ -178747,8 +178850,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -179135,6 +179238,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { apiKey, auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteGuide, getGuide, guideUi, restoreGuides, updateGuide } from "#/generated/guide";
@@ -179157,7 +179261,7 @@ const getHistory = createServerFn()
     const people = new Map(db.select({ id: user.id, name: user.name }).from(user).all().map((p) => [p.id, p.name]));
     // A key's lines name the key ("key:3" is the key made as "Uptime monitor").
     for (const k of db.select({ id: apiKey.id, name: apiKey.name }).from(apiKey).all())
-      people.set(\`key:\${k.id}\`, \`key "\${k.name}"\`);
+      people.set(\`key:\${k.id}\`, w.keyNamed(k.name));
     return db
       .select()
       .from(auditLog)
@@ -179168,8 +179272,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -180004,6 +180108,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { apiKey, auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteKitOrder, getKitOrder, kitOrderUi, updateKitOrder } from "#/generated/kit-order";
@@ -180032,7 +180137,7 @@ const getHistory = createServerFn()
     const people = new Map(db.select({ id: user.id, name: user.name }).from(user).all().map((p) => [p.id, p.name]));
     // A key's lines name the key ("key:3" is the key made as "Uptime monitor").
     for (const k of db.select({ id: apiKey.id, name: apiKey.name }).from(apiKey).all())
-      people.set(\`key:\${k.id}\`, \`key "\${k.name}"\`);
+      people.set(\`key:\${k.id}\`, w.keyNamed(k.name));
     return db
       .select()
       .from(auditLog)
@@ -180043,8 +180148,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -180430,6 +180535,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { apiKey, auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteRepairKit, getRepairKit, repairKitUi, updateRepairKit } from "#/generated/repair-kit";
@@ -180450,7 +180556,7 @@ const getHistory = createServerFn()
     const people = new Map(db.select({ id: user.id, name: user.name }).from(user).all().map((p) => [p.id, p.name]));
     // A key's lines name the key ("key:3" is the key made as "Uptime monitor").
     for (const k of db.select({ id: apiKey.id, name: apiKey.name }).from(apiKey).all())
-      people.set(\`key:\${k.id}\`, \`key "\${k.name}"\`);
+      people.set(\`key:\${k.id}\`, w.keyNamed(k.name));
     return db
       .select()
       .from(auditLog)
@@ -180461,8 +180567,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -180757,6 +180863,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { apiKey, auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteMessage, getMessage, messageUi, updateMessage } from "#/generated/message";
@@ -180780,7 +180887,7 @@ const getHistory = createServerFn()
     const people = new Map(db.select({ id: user.id, name: user.name }).from(user).all().map((p) => [p.id, p.name]));
     // A key's lines name the key ("key:3" is the key made as "Uptime monitor").
     for (const k of db.select({ id: apiKey.id, name: apiKey.name }).from(apiKey).all())
-      people.set(\`key:\${k.id}\`, \`key "\${k.name}"\`);
+      people.set(\`key:\${k.id}\`, w.keyNamed(k.name));
     return db
       .select()
       .from(auditLog)
@@ -180791,8 +180898,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -181185,6 +181292,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { apiKey, auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteEmployee, employeeUi, getEmployee, updateEmployee } from "#/generated/employee";
@@ -181209,7 +181317,7 @@ const getHistory = createServerFn()
     const people = new Map(db.select({ id: user.id, name: user.name }).from(user).all().map((p) => [p.id, p.name]));
     // A key's lines name the key ("key:3" is the key made as "Uptime monitor").
     for (const k of db.select({ id: apiKey.id, name: apiKey.name }).from(apiKey).all())
-      people.set(\`key:\${k.id}\`, \`key "\${k.name}"\`);
+      people.set(\`key:\${k.id}\`, w.keyNamed(k.name));
     return db
       .select()
       .from(auditLog)
@@ -181220,8 +181328,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -181764,6 +181872,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { apiKey, auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteRepair, getRepair, repairUi, updateRepair } from "#/generated/repair";
@@ -181798,7 +181907,7 @@ const getHistory = createServerFn()
     const people = new Map(db.select({ id: user.id, name: user.name }).from(user).all().map((p) => [p.id, p.name]));
     // A key's lines name the key ("key:3" is the key made as "Uptime monitor").
     for (const k of db.select({ id: apiKey.id, name: apiKey.name }).from(apiKey).all())
-      people.set(\`key:\${k.id}\`, \`key "\${k.name}"\`);
+      people.set(\`key:\${k.id}\`, w.keyNamed(k.name));
     return db
       .select()
       .from(auditLog)
@@ -181809,8 +181918,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -182291,6 +182400,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { apiKey, auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteSession, getSession, sessionUi, toggleSavedSession, updateSession } from "#/generated/session";
@@ -182318,7 +182428,7 @@ const getHistory = createServerFn()
     const people = new Map(db.select({ id: user.id, name: user.name }).from(user).all().map((p) => [p.id, p.name]));
     // A key's lines name the key ("key:3" is the key made as "Uptime monitor").
     for (const k of db.select({ id: apiKey.id, name: apiKey.name }).from(apiKey).all())
-      people.set(\`key:\${k.id}\`, \`key "\${k.name}"\`);
+      people.set(\`key:\${k.id}\`, w.keyNamed(k.name));
     return db
       .select()
       .from(auditLog)
@@ -182329,8 +182439,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -182677,6 +182787,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { apiKey, auditLog, user } from "#/db/schema";
+import { did } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { deleteSession, getSession, sessionUi, toggleSavedSession, updateSession } from "#/generated/session";
@@ -182704,7 +182815,7 @@ const getHistory = createServerFn()
     const people = new Map(db.select({ id: user.id, name: user.name }).from(user).all().map((p) => [p.id, p.name]));
     // A key's lines name the key ("key:3" is the key made as "Uptime monitor").
     for (const k of db.select({ id: apiKey.id, name: apiKey.name }).from(apiKey).all())
-      people.set(\`key:\${k.id}\`, \`key "\${k.name}"\`);
+      people.set(\`key:\${k.id}\`, w.keyNamed(k.name));
     return db
       .select()
       .from(auditLog)
@@ -182715,8 +182826,8 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
         fields: r.fields,
         details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
       }));
@@ -183346,7 +183457,7 @@ import { and, desc, eq, gte, lt } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "#/db";
 import { auditLog } from "#/db/schema";
-import { describeActivity, LABELS } from "#/generated/activity.server";
+import { describeActivity, did, LABELS } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess } from "#/generated/pages";
 import { AccessDenied } from "#/kit/access";
@@ -183410,7 +183521,7 @@ const getActivity = createServerFn()
     // Undo is the importer's, and here only for the models a list page imports into (an API
     // import is taken back through the API).
     const lines = described.lines.map(({ undo, ...line }) => (undo && undo.who === viewer.id && (["Employee","Message","Session","Booking","Guide","Repair","Bench","BenchMaintenance","Appointment","RepairKit","KitOrder"] as string[]).includes(undo.model) ? { ...line, undo: { model: undo.model, id: undo.id } } : line));
-    const actions = db.selectDistinct({ action: auditLog.action }).from(auditLog).all().map((a) => a.action).sort();
+    const actions = db.selectDistinct({ name: auditLog.action }).from(auditLog).all().map(({ name }) => ({ name, label: did(name) })).sort((a, b) => a.label.localeCompare(b.label));
     // The models by label, for the filter (the labels live on the server with the lines).
     const models = Object.entries(LABELS).map(([name, label]) => ({ name, label }));
     return { lines, people, actions, models };
@@ -183830,7 +183941,7 @@ function WelcomePage() {
       stepTitle={current.title}
       footer={
         <Link to="/sessions" className="font-semibold underline-offset-4 hover:underline">
-          Do this later
+          {w.doThisLater}
         </Link>
       }
     >
@@ -183840,7 +183951,7 @@ function WelcomePage() {
         app={app}
         schema={current.schema}
         initial={current.fields.some((f) => f in values) ? values : undefined}
-        submitLabel={step === steps.length - 1 ? "Finish" : "Continue"}
+        submitLabel={step === steps.length - 1 ? w.finish : w.goOn}
         onSubmit={async (stepValues) => {
           const all = { ...values, ...stepValues };
           if (step < steps.length - 1) {
@@ -183853,7 +183964,7 @@ function WelcomePage() {
           await navigate({ to: "/sessions" });
         }}
         onCancel={step > 0 ? () => setStep(step - 1) : undefined}
-        cancelLabel="Back"
+        cancelLabel={w.back}
       />
     </OnboardingLayout>
   );
@@ -183869,7 +183980,7 @@ import { and, desc, eq, gte, lt } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "#/db";
 import { auditLog } from "#/db/schema";
-import { describeActivity, LABELS } from "#/generated/activity.server";
+import { describeActivity, did, LABELS } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess } from "#/generated/pages";
 import { AccessDenied } from "#/kit/access";
@@ -183933,7 +184044,7 @@ const getActivity = createServerFn()
     // Undo is the importer's, and here only for the models a list page imports into (an API
     // import is taken back through the API).
     const lines = described.lines.map(({ undo, ...line }) => (undo && undo.who === viewer.id && (["Employee","Message","Session","Booking","Guide","Repair","Bench","BenchMaintenance","Appointment","RepairKit","KitOrder"] as string[]).includes(undo.model) ? { ...line, undo: { model: undo.model, id: undo.id } } : line));
-    const actions = db.selectDistinct({ action: auditLog.action }).from(auditLog).all().map((a) => a.action).sort();
+    const actions = db.selectDistinct({ name: auditLog.action }).from(auditLog).all().map(({ name }) => ({ name, label: did(name) })).sort((a, b) => a.label.localeCompare(b.label));
     // The models by label, for the filter (the labels live on the server with the lines).
     const models = Object.entries(LABELS).map(([name, label]) => ({ name, label }));
     return { lines, people, actions, models };
@@ -188084,7 +188195,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
-  "src/db/index.ts": "052155e1 kit",
+  "src/db/index.ts": "d36033c9 kit",
   "src/db/schema.ts": "ec52ce98 generated",
   "src/db/seed.ts": "b9098af1 generated",
   "src/generated/access.test.ts": "7b3b6d70 generated",
@@ -188100,7 +188211,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/actions/pack-order.ts": "87447987 generated",
   "src/generated/actions/record-collection.server.ts": "0a426750 generated",
   "src/generated/actions/record-collection.ts": "07868952 generated",
-  "src/generated/activity.server.ts": "8429d119 generated",
+  "src/generated/activity.server.ts": "66a2e287 generated",
   "src/generated/api.server.ts": "9b4b27d2 generated",
   "src/generated/app.ts": "9c6df4b4 generated",
   "src/generated/appointment.import.server.ts": "4fc0336d generated",
@@ -188223,7 +188334,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/users.server.ts": "daa481b1 generated",
   "src/generated/users.test.ts": "f52d6da9 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
-  "src/kit/ActivityLog.tsx": "0572317a kit",
+  "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -188232,12 +188343,12 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/Articles.tsx": "dc0a24cd kit",
   "src/kit/Ask.tsx": "4f5e2eca kit",
   "src/kit/Calculator.tsx": "590a4703 kit",
-  "src/kit/Calendar.tsx": "16e3c0d5 kit",
+  "src/kit/Calendar.tsx": "3a9fcd5b kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
   "src/kit/Combobox.tsx": "e0819eef kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c5ee7e50 kit",
-  "src/kit/Dashboard.tsx": "8c75857e kit",
+  "src/kit/Dashboard.tsx": "14f2b8a6 kit",
   "src/kit/Document.tsx": "697cd7bc kit",
   "src/kit/FakeCheckout.tsx": "7a713fd7 kit",
   "src/kit/FieldInput.tsx": "e8f24abe kit",
@@ -188252,7 +188363,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/Live.tsx": "fc49a177 kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
-  "src/kit/ModelForm.tsx": "992d0e63 kit",
+  "src/kit/ModelForm.tsx": "83b19d13 kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Onboarding.tsx": "b68216f0 kit",
@@ -188301,7 +188412,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/drawn-path.ts": "15964342 kit",
   "src/kit/file-address.ts": "951d9935 kit",
   "src/kit/filter.ts": "ac5ee469 kit",
-  "src/kit/format.ts": "8b4977e8 kit",
+  "src/kit/format.ts": "63cead3e kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
@@ -188347,7 +188458,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "ad0bdbdc kit",
+  "src/kit/words/en.ts": "30c4cc16 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "cca83dfb generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -188373,24 +188484,24 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/api/v1/sessions[.]csv.ts": "86310d71 generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
-  "src/routes/appointments/$id.tsx": "8390eb2c generated",
+  "src/routes/appointments/$id.tsx": "68e05079 generated",
   "src/routes/appointments/index.tsx": "aeeba468 generated",
   "src/routes/appointments/new.tsx": "5cc52e28 generated",
   "src/routes/bench-calendar/index.tsx": "b7d7f2ea generated",
-  "src/routes/bench-maintenance/$id.tsx": "9ce21bdb generated",
+  "src/routes/bench-maintenance/$id.tsx": "c1912910 generated",
   "src/routes/bench-maintenance/index.tsx": "e72db720 generated",
   "src/routes/bench-maintenance/new.tsx": "401a9d72 generated",
-  "src/routes/benches/$id.tsx": "77cae459 generated",
+  "src/routes/benches/$id.tsx": "51bf787c generated",
   "src/routes/benches/index.tsx": "786641e9 generated",
   "src/routes/benches/new.tsx": "05c01971 generated",
-  "src/routes/bookings/$id.tsx": "2f2a4a02 generated",
+  "src/routes/bookings/$id.tsx": "e905fe47 generated",
   "src/routes/bookings/index.tsx": "8efa8a86 generated",
   "src/routes/bookings/new.tsx": "7770c591 generated",
   "src/routes/calendar/index.tsx": "c75796a5 generated",
   "src/routes/files/$model.$field.ts": "3be903c8 kit",
   "src/routes/files/$model.$id.$field.$n.ts": "b0179832 kit",
   "src/routes/files/$model.$id.$field.ts": "15dfae02 kit",
-  "src/routes/guide-desk/$id.tsx": "c33be32e generated",
+  "src/routes/guide-desk/$id.tsx": "a0bdbb4d generated",
   "src/routes/guide-desk/index.tsx": "fa6ccb65 generated",
   "src/routes/guide-desk/new.tsx": "e02f9b0e generated",
   "src/routes/guide-desk/trash.tsx": "faef78a4 generated",
@@ -188402,49 +188513,49 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/incoming/partnerEnquiry.ts": "fe665dab generated",
   "src/routes/incoming/payments-fake.ts": "517bba58 generated",
   "src/routes/index.tsx": "192c71d4 generated",
-  "src/routes/kit-orders/$id.tsx": "fe48e651 generated",
+  "src/routes/kit-orders/$id.tsx": "54bf5440 generated",
   "src/routes/kit-orders/$id_.document.tsx": "68294d80 generated",
   "src/routes/kit-orders/index.tsx": "692fef23 generated",
   "src/routes/kit-orders/new.tsx": "064d8087 generated",
-  "src/routes/kits/$id.tsx": "a456f315 generated",
+  "src/routes/kits/$id.tsx": "346135e4 generated",
   "src/routes/kits/index.tsx": "bdda75e6 generated",
   "src/routes/kits/new.tsx": "370dda6e generated",
   "src/routes/mcp.ts": "7c8c0be0 generated",
-  "src/routes/messages/$id.tsx": "e675aff8 generated",
+  "src/routes/messages/$id.tsx": "d4b33ffd generated",
   "src/routes/messages/index.tsx": "25a8d098 generated",
   "src/routes/messages/new.tsx": "09a8fde8 generated",
   "src/routes/payments/$id.back.tsx": "689c9cf2 generated",
   "src/routes/payments/fake.$id.tsx": "f8e46614 generated",
   "src/routes/payments/index.tsx": "edae8a1f generated",
-  "src/routes/people/$id.tsx": "696f06dd generated",
+  "src/routes/people/$id.tsx": "10064e64 generated",
   "src/routes/people/index.tsx": "3c6e9178 generated",
   "src/routes/people/new.tsx": "9be71cdd generated",
   "src/routes/privacy/index.tsx": "8a2f1408 generated",
   "src/routes/profile/index.tsx": "4e2668cb generated",
   "src/routes/repair-desk/index.tsx": "fdff62aa generated",
   "src/routes/repair-estimate/index.tsx": "4ca14f01 generated",
-  "src/routes/repairs/$id.tsx": "76da23ac generated",
+  "src/routes/repairs/$id.tsx": "8bec8385 generated",
   "src/routes/repairs/$id_.document.tsx": "b1b6f35b generated",
   "src/routes/repairs/index.tsx": "c8080d5b generated",
   "src/routes/repairs/new.tsx": "b195385f generated",
   "src/routes/robots[.]txt.ts": "74ffc87d generated",
-  "src/routes/saved-sessions/$id.tsx": "933fa8aa generated",
+  "src/routes/saved-sessions/$id.tsx": "507f4d39 generated",
   "src/routes/saved-sessions/index.tsx": "2ceb36f6 generated",
   "src/routes/saved-sessions/new.tsx": "26e410c5 generated",
   "src/routes/services/index.tsx": "39452879 generated",
-  "src/routes/sessions/$id.tsx": "63163c69 generated",
+  "src/routes/sessions/$id.tsx": "f6be7262 generated",
   "src/routes/sessions/index.tsx": "67124bc7 generated",
   "src/routes/sessions/new.tsx": "2381ea0f generated",
   "src/routes/sign-in.tsx": "1dedd1c4 generated",
   "src/routes/sitemap[.]xml.ts": "d693fe98 generated",
   "src/routes/supplies/index.tsx": "d9418439 generated",
-  "src/routes/team/activity.tsx": "e241bf1e generated",
+  "src/routes/team/activity.tsx": "0e567ee8 generated",
   "src/routes/team/index.tsx": "95573456 generated",
   "src/routes/team/trash.tsx": "58f96527 generated",
   "src/routes/upload-review/file.$id.ts": "399f4942 generated",
   "src/routes/upload-review/index.tsx": "eea0f69d generated",
-  "src/routes/welcome/index.tsx": "dd99eb08 generated",
-  "src/routes/workshop-data/activity.tsx": "193f37ee generated",
+  "src/routes/welcome/index.tsx": "6918f6da generated",
+  "src/routes/workshop-data/activity.tsx": "81110610 generated",
   "src/routes/workshop-data/appointments/$id.tsx": "26332831 generated",
   "src/routes/workshop-data/appointments/index.tsx": "c576b6f6 generated",
   "src/routes/workshop-data/appointments/new.tsx": "c51f246c generated",
