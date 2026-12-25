@@ -131,6 +131,27 @@ test("an agent and Studio are asked the same, and go on with the confirmation", 
   await app.generates();
 });
 
+test("an agent is told no custom code is affected only where that was looked for", async () => {
+  const app = await project();
+  const [near, far] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "test", version: "0" });
+  await Promise.all([mcpServer(app.dir).connect(far), client.connect(near)]);
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const result = await client.callTool({ name, arguments: args });
+    const says = (result.content as { text: string }[])[0]?.text ?? "";
+    expect(result.isError, says).toBe(false);
+    return says;
+  };
+  const none = "No custom code is affected.";
+  const renamed = { model: "Customer", from: "notes", to: "remarks" };
+  expect(await call("smithable_rename_field", renamed)).toContain(none);
+  // Nothing is looked up for these.
+  const model = { from: "FollowUp", to: "Reminder" };
+  expect(await call("smithable_rename_model", model)).not.toMatch(/custom code/i);
+  const field = { model: "Customer", field: "linkedin", type: "url" };
+  expect(await call("smithable_add_field", field)).not.toMatch(/custom code/i);
+});
+
 test("confirmed, its files go in the same change, which undo and redo take as one", async () => {
   const app = await project();
   const original = app.read(code);
