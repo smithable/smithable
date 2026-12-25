@@ -1667,8 +1667,8 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
     const ${o.resource}Id = insert${resource}(${id}).id;
     const { ${o.starts} } = await ${camel(m.name)}Data.create(viewer, { ...${camel(m.name)}Values(${id}), ${o.resource}Id${holds} });
     const hours = (n: number) => new Date(${o.starts}.getTime() + n * 3_600_000);
-    expect(${camel(m.name)}Data.bookedUnder(${o.resource}Id, hours(-1), hours(1))).toBe(1);
-    expect(${camel(m.name)}Data.bookedUnder(${o.resource}Id, hours(1), hours(2))).toBe(0);
+    expect(${camel(m.name)}Data.bookedUnder(viewer, ${o.resource}Id, hours(-1), hours(1))).toBe(1);
+    expect(${camel(m.name)}Data.bookedUnder(viewer, ${o.resource}Id, hours(1), hours(2))).toBe(0);
   });`
       : ""
   }

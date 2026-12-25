@@ -126,7 +126,7 @@ test("time off laid over booked visits is asked about with how many, and ends af
     "if (!allows(timeOffAccess.create, viewer) && !allows(timeOffAccess.write, viewer)) return 0;",
   );
   expect(client).toContain(
-    "return appointmentData.bookedUnder(data.resource, data.from, data.until);",
+    "return appointmentData.bookedUnder(viewer, data.resource, data.from, data.until);",
   );
   expect(client).toContain('import { appointmentData } from "./appointment.server";');
   const data = file("src/generated/time-off.server.ts") ?? "";
@@ -136,7 +136,9 @@ test("time off laid over booked visits is asked about with how many, and ends af
   );
   // Only a time away asks.
   expect(file("src/generated/appointment.ts")).not.toContain("asksBooked");
-  expect(file("src/generated/appointment.server.ts")).toContain("bookedUnder(resource: number");
+  expect(file("src/generated/appointment.server.ts")).toMatch(
+    /bookedUnder\(viewer: Viewer \| null, resource: number.*\n {4}if \(!barberData\.canRead\(viewer, resource\)\) return 0;/,
+  );
 });
 
 test("a booking being moved is not in its own way, for who may read it", () => {

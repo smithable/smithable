@@ -532,7 +532,7 @@ export const ${countBooked} = createServerFn()
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!allows(${n.access}.create, viewer) && !allows(${n.access}.write, viewer)) return 0;
-    return ${asksBooked.booked.map((m) => `${names(m, t).data}.bookedUnder(data.resource, data.from, data.until)`).join(" + ")};
+    return ${asksBooked.booked.map((m) => `${names(m, t).data}.bookedUnder(viewer, data.resource, data.from, data.until)`).join(" + ")};
   });
 `
     : ""

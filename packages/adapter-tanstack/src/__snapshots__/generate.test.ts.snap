@@ -16581,8 +16581,8 @@ describe("Appointment takes its barber's time", () => {
     const barberId = insertBarber(viewer.id).id;
     const { startsAt } = await appointmentData.create(viewer, { ...appointmentValues(viewer.id), barberId });
     const hours = (n: number) => new Date(startsAt.getTime() + n * 3_600_000);
-    expect(appointmentData.bookedUnder(barberId, hours(-1), hours(1))).toBe(1);
-    expect(appointmentData.bookedUnder(barberId, hours(1), hours(2))).toBe(0);
+    expect(appointmentData.bookedUnder(viewer, barberId, hours(-1), hours(1))).toBe(1);
+    expect(appointmentData.bookedUnder(viewer, barberId, hours(1), hours(2))).toBe(0);
   });
 });
 
@@ -17494,8 +17494,9 @@ export const appointmentData = {
     return { date: input.date, times: [] };
   },
 
-  /** How many bookings of a barber lie in a time away, for its form to say before it is saved. */
-  bookedUnder(resource: number, from: Date, until: Date): number {
+  /** How many bookings of a barber lie in a time away, for its form to say before it is saved: none of one the viewer may not read. */
+  bookedUnder(viewer: Viewer | null, resource: number, from: Date, until: Date): number {
+    if (!barberData.canRead(viewer, resource)) return 0;
     // A booking lasts a day at most, so one from the day before may still reach into it.
     return takenOf(db, resource, new Date(from.getTime() - 86_400_000), until).filter((t) => !t.away && t.until > from.getTime()).length;
   },
@@ -20576,7 +20577,7 @@ export const timeOffBooked = createServerFn()
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!allows(timeOffAccess.create, viewer) && !allows(timeOffAccess.write, viewer)) return 0;
-    return appointmentData.bookedUnder(data.resource, data.from, data.until);
+    return appointmentData.bookedUnder(viewer, data.resource, data.from, data.until);
   });
 
 export const timeOffUi: RecordUi<TimeOffRow> = {
@@ -24322,7 +24323,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/db/index.ts": "5d7dbd46 kit",
   "src/db/schema.ts": "f39ae818 generated",
   "src/db/seed.ts": "aeda6345 generated",
-  "src/generated/access.test.ts": "5ddce13b generated",
+  "src/generated/access.test.ts": "de811753 generated",
   "src/generated/actions/cancel.server.ts": "84050df5 generated",
   "src/generated/actions/cancel.ts": "8d8449b3 generated",
   "src/generated/actions/confirm.server.ts": "ed86a3c1 generated",
@@ -24333,7 +24334,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/appointment.import.server.ts": "1abcc278 generated",
   "src/generated/appointment.import.ts": "f0eeac85 generated",
   "src/generated/appointment.schema.ts": "bf958be1 generated",
-  "src/generated/appointment.server.ts": "5fed355f generated",
+  "src/generated/appointment.server.ts": "7993d0e5 generated",
   "src/generated/appointment.ts": "93faaeb5 generated",
   "src/generated/barber.import.server.ts": "81979e64 generated",
   "src/generated/barber.import.ts": "01285ddc generated",
@@ -24358,7 +24359,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/time-off.import.ts": "48ac1dd9 generated",
   "src/generated/time-off.schema.ts": "3c90c7ca generated",
   "src/generated/time-off.server.ts": "c90f7124 generated",
-  "src/generated/time-off.ts": "1d21d63d generated",
+  "src/generated/time-off.ts": "cab5666b generated",
   "src/generated/uploads.ts": "c804f71f generated",
   "src/generated/use/appointment.server.ts": "856f8a55 generated",
   "src/generated/use/barber.server.ts": "f68436c8 generated",
@@ -151363,8 +151364,8 @@ describe("Appointment takes its bench's time", () => {
     const benchId = insertBench(viewer.id).id;
     const { startsAt } = await appointmentData.create(viewer, { ...appointmentValues(viewer.id), benchId });
     const hours = (n: number) => new Date(startsAt.getTime() + n * 3_600_000);
-    expect(appointmentData.bookedUnder(benchId, hours(-1), hours(1))).toBe(1);
-    expect(appointmentData.bookedUnder(benchId, hours(1), hours(2))).toBe(0);
+    expect(appointmentData.bookedUnder(viewer, benchId, hours(-1), hours(1))).toBe(1);
+    expect(appointmentData.bookedUnder(viewer, benchId, hours(1), hours(2))).toBe(0);
   });
 });
 "
@@ -155042,8 +155043,9 @@ export const appointmentData = {
     return { date: input.date, times: [] };
   },
 
-  /** How many bookings of a bench lie in a time away, for its form to say before it is saved. */
-  bookedUnder(resource: number, from: Date, until: Date): number {
+  /** How many bookings of a bench lie in a time away, for its form to say before it is saved: none of one the viewer may not read. */
+  bookedUnder(viewer: Viewer | null, resource: number, from: Date, until: Date): number {
+    if (!benchData.canRead(viewer, resource)) return 0;
     // A booking lasts a day at most, so one from the day before may still reach into it.
     return takenOf(db, resource, new Date(from.getTime() - 86_400_000), until).filter((t) => !t.away && t.until > from.getTime()).length;
   },
@@ -159000,7 +159002,7 @@ export const benchMaintenanceBooked = createServerFn()
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!allows(benchMaintenanceAccess.create, viewer) && !allows(benchMaintenanceAccess.write, viewer)) return 0;
-    return appointmentData.bookedUnder(data.resource, data.from, data.until);
+    return appointmentData.bookedUnder(viewer, data.resource, data.from, data.until);
   });
 
 export const benchMaintenanceUi: RecordUi<BenchMaintenanceRow> = {
@@ -189117,7 +189119,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/db/index.ts": "5d7dbd46 kit",
   "src/db/schema.ts": "ec52ce98 generated",
   "src/db/seed.ts": "b9098af1 generated",
-  "src/generated/access.test.ts": "e796fe82 generated",
+  "src/generated/access.test.ts": "8937d5b6 generated",
   "src/generated/actions/answered.server.ts": "dbbce8c1 generated",
   "src/generated/actions/answered.ts": "b5d24732 generated",
   "src/generated/actions/begin-repair.server.ts": "6094aa94 generated",
@@ -189137,14 +189139,14 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/appointment.import.ts": "f0eeac85 generated",
   "src/generated/appointment.name.ts": "c4618f7a generated",
   "src/generated/appointment.schema.ts": "8064c91e generated",
-  "src/generated/appointment.server.ts": "56daadf1 generated",
+  "src/generated/appointment.server.ts": "b6a13ed9 generated",
   "src/generated/appointment.ts": "c15a5441 generated",
   "src/generated/ask.server.ts": "7733cb3f generated",
   "src/generated/bench-maintenance.import.server.ts": "45142018 generated",
   "src/generated/bench-maintenance.import.ts": "50d7fa84 generated",
   "src/generated/bench-maintenance.schema.ts": "a44415b1 generated",
   "src/generated/bench-maintenance.server.ts": "d5cf9829 generated",
-  "src/generated/bench-maintenance.ts": "61f04820 generated",
+  "src/generated/bench-maintenance.ts": "50fc4bce generated",
   "src/generated/bench.import.server.ts": "9b4f9da3 generated",
   "src/generated/bench.import.ts": "d8e94cd2 generated",
   "src/generated/bench.schema.ts": "11632ca7 generated",

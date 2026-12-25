@@ -241,8 +241,9 @@ export function freeTimesMember(
 ${
   o.resource.schedule?.away
     ? `
-  /** How many bookings of a ${o.occupies.resource} lie in a time away, for its form to say before it is saved. */
-  bookedUnder(resource: number, from: Date, until: Date): number {
+  /** How many bookings of a ${o.occupies.resource} lie in a time away, for its form to say before it is saved: none of one the viewer may not read. */
+  bookedUnder(viewer: Viewer | null, resource: number, from: Date, until: Date): number {
+    if (!${resourceData}.canRead(viewer, resource)) return 0;
     // A booking lasts a day at most, so one from the day before may still reach into it.
     return takenOf(db, resource, new Date(from.getTime() - 86_400_000), until).filter((t) => !t.away && t.until > from.getTime()).length;
   },
