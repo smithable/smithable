@@ -2282,7 +2282,15 @@ test("unheld and unpaid only for a role that changes everyone's orders", async (
       if (!(await page.getByRole("button", { name: "Add Fish soup" }).isEnabled())) return false;
       await page.getByRole("button", { name: "Add Fish soup" }).click();
       await page.getByRole("button", { name: "Order", exact: true }).click();
-      return page.getByRole("button", { name: /^Pay / }).isVisible();
+      // The details are a step of the address, so they come a moment after the press.
+      await page
+        .getByRole("button", { name: /^(Pay |Send the order$)/ })
+        .waitFor({ timeout: 5000 * P })
+        .catch(() => {});
+      const pay = await page.getByRole("button", { name: /^Pay / }).isVisible();
+      // What was chosen is kept in the tab: each look, and the first order, start with none.
+      await page.evaluate(() => sessionStorage.clear());
+      return pay;
     });
     // Paid: held while the payer is at the provider's page (staff see nothing yet), shown and
     // told once the provider's word has come.
