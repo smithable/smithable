@@ -20,6 +20,8 @@ export interface Pending {
   /** An undo of these changes that loses data, asked first like any change. */
   undo?: string[];
   undoConfirmation?: string;
+  /** A redo that loses data, with the digest of what it showed. */
+  redo?: string;
 }
 
 /**
@@ -251,12 +253,18 @@ export function useChanges({
     },
   );
 
-  const redo = inTurn(queue, async () => {
+  const redo = inTurn(queue, async (confirmation?: string) => {
     setBusy(true);
-    const result = await api
-      .redo()
-      .catch((e: Error) => ({ ok: false, output: e.message, summary: undefined }));
+    const result: Awaited<ReturnType<typeof api.redo>> = await api
+      .redo(confirmation)
+      .catch((e: Error) => ({ ok: false, output: e.message }));
     setBusy(false);
+    if (result.confirmation) {
+      const { digest, impact } = result.confirmation;
+      setPending({ name: "redo", args: {}, impact: `Redo: ${impact}`, redo: digest });
+      return;
+    }
+    setPending(undefined);
     setMessage({
       ok: result.ok,
       text: result.ok

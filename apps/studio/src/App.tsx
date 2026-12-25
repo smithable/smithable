@@ -2426,11 +2426,19 @@ export function App() {
                       variant="danger"
                       disabled={busy}
                       onClick={() =>
-                        pending.undo
-                          ? undoChanges(pending.undo, true, pending.undoConfirmation)
-                          : pending.undoConfirmation
-                            ? undo(pending.undoConfirmation)
-                            : run(pending.name, pending.args, true, pending.file, pending.envelope)
+                        pending.redo
+                          ? redo(pending.redo)
+                          : pending.undo
+                            ? undoChanges(pending.undo, true, pending.undoConfirmation)
+                            : pending.undoConfirmation
+                              ? undo(pending.undoConfirmation)
+                              : run(
+                                  pending.name,
+                                  pending.args,
+                                  true,
+                                  pending.file,
+                                  pending.envelope,
+                                )
                       }
                     >
                       Apply anyway

@@ -6,18 +6,33 @@ import { type UndoPreview, undo, undoChange, undoLatest } from "./undo.js";
 
 /** Redo (POST /api/redo): the change undone last, made again. True when it answered. */
 export async function redoRoute(ctx: StudioContext, x: Exchange): Promise<boolean> {
-  const { req, url, json } = x;
+  const { req, url, json, body } = x;
   const { dir, installed, timeChange, capture, restored, mediaSource } = ctx;
   if (req.method === "POST" && url.pathname === "/api/redo") {
     // As an operation: the app regenerates and the preview follows.
     const packages = installed();
     const timing = timeChange("redo");
     const outcome: Outcome = {};
+    const { confirmationDigest } = await body();
+    let confirmation: { digest: string; impact: string } | undefined;
     const result = await during(timing, () =>
-      capture((io) => redo(dir, io, { outcome, ...(mediaSource ? { media: mediaSource } : {}) })),
+      capture((io) =>
+        redo(dir, io, {
+          outcome,
+          confirmation: {
+            project: ctx.lookProject,
+            digest: typeof confirmationDigest === "string" ? confirmationDigest : undefined,
+            mediaChoice: true,
+            offer: (digest, impact) => {
+              confirmation = { digest, impact };
+            },
+          },
+          ...(mediaSource ? { media: mediaSource } : {}),
+        }),
+      ),
     );
     if (result.ok) restored(packages, timing);
-    return json({ ...result, ...outcome });
+    return json({ ...result, ...outcome, ...(confirmation ? { confirmation } : {}) });
   }
   return false;
 }
