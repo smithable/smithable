@@ -189,14 +189,28 @@ export function indexLock(dir: string): string {
     : "";
 }
 
+const LITERAL = { GIT_LITERAL_PATHSPECS: "1" };
+
+/** What the project's index has for these files: mode, content and stage by name. */
+function indexed(dir: string, names: string[]): Map<string, string> {
+  const { out } = git(dir, ["ls-files", "-s", "-z", "--", ...names], LITERAL);
+  const entries = out.split("\0").filter(Boolean);
+  return new Map(entries.map((e) => [e.slice(e.indexOf("\t") + 1), e.slice(0, e.indexOf("\t"))]));
+}
+
 /**
  * Brings the project's index to the last commit for these files, trying for a second while another
- * Git program holds it. Returns why it could not, or undefined.
+ * Git program holds it: a version that one staged meanwhile is someone's own, and stays. Returns
+ * why it could not, or undefined.
  */
 export function indexFollows(dir: string, names: string[]): string | undefined {
   const until = Date.now() + 1000;
+  const found = indexed(dir, names);
   for (;;) {
-    const reset = git(dir, ["reset", "-q", "--", ...names], { GIT_LITERAL_PATHSPECS: "1" });
+    const now = indexed(dir, names);
+    const same = names.filter((name) => now.get(name) === found.get(name));
+    if (!same.length) return undefined;
+    const reset = git(dir, ["reset", "-q", "--", ...same], LITERAL);
     if (reset.ok) return undefined;
     if (Date.now() >= until)
       return indexLock(dir) || `Git could not bring its index along (${reset.out}).`;

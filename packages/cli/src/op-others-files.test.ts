@@ -41,6 +41,7 @@ const addPhone = (io: ReturnType<typeof captureIo>) =>
   );
 
 beforeEach(() => {
+  during.run = () => 0;
   dir = tempDir("smithable-others-");
   mkdirSync(join(dir, "src/custom"), { recursive: true });
   write(".gitignore", "data/\n");
@@ -187,6 +188,31 @@ test.skipIf(process.platform === "win32")(
     expect(await addPhone(io), io.stderr).toBe(0);
     expect(io.stderr).toBe("");
     expect(status()).toEqual([]);
+  },
+);
+
+test.skipIf(process.platform === "win32")(
+  "what the holder of the Git lock staged meanwhile stays staged",
+  async () => {
+    during.run = () => {
+      write(LOCK, "");
+      // As Git does: the new index is written beside the old one, and takes its place at the end.
+      const stage = `sleep 0.3
+        cp .git/index .git/theirs
+        blob=$(echo "staged meanwhile" | git hash-object -w --stdin)
+        GIT_INDEX_FILE=.git/theirs git update-index --cacheinfo "100644,$blob,smithable.yml"
+        mv .git/theirs .git/index
+        rm .git/index.lock`;
+      spawn("sh", ["-c", stage], { cwd: dir, stdio: "ignore" });
+      return 0;
+    };
+    const io = captureIo();
+    expect(await addPhone(io), io.stderr).toBe(0);
+    expect(io.stderr).toBe("");
+    expect(out("show", ":smithable.yml")).toBe("staged meanwhile");
+    expect(out("show", "HEAD:smithable.yml")).toContain("phone");
+    // The other files of the change did follow.
+    expect(status()).toEqual(["MM smithable.yml"]);
   },
 );
 
