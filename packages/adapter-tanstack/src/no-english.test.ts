@@ -10,8 +10,8 @@ import {
 import { expect, test } from "vitest";
 import { generateApp } from "./generate.js";
 
-// An app in another language has no English left (docs/design/language.md): its first-time setup
-// and its activity log. The kit's own components are held by scripts/kit-words.mjs.
+// An app in another language has no English left (docs/design/language.md): its first-time setup,
+// its activity log and the tests written for it. The kit's own components are held by scripts/kit-words.mjs.
 
 const SPEC = `smithable: 0.1
 app: { name: Verkstan }
@@ -26,6 +26,7 @@ actions:
 pages:
   start: { crud: Kund, actions: [markDone, reopen] }
   welcome: { onboarding: { model: Kund, steps: { one: [namn], two: [status] } } }
+  team: { users: manage }
 `;
 const AUTH = `smithableAuth: 0.1
 signIn: { providers: [email] }
@@ -80,7 +81,7 @@ test("an action is said by its label, an event by the app's words, else by its n
 
 const sources = {
   ...import.meta.glob("./**/*.ts", { query: "?raw", import: "default", eager: true }),
-  ...import.meta.glob("../templates/src/kit/*.ts", {
+  ...import.meta.glob("../templates/src/kit/**/*.ts", {
     query: "?raw",
     import: "default",
     eager: true,
@@ -101,4 +102,28 @@ test("every event the app writes down in its log has words, in each language", a
     const { w } = (await import(path)) as { w: { did: Record<string, string> } };
     expect([...events].filter((event) => !w.did[event])).toEqual([]);
   }
+});
+
+test("the tests written for a Swedish app look for no English sentence of the kit", async () => {
+  // Every text of the words file that is more than one word, a text with values in it cut at them.
+  const english = [
+    ...(sources["../templates/src/kit/words/en.ts"] ?? "").matchAll(/"([^"\n]+)"|`([^`\n]+)`/g),
+  ]
+    .flatMap(([, text, filled = ""]) => (text ? [text] : filled.split(/\$\{[^}]*\}/)))
+    .map((text) => text.trim())
+    .filter((text) => /^[A-Z][a-z]+ \S*[a-z]/.test(text));
+  expect(english).toEqual(
+    expect.arrayContaining(["Sign in as", "Send me a code", "Invitation to"]),
+  );
+  const files = app();
+  const written = [...files.keys()].filter((path) => /\.(test|spec)\.tsx?$/.test(path));
+  expect(written).toEqual(
+    expect.arrayContaining(["src/generated/users.test.ts", "tests/smoke.spec.ts"]),
+  );
+  // A comment is for whoever reads the test, in English like all of the code.
+  const code = (path: string) => (files.get(path) ?? "").replace(/^ *(\/\/|\/?\*).*$/gm, "");
+  const found = written.flatMap((path) =>
+    english.filter((text) => code(path).includes(text)).map((text) => `${path}: ${text}`),
+  );
+  expect(found).toEqual([]);
 });

@@ -475,6 +475,7 @@ import { db } from "#/db";
 import { ${withheld ? "account, " : ""}auditLog, invitation, ${withheld ? "session, " : ""}user } from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
 ${other ? 'import { forgetInLog } from "#/kit/audit.server";\n' : ""}import { outbox } from "#/kit/mail";
+import { w } from "#/kit/words";
 import { auth } from "#/lib/auth";
 import { pageAccess } from "#/generated/pages";
 import { invite, listUsers, removeUser, resendInvitation, ROLES, setRole, withdrawInvitation } from "./users.server";
@@ -500,7 +501,7 @@ test("an invited address signs up with the invited role, and the invitation is u
   expect(invited.link).toMatch(new RegExp(\`^\${ORIGIN}/sign-in\\\\?invite=[A-Za-z0-9_-]+$\`));
   const mail = outbox().at(-1);
   expect(outbox().length).toBe(before + 1);
-  expect(mail).toMatchObject({ to: "users-test-invited@${domain}", subject: ${JSON.stringify(`Invitation to ${ir.app.name}`)} });
+  expect(mail).toMatchObject({ to: "users-test-invited@${domain}", subject: w.invitationSubject(${JSON.stringify(ir.app.name)}) });
   expect(mail?.text).toContain(invited.link);
   const listed = await listUsers(admin, ORIGIN);
   expect(listed.invitations.map((i) => i.email)).toContain("users-test-invited@${domain}");

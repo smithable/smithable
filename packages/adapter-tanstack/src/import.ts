@@ -41,7 +41,7 @@ export function insertRecord(
     params.push(
       addressOwned(model) && name === model.ownedBy && typeof value === "string"
         ? value.trim().toLowerCase()
-        : stored(field, value, timeZone),
+        : storedValue(field, value, timeZone),
     );
   }
   // The importer owns what has no owner of its own: the creator's column, or a User owner left out;
@@ -63,7 +63,11 @@ export function insertRecord(
 }
 
 /** A value as its column keeps it: yes/no as 1/0, a date-time as milliseconds. */
-function stored(field: FieldIR, value: StoredValue, timeZone?: string): string | number | null {
+export function storedValue(
+  field: FieldIR,
+  value: StoredValue,
+  timeZone?: string,
+): string | number | null {
   if (value === null) return null;
   if (typeof value === "boolean") return value ? 1 : 0;
   if (field.type.kind === "scalar" && field.type.name === "datetime" && typeof value === "string")

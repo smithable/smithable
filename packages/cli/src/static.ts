@@ -570,10 +570,7 @@ export async function staticPages(
       if (role !== "visitor" && auth.signIn !== "none") {
         await page.goto(`${base}/sign-in`);
         await page.locator("body[data-hydrated=true]").waitFor({ timeout: 60000 });
-        await page
-          .getByRole("button", { name: `Sign in as ${role}` })
-          .first()
-          .click();
+        await page.locator(`[data-dev-role="${role}"]`).first().click();
         for (let waited = 0; new URL(page.url()).pathname === "/sign-in"; waited += 200) {
           if (waited > 30000) {
             io.err(`Signing in as ${role} did not go through.\n`);
