@@ -94,6 +94,38 @@ test("a sample naming a field or model that is gone warns and is left out, never
   expect(stale.samples.Instructor).toEqual([{ name: "Emma" }]);
 });
 
+test("a phone number YAML reads as a number is said, with the quotes it needs", () => {
+  const phones = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Library }
+models:
+  Reader: { fields: { name: string!, phone: phone } }
+pages:
+  readers: { crud: Reader }
+`,
+  }).ir as SpecIR;
+  const read = (phone: string) =>
+    validateSamples(
+      [{ path: "samples/Reader.yml", text: `- name: Ann\n  phone: ${phone}\n` }],
+      phones,
+    );
+  const bare = read("+46701234501");
+  expect(bare.samples.Reader).toEqual([{ name: "Ann", phone: "46701234501" }]);
+  expect(bare.diagnostics).toEqual([
+    expect.objectContaining({
+      severity: "warning",
+      code: "phone-as-number",
+      hint: 'Put it in quotes: phone: "+46701234501".',
+    }),
+  ]);
+  const quoted = read('"+46701234501"');
+  expect(quoted.samples.Reader).toEqual([{ name: "Ann", phone: "+46701234501" }]);
+  expect(quoted.diagnostics).toEqual([]);
+  // Spaces or dashes make it a text already.
+  expect(read("+46 70 123 45 01").diagnostics).toEqual([]);
+});
+
 test("mistakes are reported where they are: model, field, kind, required, reference", () => {
   const messages = (files: Record<string, string>) =>
     check(files).diagnostics.map((d) => d.message);

@@ -219,7 +219,7 @@ export const setSectionLook: Operation<{
 }> = {
   name: "setSectionLook",
   summary:
-    'Choose how a landing section looks, e.g. hero layout split|centered|plain|cover|photo, records layout cards|list|grid, features/records/gallery columns 2-6, faq layout accordion|list and columns 1|2, any section but the hero and footer band none|muted|inverse|primary; a plain hero, an inverse mediaText or a call to action field none|aurora|rays-soft|rays-bold|soft-pools; a hero, features, records, testimonials, pricing or contact section cards none|glass-frosted|glass-clear (section "page": a field or cards for every section of the page that takes them); and a landing page\'s header (section "header": the top bar with the app\'s name and menu) position sticky (the default: the menu sticks and stays at the top when the page scrolls) or scrolling, away with the page, and look none|translucent|floating-glass ("default" removes it).',
+    'Choose how a landing section looks, e.g. hero layout split|centered|plain|cover|photo, records layout cards|list|grid, features/records/gallery columns 2-6, faq layout accordion|list and columns 1|2, records and faq heading above|aside (aside: the title beside the content on a wide screen), any section but the hero and footer band none|muted|inverse|primary; a plain hero, an inverse mediaText or a call to action field none|aurora|rays-soft|rays-bold|soft-pools; a hero, features, records, testimonials, pricing or contact section cards none|glass-frosted|glass-clear (section "page": a field or cards for every section of the page that takes them); and a landing page\'s header (section "header": the top bar with the app\'s name and menu) position sticky (the default: the menu sticks and stays at the top when the page scrolls) or scrolling, away with the page, and look none|translucent|floating-glass ("default" removes it).',
   sets: [
     "smithable.ux.yml:pages.*.sections.*.rhythm",
     "smithable.ux.yml:pages.*.sections.*.fit",
@@ -238,6 +238,7 @@ export const setSectionLook: Operation<{
     "smithable.ux.yml:pages.*.sections.*.stage",
     "smithable.ux.yml:pages.*.sections.*.height",
     "smithable.ux.yml:pages.*.sections.*.columns",
+    "smithable.ux.yml:pages.*.sections.*.heading",
     "smithable.ux.yml:pages.*.sections.*.by",
     "smithable.ux.yml:pages.*.sections.*.line",
     "smithable.ux.yml:pages.*.sections.*.highlight",
@@ -263,7 +264,7 @@ export const setSectionLook: Operation<{
       key: {
         type: "string",
         description:
-          "layout, image, columns, highlight or band, as the section takes (a hero also overlay, phoneFocal, mark, eyebrow and facts; a hero, mediaText or callToAction field; a section that draws cards, cards); position, over, compact or look for the header.",
+          "layout, image, columns, highlight or band, as the section takes (records and faq also heading; a hero also overlay, phoneFocal, mark, eyebrow and facts; a hero, mediaText or callToAction field; a section that draws cards, cards); position, over, compact or look for the header.",
       },
       value: {
         type: "string",

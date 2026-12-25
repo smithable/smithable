@@ -240,3 +240,48 @@ test("a name that goes back to one of the app's own columns takes no column with
     else expect(effects).toMatchObject([{ kind: "rename-field", from: "score", to: "ownerId" }]);
   }
 });
+
+test("a database that cannot be compared refuses the undo and says why", async () => {
+  const dir = project();
+  records(dir, [["Ada", 7, "low"]]);
+  const change = await later(dir);
+  writeFileSync(databasePath(dir), "not a database, ".repeat(100));
+  const io = captureIo();
+  expect(await undoChange(dir, io, change, { yes: true })).toBe(1);
+  expect(io.stderr).toContain(
+    "with the undo snapshot (file is not a database). Nothing was undone.",
+  );
+  expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(change);
+});
+
+test.each([
+  ["an error", new Error("/srv/secret: Grace")],
+  ["a plain object", { errstr: "/srv/secret: Grace" }],
+  ["nothing", null],
+  [
+    "one made to look like SQLite's",
+    Object.assign(new Error(), { code: "ERR_SQLITE_ERROR", errstr: "/srv/secret: Grace" }),
+  ],
+  [
+    "one that throws when read",
+    Object.defineProperty(new Error(), "code", {
+      get: () => {
+        throw new Error("/srv/secret: Grace");
+      },
+    }),
+  ],
+])("a refused compare never repeats the words of %s", async (_, thrown) => {
+  const dir = project();
+  records(dir, [["Ada", 7, "low"]]);
+  const change = await later(dir);
+  const db = new DatabaseSync(databasePath(dir));
+  db.exec(`INSERT INTO "${columnOf("Customer", "id").table}" (name) VALUES ('Grace')`);
+  db.close();
+  const onPreview = () => {
+    throw thrown;
+  };
+  const io = captureIo();
+  expect(await undoChange(dir, io, change, { yes: true, onPreview })).toBe(1);
+  expect(io.stderr).toContain("with the undo snapshot. Nothing was undone.");
+  expect(io.stderr).not.toContain("Grace");
+});

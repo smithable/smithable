@@ -22,7 +22,7 @@ incoming:
 - **`signed: sha256`** with **`header: X-Hub-Signature`**: a Jira Cloud webhook with a secret signs each call with an HMAC-SHA256 of the body, sent as `sha256=<hex>` in `X-Hub-Signature`, the plain form the entry checks by default.
 - Without a secret on Jira's side (an older Jira, or a Data Center without one), use an automation rule instead (§3): it can send the secret in a header.
 
-From the command line: `smithable op addIncoming issueCreated --create Incident --set "title={issue.fields.summary}" status=investigating "detectedAt=NOW()" --signed --header X-Hub-Signature --as staff`.
+From the command line: `smithable op addIncoming issueCreated --create Incident --set "title={issue.fields.summary},status=investigating,detectedAt=NOW()" --signed --header X-Hub-Signature --as staff`.
 
 ## 2. A webhook on Jira's side
 

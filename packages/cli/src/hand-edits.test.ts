@@ -45,10 +45,9 @@ const columns = (...names: string[]) =>
   );
 const SNAPSHOT = {
   tables: {
-    faults: { name: "faults", columns: columns("title", "place", "owner_id", "deleted_at") },
+    faults: { name: "faults", columns: columns("title", "place", "owner_id") },
     parts: { name: "parts", columns: columns("name", "fault_id") },
     // The kit's own: never named.
-    faults_favorites: { name: "faults_favorites", columns: { id: { autoincrement: true } } },
     audit_log: { name: "audit_log", columns: { id: { autoincrement: true }, created_at: {} } },
   },
 };
@@ -208,18 +207,22 @@ test("the way back is open: an operation that puts the old name in again, and no
 });
 
 test("what the spec still has, what is new, and a project without a migration are let through", () => {
-  const models = (dir: string) => loadSpec(dir, captureIo()).ir?.models ?? [];
+  const spec = (dir: string) => {
+    const { ir } = loadSpec(dir, captureIo());
+    if (!ir) throw new Error("not read");
+    return ir;
+  };
   const same = project(SPEC);
-  expect(models(same)).toHaveLength(2);
-  expect(handEdits(same, models(same))).toBeUndefined();
+  expect(spec(same).models).toHaveLength(2);
+  expect(handEdits(same, spec(same))).toBeUndefined();
   const more = project(
     SPEC.replace(
       "      place: string\n",
       "      place: string\n      note: text\n      state: string! = open\n",
     ),
   );
-  expect(handEdits(more, models(more))).toBeUndefined();
+  expect(handEdits(more, spec(more))).toBeUndefined();
   const fresh = tempDir("smithable-hand-edits-");
-  expect(handEdits(fresh, models(more))).toBeUndefined();
+  expect(handEdits(fresh, spec(more))).toBeUndefined();
   expect(readFileSync(join(same, "smithable.yml"), "utf8")).toBe(SPEC);
 });

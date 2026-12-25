@@ -99,6 +99,20 @@ export function modelAccess(model: ModelIR, auth: AuthIR): ModelAllowed {
 }
 
 /**
+ * Whether a list's page is its form to visitors: they may open it and add a record, and not read
+ * any. Their way in is the New page, and what they sent is thanked for there.
+ */
+export function formForVisitors(page: PageIR, auth: AuthIR): boolean {
+  const model = page.pattern.kind === "crud" ? page.pattern.model : undefined;
+  return (
+    model !== undefined &&
+    auth.public.pages.includes(page.id) &&
+    auth.public.create.includes(model) &&
+    !auth.public.read.includes(model)
+  );
+}
+
+/**
  * Who reads a model's records, those of a record owned through another included
  * (docs/design/support-portal-path.md §2): whoever signs in and may read that record reads what
  * belongs to it, so its readers are added to `roles`. Where only a condition opens that record to

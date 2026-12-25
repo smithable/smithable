@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { channelsOf, validateAuth, validateSpec } from "@smithable/core";
+import { channelsOf, validateAuth } from "@smithable/core";
 import { appName } from "./build.js";
 import type { Io } from "./io.js";
 import {
@@ -13,6 +13,7 @@ import {
 } from "./release-review.js";
 import { childOptions } from "./secrets.js";
 import { security } from "./security.js";
+import { specOf } from "./spec-of.js";
 
 /** Sign-in provider keys and mail settings passed to the app from the environment when set; never stored. */
 const PROVIDER_KEYS = [
@@ -253,7 +254,11 @@ export function mailWarning(dir: string, env: NodeJS.ProcessEnv): string | undef
 function targets(dir: string): string[] {
   const path = join(dir, "smithable.yml");
   if (!existsSync(path)) return [];
-  const { ir } = validateSpec({ path, text: readFileSync(path, "utf8") });
+  const authPath = join(dir, "smithable.auth.yml");
+  const ir = specOf({
+    spec: readFileSync(path, "utf8"),
+    auth: existsSync(authPath) ? readFileSync(authPath, "utf8") : undefined,
+  });
   return [...new Set((ir?.outgoing ?? []).filter((o) => !channelsOf(o)).map((o) => o.to))];
 }
 
