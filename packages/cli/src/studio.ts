@@ -1189,6 +1189,8 @@ export async function studio(
         const { why } = await body();
         if (why === "unstyled")
           log("The preview's page came without its stylesheet; starting the preview again.\n");
+        if (why === "silent")
+          log("The preview's page never started its script; starting the preview again.\n");
         stopApp();
         startApp();
         return json({ ok: true });
