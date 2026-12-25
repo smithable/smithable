@@ -3,7 +3,14 @@
 // the public conditions), never from a second reading of the files. Studio's Who can asks it for
 // a cell's "Why?", an assistant for "why can X do Y". Each reason names the setting that decided
 // it as a path in its file, so the asker can be taken there.
-import { actionAccess, modelAccess, pageAccess, reviewRoles } from "./access.js";
+import {
+  actionAccess,
+  modelAccess,
+  ownedThrough,
+  pageAccess,
+  readAccess,
+  reviewRoles,
+} from "./access.js";
 import type { AuthIR, GrantKey, RoleIR } from "./auth.js";
 import { conditionText } from "./condition.js";
 import type {
@@ -104,7 +111,7 @@ export function explainAccess(
       if (!model) throw new Error(`There is no model named "${resource.model}".`);
       if (verb === "open" || verb === "run")
         throw new Error(`Records are not ${verb}: read, create, write, delete or review them.`);
-      return explainModel(model, auth, role, scenario, verb);
+      return explainModel(model, ir.models, auth, role, scenario, verb);
     }
     case "action": {
       const action = ir.actions.find((a) => a.name === resource.action);
@@ -270,13 +277,14 @@ function explainPage(page: PageIR, auth: AuthIR, role: RoleIR | undefined): Acce
 
 function explainModel(
   model: ModelIR,
+  models: ModelIR[],
   auth: AuthIR,
   role: RoleIR | undefined,
   scenario: AccessScenario,
   verb: AccessOperation | "review",
 ): AccessExplanation {
   if (verb === "review") return explainReview(model, auth, role);
-  if (verb === "read") return explainRead(model, auth, role, scenario);
+  if (verb === "read") return explainRead(model, models, auth, role, scenario);
   if (verb === "create") return explainCreate(model, auth, role);
   return explainChange(model, auth, role, scenario, verb);
 }
@@ -298,6 +306,7 @@ function explainReview(model: ModelIR, auth: AuthIR, role: RoleIR | undefined): 
 
 function explainRead(
   model: ModelIR,
+  models: ModelIR[],
   auth: AuthIR,
   role: RoleIR | undefined,
   scenario: AccessScenario,
@@ -340,11 +349,28 @@ function explainRead(
         `Anyone may read ${what}, signed in or not: public.read names ${model.name}.`,
       ),
     );
+  // Read with the record it belongs to (support-portal-path.md §2).
+  const above = ownedThrough(model, models);
+  const over = readAccess(model, models, auth);
+  const withIt = (text: string) => inSpec(`models.${model.name}.ownedBy`, text);
+  if (above && over.roles.includes(role.name))
+    return allowed(
+      withIt(
+        `Whoever may read a ${record(above.name)} reads its ${what}, and ${role.name} may read every ${record(above.name)}.`,
+      ),
+    );
   const own = inAuth(
     "defaultAccess",
     `With defaultAccess private, ${role.name} sees only their own ${what}: its read grant does not name ${model.name}.`,
   );
   if (scenario.record === "own") return allowed(own, whose(model, "own"));
+  if (above && over.through)
+    return conditional(
+      own,
+      withIt(
+        `Whoever may read a ${record(above.name)} reads its ${what}: anyone may where ${conditionText(over.through)}.`,
+      ),
+    );
   if (scenario.record === undefined) {
     if (a.where) {
       const open = inAuth(
