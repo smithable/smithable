@@ -1,0 +1,8 @@
+id: own-phrases-in-language
+title: An app in another language said some things in English, such as the search box, the order choices, empty lists, the banners and the activity log's details.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [any]
+migration: none
