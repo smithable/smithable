@@ -108,8 +108,8 @@ import {
   references,
   relatedTitle,
   SCHEMA_IMPORT,
+  sequenceDrizzle,
   sequenceEntries,
-  sequencePerOwner,
   shownFields,
   shownTitle,
   shownTitleKey,
@@ -1313,8 +1313,9 @@ export function dataModule(
         .join("")
     : "";
   if (usesOr) drizzle.push("or");
-  if (model.fields.some((f) => f.sequence)) drizzle.push("max");
-  if (sequencePerOwner(model, auth)) drizzle.push("eq", "isNull");
+  // An order's lines are numbered here too, when their model counts.
+  const numbers = [model, ...(orderPage ? [modelNamed(ir, orderPage.line)] : [])];
+  drizzle.push(...sequenceDrizzle(numbers, auth));
   if (threadTarget?.trash) drizzle.push("isNull");
   if (reads) drizzle.push("count", "gt", "inArray", "isNotNull", "isNull", "ne", "or");
   // A condition that wants no takes an empty yes/no too (wantedSql).

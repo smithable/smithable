@@ -34450,17 +34450,21 @@ export async function tick(now = clockNow()): Promise<void> {
 
 /**
  * Runs one timer as if its time had come (\`smithable timers run\`): a record timer for what fell
- * due in the day before \`now\`, a clock timer once, keyed by \`now\`'s minute.
+ * due in the day before \`now\`, a clock timer once, keyed by \`now\`'s minute. Returns how many of
+ * its runs failed, each said in the log.
  */
-export async function runTimer(name: string, now = clockNow()): Promise<void> {
+export async function runTimer(name: string, now = clockNow()): Promise<number> {
+  const began = new Date();
   const record = RECORD_TIMERS[name];
-  if (record) {
-    await record(now, now.getTime() - DAY, now.getTime() - DAY);
-    return;
-  }
   const clock = CLOCK_TIMERS[name];
-  if (!clock) throw new Error(\`There is no timer \${name}.\`);
-  await clock.run(wallTime(now, app.timeZone));
+  if (record) await record(now, now.getTime() - DAY, now.getTime() - DAY);
+  else if (clock) await clock.run(wallTime(now, app.timeZone));
+  else throw new Error(\`There is no timer \${name}.\`);
+  return db
+    .select({ id: runs.id })
+    .from(runs)
+    .where(and(eq(runs.timer, name), inArray(runs.outcome, ["failed", "given up"]), gte(runs.ranAt, began)))
+    .all().length;
 }
 
 // Every minute in production, from a second past the minute.
@@ -41584,7 +41588,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/session.server.ts": "9623ec33 generated",
   "src/generated/session.ts": "d4fd9c8a generated",
   "src/generated/site.ts": "8c9e5581 generated",
-  "src/generated/timers.server.ts": "c76e457a generated",
+  "src/generated/timers.server.ts": "b2837aee generated",
   "src/generated/timers.test.ts": "8ca4c71c generated",
   "src/generated/uploads.ts": "91fca544 generated",
   "src/generated/use/booking.server.ts": "3da2c741 generated",
@@ -76662,17 +76666,21 @@ export async function tick(now = clockNow()): Promise<void> {
 
 /**
  * Runs one timer as if its time had come (\`smithable timers run\`): a record timer for what fell
- * due in the day before \`now\`, a clock timer once, keyed by \`now\`'s minute.
+ * due in the day before \`now\`, a clock timer once, keyed by \`now\`'s minute. Returns how many of
+ * its runs failed, each said in the log.
  */
-export async function runTimer(name: string, now = clockNow()): Promise<void> {
+export async function runTimer(name: string, now = clockNow()): Promise<number> {
+  const began = new Date();
   const record = RECORD_TIMERS[name];
-  if (record) {
-    await record(now, now.getTime() - DAY, now.getTime() - DAY);
-    return;
-  }
   const clock = CLOCK_TIMERS[name];
-  if (!clock) throw new Error(\`There is no timer \${name}.\`);
-  await clock.run(wallTime(now, app.timeZone));
+  if (record) await record(now, now.getTime() - DAY, now.getTime() - DAY);
+  else if (clock) await clock.run(wallTime(now, app.timeZone));
+  else throw new Error(\`There is no timer \${name}.\`);
+  return db
+    .select({ id: runs.id })
+    .from(runs)
+    .where(and(eq(runs.timer, name), inArray(runs.outcome, ["failed", "given up"]), gte(runs.ranAt, began)))
+    .all().length;
 }
 
 // Every minute in production, from a second past the minute.
@@ -80337,7 +80345,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/pages.ts": "97850e87 generated",
   "src/generated/roles.ts": "d284ad2a generated",
   "src/generated/site.ts": "97fb8041 generated",
-  "src/generated/timers.server.ts": "d6a8d2d7 generated",
+  "src/generated/timers.server.ts": "a0ec070b generated",
   "src/generated/timers.test.ts": "8ca4c71c generated",
   "src/generated/uploads.ts": "18d8ccdd generated",
   "src/generated/use/business-profile.server.ts": "e988ad95 generated",
@@ -173991,17 +173999,21 @@ export async function tick(now = clockNow()): Promise<void> {
 
 /**
  * Runs one timer as if its time had come (\`smithable timers run\`): a record timer for what fell
- * due in the day before \`now\`, a clock timer once, keyed by \`now\`'s minute.
+ * due in the day before \`now\`, a clock timer once, keyed by \`now\`'s minute. Returns how many of
+ * its runs failed, each said in the log.
  */
-export async function runTimer(name: string, now = clockNow()): Promise<void> {
+export async function runTimer(name: string, now = clockNow()): Promise<number> {
+  const began = new Date();
   const record = RECORD_TIMERS[name];
-  if (record) {
-    await record(now, now.getTime() - DAY, now.getTime() - DAY);
-    return;
-  }
   const clock = CLOCK_TIMERS[name];
-  if (!clock) throw new Error(\`There is no timer \${name}.\`);
-  await clock.run(wallTime(now, app.timeZone));
+  if (record) await record(now, now.getTime() - DAY, now.getTime() - DAY);
+  else if (clock) await clock.run(wallTime(now, app.timeZone));
+  else throw new Error(\`There is no timer \${name}.\`);
+  return db
+    .select({ id: runs.id })
+    .from(runs)
+    .where(and(eq(runs.timer, name), inArray(runs.outcome, ["failed", "given up"]), gte(runs.ranAt, began)))
+    .all().length;
 }
 
 // Every minute in production, from a second past the minute.
@@ -189295,7 +189307,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/session.server.ts": "c659b6a9 generated",
   "src/generated/session.ts": "97c52987 generated",
   "src/generated/site.ts": "e02a0cbe generated",
-  "src/generated/timers.server.ts": "87549336 generated",
+  "src/generated/timers.server.ts": "38e3005a generated",
   "src/generated/timers.test.ts": "8ca4c71c generated",
   "src/generated/trash.server.ts": "431ca16b generated",
   "src/generated/uploads.ts": "6b461a2d generated",

@@ -29,6 +29,7 @@ import {
   ownerExpr,
   ownerInsert,
   SCHEMA_IMPORT,
+  sequenceDrizzle,
   sequenceEntries,
   storedLiteral,
   type Texts,
@@ -298,6 +299,15 @@ export function standardActionServer(
   const sequenced = adds
     .map(({ target, tn }, i) => numbered(target, tn.table, `p.added${i}`, from("p")))
     .join("");
+  const orm = [
+    ...new Set([
+      "eq",
+      ...sequenceDrizzle(
+        adds.map((x) => x.target),
+        auth,
+      ),
+    ]),
+  ].sort();
   // The record as it was, its change checked as update() checks one (A 153), the action's own
   // set freeing what it may change although locked; access is the action's, checked before.
   // Whose the record is after the change: the model's own rule, as its update applies it (T819):
@@ -329,7 +339,7 @@ ${adds.map(({ target }, i) => `      audit(tx, viewer, { action: "created", mode
     `  await afterChange("afterUpdate", ${JSON.stringify(model.name)}, ${w}.changed, viewer);
 ${adds.map(({ target }, i) => `  await afterChange("afterCreate", ${JSON.stringify(target.name)}, ${w}.inserted[${i}], viewer);`).join("\n")}`;
   return withQuestion(
-    `${HEADER}import { eq${sequenced ? ", max" : ""} } from "drizzle-orm";
+    `${HEADER}import { ${orm.join(", ")} } from "drizzle-orm";
 import { db } from "#/db";
 ${SCHEMA_IMPORT}
 import { AccessDenied, addressOf, addressOwner, allows, check${closes && actionCloses(action, model) ? ", Conflict" : ""}, personOf, type Viewer } from "#/kit/access";
@@ -606,7 +616,9 @@ function copyActionServer(
     numbered(model, n.table, "values", addressFrom(model, "row")),
     ...lists.map((l) => numbered(l.listed, l.ln.table, "item", addressFrom(l.listed, "item"))),
   ].join("");
-  const orm = ["eq", ...(sequenced ? ["max"] : [])];
+  const orm = [
+    ...new Set(["eq", ...sequenceDrizzle([model, ...lists.map((l) => l.listed)], auth)]),
+  ].sort();
   return `${HEADER}import { ${orm.join(", ")} } from "drizzle-orm";
 import { db } from "#/db";
 ${SCHEMA_IMPORT}

@@ -882,13 +882,9 @@ export function mergeActions(page: PageIR, ir: SpecIR): StandardActionIR[] {
  * A new record's numbers counting up (`sequence: true`, orders.md §4), as entries of its insert:
  * each from its counter through the kit's nextInSequence, in the change's transaction (`tx`), kept
  * ahead of the records' highest; one counter per owner where unique fields are per owner, `owner`
- * being the code of the record's owner. The module needs `max` (and `eq` and `isNull` per owner) from
- * drizzle-orm and nextInSequence from the kit when the list is not empty.
+ * being the code of the record's owner. The module needs sequenceDrizzle()'s names from drizzle-orm
+ * and nextInSequence from the kit when the list is not empty.
  */
-/** Whether a model counts a sequence per owner: its module then needs eq and isNull. */
-export const sequencePerOwner = (model: ModelIR, auth: AuthIR): boolean =>
-  model.fields.some((f) => f.sequence && uniqueScope(f.unique || true, model, auth) === "owner");
-
 export function sequenceEntries(
   model: ModelIR,
   auth: AuthIR,
@@ -909,6 +905,17 @@ export function sequenceEntries(
       const top = `tx.select({ n: max(${table}.${dataKey(f)}) }).from(${table})${perOwner ? `.where(((o) => (o == null ? isNull(${col}) : eq(${col}, o)))(${owner}))` : ""}.get()?.n ?? 0`;
       return `${dataKey(f)}: nextInSequence(tx, ${key}, ${top})`;
     });
+}
+
+/** What sequenceEntries()'s code for these models uses from drizzle-orm. */
+export function sequenceDrizzle(models: ModelIR[], auth: AuthIR): string[] {
+  const counted = models.flatMap((m) =>
+    m.fields.filter((f) => f.sequence).map((f) => uniqueScope(f.unique || true, m, auth)),
+  );
+  return [
+    ...(counted.length ? ["max"] : []),
+    ...(counted.includes("owner") ? ["eq", "isNull"] : []),
+  ];
 }
 
 /** A model's first stored field of one of these scalar kinds (a picture, a text), if any. */

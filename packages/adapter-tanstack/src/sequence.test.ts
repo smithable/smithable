@@ -112,3 +112,53 @@ pages:
   );
   expect(close).toContain('import { eq, max } from "drizzle-orm";');
 });
+
+test("whatever makes a record counted per owner imports what its number's code uses", () => {
+  const { ir: counted, diagnostics } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Kitchen }
+models:
+  Table:
+    fields:
+      name: string!
+  Bill:
+    fields:
+      number: { type: int!, sequence: true, unique: owner }
+      table: Table!
+      dishes: Dish[]
+    trash: true
+  Dish:
+    fields:
+      number: { type: int!, sequence: true, unique: owner }
+      bill: Bill!
+      name: string!
+actions:
+  charge: { on: Table, add: { Bill: {} } }
+  again: { on: Bill, copy: {}, with: [dishes] }
+  joinBills: { merge: Bill, into: new }
+  mergeBills: { merge: Bill }
+  splitBill: { split: Bill, move: dishes, copy: [table] }
+pages:
+  tables: { crud: Table, actions: [charge] }
+  bills: { crud: Bill, actions: [again, joinBills, mergeBills, splitBill] }
+`,
+  });
+  expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const files = generateApp(counted as SpecIR, {
+    smithableVersion: "0.0.0",
+    auth: authOf("smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\n"),
+    content: emptyContent(),
+  });
+  for (const name of ["charge", "again", "join-bills", "split-bill"]) {
+    const code = files.find((f) => f.path === `src/generated/actions/${name}.server.ts`)?.content;
+    expect(code, name).toContain("nextInSequence(tx, `");
+    const imported = code?.match(/^import \{ (.*) \} from "drizzle-orm";$/m)?.[1]?.split(", ");
+    expect(imported, name).toEqual(expect.arrayContaining(["eq", "isNull", "max"]));
+    // Each once, or the module does not load.
+    expect(new Set(imported).size, name).toBe(imported?.length);
+  }
+  // A merge into one of the picked makes no record, so it takes no number.
+  const merged = files.find((f) => f.path === "src/generated/actions/merge-bills.server.ts");
+  expect(merged?.content).not.toMatch(/nextInSequence|\bmax\b/);
+});

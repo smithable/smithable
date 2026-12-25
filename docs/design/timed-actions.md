@@ -137,7 +137,8 @@ removal of what it names, as outgoing does.
 - Development: timers do not fire in the preview and in tests on their own. `smithable timers`
   lists them with their next time; `smithable timers run <name> [--at <time>]` runs one as if the
   time had come, which test-apps uses on the starters (a reminder lands in the outbox, an
-  overdue invoice changes status, a post publishes).
+  overdue invoice changes status, a post publishes). It says how many of the timer's runs failed, and
+  then ends with 1.
 - Hosted apps have their process up, so the tick is the app's; a detached app keeps it, since it
   is in-app code with no host cron.
 

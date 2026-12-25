@@ -228,3 +228,27 @@ test("timers refuses a word it does not know, and lists the timers without one",
   expect(await run(["timers", "--dir", dir], list)).toBe(0);
   expect(list.stdout).not.toBe("");
 });
+
+test("a timer whose runs failed is not said to have run, and ends above 0", async () => {
+  // Stands for the app's own Vite, whose timers module says how many runs failed.
+  const vite = join(dir, "node_modules/vite");
+  mkdirSync(vite);
+  writeFileSync(join(vite, "package.json"), '{ "name": "vite", "main": "index.cjs" }\n');
+  const says = (failed: string) =>
+    writeFileSync(
+      join(vite, "index.cjs"),
+      `exports.createServer = async () => ({ ssrLoadModule: async () => ({ runTimer: async () => ${failed} }), close: async () => {} });\n`,
+    );
+  const ran = async () => {
+    const io = captureIo();
+    const code = await run(["timers", "run", "morning", "--dir", dir], io);
+    return { code, said: io.stdout.startsWith("Ran the timer morning as of ") };
+  };
+  says("2");
+  expect(await ran()).toEqual({ code: 1, said: false });
+  says("0");
+  expect(await ran()).toEqual({ code: 0, said: true });
+  // An app generated before its runs were counted.
+  says("undefined");
+  expect(await ran()).toEqual({ code: 0, said: true });
+});

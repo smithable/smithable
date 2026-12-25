@@ -433,17 +433,21 @@ export async function tick(now = clockNow()): Promise<void> {
 
 /**
  * Runs one timer as if its time had come (\`smithable timers run\`): a record timer for what fell
- * due in the day before \`now\`, a clock timer once, keyed by \`now\`'s minute.
+ * due in the day before \`now\`, a clock timer once, keyed by \`now\`'s minute. Returns how many of
+ * its runs failed, each said in the log.
  */
-export async function runTimer(name: string, now = clockNow()): Promise<void> {
+export async function runTimer(name: string, now = clockNow()): Promise<number> {
+  const began = new Date();
   const record = RECORD_TIMERS[name];
-  if (record) {
-    await record(now, now.getTime() - DAY, now.getTime() - DAY);
-    return;
-  }
   const clock = CLOCK_TIMERS[name];
-  if (!clock) throw new Error(\`There is no timer \${name}.\`);
-  await clock.run(wallTime(now, app.timeZone));
+  if (record) await record(now, now.getTime() - DAY, now.getTime() - DAY);
+  else if (clock) await clock.run(wallTime(now, app.timeZone));
+  else throw new Error(\`There is no timer \${name}.\`);
+  return db
+    .select({ id: runs.id })
+    .from(runs)
+    .where(and(eq(runs.timer, name), inArray(runs.outcome, ["failed", "given up"]), gte(runs.ranAt, began)))
+    .all().length;
 }
 
 // Every minute in production, from a second past the minute.

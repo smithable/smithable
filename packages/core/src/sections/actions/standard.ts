@@ -261,7 +261,8 @@ function requiredBy(
  */
 function copyGap(model: ModelIR, values: ActionValueIR[] | undefined): string | undefined {
   for (const f of model.fields) {
-    if (!f.required || f.formula) continue;
+    // A number counting up is the copy's own already.
+    if (!f.required || f.formula || f.sequence) continue;
     if (storesPictures(f))
       return `${model.name}.${f.name} is a required picture, which a copy starts without: ${model.name} cannot be copied by an action yet.`;
     if (storesFiles(f))
