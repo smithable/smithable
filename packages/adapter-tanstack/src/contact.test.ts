@@ -177,7 +177,7 @@ test("a landing form leaves out the reference a record's page fills", () => {
   const home = "  home: { route: /, landing: { contact: { form: Enquiry } } }\n";
   const route = app("{ keep: Enquiry }", home).find((f) => f.path === "src/routes/index.tsx");
   expect(route?.content).toContain("options={{ projectId: null }}");
-  expect(route?.content).toContain("await createEnquiry({ data: values })");
+  expect(route?.content).toContain("await createEnquiry({ data: values, headers: once })");
 });
 
 test("two submissions of the same words are both kept and mailed, and so is one without an id", async () => {

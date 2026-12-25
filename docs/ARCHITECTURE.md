@@ -835,6 +835,8 @@ Design quality comes from crafted templates, not AI improvisation. AI (even a sm
 
 **How often one may write.** The generated server functions count writes per signed-in person (60 a minute) and per visitor address (10 a minute, for public forms), and invitations per administrator (20 an hour), in memory in the one process the app runs as (`src/kit/limit.ts`); beyond that a change is refused with words the form shows. Sign-in attempts are limited by Better Auth itself (3 per 10 seconds in production). Behind a proxy the address is the rightmost forwarded one, which a client behind one proxy cannot choose.
 
+**A save sent twice is made once.** A form makes an id when it opens, and the call that makes a record carries it as a header (`src/kit/once.ts`). The server remembers, for an hour and in the same one process, a digest of the id, the person and the values, with the id of the record made (`src/kit/once.server.ts`): the same again is answered with that record, read as the person may read it. At most 10,000 are kept, the oldest going first. Nothing is stored, so a restart between the two makes a second record. The API and the project's own code send no id, and each of their calls runs.
+
 The lab serializes effective palette exceptions without freezing colors that already derive correctly.
 Project YAML edits preserve comments; optional palette overrides reset only on an explicit action.
 Draft history retains disabled palettes through reversible mode changes and undo/redo; saved YAML

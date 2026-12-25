@@ -162,10 +162,10 @@ function ${component}() {
         readOnly={!canSave}
         hold={fetching}${options ? "\n        options={options}" : ""}
         submitLabel={w.saveChanges}
-        onSubmit={async (values) => {
+        onSubmit={async (values, once) => {
           setSaved(false);
           if (row) await ${n.update}({ data: { id: row.id, values, seen: new Date(row.updatedAt).getTime() } });
-          else await ${n.create}({ data: values });
+          else await ${n.create}({ data: values, headers: once });
           await router.invalidate();
           setSaved(true);
         }}
@@ -236,7 +236,7 @@ ${options ? "  const { options } = Route.useLoaderData();\n" : ""}  const naviga
         schema={current.schema}
         initial={current.fields.some((f) => f in values) ? values : undefined}${options ? "\n        options={options}" : ""}
         submitLabel={step === steps.length - 1 ? w.finish : w.goOn}
-        onSubmit={async (stepValues) => {
+        onSubmit={async (stepValues, once) => {
           const all = { ...values, ...stepValues };
           if (step < steps.length - 1) {
             setValues(all);
@@ -244,7 +244,7 @@ ${options ? "  const { options } = Route.useLoaderData();\n" : ""}  const naviga
             return;
           }
           // Every required field is asked for in some step (smithable validate checks it).
-          await ${n.create}({ data: all as ${n.values} });
+          await ${n.create}({ data: all as ${n.values}, headers: once });
           await navigate({ to: ${JSON.stringify(start)} });
         }}${"\n        onCancel={step > 0 ? () => setStep(step - 1) : undefined}\n        cancelLabel={w.back}"}
       />
@@ -519,8 +519,8 @@ export function detailRoute(
       }
       const reply =
         thread.replies && ref
-          ? `canAdd?.${field.name} ? async (text) => {
-              await ${tn.create}({ data: { ${thread.text}: text, ${dataKey(ref)}: row.id${side} } as never });
+          ? `canAdd?.${field.name} ? async (text, once) => {
+              await ${tn.create}({ data: { ${thread.text}: text, ${dataKey(ref)}: row.id${side} } as never, headers: once });
               await router.invalidate();
             } : undefined`
           : "undefined";
@@ -579,8 +579,8 @@ export function detailRoute(
       );
       if (total) totals = true;
       const changes = (call: string) => `canAdd?.${field.name}
-              ? async (${call}) => {
-                  await ${call === "values" ? `${tn.create}({ data: { ...values, ${ref}: row.id } as never })` : call === "id, values" ? `${tn.update}({ data: { id, values: { ...values, ${ref}: row.id } as never } })` : `${tn.remove}({ data: { id } })`};
+              ? async (${call === "values" ? "values, once" : call}) => {
+                  await ${call === "values" ? `${tn.create}({ data: { ...values, ${ref}: row.id } as never, headers: once })` : call === "id, values" ? `${tn.update}({ data: { id, values: { ...values, ${ref}: row.id } as never } })` : `${tn.remove}({ data: { id } })`};
                   await router.invalidate();
                 }
               : undefined`;

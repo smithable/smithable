@@ -11,6 +11,7 @@ import { PageHeader } from "./AppShell";
 import { moneyText } from "./format";
 import { ModelForm } from "./ModelForm";
 import type { AppUi, ModelUi } from "./model";
+import type { Once } from "./once";
 import { clockText, whenAt } from "./time-text";
 import { w } from "./words";
 
@@ -47,6 +48,7 @@ interface OrderPageProps<S extends z.ZodType> {
   place: (
     values: z.output<S>,
     lines: { id: number; quantity: number }[],
+    once: Once,
   ) => Promise<{ number: unknown; pay?: string }>;
   /** Paid to be placed (payments.md §4.1): the button pays, and the provider's page follows. */
   pays?: boolean;
@@ -119,11 +121,12 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
             schema={schema}
             submitLabel={pays ? w.payAmount(money(total)) : w.orderPlace}
             onCancel={() => setStep("choose")}
-            onSubmit={async (values) => {
+            onSubmit={async (values, once) => {
               // Refused, the form says why, at the field when it is one's (refusal.ts).
               const made = await place(
                 values,
                 lines.map(([c, quantity]) => ({ id: c.id, quantity })),
+                once,
               );
               if (made.pay) {
                 window.location.assign(made.pay);

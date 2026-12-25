@@ -5,6 +5,7 @@ export {
   askedKeys,
   askOptions,
   fitsCode,
+  makesRecords,
   whenKeys,
   whenNamesViewer,
 } from "./actions/asked.js";

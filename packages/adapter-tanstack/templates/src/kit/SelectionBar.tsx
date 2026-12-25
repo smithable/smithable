@@ -8,6 +8,7 @@ import { ActionButton } from "./ActionButton";
 import { ConfirmDialog } from "./ConfirmDialog";
 import type { AppUi, ModelUi, Options } from "./model";
 import { Overflow } from "./Overflow";
+import type { Once } from "./once";
 import { refusalText } from "./refusal";
 import { type InUse, inUseFacts, TogetherDialog } from "./Together";
 import { tx, w } from "./words";
@@ -23,7 +24,10 @@ export interface SelectionAction {
   ask?: { ui: ModelUi; schema: z.ZodType; loadOptions?: () => Promise<Options> };
   /** It asks before it runs (record-documents.md §6): for several records, by its label and count. */
   confirm?: true;
-  run: (values?: Record<string, unknown>) => Promise<{ changed: number; skipped: number }>;
+  run: (
+    values: Record<string, unknown> | undefined,
+    once: Once,
+  ) => Promise<{ changed: number; skipped: number }>;
 }
 
 export function SelectionBar({
@@ -104,10 +108,10 @@ export function SelectionBar({
                   concept={a.concept}
                   ask={a.ask && { ...a.ask, initial: {}, app }}
                   {...(a.confirm ? { confirm: {} } : {})}
-                  onRun={async (values) => {
+                  onRun={async (values, once) => {
                     setFailure(undefined);
                     try {
-                      const r = await a.run(values);
+                      const r = await a.run(values, once);
                       setMessage(`${a.label}: ${counted(r.changed, r.skipped, w.changedVerb)}`);
                     } catch (error) {
                       // What was typed stays in the action's form, and the refusal is said there.

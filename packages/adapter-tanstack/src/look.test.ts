@@ -348,7 +348,9 @@ navigation:
   expect(route).toContain("rowOptions: { lines: { productId: await productOptions() } }");
   expect(route).toContain('fields={["productId","quantity"]}');
   expect(route).toContain("options={rowOptions.lines}");
-  expect(route).toContain("createOrderLine({ data: { ...values, orderId: row.id } as never })");
+  expect(route).toContain(
+    "createOrderLine({ data: { ...values, orderId: row.id } as never, headers: once })",
+  );
   expect(route).toContain("<RecordSummary");
 });
 

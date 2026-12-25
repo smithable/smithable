@@ -809,8 +809,8 @@ ${values.join("\n")}
               }
               stickyActions={false}
               submitLabel=${attr(own.button ?? "Send")}
-              onSubmit={async (values) => {
-                if (human()) await ${n.create}({ data: values });
+              onSubmit={async (values, once) => {
+                if (human()) await ${n.create}({ data: values, headers: once });
                 sent();
               }}
             />

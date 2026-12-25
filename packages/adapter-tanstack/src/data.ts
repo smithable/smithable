@@ -440,9 +440,8 @@ ${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model
 ]
   .filter((m) => m !== model)
   .map((m) => `import { ${names(m, t).access} } from "./${kebab(m.name)}.server";\n`)
-  .join(
-    "",
-  )}import { writeAllowed } from "#/kit/limit";${ownerField ? '\nimport { userChoices } from "./user-choices.server";' : ""}
+  .join("")}import { writeAllowed } from "#/kit/limit";
+import { ${payToCreate(ir, model) ? "once" : "onceRecord"} } from "#/kit/once.server";${ownerField ? '\nimport { userChoices } from "./user-choices.server";' : ""}
 import { currentViewer } from "#/lib/viewer.server";${referenced ? '\nimport { asPerson } from "#/kit/person-time.server";' : ""}
 import { ${n.schema}${capacity ? `, type ${n.values}` : ""} } from "./${kebab(model.name)}.schema";
 
@@ -587,15 +586,22 @@ export const ${n.get} = createServerFn()
 ${options}${ownerOptions}${userOptions}${windowOptions}
 export const ${n.create} = createServerFn({ method: "POST" })
   .validator(${n.schema})
-  .handler(async ({ data }) => ${
-    payToCreate(ir, model)
-      ? `{
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).${
+      payToCreate(ir, model)
+        ? `
+    let first: Awaited<ReturnType<typeof ${n.data}.create>> | undefined;
     // Paid to be created (payments.md §4.1): written held, then on to the provider's page.
-    const made = await ${n.data}.create(await writer(), data${ir.pages.some((p) => p.pattern.kind === "order" && p.pattern.into === model.name) ? ", undefined" : ""}, true);
-    const { payFor } = await import("#/kit/payments.server");
-    return { ...made, pay: made.payHeldAt ? await payFor(${JSON.stringify(payToCreate(ir, model)?.name)}, made.id) : undefined };
-  }`
-      : `${n.data}.create(await writer(), data)`
+    const { id, pay } = await once(viewer, ${JSON.stringify(`create ${model.name}`)}, data, async () => {
+      first = await ${n.data}.create(viewer, data${ir.pages.some((p) => p.pattern.kind === "order" && p.pattern.into === model.name) ? ", undefined" : ""}, true);
+      const { payFor } = await import("#/kit/payments.server");
+      return { id: first.id, pay: first.payHeldAt ? await payFor(${JSON.stringify(payToCreate(ir, model)?.name)}, first.id) : undefined };
+    });
+    return { ...(first ?? (await ${n.data}.get(viewer, id))), id, pay };`
+        : `
+    return onceRecord(viewer, ${JSON.stringify(`create ${model.name}`)}, data, () => ${n.data}.create(viewer, data), (id) => ${n.data}.get(viewer, id));`
+    }
   });
 
 export const ${n.update} = createServerFn({ method: "POST" })

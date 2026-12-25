@@ -18,7 +18,7 @@ import {
   titleField,
   type UxIR,
 } from "@smithable/core";
-import { actionNames, askedFields, askOptions } from "../../actions.js";
+import { actionNames, askedFields, askOptions, makesRecords } from "../../actions.js";
 import { hasSignIn } from "../../auth.js";
 import { savedToggle, trashNames } from "../../data.js";
 import { importNames } from "../../import-module.js";
@@ -510,7 +510,7 @@ ${
               label: ${JSON.stringify(t.action(a))},${t.actionHelp(a) ? `\n              help: ${JSON.stringify(t.actionHelp(a))},` : ""}
               concept: "action:${a.name}",
               applies: chosen.filter((row) => ${fits(a)}).length,${a.confirm ? "\n              confirm: true," : ""}${askedFields(a).length ? `\n              ask: { ui: ${actionNames(a).askUi}, schema: ${actionNames(a).asks}${askOptions(a, ir, t) ? `, loadOptions: ${actionNames(a).askOptions}` : ""} },` : ""}
-              run: (${askedFields(a).length ? "values" : ""}) => ${actionNames(a).many}({ data: { ids: chosen.map((row) => row.id)${askedFields(a).length ? ", values: values as never" : ""} } }),
+              run: (${makesRecords(a) ? `${askedFields(a).length ? "values" : "_"}, once` : askedFields(a).length ? "values" : ""}) => ${actionNames(a).many}({ data: { ids: chosen.map((row) => row.id)${askedFields(a).length ? ", values: values as never" : ""} }${makesRecords(a) ? ", headers: once" : ""} }),
             },`,
             )
             .join("")}${onRows
