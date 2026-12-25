@@ -17,7 +17,7 @@ owner_action: Rotate the app's API keys.  # optional: what the owner must do the
 introduced: unknown            # the engine commit that brought it, or unknown
 affects:                       # any one holding makes an app affected
   kit: [src/kit/Upload.tsx]    # kit files, as the app's paths
-  features: [field:file]       # any, page:<kind>, field:<type>, auth:<provider> or auth:none, section:<name>, action:touches, theme:<preset>
+  features: [field:file]       # any, page:<kind>, field:<type>, auth:<provider> or auth:none, section:<name>, action:touches, list:locked, theme:<preset>
   stack: [better-auth]         # pinned packages
 migration: none                # none, additive (new tables, or columns nullable or with a default), destructive
 ```

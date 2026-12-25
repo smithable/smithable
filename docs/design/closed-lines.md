@@ -1,6 +1,6 @@
 # A record that closes its lines (design)
 
-Status: 2026-12-25, the shape is chosen (A, §3). No code yet.
+Status: 2026-12-25, the shape is chosen (A, §3); steps 1 and 2 are built (§9).
 
 A week's hours are approved, an invoice is sent, an order is packed. From then on the record's own
 fields can be read-only (`locked` with a condition, [record-rules.md](record-rules.md) §2), but
@@ -172,7 +172,7 @@ locks together.
 - **`validate`**
   - `lock-not-lines` is no longer given for a list that has the condition, and offers the
     operation where it is still given: `setFieldRules Invoice lines --locked
-    status=sent,paid,overdue`.
+    "status=sent | paid | overdue"`.
   - A note when a list closes in other states than the fields that sum it are locked in.
   - An error for `locked: true` on a list (§4).
 - **`validate --explain`** has a line for each: "Invoice: its lines are closed while status is

@@ -125,3 +125,28 @@ test("what the spec cannot hold is refused in readable words", () => {
   said("setFieldRange", { model: "Order", field: "note", max: 2.5 });
   said("setFieldRange", { model: "Order", field: "note", min: -1 });
 });
+
+test("setFieldRules closes a list by a condition and opens it again, never from the start", () => {
+  const listed = spec
+    .replace("      note: string\n", "      note: string\n      lines: Line[]\n")
+    .replace("pages:\n", "  Line:\n    fields: { text: string!, order: Order! }\npages:\n");
+  const lines = { model: "Order", field: "lines" };
+  const closed = apply("setFieldRules", { ...lines, locked: { status: "sent | paid" } }, listed);
+  expect(closed).toMatch(/lines:\s*\{? ?\n?\s*type: "?Line\[\]"?/);
+  expect(closed).toMatch(/locked:/);
+  expect(apply("setFieldRules", { ...lines, locked: {} }, closed)).toContain(
+    "      lines: Line[]\n",
+  );
+  const result = applyOperation({ spec: listed }, "setFieldRules", { ...lines, once: true });
+  expect(result.ok ? undefined : result.message).toBe(
+    "Order.lines is a list: closed from the start, nothing could be added to it. Say the condition it is closed in (--locked status=sent).",
+  );
+  // A renamed value is followed, as in a field's lock.
+  const renamed = apply(
+    "changeField",
+    { model: "Order", field: "status", type: "draft | posted | paid", renames: { sent: "posted" } },
+    closed,
+  );
+  expect(renamed).toContain("posted");
+  expect(renamed).not.toContain("sent");
+});

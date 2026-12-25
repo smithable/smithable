@@ -1,7 +1,15 @@
 // The app's needed.server.ts: a record another one requires as it is now (`required: { status:
-// sent }`) is not deleted from under it (docs/design/delete-together.md).
+// sent }`) is not deleted from under it (docs/design/delete-together.md), nor one that a record in
+// a closed list names (docs/design/closed-lines.md §4).
 
-import { type FieldIR, kebab, type ModelIR, type SpecIR, trashGroup } from "@smithable/core";
+import {
+  closedLists,
+  type FieldIR,
+  kebab,
+  type ModelIR,
+  type SpecIR,
+  trashGroup,
+} from "@smithable/core";
 import { liveListWith, windowedLists } from "../data.js";
 import { aggregatedLists, formulasModule, formulasName } from "../formulas.js";
 import {
@@ -16,12 +24,22 @@ import {
   titleField,
 } from "../shared.js";
 
-/** The references to a model that a record requires while it fits a condition. */
-export function needsOf(ir: SpecIR, model: string): { model: ModelIR; field: FieldIR }[] {
+/** The references to a model that a record requires while it fits a condition, or keeps while its list is closed. */
+export function needsOf(
+  ir: SpecIR,
+  model: string,
+): { model: ModelIR; field: FieldIR; closed?: true }[] {
+  const lists = closedLists(ir);
   return ir.models.flatMap((m) =>
     references(m)
-      .filter((f) => f.requiredWhen && f.type.model === model)
-      .map((field) => ({ model: m, field })),
+      .filter((f) => f.type.model === model)
+      .flatMap((field) => [
+        ...(field.requiredWhen ? [{ model: m, field }] : []),
+        // The record that closes the list is kept by the list itself (keepWhole in closed.server.ts).
+        ...(lists.some((c) => c.child === m && c.back !== field)
+          ? [{ model: m, field, closed: true as const }]
+          : []),
+      ]),
   );
 }
 
@@ -42,12 +60,12 @@ export function neededModule(ir: SpecIR, t: Texts): string {
   const worked = new Set<ModelIR>();
   let restores = false;
   let windowed = false;
-  const entry = (target: ModelIR, m: ModelIR, field: FieldIR) => {
+  const entry = (target: ModelIR, m: ModelIR, field: FieldIR, closed?: true) => {
     const n = names(m, t);
     const [table, to] = [tableRef(m), tableRef(target)];
     const key = `${field.name}Id`;
     const condition = field.requiredWhen ?? {};
-    const computed = m.fields.filter((f) => f.formula && f.name in condition);
+    const computed = closed ? [] : m.fields.filter((f) => f.formula && f.name in condition);
     const lists = computed.length ? aggregatedLists(m) : [];
     if (computed.length) worked.add(m);
     if (lists.length && windowedLists(m, ir)) windowed = true;
@@ -75,26 +93,35 @@ export function neededModule(ir: SpecIR, t: Texts): string {
       return tx.select({ record: ${table}.id, id: ${table}.${key} }).from(${table}).where(inArray(${table}.${key}, ids)).all()
         .map((r) => ({ record: r.record, id: r.id as number, title: titles.get(r.id as number) ?? "" }));
     },
-    requiring: (tx, records, which) =>
+${
+  closed
+    ? `    closed: true,
+    requiring(tx, records, which) {
+      const its = inClosedList(tx, ${JSON.stringify(m.name)}, records);
+      return which === "emptied" ? tx.select({ id: ${table}.id }).from(${table}).where(and(inArray(${table}.id, its), isNull(${table}.${key}))).all().map((r) => r.id) : its;
+    },
+  },`
+    : `    requiring: (tx, records, which) =>
       tx.query.${n.tableKey}
         .findMany({ where: (t, { and, inArray, isNull }) => and(inArray(t.id, records), which === "emptied" ? isNull(t.${key}) : ${m.trash ? `which === "live" ? isNull(t.deletedAt) : undefined` : "undefined"})${withLists} })
         .sync()
         .filter((r) => ${inTrash.length ? `{\n          const whole = ${whole};\n          return ${fits};\n        }` : fits})
         .map((r) => r.id),
-  },`;
+  },`
+}`;
   };
   const entries = needed.flatMap((target) =>
-    needsOf(ir, target.name).map(({ model, field }) => entry(target, model, field)),
+    needsOf(ir, target.name).map(({ model, field, closed }) => entry(target, model, field, closed)),
   );
   const kinds = [...new Set([...needed, ...needs.map((x) => x.model)])];
+  const closed = needs.some((x) => x.closed);
   return `${HEADER}// What a record requires as it is now (docs/design/record-rules.md §3) is not deleted from under it
-// (docs/design/delete-together.md): the delete is refused, with the facts.
-import { inArray, type SQLWrapper } from "drizzle-orm";
+// (docs/design/delete-together.md): the delete is refused, with the facts.${closed ? "\n// Nor what a record in a closed list names (docs/design/closed-lines.md §4)." : ""}
+import { ${closed ? "and, inArray, isNull" : "inArray"}, type SQLWrapper } from "drizzle-orm";
 import type { db } from "#/db";
 ${SCHEMA_IMPORT}
 import { Conflict } from "#/kit/access";
-import { fits } from "#/kit/model";
-${windowed ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${trashing ? 'import { w } from "#/kit/words";\n' : ""}${kinds.map((m) => `import { ${names(m, t).ui} } from "./${kebab(m.name)}";`).join("\n")}
+${needs.some((x) => !x.closed) ? 'import { fits } from "#/kit/model";\n' : ""}${windowed ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${trashing ? 'import { w } from "#/kit/words";\n' : ""}${closed ? 'import { inClosedList } from "./closed.server";\n' : ""}${kinds.map((m) => `import { ${names(m, t).ui} } from "./${kebab(m.name)}";`).join("\n")}
 ${[...worked].map((m) => `import { ${formulasName(m)} } from "${formulasModule(m)}";\n`).join("")}
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 /** Records, by their ids or as a query of them. */
@@ -110,7 +137,7 @@ interface Need {
   /** The records that point to these, whether they require it or not. */
   pointing(tx: Tx, ids: Ids): { record: number; id: number; title: string }[];
   /** Of these records, those that require it as they are now. */
-  requiring(tx: Tx, records: number[], which: Which): number[];
+  requiring(tx: Tx, records: number[], which: Which): number[];${closed ? "\n  /** Because it is in a closed list, where nothing goes along either. */\n  closed?: true;" : ""}
 }
 
 /** What pointed to records before they went. */
@@ -186,7 +213,7 @@ function refuse(tx: Tx, pointed: Pointed[], which: Which): void {
 }
 
 const pointing = (tx: Tx, model: string, ids: Ids, by?: string[]): Pointed[] =>
-  NEEDS.filter((need) => need.model === model && (!by || by.includes(need.by))).flatMap((need) =>
+  NEEDS.filter((need) => need.model === model && (!by || ${closed ? "need.closed || " : ""}by.includes(need.by))).flatMap((need) =>
     need.pointing(tx, ids).map((r) => ({ need, ...r })),
   );
 

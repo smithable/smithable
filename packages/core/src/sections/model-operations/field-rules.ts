@@ -53,7 +53,7 @@ export const setFieldRules: Operation<{
       locked: {
         ...CONDITION_ARG,
         description:
-          "Read-only while the record fits the condition, e.g. { status: closed }; {} removes it.",
+          "Read-only while the record fits the condition, e.g. { status: closed }; {} removes it. On a list: no record is added to it, changed, moved or deleted meanwhile.",
       },
       once: {
         type: "boolean",
@@ -139,6 +139,10 @@ export const setFieldRules: Operation<{
     if (unique !== undefined && unique !== "false" && inRule)
       throw new OperationError(
         `${m}.${f} is unique together with ${inRule.fields.filter((x) => x !== f).join(" and ")}; remove that rule first (setUnique --remove).`,
+      );
+    if (once && found.type.kind === "relation" && found.type.many)
+      throw new OperationError(
+        `${m}.${f} is a list: closed from the start, nothing could be added to it. Say the condition it is closed in (--locked status=sent).`,
       );
     if (once && locked && Object.keys(locked).length)
       throw new OperationError("A field is locked once made or while a condition holds, not both.");

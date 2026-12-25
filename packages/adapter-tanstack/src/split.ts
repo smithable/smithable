@@ -11,7 +11,7 @@ import {
 } from "@smithable/core";
 import { actionNames } from "./actions.js";
 import { hasSignIn } from "./auth.js";
-import { checksLoaded, hasLocks } from "./data.js";
+import { checksLoaded, closedBy, closesOnDelete, hasLocks } from "./data.js";
 import { asksGrant } from "./occupies.js";
 import {
   addressFrom,
@@ -121,9 +121,12 @@ export function splitActionServer(
     checksLoaded(child)
       ? `  const loaded = new Map(await Promise.all(${ids}.map(async (c) => { const row = await ${cn.data}.get(viewer, c); if (!row) throw new AccessDenied(viewer !== null); return [c, row as Record<string, unknown>] as const; })));\n`
       : "";
+  // Records are neither taken out of a closed list nor put into one (closed-lines.md).
+  const inList = closedBy(ir, child).length > 0;
+  const guarded = closesOnDelete(ir, model);
   const move = (to: string, from: string, ids: string) =>
-    `for (const c of tx.select().from(${cn.table}).where(and(inArray(${cn.table}.id, ${ids}), eq(${cn.table}.${backKey}, ${from}))).all())
-        tx.update(${cn.table}).set(${cn.data}.checkUpdate(tx, viewer, c.id, { ${backKey}: ${to} } as never, c${checksLoaded(child) ? ", loaded.get(c.id)" : ""}${hasLocks(child) ? `, ${JSON.stringify(action.name)}, [${JSON.stringify(backKey)}]` : ""}${asksGrant(child, ir, auth) ? ", true" : ""})).where(eq(${cn.table}.id, c.id)).run();`;
+    `${inList ? `keepMoves(tx, { moved: ${ids}.map((c) => ({ model: ${JSON.stringify(child.name)}, key: ${JSON.stringify(backKey)}, id: c })) }, ${to});\n      ` : ""}for (const c of tx.select().from(${cn.table}).where(and(inArray(${cn.table}.id, ${ids}), eq(${cn.table}.${backKey}, ${from}))).all())
+        tx.update(${cn.table}).set(${cn.data}.checkUpdate(tx, viewer, c.id, { ${backKey}: ${to} } as never, c${checksLoaded(child) ? ", loaded.get(c.id)" : ""}${hasLocks(child, ir) ? `, ${JSON.stringify(action.name)}, [${JSON.stringify(backKey)}]` : ""}${asksGrant(child, ir, auth) ? ", true" : ""})).where(eq(${cn.table}.id, c.id)).run();`;
   const signedIn = hasSignIn(auth);
   const copied = (action.split?.copy ?? []).map((name) =>
     dataKey(model.fields.find((f) => f.name === name) as FieldIR),
@@ -168,7 +171,7 @@ export async function ${a.undo}(viewer: Viewer | null, id: number) {
     .map((c) => c.id);
 ${load("back")}  try {
     db.transaction((tx) => {
-      ${move("split.from", "id", "back")}
+      ${move("split.from", "id", "back")}${guarded ? `\n      keepWhole(tx, ${JSON.stringify(model.name)}, [id]);` : ""}
       tx.update(${n.table}).set({ deletedAt: new Date()${signedIn ? ", deletedBy: personOf(viewer)" : ""} }).where(eq(${n.table}.id, id)).run();${links ? `\n      endLinks(tx, viewer, ${JSON.stringify(model.name)}, id, "trashed");` : ""}
       audit(tx, viewer, { action: "split undone", model: ${JSON.stringify(model.name)}, record: id, title: row.${title}, details: { into: split.from, back } });
     });
@@ -186,7 +189,7 @@ import { audit } from "#/kit/audit.server";${links ? '\nimport { endLinks } from
 import { refusal } from "#/kit/log.server";
 ${numbered ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}import { w } from "#/kit/words";
 import { afterChange } from "#/generated/hooks";
-import { ${n.schema} } from "${n.module}.schema";
+${[...(inList ? ["keepMoves"] : []), ...(guarded && model.trash ? ["keepWhole"] : [])].length ? `import { ${[...(inList ? ["keepMoves"] : []), ...(guarded && model.trash ? ["keepWhole"] : [])].join(", ")} } from "#/generated/closed.server";\n` : ""}import { ${n.schema} } from "${n.module}.schema";
 import { ${model.trash || cn.data === n.data ? `${n.access}, ` : ""}${n.data} } from "${n.module}.server";
 ${cn.data === n.data ? `import { ${n.ui} } from "${n.module}";\n` : `import { ${cn.access}, ${cn.data} } from "${cn.module}.server";\nimport { ${cn.ui} } from "${cn.module}";\n`}import { ${a.access} } from "./${kebab(action.name)}";
 

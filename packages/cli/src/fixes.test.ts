@@ -101,6 +101,20 @@ test("a fix affects an app by its kit files, packages or features, read from the
     answer: "yes",
     reason: "The app has a custom action with touches.",
   });
+  // A list only when a condition closes it.
+  const closing = fix({ features: ["list:locked"] });
+  writeFileSync(spec, before);
+  expect(affects(crm, closing)).toMatchObject({ answer: "no" });
+  const list = /^( +)orders: (Order\[\])(?= )/m;
+  expect(before).toMatch(list);
+  writeFileSync(
+    spec,
+    before.replace(list, '$1orders: { type: "$2", locked: { segment: enterprise } }'),
+  );
+  expect(affects(crm, closing)).toEqual({
+    answer: "yes",
+    reason: "The app has a list that is locked by a condition.",
+  });
   writeFileSync(spec, before);
   mkdirSync(join(crm, "src", "kit"), { recursive: true });
   writeFileSync(join(crm, "src", "kit", "Upload.tsx"), "");

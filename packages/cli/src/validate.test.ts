@@ -5,6 +5,7 @@ import { expect, test } from "vitest";
 import { run } from "./cli.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
+import { newlyClosed } from "./upgrade.js";
 import { explainSpec } from "./validate.js";
 
 const examples = new URL("../../../examples/", import.meta.url).pathname;
@@ -387,4 +388,30 @@ test("validate --explain names the owner of a record only for the roles that run
   const desk = captureIo();
   expect(await run(["validate", dir, "--explain"], desk)).toBe(0);
   expect(desk.stdout).toContain("close (on Ticket): run by admin, the record's owner (customer)\n");
+});
+
+test("validate --explain says what a record's state locks and closes, and upgrade names a list it starts to close", () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: 'smithable: 0.1\napp: { name: Hours }\nmodels:\n  Week:\n    fields:\n      title: { type: string!, locked: { status: approved } }\n      code: { type: string, locked: true }\n      status: open | approved | paid\n      days: { type: "Day[]", locked: { status: [approved, paid] } }\n  Day:\n    fields: { note: string!, week: Week! }\npages:\n  weeks: { crud: Week }\n',
+  }).ir;
+  const auth =
+    ir &&
+    validateAuth({ path: "smithable.auth.yml", text: "smithableAuth: 0.1\nsignIn: none\n" }, ir)
+      .auth;
+  if (!ir || !auth) throw new Error("Invalid fixture");
+  const said = explainSpec(ir, auth).split("\n");
+  expect(said).toContain("  locked while status is approved: title (an action that sets one may)");
+  expect(said).toContain("  locked once made: code (an action that sets one may)");
+  expect(said).toContain(
+    "  its days are closed while status is approved or paid: none is added, changed, moved or deleted, by anyone; an action that says so may",
+  );
+  const dir = tempDir("smithable-closed-");
+  expect(newlyClosed(dir, ir)).toEqual([
+    "New from this upgrade: while status is approved or paid, the days of Week are closed (locked in smithable.yml). No Day is added to them, changed, moved or deleted then, by anyone. Tell those who do so today to open the Week again first, or take the condition off the list.",
+  ]);
+  // Said once: an app made with the rule has met it.
+  mkdirSync(join(dir, "src/generated"), { recursive: true });
+  writeFileSync(join(dir, "src/generated/closed.server.ts"), "");
+  expect(newlyClosed(dir, ir)).toEqual([]);
 });

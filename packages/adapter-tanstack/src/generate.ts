@@ -1,5 +1,6 @@
 import {
   type AuthIR,
+  closedLists,
   emptyContent,
   emptyUx,
   isSound,
@@ -36,6 +37,7 @@ import {
 } from "./auth.js";
 import { calculatorFiles } from "./calculators.js";
 import { cardModule, cardRoute, cardServerFnModule } from "./card.js";
+import { closedModule } from "./data/closed.js";
 import { neededModels, neededModule } from "./data/needed.js";
 import { dataModule, isMarkdown, modelModule, modelSchemaModule, trashModule } from "./data.js";
 import { doorModule, doorRoutes, peopleModule, samplePeople } from "./dev-door.js";
@@ -1144,6 +1146,9 @@ const SECTION_GENERATORS: SectionGenerator[] = [
         : []),
       ...(neededModels(ir).length
         ? [generated("src/generated/needed.server.ts", neededModule(ir, t))]
+        : []),
+      ...(closedLists(ir).length
+        ? [generated("src/generated/closed.server.ts", closedModule(ir, t))]
         : []),
       ...(ir.models.length
         ? [

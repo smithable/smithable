@@ -1,8 +1,10 @@
 import {
   type AuthIR,
   actionAccess,
+  type ClosedList,
   type Condition,
   camel,
+  closedLists,
   conditionText,
   type DeadlineIR,
   deadlineText,
@@ -1564,6 +1566,7 @@ ${tests.join("\n\n")}
       ...(flooded.length ? ["and", "count", "eq", "gt", "inArray"] : []),
       ...(settleOwned && settled.length ? ["eq"] : []),
       ...(signedIn && ir.models.some((m) => m.window) ? ["eq"] : []),
+      ...(signedIn && closedLists(ir).length ? ["eq"] : []),
     ]),
   ].sort();
   if (audited) {
@@ -1672,6 +1675,65 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
   });`
       : ""
   }
+});`);
+  }
+  // A list closed by its record (closed-lines.md): refused to an administrator too, on each way in and
+  // out, and open again with the record. A state the app works out itself is not set here.
+  const lists = closedLists(ir);
+  /** Values of the record that its list is closed in, or open in; undefined when a test cannot set them. */
+  const stateOf = ({ parent, when }: ClosedList, open: boolean) => {
+    const values = Object.entries(when).map(([key, wanted]) => {
+      const field = parent.fields.find((f) => f.name === key);
+      if (!field || field.formula) return undefined;
+      const fitting = [wanted].flat();
+      if (!open) return [key, fitting[0]];
+      if (field.type.kind !== "choice") return [key, !wanted];
+      const other = field.type.values.find((v) => !fitting.includes(v));
+      return other === undefined ? undefined : [key, other];
+    });
+    return values.includes(undefined)
+      ? undefined
+      : JSON.stringify(Object.fromEntries(values as [string, unknown][]));
+  };
+  for (const c of lists) {
+    const { parent, list, child, back } = c;
+    const [closed, open] = [stateOf(c, false), stateOf(c, true)];
+    if (!closed || !open || !signedIn) continue;
+    locks = true;
+    const [data, key] = [`${camel(child.name)}Data`, dataKey(back)];
+    // Its other lists' records are open ones, or none.
+    const beside = lists
+      .filter((x) => x.child === child && x.back !== back)
+      .map((x) =>
+        x.back.required
+          ? `, ${dataKey(x.back)}: insert${x.parent.name}(viewer.id, ${stateOf(x, true) ?? "{}"}).id`
+          : `, ${dataKey(x.back)}: null`,
+      )
+      .join("");
+    const movable = lockOf(child, back) !== true && !heldOnce(parent).length;
+    describes.push(`describe("${parent.name} closes its ${list.name}", () => {
+  test("nothing is added, moved or deleted in them until it is open again", async () => {
+    const viewer = signedIn("admin");
+    const closed = insert${parent.name}(viewer.id, ${closed});
+    const row = insert${child.name}(viewer.id, { ${key}: closed.id${beside} });
+    await expect(${data}.create(viewer, { ...${camel(child.name)}Values(viewer.id${sendsFiles(child) ? ", viewer.id" : ""}), ${key}: closed.id${beside} } as never)).rejects.toThrow(BadInput);
+${
+  movable
+    ? `    const open = insert${parent.name}(viewer.id, ${open});
+    await expect(${data}.update(viewer, row.id, { ${key}: open.id })).rejects.toThrow(BadInput);
+`
+    : ""
+}    await expect(${data}.remove(viewer, row.id)).rejects.toThrow(BadInput);
+    await expect(${camel(parent.name)}Data.remove(viewer, closed.id${parent.trash ? ", true" : ""})).rejects.toThrow(BadInput);
+    expect(db.select().from(${tableRef(child)}).all().find((r) => r.id === row.id)).toEqual(row);
+    db.update(${tableRef(parent)}).set(${open}).where(eq(${tableRef(parent)}.id, closed.id)).run();
+${
+  movable
+    ? `    await ${data}.update(viewer, row.id, { ${key}: open.id });
+`
+    : ""
+}    await ${data}.remove(viewer, row.id);
+  });
 });`);
   }
   // A booking closed to its owner (appointments.md §10): by the clock, to the millisecond.

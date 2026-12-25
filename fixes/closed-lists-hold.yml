@@ -1,0 +1,9 @@
+id: closed-lists-hold
+title: A list with a condition in "locked" let its records be added, changed and deleted all the same; while the record fits the condition they are now closed.
+severity: fix
+exposure: none
+owner_action: Tell those who change the lines of a closed record that they reopen it first, or take the condition off the list.
+introduced: unknown
+affects:
+  features: [list:locked]
+migration: none

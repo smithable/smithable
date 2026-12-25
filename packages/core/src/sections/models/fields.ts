@@ -252,7 +252,8 @@ export function ruleConditions(ir: SpecIR, model: string) {
 /**
  * A field's rules on the record (record-rules.md §1–3): `by: app`, `locked` (true, or a
  * condition as an action's `when` writes it) and `required` as a condition. A computed field
- * has none of them: nobody fills it in.
+ * has none of them: nobody fills it in. On a list, `locked` closes the records in it, by a
+ * condition only (closed-lines.md).
  */
 function readRules(
   ctx: ParseContext,
@@ -307,7 +308,16 @@ function readRules(
     }
   }
   if (locked && !isMap(locked.value)) {
-    if (readBoolean(ctx, locked.value, `"locked" of ${where}`)) field.locked = true;
+    if (readBoolean(ctx, locked.value, `"locked" of ${where}`)) {
+      // A list closed from the start could never be filled (closed-lines.md §4).
+      if (field.type.kind === "relation" && field.type.many)
+        ctx.error(
+          locked.value,
+          "invalid-value",
+          `${capitalize(where)} would be closed from the start, so nothing could be added to it: write the condition it is closed in, e.g. locked: { status: sent }.`,
+        );
+      else field.locked = true;
+    }
   } else if (locked)
     pending.push((model) => {
       const condition = readCondition(ctx, locked.value, `"locked" of ${where}`, model, true);

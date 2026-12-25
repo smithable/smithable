@@ -1,9 +1,11 @@
 // Advice on a spec that is valid as it is (docs/design/advice.md): notes, each with the
 // operation that does what it says. Deterministic, run after the sections when the spec has no
 // errors; a note never changes what the app does.
+import { closedLists, sameCondition } from "./closed-lists.js";
+import { conditionText } from "./condition.js";
 import type { ParseContext } from "./context.js";
 import { type Expr, fieldsUsed } from "./formula.js";
-import type { FieldIR, ModelIR, SpecIR } from "./ir.js";
+import type { Condition, FieldIR, ModelIR, SpecIR } from "./ir.js";
 import { article, plural } from "./naming.js";
 import { pageModel } from "./patterns.js";
 import { namesOf } from "./visitor-warnings.js";
@@ -60,10 +62,19 @@ function closes(line: ModelIR, parent: ModelIR): boolean {
   );
 }
 
-/** A record with a field locked by a condition that sums a list whose records may still change. */
+const isList = (f: FieldIR) => f.type.kind === "relation" && f.type.many;
+
+/**
+ * A record with a field locked by a condition that sums a list whose records may still change: no
+ * lock on the list, or one that holds in other states than the fields' own.
+ */
 function lockedSums(ctx: ParseContext, ir: SpecIR, model: ModelIR): void {
-  const locked = model.fields.filter((f) => f.locked && f.locked !== true).map((f) => f.name);
-  if (!locked.length) return;
+  const rules = model.fields.flatMap((f) =>
+    f.locked && f.locked !== true && !isList(f) ? [{ name: f.name, when: f.locked }] : [],
+  );
+  const locked = rules.map((r) => r.name);
+  const [first] = rules;
+  if (!first) return;
   for (const list of model.fields) {
     const { type } = list;
     const line =
@@ -77,17 +88,60 @@ function lockedSums(ctx: ParseContext, ir: SpecIR, model: ModelIR): void {
         ),
     );
     if (!sums.length) continue;
+    const closed = list.locked;
+    if (closed && closed !== true) {
+      if (!rules.some((r) => sameCondition(r.when, closed)))
+        ctx.note(
+          ctx.at(`field:${model.name}.${list.name}`),
+          "lines-lock-differs",
+          `The ${list.name} of ${model.name} are closed while ${conditionText(closed)}, but its ${first.name} is locked while ${conditionText(first.when)}: in between, only one of them can change.`,
+          undefined,
+          `Its ${namesOf(sums.map((f) => f.name))} adds up the ${list.name}, so both are usually closed in the same states.`,
+        );
+      continue;
+    }
     ctx.note(
       ctx.at(`field:${model.name}.${locked[0]}`),
       "lock-not-lines",
       `A condition locks ${namesOf(locked)} of ${model.name}, but not its ${list.name}: whoever may add, change or delete ${article(line.name)} still can, and that changes ${namesOf(sums.map((f) => f.name))}.`,
-      undefined,
-      "A lock is a rule of one field of the record itself: it does not reach the record's lines, or deleting.",
+      // Offered where the fields agree on the states: with two conditions, which one is a choice.
+      rules.every((r) => sameCondition(r.when, first.when))
+        ? { op: "setFieldRules", args: { model: model.name, field: list.name, locked: first.when } }
+        : undefined,
+      `A field's lock does not reach the record's lines, or deleting. The same condition on ${list.name} closes them too.`,
     );
   }
 }
 
+/** An action that adds to a closed list, and may run while it is closed: a way round that may not be meant. */
+function addsToClosed(ctx: ParseContext, ir: SpecIR): void {
+  for (const { parent, list, child, back, when } of closedLists(ir))
+    for (const action of ir.actions) {
+      if (action.custom || action.on !== parent.name) continue;
+      if (!action.add?.some((a) => a.model === child.name && a.reference === back.name)) continue;
+      if (action.when && apart(action.when, when)) continue;
+      ctx.note(
+        ctx.at(`action:${action.name}`),
+        "action-adds-to-closed",
+        `${action.name} adds to the ${list.name} of ${parent.name} also while they are closed (${conditionText(when)}).`,
+        undefined,
+        `An action does what it says although the list is closed. If that is not meant, give it a "when" that leaves out those states.`,
+      );
+    }
+}
+
+/** Whether no record fits both conditions: a field they both name, with no value in common. */
+function apart(a: Condition, b: Condition): boolean {
+  return Object.entries(a).some(([key, wanted]) => {
+    const other = b[key];
+    if (other === undefined) return false;
+    const values = [other].flat().map(String);
+    return ![wanted].flat().some((v) => values.includes(String(v)));
+  });
+}
+
 export function advise(ctx: ParseContext, ir: SpecIR): void {
+  addsToClosed(ctx, ir);
   for (const model of ir.models) {
     lockedSums(ctx, ir, model);
     for (const other of ir.models) {

@@ -8,6 +8,8 @@ import {
   BUSINESS_TEXTS,
   type ContentIR,
   cardCover,
+  closedLists,
+  conditionText,
   type Diagnostic,
   DUE_WITHIN,
   deadlineText,
@@ -531,6 +533,20 @@ export function explainSpec(
       ),
     ];
     if (uniques.length) lines.push(`  unique: ${uniques.join("; ")}`);
+    // What its state closes: its own fields, and the records in its lists (closed-lines.md §6).
+    const closed = closedLists(ir).filter((c) => c.parent === model);
+    const locks = new Map<string, string[]>();
+    for (const f of model.fields)
+      if (f.locked && !closed.some((c) => c.list === f)) {
+        const when = f.locked === true ? "once made" : `while ${conditionText(f.locked)}`;
+        locks.set(when, [...(locks.get(when) ?? []), f.name]);
+      }
+    for (const [when, fields] of locks)
+      lines.push(`  locked ${when}: ${fields.join(", ")} (an action that sets one may)`);
+    for (const c of closed)
+      lines.push(
+        `  its ${c.list.name} are closed while ${conditionText(c.when)}: none is added, changed, moved or deleted, by anyone; an action that says so may`,
+      );
     // A booking with a deadline: what it closes for its owner (appointments.md §10).
     const until = model.occupies?.cancelUntil;
     if (until && auth.signIn !== "none")

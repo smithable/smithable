@@ -85,6 +85,7 @@ export type {
 } from "./card.js";
 export { appCard, CARD_VERSION, cardHash, personalFields } from "./card.js";
 export { renderCard } from "./card-render.js";
+export { type ClosedList, closedLists, sameCondition } from "./closed-lists.js";
 export {
   clamp,
   contrast,

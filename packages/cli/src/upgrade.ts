@@ -2,7 +2,15 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { STACK_PROFILE } from "@smithable/adapter-tanstack";
-import { migrateSpec, writeActionGrants, writeNamedBy, writeUniqueScopes } from "@smithable/core";
+import {
+  closedLists,
+  conditionText,
+  migrateSpec,
+  type SpecIR,
+  writeActionGrants,
+  writeNamedBy,
+  writeUniqueScopes,
+} from "@smithable/core";
 import { LEFT_NAMES, leftBehind, namesRecord } from "./carried-names.js";
 import { migrationConsequences, migrationKind, type SchemaSnapshot } from "./fixes.js";
 import { generate, projectProfile } from "./generate.js";
@@ -48,6 +56,7 @@ async function upgradeFiles(dir: string, io: Io, writes: ProjectWrites): Promise
   // Where each unique value is unique, written out once (docs/design/uniqueness.md), so a later
   // change of roles never moves an index.
   const loaded = loadSpec(dir, io);
+  if (loaded.ir) for (const line of newlyClosed(dir, loaded.ir)) io.out(`${line}\n`);
   // A title the old rule read from a field's name (docs/design/inference.md): said outright.
   const titles = loaded.ir
     ? writeNamedBy(readFileSync(specPath, "utf8"), loaded.ir)
@@ -139,6 +148,18 @@ async function upgradeFiles(dir: string, io: Io, writes: ProjectWrites): Promise
     }`,
   );
   return 0;
+}
+
+/**
+ * The lists this upgrade starts to close: `locked` on a list was valid and did nothing before
+ * (docs/design/closed-lines.md §7), so its people have not met the rule. Nothing once the app has it.
+ */
+export function newlyClosed(dir: string, ir: SpecIR): string[] {
+  if (existsSync(join(dir, "src/generated/closed.server.ts"))) return [];
+  return closedLists(ir).map(
+    ({ parent, list, child, when }) =>
+      `New from this upgrade: while ${conditionText(when)}, the ${list.name} of ${parent.name} are closed (locked in smithable.yml). No ${child.name} is added to them, changed, moved or deleted then, by anyone. Tell those who do so today to open the ${parent.name} again first, or take the condition off the list.`,
+  );
 }
 
 /**
