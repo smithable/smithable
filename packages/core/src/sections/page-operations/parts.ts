@@ -303,10 +303,12 @@ const setOrder: Operation<{
   quantity?: string;
   hours?: string | Record<string, string | string[]>;
   lead?: number;
+  wanted?: string;
+  group?: string;
 }> = {
   name: "setOrder",
   summary:
-    "Change an order page: which field of what is chosen is its price and which says it can be ordered (available), which field of a line is how many (quantity), when orders are taken (hours), and the minutes from now to the earliest wanted time (lead).",
+    "Change an order page: which field of what is chosen is its price and which says it can be ordered (available), which field of a line is how many (quantity), when orders are taken (hours), the minutes from now to the earliest wanted time (lead) and which field that time is (wanted), and the choice field the records are shown under (group).",
   sets: [
     "smithable.yml:pages.*.order.price",
     "smithable.yml:pages.*.order.available",
@@ -315,6 +317,8 @@ const setOrder: Operation<{
     "smithable.yml:pages.*.order.hours.*",
     "smithable.yml:pages.*.order.hours.*.*",
     "smithable.yml:pages.*.order.lead",
+    "smithable.yml:pages.*.order.wanted",
+    "smithable.yml:pages.*.order.group",
   ],
   schema: {
     type: "object",
@@ -348,12 +352,22 @@ const setOrder: Operation<{
         maximum: 1440,
         description: "Minutes from now to the earliest wanted time; 0 removes it.",
       },
+      wanted: {
+        type: "string",
+        description:
+          'The date-and-time field the customer is asked for that is when the order is wanted, held to the hours and the lead; none for no such field, "" infers it again.',
+      },
+      group: {
+        type: "string",
+        description:
+          'The choice field of what is chosen that its records are shown under; none for one list, "" infers it again.',
+      },
     },
   },
   positional: ["page"],
   describe: ({ page }) => `Change the ${page} order page`,
   destructive: () => false,
-  apply({ spec }, { page, price, available, quantity, hours, lead }, ir) {
+  apply({ spec }, { page, price, available, quantity, hours, lead, wanted, group }, ir) {
     const found = pageOfKind(ir, page, "order", "an order page");
     const parts = given({
       price: orRemoved(price, [""]),
@@ -361,10 +375,12 @@ const setOrder: Operation<{
       quantity: orRemoved(quantity, [""]),
       hours: hours === undefined ? null : hours === "none" ? undefined : hoursArg(hours),
       lead: lead === undefined ? null : lead || undefined,
+      wanted: orRemoved(wanted, [""]),
+      group: orRemoved(group, [""]),
     });
     if (!Object.keys(parts).length)
       throw new OperationError(
-        "Say what to change: --price, --available, --quantity, --hours or --lead.",
+        "Say what to change: --price, --available, --quantity, --hours, --lead, --wanted or --group.",
       );
     setParts(spec, found, "order", parts, false);
     return [];

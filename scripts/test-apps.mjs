@@ -2039,13 +2039,53 @@ async function kioskFlow(dir, base) {
     const add = page.getByRole("button", { name: "Add Fish soup" });
     await add.click();
     await add.click();
-    await page.getByText(/^2 items · /).waitFor();
+    const two = page.getByText(/^2 items · /);
+    await two.waitFor();
+    // What is chosen outlives a reload, and the details are a step Back and Forward pass.
+    await page.reload();
+    await two.waitFor({ timeout: 15000 * P });
+    await hydrated(page);
+    // At the page's end its total stands after what there is, over nothing (the footer below it).
+    const over = await page.evaluate(() => {
+      window.scrollTo(0, document.documentElement.scrollHeight);
+      const bar = document.querySelector('[data-kit="order-total"]');
+      const { bottom } = bar.getBoundingClientRect();
+      const page = bar.closest('[data-kit="order"]');
+      return [...document.querySelectorAll("footer")]
+        .filter((e) => !page.contains(e) && e.getBoundingClientRect().height)
+        .map((e) => e.getBoundingClientRect().top)
+        .concat(page.getBoundingClientRect().bottom)
+        .filter((top) => top < bottom - 1);
+    });
+    if (over.length) throw new Error("an order's total covers what is under it at the page's end");
     await page.getByRole("button", { name: "Order", exact: true }).click();
+    await page.getByLabel(/^Name/).waitFor();
+    await page.goBack();
+    await two.waitFor({ timeout: 10000 * P });
+    await page.goForward();
+    await page.getByLabel(/^Name/).waitFor({ timeout: 10000 * P });
+    await hydrated(page);
     await page.getByLabel(/^Name/).fill("Pia Wall");
     await page.getByLabel(/^Phone/).fill("+358 40 111 2222");
     await page.getByLabel(/^Email/).fill("pia@archipelago.example");
+    // A time already past is refused at its field, by the server.
+    const wanted = page.locator('[data-field="wanted"][data-part="input"]');
+    await wanted.fill("2026-01-05T12:00");
+    await page.getByRole("button", { name: "Send the order" }).click();
+    await page
+      .locator('[data-field="wanted"][aria-invalid="true"]')
+      .waitFor({ timeout: 15000 * P });
+    await wanted.fill("");
+    // The price changes while they write: the confirmation shows the one the order got.
+    write(dir, "update dishes set price = 1234 where name = 'Fish soup'");
     await page.getByRole("button", { name: "Send the order" }).click();
     await page.getByText("Order 11 is in.").waitFor({ timeout: 15000 * P });
+    await page
+      .locator('[data-kit="order-placed"]')
+      .getByText(/24[.,]68/)
+      .first()
+      .waitFor({ timeout: 5000 * P });
+    write(dir, "update dishes set price = 1450 where name = 'Fish soup'");
     await waitFor("mail to staff", () => subjects(before).includes("New order 11"));
     // And the text to staff's confirmed number: the title line and the link, written to the file
     // outbox (no SMS settings).
@@ -2130,7 +2170,7 @@ async function kioskFlow(dir, base) {
     if (!inTable.length || gone.length)
       throw new Error(`the line's card lacks ${gone.join(", ")} of ${inTable.join(", ")}`);
     console.log(
-      "  ✓ kiosk: a visitor orders two fish soups and gets number 11, staff are mailed, pushed (decrypted as a browser would) and texted; a dish sold out in the basket is refused in words; Accept mails and texts the customer; a row's buttons name the order, a click beside its checkbox ticks it, and on a phone an order's lines show every column",
+      "  ✓ kiosk: a visitor orders two fish soups, kept through a reload, Back and Forward, is refused a time already past, and gets number 11 at the price of the moment; staff are mailed, pushed (decrypted as a browser would) and texted; a dish sold out in the basket is refused in words; Accept mails and texts the customer; a row's buttons name the order, a click beside its checkbox ticks it, and on a phone an order's lines show every column",
     );
   } catch (error) {
     console.log(
@@ -2270,7 +2310,15 @@ test("unheld and unpaid only for a role that changes everyone's orders", async (
       if (!(await page.getByRole("button", { name: "Add Fish soup" }).isEnabled())) return false;
       await page.getByRole("button", { name: "Add Fish soup" }).click();
       await page.getByRole("button", { name: "Order", exact: true }).click();
-      return page.getByRole("button", { name: /^Pay / }).isVisible();
+      // The details are a step of the address, so they come a moment after the press.
+      await page
+        .getByRole("button", { name: /^(Pay |Send the order$)/ })
+        .waitFor({ timeout: 5000 * P })
+        .catch(() => {});
+      const pay = await page.getByRole("button", { name: /^Pay / }).isVisible();
+      // What was chosen is kept in the tab: each look, and the first order, start with none.
+      await page.evaluate(() => sessionStorage.clear());
+      return pay;
     });
     // Paid: held while the payer is at the provider's page (staff see nothing yet), shown and
     // told once the provider's word has come.

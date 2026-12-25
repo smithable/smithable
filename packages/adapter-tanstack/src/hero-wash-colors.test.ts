@@ -10,6 +10,7 @@ import {
   contrast,
   emptyUx,
   over,
+  paperWashStrength,
   type Tokens,
   tokensOf,
 } from "@smithable/core";
@@ -78,4 +79,27 @@ test("a primary on the edge of its text's 4.5:1 gets a wash that reads, either w
 test("each theme's css carries the strength of its brand wash, in light and in dark", () => {
   const css = themeCss(emptyUx());
   expect(css.match(/--wash-strength: [\d.]+;/g)).toHaveLength(2);
+  expect(css.match(/--paper-strength: [\d.]+;/g)).toHaveLength(2);
+});
+
+test("paper lets the page's text read over a white and a black picture, in every built-in theme and both modes", () => {
+  expect(styles).toMatch(
+    /\[data-wash="paper"\] \{\s*--wash-color: var\(--background\);\s*--wash-from: var\(--paper-strength, 1\);/,
+  );
+  const failing: string[] = [];
+  for (const theme of builtInThemes())
+    for (const mode of ["light", "dark"] as const) {
+      const tokens = tokensOf(theme, mode);
+      const strength = paperWashStrength(tokens);
+      const got = worst(tokens.background, strength, tokens.foreground);
+      if (got < 4.5 || strength < 0.92 || strength > 1)
+        failing.push(`${theme.name} ${mode} ${strength}: ${got}`);
+    }
+  expect(failing).toEqual([]);
+  // A theme whose text only just reads on its background gets a stronger wash, up to a whole one.
+  const near = { ...tokensOf(builtInThemes()[0] as never, "light"), background: "#ffffff" };
+  for (const foreground of ["#595959", "#6b6b6b", "#767676"])
+    expect(
+      worst("#ffffff", paperWashStrength({ ...near, foreground } as Tokens), foreground),
+    ).toBeGreaterThanOrEqual(4.5);
 });

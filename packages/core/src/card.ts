@@ -6,7 +6,14 @@
 // in the browser too: the host passes the files' texts and, apart, what only the project's folder
 // knows (CardProject).
 import { parseDocument } from "yaml";
-import { modelAccess, pageAccess, reviewRoles, uniqueScope } from "./access.js";
+import {
+  modelAccess,
+  pageAccess,
+  readAccess,
+  readingRoles,
+  reviewRoles,
+  uniqueScope,
+} from "./access.js";
 import { type AuthIR, apiOffers } from "./auth.js";
 import { conditionText } from "./condition.js";
 import type { ContentIR, Language } from "./content.js";
@@ -386,6 +393,7 @@ export function appCard(input: CardInput): CardFacts {
     const personal = personalFields(m);
     if (!personal.length) return [];
     const read = modelAccess(m, auth).read;
+    const reading = readingRoles(m, ir.models, auth);
     return [
       {
         model: pluralLabel(m.name),
@@ -393,10 +401,10 @@ export function appCard(input: CardInput): CardFacts {
         readers:
           read.public && !read.where
             ? ("visitors" as const)
-            : everyone.length && read.roles.length >= everyone.length
+            : everyone.length && reading.length >= everyone.length
               ? ("everyone" as const)
-              : read.roles,
-        owner: !(read.public && !read.where) && read.owner && read.roles.length < everyone.length,
+              : reading,
+        owner: !(read.public && !read.where) && read.owner && reading.length < everyone.length,
         ...(read.public && read.where ? { visitorsWhere: conditionText(read.where) } : {}),
       },
     ];
@@ -412,14 +420,14 @@ export function appCard(input: CardInput): CardFacts {
   const row = (role?: string): CardRow => {
     const signed = role !== undefined;
     const access = ir.models.map((m) => {
-      const a = modelAccess(m, auth);
+      const a = { ...modelAccess(m, auth), read: readAccess(m, ir.models, auth) };
       const has = (op: keyof typeof a) => signed && a[op].roles.includes(role);
       return {
         model: m.name,
         read: cell(
           has("read") || (a.read.public && !a.read.where),
           signed && a.read.owner,
-          a.read.public ? a.read.where : undefined,
+          (a.read.public ? a.read.where : undefined) ?? (signed ? a.read.through : undefined),
         ),
         add: cell(has("create") || a.create.public, false),
         change: cell(has("write"), signed && a.write.owner),

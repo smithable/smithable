@@ -113,6 +113,51 @@ export function formForVisitors(page: PageIR, auth: AuthIR): boolean {
 }
 
 /**
+ * Who reads a model's records, those of a record owned through another included
+ * (docs/design/support-portal-path.md §2): whoever signs in and may read that record reads what
+ * belongs to it, so its readers are added to `roles`. Where only a condition opens that record to
+ * everyone, `through` says it, by the reference's name. A visitor reads by the model's own rule alone.
+ */
+export function readAccess(
+  model: ModelIR,
+  models: ModelIR[],
+  auth: AuthIR,
+): Allowed & { through?: Condition } {
+  const read = modelAccess(model, auth).read;
+  const above = auth.signIn === "none" ? undefined : ownedThrough(model, models);
+  if (!above) return read;
+  const over = modelAccess(above, auth).read;
+  const all = over.public && !over.where;
+  const roles = auth.roles
+    .map((r) => r.name)
+    .filter((r) => all || read.roles.includes(r) || over.roles.includes(r));
+  return {
+    ...read,
+    roles,
+    ...(over.where && roles.length < auth.roles.length
+      ? {
+          through: Object.fromEntries(
+            Object.entries(over.where).map(([k, v]) => [`${model.ownedBy}.${k}`, v]),
+          ),
+        }
+      : {}),
+  };
+}
+
+/** The model a record's owner is read from, one step away (`ownedBy` a reference to a record with an owner). */
+export function ownedThrough(model: ModelIR, models: ModelIR[]): ModelIR | undefined {
+  if (model.ownerKind !== "through") return undefined;
+  const type = model.fields.find((f) => f.name === model.ownedBy)?.type;
+  return type?.kind === "relation" ? models.find((m) => m.name === type.model) : undefined;
+}
+
+/** The roles that read records of others, all of them or only some: every role where a condition opens them. */
+export function readingRoles(model: ModelIR, models: ModelIR[], auth: AuthIR): string[] {
+  const read = readAccess(model, models, auth);
+  return read.through ? auth.roles.map((r) => r.name) : read.roles;
+}
+
+/**
  * Who a list page offers Import from a file to (T1688): `import: true` everyone who may create a
  * record (`all`), `false` nobody; unsaid, the roles that may create one and whose rule for the
  * list is not scoped to their own records (they read everyone's, by a grant or a public read with

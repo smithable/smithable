@@ -237,7 +237,7 @@ export function readSectionLooks(
         ctx.error(
           option.value,
           "invalid-value",
-          `The text of ${at.replace("the look of ", "")} stands on the picture; brand or dark keeps it readable.`,
+          `The text of ${at.replace("the look of ", "")} stands on the picture; brand, dark or paper keeps it readable.`,
         );
         continue;
       }

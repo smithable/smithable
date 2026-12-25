@@ -18,13 +18,48 @@ interface Times {
 }
 
 type Load = (options: {
-  data: { resource: number | null; length: number; date: string; first?: boolean };
+  data: {
+    resource: number | null;
+    length: number;
+    date: string;
+    first?: boolean;
+    record?: number;
+  };
 }) => Promise<Times>;
 
+/** The form's fields that say who and how long, or the minutes when the app fills them in. */
+interface Keys {
+  resource: string;
+  length: string;
+  minutes?: number;
+}
+
 /** The start field's control for a model whose records take someone's time. */
-export function bindSlots(load: Load, keys: { resource: string; length: string }) {
+export function bindSlots(load: Load, keys: Keys) {
   return function SlotsInput(props: FieldControlProps) {
     return <Slots {...props} load={load} keys={keys} />;
+  };
+}
+
+/**
+ * What a time away's form asks before it is saved: whether to lay it over the bookings that lie in
+ * it, which stay as they are. One saved with its time unchanged asks nothing.
+ */
+export function asksBooked(
+  count: (options: { data: { resource: number; from: Date; until: Date } }) => Promise<number>,
+  keys: { resource: string; from: string; until: string },
+) {
+  const time = (row: Record<string, unknown>) => [
+    row[keys.resource],
+    row[keys.from],
+    row[keys.until],
+  ];
+  return async (values: Record<string, unknown>, before?: Record<string, unknown>) => {
+    const [resource, from, until] = time(values);
+    if (!resource || !(from instanceof Date) || !(until instanceof Date)) return undefined;
+    if (before && JSON.stringify(time(before)) === JSON.stringify(time(values))) return undefined;
+    const n = await count({ data: { resource: Number(resource), from, until } });
+    return n ? w.bookedUnder(n) : undefined;
   };
 }
 
@@ -33,6 +68,7 @@ const DAYS = 14;
 function Slots({
   id,
   value,
+  record,
   onChange,
   values = {},
   set,
@@ -40,13 +76,13 @@ function Slots({
   load,
   keys,
   "aria-describedby": describedBy,
-}: FieldControlProps & { load: Load; keys: { resource: string; length: string } }) {
+}: FieldControlProps & { load: Load; keys: Keys }) {
   // The form's text is in the person's zone (format.ts), the days and times here in the app's.
   const zone = shownZone(timeZone);
   const chosen = value ? wallTime(instantOf(value, zone), timeZone) : "";
   const today = wallTime(new Date(), timeZone).slice(0, 10);
   const resource = values[keys.resource] ? Number(values[keys.resource]) : null;
-  const length = values[keys.length] ? Number(values[keys.length]) : null;
+  const length = values[keys.length] ? Number(values[keys.length]) : (keys.minutes ?? null);
   // A booking being changed opens on its own day; a new one on the first day with a free time.
   const [day, setDay] = useState<string | undefined>(chosen.slice(0, 10) || undefined);
   const [times, setTimes] = useState<Times | null>();
@@ -64,7 +100,7 @@ function Slots({
     let current = true;
     setTimes(undefined);
     setFailed(false);
-    load({ data: { resource, length, date: day ?? today, first: day === undefined } }).then(
+    load({ data: { resource, length, date: day ?? today, first: day === undefined, record } }).then(
       (found) => {
         if (!current) return;
         setTimes(found);
@@ -79,7 +115,7 @@ function Slots({
     return () => {
       current = false;
     };
-  }, [load, resource, length, day, today, look]);
+  }, [load, resource, length, day, today, look, record]);
 
   /** A time as the person's clock shows it ("2026-10-21T10:15"), beside the app's wall time. */
   const clock = (own: string, wall: string) => {
