@@ -1883,7 +1883,7 @@
           "route": {
             "type": "string",
             "pattern": "^\\/(?:[a-z0-9]+(?:-[a-z0-9]+)*(?:\\/[a-z0-9]+(?:-[a-z0-9]+)*)*)?$",
-            "description": "Defaults to / plus the page name."
+            "description": "Defaults to / plus the page name in kebab-case."
           },
           "crud": {
             "type": "string",
@@ -3102,7 +3102,7 @@
       }
     },
     "navigation": {
-      "description": "Menus: a list of pages (the main menu), or named menus. Defaults to all pages but landing and onboarding pages, in order.",
+      "description": "Menus: a list of pages (the main menu), or named menus. Defaults to all pages but landing, onboarding, legal and order pages, in order.",
       "oneOf": [
         {
           "type": "array",

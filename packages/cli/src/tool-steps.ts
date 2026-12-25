@@ -16,6 +16,7 @@ import {
   inSnapshot,
   inTurn,
   quoteReferences,
+  rebuiltFor,
   renameColumnSql,
   renameInSnapshot,
   renameModelInSnapshot,
@@ -191,7 +192,11 @@ export async function createMigration(
       base = settled;
     }
     statements.push(
-      ...convertColumns(await diff(base, current), migration.converts, migration.fill),
+      ...convertColumns(
+        await diff(rebuiltFor(base, migration.converts), current),
+        migration.converts,
+        migration.fill,
+      ),
       ...valueSql(migration),
     );
     if (statements.length === 0) return true;

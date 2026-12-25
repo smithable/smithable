@@ -39,6 +39,7 @@ export {
   inTurn,
   NAMING_TABLES,
   quoteReferences,
+  rebuiltFor,
   renameColumnSql,
   renameInSnapshot,
   renameModelInSnapshot,

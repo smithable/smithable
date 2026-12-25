@@ -184,6 +184,7 @@ export type {
 export { explainAccess } from "./explain-access.js";
 export { writeExplicit } from "./explicit.js";
 export { formatSpec, sameContent } from "./format.js";
+export { compareVersions } from "./format-version.js";
 export { type Chosen, FORMAT_KEYS, FORMATS, formatsOf, numbersOf } from "./formats.js";
 export type { Expr } from "./formula.js";
 export { fieldsUsed, formatFormula, parseFormula } from "./formula.js";
@@ -460,7 +461,7 @@ export { sha256Hex } from "./sha256.js";
 export { WINDOW_KEY, windowWords } from "./show-window.js";
 export { siteMenus } from "./site-menu.js";
 export type { SpecFile, ValidateOptions, ValidateResult } from "./spec.js";
-export { compareVersions, SECTIONS, SPEC_VERSION, validateSpec } from "./spec.js";
+export { SECTIONS, SPEC_VERSION, validateSpec } from "./spec.js";
 export * from "./style-rule.js";
 export * from "./style-scope.js";
 export { didYouMean } from "./suggest.js";

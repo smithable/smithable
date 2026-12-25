@@ -14,7 +14,7 @@ import {
 import { capitalize } from "../naming.js";
 import type { PagePattern } from "../patterns.js";
 import type { JsonSchema } from "../section.js";
-import { checkModelFormulas, readField } from "../sections/models.js";
+import { checkExampleValue, checkModelFormulas, readField } from "../sections/models.js";
 import { calculatorOperations } from "../sections/page-operations.js";
 import { didYouMean } from "../suggest.js";
 
@@ -153,9 +153,16 @@ export function readCalculator(
             continue;
           }
           const value = isScalarNode(v.value) ? v.value.value : undefined;
-          if (typeof value === "string" || typeof value === "number" || typeof value === "boolean")
-            values[v.key] = value;
-          else
+          if (
+            typeof value === "string" ||
+            typeof value === "number" ||
+            typeof value === "boolean"
+          ) {
+            if (
+              checkExampleValue(ctx, v.value, `"${v.key}" in an example of ${where}`, field, value)
+            )
+              values[v.key] = value;
+          } else
             ctx.error(
               v.value,
               "invalid-value",

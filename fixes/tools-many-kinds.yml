@@ -1,0 +1,8 @@
+id: tools-many-kinds
+title: An app with the assistant and some thirty kinds of record or more failed its own type check.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/tools.ts]
+migration: none

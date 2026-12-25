@@ -88,7 +88,6 @@ export function claudeCode(model?: string, limit = ANSWER_LIMIT): Provider {
     name: "claude-code",
     tier: "frontier",
     location: "elsewhere",
-    price: { input: 0, output: 0 },
     async complete({ system, user, schema }) {
       const dir = scratchDir("smithable-claude-");
       try {
@@ -164,7 +163,9 @@ export function answerOf(
       (u.cache_creation_input_tokens ?? 0) +
       (u.cache_read_input_tokens ?? 0),
     outputTokens: u.output_tokens ?? 0,
-    cost: { amount: result.total_cost_usd ?? 0, currency: "USD" },
+    ...(result.total_cost_usd === undefined
+      ? {}
+      : { cost: { amount: result.total_cost_usd, currency: "USD" as const } }),
   };
   const subtype = result.subtype ?? "success";
   const failed = result.is_error === true || subtype !== "success";

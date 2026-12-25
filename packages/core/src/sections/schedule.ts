@@ -2,7 +2,7 @@
 // time (`schedule`: weekly hours, breaks, a gap, records of time away) and a model whose records
 // take that time (`occupies`: a resource, a start, a length, while a condition holds).
 import { isMap, isSeq, type ParsedNode } from "yaml";
-import { followRenamed, lostValues, readCondition } from "../condition.js";
+import { conditionProblem, followRenamed, lostValues, readCondition } from "../condition.js";
 import {
   checkKeys,
   mapEntries,
@@ -423,10 +423,10 @@ function checkOccupies(ctx: ParseContext, models: ModelIR[], model: ModelIR): un
       `"duration" must be a whole-number field of ${model.name}, or of a record it refers to ("service.minutes").`,
     );
   for (const [name, wanted] of Object.entries(occupies.while ?? {}))
-    if (!conditionFits(model, name, wanted))
-      return fail(
-        `"while": "${name}" must be a choice field of ${model.name} with one of its values (or a list of them), or a yes/no field with true or false.`,
-      );
+    if (!conditionFits(model, name, wanted)) {
+      const { message, hint } = conditionProblem(model, name, wanted, `"while"`);
+      return fail(message, hint);
+    }
   if (!occupies.cancel) return;
   // The owner's Cancel sets the one choice field of `while` to a value outside it.
   const choices = Object.keys(occupies.while ?? {}).filter(

@@ -68,3 +68,8 @@ test("a success envelope from a run stopped by a signal says the signal", () => 
     answerOf(null, envelope({ subtype: "success", result: "ok" }), undefined, "SIGTERM"),
   ).toThrow(expect.objectContaining({ reason: "stopped by SIGTERM" }));
 });
+
+test("a run that reports no cost has none, never zero", () => {
+  const answer = answerOf(0, envelope({ subtype: "success", total_cost_usd: undefined }));
+  expect(answer).not.toHaveProperty("cost");
+});

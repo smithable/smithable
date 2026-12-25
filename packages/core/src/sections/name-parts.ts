@@ -45,7 +45,7 @@ export function readNamePart(
   if (!field)
     return {
       code: "unknown-field",
-      problem: `${model.name} has no field "${first}".`,
+      problem: `${model.name} has no field named "${first}".`,
       hint: didYouMean(first, candidates(model)),
     };
   if (second === undefined) {
@@ -68,7 +68,7 @@ export function readNamePart(
   if (!target)
     return {
       code: "unknown-field",
-      problem: `${other.name} has no field "${second}".`,
+      problem: `${other.name} has no field named "${second}".`,
       hint: didYouMean(
         second,
         candidates(other).filter(

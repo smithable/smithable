@@ -2,6 +2,7 @@ import { isScalar, LineCounter, type ParsedNode, parseDocument, visit } from "ya
 import { advise } from "./advice.js";
 import { checkKeys, mapEntries, type NameReference, ParseContext, TAKEN_NAME } from "./context.js";
 import { type Diagnostic, hasErrors } from "./diagnostics.js";
+import { reportOtherVersion } from "./format-version.js";
 import type { SpecIR } from "./ir.js";
 import { applyPlugins, type PluginAdditions, type SpecPlugin } from "./plugin.js";
 import type { SpecSection } from "./section.js";
@@ -103,7 +104,13 @@ export function validateSpec(file: SpecFile, options: ValidateOptions = {}): Val
     ? (version.value.source ?? String(version.value.value))
     : "";
   if (versionText !== SPEC_VERSION) {
-    reportVersion(ctx, version.value, versionText);
+    const codes = { old: "old-version", newer: "new-version" };
+    if (!reportOtherVersion(ctx, version.value, "spec", versionText, SPEC_VERSION, codes))
+      ctx.error(
+        version.value,
+        "invalid-version",
+        `The spec version must look like ${SPEC_VERSION}.`,
+      );
     return done();
   }
 
@@ -154,32 +161,6 @@ export function validateSpec(file: SpecFile, options: ValidateOptions = {}): Val
     return { ...(errors.every((d) => d.code === TAKEN_NAME) ? { readable: ir } : {}), ...done() };
   advise(ctx, ir);
   return { ir, ...done() };
-}
-
-function reportVersion(ctx: ParseContext, at: ParsedNode | null, found: string): void {
-  if (!/^\d+\.\d+$/.test(found)) {
-    ctx.error(at, "invalid-version", `The spec version must look like ${SPEC_VERSION}.`);
-  } else if (compareVersions(found, SPEC_VERSION) < 0) {
-    ctx.error(
-      at,
-      "old-version",
-      `This spec uses format version ${found}; this Smithable reads ${SPEC_VERSION}.`,
-      "Run `smithable upgrade` to migrate the spec.",
-    );
-  } else {
-    ctx.error(
-      at,
-      "new-version",
-      `This spec uses format version ${found}, which is newer than this Smithable supports (${SPEC_VERSION}).`,
-      "Update Smithable.",
-    );
-  }
-}
-
-export function compareVersions(a: string, b: string): number {
-  const [aMajor = 0, aMinor = 0] = a.split(".").map(Number);
-  const [bMajor = 0, bMinor = 0] = b.split(".").map(Number);
-  return aMajor - bMajor || aMinor - bMinor;
 }
 
 /** Anchors, aliases and tags make specs hard to read and unsafe to edit with operations. */

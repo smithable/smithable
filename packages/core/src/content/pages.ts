@@ -95,7 +95,7 @@ export function readPage(
       continue;
     }
     if (entry.key === "fields" && calculatorFields) {
-      result.fields = readFieldTexts(ctx, entry.value, `the fields of ${where}`, calculatorFields);
+      result.fields = readFieldTexts(ctx, entry.value, where, calculatorFields);
       continue;
     }
     if (
@@ -246,12 +246,7 @@ export function readPage(
         ? page.pattern.sections.find((s) => s.name === entry.key)?.calculator?.fields
         : undefined;
     if (fields && sectionFields)
-      section.fields = readFieldTexts(
-        ctx,
-        fields.value,
-        `the fields of ${partWhere}`,
-        sectionFields,
-      );
+      section.fields = readFieldTexts(ctx, fields.value, partWhere, sectionFields);
     const items = known.find((e) => e.key === "items");
     if (items && rules.items) {
       section.items = readItems(ctx, items.value, partWhere, rules.items);
@@ -320,14 +315,17 @@ function readFieldTexts(
   for (const field of named(
     ctx,
     node,
-    where,
+    `the fields of ${where}`,
     fields.map((f) => f.name),
     "field",
+    `The calculator of ${where}`,
   )) {
-    result[field.key] = readTexts(ctx, field.value, `field "${field.key}" of ${where}`, [
-      "label",
-      "help",
-    ]);
+    result[field.key] = readTexts(
+      ctx,
+      field.value,
+      `field "${field.key}" of the fields of ${where}`,
+      ["label", "help"],
+    );
   }
   return result;
 }

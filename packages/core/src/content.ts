@@ -4,6 +4,7 @@ import type { AuthIR } from "./auth.js";
 import "./confirm-text.js";
 import { checkKeys, mapEntries, ParseContext, readString } from "./context.js";
 import { type Diagnostic, hasErrors } from "./diagnostics.js";
+import { reportOtherVersion } from "./format-version.js";
 import { initialsForm } from "./initials.js";
 import "./ir.js";
 import type { SpecIR } from "./ir.js";
@@ -309,11 +310,13 @@ export function validateContent(
     ? (version.value.source ?? String(version.value.value))
     : undefined;
   if (versionText !== CONTENT_VERSION) {
-    ctx.error(
-      version?.value ?? root,
-      "invalid-version",
-      `The content file must start with "smithableContent: ${CONTENT_VERSION}".`,
-    );
+    const at = version?.value ?? root;
+    if (!reportOtherVersion(ctx, at, "content file", versionText, CONTENT_VERSION))
+      ctx.error(
+        at,
+        "invalid-version",
+        `The content file must start with "smithableContent: ${CONTENT_VERSION}".`,
+      );
     return done();
   }
   const known = checkKeys(ctx, entries, "smithable.content.yml", {

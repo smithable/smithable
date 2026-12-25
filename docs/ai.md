@@ -56,7 +56,7 @@ export SMITHABLE_MODEL_STRONGER_LOCATION=eu   # or elsewhere
 
 The AI policy is checked for that model by itself. Under any policy but `best-available`, a stronger model that is not named, or whose location is not said, is never asked: the header is not sent. An `allow:` list names that model too, beside the provider: `allow:smithable,mistral-large-latest`.
 
-Without `SMITHABLE_MODEL_PRICE`, a Mistral model Smithable knows (`mistral-small`, `mistral-medium`, `mistral-large`) is counted at Mistral's list price, in dollars; any other model costs nothing in the change trace. The trace shows the tokens in and out and their cost.
+Without `SMITHABLE_MODEL_PRICE`, a Mistral model Smithable knows (`mistral-small`, `mistral-medium`, `mistral-large`) is counted at Mistral's list price, in dollars; any other hosted model's cost is said as unknown, never as nothing. A local model costs nothing. The trace shows the tokens in and out and their cost.
 
 For the benchmarks and tests, `SMITHABLE_LLM_CACHE=<folder>` keeps each answer by its request (the model, the instructions, the text and the answer's schema) and answers the same request again from the folder, for nothing. It is never on unless set. A kept answer is not asked again when the model behind a name such as `mistral-medium-latest` changes: empty the folder after a model update. The folder also keeps what was asked (`requests/`, the long instructions once in `parts/`). `SMITHABLE_LLM_REPLAY=1` answers only from the folder and asks no model; `SMITHABLE_LLM_REPLAY=loose` also answers a request whose instructions changed since by the answer kept for the same model and text, which tests what runs after the model but never the model itself.
 
@@ -193,4 +193,4 @@ A request worded like an everyday change ("Customers should have a phone number"
 
 A question about the app ("who can delete orders?", "is the schedule public?", "what is a customer?") is answered rather than applied: the common shapes from the spec itself without a model, the rest by the cheapest allowed model in a few sentences.
 
-What each request used (tier, model, tokens, cost) is shown before you confirm, recorded in the change's commit and shown in Studio's change trace. Context sizes and usage are logged locally to `data/.smithable/token-log.jsonl`, never sent anywhere.
+What each request used (tier, model, tokens, cost, or that the cost is unknown) is shown before you confirm, recorded in the change's commit and shown in Studio's change trace. Context sizes and usage are logged locally to `data/.smithable/token-log.jsonl`, never sent anywhere.

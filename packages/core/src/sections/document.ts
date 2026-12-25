@@ -147,7 +147,7 @@ function checkFields(
       ctx.error(
         at,
         "invalid-document",
-        `${what} names "${name}", which is no field of ${model.name}.`,
+        `${what}: ${model.name} has no field named "${name}".`,
         didYouMean(
           name,
           model.fields.map((x) => x.name),
@@ -224,7 +224,15 @@ export function readDocument(
       ctx.error(
         note.value,
         "invalid-document",
-        `"note" of ${where} is one text field of ${model.name}${f ? `; ${name} is not text` : `, and it has no field "${name}"`}.`,
+        f
+          ? `"note" of ${where} is one text field of ${model.name}; ${name} is not text.`
+          : `"note" of ${where}: ${model.name} has no field named "${name}".`,
+        f
+          ? undefined
+          : didYouMean(
+              name,
+              model.fields.map((x) => x.name),
+            ),
       );
     else if (
       name !== undefined &&

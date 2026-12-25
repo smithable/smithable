@@ -1,0 +1,8 @@
+id: kit-keyboard-reader
+title: With a keyboard or a screen reader, choosing a record to merge into went on at the first arrow key, a stepper's buttons did not say their field, the focus was lost when Cancel booking asked, and required fields and the chosen payments filter were not told.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/MergeDialog.tsx, src/kit/FieldInput.tsx, src/kit/Combobox.tsx, src/kit/Reserve.tsx, src/kit/Slots.tsx, src/kit/ModelForm.tsx, src/kit/PaymentsPage.tsx, src/kit/Together.tsx]
+migration: none

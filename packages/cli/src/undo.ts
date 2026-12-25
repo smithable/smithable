@@ -24,6 +24,8 @@ import {
   discardChanges,
   git,
   gitRead,
+  HistoryError,
+  history,
   ownRepository,
   trailer,
   uncommitted,
@@ -87,6 +89,8 @@ const ANOTHER_CAME = "Another change came between. Review the newest change befo
 interface UndoFlags {
   check?: boolean;
   yes?: boolean;
+  /** Asked over MCP: a question names `confirm`, which an agent can answer, not --yes. */
+  mcp?: boolean;
   requirePreview?: boolean;
   confirmation?: string;
   onPreview?: (preview: UndoPreview) => void;
@@ -112,9 +116,7 @@ function importedRows(body: string): ImportedRows | undefined {
 
 /** The changes that are a person's own and not undone, newest first. */
 export function undoableChanges(dir: string): Change[] {
-  const log = git(dir, ["log", "--format=%H%x1f%s%x1f%b%x1e"])
-    .out.split("\x1e")
-    .filter((e) => e.trim());
+  const log = history(dir, ["--format=%H%x1f%s%x1f%b%x1e"]);
   const reverted = new Set<string>();
   const changes: Change[] = [];
   for (const entry of log) {
@@ -147,15 +149,13 @@ export function undoableChanges(dir: string): Change[] {
 export function numberedChanges(
   dir: string,
 ): { number: number; sha: string; subject: string; reverts?: string }[] {
-  return git(dir, ["log", "--format=%H%x1f%s%x1f%b%x1e"])
-    .out.split("\x1e")
-    .flatMap((entry) => {
-      const [sha = "", subject = "", body = ""] = entry.trim().split("\x1f");
-      const number = Number(trailer(body, "Smithable-Change"));
-      if (!number) return [];
-      const reverts = /This reverts commit ([0-9a-f]{40})/.exec(body)?.[1];
-      return [{ number, sha, subject, ...(reverts ? { reverts } : {}) }];
-    });
+  return history(dir, ["--format=%H%x1f%s%x1f%b%x1e"]).flatMap((entry) => {
+    const [sha = "", subject = "", body = ""] = entry.trim().split("\x1f");
+    const number = Number(trailer(body, "Smithable-Change"));
+    if (!number) return [];
+    const reverts = /This reverts commit ([0-9a-f]{40})/.exec(body)?.[1];
+    return [{ number, sha, subject, ...(reverts ? { reverts } : {}) }];
+  });
 }
 
 /**
@@ -392,6 +392,7 @@ async function undoChangeLocked(
     },
     {
       yes: flags.yes === true,
+      ...(flags.mcp ? { mcp: true } : {}),
       files: pictures.files.flatMap(({ path, bytes }) => (bytes ? [{ path, bytes }] : [])),
       ...(flags.outcome ? { outcome: flags.outcome } : {}),
     },
@@ -562,7 +563,14 @@ export async function undo(
       return result;
     });
   } catch (error) {
-    if (!(error instanceof ProjectBusyError || error instanceof ProjectLockError)) throw error;
+    if (
+      !(
+        error instanceof ProjectBusyError ||
+        error instanceof ProjectLockError ||
+        error instanceof HistoryError
+      )
+    )
+      throw error;
     io.err(`${error.message}\n`);
     return 1;
   }
@@ -668,7 +676,9 @@ async function undoLocked(
   ) {
     if (flags.outcome)
       Object.assign(flags.outcome, { needsConfirm: true, summary: preview.warning });
-    io.err(`${preview.warning}\nRun again with --yes to undo anyway.\n`);
+    io.err(
+      `${preview.warning}\nRun again with ${flags.mcp ? "confirm: true" : "--yes"} to undo anyway.\n`,
+    );
     return 1;
   }
   const touched = git(dir, ["show", "--name-only", "--format=", target.sha]).out.split("\n");

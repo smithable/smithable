@@ -86,7 +86,8 @@ export async function runDev(dir: string, io: Io, open: boolean): Promise<number
   void passOn(server.stdout.setEncoding("utf8"), io, (port, address) => {
     if (open) void waitThenOpen(io, port, address, running);
   });
-  return new Promise((resolve) => server.on("exit", (status) => resolve(status ?? 0)));
+  // No status: a signal ended the server, so it did not end well.
+  return new Promise((resolve) => server.on("exit", (status) => resolve(status ?? 1)));
 }
 
 /**
