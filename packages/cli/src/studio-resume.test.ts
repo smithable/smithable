@@ -107,7 +107,7 @@ beforeAll(async () => {
     asked++;
     let body = "";
     for await (const part of req) body += part;
-    if (!body.includes("our volunteers")) return;
+    // Only the questions about a description that names a form ask for the senders.
     if (!body.includes("senders")) return;
     const message = { role: "assistant", content: JSON.stringify(senders) };
     res.setHeader("content-type", "application/json");
