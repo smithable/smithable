@@ -947,6 +947,7 @@ export async function applyAndCheckpoint(
     if (!commit.ok) return fail(`Could not commit the change: ${commit.out}`);
     committed = true;
     v.revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
+    if (flags.outcome) flags.outcome.change = v.revision;
     lap("commit");
     // Undo goes back through recent changes: their snapshots stay, older ones go.
     const recent = git(dir, [

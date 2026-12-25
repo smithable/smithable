@@ -1,7 +1,13 @@
 // Making, undoing and redoing changes, and applying an old version, one after the other.
 import { describeChange } from "@smithable/index";
 import { useRef } from "react";
-import { type ApplyVersionResult, api, type OperationEnvelope, type Project } from "./api";
+import {
+  type ApplyVersionResult,
+  api,
+  type OperationEnvelope,
+  type Project,
+  type TraceEntry,
+} from "./api";
 import type { Run } from "./builder/ChangeForms";
 import type { Spec } from "./engine";
 import type { OpenOld } from "./OldVersion";
@@ -20,7 +26,13 @@ export interface Pending {
   /** An undo of these changes that loses data, asked first like any change. */
   undo?: string[];
   undoConfirmation?: string;
+  /** The change the confirmation is for, when it is an undo of the newest. */
+  undoes?: string;
 }
+
+/** What goes ahead, on the button that answers a pending change. */
+export const anyway = (pending: Pending) =>
+  pending.undo || pending.undoConfirmation ? "Undo anyway" : "Apply anyway";
 
 /**
  * The task wrapped to run after every task wrapped before it with the same queue has settled,
@@ -64,7 +76,8 @@ export function useChanges({
       | {
           ok: boolean;
           text: string;
-          change?: boolean;
+          /** The change it tells of, which its Undo takes back. */
+          change?: string;
           report?: "offer";
           failure?: boolean;
           diagnostics?: PresentedDiagnostic[];
@@ -82,6 +95,14 @@ export function useChanges({
   // "Last change" covers the refusal.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
+  /** A change in the words the Changes window uses: the operation's where it has them, else its own. */
+  const said = (entry: TraceEntry) =>
+    (entry.operation && spec.ir
+      ? describeChange(entry.operation.op, entry.operation.args, spec.ir, spec.content)
+      : undefined) ?? entry.description;
+  /** The newest change that is still in place. */
+  const newest = (read?: Project) => read?.trace.find((e) => !e.undone && !e.isUndo);
+
   const applyVersion = inTurn(queue, async (commit: string, revision: string, plan: string) => {
     setBusy(true);
     try {
@@ -96,8 +117,12 @@ export function useChanges({
       }
       setVersionApply(undefined);
       if (old?.commit === commit) await backToCurrent(true);
-      await catchUp();
-      setMessage({ ok: true, text: "Applied the version.", change: true });
+      const last = newest(await catchUp());
+      setMessage({
+        ok: true,
+        text: "Applied the version.",
+        change: last?.operation?.op === "restoreVersion" ? last.id : undefined,
+      });
       reveal("change-applied");
     } finally {
       setApplyingVersion(false);
@@ -120,81 +145,91 @@ export function useChanges({
       const before = project?.trace[0]?.id;
       setBusy(true);
       setMessage(undefined);
-      let result: Awaited<ReturnType<typeof api.operation>>;
+      // Busy until the project is read again: an undo in between would work from the old one.
       try {
-        result = await api.operation(name, args, confirm ?? false, file, envelope);
+        const result = await api.operation(name, args, confirm ?? false, file, envelope);
+        if (result.confirmation) {
+          setPending({
+            name,
+            args,
+            file,
+            impact: result.confirmation.impact,
+            envelope: { ...envelope, confirmationDigest: result.confirmation.digest },
+          });
+          return false;
+        }
+        setPending(undefined);
+        if (result.ok) {
+          const last = (await catchUp(onRead))?.trace[0];
+          if (!fromGuide && last && !last.isUndo && !last.undone && last.id !== before)
+            reveal("change-applied");
+        }
+        // A change with nothing to make has no summary: its last line says so.
+        const summary = result.ok
+          ? (result.summary ??
+            result.output
+              .split("\n")
+              .filter((l) => l.trim())
+              .at(-1) ??
+            "Done.")
+          : plainRefusal(result.output);
+        // Said in the words the Changes window uses.
+        const plain =
+          result.ok && !result.unchanged && spec.ir
+            ? describeChange(name, args, spec.ir, spec.content)
+            : undefined;
+        setMessage({
+          ok: result.ok,
+          ...stoppedNotice(result, plain ?? summary),
+          change: result.ok && !result.unchanged ? result.change : undefined,
+          diagnostics: result.diagnostics,
+        });
+        return result.ok;
       } catch (error) {
+        // A question that was answered goes too: it would hide that its change failed.
+        setPending(undefined);
         setMessage({ ok: false, text: (error as Error).message, failure: true });
         return false;
       } finally {
         setBusy(false);
       }
-      if (result.confirmation) {
-        setPending({
-          name,
-          args,
-          file,
-          impact: result.confirmation.impact,
-          envelope: { ...envelope, confirmationDigest: result.confirmation.digest },
-        });
-        return false;
-      }
-      setPending(undefined);
-      if (result.ok) {
-        const last = (await catchUp(onRead))?.trace[0];
-        if (!fromGuide && last && !last.isUndo && !last.undone && last.id !== before)
-          reveal("change-applied");
-      }
-      // A change with nothing to make has no summary: its last line says so.
-      const summary = result.ok
-        ? (result.summary ??
-          result.output
-            .split("\n")
-            .filter((l) => l.trim())
-            .at(-1) ??
-          "Done.")
-        : plainRefusal(result.output);
-      // Said in the words the Changes window uses.
-      const plain =
-        result.ok && spec.ir ? describeChange(name, args, spec.ir, spec.content) : undefined;
-      setMessage({
-        ok: result.ok,
-        ...stoppedNotice(result, plain ?? summary),
-        change: result.ok,
-        diagnostics: result.diagnostics,
-      });
-      return result.ok;
     },
   );
 
-  const undo = inTurn(queue, async (confirmation?: string) => {
-    // What is undone: the newest change that is still in place.
-    const last = project?.trace.find((e) => !e.undone && !e.isUndo)?.operation;
-    const plain =
-      last && spec.ir ? describeChange(last.op, last.args, spec.ir, spec.content) : undefined;
+  /** Undoes the change shown (the newest, when none is named); the server refuses another. */
+  const undo = inTurn(queue, async (shown?: string, confirmation?: string) => {
+    const id = shown ?? newest(project)?.id;
+    const entry = project?.trace.find((e) => e.id === id);
     setBusy(true);
-    const result = await api.undo(confirmation).catch((e: Error) => ({
+    const result = await api.undo(id, confirmation).catch((e: Error) => ({
       ok: false,
       output: e.message,
       needsConfirm: false,
       undoPreview: undefined,
+      summary: undefined,
     }));
     if (result.needsConfirm && result.undoPreview) {
       setPending({
         name: "undo",
         args: {},
         impact: `Undo “${result.undoPreview.subject}”? ${result.undoPreview.warning}`,
+        undoes: result.undoPreview.change,
         undoConfirmation: result.undoPreview.confirmation,
       });
       setBusy(false);
       return;
     }
     setPending(undefined);
-    if (result.ok) await catchUp();
+    // Also after a refusal: another change may be the newest by now.
+    await catchUp();
     setBusy(false);
     setMessage({
       ok: result.ok,
-      text: result.ok && plain ? `Undid: ${plain}` : plainRefusal(result.output),
+      text: !result.ok
+        ? plainRefusal(result.output)
+        : entry
+          ? `Undid: ${said(entry)}`
+          : (result.summary ?? "Undid the change."),
     });
   });
 
@@ -206,7 +241,8 @@ export function useChanges({
     async (ids: string[], confirm?: boolean, confirmation?: string) => {
       setBusy(true);
       setMessage(undefined);
-      let said = "";
+      const undid: string[] = [];
+      let refused = "";
       let ok = true;
       for (const [at, id] of ids.entries()) {
         const entry = project?.trace.find((t) => t.id === id);
@@ -224,7 +260,7 @@ export function useChanges({
           setPending({
             name: "undo",
             args: {},
-            impact: result.undoPreview?.warning ?? result.summary ?? "",
+            impact: `${undid.length ? `Undid: ${undid.join("; ")}. ` : ""}${result.undoPreview?.warning ?? result.summary ?? ""}`,
             undo: ids.slice(at),
             undoConfirmation: result.undoPreview?.confirmation,
           });
@@ -232,22 +268,19 @@ export function useChanges({
           break;
         }
         if (!result.ok) {
-          said = plainRefusal(result.output);
+          refused = plainRefusal(result.output);
           ok = false;
           setPending(undefined);
           break;
         }
-        // In the Changes window's words: the operation's where it has them, else its own.
-        const plain =
-          (entry?.operation && spec.ir
-            ? describeChange(entry.operation.op, entry.operation.args, spec.ir, spec.content)
-            : undefined) ?? entry?.description;
-        said = `Undid: ${plain ?? "the change"}`;
+        undid.push(entry ? said(entry) : "the change");
       }
       if (ok) setPending(undefined);
       await catchUp();
       setBusy(false);
-      if (said) setMessage({ ok, text: said });
+      const done = undid.length ? `Undid: ${undid.join("; ")}` : "";
+      if (refused) setMessage({ ok, text: done ? `${done}. Not undone: ${refused}` : refused });
+      else if (ok && done) setMessage({ ok, text: done });
     },
   );
 
@@ -256,6 +289,7 @@ export function useChanges({
     const result = await api
       .redo()
       .catch((e: Error) => ({ ok: false, output: e.message, summary: undefined }));
+    if (result.ok) await catchUp();
     setBusy(false);
     setMessage({
       ok: result.ok,
