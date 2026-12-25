@@ -37,6 +37,7 @@ import { openWhen, settleOpen } from "./open-when";
 import { usePendingEdit } from "./pending-edit";
 import { ReferencePicker } from "./ReferencePicker";
 import { type CreateReference, ReferenceCreation } from "./reference-creation";
+import { sampleRecordsOf } from "./sample-records";
 
 export type { CreateReference } from "./reference-creation";
 
@@ -108,7 +109,8 @@ const Below = createContext<(path: Path) => React.ReactNode>(() => undefined);
 const Shape = createContext<(path: Path, value?: unknown) => React.ReactNode>(() => undefined);
 const Omitted = createContext<string[]>([]);
 const shapeOf =
-  (run: Run, file: EditableFile, ir: SpecIR | undefined) => (path: Path, value?: unknown) => {
+  (run: Run, file: EditableFile, ir: SpecIR | undefined, samples: Record<string, string>) =>
+  (path: Path, value?: unknown) => {
     const [first, model, third, name, key] = path;
     if (file === "smithable.yml" && ir && first === "timers" && path.length === 2) {
       const timer = ir.timers.find((item) => item.name === model);
@@ -237,7 +239,8 @@ const shapeOf =
     if (file !== "smithable.yml" || !ir || first !== "models" || third !== "fields")
       return undefined;
     if (!(path.length === 4 || (path.length === 5 && key === "type"))) return undefined;
-    const field = ir.models.find((m) => m.name === model)?.fields.find((f) => f.name === name);
+    const on = ir.models.find((m) => m.name === model);
+    const field = on?.fields.find((f) => f.name === name);
     if (!field || field.formula || (field.type.kind === "relation" && field.type.many))
       return undefined;
     return (
@@ -245,12 +248,17 @@ const shapeOf =
         key={`${String(model)}.${String(name)}`}
         field={field}
         models={ir.models.map((m) => m.name)}
-        run={(type, renames) =>
+        // A sample record that names its owner (`owner: Maja`) has a value in the owner's field.
+        samples={sampleRecordsOf(samples, String(model)).filter(
+          (row) => on?.ownedBy !== name || !row.owner,
+        )}
+        run={(type, renames, forSamples) =>
           run("changeField", {
             model: String(model),
             field: String(name),
             type,
             ...(renames.length ? { renames } : {}),
+            ...(forSamples ? { samples: forSamples } : {}),
           })
         }
         rule={(unique) =>
@@ -302,6 +310,7 @@ export function SpecForm({
   omit = [],
   omitEntry,
   createReference,
+  samples = {},
 }: {
   files: Project["files"];
   run: Run;
@@ -320,6 +329,8 @@ export function SpecForm({
   omit?: string[];
   omitEntry?: (path: Path) => boolean;
   createReference?: CreateReference;
+  /** Each model's sample records file (samples/<Model>.yml), as text. */
+  samples?: Record<string, string>;
 }) {
   const hostedCreation = useContext(ReferenceCreation);
   // The entries rebuilt in this commit have taken over how the old ones were left.
@@ -348,7 +359,7 @@ export function SpecForm({
               <Choices.Provider value={choicesOf(files, file)}>
                 <Narrowed.Provider value={narrowedOf(files, file)}>
                   <Renamer.Provider value={renamerOf(run, file)}>
-                    <Shape.Provider value={shapeOf(run, file, ir)}>
+                    <Shape.Provider value={shapeOf(run, file, ir, samples)}>
                       <Opened.Provider value={open}>
                         <OpenScope.Provider value={`${scope}:${file}`}>
                           <Tools.Provider value={tools ?? (() => undefined)}>
