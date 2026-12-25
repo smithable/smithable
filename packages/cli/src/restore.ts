@@ -15,7 +15,6 @@ import {
   typeKey,
   validateAuth,
   validateKept,
-  validateSpec,
   YamlEditor,
   type YamlValue,
 } from "@smithable/core";
@@ -37,6 +36,7 @@ import { loadPlugins } from "./plugins.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutationSync } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
 import { mayBeAnother, noteChange, type Remade, stepsDone } from "./recorded-steps.js";
+import { specOf } from "./spec-of.js";
 import { trashGoes } from "./trash-off.js";
 
 /**
@@ -182,12 +182,12 @@ function planned(dir: string, change: string): RestorePlan | string {
     return `This version does not fit the app as it is today:\n${problems.map((p) => `  ${p}`).join("\n")}`;
 
   const plugins = loadPlugins(dir);
-  const spec = (text: string | undefined) =>
-    text
-      ? (validateSpec({ path: SPEC_FILES.spec, text }, { plugins }).ir as SpecIR | undefined)
-      : undefined;
-  const today = spec(now[SPEC_FILES.spec]);
-  const target = spec(wanted[SPEC_FILES.spec]);
+  const read = (all: typeof wanted) => {
+    const spec = all[SPEC_FILES.spec];
+    return spec ? specOf({ spec, auth: all[SPEC_FILES.auth], plugins }) : undefined;
+  };
+  const today = read(now);
+  const target = read(wanted);
   if (!today || !target) return "This version does not fit the app as it is today.";
   const renames = recordedRenames(dir, version.sha, today, target);
   if (renames.unresolved) return UNFOLLOWED;
