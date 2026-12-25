@@ -13720,6 +13720,12 @@ test("the session cookie's name and attributes", async () => {
         },
       );
 
+    if (example === "crm")
+      step(
+        "a field, a kind of record, a trash and a type taken away and undone before they are published: the published app keeps every value",
+        () => undoneBeforePublished(dir),
+      );
+
     if (example === "status") await analyticsFlow(dir, port);
     step("regenerating changes nothing", () => {
       const out = run("node", [cli, "generate", dir], repo);
@@ -13743,6 +13749,60 @@ test("the session cookie's name and attributes", async () => {
     }
     // Continue with the next example.
   }
+}
+
+/** Every record of a database but the list of its migrations, whatever the order of its columns. */
+function allRecords(dir, file) {
+  const code = `const db=new(require("better-sqlite3"))(${JSON.stringify(file)});
+    const tables=db.prepare("select name from sqlite_master where type='table' and name not like 'sqlite_%' and name<>'__drizzle_migrations' order by name").pluck().all();
+    console.log(JSON.stringify(tables.map(t=>[t,db.prepare('select * from "'+t+'" order by rowid').all().map(r=>Object.entries(r).sort(([a],[b])=>a<b?-1:1))])))`;
+  return run("node", ["-e", code], dir).trim();
+}
+
+/**
+ * Changes that take values away, each undone at once, against a published app that had none of them
+ * (its database is a copy of the project's): its next start runs none of the pairs and every record
+ * is as it was, in the project too. The project is left as it was found.
+ */
+function undoneBeforePublished(dir) {
+  const ok = (result) => {
+    if (result.code !== 0) throw new Error(result.out);
+  };
+  const live = mkdtempSync(join(tmpdir(), "smithable-live-"));
+  const own = "data/db/app.db";
+  const published = join(live, "db/app.db");
+  try {
+    writeFileSync(join(live, "keepsakes.csv"), "Title,Place\nA ring,Box\nA letter,3\n");
+    const without = readFileSync(join(dir, "smithable.yml"), "utf8");
+    ok(smithable(dir, "op", "addModel", "Keepsake", "title=string!", "place=string"));
+    ok(smithable(dir, "op", "importRecords", "Keepsake", "--from", join(live, "keepsakes.csv")));
+    const code = `const db=new(require("better-sqlite3"))(${JSON.stringify(own)});
+      db.exec("update customers set notes='kept'");
+      db.exec("update keepsakes set title=title||'!'");
+      db.exec("insert into customers (name, created_at, updated_at, deleted_at) values ('In the trash', unixepoch(), unixepoch(), unixepoch())");
+      db.exec("vacuum into '${published}'")`;
+    mkdirSync(join(live, "db"));
+    run("node", ["-e", code], dir);
+    const [before, mine] = [allRecords(dir, published), allRecords(dir, own)];
+    for (const change of [
+      ["removeField", "Customer", "notes"],
+      ["editSpec", without],
+      ["setTrash", "Customer", "false"],
+      ["changeField", "Keepsake", "place", "int"],
+    ]) {
+      ok(smithable(dir, "op", ...change, "--yes"));
+      if (allRecords(dir, own) === mine) throw new Error(`${change[0]} took nothing away`);
+      ok(smithable(dir, "undo", "--yes"));
+      if (allRecords(dir, own) !== mine)
+        throw new Error(`the project's records changed: ${change[0]}`);
+    }
+    run("pnpm", ["exec", "tsx", "src/db/index.ts"], dir, { DATA_DIR: live });
+    if (allRecords(dir, published) !== before)
+      throw new Error("the published app's records changed");
+  } finally {
+    rmSync(live, { recursive: true, force: true });
+  }
+  for (const _ of ["the import", "the model"]) ok(smithable(dir, "undo", "--yes"));
 }
 
 /**
