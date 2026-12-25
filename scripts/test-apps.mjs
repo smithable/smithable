@@ -2103,7 +2103,11 @@ async function kioskFlow(dir, base) {
       throw new Error(`the customer's text has a link: ${JSON.stringify(toCustomer)}`);
     // Each row's buttons say whose row it is, and a click beside its checkbox ticks it.
     const orderRow = page.getByRole("row", { name: /Pia Wall/ });
-    const told = await orderRow.getByRole("button").first().getAttribute("aria-description");
+    const told = await orderRow
+      .locator('[data-part="row-actions"]')
+      .getByRole("button")
+      .first()
+      .getAttribute("aria-description");
     if (!told?.startsWith("Pia Wall")) throw new Error(`the row's button is described by ${told}`);
     const tick = orderRow.getByRole("checkbox");
     const around = await orderRow.locator("td").first().boundingBox();
