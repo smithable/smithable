@@ -9,6 +9,7 @@ type Props = Record<string, unknown>;
 type Element = { type: unknown; props: Props };
 
 vi.mock("react", () => ({
+  createContext: (value: unknown) => ({ value }),
   useState: (initial?: unknown) => [initial, () => {}],
   useRef: (current: unknown) => ({ current }),
   useEffect: () => {},

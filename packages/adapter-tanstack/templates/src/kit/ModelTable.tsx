@@ -30,6 +30,7 @@ import { pictureSet, versioned } from "./file-address";
 import { displayValue, formatValue, numberText } from "./format";
 import { MoreOnScroll } from "./MoreOnScroll";
 import { type AppUi, editorMarker, type RecordFieldUi, type RecordUi, type Row } from "./model";
+import { RowName } from "./Overflow";
 import { PictureDialog } from "./PictureDialog";
 import { refusalText } from "./refusal";
 import { windowMark } from "./show-window";
@@ -390,6 +391,24 @@ export function ModelTable<R extends Row>({
   const date = others.find((f) => f.kind === "date" || f.kind === "datetime");
   const secondary = others.find((f) => f !== status && f !== amount && f !== date);
   const description = ui.fields.find((f) => f.name === ui.descriptionField);
+  // Where a row does not open, its card is all a phone shows: every other column too, each with its
+  // label, and the field under a column's value as one of its own.
+  const told = [
+    title,
+    status,
+    amount,
+    date,
+    secondary,
+    secondary && second(secondary),
+    description,
+  ];
+  const rest =
+    onOpen || href
+      ? []
+      : [...new Set(columns.flatMap((f) => [f, second(f) ?? f]))].filter(
+          (f) =>
+            !told.includes(f) && !said.includes(f.name) && !(view === "cards" && f === coverField),
+        );
   // A picture's address; for several pictures, the cover's (the first). With its smaller copies
   // as a srcset, so a thumbnail or a card loads no more than it shows.
   const pictureAt = (field: RecordFieldUi<R>, row: R) => {
@@ -507,9 +526,15 @@ export function ModelTable<R extends Row>({
       children
     );
   };
-  // A record's checkbox; shift-click sets the range from the last one clicked to its state. On a
-  // card its label is the 44 by 44 a finger needs, and the box keeps its size.
-  const check = (row: R, index: number, size = "size-4", target = "contents") =>
+  // A record's checkbox; shift-click sets the range from the last one clicked to its state. Its label
+  // is what is hit, and the box keeps its size: in a table the whole cell, above the row's own link,
+  // so a near miss never opens the record; on a card the 44 by 44 a finger needs.
+  const check = (
+    row: R,
+    index: number,
+    size = "size-4",
+    target = "absolute inset-0 z-10 flex cursor-pointer items-center px-cell",
+  ) =>
     selection && (
       <label className={target}>
         <input
@@ -684,9 +709,23 @@ export function ModelTable<R extends Row>({
                   onOpen && <ChevronRight aria-hidden className="mt-0.5 size-5 shrink-0" />
                 )}
               </div>
+              {rest.length > 0 && (
+                // Not in a hero's picture of a list (Landing's stage), which is there to be looked at.
+                <dl
+                  data-part="card-fields"
+                  className="space-y-1 text-sm in-data-[part=stage]:hidden"
+                >
+                  {rest.map((field) => (
+                    <div key={field.name} className="flex items-baseline justify-between gap-3">
+                      <dt className="shrink-0 text-muted-foreground">{field.label}</dt>
+                      <dd className="min-w-0 break-words text-right">{cell(field, row)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
               {rowActions && (
                 <div data-part="row-actions" className="relative z-10 flex flex-wrap gap-2">
-                  {rowActions(row)}
+                  <RowName value={nameOf(row)}>{rowActions(row)}</RowName>
                 </div>
               )}
               {thread && (
@@ -803,9 +842,10 @@ export function ModelTable<R extends Row>({
                   data-state={selection?.ids.has(row.id) ? "selected" : undefined}
                   className={onOpen ? "relative cursor-pointer" : undefined}
                 >
-                  {selection && <TableCell className="py-0">{check(row, index)}</TableCell>}
+                  {selection && <TableCell className="relative">{check(row, index)}</TableCell>}
                   {columns.map((field) => (
-                    <TableCell
+                    <RowCell
+                      names={field === title}
                       key={field.name}
                       data-part="cell"
                       data-field={field.name}
@@ -831,7 +871,7 @@ export function ModelTable<R extends Row>({
                       ) : (
                         stacked(field, row)
                       )}
-                    </TableCell>
+                    </RowCell>
                   ))}
                   {thread && <TableCell>{messages(row)}</TableCell>}
                   {saved && <TableCell className="py-0">{heart(row)}</TableCell>}
@@ -844,7 +884,7 @@ export function ModelTable<R extends Row>({
                       className="sticky right-0 z-10 w-px bg-card py-2 shadow-[-8px_0_8px_-8px_rgb(0_0_0/0.3)]"
                     >
                       <div className="flex items-center justify-end gap-2 whitespace-nowrap">
-                        {rowActions(row)}
+                        <RowName value={nameOf(row)}>{rowActions(row)}</RowName>
                       </div>
                     </TableCell>
                   )}
@@ -994,6 +1034,17 @@ function ExportCsv<R extends Row>({
       </Button>
     </div>
   );
+}
+
+/** A row's cell; the one that names the record heads the row, so the others are read with its name. */
+function RowCell({
+  names,
+  className,
+  ...props
+}: React.ComponentProps<"th"> & React.ComponentProps<"td"> & { names: boolean }) {
+  if (!names) return <TableCell className={className} {...props} />;
+  const look = "h-row px-cell py-2 text-left align-middle font-normal"; // as TableCell
+  return <th scope="row" className={cn(look, className)} {...props} />;
 }
 
 function numeric(kind: string): boolean {

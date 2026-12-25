@@ -489,7 +489,7 @@
     text-transform: var(--heading-case, none);
     letter-spacing: var(--wordmark-tracking, -0.02em);
   }
-  [data-kit="model-table"] td {
+  [data-kit="model-table"] tbody :is(th, td) {
     font-variant-numeric: var(--table-numbers, normal);
   }
   [data-kit="model-table"] tbody tr {

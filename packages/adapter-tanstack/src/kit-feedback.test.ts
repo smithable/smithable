@@ -25,6 +25,8 @@ vi.mock("react", () => {
     ];
   }
   return {
+    createContext: (value: unknown) => ({ value }),
+    useContext: (context: { value: unknown }) => context.value,
     useState,
     useRef: (initial: unknown) => useState(() => ({ current: initial }))[0],
     useId: () => "kit-test-list",
