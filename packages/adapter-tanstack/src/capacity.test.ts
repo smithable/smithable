@@ -371,3 +371,48 @@ test("a record that comes back or moves with a merge takes its place as a new on
   // Without a trash or a merge no record comes back, and nothing of it is generated.
   expect(file("src/generated/booking.server.ts")).not.toContain("checkPlace");
 });
+
+test("a new record that the where does not count takes no place; one that it counts by default does", () => {
+  const booking = file("src/generated/booking.server.ts");
+  const create = booking.slice(
+    booking.indexOf("  checkCreate("),
+    booking.indexOf("  checkUpdate("),
+  );
+  // The status left out is its default, the counted one.
+  expect(create).toMatch(
+    /const r: Record<string, unknown> = \{ status: "confirmed", .*\};\n +if \(r\.status === "confirmed"\) \{\n +const taken = /,
+  );
+});
+
+test("a booking that needs more than its place is booked in its form, with the place filled in", () => {
+  const make = (text: string) =>
+    generateApp(validateSpec({ path: "smithable.yml", text }).ir as SpecIR, {
+      smithableVersion: "0.0.0",
+      auth: validateAuth(
+        {
+          path: "smithable.auth.yml",
+          text: `smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: private\n`,
+        },
+        validateSpec({ path: "smithable.yml", text }).ir as SpecIR,
+      ).auth as AuthIR,
+      content: emptyContent(),
+    });
+  const child = spec
+    .replace("models:\n", "models:\n  Child:\n    fields:\n      name: string!\n")
+    .replace("      status: confirmed", "      child: Child!\n      status: confirmed")
+    .replace("pages:\n", "pages:\n  children: { crud: Child }\n");
+  const text = (files: ReturnType<typeof make>, path: string) =>
+    files.find((f) => f.path === path)?.content ?? "";
+  const asks = make(child);
+  const module = text(asks, "src/generated/booking.ts");
+  expect(module).not.toContain("reserveBooking");
+  expect(module).toContain('allows(pageAccess["bookings"], viewer)');
+  const page = asks.map((f) => f.content).find((c) => c.includes("<Reserve ")) ?? "";
+  expect(page).toContain("form={`/bookings/new?session=${row.id}`}");
+  expect(page).not.toContain("book={");
+  // Without a page to book on there is no button.
+  const none = make(child.replace("  bookings: { crud: Booking }\n", ""));
+  const bare = none.map((f) => f.content).find((c) => c.includes("<Reserve ")) ?? "";
+  expect(bare).toContain("<Reserve ");
+  expect(bare).not.toMatch(/ (book|form)=\{/);
+});

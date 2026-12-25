@@ -83,6 +83,7 @@ export function planImport(
     if (
       field.required &&
       field.default === undefined &&
+      !model.defaults?.[field.name] &&
       !field.requiredWhen &&
       !plan.columns.some((c) => c.field.name === field.name)
     )

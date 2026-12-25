@@ -126,7 +126,10 @@ export async function importRows(o: {
       const converted = convertCell(field, cells[at] ?? "", lookup, o.timeZone);
       if ("problem" in converted) problems.push({ line, column: name, message: converted.problem });
       // An empty cell leaves the field to its default.
-      else if (converted.value !== null || field.default === undefined)
+      else if (
+        converted.value !== null ||
+        !(field.default !== undefined || o.ui.defaults?.[field.name])
+      )
         values[field.name] = converted.value;
     }
     if (!problems.length) {

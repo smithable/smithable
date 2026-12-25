@@ -22,6 +22,7 @@ import {
   looseReferrers,
   type ModelIR,
   modelAccess,
+  type PageIR,
   type PatternOf,
   pageModel,
   reviewRoles,
@@ -83,6 +84,7 @@ import {
   hasFavorites,
   inert,
   inlineLists,
+  join,
   keyOf,
   lists,
   literal,
@@ -92,6 +94,7 @@ import {
   ownCondition,
   ownerKey,
   ownerOf,
+  parentRefs,
   references,
   relatedTitle,
   SCHEMA_IMPORT,
@@ -204,12 +207,14 @@ export function modelSchemaModule(model: ModelIR, t: Texts, auth: AuthIR): strin
   const byApp = storedFields(model)
     .filter((f) => f.byApp && !f.sequence)
     .map(dataKey);
+  // What the server fills when it is left out (a default worked out) may be left out here too.
+  const optional = [...new Set([...byApp, ...workedOut(model).map(dataKey)])];
   return `${HEADER}import { createInsertSchema } from "drizzle-zod";
 import ${/\bz\.(?!output)/.test(schema) ? "{ z }" : "type { z }"} from "zod";
 ${SCHEMA_IMPORT}
 ${schema.includes("w.") ? 'import { w } from "#/kit/words";\n' : ""}
 /** What a ${inert(n.label.toLowerCase())} may be given: a form's values and what the app fills (an action's set). */
-export const ${n.settable} = ${schema}.omit({ ${omitted.map((k) => `${k}: true`).join(", ")} })${byApp.length ? `.partial({ ${byApp.map((k) => `${k}: true`).join(", ")} })` : ""};
+export const ${n.settable} = ${schema}.omit({ ${omitted.map((k) => `${k}: true`).join(", ")} })${optional.length ? `.partial({ ${optional.map((k) => `${k}: true`).join(", ")} })` : ""};
 ${
   byApp.length
     ? `/** What a ${inert(n.label.toLowerCase())}'s form sends, checked: never what the app fills. */
@@ -390,6 +395,8 @@ export const ${n.windowOptions} = createServerFn().handler(async () => (${n.data
   const perModel = capacity && relationTarget(model, capacity.per, ir);
   const adds = addable(model, ir, [...threadLists(model, ir, ux), ...inlineLists(model, ir, ux)]);
   const perData = perModel && names(perModel, t).data;
+  const oneStep = !capacity || bookedInOneStep(model);
+  const formPage = oneStep ? undefined : bookingForm(model, ir)?.page;
   const reservation =
     capacity && perModel
       ? `
@@ -407,11 +414,13 @@ export const ${reserveNames(model).places} = createServerFn()
       closesAt: closesAt?.toISOString() ?? null,
       cancelUntilAt: cancelUntilAt?.toISOString() ?? null,
       mine: viewer ? ${n.data}.mine(viewer, id) : undefined,
-      canBook: allows(${n.access}.create, viewer),
+      canBook: allows(${n.access}.create, viewer)${formPage ? ` && allows(pageAccess[${JSON.stringify(formPage.id)}], viewer)` : ""},
       signedIn: viewer !== null,
     };
   });
-
+${
+  oneStep
+    ? `
 /** Takes a place in one step: the other fields have their defaults. */
 export const ${reserveNames(model).book} = createServerFn({ method: "POST" })
   .validator(z.number().int())
@@ -428,6 +437,8 @@ export const ${reserveNames(model).book} = createServerFn({ method: "POST" })
   );`
   }
 `
+    : ""
+}`
       : "";
   return `${HEADER}import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeaders } from "@tanstack/react-start/server";
@@ -444,9 +455,9 @@ ${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model
   .map((m) => `import { ${names(m, t).access} } from "./${kebab(m.name)}.server";\n`)
   .join(
     "",
-  )}import { writeAllowed } from "#/kit/limit";${ownerField ? '\nimport { userChoices } from "./user-choices.server";' : ""}
+  )}import { writeAllowed } from "#/kit/limit";${formPage ? '\nimport { pageAccess } from "./pages";' : ""}${ownerField ? '\nimport { userChoices } from "./user-choices.server";' : ""}
 import { currentViewer } from "#/lib/viewer.server";${referenced ? '\nimport { asPerson } from "#/kit/person-time.server";' : ""}
-import { ${n.schema}${capacity ? `, type ${n.values}` : ""} } from "./${kebab(model.name)}.schema";
+import { ${n.schema}${capacity && oneStep ? `, type ${n.values}` : ""} } from "./${kebab(model.name)}.schema";
 
 export type { ${n.settableValues}, ${n.values} } from "./${kebab(model.name)}.schema";
 
@@ -658,6 +669,19 @@ export function placesOn(model: ModelIR, ir: SpecIR): ModelIR | undefined {
   );
 }
 
+/** Whether a place is taken in one step: the record needs nothing but what the places are on. */
+const bookedInOneStep = (model: ModelIR) =>
+  mustGive(model).every((f) => f.name === model.capacity?.per);
+
+/** The form that books a place when the record needs more: its page, which fills in what it is on. */
+function bookingForm(model: ModelIR, ir: SpecIR): { page: PageIR; per: string } | undefined {
+  const per = model.capacity?.per;
+  const page = ir.pages.find((p) => p.pattern.kind === "crud" && pageModel(p) === model.name);
+  return per && page && parentRefs(model, ir).some((p) => p.field.name === per)
+    ? { page, per }
+    : undefined;
+}
+
 /**
  * The reservation block for a record of `model` (a session), when another model's capacity
  * counts places on it: its element, with `id` the record's id expression.
@@ -672,10 +696,17 @@ export function reserveElement(
   if (!booked) return undefined;
   const bn = names(booked, t);
   const r = reserveNames(booked);
-  add(bn.module, r.places, r.book, bn.remove);
+  const oneStep = bookedInOneStep(booked);
+  const form = oneStep ? undefined : bookingForm(booked, ir);
+  const book = oneStep
+    ? ` book={${r.book}}`
+    : form
+      ? ` form={\`${join(form.page.route, "new")}?${form.per}=\${${id}}\`}`
+      : "";
+  add(bn.module, r.places, ...(oneStep ? [r.book] : []), bn.remove);
   add("#/kit/Reserve", "Reserve");
   // The pages that show the block (a record's, a calendar's) import the app's settings already.
-  return `<Reserve id={${id}} load={${r.places}} book={${r.book}} cancel={${bn.remove}}${t.reserve(booked)} texts="models.${booked.name}.reserve" timeZone={app.timeZone} />`;
+  return `<Reserve id={${id}} load={${r.places}}${book} cancel={${bn.remove}}${t.reserve(booked)} texts="models.${booked.name}.reserve" timeZone={app.timeZone} />`;
 }
 
 /**
@@ -1106,7 +1137,10 @@ export function dataModule(
     .filter(
       (f) =>
         f.default !== undefined &&
-        (f.type.kind === "choice" || namesComputed || readsDefault.has(f.name)),
+        (f.type.kind === "choice" ||
+          namesComputed ||
+          readsDefault.has(f.name) ||
+          Object.hasOwn(capacity?.where ?? {}, f.name)),
     )
     .map((f) => `${f.name}: ${storedLiteral(f, f.default, ir.app.timezone)}, `)
     .join("");
@@ -3397,6 +3431,10 @@ const mustGive = (model: ModelIR) =>
       model.ownedBy !== f.name,
   );
 
+/** The required fields checkCreate fills when they are left out: their default is a formula. */
+const workedOut = (model: ModelIR) =>
+  model.fields.filter((f) => f.required && f.defaultFormula && !f.formula && !f.sequence);
+
 /** Values without those given as undefined: the write skips them, so the checks must too. */
 const withoutNothing = (values: string) =>
   `Object.fromEntries(Object.entries(${values}).filter(([, v]) => v !== undefined))`;
@@ -3533,7 +3571,19 @@ function writeChecksFunction(c: WriteChecksBlock): string {
   const paidFirst = model.heldByPayment
     ? `    if (!holds && !${makesUnpaid(n)}) throw new AccessDenied(viewer !== null, w.paidWhenMade(${JSON.stringify(n.label)}));\n`
     : "";
-  const createBody = `${paidFirst}${uploadFields.length ? "    values = checkFiles(viewer, values);\n" : ""}${refs.length ? (orderLine ? "    checkReferences(viewer, Object.fromEntries(Object.entries(values).filter(([k]) => !known.includes(k))) as typeof values);\n" : "    checkReferences(viewer, values);\n") : ""}${sideRule("values")}${createRules}${indent(`${capacityCheck()}${closedCheck}`)}${occ ? `\n    checkTime(tx, ${filled});` : ""}`;
+  // As a change does: a new record that the capacity's \`where\` does not count takes no place.
+  const placeCheck = capacity?.where
+    ? `
+      const r: Record<string, unknown> = ${filled};
+      if (${countedJs}) {${capacityCheck().replace(/\n {6}/g, "\n        ")}
+      }`
+    : capacityCheck();
+  // What it fills in, its type says too: the insert needs it.
+  const filledIn = workedOut(model).map((f) => JSON.stringify(dataKey(f)));
+  const made = filledIn.length
+    ? `${n.settableValues} & Required<Pick<${n.settableValues}, ${filledIn.join(" | ")}>>`
+    : n.settableValues;
+  const createBody = `${paidFirst}${uploadFields.length ? "    values = checkFiles(viewer, values);\n" : ""}${refs.length ? (orderLine ? "    checkReferences(viewer, Object.fromEntries(Object.entries(values).filter(([k]) => !known.includes(k))) as typeof values);\n" : "    checkReferences(viewer, values);\n") : ""}${sideRule("values")}${createRules}${indent(`${placeCheck}${closedCheck}`)}${occ ? `\n    checkTime(tx, ${filled});` : ""}`;
   const gives = mustGive(model).length > 0;
   // A person's default ME(): who makes the record, however it is made. The owner is the insert's.
   const mines = model.fields
@@ -3564,10 +3614,10 @@ function writeChecksFunction(c: WriteChecksBlock): string {
    * What a new ${inert(n.label.toLowerCase())} must pass, in the transaction that adds it (A 153): its files and
    * references, its rules, its capacity and time. create() and an action that adds one call it.${paidFirst ? "\n   * `holds`: the caller keeps it held until it is paid, or saw that it need not be." : ""}
    */
-  checkCreate(${capacity || occ ? "tx" : "_tx"}: Tx, ${createViewer ? "viewer" : "_viewer"}: Viewer | null, given: ${n.settableValues}${orderLine ? `, ${refs.length ? "known" : "_known"}: readonly string[] = []` : ""}${paidFirst ? ", holds = false" : ""}): ${n.settableValues} {
+  checkCreate(${capacity || occ ? "tx" : "_tx"}: Tx, ${createViewer ? "viewer" : "_viewer"}: Viewer | null, given: ${n.settableValues}${orderLine ? `, ${refs.length ? "known" : "_known"}: readonly string[] = []` : ""}${paidFirst ? ", holds = false" : ""}): ${made} {
     ${uploadFields.length || sideRule("values") ? "let" : "const"} values = ${mines.length ? `{ ...${given} }` : given};
 ${mines.map((k) => `    if (values.${k} === undefined) values.${k} = personOf(viewer);\n`).join("")}${createBody}${gives ? "\n    valueGiven(values, REQUIRED);" : ""}
-    return values;
+    return values${filledIn.length ? ` as ${made}` : ""};
   },
 
   /**
@@ -3790,7 +3840,8 @@ function insertFunction(c: InsertBlock): { insert: string; filledIn: string[] } 
       : `{ ...values, ${owner}: ownerFor(viewer, values.${owner})${set} }`;
   // A required field the app fills with no default (`app-field-unfilled`, a warning): an action, an
   // incoming entry or the person's own code gives it; a create without it is refused by the
-  // database, so only those keys are taken as given; the rest stay checked.
+  // database, so only those keys are taken as given, and those checkCreate filled; the rest stay checked.
+  const worked = workedOut(model);
   const unfilled = storedFields(model)
     .filter(
       (f) =>
@@ -3801,6 +3852,7 @@ function insertFunction(c: InsertBlock): { insert: string; filledIn: string[] } 
         !f.defaultFormula &&
         f.default === undefined,
     )
+    .concat(worked)
     .map(dataKey);
   const filled = unfilled.length
     ? `{ ...${given}, ${unfilled.map((k) => `${k}: values.${k} as NonNullable<typeof values.${k}>`).join(", ")} }`

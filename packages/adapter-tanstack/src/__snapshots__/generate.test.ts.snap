@@ -15206,8 +15206,8 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "b2c22461 kit",
+  "src/kit/import.server.ts": "e2620662 kit",
+  "src/kit/import.ts": "7aa63e07 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
@@ -24305,8 +24305,8 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/format.ts": "63cead3e kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
-  "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "b2c22461 kit",
+  "src/kit/import.server.ts": "e2620662 kit",
+  "src/kit/import.ts": "7aa63e07 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "481d4d49 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -41437,7 +41437,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/PictureInput.tsx": "3d24d820 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
-  "src/kit/Reserve.tsx": "9f736718 kit",
+  "src/kit/Reserve.tsx": "7705ff90 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
   "src/kit/SelectionBar.tsx": "d0d433b1 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
@@ -41471,8 +41471,8 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "b2c22461 kit",
+  "src/kit/import.server.ts": "e2620662 kit",
+  "src/kit/import.ts": "7aa63e07 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "481d4d49 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -50970,8 +50970,8 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/format.ts": "63cead3e kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
-  "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "b2c22461 kit",
+  "src/kit/import.server.ts": "e2620662 kit",
+  "src/kit/import.ts": "7aa63e07 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
@@ -57530,8 +57530,8 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/format.ts": "63cead3e kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
-  "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "b2c22461 kit",
+  "src/kit/import.server.ts": "e2620662 kit",
+  "src/kit/import.ts": "7aa63e07 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
@@ -61801,7 +61801,7 @@ import { w } from "#/kit/words";
 export const followUpSettable = createInsertSchema(schema.followUps, {
   dueOn: (s) => s.regex(/^\\d{4}-\\d{2}-\\d{2}$/, w.enterValidDate),
   note: (s) => s.max(10000, w.atMostCharacters(10000)),
-}).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true, deletedAt: true, deletedBy: true, deletedWith: true });
+}).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true, deletedAt: true, deletedBy: true, deletedWith: true }).partial({ dueOn: true });
 /** What a follow up's form sends, checked. */
 export const followUpSchema = followUpSettable;
 
@@ -61948,12 +61948,12 @@ export const followUpData = {
    * What a new follow up must pass, in the transaction that adds it (A 153): its files and
    * references, its rules, its capacity and time. create() and an action that adds one call it.
    */
-  checkCreate(_tx: Tx, viewer: Viewer | null, given: FollowUpSettable): FollowUpSettable {
+  checkCreate(_tx: Tx, viewer: Viewer | null, given: FollowUpSettable): FollowUpSettable & Required<Pick<FollowUpSettable, "dueOn">> {
     const values = withFormulaDefaults((Object.fromEntries(Object.entries(given).filter(([key]) => !["deletedAt","deletedBy","deletedWith"].includes(key))) as typeof given));
     checkReferences(viewer, values);
 
     valueGiven(values, REQUIRED);
-    return values;
+    return values as FollowUpSettable & Required<Pick<FollowUpSettable, "dueOn">>;
   },
 
   /**
@@ -62302,7 +62302,7 @@ export const followUpData = {
       row = db.transaction((tx) => {
         guard?.(tx);
         values = followUpData.checkCreate(tx, viewer, values);
-        const made = tx.insert(schema.followUps).values({ ...values, ownerId: personOf(viewer) }).returning().get();
+        const made = tx.insert(schema.followUps).values({ ...{ ...values, ownerId: personOf(viewer) }, dueOn: values.dueOn as NonNullable<typeof values.dueOn> }).returning().get();
         audit(tx, viewer, { action: "created", model: "FollowUp", record: made.id });
         return made;
       });
@@ -68466,8 +68466,8 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/follow-up.formulas.ts": "464cc51b generated",
   "src/generated/follow-up.import.server.ts": "2733d3b3 generated",
   "src/generated/follow-up.import.ts": "4e37c3a3 generated",
-  "src/generated/follow-up.schema.ts": "a4599e2b generated",
-  "src/generated/follow-up.server.ts": "1742e7d2 generated",
+  "src/generated/follow-up.schema.ts": "385016c4 generated",
+  "src/generated/follow-up.server.ts": "7f24c69e generated",
   "src/generated/follow-up.ts": "5c86f158 generated",
   "src/generated/hooks.ts": "9838f33f generated",
   "src/generated/icons.png.ts": "862ea077 generated",
@@ -68550,8 +68550,8 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "b2c22461 kit",
+  "src/kit/import.server.ts": "e2620662 kit",
+  "src/kit/import.ts": "7aa63e07 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
@@ -74187,7 +74187,7 @@ export const invoiceSettable = createInsertSchema(schema.invoices, {
   deliveryDate: (s) => s.regex(/^\\d{4}-\\d{2}-\\d{2}$/, w.enterValidDate),
   vatNote: (s) => s.max(10000, w.atMostCharacters(10000)),
   contract: z.object({ file: z.string().regex(/^invoice\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), generated: z.literal(true).optional(), receipt: z.string().max(64).optional() }).nullish(),
-}).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true }).partial({ status: true, sentAt: true });
+}).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true }).partial({ status: true, sentAt: true, issuedOn: true, dueOn: true });
 /** What a invoice's form sends, checked: never what the app fills. */
 export const invoiceSchema = invoiceSettable.omit({ status: true, sentAt: true });
 
@@ -74358,13 +74358,13 @@ export const invoiceData = {
    * What a new invoice must pass, in the transaction that adds it (A 153): its files and
    * references, its rules, its capacity and time. create() and an action that adds one call it.
    */
-  checkCreate(_tx: Tx, viewer: Viewer | null, given: InvoiceSettable): InvoiceSettable {
+  checkCreate(_tx: Tx, viewer: Viewer | null, given: InvoiceSettable): InvoiceSettable & Required<Pick<InvoiceSettable, "issuedOn" | "dueOn">> {
     let values = withFormulaDefaults(given);
     values = checkFiles(viewer, values);
     checkReferences(viewer, values);
 
     valueGiven(values, REQUIRED);
-    return values;
+    return values as InvoiceSettable & Required<Pick<InvoiceSettable, "issuedOn" | "dueOn">>;
   },
 
   /**
@@ -74736,7 +74736,7 @@ export const invoiceData = {
       row = db.transaction((tx) => {
         guard?.(tx);
         values = invoiceData.checkCreate(tx, viewer, values);
-        const made = tx.insert(schema.invoices).values({ ...values, ownerId: personOf(viewer) }).returning().get();
+        const made = tx.insert(schema.invoices).values({ ...{ ...values, ownerId: personOf(viewer) }, issuedOn: values.issuedOn as NonNullable<typeof values.issuedOn>, dueOn: values.dueOn as NonNullable<typeof values.dueOn> }).returning().get();
         audit(tx, viewer, { action: "created", model: "Invoice", record: made.id });
         outgoing(tx, viewer, "Invoice", "created", made);
         return made;
@@ -80012,8 +80012,8 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/invoice.formulas.ts": "ac175676 generated",
   "src/generated/invoice.import.server.ts": "6b9f8ed3 generated",
   "src/generated/invoice.import.ts": "972b2177 generated",
-  "src/generated/invoice.schema.ts": "cccbda8a generated",
-  "src/generated/invoice.server.ts": "7d73b601 generated",
+  "src/generated/invoice.schema.ts": "ba34c143 generated",
+  "src/generated/invoice.server.ts": "88be78f9 generated",
   "src/generated/invoice.ts": "cf661d8c generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "8a4f3007 generated",
@@ -80094,8 +80094,8 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "b2c22461 kit",
+  "src/kit/import.server.ts": "e2620662 kit",
+  "src/kit/import.ts": "7aa63e07 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "481d4d49 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -93121,8 +93121,8 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/hours.ts": "fac9ba0f kit",
-  "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "b2c22461 kit",
+  "src/kit/import.server.ts": "e2620662 kit",
+  "src/kit/import.ts": "7aa63e07 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "481d4d49 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -99201,8 +99201,8 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "b2c22461 kit",
+  "src/kit/import.server.ts": "e2620662 kit",
+  "src/kit/import.ts": "7aa63e07 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
@@ -107535,8 +107535,8 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/format.ts": "63cead3e kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
-  "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "b2c22461 kit",
+  "src/kit/import.server.ts": "e2620662 kit",
+  "src/kit/import.ts": "7aa63e07 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "481d4d49 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -108954,8 +108954,8 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/format.ts": "63cead3e kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
-  "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "b2c22461 kit",
+  "src/kit/import.server.ts": "e2620662 kit",
+  "src/kit/import.ts": "7aa63e07 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
@@ -110829,7 +110829,7 @@ export const itemSettable = createInsertSchema(schema.items, {
   picture: z.object({ file: z.string().regex(/^item\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^item\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() }).nullish(),
   link: z.url({ protocol: /^https?$/, error: w.enterValidUrl }).nullish(),
   addedOn: (s) => s.regex(/^\\d{4}-\\d{2}-\\d{2}$/, w.enterValidDate),
-}).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true });
+}).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true }).partial({ addedOn: true });
 /** What a item's form sends, checked. */
 export const itemSchema = itemSettable;
 
@@ -110942,12 +110942,12 @@ export const itemData = {
    * What a new item must pass, in the transaction that adds it (A 153): its files and
    * references, its rules, its capacity and time. create() and an action that adds one call it.
    */
-  checkCreate(_tx: Tx, viewer: Viewer | null, given: ItemSettable): ItemSettable {
+  checkCreate(_tx: Tx, viewer: Viewer | null, given: ItemSettable): ItemSettable & Required<Pick<ItemSettable, "addedOn">> {
     let values = withFormulaDefaults(given);
     values = checkFiles(viewer, values);
 
     valueGiven(values, REQUIRED);
-    return values;
+    return values as ItemSettable & Required<Pick<ItemSettable, "addedOn">>;
   },
 
   /**
@@ -111267,7 +111267,7 @@ export const itemData = {
       row = db.transaction((tx) => {
         guard?.(tx);
         values = itemData.checkCreate(tx, viewer, values);
-        const made = tx.insert(schema.items).values({ ...values, ownerId: personOf(viewer) }).returning().get();
+        const made = tx.insert(schema.items).values({ ...{ ...values, ownerId: personOf(viewer) }, addedOn: values.addedOn as NonNullable<typeof values.addedOn> }).returning().get();
         audit(tx, viewer, { action: "created", model: "Item", record: made.id });
         return made;
       });
@@ -113653,8 +113653,8 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/generated/item.formulas.ts": "8ef8c196 generated",
   "src/generated/item.import.server.ts": "7ff35424 generated",
   "src/generated/item.import.ts": "d70a4c2b generated",
-  "src/generated/item.schema.ts": "e9020acc generated",
-  "src/generated/item.server.ts": "9be940a2 generated",
+  "src/generated/item.schema.ts": "e1778fe5 generated",
+  "src/generated/item.server.ts": "2cf940a1 generated",
   "src/generated/item.ts": "5239285b generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/pages.ts": "e4262913 generated",
@@ -113721,8 +113721,8 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "b2c22461 kit",
+  "src/kit/import.server.ts": "e2620662 kit",
+  "src/kit/import.ts": "7aa63e07 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
@@ -122192,8 +122192,8 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/format.ts": "63cead3e kit",
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
-  "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "b2c22461 kit",
+  "src/kit/import.server.ts": "e2620662 kit",
+  "src/kit/import.ts": "7aa63e07 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
@@ -138045,8 +138045,8 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "b2c22461 kit",
+  "src/kit/import.server.ts": "e2620662 kit",
+  "src/kit/import.ts": "7aa63e07 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
@@ -147149,8 +147149,8 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
-  "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "b2c22461 kit",
+  "src/kit/import.server.ts": "e2620662 kit",
+  "src/kit/import.ts": "7aa63e07 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "481d4d49 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -158763,8 +158763,11 @@ export const bookingData = {
     const values = given;
     checkReferences(viewer, values);
 
-    const taken = tx.select({ n: count() }).from(schema.bookings).where(and(eq(schema.bookings.sessionId, values.sessionId), eq(schema.bookings.status, "confirmed"))).get()?.n ?? 0;
-    if (taken >= (tx.select({ n: schema.sessions.seats }).from(schema.sessions).where(eq(schema.sessions.id, values.sessionId)).get()?.n ?? 0)) throw new Conflict("full");
+    const r: Record<string, unknown> = { status: "confirmed", ...Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined)) };
+    if (r.status === "confirmed") {
+      const taken = tx.select({ n: count() }).from(schema.bookings).where(and(eq(schema.bookings.sessionId, values.sessionId), eq(schema.bookings.status, "confirmed"))).get()?.n ?? 0;
+      if (taken >= (tx.select({ n: schema.sessions.seats }).from(schema.sessions).where(eq(schema.sessions.id, values.sessionId)).get()?.n ?? 0)) throw new Conflict("full");
+    }
     if (!(!!viewer && (!!viewer.system || bookingAccess.write.roles.includes(viewer.role)))) {
       const closesAt = (() => { const at = tx.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, values.sessionId)).get()?.t; return at ? new Date(at.getTime() - 7200000) : undefined; })();
       if (closesAt && now().getTime() >= closesAt.getTime()) throw new Conflict("closed");
@@ -188467,7 +188470,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/booking.import.ts": "14147db7 generated",
   "src/generated/booking.name.ts": "aba5786c generated",
   "src/generated/booking.schema.ts": "0560a9bc generated",
-  "src/generated/booking.server.ts": "87fd048f generated",
+  "src/generated/booking.server.ts": "6d6fb925 generated",
   "src/generated/booking.ts": "eb65b6e9 generated",
   "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "aecb18cf generated",
@@ -188607,7 +188610,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/PictureInput.tsx": "3d24d820 kit",
   "src/kit/RecordPayments.tsx": "8b426ac8 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
-  "src/kit/Reserve.tsx": "9f736718 kit",
+  "src/kit/Reserve.tsx": "7705ff90 kit",
   "src/kit/Review.tsx": "3dc198b3 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
   "src/kit/SelectionBar.tsx": "d0d433b1 kit",
@@ -188649,8 +188652,8 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/formula.ts": "0b67f415 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
   "src/kit/hours.ts": "fac9ba0f kit",
-  "src/kit/import.server.ts": "e9e1c9e3 kit",
-  "src/kit/import.ts": "b2c22461 kit",
+  "src/kit/import.server.ts": "e2620662 kit",
+  "src/kit/import.ts": "7aa63e07 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "481d4d49 kit",
   "src/kit/log.server.ts": "4d493425 kit",
