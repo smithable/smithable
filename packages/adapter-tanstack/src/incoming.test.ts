@@ -457,29 +457,30 @@ test("a mail without text gives what its HTML says, in one pass however it is wr
     typeof v === "string" ? v : "",
   ) as (mail: { text?: string; html?: string }) => string;
   expect(bodyOf({ text: "Hello", html: "<p>Other</p>" })).toBe("Hello");
-  // What it gave before, for HTML as mail programs write it.
-  const before = (html: string) =>
-    html
-      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
-      .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
-      .replace(/<[^>]*>/g, " ")
-      .replace(/\s+/g, " ")
-      .trim();
-  for (const html of [
-    "",
-    "Hello",
-    "<p>Hello <b>Ada</b>,</p>\n<p>it is broken.<br>Bo</p>",
-    '<html><head><STYLE type="text/css">p > b { color: red }</STYLE></head><body>Hello</body></html>',
-    "<style>a</style>one<style>b</style>two<script>if (1 < 2) x()</script>three",
-    "<styles>kept</styles><scripted>kept too</scripted>",
-    "<style>never closed <b>so it is said</b>",
-    "5 < 6 and 7 > 3",
-    "a < b",
-    "<i>x</i>a<b",
-    "İstanbul <style>x</style>İyi",
-    "<p>cut off <a href=",
-  ])
-    expect(bodyOf({ html }), html).toBe(before(html));
+  for (const [html, said] of [
+    ["", ""],
+    ["Hello", "Hello"],
+    ["<p>Hello <b>Ada</b>,</p>\n<p>it is broken.<br>Bo</p>", "Hello Ada , it is broken. Bo"],
+    [
+      '<html><head><STYLE type="text/css">p > b { color: red }</STYLE></head><body>Hello</body></html>',
+      "Hello",
+    ],
+    ["<style>a</style>one<style>b</style>two<script>if (1 < 2) x()</script>three", "one two three"],
+    // An end tag with a space or more before its bracket ends them too, as in a browser.
+    [
+      '<script>x()</script >one<style>a</STYLE\n>two<script>y()</script a="b">three',
+      "one two three",
+    ],
+    ["<script>x('</scripts>')</script>one", "one"],
+    ["<styles>kept</styles><scripted>kept too</scripted>", "kept kept too"],
+    ["<style>never closed <b>so it is said</b>", "never closed so it is said"],
+    ["5 < 6 and 7 > 3", "5 3"],
+    ["a < b", "a < b"],
+    ["<i>x</i>a<b", "x a<b"],
+    ["İstanbul <style>x</style>İyi", "İstanbul İyi"],
+    ["<p>cut off <a href=", "cut off <a href="],
+  ] as const)
+    expect(bodyOf({ html }), html).toBe(said);
   // A part of the length a mail may have, of tags, scripts or styles that never end.
   for (const piece of [
     "<a",
@@ -489,6 +490,7 @@ test("a mail without text gives what its HTML says, in one pass however it is wr
     "<script",
     "<style><script>",
     "</script",
+    "<script></script ",
   ]) {
     const start = performance.now();
     bodyOf({ html: piece.repeat(Math.floor(1_000_000 / piece.length)) });

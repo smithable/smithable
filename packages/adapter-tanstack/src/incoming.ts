@@ -300,9 +300,11 @@ const said = (html: string) => {
     at = close + 1;
     const kind = /^<(script|style)\\b/i.exec(read.slice(open, open + 8))?.[1]?.toLowerCase();
     if (!kind || none.has(kind)) continue;
-    const end = kind === "script" ? /<\\/script>/gi : /<\\/style>/gi;
+    // Its end as a browser reads it: the end tag, with whatever stands before its bracket.
+    const end = kind === "script" ? /<\\/script(?=[\\s/>])/gi : /<\\/style(?=[\\s/>])/gi;
     end.lastIndex = at;
-    if (end.exec(read)) at = end.lastIndex;
+    const shut = end.exec(read) ? read.indexOf(">", end.lastIndex) : -1;
+    if (shut >= 0) at = shut + 1;
     else if (whole) none.add(kind);
     else return out;
   }
