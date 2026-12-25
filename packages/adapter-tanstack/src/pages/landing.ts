@@ -57,7 +57,15 @@ import {
   type Texts,
   titleField,
 } from "../shared.js";
-import { chartParts, tileKind, whereRows } from "./charts.js";
+import {
+  addsComputed,
+  allOf,
+  chartParts,
+  queryImports,
+  tileKind,
+  tileWhere,
+  whereRows,
+} from "./charts.js";
 import { LUCIDE, workspaceEntries } from "./root.js";
 
 /** A hero film's player: its file, or a stored film's renditions, and its own origin. */
@@ -269,11 +277,10 @@ export function landingRoute(
     const model = modelNamed(ir, name);
     const n = names(model, t);
     imports.add(`${n.module}.server`, n.data);
-    const conditions = [
+    const condition = allOf([
       narrowed(name),
       ...Object.entries(where ?? {}).map((entry) => fits(n.table, entry, model)),
-    ].filter((c) => c !== undefined);
-    const condition = conditions.length > 1 ? `and(${conditions.join(", ")})` : conditions[0];
+    ]);
     // An order by a computed field is not the query's: all are read and cut here, on the server.
     const args = [
       condition,
@@ -334,13 +341,8 @@ export function landingRoute(
     imports
       .add("@tanstack/react-start", "createServerFn")
       .add("#/lib/viewer.server", "currentViewer");
-    if (code.includes("schema.")) imports.add("#/db/schema", "* as schema");
+    queryImports(imports, code);
     if (code.includes("(unlessRefused)")) imports.add("#/kit/access", "unlessRefused");
-    // Each as it is written in the query: a call, or sql`…` (whose own text may say desc).
-    const drizzle = ["and(", "asc(", "eq(", "inArray(", "isNull(", "or(", "sql`"]
-      .filter((f) => new RegExp(`(^|[^.\\w])${f.replace("(", "\\(")}`).test(code))
-      .map((f) => f.slice(0, -1));
-    if (drizzle.length) imports.add("drizzle-orm", ...drizzle);
     rowsFn = `
 /** What the page shows of its records: each section's own rows and no more, as the viewer may read them. */
 const ${fn} = createServerFn().handler(async () => {
@@ -352,7 +354,7 @@ const ${fn} = createServerFn().handler(async () => {
 `;
     rows = `${fn}()`;
   }
-  // Charts (dashboard-and-section-charts.md §2): worked out on the server over the rows the
+  // Charts (dashboard-and-section-charts.md §2): added up on the server over the records the
   // viewer may read, so the page gets only their numbers; a model they may not read, no chart.
   const charted = loads ? sections.filter((s) => s.chart) : [];
   const chartCode = new Map<string, string>();
@@ -364,14 +366,23 @@ const ${fn} = createServerFn().handler(async () => {
       .add("#/lib/viewer.server", "currentViewer")
       .add("#/kit/access", "AccessDenied")
       .add("#/generated/app", "app");
-    const models = [...new Set(charted.map((s) => (s.chart as DashboardItem).model))];
+    // A computed field is no column: the records it is added up over are read once per model.
+    const computed = (s: LandingSection) => addsComputed(s.chart as DashboardItem, ir);
+    const models = [
+      ...new Set(charted.filter(computed).map((s) => (s.chart as DashboardItem).model)),
+    ];
     const chartedRows = (model: string) => `${camel(plural(model))}Charted`;
     const values = charted.map((s) => {
       const item = s.chart as DashboardItem;
       const label = t.section(page.id, s.name).title ?? humanize(s.name);
+      imports.add(
+        `#/generated/${kebab(item.model)}.server`,
+        names(modelNamed(ir, item.model), t).data,
+      );
+      const rows = computed(s) ? whereRows(chartedRows(item.model), item.where) : undefined;
       const chart = chartParts(
         item,
-        whereRows(chartedRows(item.model), item.where),
+        rows ? { rows } : { where: tileWhere(item, ir, t) },
         ir,
         t,
         imports,
@@ -380,11 +391,13 @@ const ${fn} = createServerFn().handler(async () => {
           label,
           kind: tileKind(item, ir),
           texts: `pages.${page.id}.${s.name}`,
+          denied: "denied",
         },
       );
       chartCode.set(s.name, chart.code(`data.charts[${JSON.stringify(s.name)}]`));
-      return `    ${JSON.stringify(s.name)}: ${chartedRows(item.model)} === null ? null : ${chart.value},`;
+      return `    ${JSON.stringify(s.name)}: ${rows ? `${chartedRows(item.model)} === null ? null : ` : ""}${chart.value},`;
     });
+    queryImports(imports, values.join("\n"));
     chartsFn = `
 const ${fn} = createServerFn().handler(async () => {
   const viewer = await currentViewer();
@@ -395,7 +408,6 @@ const ${fn} = createServerFn().handler(async () => {
 ${models
   .map((name) => {
     const n = names(modelNamed(ir, name), t);
-    imports.add(`#/generated/${kebab(name)}.server`, n.data);
     return `  const ${chartedRows(name)} = await ${n.data}.list(viewer).catch(denied);`;
   })
   .join("\n")}

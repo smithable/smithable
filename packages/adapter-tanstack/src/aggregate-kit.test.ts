@@ -20,12 +20,22 @@ type Aggregate = {
 type Grouping<R> =
   | { by: "period"; date: (row: R) => unknown; period: string; timeZone: string; inside?: boolean }
   | { by: "choice"; choice: (row: R) => unknown; values: readonly string[] };
-const { aggregate } = (await import(path)) as {
+type Tallied = { key: unknown; part?: unknown; records: number; total: number; count: number };
+const { aggregate, chart } = (await import(path)) as {
+  chart: (
+    groups: Tallied[],
+    measure: "count" | "sum" | "average",
+    by:
+      | { by: "period"; period: string; timeZone: string; inside?: boolean }
+      | { by: "choice"; values: readonly string[] },
+    series?: readonly string[],
+  ) => Aggregate;
   aggregate: <R>(
     rows: R[],
     measure: "count" | "sum" | "average",
     value: (row: R) => unknown,
     group: Grouping<R>,
+    series?: { of: (row: R) => unknown; values: readonly string[] },
   ) => Aggregate;
 };
 
@@ -130,7 +140,82 @@ test("no records reads apart from a total of 0", () => {
   expect(zero).toEqual({ measure: "sum", buckets: [{ key: "open", value: 0 }], records: 1 });
 });
 
-test("every chart of a dashboard calls the one aggregate, a reference's choice through the viewer's own list", () => {
+test("records added up by the database chart as the records themselves do (T5263)", () => {
+  // The same records grouped as a data module's tally groups them: a moment by its quarter of an
+  // hour, in milliseconds.
+  type Sale = { at: Date; status: string | null; kind: string | null; amount: number | null };
+  const some = <T>(values: readonly T[], i: number) => values[i % values.length] as T;
+  const sales: Sale[] = Array.from({ length: 900 }, (_, i) => ({
+    // Around the days' and months' ends of a zone half an hour off the hour.
+    at: new Date(Date.UTC(2025, 10, 1) + i * 7 * 3_600_000 + (i % 97) * 61_000),
+    status: some(["open", "done", null, "gone", ""], i * 7),
+    kind: some(["a", "b", null, "old"], i * 3),
+    amount: some([null, 0, 5, -3, 12], i * 11),
+  }));
+  const tally = (key: (s: Sale) => unknown, part: (s: Sale) => unknown): Tallied[] => {
+    const groups = new Map<string, Tallied>();
+    for (const sale of sales) {
+      const at = JSON.stringify([key(sale), part(sale)]);
+      const group = groups.get(at) ?? {
+        key: key(sale),
+        part: part(sale),
+        records: 0,
+        total: 0,
+        count: 0,
+      };
+      group.records++;
+      group.total += sale.amount ?? 0;
+      group.count += sale.amount === null ? 0 : 1;
+      groups.set(at, group);
+    }
+    return [...groups.values()];
+  };
+  const quarter = (s: Sale) => Math.floor(s.at.getTime() / 900_000) * 900_000;
+  const amountOf = (s: Sale) => s.amount;
+  const kinds = { of: (s: Sale) => s.kind, values: ["a", "b", "c"] };
+  const values = ["done", "open", "held"];
+  // A count is given as the query gives it: every record one.
+  const counted = (groups: Tallied[]) =>
+    groups.map((g) => ({ ...g, total: g.records, count: g.records }));
+  for (const measure of ["count", "sum", "average"] as const) {
+    const of = (groups: Tallied[]) => (measure === "count" ? counted(groups) : groups);
+    for (const series of [undefined, kinds]) {
+      const part = series ? series.of : () => null;
+      expect(
+        chart(of(tally((s) => s.status, part)), measure, { by: "choice", values }, series?.values),
+      ).toEqual(
+        aggregate(
+          sales,
+          measure,
+          amountOf,
+          { by: "choice", choice: (s) => s.status, values },
+          series,
+        ),
+      );
+      for (const timeZone of ["UTC", "Asia/Kolkata", "Europe/Mariehamn", "America/St_Johns"])
+        for (const period of ["week", "month", "quarter", "year"])
+          for (const inside of [false, true])
+            expect(
+              chart(
+                of(tally(quarter, part)),
+                measure,
+                { by: "period", period, timeZone, inside },
+                series?.values,
+              ),
+            ).toEqual(
+              aggregate(
+                sales,
+                measure,
+                amountOf,
+                { by: "period", date: (s) => s.at, period, timeZone, inside },
+                series,
+              ),
+            );
+    }
+  }
+});
+
+test("every chart of a dashboard is added up in the query, a reference's choice through what the viewer may read", () => {
   const ir = validateSpec({
     path: "smithable.yml",
     text: `smithable: 0.1
@@ -162,16 +247,104 @@ pages:
   const route = files.find((f) => f.path === "src/routes/overview/index.tsx")?.content ?? "";
   expect(route).not.toMatch(/by(Period|Value)\(/);
   expect(route).toContain(
-    'monthly: aggregate(invoices, "average", (row) => row.total, { by: "period", date: (row) => row.issuedOn, period: "month", timeZone: "UTC" })',
+    'monthly: await invoiceData.tally(viewer, { key: schema.invoices.issuedOn, value: schema.invoices.total }).then((found) => chart(found, "average", { by: "period", period: "month", timeZone: "UTC" })),',
   );
   expect(route).toContain(
-    'perStatus: aggregate(invoices, "average", (row) => row.total, { by: "choice", choice: (row) => row.status, values: ["draft", "sent"] })',
+    'perStatus: await invoiceData.tally(viewer, { key: schema.invoices.status, value: schema.invoices.total }).then((found) => chart(found, "average", { by: "choice", values: ["draft", "sent"] })),',
   );
-  expect(route).toContain('invoiced: aggregate(invoices, "sum", (row) => row.total,');
-  // The referred records as the viewer may read them, before grouping.
-  expect(route).toContain("perSegment: await customerData.list(viewer).then((referred) =>");
+  // The referred records as the viewer may read them: another's choice counts nowhere.
   expect(route).toContain(
-    'return aggregate(invoices, "count", () => 1, { by: "choice", choice: (row) => perSegmentOf.get(row.customerId as number), values: ["small", "large"] })',
+    "perSegment: await Promise.all([invoiceData.tally(viewer, { key: schema.invoices.customerId }), customerData.tally(viewer, { key: schema.customers.id, part: schema.customers.segment })])",
   );
+  expect(route).toContain(
+    'return chart(found.map((g) => ({ ...g, key: perSegmentOf.get(g.key) })), "count", { by: "choice", values: ["small", "large"] });',
+  );
+  expect(route).not.toContain(".list(viewer)");
+  // Under the viewer's own read, a refusal the list's own.
+  for (const model of ["invoice", "customer"]) {
+    const data = files.find((x) => x.path === `src/generated/${model}.server.ts`)?.content ?? "";
+    expect(data).toMatch(
+      /async tally\(.*\n {4}if \(readScope\(.*"none"\) throw new AccessDenied\(viewer !== null\);/,
+    );
+    expect(data).toContain(`.where(and(${model}Data.readable(viewer), where))\n      .groupBy(`);
+  }
   expect(route).toContain("bars={data.monthly.buckets}");
+});
+
+test("a computed total is no column: only its tiles read the records, and the others do not (T5263)", () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Billing }
+models:
+  Invoice:
+    fields: { hours: int!, rate: int!, total: { type: int, formula: hours * rate }, status: draft | sent, sentAt: datetime, dueOn: date }
+pages:
+  invoices: { crud: Invoice }
+  overview:
+    dashboard:
+      owed: { sum: Invoice.total, where: { status: sent } }
+      hours: { average: Invoice.hours, where: { status: sent } }
+      sent: { count: Invoice, where: { status: sent } }
+      newest: { list: Invoice, where: { status: sent }, limit: 4 }
+      late: { list: Invoice, when: dueOn, limit: 3 }
+      sending: { list: Invoice, when: sentAt }
+`,
+  }).ir as SpecIR;
+  const auth = validateAuth(
+    { path: "smithable.auth.yml", text: "smithableAuth: 0.1\nsignIn: none\n" },
+    ir,
+  ).auth as AuthIR;
+  const route =
+    generateApp(ir, { smithableVersion: "0.0.0", auth, content: emptyContent() }).find(
+      (f) => f.path === "src/routes/overview/index.tsx",
+    )?.content ?? "";
+  expect(route.match(/invoiceData\.list\(viewer\)/g)).toHaveLength(1);
+  const sent = 'eq(schema.invoices.status, "sent")';
+  const week = '{ amount: 7, unit: "day" }, "UTC"';
+  for (const tile of [
+    'owed: sum(invoices.filter((row) => row.status === "sent"), (row) => row.total),',
+    `hours: await invoiceData.tally(viewer, { value: schema.invoices.hours }, ${sent}).then(([all]) => (all?.count ? all.total / all.count : null)),`,
+    `sent: invoiceData.count(viewer, ${sent}) ?? 0,`,
+    `newest: await invoiceData.list(viewer, ${sent}, 4),`,
+    // The query settles the order and the first few; what is after the span is left out here.
+    `late: due(await invoiceData.list(viewer, isNotNull(schema.invoices.dueOn), 3, asc(schema.invoices.dueOn)), (row) => row.dueOn, ${week}).slice(0, 3)`,
+    `sending: due(await invoiceData.list(viewer, isNotNull(schema.invoices.sentAt), 5, asc(schema.invoices.sentAt)), (row) => row.sentAt, ${week}).slice(0, 5)`,
+  ])
+    expect(route).toContain(tile);
+});
+
+test("a moment counts on the day it is in the app's time zone, the days the clocks change too", () => {
+  // Clocks that change at two, at midnight (Havana), by half an hour (Lord Howe), and never.
+  for (const timeZone of [
+    "Europe/Mariehamn",
+    "America/New_York",
+    "America/Havana",
+    "Australia/Lord_Howe",
+    "Asia/Kolkata",
+  ]) {
+    const calendar = new Intl.DateTimeFormat("en-CA", { timeZone, dateStyle: "short" });
+    const moments = Array.from(
+      { length: 366 * 48 },
+      (_, i) => new Date(Date.UTC(2026, 0, 1) + i * 1_800_000),
+    );
+    const weeks = new Map<string, number>();
+    for (const at of moments) {
+      const day = new Date(`${calendar.format(at)}T00:00:00Z`);
+      day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7));
+      const monday = day.toISOString().slice(0, 10);
+      weeks.set(monday, (weeks.get(monday) ?? 0) + 1);
+    }
+    const { buckets } = aggregate(moments, "count", () => 1, {
+      by: "period",
+      date: (at) => at,
+      period: "week",
+      timeZone,
+      inside: true,
+    });
+    expect(
+      buckets.map((b) => [b.key, b.value]),
+      timeZone,
+    ).toEqual([...weeks]);
+  }
 });
