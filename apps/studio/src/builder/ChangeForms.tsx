@@ -46,6 +46,14 @@ const KINDS: [string, string][] = [
   ["relation", "A link to…"],
 ];
 
+/** How a sample record's value is written, for the kinds a person could write in several ways. */
+const SAMPLE_HINTS: Record<string, string> = {
+  bool: "yes or no",
+  date: "a date, like 2026-10-05",
+  datetime: "a date and time, like 2026-10-05 08:00",
+  relation: "the title of a sample record it links to",
+};
+
 /** A field as written in the spec's shorthand, e.g. "email! unique" or "a | b". */
 export function shorthandOf(field: FieldIR): string {
   const type = field.type.kind === "choice" ? field.type.values.join(" | ") : typeKey(field.type);
@@ -269,6 +277,7 @@ export function FieldShapeForm({
   models,
   type: proposed,
   describe,
+  samples = [],
   run,
   rule,
 }: {
@@ -278,8 +287,13 @@ export function FieldShapeForm({
   type?: string;
   /** The change in plain words (Builder); without it, the spec's shorthand (Studio). */
   describe?: (type: string) => string;
-  /** The new type, and for a choice field what records holding a value that goes get ("old=new"). */
-  run: (type: string, renames: string[]) => Promise<boolean>;
+  /** The model's sample records (samples/<Model>.yml), which a required field needs a value in too. */
+  samples?: Record<string, unknown>[];
+  /**
+   * The new type, for a choice field what records holding a value that goes get ("old=new"), and
+   * what the sample records without a value get.
+   */
+  run: (type: string, renames: string[], samples?: string) => Promise<boolean>;
   /** setFieldRules --unique, for where a value is unique (owner or app): the field's own key. */
   rule: (unique: string) => Promise<boolean>;
 }) {
@@ -287,6 +301,7 @@ export function FieldShapeForm({
     proposed ? parseShape(proposed, models) : shapeOf(field),
   );
   const [becomes, setBecomes] = useState<Record<string, string>>({});
+  const [forSamples, setForSamples] = useState("");
   // What the person changed here and has not written yet.
   const [touched, setTouched] = useState<(keyof FieldShape)[]>([]);
   const edit = (next: FieldShape) => {
@@ -331,6 +346,16 @@ export function FieldShapeForm({
   const renames = gone.map(
     (v) => `${v}=${becomes[v] ?? (field.required ? (values[0] ?? "") : "")}`,
   );
+  // Made required without a default: the sample records without a value need one. One value cannot
+  // stand in several records of a unique field, nor a picture or a person in any: refused, with why.
+  const without = samples.filter((row) => (row[field.name] ?? null) === null).length;
+  const asksSamples =
+    shape.required &&
+    !field.required &&
+    !type.includes(" = ") &&
+    !["choice", "picture", "pictures", "file", "files", "sound"].includes(shape.kind) &&
+    !(shape.kind === "relation" && shape.target === "User") &&
+    (shape.unique === "no" ? without > 0 : without === 1);
   return (
     <Form
       onSubmit={async () => {
@@ -340,7 +365,7 @@ export function FieldShapeForm({
           shorthand({ ...shape, unique: "no" }, field) ===
           shorthand({ ...shapeOf(field), unique: "no" }, field);
         if (unique && same && !renames.length) return rule(unique);
-        const changed = await run(type, renames);
+        const changed = await run(type, renames, asksSamples ? forSamples.trim() : undefined);
         return changed && unique ? rule(unique) : changed;
       }}
     >
@@ -358,6 +383,19 @@ export function FieldShapeForm({
           />
         </Label>
       ))}
+      {asksSamples && (
+        <Label
+          text="Sample records without a value get"
+          hint={`${without} of the ${samples.length} sample records ${without === 1 ? "has" : "have"} none, and a required field needs one${SAMPLE_HINTS[shape.kind] ? `: ${SAMPLE_HINTS[shape.kind]}` : ""}.`}
+        >
+          <Input
+            aria-label="Sample records without a value get"
+            required
+            value={forSamples}
+            onChange={(e) => setForSamples(e.target.value)}
+          />
+        </Label>
+      )}
       {describe ? (
         <SpecNote label="Will read:" text={type === shorthandOf(field) ? "" : describe(type)} />
       ) : (

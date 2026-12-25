@@ -72,6 +72,7 @@ import {
   outsideBounds,
   requiredButEmpty,
   rolesTaken,
+  samplesWithout,
 } from "./op-data.js";
 import { AUTH, CONTENT, editedPart, lastValidSpec, projectFiles, SPEC, UX } from "./op-files.js";
 import type { OpFlags } from "./op-flags.js";
@@ -430,9 +431,15 @@ export async function applyAndCheckpoint(
       ? projectRevision(dir)
       : undefined;
   const names = namesIn(result.effects);
+  // Of the records and of the samples, both said at once. A plan brings its own samples with it.
   const required =
-    requiredButEmpty(dir, before, after, result.effects) ??
-    requiredMisfits(dir, before, after, names);
+    [
+      requiredButEmpty(dir, before, after, result.effects) ??
+        requiredMisfits(dir, before, after, names),
+      plan ? undefined : samplesWithout(dir, before, after, result.effects),
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined;
   // A required field over empty values is a consequence too, still refused (§4).
   if (required) v.consequences.push({ about: "records", says: required, undo: "full" });
   // Records already outside a field's narrowed bounds (T758): said with the change, not refused;

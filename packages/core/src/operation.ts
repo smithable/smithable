@@ -64,6 +64,8 @@ export type Effect =
       choices: string[];
       /** A choice field's old values and what records holding them get instead ("" clears them). */
       renamed?: Record<string, string>;
+      /** What the sample records without a value get (samples/<Model>.yml). */
+      samples?: string | number | boolean;
       /** The field is a picture or pictures field after the change. */
       picture: boolean;
     }

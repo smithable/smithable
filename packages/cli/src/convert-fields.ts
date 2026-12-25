@@ -27,7 +27,7 @@ interface Converted {
 }
 
 /** A field of the app after a change, in the app before it, whatever its model and it were called. */
-function fieldBefore(before: SpecIR, names: Names, model: string, field: string) {
+export function fieldBefore(before: SpecIR, names: Names, model: string, field: string) {
   const wasModel = names.models?.find((m) => m.to === model)?.from ?? model;
   const wasName = names.renames?.find((r) => r.model === model && r.to === field)?.from ?? field;
   const old = before.models.find((m) => m.name === wasModel);

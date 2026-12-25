@@ -23,21 +23,10 @@ import { StudioOverlay } from "../StudioOverlay";
 import { Button, Input, useMedia } from "../ui";
 import type { Run } from "./ChangeForms";
 import { usePendingEdit } from "./pending-edit";
+import { sampleRecordsOf } from "./sample-records";
 
 /** A field a placeholder or a mail's list can name, as core's validator has it. */
 const sendable = (f: FieldIR) => !f.formula && !notSendable(f);
-
-/** A model's sample records (samples/<Model>.yml), or none when the file is missing or broken. */
-function records(samples: Record<string, string>, model: string): Record<string, unknown>[] {
-  try {
-    const list = parse(samples[model] ?? "");
-    return Array.isArray(list)
-      ? list.filter((r): r is Record<string, unknown> => Boolean(r) && typeof r === "object")
-      : [];
-  } catch {
-    return [];
-  }
-}
 
 /** The placeholders an entry on `model` may use, as the validator's list has them. */
 function placeholders(model: ModelIR, changed: boolean): string[] {
@@ -339,7 +328,7 @@ export function OutgoingTemplate({
       setSaving(false);
     }
   };
-  const sampleRecords = on ? records(samples, on) : [];
+  const sampleRecords = on ? sampleRecordsOf(samples, on) : [];
   const sample = sampleRecords[0] ?? {};
   const further = model && !list ? hops(model, o, ir, auth) : [];
   // What the validator says about the texts' placeholders, warnings included ({by} to an address).
@@ -373,7 +362,7 @@ export function OutgoingTemplate({
     const target =
       type?.kind === "relation" ? ir.models.find((m) => m.name === type.model) : undefined;
     if (!target) return undefined;
-    const named = records(samples, target.name).find((r) => r[titleField(target)] === v);
+    const named = sampleRecordsOf(samples, target.name).find((r) => r[titleField(target)] === v);
     return shown(named?.[second]);
   };
   // A placeholder goes in at the cursor of the field last used, subject or text.
