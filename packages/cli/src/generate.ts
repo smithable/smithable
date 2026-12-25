@@ -32,7 +32,7 @@ import { readGenerationLock, recordedStackPins, stackPinsNotice } from "./genera
 import { handEdits, keepsPayments } from "./hand-edits.js";
 import { exec, execQuiet, type Io, lap, note, tool } from "./io.js";
 import { looseColumns } from "./loose-columns.js";
-import { runtimeUpgradeInstruction, templateKitRevision } from "./maintenance.js";
+import { engineRecord, runtimeUpgradeInstruction } from "./maintenance.js";
 import { taggedContent } from "./picture-style.js";
 import { contextFacts } from "./privacy-review.js";
 import { projectCommand } from "./project-command.js";
@@ -44,7 +44,6 @@ import { sayTakenBack } from "./taken-back.js";
 import { valueSql } from "./tool-steps.js";
 import { changeTree, type TreeChange, writeTreeFile } from "./tree-files.js";
 import { loadSpec } from "./validate.js";
-import { VERSION } from "./version.js";
 import { installing } from "./vite-cache.js";
 
 const RECORD = ".smithable/files.json";
@@ -167,8 +166,7 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
   const contextPath = join(dir, "smithable.context.yml");
   const contextText = existsSync(contextPath) ? treeText(contextPath) : undefined;
   const files = generateApp(ir, {
-    smithableVersion: VERSION,
-    kitRevision: templateKitRevision,
+    ...engineRecord,
     // The same reading as the privacy page's review (privacy-review.ts), so they agree.
     ...contextFacts(contextText),
     ...(Object.keys(packages).length ? { packages } : {}),

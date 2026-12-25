@@ -937,7 +937,7 @@ Four things change over time, each on its own track:
 
 - Every spec file carries its format version (`smithable: 0.1`).
 - Every app of a stack profile lists **the same packages**, whatever it uses: the sign-in library, the Markdown formatter and the offered hosted fonts are in every `package.json`, and what an app does not import is not in its build. A change to the app therefore never changes what must be installed, so regenerating needs no package registry (a hosted workspace cannot reach one). Only the packages the owner adds for custom code (`packages` in `smithable.context.yml`) and a new stack profile change the list.
-- A committed, tool-managed **`smithable.lock`** records the Smithable version, adapter, stack profile and the profile's managed pins that generated the code. The next successful generation records `stackPinsHash` for older projects.
+- A committed, tool-managed **`smithable.lock`** records the Smithable version, adapter, stack profile and the profile's managed pins that generated the code. The next successful generation records `stackPinsHash` for older projects. Beside the version it holds two fingerprints of the engine's content, `kitRevision` (the templates) and `generatorRevision` (the generator's built code): in a checkout the version never changes, and these tell a newer engine.
 - Generated apps pin exact dependency versions and commit their package lockfile.
 
 ### 14.2 Upgrades are ordinary changes

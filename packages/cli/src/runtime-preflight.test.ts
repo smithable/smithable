@@ -15,7 +15,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { prepareDevApp } from "./dev.js";
 import { type GenerateFlags, generateProject } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
-import { runtimeDrift, templateKitRevision } from "./maintenance.js";
+import { generatorRevision, runtimeDrift, templateKitRevision } from "./maintenance.js";
 import { type Outcome, runOperation } from "./op.js";
 import type { RuntimeStage } from "./op-flags.js";
 import { beginOp, runtimeDependencyBackup } from "./op-recovery.js";
@@ -48,6 +48,7 @@ function lock(values: Record<string, string | undefined>) {
     smithable: VERSION,
     stackProfile: STACK_PROFILE.id,
     kitRevision: templateKitRevision,
+    generatorRevision,
     stackPinsHash: STACK_PINS_HASH,
     ...values,
   });
@@ -337,7 +338,25 @@ test("distinguishes known runtime differences from an old lock without a pins ha
   expect(runtimeDrift(fixture(undefined, { kitRevision: "earlier kit" })).differences).toEqual([
     "kit revision",
   ]);
+  expect(
+    runtimeDrift(fixture(undefined, { generatorRevision: "earlier generator" })).differences,
+  ).toEqual(["generator revision"]);
   expect(runtimeDrift(fixture()).differences).toEqual(["stack pins"]);
+});
+
+test("a changed generator arrives in a commit of its own before the edit", async () => {
+  const dir = fixture(undefined, { generatorRevision: "earlier generator" });
+  const before = head(dir);
+  const outcome: Outcome = {};
+  const io = captureIo();
+  expect(await runOperation(dir, io, "applyTheme", theme, { yes: true, outcome }), io.stderr).toBe(
+    0,
+  );
+  expect(io.stdout).toContain("Checking runtime update (generator revision)");
+  expect(outcome.runtime?.commit).toBe(git(dir, ["rev-parse", "HEAD^"]).out);
+  expect(git(dir, ["rev-parse", "HEAD^^"]).out).toBe(before);
+  expect(await undoLatest(dir, io), io.stderr).toBe(0);
+  expect(readFileSync(join(dir, "generated.txt"), "utf8")).toBe("candidate runtime\n");
 });
 
 test("recovers interrupted runtime publication without a configured Git identity", async () => {
