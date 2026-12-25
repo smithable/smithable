@@ -131,7 +131,7 @@ What would need more is named, and the person says.
 **The one thing said beforehand (T5410).** Our own question "Should people see anything without signing in?" has the answer "Yes, and they can send a form". Where it was pressed, the description asks for a form and the draft gave none, the build adds it by rule, with no model (`new-visitor-form.ts`):
 
 - One kind of record is opened, for adding only: visitors never read, change or delete it. It is opened by the operations a draft uses (`setPublic`, `addSection`), so the limits on what visitors send are the same.
-- Which record is told by its shape: an email or a phone number to answer to, room for words, no reference that must be filled, and nothing visitors read. With none that fits, or more than one, nothing is opened and the form is named as missing.
+- Which record is told by its shape: an email or a phone number to answer to, room for words, no reference that must be filled, no owner of its own (`ownedBy`), and nothing visitors read. With none that fits, or more than one, nothing is opened and the form is named as missing.
 - Its form takes the place of a contact section without one on a landing page visitors already open. A reference that may stay empty is taken away only when the form cannot be with it.
 - If anything else in the access came out changed, or a new fault for visitors did, all of it is left out.
 - The owner is told that visitors can send the form, and may close it again there.
