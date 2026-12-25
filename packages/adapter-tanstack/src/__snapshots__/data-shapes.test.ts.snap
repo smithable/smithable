@@ -561,9 +561,11 @@ export const bookingData = {
   /**
    * What a new booking must pass, in the transaction that adds it (A 153): its files and
    * references, its rules, its capacity and time. create() and an action that adds one call it.
+   * \`holds\`: the caller keeps it held until it is paid, or saw that it need not be.
    */
-  checkCreate(tx: Tx, viewer: Viewer | null, given: BookingSettable): BookingSettable {
+  checkCreate(tx: Tx, viewer: Viewer | null, given: BookingSettable, holds = false): BookingSettable {
     const values = (Object.fromEntries(Object.entries(given).filter(([key]) => !["payHeldAt"].includes(key))) as typeof given);
+    if (!holds && !(viewer?.system || (viewer && bookingAccess.write.roles.includes(viewer.role)))) throw new AccessDenied(viewer !== null, w.paidWhenMade("Booking"));
     checkReferences(viewer, values);
 
     const taken = tx.select({ n: count() }).from(schema.bookings).where(and(eq(schema.bookings.sessionId, values.sessionId), eq(schema.bookings.status, "confirmed"))).get()?.n ?? 0;
@@ -729,7 +731,7 @@ export const bookingData = {
       // The checks and the insert in one transaction: two people cannot both take the last place.
       row = db.transaction((tx) => {
         guard?.(tx);
-        values = bookingData.checkCreate(tx, viewer, values);
+        values = bookingData.checkCreate(tx, viewer, values, true);
         const made = tx.insert(schema.bookings).values({ ...{ ...values, ownerId: personOf(viewer) }, payHeldAt: pay ? new Date() : null }).returning().get();
         audit(tx, viewer, { action: "created", model: "Booking", record: made.id });
         if (pay) {
@@ -8104,9 +8106,11 @@ export const orderData = {
   /**
    * What a new order must pass, in the transaction that adds it (A 153): its files and
    * references, its rules, its capacity and time. create() and an action that adds one call it.
+   * \`holds\`: the caller keeps it held until it is paid, or saw that it need not be.
    */
-  checkCreate(_tx: Tx, _viewer: Viewer | null, given: OrderSettable): OrderSettable {
+  checkCreate(_tx: Tx, viewer: Viewer | null, given: OrderSettable, holds = false): OrderSettable {
     const values = (Object.fromEntries(Object.entries(given).filter(([key]) => !["payHeldAt"].includes(key))) as typeof given);
+    if (!holds && !(viewer?.system || (viewer && orderAccess.write.roles.includes(viewer.role)))) throw new AccessDenied(viewer !== null, w.paidWhenMade("Order"));
 
     valueGiven(values, REQUIRED);
     return values;
@@ -8246,7 +8250,7 @@ export const orderData = {
       // The checks and the insert in one transaction.
       row = db.transaction((tx) => {
         guard?.(tx);
-        values = orderData.checkCreate(tx, viewer, values);
+        values = orderData.checkCreate(tx, viewer, values, true);
         const made = tx.insert(schema.orders).values({ ...{ ...values, ownerId: personOf(viewer) }, payHeldAt: pay ? new Date() : null }).returning().get();
         audit(tx, viewer, { action: "created", model: "Order", record: made.id });
         if (pay) {

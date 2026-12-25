@@ -37,6 +37,7 @@ import { loadPlugins } from "./plugins.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutationSync } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
 import { mayBeAnother, noteChange, type Remade, stepsDone } from "./recorded-steps.js";
+import { trashGoes } from "./trash-off.js";
 
 /**
  * Apply this version (docs/design/apply-old-version.md): an earlier version's definition made
@@ -676,6 +677,7 @@ function shapeChange(dir: string, today: SpecIR, then: SpecIR, renames: Renames)
         lost.push({ key: model.name, says: `${model.name} (${count(rows, "record", "records")})` });
       continue;
     }
+    if (model.trash && !old.trash) effects.push({ kind: "remove-trash", model: old.name });
     for (const field of stored(model)) {
       const renamed = renames.fields.find((f) => f.model === old.name && f.now === field.name);
       const taken = renames.fields.some((f) => f.model === old.name && f.was === field.name);
@@ -736,6 +738,8 @@ function shapeChange(dir: string, today: SpecIR, then: SpecIR, renames: Renames)
       }
     }
   }
+  for (const { model, n } of trashGoes(dir, today, effects))
+    lost.push({ key: model, says: `${model} in the trash (${count(n, "record", "records")})` });
   for (const model of then.models) {
     const current = today.models.find((m) => m.name === nowModel(model.name));
     if (!current) {

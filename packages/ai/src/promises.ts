@@ -21,7 +21,7 @@ import {
   withBusiness,
 } from "@smithable/core";
 import { PAGE_START } from "./language.js";
-import { readDescription, stem, visitorsQuestion } from "./read-description.js";
+import { readDescription, stem, visitorsMaySend, visitorsQuestion } from "./read-description.js";
 
 /** A promise the app does not keep. */
 export interface Unkept {
@@ -45,8 +45,11 @@ interface App {
 /** As much of a description, and of its answers, as is read: the patterns stay fast on any text. */
 const READ = 8000;
 
-/** The answers folded into a description (describedWith): a question answered yes is its words. */
-function asked(description: string): string {
+/**
+ * The answers folded into a description (describedWith): a question answered yes is its words.
+ * `answersOnly` leaves the description itself out.
+ */
+function asked(description: string, answersOnly = false): string {
   if (description.startsWith(PAGE_START)) return "";
   const [own = "", answers = ""] = description.split("\n\nAnswers:\n");
   const said = answers
@@ -60,7 +63,7 @@ function asked(description: string): string {
       // Declined: said as not wanted, so nothing else brings it back.
       return /^(no|nej)\b/i.test(answer) ? `not ${question} ${answer}` : answer;
     });
-  return [own.slice(0, READ), said.join("\n")].join("\n");
+  return [answersOnly ? "" : own.slice(0, READ), said.join("\n")].join("\n");
 }
 
 /** What puts a clause off: "photos can come later". */
@@ -489,6 +492,19 @@ function formsNamed(text: string, signsUp: boolean): FormNamed[] {
   });
 }
 
+/** Whether a text asks for a form that it does not keep to those who sign in, or put off. */
+function formAsked(own: string, signsUp: boolean): boolean {
+  const named = formsNamed(own, signsUp);
+  // "The contact form is for members" speaks for that form wherever it is named, not for another.
+  const shut = named.filter((f) => f.kept && f.the);
+  const same = (a: FormNamed, b: FormNamed) => !a.kind || !b.kind || a.kind === b.kind;
+  const asks = named.some((f) => !f.kept && !shut.some((s) => same(s, f)));
+  return asks && !named.some((f) => f.off);
+}
+
+/** Whether a description reads as asking for a form for visitors, whoever is to send it. */
+export const asksForm = (description: string): boolean => formAsked(asked(description), false);
+
 /**
  * A form for visitors that the person asked for. The app's own description is not read for it: the
  * model wrote that. A form the spec itself lets visitors use and no page holds is told apart from
@@ -498,12 +514,7 @@ function formMissing(app: App, own: string): Unkept | undefined {
   // Where people make their own account, what they send may be theirs once signed in, unless the
   // sentence says visitors do.
   const signsUp = Boolean(app.auth && app.auth.signIn !== "none" && app.auth.signIn.selfSignUp);
-  const named = formsNamed(own, signsUp);
-  // "The contact form is for members" speaks for that form wherever it is named, not for another.
-  const shut = named.filter((f) => f.kept && f.the);
-  const same = (a: FormNamed, b: FormNamed) => !a.kind || !b.kind || a.kind === b.kind;
-  const asks = named.some((f) => !f.kept && !shut.some((s) => same(s, f)));
-  if (!asks || named.some((f) => f.off)) return undefined;
+  if (!formAsked(own, signsUp)) return undefined;
   const open = openPages(app);
   const added = app.auth?.public.create ?? [];
   if (added.some((m) => takesForm(m, open) && takesWords(app, m))) return undefined;
@@ -660,10 +671,15 @@ function appsWords({ ir, content }: App): string {
  * What the app promises and does not have. `description` is the person's own, with the answers
  * folded in; the app's description, which its privacy page repeats as its purpose, counts too, but for
  * a form (formMissing).
+ *
+ * `teamSendsForm` is the model's reading of who sends the forms the description names, where one
+ * was asked (clarifyProject): who that is cannot be told from words by rule ("our volunteers submit
+ * the contact form"). It only takes a form's promise back, and never against the person's answers.
  */
 export function unkeptPromises(
   files: Record<string, string | undefined>,
   description: string,
+  teamSendsForm = false,
 ): Unkept[] {
   const app = read(files);
   if (!app) return [];
@@ -673,8 +689,9 @@ export function unkeptPromises(
   // Contact details and a form are for visitors: in an app for a team alone the words are about
   // its records.
   const visited = openPages(app).length > 0 || readDescription(own).visitors === "read";
+  const forms = teamSendsForm && !visitorsMaySend(description) ? asked(description, true) : own;
   const found = [
-    ...(visited ? [contactMissing(app, text), formMissing(app, own)] : []),
+    ...(visited ? [contactMissing(app, text), formMissing(app, forms)] : []),
     photosMissing(app, text),
     ...pagesMissing(app, said),
   ].filter((u): u is Unkept => u !== undefined);
