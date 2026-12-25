@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -390,6 +390,38 @@ test("a check whose process is gone, or that has hung, holds up no later one", a
     expect(kept(dir, now).state).toBe("passed");
   }
   expect(of).toHaveLength(2);
+});
+
+test("a check that waits says so only while the process it waits for is there", async () => {
+  const dir = project();
+  const { of, ask, end } = inTurn(dir);
+  end();
+  const holder = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+    stdio: "ignore",
+  });
+  const over = new Promise((done) => holder.once("exit", done));
+  try {
+    mkdirSync(join(dir, "data/.smithable"), { recursive: true });
+    writeFileSync(
+      join(dir, "data/.smithable/kept-turn.json"),
+      JSON.stringify({ newest: headOf(dir), by: { pid: holder.pid, since: Date.now() } }),
+    );
+    await ask(commit(dir, "while another process checks"));
+    expect(of).toHaveLength(0);
+    expect(kept(dir)).toMatchObject({
+      state: "not-run",
+      says: "Waits for the check of an earlier change.",
+    });
+  } finally {
+    holder.kill("SIGKILL");
+    await over;
+  }
+  // Nobody goes on with it now: said at once, with the command that does.
+  expect(kept(dir)).toMatchObject({
+    state: "inconclusive",
+    says: "The check was cut off before it ended.",
+    reason: "Run smithable verify --kept.",
+  });
 });
 
 test("a package linked from another folder is not the revision's: nothing is told", async () => {

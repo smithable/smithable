@@ -111,6 +111,8 @@ export interface RulesFile {
   /** When it started; a run that never ended is told from one that is going on. */
   started: number;
   ended?: boolean;
+  /** The process that runs it, or that it waits for: with that one gone, nobody goes on with it. */
+  by?: number;
   engine: string;
   check: Check;
 }
@@ -130,6 +132,16 @@ export function writeRules(dir: string, revision: string, where: Where, file: Ru
 /** The longest a run may take; one that has not ended well after it was cut off. */
 export const RULES_MOST = 3 * 60_000;
 
+/** Whether a process is there, another user's too. */
+export function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
 /**
  * The `kept` check of a revision: its own run's answer, or why there is none. `noted` is the check
  * as the revision's other result has it: whether there was a rule then.
@@ -146,7 +158,8 @@ function rulesCheck(dir: string, revision: string, where: Where, noted?: Check):
   const file = readRules(dir, revision, where);
   // A rule holds for the engine it ran on.
   if (file?.engine === VERSION)
-    return file.ended || Date.now() - file.started < 2 * RULES_MOST
+    return file.ended ||
+      (Date.now() - file.started < 2 * RULES_MOST && (file.by === undefined || alive(file.by)))
       ? file.check
       : check("inconclusive", "The check was cut off before it ended.", again);
   const had = noted

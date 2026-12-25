@@ -31,7 +31,7 @@ import {
 } from "./secrets.js";
 import { changeTree, copyCoderPackages, removeTree, writeTreeFile } from "./tree-files.js";
 import { loadSpec } from "./validate.js";
-import { environment, RULES_MOST, readRules, type Where, writeRules } from "./verify.js";
+import { alive, environment, RULES_MOST, readRules, type Where, writeRules } from "./verify.js";
 
 // The rules the owner asked to keep checked, run on a committed revision (docs/design/
 // keep-checking.md §4): in a disposable copy with an empty database, nothing going out, one test
@@ -98,27 +98,19 @@ function readTurn(root: string): Turn | undefined {
   }
 }
 
-function checking({ pid, since }: { pid: number; since: number }): boolean {
-  if (Date.now() - since >= 2 * RULES_MOST) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    // Another user's process is there too.
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
+const checking = ({ pid, since }: { pid: number; since: number }): boolean =>
+  Date.now() - since < 2 * RULES_MOST && alive(pid);
 
 /**
  * Takes the turn for a commit, or leaves the commit to the process that has it. Only the newest
  * waits; of those between, each says that it was passed over. The caller holds the results' lock.
  */
 function takeTurn(root: string, asked: Asked, engine: string): boolean {
-  const say = (one: Asked, says: string, ended: boolean) => {
+  const say = (one: Asked, says: string, ended: boolean, by?: number) => {
     const there = readRules(root, one.revision, one.where);
     // A run somebody asked for meanwhile has the word, and so has one that has its answer.
     if (there && there.run !== one.run && (ended || there.ended)) return;
-    const file = { run: one.run, started: Date.now(), engine, ended, check: running(says) };
+    const file = { run: one.run, started: Date.now(), engine, ended, by, check: running(says) };
     writeRules(root, one.revision, one.where, file);
   };
   const passed = (one: Asked) => say(one, "Not checked: a newer change came right after.", true);
@@ -138,7 +130,7 @@ function takeTurn(root: string, asked: Asked, engine: string): boolean {
   }
   if (turn?.next) passed(turn.next);
   const busy = turn?.by && checking(turn.by) ? turn.by : undefined;
-  if (busy) say(asked, "Waits for the check of an earlier change.", false);
+  if (busy) say(asked, "Waits for the check of an earlier change.", false, busy.pid);
   const now: Turn = busy
     ? { newest: revision, by: busy, next: asked }
     : { newest: revision, by: { pid: process.pid, since: Date.now() } };
@@ -202,7 +194,7 @@ async function checkOne(
   engine: string,
   run: typeof runCopy,
 ): Promise<void> {
-  const mine = { run: id, started: Date.now(), engine };
+  const mine = { run: id, started: Date.now(), by: process.pid, engine };
   await withProjectMutation(folder, async () =>
     writeRules(root, revision, where, { ...mine, check: running("Being checked now.") }),
   );
