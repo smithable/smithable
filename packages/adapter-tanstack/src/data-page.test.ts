@@ -53,7 +53,7 @@ test("the routes inside are guarded by the data page's rule, titled by the model
   // No text marker points at the data page's own title from a model's list.
   expect(list).not.toContain('page="admin"');
   expect(list).toContain("orderData.list(viewer, where, 501)");
-  expect(list).toContain("The newest 500 are shown");
+  expect(list).toContain("{w.newestShown(500, ");
   expect(file("src/routes/admin/orders/$id.tsx")).toContain('pageAccess["admin"]');
   // A related record opens inside the data page, not on its crud page.
   expect(file("src/routes/admin/customers/$id.tsx")).toContain('"/admin/orders/$id"');
