@@ -90,6 +90,33 @@ test("the content schema takes a film in one of its two forms only (readFilm; T1
     expect(ok(film), JSON.stringify(film)).toBe(false);
 });
 
+test("a landing page's section may be named reviewed, form or fields, and the page's own keys keep their shapes (T5286)", () => {
+  const check = new Ajv({ allErrors: true, strict: false }).compile(
+    COMPANION_SCHEMAS["smithable.content.yml"] as object,
+  );
+  const ok = (page: unknown) => check({ smithableContent: 0.1, pages: { home: page } });
+  const texts = { eyebrow: "New", title: "Ask us", text: "We answer soon.", button: "Send" };
+  const own = {
+    reviewed: { facts: "0123456789abcdef", on: "2026-12-24" },
+    form: { sections: { contact: { title: "How to reach them" } } },
+    // A calculator's field may have the name of one of a section's texts.
+    fields: { title: { label: "Hours", help: "Whole hours" }, items: { label: "Pieces" } },
+  };
+  for (const [name, shape] of Object.entries(own))
+    for (const value of [{ title: "Ask us" }, texts, shape, {}])
+      expect(ok({ [name]: value }), `${name}: ${JSON.stringify(value)}`).toBe(true);
+  for (const page of [
+    { reviewed: { facts: "short", on: "2026-12-24" } },
+    { reviewed: { ...own.reviewed, title: "Ask us" } },
+    { form: { sections: { contact: { text: "Not a heading" } } } },
+    { form: { ...own.form, title: "Ask us" } },
+    { fields: { hours: { label: "Hours", unit: "h" } } },
+    { fields: { hours: { label: "Hours" }, title: "Ask us" } },
+    { form: { titel: "Ask us" } },
+  ])
+    expect(ok(page), JSON.stringify(page)).toBe(false);
+});
+
 test("a chart section's schema takes a chart only: one measure and a by (readSections; T2908)", () => {
   const page = (chart: unknown) => ({
     smithable: "0.1",

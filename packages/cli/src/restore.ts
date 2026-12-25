@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
 import { columnOf } from "@smithable/adapter-tanstack";
 import {
   type AuthIR,
@@ -20,9 +19,8 @@ import {
   YamlEditor,
   type YamlValue,
 } from "@smithable/core";
-import { asProject } from "./as-project.js";
 import { misfits } from "./convert-fields.js";
-import { BUSY_MS, countValue, countValues, databasePath } from "./database.js";
+import { countValue, countValues, databasePath, roleHolders } from "./database.js";
 import { git, isChangeMessage, ownRepository, trailer, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
 import { managedAt, managedDiff, managedOnDisk, SPEC_FILES, validateManaged } from "./managed.js";
@@ -745,30 +743,6 @@ function shapeChange(dir: string, today: SpecIR, then: SpecIR, renames: Renames)
   return { effects, comesBack, goes, lost, unread };
 }
 
-/** How many people hold each role in the development database (none when there is none). */
-function roleHoldersHere(dir: string): Map<string, number> | undefined {
-  const holders = new Map<string, number>();
-  // No database, or an app without sign-in: nobody holds a role.
-  if (!existsSync(databasePath(dir))) return holders;
-  let db: DatabaseSync | undefined;
-  try {
-    db = new DatabaseSync(databasePath(dir), { readOnly: true, timeout: BUSY_MS });
-    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'user'").get())
-      return holders;
-    const rows = db.prepare('SELECT role, count(*) AS n FROM "user" GROUP BY role').all() as {
-      role: string | null;
-      n: number;
-    }[];
-    for (const row of rows) if (row.role) holders.set(row.role, Number(row.n));
-    return holders;
-  } catch {
-    // Locked or unreadable: unknown, which the plan refuses (never "nobody").
-    return undefined;
-  } finally {
-    db?.close();
-  }
-}
-
 /**
  * The access block (§3): every way the version's roles and rules let more in than today's, in
  * plain words, with the people it concerns counted from today's records. Empty when no rule or
@@ -815,6 +789,3 @@ export function accessBlock(
   }
   return lines;
 }
-
-// Run as the project's user where one is configured (as-project.ts).
-export const roleHolders = asProject("roleHolders", roleHoldersHere);

@@ -744,6 +744,14 @@ export const REPAIRS = 4;
  */
 export const MAX_PROMPT_TOKENS = 100_000;
 
+/** How large a prompt is in that count, its answer's schema included. */
+export const promptTokens = ({
+  system,
+  user,
+  schema,
+}: Pick<CompletionRequest, "system" | "user" | "schema">) =>
+  Math.ceil((system.length + user.length + JSON.stringify(schema).length) / 3);
+
 /**
  * Asks a provider for a JSON answer and records what the call used. Throws when the model
  * is unreachable or its answer is not JSON.
@@ -753,9 +761,7 @@ export async function completeJson(
   request: CompletionRequest,
   usage: Usage[],
 ): Promise<unknown> {
-  const size = Math.ceil(
-    (request.system.length + request.user.length + JSON.stringify(request.schema).length) / 3,
-  );
+  const size = promptTokens(request);
   if (size > MAX_PROMPT_TOKENS)
     throw new Error(
       `The request is too large for the model (about ${size} tokens; at most ${MAX_PROMPT_TOKENS}).`,

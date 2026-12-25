@@ -40,7 +40,8 @@ test("the schemas say what each key is for", () => {
     }
     walk(node.additionalProperties as Record<string, unknown>, `${path}*.`);
     walk(node.items as Record<string, unknown>, `${path}-.`);
-    for (const branch of (node.oneOf ?? []) as Record<string, unknown>[]) walk(branch, path);
+    for (const branch of (node.oneOf ?? node.anyOf ?? []) as Record<string, unknown>[])
+      walk(branch, path);
   };
   for (const [file, schema] of Object.entries(COMPANION_SCHEMAS))
     walk(schema as Record<string, unknown>, `${file}:`);

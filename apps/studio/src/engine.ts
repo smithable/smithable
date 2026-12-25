@@ -6,18 +6,12 @@ import {
   type Diagnostic,
   EDITABLE_FILES,
   type EditableFile,
-  type Language,
+  readProject,
   resolvePlugin,
   type SpecIR,
   type SpecPlugin,
-  sectionImages,
   type ThemeIR,
   type UxIR,
-  validateAuth,
-  validateContent,
-  validateContext,
-  validateSpec,
-  validateUx,
 } from "@smithable/core";
 import { useEffect, useMemo, useState } from "react";
 import type { Project } from "./api";
@@ -33,29 +27,21 @@ export function checkFile(
   plugins: SpecPlugin[] = [],
   themes: ThemeIR[] = [],
 ): { diagnostics: Diagnostic[]; roles?: string[] } {
-  if (file === "smithable.yml") {
-    const { diagnostics, auth } = readSpec(files, text, plugins, themes);
+  const { auth, diagnostics, findings } = readSpec(
+    { ...files, [EDITABLE_FILES[file]]: text },
+    undefined,
+    plugins,
+    themes,
+  );
+  if (file === "smithable.yml")
     return { diagnostics, ...(auth ? { roles: auth.roles.map((r) => r.name) } : {}) };
-  }
-  const key = EDITABLE_FILES[file];
-  const spec = readSpec({ ...files, [key]: text }, undefined, plugins, themes);
-  const own =
-    file === "smithable.auth.yml"
-      ? validateAuth({ path: file, text }, spec.ir).diagnostics
-      : file === "smithable.context.yml"
-        ? validateContext({ path: file, text })
-        : !spec.ir
-          ? []
-          : file === "smithable.ux.yml"
-            ? validateUx(
-                { path: file, text },
-                spec.ir,
-                themes,
-                spec.auth,
-                sectionImages(spec.content),
-              ).diagnostics
-            : validateContent({ path: file, text }, spec.ir).diagnostics;
-  return { diagnostics: [...own, ...spec.diagnostics.filter((d) => d.severity === "error")] };
+  const own = findings.filter(
+    (d) =>
+      d.file === file ||
+      // Said of the content file, and the look's layout decides it: either edit can mend it.
+      (file === "smithable.ux.yml" && d.code === "cutout-place"),
+  );
+  return { diagnostics: [...own, ...diagnostics.filter((d) => d.severity === "error")] };
 }
 
 export interface Spec {
@@ -70,57 +56,28 @@ export interface Spec {
   diagnostics?: Diagnostic[];
 }
 
+/** The project as core reads it (readProject); `findings` are those of every file the tab has. */
 export function readSpec(
   files: Project["files"],
   specText = files.spec ?? "",
   plugins: SpecPlugin[] = [],
   themes: ThemeIR[] = [],
-): Spec & { diagnostics: Diagnostic[] } {
-  const auth = files.auth
-    ? validateAuth({ path: "smithable.auth.yml", text: files.auth }).auth
-    : undefined;
-  const roles = auth?.roles.map((r) => r.name);
-  const { ir, diagnostics } = validateSpec(
-    { path: "smithable.yml", text: specText },
-    { ...(roles ? { roles } : {}), plugins },
-  );
-  const own =
-    ir && files.content
-      ? validateContent({ path: "smithable.content.yml", text: files.content }, ir).content
-      : undefined;
-  // The other languages' files, read against the app's own (the Languages tab).
-  const content =
-    own && ir && files.translations
-      ? {
-          ...own,
-          translations: Object.fromEntries(
-            Object.entries(files.translations).flatMap(([language, text]) => {
-              const read = validateContent(
-                { path: `smithable.content.${language}.yml`, text },
-                ir,
-                { of: own, language: language as Language },
-              ).content;
-              return read ? [[language, read]] : [];
-            }),
-          ),
-        }
-      : own;
-  const ux = ir
-    ? validateUx(
-        { path: "smithable.ux.yml", text: files.ux ?? "" },
-        ir,
-        themes,
-        auth,
-        sectionImages(content),
-      ).ux
-    : undefined;
+): Spec & { diagnostics: Diagnostic[]; findings: Diagnostic[] } {
+  const {
+    ir,
+    auth,
+    content,
+    ux,
+    files: read,
+  } = readProject({ ...files, spec: specText }, { plugins, themes });
   return {
     ...(ir ? { ir } : {}),
     ...(auth ? { auth } : {}),
     ...(content ? { content } : {}),
     ...(ux ? { ux } : {}),
     plugins,
-    diagnostics,
+    diagnostics: read.find((f) => f.name === "smithable.yml")?.diagnostics ?? [],
+    findings: read.flatMap((f) => f.diagnostics),
   };
 }
 
