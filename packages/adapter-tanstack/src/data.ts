@@ -740,7 +740,7 @@ export function dataModule(
       .filter((f) => f.default !== undefined && theyRead.has(f.name))
       .map(
         (f) =>
-          `  if (values.${dataKey(f)} === undefined) values.${dataKey(f)} = ${storedLiteral(f, f.default)};`,
+          `  if (values.${dataKey(f)} === undefined) values.${dataKey(f)} = ${storedLiteral(f, f.default, ir.app.timezone)};`,
       ),
     ...worked,
   ];
@@ -750,6 +750,24 @@ export function dataModule(
   const capped = ir.pages.some(
     (p) => p.pattern.kind === "data" && p.pattern.models.includes(model.name),
   );
+  // Added up for a dashboard's tiles and a section's chart, or for a chart by a choice of these
+  // records, one reference away.
+  const tiles = ir.pages.flatMap((p) => [
+    ...(p.pattern.kind === "dashboard" ? p.pattern.items : []),
+    ...p.sections.flatMap((s) => (s.chart ? [s.chart] : [])),
+  ]);
+  const tallied = tiles.some(
+    (i) =>
+      (i.kind !== "activity" && !i.query && i.model === model.name) ||
+      (i.choice?.reference && i.choice.model === model.name),
+  );
+  // Counted for a data page's overview, as a hero's figure on a landing page or on a dashboard.
+  const counts =
+    capped ||
+    tiles.some((i) => i.kind === "stat" && i.measure === "count" && i.model === model.name) ||
+    ir.pages.some((p) =>
+      Object.values(ux.pages[p.id]?.looks ?? {}).some((look) => look.facts?.includes(model.name)),
+    );
   // A model the API offers is listed a page at a time, counted and sliced in the query.
   // Finding, counting and adding up: for a model the API offers, and for every model when the
   // app has "Ask" (docs/design/assistant.md §6), which reads what its person may read.
@@ -956,6 +974,7 @@ export function dataModule(
   const held = (model.review ?? []).filter((f) => model.fields.find((x) => x.name === f)?.required);
   const veils = (model.review ?? []).filter((f) => !held.includes(f));
   const drizzle = [
+    ...(tallied ? ["type SQLWrapper"] : []),
     ...(held.length ? ["notExists"] : []),
     ...(model.review ? ["or"] : []),
     "and",
@@ -965,7 +984,8 @@ export function dataModule(
     "sql",
     ...((referenced && titleColumn !== "id") || filteredBy || paged ? ["asc"] : []),
     ...(access.create.public ||
-    capped ||
+    counts ||
+    tallied ||
     paged ||
     hasListPage ||
     capacity ||
@@ -1086,7 +1106,7 @@ export function dataModule(
         f.default !== undefined &&
         (f.type.kind === "choice" || namesComputed || readsDefault.has(f.name)),
     )
-    .map((f) => `${f.name}: ${storedLiteral(f, f.default)}, `)
+    .map((f) => `${f.name}: ${storedLiteral(f, f.default, ir.app.timezone)}, `)
     .join("");
   const loadComputed =
     ruled && namesComputed
@@ -1289,7 +1309,7 @@ ${trashing ? TRASH_CONSTANTS : ""}${refs.length || veils.length || trashing ? BY
 ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
 ${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, args: listArguments(model, ir), ownedAuto, listWith, asListed })}${looks(ir) ? previewFunctions({ model, n, ownedAuto, veils }) : ""}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, hasOwner: signedIn, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
 ${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
-${capped ? countFunction({ n }) : ""}${capacity && signedIn ? placesFunctions({ model, n, capacity, capacityCounted, capacityMax, deadlineOf }) : ""}${occ ? freeTimesMember(occ, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, owner, closes) : ""}${getFunctions({ model, n, signedIn, ir, t, auth, getWith, ownedAuto, shownOne, liveList, compute, veils })}
+${counts ? countFunction({ n }) : ""}${tallied ? tallyFunction({ n }) : ""}${capacity && signedIn ? placesFunctions({ model, n, capacity, capacityCounted, capacityMax, deadlineOf }) : ""}${occ ? freeTimesMember(occ, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, owner, closes) : ""}${getFunctions({ model, n, signedIn, ir, t, auth, getWith, ownedAuto, shownOne, liveList, compute, veils })}
 ${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, payEntry, insertAudited, pointers })}${updateFunction({ closes, keeps, model, n, signedIn, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ closes, model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures, needed })}${
   trashing
     ? trashFunctions({
@@ -4009,14 +4029,38 @@ ${formulas ? `import { ${[...(formulaDefaults.length ? [defaultsName(model)] : [
   )}${counted.length ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${needed.length ? `import { ${trashing ? `holders, keepFilled, ${needed.includes(model) || together ? "keepNeeded, " : ""}StillNeeded, whatHolds, whatNeeds` : "keepFilled, whatNeeds"} } from "./needed.server";\n` : ""}${trashing ? 'import "./trash.server";\n' : ""}${ir.timers.length ? 'import "./timers.server";\n' : ""}`;
 }
 
-/** count: how many records the viewer may read, for a data page's overview. */
+/** tally: the records the viewer may read added up in the query, for a dashboard and a chart. */
+function tallyFunction(c: NamesBlock): string {
+  const { n } = c;
+  const self = n.data;
+  return `  /**
+   * The ${inert(n.pluralLabel.toLowerCase())} the viewer may read, narrowed by \`where\`, added up in the query: for each
+   * \`key\` and \`part\` some of them have (one line of all without them), how many there are, the sum of
+   * \`value\` and how many have one.
+   */
+  async tally(viewer: Viewer | null, by: { key?: SQLWrapper; part?: SQLWrapper; value?: SQLWrapper } = {}, where?: SQL) {
+    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
+    const { key = sql\`null\`, part = sql\`null\`, value = sql\`1\` } = by;
+    const groups = [by.key, by.part].flatMap((group) => (group ? [sql\`\${group}\`] : []));
+    return db
+      .select({ key: sql<unknown>\`\${key}\`, part: sql<unknown>\`\${part}\`, records: count(), total: sql<number>\`coalesce(sum(\${value}), 0)\`, count: sql<number>\`count(\${value})\` })
+      .from(${n.table})
+      .where(and(${self}.readable(viewer), where))
+      .groupBy(...groups)
+      .all();
+  },
+
+`;
+}
+
+/** count: how many records the viewer may read, for a data page's overview or a hero's figure. */
 function countFunction(c: NamesBlock): string {
   const { n } = c;
   const self = n.data;
-  return `  /** How many ${inert(n.pluralLabel.toLowerCase())} the viewer may read, for a data page's overview; none to read: null. */
-  count(viewer: Viewer | null): number | null {
+  return `  /** How many ${inert(n.pluralLabel.toLowerCase())} the viewer may read, narrowed by \`where\`; none to read: null. */
+  count(viewer: Viewer | null, where?: SQL): number | null {
     if (readScope(${n.access}.read, viewer) === "none") return null;
-    return db.select({ n: count() }).from(${n.table}).where(${self}.readable(viewer)).get()?.n ?? 0;
+    return db.select({ n: count() }).from(${n.table}).where(and(${self}.readable(viewer), where)).get()?.n ?? 0;
   },
 
 `;

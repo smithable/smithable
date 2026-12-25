@@ -105,9 +105,9 @@ public: { pages: [home, incidents], read: [{ Incident: { where: { status: [inves
   // Every record a test inserts for visitors to read fits with one value, never the list.
   expect(test).not.toMatch(/insertIncident\([^)]*\[/);
   expect(at("src/routes/index.tsx")).toContain(
-    '.filter((row) => ["investigating","identified","monitoring"].includes(row.status)).slice(0, 6)',
+    'incidentData.list(viewer, inArray(schema.incidents.status, ["investigating","identified","monitoring"]), 6)',
   );
   expect(at("src/routes/overview/index.tsx")).toContain(
-    '.filter((row) => ["investigating","identified"].includes(row.status))',
+    'incidentData.count(viewer, inArray(schema.incidents.status, ["investigating","identified"]))',
   );
 });

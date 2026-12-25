@@ -53,6 +53,7 @@ export function Presentation({
   overlay,
   runsAt,
   previewRuns,
+  previewStuck,
   onNext,
   onSkip,
   onShow,
@@ -71,6 +72,8 @@ export function Presentation({
   /** How many parts were said when the preview started to run: its line comes after them. */
   runsAt: number | undefined;
   previewRuns: boolean;
+  /** The preview did not come after its tries. */
+  previewStuck: boolean;
   onNext: () => void;
   onSkip: () => void;
   onShow?: () => void;
@@ -168,6 +171,18 @@ export function Presentation({
                 Show me the app
               </button>
             )
+          ) : previewStuck ? (
+            <>
+              <p>
+                Your app is made, but its preview has not started. Studio keeps trying, and you can
+                go on without it.
+              </p>
+              {!lastOpen && (
+                <button type="button" onClick={onShow} className={CHIP_MAIN}>
+                  Go on to Studio
+                </button>
+              )}
+            </>
           ) : (
             <p>A moment, the app is still being made.</p>
           )}

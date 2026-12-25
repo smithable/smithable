@@ -172,6 +172,8 @@ function storedChecks(
     ),
     "timer's due records (SQL)": sql(timers, "const rows = (only?", field, value),
     "time taken (SQL)": sql(visit, "const booked", field, value),
+    "dashboard's rows (SQL)": sql(file("src/routes/overview/index.tsx"), "shown: ", field, value),
+    "landing section's rows (SQL)": sql(file("src/routes/index.tsx"), '"open": ', field, value),
     // Code over a record already read
     "capacity's change check": run(
       taken(item, /const counted = \(r: [^)]*\) => (.*);$/m),
@@ -191,16 +193,6 @@ function storedChecks(
       row,
     ),
     "record rules and payments (kit)": kitFits(file)({ [field]: want }, row),
-    "landing section's filter": run(
-      taken(file("src/routes/index.tsx"), /items\.filter\(\(row\) => (.*)\)\.slice/),
-      "row",
-      row,
-    ),
-    "dashboard's filter": run(
-      taken(file("src/routes/overview/index.tsx"), /items\.filter\(\(row\) => (.*)\), 5\)/),
-      "row",
-      row,
-    ),
     // The engine's own, over values given in words
     "access explained": explained === "allowed",
     "sample data's count": samples.diagnostics.some((d) => d.code === "over-capacity"),

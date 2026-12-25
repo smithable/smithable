@@ -95,7 +95,7 @@ function valueCode(model: ModelIR, ir: SpecIR, v: IncomingValueIR): string {
   const scalar = field.type.kind === "scalar" ? field.type.name : field.type.kind;
   if ("template" in v)
     return `${field.name}: ${coerced(field, `fill(${JSON.stringify(v.template)}, body)`)},`;
-  if ("value" in v) return `${field.name}: ${storedLiteral(field, v.value)},`;
+  if ("value" in v) return `${field.name}: ${storedLiteral(field, v.value, ir.app.timezone)},`;
   const code = compiler.stored(field, compiler.compile(v.formula, model as never, "row"));
   return `${field.name}: ${scalar === "datetime" ? `new Date(${code})` : code},`;
 }

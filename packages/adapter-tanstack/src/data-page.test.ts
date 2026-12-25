@@ -62,7 +62,9 @@ test("the routes inside are guarded by the data page's rule, titled by the model
 
 test("only the models a data page shows get a count; every list takes a limit, for an app's own code", () => {
   expect(file("src/generated/order.server.ts")).toContain("limit?: number");
-  expect(file("src/generated/order.server.ts")).toContain("count(viewer: Viewer | null)");
+  expect(file("src/generated/order.server.ts")).toContain(
+    "count(viewer: Viewer | null, where?: SQL)",
+  );
   const ordinary = generateApp(
     validateSpec({ path: "s", text: spec.replace("  admin: { data: all }\n", "") }).ir as SpecIR,
     { smithableVersion: "0.0.0", auth, content: emptyContent() },

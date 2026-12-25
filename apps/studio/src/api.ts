@@ -902,33 +902,66 @@ export const api = {
       data: unknown,
     ) => void,
   ): () => void {
-    const source = new EventSource("/api/events");
-    // Also after a reconnect: whatever changed meanwhile is fetched again.
-    source.addEventListener("open", () => onEvent("open", null));
-    source.addEventListener("error", () => onEvent("disconnect", null));
-    source.addEventListener("changed", (e) =>
-      onEvent("changed", JSON.parse((e as MessageEvent).data)),
-    );
-    source.addEventListener("runtime", (e) =>
-      onEvent("runtime", (e as MessageEvent).data === "true"),
-    );
-    source.addEventListener("runtime-progress", (e) =>
-      onEvent("runtime-progress", JSON.parse((e as MessageEvent).data)),
-    );
-    source.addEventListener("closer", (e) =>
-      onEvent("closer", JSON.parse((e as MessageEvent).data)),
-    );
-    source.addEventListener("log", (e) => onEvent("log", JSON.parse((e as MessageEvent).data)));
-    source.addEventListener("making", (e) =>
-      onEvent("making", JSON.parse((e as MessageEvent).data)),
-    );
-    source.addEventListener("waiting", (e) =>
-      onEvent("waiting", JSON.parse((e as MessageEvent).data)),
-    );
-    source.addEventListener("beta", (e) => onEvent("beta", JSON.parse((e as MessageEvent).data)));
-    source.addEventListener("people", (e) =>
-      onEvent("people", JSON.parse((e as MessageEvent).data)),
-    );
-    return () => source.close();
+    let source: EventSource;
+    let closed = false;
+    let tries = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const connect = () => {
+      closed = false;
+      source = new EventSource("/api/events");
+      // Also after a reconnect: whatever changed meanwhile is fetched again.
+      source.addEventListener("open", () => {
+        tries = 0;
+        onEvent("open", null);
+      });
+      // The browser makes a lost connection again itself. One answered with an error (a hosted
+      // workspace that is waking) it closes for good: that one is opened again here.
+      source.addEventListener("error", () => {
+        onEvent("disconnect", null);
+        if (source.readyState !== 2) return;
+        closed = true;
+        timer = setTimeout(reopen, Math.min(2_000 * 2 ** tries++, 30_000));
+      });
+      source.addEventListener("changed", (e) =>
+        onEvent("changed", JSON.parse((e as MessageEvent).data)),
+      );
+      source.addEventListener("runtime", (e) =>
+        onEvent("runtime", (e as MessageEvent).data === "true"),
+      );
+      source.addEventListener("runtime-progress", (e) =>
+        onEvent("runtime-progress", JSON.parse((e as MessageEvent).data)),
+      );
+      source.addEventListener("closer", (e) =>
+        onEvent("closer", JSON.parse((e as MessageEvent).data)),
+      );
+      source.addEventListener("log", (e) => onEvent("log", JSON.parse((e as MessageEvent).data)));
+      source.addEventListener("making", (e) =>
+        onEvent("making", JSON.parse((e as MessageEvent).data)),
+      );
+      source.addEventListener("waiting", (e) =>
+        onEvent("waiting", JSON.parse((e as MessageEvent).data)),
+      );
+      source.addEventListener("beta", (e) => onEvent("beta", JSON.parse((e as MessageEvent).data)));
+      source.addEventListener("people", (e) =>
+        onEvent("people", JSON.parse((e as MessageEvent).data)),
+      );
+    };
+    // Only for a tab in view: asking starts a hosted workspace, which nobody is there to use.
+    const reopen = () => {
+      if (closed && !document.hidden) connect();
+    };
+    const seen = () => {
+      if (!closed || document.hidden) return;
+      clearTimeout(timer);
+      tries = 0;
+      connect();
+    };
+    connect();
+    document.addEventListener("visibilitychange", seen);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", seen);
+      source.close();
+    };
   },
 };

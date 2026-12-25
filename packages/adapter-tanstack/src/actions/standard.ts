@@ -214,7 +214,8 @@ export function standardActionServer(
     }
     // ME(): the signed-in person who pressed the button (an action is never a visitor's).
     if ("me" in v) return `${field.name}Id: personOf(viewer),`;
-    if (!("formula" in v)) return `${field.name}: ${storedLiteral(field, v.value)},`;
+    if (!("formula" in v))
+      return `${field.name}: ${storedLiteral(field, v.value, ir.app.timezone)},`;
     const code = stored(field, compile(v.formula, model, "row"));
     // A date and time is stored as a Date; a formula gives its ISO text.
     return `${field.name}: ${scalar === "datetime" ? `new Date(${code})` : code},`;

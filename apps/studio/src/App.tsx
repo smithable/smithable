@@ -108,6 +108,7 @@ import {
 } from "./preview-background";
 import { projectShown } from "./project-shown";
 import { usePublishCheck } from "./publish-check";
+import { Opening, whyFailed } from "./ReadFailed";
 import { PublishConfirmation, ReleaseReview } from "./ReleaseReview";
 import { ReportDialog } from "./Report";
 import { type RuntimeProgress, readRuntimeProgress } from "./RuntimeProgress";
@@ -820,6 +821,8 @@ export function App() {
   const lastBeta = useRef<Project["beta"] | null>(null);
   const lastTextSave = useRef(0);
   const lastRead = useRef<ReadProject>(undefined);
+  // Why the project could not be read the first time ("" when nothing said why).
+  const [unread, setUnread] = useState<string>();
   const projectReads = useRef({ asked: 0, accepted: 0 });
   const readProject = useCallback(async () => {
     // Sample before requesting the project: a late answer to an older read proves nothing.
@@ -841,7 +844,10 @@ export function App() {
     async (quiet = false, eventChange?: string) => {
       const asked = betaEvents.current;
       // While the daemon restarts, what is shown stays; the next event brings it up to date.
-      const next = await readProject().catch(() => undefined);
+      // The first time nothing is shown yet, so a read that failed is said.
+      const next = await readProject().catch((error) => {
+        if (!lastRead.current) setUnread(whyFailed(error));
+      });
       if (!next) return;
       noticed(next);
       setProject((p) => keepWaiting(p, sinceAsked(asked)(next)));
@@ -1277,6 +1283,8 @@ export function App() {
   const [previewUp, setPreviewUp] = useState(false);
   // The preview's page has said it is there: the overlay's way out (smith-first.md §12.1).
   const [previewRuns, setPreviewRuns] = useState(false);
+  // It did not come after its tries: the overlay offers Studio without it (T5409).
+  const [previewStuck, setPreviewStuck] = useState(false);
   useEffect(() => {
     if (previewRuns) return;
     const ready = (e: MessageEvent) => {
@@ -1627,7 +1635,8 @@ export function App() {
   // Show me the app (or Enter on the last part) walks through the preview after; Skip does not.
   const closeOverlay = (walkAfter = false) => {
     if (layer !== "overlay") return;
-    walkWanted.current = walkAfter && !narrow;
+    // With no preview there is nothing to walk through.
+    walkWanted.current = walkAfter && previewRuns && !narrow;
     if (project) finishOnboarding("welcome", projectKey);
     show.stop();
     setPanelOpen(true);
@@ -1776,7 +1785,16 @@ export function App() {
     pauseGuide();
     setChangesView("details");
   };
-  if (!project) return <p className="p-6 text-sm text-quiet">Opening the project…</p>;
+  if (!project)
+    return (
+      <Opening
+        unread={unread}
+        again={() => {
+          setUnread(undefined);
+          void refresh();
+        }}
+      />
+    );
   const button = selectedButton(selectedPart, spec);
   const navigation = selectedNavigation(selectedPart, spec, project.files.ux ?? "");
   const section = selectedSection(selectedPart, spec, project.ownThemes);
@@ -1850,6 +1868,7 @@ export function App() {
         stage={stage}
         show={show}
         previewRuns={previewRuns}
+        previewStuck={previewStuck}
         onClose={() => closeOverlay(true)}
         peopleRunning={people?.running}
         guiding={guiding && !guideBlocked}
@@ -2602,6 +2621,7 @@ export function App() {
                     version={previewVersion.version}
                     quiet={previewVersion.quiet}
                     onQuietReady={keptLookReady}
+                    onStuck={setPreviewStuck}
                     updating={updating || busy}
                     checkingRuntime={checkingRuntime}
                     runtimeProgress={runtimeProgress}
@@ -3009,7 +3029,7 @@ export function App() {
               onNext={() =>
                 show.said >= briefParts.length
                   ? // An open question of the last part is answered before the app is shown.
-                    previewRuns &&
+                    (previewRuns || previewStuck) &&
                     !assumptions.some(
                       (a) =>
                         asksIn(briefParts.at(-1), a, briefParts[0]) &&

@@ -8248,6 +8248,57 @@ async function refusalFlow(base) {
 }
 
 /**
+ * What a landing page sends of its records (T5261): with 1,200 more kinds of class, the home page
+ * opened from another page is sent the section's six and the figure counts them all. The section
+ * lists by name, so the page's six are the first of them.
+ */
+async function landingRowsFlow(dir, base) {
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  const now = Date.now();
+  write(
+    dir,
+    `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1200)
+     INSERT INTO class_types (name, level, duration_minutes, created_at, updated_at)
+     SELECT printf('0 Many %04d', i), 'allLevels', 60, ${now}, ${now} FROM n`,
+  );
+  try {
+    await open(page, `${base}/about`);
+    await page.locator("body[data-hydrated=true]").waitFor({ timeout: 10000 * P });
+    // A link followed in the browser: the page's rows come as data, not as a drawn page.
+    const answers = [];
+    page.on("response", (response) => {
+      if (response.url().includes("/_serverFn/")) answers.push(response.text().catch(() => ""));
+    });
+    await page.getByRole("banner").getByRole("link", { name: "Stillwater Yoga" }).click();
+    const section = page.locator('[data-section="classes"]');
+    await section
+      .getByText("0 Many 0001")
+      .first()
+      .waitFor({ timeout: 10000 * P });
+    const sent = new Set((await Promise.all(answers)).join().match(/0 Many \d{4}/g));
+    if (sent.size !== 6 || !sent.has("0 Many 0006"))
+      throw new Error(
+        `the home page was sent ${sent.size} of the kinds of class for its six cards`,
+      );
+    const figures = await page.locator('[data-part="facts"]').innerText();
+    if (!/\b1[,. \u00a0]?2\d\d\b/.test(figures))
+      throw new Error(`the home page's figures say ${figures.replaceAll("\n", " ")}`);
+    console.log(
+      "  ✓ browser: of 1,200 more kinds of class the home page is sent the six it shows, and counts them all",
+    );
+  } catch (error) {
+    console.log(
+      `  ✗ browser: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
+    );
+    failures.push("landing rows flow");
+  } finally {
+    write(dir, "DELETE FROM class_types WHERE name LIKE '0 Many %'");
+    await browser.close();
+  }
+}
+
+/**
  * A hero's film (section-film.md §3, T1278): it plays over its picture, the picture's mark giving
  * way only while it plays; the visitor pauses it by touch and by key and it stays paused back in
  * view; a film that cannot play, or a visitor who asked for less motion, gets the picture and
@@ -13479,6 +13530,7 @@ test("the session cookie's name and attributes", async () => {
       }
       if (example === "booking") {
         await landingFlow(dir, base);
+        await landingRowsFlow(dir, base);
         await filmFlow(dir, base);
         await calendarFlow(base);
         await bookingFlow(dir, base);

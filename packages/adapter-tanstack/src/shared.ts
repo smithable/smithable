@@ -25,6 +25,7 @@ import {
   uniqueScope,
 } from "@smithable/core";
 import { hasSignIn } from "./auth.js";
+import { momentText } from "./moments.js";
 import { addressOwned, addressOwnedForm, closedToVisitors, ownerKey } from "./owners.js";
 
 export {
@@ -499,12 +500,26 @@ export function dataKey(field: FieldIR): string {
   return field.type.kind === "relation" ? `${field.name}Id` : field.name;
 }
 
-/** A literal as code, as the app stores it: an amount in cents, a date and time as a Date, else JSON. */
-export function storedLiteral(field: FieldIR, value: unknown): string {
+/**
+ * A literal as code, as the app stores it: an amount in cents, a date and time as a Date (on the
+ * app's clock, `timeZone`), else JSON.
+ */
+export function storedLiteral(
+  field: FieldIR,
+  value: unknown,
+  timeZone: string | undefined,
+): string {
   const scalar = field.type.kind === "scalar" ? field.type.name : undefined;
   if (scalar === "money") return String(Math.round(Number(value) * 100));
-  if (scalar === "datetime") return `new Date(${JSON.stringify(value)})`;
+  if (scalar === "datetime")
+    return `new Date(${JSON.stringify(momentText(String(value), timeZone))})`;
   return JSON.stringify(value);
+}
+
+/** Whether a date field is a day or a moment. */
+export function kindOfDate(model: ModelIR, field: string | undefined): "date" | "instant" {
+  const type = model.fields.find((f) => f.name === field)?.type;
+  return type?.kind === "scalar" && type.name === "date" ? "date" : "instant";
 }
 
 /** A field's column key by the field's name in the spec (the spec has already checked it). */

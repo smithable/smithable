@@ -19,7 +19,7 @@ The sizes are defaults in the kit, not settings: nobody has asked for a page of 
 
 ## 3. Where it goes
 
-- `<model>.server.ts`: the list route calls `find` with `limit`, `offset`, the sort and the filters it already passes to the search, instead of `list`. `list` stays for the places that want everything (a calendar's week, a dashboard's chart, an export).
+- `<model>.server.ts`: the list route calls `find` with `limit`, `offset`, the sort and the filters it already passes to the search, instead of `list`. `list` stays for the places that want everything (a calendar's week, a dashboard's total of a computed field, an export).
 - The list route (`src/routes/<page>/index.tsx`): `page` in the search params, validated as a positive integer; the loader passes it on and gets `{ items, total }`.
 - `ModelTable.tsx`: the pager under the table, with the count; the first and last page disable their buttons. A phone's card view uses the gallery's loading instead.
 - A `MoreOnScroll` piece in the kit (an `IntersectionObserver` on a sentinel after the cards, calling the route's loader for the next page through a server function; the "More" button is the same call).
