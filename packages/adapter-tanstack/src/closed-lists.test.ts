@@ -44,7 +44,7 @@ function generate(locked: string) {
   const auth = validateAuth(
     {
       path: "smithable.auth.yml",
-      text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\nroles: { admin: all }\ndefaultRole: admin\n",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: shared\nroles: { admin: all }\n",
     },
     ir,
   ).auth;
