@@ -6,8 +6,10 @@ const tracePath: string = "../templates/src/kit/trace.server.ts";
 type Viewer = { id: string; name: string; email: string; role: string; system?: true };
 const kit = (await import(path)) as {
   handOut(viewer: Viewer | null): Viewer | null;
-  asCaller<T>(viewer: Viewer | null, run: (caller: Viewer | null) => T): T;
+  asCaller<T>(viewer: Viewer | null, run: (caller: Viewer | null) => T, contract?: object): T;
+  contracted<V extends object>(model: string, how: string, values: V): V;
   accepted(caller: unknown): Viewer | null;
+  asApp<T>(job: string, run: () => T): T;
   testCaller(viewer: Viewer): Viewer;
 };
 const { traced, outsideTrace } = (await import(tracePath)) as {
@@ -129,4 +131,43 @@ test("a test's caller counts in every request of the test, and is made in a test
   } finally {
     vi.unstubAllEnvs();
   }
+});
+
+test("an action's contract holds its run and what it waits for, not what comes through asCaller again", async () => {
+  const contract = { action: "tidy", writes: { Order: ["status"], Note: true } };
+  const refused = /The action tidy may not/;
+  await kit.asCaller(
+    member,
+    async (caller) => {
+      await Promise.resolve();
+      expect(kit.contracted("Order", "update", { status: "closed", total: undefined })).toEqual({
+        status: "closed",
+      });
+      expect(() => kit.contracted("Order", "update", { status: "x", total: 1 })).toThrow(refused);
+      expect(() => kit.contracted("Order", "update", () => ({ total: 1 }))).toThrow(
+        "The action tidy may not update Order: its touches name only Order.status.",
+      );
+      expect(() => kit.contracted("Order", "create", { status: "x" })).toThrow(refused);
+      expect(() => kit.contracted("Order", "remove", {})).toThrow(refused);
+      expect(() => kit.contracted("Other", "update", {})).toThrow(refused);
+      for (const how of ["create", "update", "remove"]) kit.contracted("Note", how, { any: 1 });
+      // A value read twice is not another the second time.
+      let reads = 0;
+      const shifty = {
+        get status() {
+          return ++reads;
+        },
+      };
+      expect(kit.contracted("Order", "update", shifty)).toEqual({ status: 1 });
+      const hook = await kit.asCaller(caller, async () => {
+        await Promise.resolve();
+        return kit.contracted("Other", "create", { free: true });
+      });
+      expect(hook).toEqual({ free: true });
+      kit.asApp("daily", () => kit.contracted("Other", "create", {}));
+      expect(() => kit.contracted("Other", "create", {})).toThrow(refused);
+    },
+    contract,
+  );
+  expect(kit.contracted("Other", "create", { free: true })).toEqual({ free: true });
 });

@@ -1,0 +1,9 @@
+id: touches-held-when-run
+title: The code of a custom action could change records and fields that its contract does not name.
+severity: fix
+exposure: none
+introduced: "c264faa19"
+owner_action: If the app has a custom action with touches, run its tests after the update, since code that writes more than its contract names now stops with an error; give each update only the fields that change, or name the fields in the contract.
+affects:
+  features: [action:touches]
+migration: none

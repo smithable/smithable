@@ -94,10 +94,14 @@ export function recordsModule(model: ModelIR, ir: SpecIR, t: Texts, auth: AuthIR
   const args = listArguments(model, ir)
     .map((name) => (name === "limit" ? "limitOf(ask.limit)" : "sortOf(COLUMNS, ask.order)"))
     .join(", ");
+  // Only an app with a contract to hold code to has the calls that do.
+  const held = ir.actions.some((a) => a.custom && a.touches);
+  const values = (how: "create" | "update") =>
+    held ? `contracted("${model.name}", "${how}", values)` : "values";
   return `${HEADER}// The ${many} for your own code (src/custom/): what the caller may do, and no more. Each function
 // checks access, writes the activity line and runs the hooks, as the app's own pages do.
 ${own ? `import { ${own.startsWith("eq(") ? "eq, " : ""}sql } from "drizzle-orm";\n` : ""}import * as schema from "#/db/schema";
-import { accepted, type Caller } from "#/kit/caller.server";
+import { accepted, type Caller${held ? ", contracted" : ""} } from "#/kit/caller.server";
 import { conditionOf, type Given, type Is, limitOf, sortOf${ranged ? ", type Within" : ""} } from "#/kit/condition";
 import { reads, type Run, writes } from "#/kit/together.server";
 import type { ${n.settableValues} } from "../${kebab(model.name)}.schema";
@@ -153,17 +157,17 @@ ${
 
   /** Adds one, as the caller. */
   async create(caller: Caller | null, values: ${model.name}Values) {
-    return ${n.data}.create(accepted(caller), values as ${n.settableValues});
+    return ${n.data}.create(accepted(caller), ${values("create")} as ${n.settableValues});
   },
 
   /** Changes the values given; the others stay as they are. */
   async update(caller: Caller | null, id: number, values: Partial<${model.name}Values>) {
-    return ${n.data}.update(accepted(caller), id, values);
+    return ${n.data}.update(accepted(caller), id, ${values("update")});
   },
 
   /** Deletes it, to the trash where the ${many} have one. */
   async remove(caller: Caller | null, id: number) {
-    return ${n.data}.remove(accepted(caller), id);
+    ${held ? `const viewer = accepted(caller);\n    contracted("${model.name}", "remove", {});\n    return ${n.data}.remove(viewer, id);` : `return ${n.data}.remove(accepted(caller), id);`}
   },
 ${
   hasFavorites(model, ir, auth)
@@ -188,11 +192,11 @@ export const ${stepsOf(n)} = (run: Run) => ({
   /** The ${one} as it is by now, or null when there is none the caller may read. */
   get: (id: number) => reads(run, (viewer, tx) => ${n.data}.getIn(tx, viewer, id)),
   /** Adds one. */
-  create: (values: ${model.name}Values) => writes(run, (viewer) => ${n.data}.createNow(viewer, values as ${n.settableValues})),
+  create: (values: ${model.name}Values) => writes(run, (viewer) => ${n.data}.createNow(viewer, ${values("create")} as ${n.settableValues})),
   /** Changes the values given; the others stay as they are. */
-  update: (id: number, values: Partial<${model.name}Values>) => writes(run, (viewer) => ${n.data}.updateNow(viewer, id, values)),
+  update: (id: number, values: Partial<${model.name}Values>) => writes(run, (viewer) => ${n.data}.updateNow(viewer, id, ${values("update")})),
   /** Deletes it, to the trash where the ${many} have one. */
-  remove: (id: number): void => writes(run, (viewer) => ${n.data}.removeNow(viewer, id)),
+  remove: (id: number): void => writes(run, (viewer) => ${held ? `(contracted("${model.name}", "remove", {}), ${n.data}.removeNow(viewer, id))` : `${n.data}.removeNow(viewer, id)`}),
 });
 `;
 }
