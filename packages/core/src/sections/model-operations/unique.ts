@@ -59,7 +59,7 @@ export const setUnique: Operation<{
     if (names.length < 2) throw new OperationError("Name two or more different fields.");
     for (const name of names) {
       const f = found.fields.find((x) => x.name === name);
-      if (!f) throw new OperationError(`${model} has no field "${name}".`);
+      if (!f) throw new OperationError(`${model} has no field named "${name}".`);
       if (remove) continue;
       if (f.formula || isUpload(f) || (f.type.kind === "relation" && f.type.many))
         throw new OperationError(

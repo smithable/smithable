@@ -27,6 +27,8 @@ interface Reference {
   kind: SymbolKind;
   name: string;
   at: At;
+  /** What to say when nothing has the name, before a near miss among those there are. */
+  hint?: string | undefined;
 }
 
 /** Where a name is written: the characters of the scalar that holds it, for a rename to follow. */
@@ -162,8 +164,8 @@ export class ParseContext {
   }
 
   /** Records a reference, checked by `checkReferences` once every section is parsed. */
-  reference(kind: SymbolKind, name: string, at: At): void {
-    this.references.push({ kind, name, at });
+  reference(kind: SymbolKind, name: string, at: At, hint?: string): void {
+    this.references.push({ kind, name, at, hint });
   }
 
   /**
@@ -196,7 +198,7 @@ export class ParseContext {
 
   /** Reports references to undefined symbols, except those of the `unchecked` kinds. */
   checkReferences(unchecked: SymbolKind[] = []): void {
-    for (const { kind, name, at } of this.references) {
+    for (const { kind, name, at, hint } of this.references) {
       if (unchecked.includes(kind)) continue;
       const names = this.symbols.get(kind) ?? new Set<string>();
       if (!names.has(name)) {
@@ -204,7 +206,7 @@ export class ParseContext {
           at,
           `unknown-${kind}`,
           `There is no ${kind} named "${name}".`,
-          didYouMean(name, names),
+          hint ?? didYouMean(name, names),
         );
       }
     }

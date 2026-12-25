@@ -124,7 +124,11 @@ function readUniqueTogether(ctx: ParseContext, model: ModelIR, { value, keyNode 
     for (const name of fields) {
       const field = model.fields.find((f) => f.name === name);
       if (!field) {
-        ctx.error(names, "unknown-field", `${model.name} has no field "${name}" (in ${where}).`);
+        ctx.error(
+          names,
+          "unknown-field",
+          `${model.name} has no field named "${name}" (in ${where}).`,
+        );
         ok = false;
       } else if (!storable(field)) {
         ctx.error(
