@@ -142,6 +142,9 @@ function lockFile(path: string): Lock {
       throw new Error(
         `this user may not write the coordination file ${path}, which another user may have made. Remove it while no change is running, then retry.`,
       );
+    // SQLite would make it writable by this user alone; made here, a project that a group shares
+    // (its umask says so) has a lock the group can take.
+    if (!file) writeFileSync(path, "", { flag: "a" });
     database = new DatabaseSync(path);
     database.exec("PRAGMA busy_timeout = 0");
     database.exec("BEGIN IMMEDIATE");

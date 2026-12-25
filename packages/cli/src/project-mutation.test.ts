@@ -342,6 +342,18 @@ test("a change that makes the repository holds the project to its end", async ()
   expect(existsSync(join(root, ".git/smithable-lock.json"))).toBe(false);
 });
 
+test.skipIf(process.platform === "win32")("a group that shares the project shares its lock", () => {
+  const root = tempDir("smithable-mutex-group-");
+  ensureRepository(root);
+  const before = process.umask(0o002);
+  try {
+    expect(withProjectMutationSync(root, () => "mine")).toBe("mine");
+  } finally {
+    process.umask(before);
+  }
+  expect(statSync(join(root, ".git/smithable-lock.db")).mode & 0o777).toBe(0o664);
+});
+
 test("a lock file that cannot be used is said at once, not waited for", async () => {
   const root = tempDir("smithable-mutex-broken-");
   ensureRepository(root);
