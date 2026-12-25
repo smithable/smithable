@@ -30,6 +30,7 @@ import { declaredPackages } from "./generate.js";
 import { ensureRepository, git, gitRead, uncommittedRefusal } from "./git.js";
 import { exec, type Io } from "./io.js";
 import { projectCommand } from "./project-command.js";
+import { sayLongWork } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
 import { ProjectWrites, withProjectWrites } from "./project-writes.js";
 import { projectIndex } from "./rules.js";
@@ -262,6 +263,10 @@ export async function runCoderLocked(
     return 1;
   }
   const started = Date.now();
+  sayLongWork(
+    dir,
+    `The coder has been writing ${task.places ? `the code of ${task.places.join(" and ")}` : `code (${task.subject})`}`,
+  );
   const code = await withProjectWrites(dir, io, async (writes) => {
     const draft = await draftCode(dir, io, coder, task);
     io.out(`${usageLine(draft.usages)}\n`);

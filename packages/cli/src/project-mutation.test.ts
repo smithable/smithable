@@ -1,10 +1,38 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
+import { type Coder, runCoder } from "./code.js";
 import { generateProject } from "./generate.js";
-import { withProjectMutation } from "./project-mutation.js";
+import { ensureRepository, git } from "./git.js";
+import {
+  ProjectBusyError,
+  ProjectLockError,
+  sayLongWork,
+  withProjectMutation,
+  withProjectMutationSync,
+} from "./project-mutation.js";
+import { forgetProjectUserForTests } from "./secrets.js";
+import { tempDir } from "./test-dir.js";
+import { captureIo } from "./test-io.js";
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  forgetProjectUserForTests();
+});
 
 const deferred = () => {
   let resolve!: () => void;
@@ -39,7 +67,7 @@ test("same-process writers queue without blocking the event loop; aliases share 
     release.resolve();
     await Promise.all([first, second]);
     expect(order).toEqual(["first", "released", "second"]);
-    expect(readdirSync(root)).toEqual([]);
+    expect(readdirSync(root)).toEqual(["data"]);
   } finally {
     rmSync(alias, { force: true });
     rmSync(root, { recursive: true, force: true });
@@ -67,7 +95,7 @@ test("OS coordination locks release after a crashed process, without stale-lock 
     child.kill("SIGKILL");
     await exited;
     expect(await withProjectMutation(root, async () => "recovered")).toBe("recovered");
-    expect(readdirSync(root)).toEqual([]);
+    expect(readdirSync(root)).toEqual(["data"]);
   } finally {
     child.kill();
     rmSync(root, { recursive: true, force: true });
@@ -109,4 +137,251 @@ test("standalone generation reads the spec only after the current writer release
     release.resolve();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+/** Another process that holds `root`, with `first` run while it does; resolves once it has it. */
+async function heldElsewhere(root: string, env: NodeJS.ProcessEnv = {}, first = "") {
+  const module = (name: string) => JSON.stringify(new URL(`../dist/${name}.js`, import.meta.url));
+  const child = spawn(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `import { withProjectMutation, sayLongWork } from ${module("project-mutation")};
+      import { ensureRepository } from ${module("git")};
+      await withProjectMutation(${JSON.stringify(root)}, async (root) => {
+        ${first}
+        process.stdout.write("held\\n");
+        await new Promise((done) => process.stdin.once("data", done));
+      });
+      process.exit(0);`,
+    ],
+    { stdio: ["pipe", "pipe", "inherit"], env: { ...process.env, ...env } },
+  );
+  onTestFinished(() => void child.kill("SIGKILL"));
+  const exited = new Promise<void>((done) => child.once("exit", () => done()));
+  await new Promise<void>((done, fail) => {
+    child.stdout.once("data", () => done());
+    child.once("exit", (code) => fail(new Error(`the holder exited ${code}`)));
+  });
+  return {
+    letGo: () => child.stdin.write("go\n"),
+    kill: () => {
+      child.kill("SIGKILL");
+      return exited;
+    },
+  };
+}
+
+test("a wait for another process stops nothing else in this one", async () => {
+  const root = tempDir("smithable-mutex-wait-");
+  const other = await heldElsewhere(root);
+  let longest = 0;
+  let last = performance.now();
+  const beat = setInterval(() => {
+    const now = performance.now();
+    longest = Math.max(longest, now - last);
+    last = now;
+  }, 5);
+  onTestFinished(() => clearInterval(beat));
+  setTimeout(other.letGo, 1000);
+  expect(await withProjectMutation(root, async () => "mine")).toBe("mine");
+  longest = Math.max(longest, performance.now() - last);
+  expect(longest).toBeLessThan(200);
+});
+
+const TIME = String.raw`since \d\d:\d\d \S+\. Retry when it finishes\.$`;
+
+test("a wait for another process ends after ten seconds, with what it does and since when", async () => {
+  const root = tempDir("smithable-mutex-words-");
+  const other = await heldElsewhere(root);
+  const plain = new RegExp(`^Another change has been running ${TIME}`);
+  expect(() => withProjectMutationSync(root, () => {})).toThrow(plain);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  let said: unknown;
+  const waiting = withProjectMutation(root, async () => {}).catch((error) => {
+    said = error;
+  });
+  await vi.advanceTimersByTimeAsync(9_800);
+  expect(said).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(400);
+  await waiting;
+  expect(said).toBeInstanceOf(ProjectBusyError);
+  expect(String((said as Error).message)).toMatch(plain);
+  vi.useRealTimers();
+  // What a killed one said of itself is not said of the next.
+  await other.kill();
+  const long = await heldElsewhere(root, {}, 'sayLongWork(root, "The test has been\\nwaiting");');
+  expect(() => withProjectMutationSync(root, () => {})).toThrow(
+    new RegExp(`^The test has been waiting ${TIME}`),
+  );
+  await long.kill();
+  expect(withProjectMutationSync(root, () => "free")).toBe("free");
+});
+
+test("in one process a change waits out another, and is refused behind long work with its words", async () => {
+  const root = tempDir("smithable-mutex-long-");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  const release = deferred();
+  const first = withProjectMutation(root, async (held) => {
+    await release.promise;
+    sayLongWork(held, "The coder has been writing the code of query:churnRisk");
+    await new Promise((done) => setTimeout(done, 15_000));
+  });
+  const order: string[] = [];
+  const said: string[] = [];
+  const second = withProjectMutation(root, async () => order.push("second")).catch((error) =>
+    said.push(String(error.message)),
+  );
+  // However long: a change that is no long work is waited for, as before.
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(said).toEqual([]);
+  release.resolve();
+  await vi.advanceTimersByTimeAsync(9_800);
+  expect(said).toEqual([]);
+  await vi.advanceTimersByTimeAsync(400);
+  await second;
+  expect(said).toEqual([
+    expect.stringMatching(
+      new RegExp(`^The coder has been writing the code of query:churnRisk ${TIME}`),
+    ),
+  ]);
+  // The one that gave up has not let anyone past the first.
+  expect(() => withProjectMutationSync(root, () => order.push("sync"))).toThrow(ProjectBusyError);
+  const third = withProjectMutation(root, async () => order.push("third"));
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(order).toEqual([]);
+  await vi.advanceTimersByTimeAsync(3_000);
+  await Promise.all([first, third]);
+  expect(order).toEqual(["third"]);
+  expect(withProjectMutationSync(root, () => "free")).toBe("free");
+});
+
+test("the coder says which code it writes to a change that meets it", async () => {
+  const dir = tempDir("smithable-mutex-coder-");
+  const path = "src/custom/queries/churn-risk.ts";
+  mkdirSync(join(dir, "src/custom/queries"), { recursive: true });
+  writeFileSync(join(dir, path), "original");
+  const script = "node --version";
+  writeFileSync(
+    join(dir, "package.json"),
+    JSON.stringify({ name: "coder-fixture", scripts: { typecheck: script, test: script } }),
+  );
+  ensureRepository(dir);
+  let met = "";
+  const coder: Coder = {
+    name: "fixture",
+    location: "local",
+    async run(draft) {
+      try {
+        withProjectMutationSync(dir, () => {});
+      } catch (error) {
+        met = (error as Error).message;
+      }
+      writeFileSync(join(draft, path), "written by the coder");
+      const usage = { inputTokens: 0, outputTokens: 0, cost: 0, currency: "USD" as const };
+      return { provider: "fixture", model: "fixture", tier: "frontier", ...usage };
+    },
+  };
+  const io = captureIo();
+  const code = await runCoder(dir, io, coder, {
+    parts: [() => ({ prompt: "Write it" })],
+    area: "src/custom",
+    request: "Write it",
+    subject: "Write the code of query:churnRisk",
+    places: ["query:churnRisk"],
+  });
+  expect(code, io.stderr).toBe(0);
+  expect(met).toMatch(
+    new RegExp(`^The coder has been writing the code of query:churnRisk ${TIME}`),
+  );
+});
+
+test.each([
+  ["with a repository of its own", true],
+  ["without one", false],
+])("two temporary folders are one lock, in a project %s", async (_name, repository) => {
+  const root = tempDir("smithable-mutex-tmpdir-");
+  if (repository) ensureRepository(root);
+  const other = await heldElsewhere(root, { TMPDIR: tempDir("smithable-other-tmp-") });
+  expect(() => withProjectMutationSync(root, () => {})).toThrow(ProjectBusyError);
+  await other.kill();
+  expect(withProjectMutationSync(root, () => "free")).toBe("free");
+  // Nothing of it in the project's own files.
+  ensureRepository(root);
+  expect(git(root, ["status", "--porcelain", "-uall"]).out).toBe("");
+  expect(git(root, ["ls-files"]).out).toBe("");
+  expect(readdirSync(root)).toEqual(repository ? [".git"] : [".git", "data"]);
+});
+
+test("a folder of the project's data has a lock of its own, beside it", async () => {
+  const root = tempDir("smithable-mutex-part-");
+  const results = join(root, "data/.smithable/verified");
+  mkdirSync(results, { recursive: true });
+  await withProjectMutation(results, async () => {
+    expect(withProjectMutationSync(root, () => "free")).toBe("free");
+  });
+  expect(readdirSync(results)).toEqual([]);
+});
+
+test("a change that makes the repository holds the project to its end", async () => {
+  const root = tempDir("smithable-mutex-first-");
+  const other = await heldElsewhere(root, {}, "ensureRepository(root);");
+  expect(existsSync(join(root, ".git"))).toBe(true);
+  expect(() => withProjectMutationSync(root, () => {})).toThrow(ProjectBusyError);
+  await other.kill();
+  // From now on both are held, so one that saw only the repository's is met too.
+  withProjectMutationSync(root, () => {
+    for (const at of [".git/smithable-lock", "data/.smithable/lock/project"]) {
+      expect(statSync(join(root, `${at}.db`)).size).toBe(0);
+      expect(JSON.parse(readFileSync(join(root, `${at}.json`), "utf8"))).toMatchObject({
+        what: "Another change has been running",
+      });
+    }
+  });
+  expect(existsSync(join(root, ".git/smithable-lock.json"))).toBe(false);
+});
+
+test.skipIf(process.platform === "win32")("a group that shares the project shares its lock", () => {
+  const root = tempDir("smithable-mutex-group-");
+  ensureRepository(root);
+  const before = process.umask(0o002);
+  try {
+    expect(withProjectMutationSync(root, () => "mine")).toBe("mine");
+  } finally {
+    process.umask(before);
+  }
+  expect(statSync(join(root, ".git/smithable-lock.db")).mode & 0o777).toBe(0o664);
+});
+
+test("a lock file that cannot be used is said at once, not waited for", async () => {
+  const root = tempDir("smithable-mutex-broken-");
+  ensureRepository(root);
+  const file = join(root, ".git/smithable-lock.db");
+  writeFileSync(file, "not a database, and long enough to be read as one".repeat(20));
+  const take = () => withProjectMutationSync(root, () => {});
+  expect(take).toThrow(ProjectLockError);
+  expect(take).toThrow(`file is not a database (${file})`);
+  rmSync(file);
+  if (process.platform !== "win32" && process.getuid?.() !== 0) {
+    writeFileSync(file, "");
+    chmodSync(file, 0o444);
+    await expect(withProjectMutation(root, async () => {})).rejects.toThrow(
+      `this user may not write the coordination file ${file}`,
+    );
+  }
+});
+
+test.runIf(process.getuid)("with a project user the lock is not in that user's folder", () => {
+  const root = tempDir("smithable-mutex-user-");
+  const tmp = tempDir("smithable-user-tmp-");
+  ensureRepository(root);
+  vi.stubEnv("TMPDIR", tmp);
+  vi.stubEnv("SMITHABLE_PROJECT_UID", String(process.getuid?.()));
+  vi.stubEnv("SMITHABLE_PROJECT_GID", String(process.getgid?.()));
+  forgetProjectUserForTests();
+  withProjectMutationSync(root, () => {
+    expect(readdirSync(join(root, ".git")).filter((f) => f.startsWith("smithable"))).toEqual([]);
+    expect(readdirSync(tmp)).toEqual([`sm-project-mutation-locks-${process.getuid?.()}`]);
+  });
 });
