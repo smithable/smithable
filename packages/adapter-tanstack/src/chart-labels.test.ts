@@ -272,3 +272,39 @@ test("a split chart of averages with no number says so; an average of 0 is drawn
   expect(all(zero, "p")).toEqual([]);
   expect(all(zero, "td").map((t) => text(t.props.children))).toEqual(["", "0", "—"]);
 });
+
+test("a pie and a donut read without colour: a line between slices, and each number in the key", () => {
+  const chart = (view: string, values: number[]) =>
+    kit.Chart({
+      view,
+      label: "By method",
+      kind: "int",
+      app,
+      buckets: values.map((value, i) => ({ key: `m${i}`, value })),
+      labels: { m0: "Drip", m1: "Soak", m2: "Spin", m3: "Mist" },
+    });
+  // The drawing's marks, in the order they are painted.
+  const marks = (el: El) =>
+    [all(el, "svg")[0]?.props.children].flat(3).filter((m): m is El => Boolean(m));
+  for (const [view, from, to] of [
+    ["pie", 50, 100],
+    ["donut", 74, 98],
+  ] as const) {
+    const drawn = chart(view, [1, 0, 1, 2]);
+    // Every slice, then over them a line in the card's colour where each one starts.
+    expect(marks(drawn).map((m) => m.type)).toEqual([
+      ...["circle", "circle", "circle"],
+      ...["line", "line", "line"],
+    ]);
+    const lines = all(drawn, "line").map((l) => l.props);
+    expect(lines.map((l) => l.transform)).toEqual(
+      [0, 90, 180].map((turn) => `rotate(${turn} 50 50)`),
+    );
+    for (const l of lines)
+      expect(l).toMatchObject({ x1: from, x2: to, y1: 50, y2: 50, className: "stroke-card" });
+    // The key: each slice's name and number, in the slices' order.
+    expect(all(drawn, "li").map((li) => text(li))).toEqual(["Drip1", "Spin1", "Mist2"]);
+    // One slice alone has no neighbour.
+    expect(all(chart(view, [3]), "line")).toEqual([]);
+  }
+});
