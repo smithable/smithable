@@ -26,16 +26,19 @@ interface Converted {
   field: FieldIR;
 }
 
-/** The stored fields that change type between two apps, whatever they are called in each. */
+/** A field of the app after a change, in the app before it, whatever its model and it were called. */
+function fieldBefore(before: SpecIR, names: Names, model: string, field: string) {
+  const wasModel = names.models?.find((m) => m.to === model)?.from ?? model;
+  const wasName = names.renames?.find((r) => r.model === model && r.to === field)?.from ?? field;
+  const old = before.models.find((m) => m.name === wasModel);
+  return { wasModel, old, was: old?.fields.find((f) => f.name === wasName) };
+}
+
+/** The stored fields that change type between two apps. */
 function converted(before: SpecIR, after: SpecIR, names: Names): Converted[] {
   return after.models.flatMap((model) => {
-    const wasModel = names.models?.find((m) => m.to === model.name)?.from ?? model.name;
-    const old = before.models.find((m) => m.name === wasModel);
     return model.fields.flatMap((field) => {
-      const wasName =
-        names.renames?.find((r) => r.model === model.name && r.to === field.name)?.from ??
-        field.name;
-      const was = old?.fields.find((f) => f.name === wasName);
+      const { wasModel, was } = fieldBefore(before, names, model.name, field.name);
       // A reference has a column of its own: the old one goes, as a removed field's does.
       if (!was || storageOf(was) !== "value" || storageOf(field) !== "value") return [];
       return convertedValue(was, field, "x") === undefined
@@ -80,6 +83,22 @@ export function conversionFills(
     const value = emptyValue(field);
     return [{ ...columnOf(model, field.name), ...(value === undefined ? {} : { value }) }];
   });
+}
+
+/**
+ * What the records without a value get in a field that is new and required, or is made required:
+ * its default (T5414). The database's own default is not enough: a date and time has none (the
+ * app's code gives it), and one made required copies the empty values as they are.
+ */
+export function defaultFills(before: SpecIR, after: SpecIR, names: Names): ColumnFill[] {
+  return after.models.flatMap((model) =>
+    model.fields.flatMap((field) => {
+      const { old, was } = fieldBefore(before, names, model.name, field.name);
+      if (!old || !field.required || storageOf(field) !== "value" || !hasFill(field)) return [];
+      if (was?.required && storageOf(was) === "value") return [];
+      return [{ ...columnOf(model.name, field.name), value: emptyValue(field) }];
+    }),
+  );
 }
 
 export interface Misfits {

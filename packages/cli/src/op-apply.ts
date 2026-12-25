@@ -32,7 +32,7 @@ import {
   validateUx,
   verificationBefore,
 } from "@smithable/core";
-import { conversionFills, conversions, requiredMisfits } from "./convert-fields.js";
+import { conversionFills, conversions, defaultFills, requiredMisfits } from "./convert-fields.js";
 import { movedInList, ownTaken } from "./custom-code.js";
 import {
   endSessions,
@@ -808,7 +808,7 @@ export async function applyAndCheckpoint(
       values,
       models,
       converts: conversions(before, after, names),
-      fill: conversionFills(before, after, names),
+      fill: [...conversionFills(before, after, names), ...defaultFills(before, after, names)],
       apply: true,
     } as MigrationPlan;
     const code = await generate(dir, io, {
