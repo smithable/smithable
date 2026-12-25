@@ -19,7 +19,7 @@ Status: 2026-09-30, proposed by Fable after Johan's "a site to show my dogs" cam
 { "starter": "records", "questions": [{ "question": "Who will use it?", "options": ["Only me", "My team", "Anyone on the internet"] }] }
 ```
 
-`questions` has at most three entries, and is empty when the description says enough. Rules in the prompt: ask only what changes the app's shape (who uses it, what is public, what the main records are and what they hold), never about looks. The answer is validated; a bad answer means no questions and the word-overlap starter, as today, so nothing gets worse.
+`questions` has at most three entries, and is empty when the description says enough. Rules in the prompt: ask only what changes the app's shape (who uses it, what is public, what the main records are and what they hold), never about looks. The answer is validated; a bad answer means no questions and the word-overlap starter, as today, so nothing gets worse. A description that names a form is asked who sends it as well (`senders`, §2.11).
 
 ### 2.2 The draft, with the answers
 
@@ -118,6 +118,8 @@ A first version is checked against its own words before it is shown (`packages/a
 | A page ("a page for each project", "an about page", a FAQ, a blog, testimonials) | A page or section has that word in its name, title, kind or records; one they may open, when the sentence is about visitors |
 
 What the model can build goes back to it once, with the operations that add it, in a round of its own after the flaws for visitors (§2.10). An operation it answers with that is refused goes back with the reason, twice at most, since leaving it out unsaid would lose what was asked for.
+
+**Who sends a form is not read from words.** "Our volunteers submit the contact form" and "our customers submit the contact form" differ only in who belongs to the owner, and a list of such people would be a guess. So where the description names a form that reads as one for visitors, the questions call (§2.1) is also asked who sends it: each sender, and whether they are the team's or outside it. When every sender is the team's, the form is not a promise to visitors. That answer only takes a promise back, and an answer the person gave counts over it. No call is made for it: where the starter and the questions were settled without a model, or the call failed, the sentence reads as a promise.
 
 **Nothing here changes who may see or add anything.** The words that ask for it may be the draft's own, and a rule about wording is no permission. A flaw's remedy may open or close something, a promise's never, so the two are never in one round. In a round about promises:
 

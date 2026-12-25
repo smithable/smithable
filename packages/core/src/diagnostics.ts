@@ -21,14 +21,20 @@ export interface Diagnostic {
   file: string;
   line: number;
   column: number;
+  /** The line is one of the text a refused change would have made, not of the file on disk. */
+  changed?: true;
 }
 
 export function hasErrors(diagnostics: readonly Diagnostic[]): boolean {
   return diagnostics.some((d) => d.severity === "error");
 }
 
+/** Where a problem is, and in which text when that is not the file on disk. */
+export const diagnosticPlace = (d: Diagnostic): string =>
+  `${d.file}:${d.line}:${d.column}${d.changed ? " (in the changed text)" : ""}`;
+
 export function formatDiagnostic(d: Diagnostic): string {
-  const head = `${d.file}:${d.line}:${d.column}  ${d.severity}  ${d.message}`;
+  const head = `${diagnosticPlace(d)}  ${d.severity}  ${d.message}`;
   const lines = [
     head,
     ...(d.hint ? [`    hint: ${d.hint}`] : []),

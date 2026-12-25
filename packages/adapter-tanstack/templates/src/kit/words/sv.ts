@@ -964,6 +964,8 @@ export const w = {
   },
   combineRemove:
     "Lägg dem i papperskorgen: de är lika så när som på det som adderas, och inget hänvisar till dem",
+  paidWhenMade: (label: string) =>
+    `${label}: betalas när den skapas, så skapa den på dess egen sida.`,
   combineNotRemovable:
     "De kan läggas i papperskorgen bara när de är lika så när som på det som adderas, inget hänvisar till dem och du får ta bort dem.",
   combined: (from: string[], label: string, removed: boolean) => {
