@@ -861,9 +861,14 @@ export async function applyAndCheckpoint(
       // may be from before it. Asked while the database is still as the refusal found it.
       const { undoableChanges } = await import("./undo.js");
       const { repeated } = migration;
-      const copy = repeated !== undefined && undoableChanges(dir)[0]?.snapshot;
+      let copy: string | undefined;
+      try {
+        if (repeated !== undefined) copy = undoableChanges(dir)[0]?.snapshot;
+      } catch {
+        // A history that cannot be read names no way out; the failed change still goes back.
+      }
       return fail(
-        copy && snapshotBeforeRepeat(dir, copy, repeated)
+        copy && repeated !== undefined && snapshotBeforeRepeat(dir, copy, repeated)
           ? "Migrating the development database failed. Undo of the newest change is a way out: it puts back the database from before that change, so records added or edited since then go, and it says first how many."
           : "Migrating the development database failed.",
       );

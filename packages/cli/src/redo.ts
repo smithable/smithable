@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { git, gitRead, ownRepository, trailer, uncommittedRefusal } from "./git.js";
+import { git, gitRead, history, ownRepository, trailer, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
 import { hostRecord, type MediaSource } from "./media-cache.js";
 import { type LockedOperation, type Outcome, withOperationMutation } from "./op.js";
@@ -167,9 +167,7 @@ export function canRedo(dir: string): boolean {
  */
 function redoTarget(dir: string): { undo: string; change: string } | undefined {
   if (!ownRepository(dir)) return undefined;
-  const log = git(dir, ["log", "--format=%H%x1f%s%x1f%b%x1e"])
-    .out.split("\x1e")
-    .filter((e) => e.trim());
+  const log = history(dir, ["--format=%H%x1f%s%x1f%b%x1e"]);
   const redone = new Set<string>();
   for (const entry of log) {
     const [sha = "", subject = "", body = ""] = entry.trim().split("\x1f");
