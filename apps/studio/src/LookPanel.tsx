@@ -381,7 +381,7 @@ export function LookPanel({
   };
   // The tried theme's CSS is written again whenever the app's other settings change, so the
   // preview shows the theme with the font, density and color as they are now.
-  const [adapter] = useState(() => import("@smithable/adapter-tanstack"));
+  const [adapter] = useState(() => import("@smithable/adapter-tanstack/themes"));
   const [draft, setDraft] = useState<LookDraft>({});
   const draftNow = useRef<LookDraft>({});
   const tried = !draftIsEmpty(draft);
