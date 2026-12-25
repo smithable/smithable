@@ -2,6 +2,7 @@ export type { Allowed, ModelAllowed } from "./access.js";
 export {
   actionAccess,
   adminOnly,
+  formForVisitors,
   importOffer,
   modelAccess,
   pageAccess,

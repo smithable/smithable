@@ -4,6 +4,7 @@ import {
   type AuthIR,
   type CustomActionIR,
   cardCover,
+  formForVisitors,
   humanize,
   importOffer,
   kebab,
@@ -368,7 +369,19 @@ export function listParts(
     : searchable
       ? "{ q, all: true }"
       : "{ all: true }";
-  const options = `${guard(`pageAccess[${JSON.stringify(page.id)}]`, !within && closedToVisitors(page, model, auth))}${t.head(page)}${
+  // Visitors may add one and read none: the page is its form to them, and a list to who signs in.
+  const asForm = !within && auth !== undefined && formForVisitors(page, auth);
+  if (asForm) route.add("@tanstack/react-router", "redirect");
+  const rule = `pageAccess[${JSON.stringify(page.id)}]`;
+  const before = asForm
+    ? `  // Visitors add one here and read none: the page is its form to them.
+  beforeLoad: ({ context, location }) => {
+    guardPage(${rule}, context.viewer, location.href);
+    if (!context.viewer) throw redirect({ to: ${JSON.stringify(join(page.route, "new"))} });
+  },
+`
+    : guard(rule, !within && closedToVisitors(page, model, auth));
+  const options = `${before}${t.head(page)}${
     search
       ? search.options
       : capped
