@@ -212,15 +212,18 @@ test.each([
   },
 );
 
-test.each([
-  ["a structured edit", () => ({ path: ["app", "description"], value: "A new CRM description." })],
-  ["a whole saved file", (spec: string) => ({ text: `${spec}# Saved in Code.\n` })],
-])("redo is not offered for %s of the spec, and refuses it", async (_label, args) => {
+test("redo is not offered for a whole saved file of the spec, and refuses it", async () => {
   const app = await checkpointedProject();
   const original = readFileSync(join(app.dir, "smithable.yml"));
   const edited = captureIo();
   expect(
-    await runOperation(app.dir, edited, "editSpec", args(original.toString()), { yes: true }),
+    await runOperation(
+      app.dir,
+      edited,
+      "editSpec",
+      { text: `${original}# Saved in Code.\n` },
+      { yes: true },
+    ),
     edited.stderr,
   ).toBe(0);
   expect(await undoLatest(app.dir, captureIo())).toBe(0);

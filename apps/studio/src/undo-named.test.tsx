@@ -95,6 +95,7 @@ test("an undo that asks first is confirmed for the change it asked about", async
   expect(pending).toMatchObject({ undoes: "b", undoConfirmation: "token" });
   expect(anyway(pending)).toBe("Undo anyway");
   expect(anyway({ name: "undo", args: {}, impact: "", undo: ["b"] })).toBe("Undo anyway");
+  expect(anyway({ name: "redo", args: {}, impact: "", redo: "d" })).toBe("Redo anyway");
   expect(anyway({ name: "removeField", args: {}, impact: "" })).toBe("Apply anyway");
 });
 

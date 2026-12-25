@@ -28,11 +28,17 @@ export interface Pending {
   undoConfirmation?: string;
   /** The change the confirmation is for, when it is an undo of the newest. */
   undoes?: string;
+  /** A redo that loses data, with the digest of what it showed. */
+  redo?: string;
 }
 
 /** What goes ahead, on the button that answers a pending change. */
 export const anyway = (pending: Pending) =>
-  pending.undo || pending.undoConfirmation ? "Undo anyway" : "Apply anyway";
+  pending.undo || pending.undoConfirmation
+    ? "Undo anyway"
+    : pending.redo
+      ? "Redo anyway"
+      : "Apply anyway";
 
 /**
  * The task wrapped to run after every task wrapped before it with the same queue has settled,
@@ -284,13 +290,19 @@ export function useChanges({
     },
   );
 
-  const redo = inTurn(queue, async () => {
+  const redo = inTurn(queue, async (confirmation?: string) => {
     setBusy(true);
-    const result = await api
-      .redo()
-      .catch((e: Error) => ({ ok: false, output: e.message, summary: undefined }));
+    const result: Awaited<ReturnType<typeof api.redo>> = await api
+      .redo(confirmation)
+      .catch((e: Error) => ({ ok: false, output: e.message }));
     if (result.ok) await catchUp();
     setBusy(false);
+    if (result.confirmation) {
+      const { digest, impact } = result.confirmation;
+      setPending({ name: "redo", args: {}, impact: `Redo: ${impact}`, redo: digest });
+      return;
+    }
+    setPending(undefined);
     setMessage({
       ok: result.ok,
       text: result.ok
