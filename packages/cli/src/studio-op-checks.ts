@@ -1,3 +1,6 @@
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import type { IncomingHttpHeaders } from "node:http";
+
 /** Why /api/op refuses a request before it runs the operation: the status and the words said. */
 export interface Refusal {
   status: number;
@@ -37,6 +40,38 @@ export function projectRefusal(op: OpRequest, lookProject: string): Refusal | un
       output: "The project changed. Keep this draft or reopen the current project before Apply.",
     };
   return undefined;
+}
+
+/** The header a setup change carries, and what it holds: derived from Studio's token. */
+export const SETUP_TOKEN_HEADER = "x-smithable-setup-token";
+export const setupTokenFor = (studioToken: string): string =>
+  createHmac("sha256", studioToken).update("smithable-setup").digest("hex");
+
+/** What the hosted service sets up for an app's owner: its administrators, its name and zone. */
+const SETUP_OPS = ["setAdmins", "setApp"];
+
+/**
+ * A change that sets the project up for its owner (OpFlags.setup) stays out of the owner's history,
+ * so only the hosted service may ask for one. Studio's token alone does not show that: the proxy
+ * adds it to what a person's browser sends too. The proof is derived from the token, which no
+ * browser sees, so a person cannot send it through the proxy either.
+ */
+export function setupRefusal(
+  name: unknown,
+  headers: IncomingHttpHeaders,
+  token: string | undefined,
+): Refusal | undefined {
+  const given = headers[SETUP_TOKEN_HEADER];
+  const digest = (text: string) => createHash("sha256").update(text).digest();
+  if (
+    !token ||
+    typeof given !== "string" ||
+    !timingSafeEqual(digest(given), digest(setupTokenFor(token)))
+  )
+    return { status: 403, output: "Only the service that runs Studio can set the project up." };
+  return SETUP_OPS.includes(String(name))
+    ? undefined
+    : { status: 400, output: `"${String(name)}" is not a change that sets the project up.` };
 }
 
 /**

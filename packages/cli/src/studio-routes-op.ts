@@ -9,8 +9,14 @@ import { BATCH_STEPS, type Outcome, runOperation } from "./op.js";
 import { libraryVersion, linkedRecordPath } from "./picture-style.js";
 import { projectRevision } from "./project-revision.js";
 import { traceIdOf } from "./report.js";
+import { studioToken } from "./secrets.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
-import { inkWashVersionRefusal, opRefusal, projectRefusal } from "./studio-op-checks.js";
+import {
+  inkWashVersionRefusal,
+  opRefusal,
+  projectRefusal,
+  setupRefusal,
+} from "./studio-op-checks.js";
 import { pictureHashes, pinnedPictureVersion } from "./studio-picture-styles.js";
 
 /** Look writes whose exact change and source revision are returned to their editor. */
@@ -185,7 +191,11 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
       requestId,
       pictureOffer,
       inkWashOffer,
+      setup,
     } = await body();
+    const notSetup =
+      setup === undefined ? undefined : setupRefusal(name, req.headers, studioToken());
+    if (notSetup) return json({ ok: false, output: notSetup.output }, notSetup.status);
     const openedProject = ctx.lookProject;
     const timing = timeChange(String(name));
     const op = {
@@ -293,6 +303,7 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
             return unchanged;
           },
           ...(filled ? { from: "host" as const } : {}),
+          ...(setup === undefined ? {} : { setup: true }),
           onResult: (result) => {
             if (!result.ok && result.diagnostics.length) diagnostics = result.diagnostics;
             if (
