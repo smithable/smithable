@@ -151,12 +151,17 @@ export function execQuietWith(
   return result.status ?? 1;
 }
 
+/** drizzle-kit's question without a terminal: it does nothing, and still exits with 0. */
+const UNASKED = "Interactive prompts require a TTY";
+
 /** Runs a command and shows its output only when it fails (a tool that talks while it works). */
 export function execQuiet(command: string, args: string[], cwd: string): number {
   const [run, given, shell] = spawned(command, args);
   const result = spawnSync(run, given, { ...childOptions(), cwd, encoding: "utf8", ...shell });
-  if (result.status !== 0) process.stderr.write(`${result.stdout ?? ""}${result.stderr ?? ""}`);
-  return result.status ?? 1;
+  const said = `${result.stdout ?? ""}${result.stderr ?? ""}`;
+  const code = said.includes(UNASKED) ? 1 : (result.status ?? 1);
+  if (code !== 0) process.stderr.write(said);
+  return code;
 }
 
 /** Runs a command with inherited output. Returns its exit code. */

@@ -1,4 +1,4 @@
-import { type FieldIR, plural, snake } from "@smithable/core";
+import { type FieldIR, type ModelIR, plural, snake } from "@smithable/core";
 import { momentText } from "./moments.js";
 
 /**
@@ -644,6 +644,62 @@ export function inSnapshot(
   return field
     ? Boolean(snapshot.tables?.[table]?.columns[column])
     : OWN_TABLES.some((suffix) => snapshot.tables?.[`${table}${suffix}`]);
+}
+
+/** The columns the kit keeps on a model's table: they come and go with the model's settings. */
+const KIT_COLUMNS = new Set([
+  ...["id", "owner_id", "created_at", "updated_at", "pay_held_at"],
+  ...["deleted_at", "deleted_by", "deleted_with", "window_from", "window_until"],
+]);
+
+/**
+ * What the newest snapshot keeps for the spec's own models and fields that `models` has no place
+ * for: a model or a field renamed or taken out in the file, where no operation said which it was.
+ * One line each, with the operation that says it. The kit's own tables and columns are not named.
+ */
+export function unsaidChanges(snapshotJson: string, models: ModelIR[]): string[] {
+  const { tables = {} } = JSON.parse(snapshotJson) as {
+    tables?: Record<string, { columns: Record<string, { autoincrement?: boolean }> }>;
+  };
+  const now = new Map(
+    models.map((model) => [
+      columnOf(model.name, "id").table,
+      {
+        model: model.name,
+        columns: new Map(
+          model.fields.flatMap((field) => {
+            // A formula's column is there too, though nothing is kept in it.
+            const { kind } = field.type;
+            if (kind === "relation" && field.type.many) return [];
+            const { column } = columnOf(model.name, field.name, kind === "relation");
+            return [[column, field.name] as const];
+          }),
+        ),
+      },
+    ]),
+  );
+  // A model's table counts its ids up and has both times; none of the kit's own has all three.
+  const isModel = ({ columns: c }: (typeof tables)[string]) =>
+    Boolean(c.id?.autoincrement && c.created_at && c.updated_at);
+  const arrived = [...now].filter(([table]) => !tables[table]).map(([, { model }]) => model);
+  return Object.entries(tables).flatMap(([table, was]) => {
+    if (!isModel(was)) return [];
+    const is = now.get(table);
+    if (!is)
+      return [
+        arrived.length
+          ? `The table ${table} has no model any more, and ${arrived.join(", ")} ${arrived.length === 1 ? "is" : "are"} new. If it is a rename, use "smithable op renameModel <old> <new>".`
+          : `The table ${table} has no model any more. To take a model out with its records, use "smithable op editSpec".`,
+      ];
+    const fresh = [...is.columns].filter(([c]) => !was.columns[c]).map(([, field]) => field);
+    return Object.keys(was.columns)
+      .filter((column) => !KIT_COLUMNS.has(column) && !is.columns.has(column))
+      .map((column) =>
+        fresh.length
+          ? `${table}.${column} has no field any more, and ${is.model}.${fresh.join(`, ${is.model}.`)} ${fresh.length === 1 ? "is" : "are"} new. If it is a rename, use "smithable op renameField ${is.model} <old> <new>"; to take the old one out, "smithable op removeField ${is.model} <old>".`
+          : `${table}.${column} has no field any more. To take it out with its values, use "smithable op removeField ${is.model} <field>".`,
+      );
+  });
 }
 
 /** A partial index's condition names its table in quotes: "customers"."deleted_at" is null. */

@@ -53,6 +53,7 @@ import {
   trailer,
   uncommittedRefusal,
 } from "./git.js";
+import { handEdits } from "./hand-edits.js";
 import {
   dropImport,
   importOwner,
@@ -388,6 +389,18 @@ export async function applyAndCheckpoint(
     .ir as SpecIR;
   // A mended file with nothing to compare with: core asks first, and nothing here is counted.
   const before = specBefore(files, { plugins: files.plugins })?.ir ?? after;
+  // What was edited by hand before this change would go into its migration, unasked. A change that
+  // puts back what the edit took is the way on.
+  const byHand = handEdits(dir, before.models);
+  if (
+    byHand &&
+    (handEdits(dir, after.models) ||
+      result.effects.some((e) => e.kind === "rename-field" || e.kind === "rename-model"))
+  ) {
+    result.verification = verifyBefore();
+    io.err(byHand);
+    return 1;
+  }
   const v = verifyBefore();
   result.verification = v;
   // The written code of an action or a query goes or moves with it.
