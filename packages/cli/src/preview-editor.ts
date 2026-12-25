@@ -129,6 +129,8 @@ export function smithableEditor(
   const compiled = new Map<string, string>();
   // Those of them the watcher has reported and Vite is still taking in.
   const taking = new Set<string>();
+  // When the watcher last spoke, or Vite last took a file in.
+  let changed = 0;
   const slashes = (path: string) => path.replaceAll("\\", "/");
   const source = `${slashes(join(dir, "src"))}/`;
   return {
@@ -156,7 +158,8 @@ export function smithableEditor(
         // The browser's turn is before the server's: every copy is dropped now.
         const file = slashes(update.file);
         compiled.delete(file);
-        taking.delete(file);
+        // The server's modules follow just after this hook: the quiet time starts again.
+        if (taking.delete(file)) changed = Date.now();
         return undefined;
       }
       return options.holdUpdates &&
@@ -225,7 +228,6 @@ export function smithableEditor(
       listPerRound(server);
       if (options.holdUpdates) holdFullReloads(server);
       const routesListed = keepRoutesListed(server, dir);
-      let changed = 0;
       let tree: string | undefined;
       let settling = 0;
       const routes = join(dir, "src/routeTree.gen.ts");
