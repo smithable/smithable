@@ -10932,7 +10932,7 @@ async function askFlow(dir) {
         const ok = (result) => {
           if (result.code !== 0) throw new Error(result.out);
         };
-        if (undone.code === 0) ok(smithable(dir, "redo"));
+        if (undone.code === 0) ok(smithable(dir, "redo", "--yes"));
         ok(smithable(dir, "op", "setAdmins", "--admins", before));
       },
     );

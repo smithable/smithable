@@ -38,6 +38,8 @@ interface Confirm {
   ids: string[];
   undoConfirmation?: string;
   move?: { id: string; name: string };
+  /** The digest of what a redo would lose, as it was shown. */
+  redo?: string;
   /** The history's newest change when it was asked: moved since, it is asked again. */
   head: string;
   /** What comes after it in a mixed request ("… and add a notes field"). */
@@ -145,6 +147,30 @@ export function useHistoryFlow({
     });
   };
 
+  /** The last undo taken back; one that takes values away is asked first, in the operation's words. */
+  const redo = async (request: string, after?: string, digest?: string) => {
+    setBusy(true);
+    const result: Awaited<ReturnType<typeof api.redo>> = await api
+      .redo(digest)
+      .catch((e: Error) => ({ ok: false, output: e.message }));
+    setBusy(false);
+    if (result.confirmation)
+      return setConfirm({
+        request,
+        text: `Redo? ${result.confirmation.impact}`,
+        ids: [],
+        redo: result.confirmation.digest,
+        head: "",
+        ...(after ? { after } : {}),
+      });
+    if (result.ok) onDone?.();
+    reply(
+      request,
+      { text: result.ok ? "Done: the last undo is taken back." : result.output },
+      after,
+    );
+  };
+
   const run = async (request: string, read: HistoryRequest, after?: string) => {
     setAnswer(undefined);
     // A question about the history is answered and a waiting confirmation stays (§8).
@@ -202,13 +228,7 @@ export function useHistoryFlow({
       return say({ text: "", lines: [{ text: parts.join(" "), id: e.id }] });
     }
     // Redo: the last undo taken back, as the Redo button does.
-    if (read.kind === "redo") {
-      setBusy(true);
-      const result = await api.redo().catch((e: Error) => ({ ok: false, output: e.message }));
-      setBusy(false);
-      if (result.ok) onDone?.();
-      return say({ text: result.ok ? "Done: the last undo is taken back." : result.output });
-    }
+    if (read.kind === "redo") return redo(request, after);
     if (read.kind === "undo") {
       if ("last" in read) {
         const group = lastLine(entries);
@@ -346,6 +366,8 @@ export function useHistoryFlow({
     const c = confirm;
     if (!c) return;
     setConfirm(undefined);
+    // Bound to what was shown: when that has changed, it is asked again.
+    if (c.redo) return redo(c.request, c.after, c.redo);
     setBusy(true);
     const entries = await latest();
     if (!entries) {
@@ -410,7 +432,13 @@ export function useHistoryFlow({
     const c = confirm;
     setConfirm(undefined);
     if (c)
-      reply(c.request, { text: c.move ? "It stays where it was." : "Nothing undone." }, c.after);
+      reply(
+        c.request,
+        {
+          text: c.move ? "It stays where it was." : c.redo ? "Nothing redone." : "Nothing undone.",
+        },
+        c.after,
+      );
   };
 
   const view: ReactNode = (

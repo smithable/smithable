@@ -33,6 +33,7 @@ import { didYouMean } from "../suggest.js";
 import { CALCULATOR_SCHEMA, readCalculator } from "./calculator.js";
 import { readComponent } from "./custom.js";
 import { CHART_SCHEMA, followTile, readTile } from "./dashboard.js";
+import { fieldEffect, followInList } from "./shared.js";
 
 /** A button's target that is a section: of its own page when no page is said. */
 const SECTION_TARGET = {
@@ -276,6 +277,10 @@ export function followSections(
           refusal: `The ${section.name} section of the ${page.id} page places ${effect.model} records by ${effect.field}; give it another date first.`,
         };
     }
+    // Its filters follow a renamed field, as a list's do, and lose a removed one.
+    const f = fieldEffect(effect);
+    if (f && section.model === f.model)
+      followInList(spec, ["pages", page.id, under, section.name, "filters"], f.from, f.to, 4);
     if (!section.where || section.model !== effect.model) continue;
     const path = ["pages", page.id, under, section.name, "where"];
     const field = effect.kind === "rename-field" ? effect.from : effect.field;

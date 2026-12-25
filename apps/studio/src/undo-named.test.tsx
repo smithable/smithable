@@ -95,6 +95,7 @@ test("an undo that asks first is confirmed for the change it asked about", async
   expect(pending).toMatchObject({ undoes: "b", undoConfirmation: "token" });
   expect(anyway(pending)).toBe("Undo anyway");
   expect(anyway({ name: "undo", args: {}, impact: "", undo: ["b"] })).toBe("Undo anyway");
+  expect(anyway({ name: "redo", args: {}, impact: "", redo: "d" })).toBe("Redo anyway");
   expect(anyway({ name: "removeField", args: {}, impact: "" })).toBe("Apply anyway");
 });
 
@@ -157,4 +158,15 @@ test("redo reads the project before Studio is free again", async () => {
   vi.mocked(api.redo).mockResolvedValue({ ...done, summary: "Added invoices" });
   await s.changes.redo();
   expect(s.log).toEqual(["busy", "read", "free"]);
+});
+
+test("a refused redo says its whole reason, in plain words (T5157)", async () => {
+  const s = studio(project(A));
+  const output = "Commit or discard these changes first, so nothing is lost:\n M smithable.yml\n";
+  vi.mocked(api.redo).mockResolvedValue({ ok: false, output });
+  await s.changes.redo();
+  expect(s.messages.at(-1)).toMatchObject({
+    ok: false,
+    text: "smithable.yml changed outside Studio. This would take those edits along, so it waits until they are saved as a change or put back.",
+  });
 });

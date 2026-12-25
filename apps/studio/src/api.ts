@@ -755,7 +755,9 @@ export const api = {
     changing(call<Result>("/api/undo", { change, confirm, undoConfirmation })),
   /** Whether undoing it is safe, in the check's words; nothing is changed (ask-flows.md §8). */
   undoCheck: (change: string) => call<Result>("/api/undo", { change, check: true }),
-  redo: () => changing(call<Result>("/api/redo", {})),
+  /** The change undone last, made again; one that takes values away asks, and its digest is the yes. */
+  redo: (confirmationDigest?: string) =>
+    changing(call<Result>("/api/redo", { confirmationDigest })),
   /** Names a change as a milestone, renames it, or (an empty name) unnames it (A 232). */
   milestone: (change: string, name: string) =>
     call<{ ok: boolean; output: string }>("/api/milestone", { change, name }),
