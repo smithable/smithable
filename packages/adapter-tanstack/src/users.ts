@@ -517,7 +517,7 @@ ${
   closed
     ? `
 test("with sign-up closed, an address nobody invited is refused", async () => {
-  await expect(signUp("users-test-stranger@${domain}")).rejects.toThrow(/invited/);
+  await expect(signUp("users-test-stranger@${domain}")).rejects.toThrow(w.notLetIn.notInvited(${JSON.stringify(ir.app.name)}));
   expect(db.select().from(user).where(eq(user.email, "users-test-stranger@${domain}")).get()).toBeUndefined();
 });
 `
@@ -606,7 +606,7 @@ test("an address its provider has not confirmed is shown so, and keeps the role 
   const id = "users-test-unconfirmed";
   db.insert(user).values({ id, email: "users-test-unconfirmed@${domain}", name: "unconfirmed", emailVerified: false, role: ${JSON.stringify(auth.defaultRole)} }).run();
   expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBe(true);
-  await expect(setRole(admin, id, "admin")).rejects.toThrow("not confirmed");
+  await expect(setRole(admin, id, "admin")).rejects.toThrow(w.teamRefused.unconfirmed("unconfirmed"));
   db.update(user).set({ emailVerified: true }).where(eq(user.id, id)).run();
   expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBeUndefined();
   await setRole(admin, id, "admin");
@@ -672,8 +672,8 @@ test("only the page's roles manage users; an administrator cannot change or remo
   const outsider = await signUp("users-test-outsider@${domain}").catch(() => undefined);
   if (outsider && outsider.role !== "admin")
     await expect(listUsers(outsider, ORIGIN)).rejects.toThrow(AccessDenied);
-  await expect(setRole(admin, admin.id, ${JSON.stringify(other ?? "admin")})).rejects.toThrow(/own role/);
-  await expect(removeUser(admin, admin.id)).rejects.toThrow(/yourself/);
+  await expect(setRole(admin, admin.id, ${JSON.stringify(other ?? "admin")})).rejects.toThrow(w.teamRefused.ownRole);
+  await expect(removeUser(admin, admin.id)).rejects.toThrow(w.teamRefused.yourself);
 ${
   other
     ? `
@@ -702,7 +702,7 @@ ${
     closed
       ? `
   // A withdrawn invitation lets nobody in.
-  await expect(signUp("users-test-pending@${domain}")).rejects.toThrow(/invited/);`
+  await expect(signUp("users-test-pending@${domain}")).rejects.toThrow(w.notLetIn.notInvited(${JSON.stringify(ir.app.name)}));`
       : ""
   }
 });

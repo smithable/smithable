@@ -6985,6 +6985,7 @@ import { expect, test } from "vitest";
 import { db } from "#/db";
 import { apiKey, auditLog, user } from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
+import { w } from "#/kit/words";
 import { keyViewer, listKeys, makeKey, revokeKey } from "./keys.server";
 import { removeUser, setRole } from "./users.server";
 
@@ -7004,7 +7005,7 @@ test("an administrator makes a key; it stands for its role until revoked or past
   revokeKey(admin, made?.id ?? 0);
   expect(keyViewer(\`Bearer \${key}\`)).toBeNull();
   // A key cannot be made already ended; one whose end has passed stops working.
-  expect(() => makeKey(admin, "Ended", "member", new Date(Date.now() - 1000))).toThrow("The end date is in the past.");
+  expect(() => makeKey(admin, "Ended", "member", new Date(Date.now() - 1000))).toThrow(w.endDatePast);
   const old = makeKey(admin, "Old", "member", new Date(Date.now() + 1000));
   db.update(apiKey).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(apiKey.name, "Old")).run();
   expect(keyViewer(\`Bearer \${old}\`)).toBeNull();
@@ -7025,7 +7026,7 @@ test("an administrator makes a key; it stands for its role until revoked or past
   // No key from an administrator whose address is not yet confirmed.
   const unsure = { id: "keys-test-unsure", name: "Unsure", email: "keys-test-unsure@example.com", role: "admin" };
   db.insert(user).values(unsure).run();
-  expect(() => makeKey(unsure, "Not theirs", "admin")).toThrow("Confirm your address");
+  expect(() => makeKey(unsure, "Not theirs", "admin")).toThrow(w.confirmAddressFirst);
   // And with the role they had: a new role ends the keys they made.
   const demoted = { id: "keys-test-demoted", name: "Demoted", email: "keys-test-demoted@example.com", role: "admin", emailVerified: true };
   db.insert(user).values(demoted).run();
@@ -11442,7 +11443,7 @@ test("an invited address signs up with the invited role, and the invitation is u
 });
 
 test("with sign-up closed, an address nobody invited is refused", async () => {
-  await expect(signUp("users-test-stranger@example.com")).rejects.toThrow(/invited/);
+  await expect(signUp("users-test-stranger@example.com")).rejects.toThrow(w.notLetIn.notInvited("Team Tasks"));
   expect(db.select().from(user).where(eq(user.email, "users-test-stranger@example.com")).get()).toBeUndefined();
 });
 
@@ -11450,7 +11451,7 @@ test("an address its provider has not confirmed is shown so, and keeps the role 
   const id = "users-test-unconfirmed";
   db.insert(user).values({ id, email: "users-test-unconfirmed@example.com", name: "unconfirmed", emailVerified: false, role: "member" }).run();
   expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBe(true);
-  await expect(setRole(admin, id, "admin")).rejects.toThrow("not confirmed");
+  await expect(setRole(admin, id, "admin")).rejects.toThrow(w.teamRefused.unconfirmed("unconfirmed"));
   db.update(user).set({ emailVerified: true }).where(eq(user.id, id)).run();
   expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBeUndefined();
   await setRole(admin, id, "admin");
@@ -11514,8 +11515,8 @@ test("only the page's roles manage users; an administrator cannot change or remo
   const outsider = await signUp("users-test-outsider@example.com").catch(() => undefined);
   if (outsider && outsider.role !== "admin")
     await expect(listUsers(outsider, ORIGIN)).rejects.toThrow(AccessDenied);
-  await expect(setRole(admin, admin.id, "member")).rejects.toThrow(/own role/);
-  await expect(removeUser(admin, admin.id)).rejects.toThrow(/yourself/);
+  await expect(setRole(admin, admin.id, "member")).rejects.toThrow(w.teamRefused.ownRole);
+  await expect(removeUser(admin, admin.id)).rejects.toThrow(w.teamRefused.yourself);
 
   const colleague = db
     .insert(user)
@@ -11538,7 +11539,7 @@ test("only the page's roles manage users; an administrator cannot change or remo
   await withdrawInvitation(admin, pending.id);
   expect((await listUsers(admin, ORIGIN)).invitations.map((i) => i.id)).not.toContain(pending.id);
   // A withdrawn invitation lets nobody in.
-  await expect(signUp("users-test-pending@example.com")).rejects.toThrow(/invited/);
+  await expect(signUp("users-test-pending@example.com")).rejects.toThrow(w.notLetIn.notInvited("Team Tasks"));
 });
 "
 `;
@@ -15114,7 +15115,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/hooks.ts": "304d6935 generated",
   "src/generated/icons.png.ts": "9e5d0269 generated",
   "src/generated/keys.server.ts": "b247de5f generated",
-  "src/generated/keys.test.ts": "7ca89ff5 generated",
+  "src/generated/keys.test.ts": "04ba9e38 generated",
   "src/generated/mcp.server.ts": "ab3f2169 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/note.import.server.ts": "5540e4c1 generated",
@@ -15142,7 +15143,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/use/together.server.ts": "2d3d121c generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/generated/users.server.ts": "c1511f0a generated",
-  "src/generated/users.test.ts": "2daeb644 generated",
+  "src/generated/users.test.ts": "09ab57a5 generated",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
@@ -42163,6 +42164,7 @@ import { db } from "#/db";
 import { auditLog, user } from "#/db/schema";
 import * as schema from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
+import { w } from "#/kit/words";
 import { caller as signedIn } from "#/kit/testing";
 import { forgetInLog, pruneAudit } from "#/kit/audit.server";
 import { serviceData } from "./service.server";
@@ -42544,11 +42546,11 @@ describe("Project: on show between its times", () => {
     const viewer = signedIn("admin");
     const earlier = new Date(Date.now() - 60 * 60 * 1000);
     const later = new Date(Date.now() + 60 * 60 * 1000);
-    await expect(projectData.create(viewer, { ...projectValues(viewer.id), windowFrom: later, windowUntil: earlier })).rejects.toThrow("Until must come after From.");
+    await expect(projectData.create(viewer, { ...projectValues(viewer.id), windowFrom: later, windowUntil: earlier })).rejects.toThrow(w.windowOrder);
     const waiting = insertProject(stranger.id, { windowFrom: later });
-    await expect(projectData.update(viewer, waiting.id, { windowUntil: earlier })).rejects.toThrow("Until must come after From.");
+    await expect(projectData.update(viewer, waiting.id, { windowUntil: earlier })).rejects.toThrow(w.windowOrder);
     // A time sent as undefined is left as stored, so it is weighed as stored (a second reviewer on #1788).
-    await expect(projectData.update(viewer, waiting.id, { windowFrom: undefined, windowUntil: earlier })).rejects.toThrow("Until must come after From.");
+    await expect(projectData.update(viewer, waiting.id, { windowFrom: undefined, windowUntil: earlier })).rejects.toThrow(w.windowOrder);
     await projectData.update(viewer, waiting.id, { windowFrom: earlier, windowUntil: later });
   });
   test("admin: looking at another time sees at it only what they may change", async () => {
@@ -47392,7 +47394,7 @@ test("an invited address signs up with the invited role, and the invitation is u
 });
 
 test("with sign-up closed, an address nobody invited is refused", async () => {
-  await expect(signUp("users-test-stranger@example.com")).rejects.toThrow(/invited/);
+  await expect(signUp("users-test-stranger@example.com")).rejects.toThrow(w.notLetIn.notInvited("Northshore Joinery"));
   expect(db.select().from(user).where(eq(user.email, "users-test-stranger@example.com")).get()).toBeUndefined();
 });
 
@@ -47400,7 +47402,7 @@ test("an address its provider has not confirmed is shown so, and keeps the role 
   const id = "users-test-unconfirmed";
   db.insert(user).values({ id, email: "users-test-unconfirmed@example.com", name: "unconfirmed", emailVerified: false, role: "crew" }).run();
   expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBe(true);
-  await expect(setRole(admin, id, "admin")).rejects.toThrow("not confirmed");
+  await expect(setRole(admin, id, "admin")).rejects.toThrow(w.teamRefused.unconfirmed("unconfirmed"));
   db.update(user).set({ emailVerified: true }).where(eq(user.id, id)).run();
   expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBeUndefined();
   await setRole(admin, id, "admin");
@@ -47464,8 +47466,8 @@ test("only the page's roles manage users; an administrator cannot change or remo
   const outsider = await signUp("users-test-outsider@example.com").catch(() => undefined);
   if (outsider && outsider.role !== "admin")
     await expect(listUsers(outsider, ORIGIN)).rejects.toThrow(AccessDenied);
-  await expect(setRole(admin, admin.id, "crew")).rejects.toThrow(/own role/);
-  await expect(removeUser(admin, admin.id)).rejects.toThrow(/yourself/);
+  await expect(setRole(admin, admin.id, "crew")).rejects.toThrow(w.teamRefused.ownRole);
+  await expect(removeUser(admin, admin.id)).rejects.toThrow(w.teamRefused.yourself);
 
   const colleague = db
     .insert(user)
@@ -47488,7 +47490,7 @@ test("only the page's roles manage users; an administrator cannot change or remo
   await withdrawInvitation(admin, pending.id);
   expect((await listUsers(admin, ORIGIN)).invitations.map((i) => i.id)).not.toContain(pending.id);
   // A withdrawn invitation lets nobody in.
-  await expect(signUp("users-test-pending@example.com")).rejects.toThrow(/invited/);
+  await expect(signUp("users-test-pending@example.com")).rejects.toThrow(w.notLetIn.notInvited("Northshore Joinery"));
 });
 "
 `;
@@ -50831,7 +50833,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/db/index.ts": "d36033c9 kit",
   "src/db/schema.ts": "44e1f265 generated",
   "src/db/seed.ts": "263f799f generated",
-  "src/generated/access.test.ts": "0c7c3792 generated",
+  "src/generated/access.test.ts": "cc70ffdf generated",
   "src/generated/actions/contacted.server.ts": "a8328751 generated",
   "src/generated/actions/contacted.ts": "3291067e generated",
   "src/generated/actions/lost.server.ts": "78c2046e generated",
@@ -50876,7 +50878,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/use/service.server.ts": "4342fd09 generated",
   "src/generated/use/together.server.ts": "a57401cf generated",
   "src/generated/users.server.ts": "09e22f26 generated",
-  "src/generated/users.test.ts": "b83987f5 generated",
+  "src/generated/users.test.ts": "ff856b96 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
@@ -54623,7 +54625,7 @@ test("an invited address signs up with the invited role, and the invitation is u
 });
 
 test("with sign-up closed, an address nobody invited is refused", async () => {
-  await expect(signUp("users-test-stranger@example.com")).rejects.toThrow(/invited/);
+  await expect(signUp("users-test-stranger@example.com")).rejects.toThrow(w.notLetIn.notInvited("Northbay Accounting"));
   expect(db.select().from(user).where(eq(user.email, "users-test-stranger@example.com")).get()).toBeUndefined();
 });
 
@@ -54631,7 +54633,7 @@ test("an address its provider has not confirmed is shown so, and keeps the role 
   const id = "users-test-unconfirmed";
   db.insert(user).values({ id, email: "users-test-unconfirmed@example.com", name: "unconfirmed", emailVerified: false, role: "staff" }).run();
   expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBe(true);
-  await expect(setRole(admin, id, "admin")).rejects.toThrow("not confirmed");
+  await expect(setRole(admin, id, "admin")).rejects.toThrow(w.teamRefused.unconfirmed("unconfirmed"));
   db.update(user).set({ emailVerified: true }).where(eq(user.id, id)).run();
   expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBeUndefined();
   await setRole(admin, id, "admin");
@@ -54695,8 +54697,8 @@ test("only the page's roles manage users; an administrator cannot change or remo
   const outsider = await signUp("users-test-outsider@example.com").catch(() => undefined);
   if (outsider && outsider.role !== "admin")
     await expect(listUsers(outsider, ORIGIN)).rejects.toThrow(AccessDenied);
-  await expect(setRole(admin, admin.id, "staff")).rejects.toThrow(/own role/);
-  await expect(removeUser(admin, admin.id)).rejects.toThrow(/yourself/);
+  await expect(setRole(admin, admin.id, "staff")).rejects.toThrow(w.teamRefused.ownRole);
+  await expect(removeUser(admin, admin.id)).rejects.toThrow(w.teamRefused.yourself);
 
   const colleague = db
     .insert(user)
@@ -54719,7 +54721,7 @@ test("only the page's roles manage users; an administrator cannot change or remo
   await withdrawInvitation(admin, pending.id);
   expect((await listUsers(admin, ORIGIN)).invitations.map((i) => i.id)).not.toContain(pending.id);
   // A withdrawn invitation lets nobody in.
-  await expect(signUp("users-test-pending@example.com")).rejects.toThrow(/invited/);
+  await expect(signUp("users-test-pending@example.com")).rejects.toThrow(w.notLetIn.notInvited("Northbay Accounting"));
 });
 "
 `;
@@ -57434,7 +57436,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/use/message.server.ts": "13f8ebcd generated",
   "src/generated/use/together.server.ts": "43ab12b6 generated",
   "src/generated/users.server.ts": "d0f6411a generated",
-  "src/generated/users.test.ts": "9337f2cf generated",
+  "src/generated/users.test.ts": "1617b3ba generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
@@ -64845,7 +64847,7 @@ test("an invited address signs up with the invited role, and the invitation is u
 });
 
 test("with sign-up closed, an address nobody invited is refused", async () => {
-  await expect(signUp("users-test-stranger@acme.example")).rejects.toThrow(/invited/);
+  await expect(signUp("users-test-stranger@acme.example")).rejects.toThrow(w.notLetIn.notInvited("Acme CRM"));
   expect(db.select().from(user).where(eq(user.email, "users-test-stranger@acme.example")).get()).toBeUndefined();
 });
 
@@ -64853,7 +64855,7 @@ test("an address its provider has not confirmed is shown so, and keeps the role 
   const id = "users-test-unconfirmed";
   db.insert(user).values({ id, email: "users-test-unconfirmed@acme.example", name: "unconfirmed", emailVerified: false, role: "sales" }).run();
   expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBe(true);
-  await expect(setRole(admin, id, "admin")).rejects.toThrow("not confirmed");
+  await expect(setRole(admin, id, "admin")).rejects.toThrow(w.teamRefused.unconfirmed("unconfirmed"));
   db.update(user).set({ emailVerified: true }).where(eq(user.id, id)).run();
   expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBeUndefined();
   await setRole(admin, id, "admin");
@@ -64917,8 +64919,8 @@ test("only the page's roles manage users; an administrator cannot change or remo
   const outsider = await signUp("users-test-outsider@acme.example").catch(() => undefined);
   if (outsider && outsider.role !== "admin")
     await expect(listUsers(outsider, ORIGIN)).rejects.toThrow(AccessDenied);
-  await expect(setRole(admin, admin.id, "sales")).rejects.toThrow(/own role/);
-  await expect(removeUser(admin, admin.id)).rejects.toThrow(/yourself/);
+  await expect(setRole(admin, admin.id, "sales")).rejects.toThrow(w.teamRefused.ownRole);
+  await expect(removeUser(admin, admin.id)).rejects.toThrow(w.teamRefused.yourself);
 
   const colleague = db
     .insert(user)
@@ -64941,7 +64943,7 @@ test("only the page's roles manage users; an administrator cannot change or remo
   await withdrawInvitation(admin, pending.id);
   expect((await listUsers(admin, ORIGIN)).invitations.map((i) => i.id)).not.toContain(pending.id);
   // A withdrawn invitation lets nobody in.
-  await expect(signUp("users-test-pending@acme.example")).rejects.toThrow(/invited/);
+  await expect(signUp("users-test-pending@acme.example")).rejects.toThrow(w.notLetIn.notInvited("Acme CRM"));
 });
 "
 `;
@@ -68426,7 +68428,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/use/together.server.ts": "c70188c7 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/generated/users.server.ts": "75c33daf generated",
-  "src/generated/users.test.ts": "737c730c generated",
+  "src/generated/users.test.ts": "ad189aa9 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
@@ -88827,7 +88829,7 @@ test("an invited address signs up with the invited role, and the invitation is u
 });
 
 test("with sign-up closed, an address nobody invited is refused", async () => {
-  await expect(signUp("users-test-stranger@example.com")).rejects.toThrow(/invited/);
+  await expect(signUp("users-test-stranger@example.com")).rejects.toThrow(w.notLetIn.notInvited("Kiosken"));
   expect(db.select().from(user).where(eq(user.email, "users-test-stranger@example.com")).get()).toBeUndefined();
 });
 
@@ -88835,7 +88837,7 @@ test("an address its provider has not confirmed is shown so, and keeps the role 
   const id = "users-test-unconfirmed";
   db.insert(user).values({ id, email: "users-test-unconfirmed@example.com", name: "unconfirmed", emailVerified: false, role: "staff" }).run();
   expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBe(true);
-  await expect(setRole(admin, id, "admin")).rejects.toThrow("not confirmed");
+  await expect(setRole(admin, id, "admin")).rejects.toThrow(w.teamRefused.unconfirmed("unconfirmed"));
   db.update(user).set({ emailVerified: true }).where(eq(user.id, id)).run();
   expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBeUndefined();
   await setRole(admin, id, "admin");
@@ -88899,8 +88901,8 @@ test("only the page's roles manage users; an administrator cannot change or remo
   const outsider = await signUp("users-test-outsider@example.com").catch(() => undefined);
   if (outsider && outsider.role !== "admin")
     await expect(listUsers(outsider, ORIGIN)).rejects.toThrow(AccessDenied);
-  await expect(setRole(admin, admin.id, "staff")).rejects.toThrow(/own role/);
-  await expect(removeUser(admin, admin.id)).rejects.toThrow(/yourself/);
+  await expect(setRole(admin, admin.id, "staff")).rejects.toThrow(w.teamRefused.ownRole);
+  await expect(removeUser(admin, admin.id)).rejects.toThrow(w.teamRefused.yourself);
 
   const colleague = db
     .insert(user)
@@ -88923,7 +88925,7 @@ test("only the page's roles manage users; an administrator cannot change or remo
   await withdrawInvitation(admin, pending.id);
   expect((await listUsers(admin, ORIGIN)).invitations.map((i) => i.id)).not.toContain(pending.id);
   // A withdrawn invitation lets nobody in.
-  await expect(signUp("users-test-pending@example.com")).rejects.toThrow(/invited/);
+  await expect(signUp("users-test-pending@example.com")).rejects.toThrow(w.notLetIn.notInvited("Kiosken"));
 });
 "
 `;
@@ -92966,7 +92968,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/use/stop.server.ts": "eb7ff757 generated",
   "src/generated/use/together.server.ts": "c7b1a180 generated",
   "src/generated/users.server.ts": "736356ba generated",
-  "src/generated/users.test.ts": "ab76eb69 generated",
+  "src/generated/users.test.ts": "b1630110 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
@@ -104171,7 +104173,7 @@ test("an invited address signs up with the invited role, and the invitation is u
 });
 
 test("with sign-up closed, an address nobody invited is refused", async () => {
-  await expect(signUp("users-test-stranger@example.com")).rejects.toThrow(/invited/);
+  await expect(signUp("users-test-stranger@example.com")).rejects.toThrow(w.notLetIn.notInvited("Fairweather Painters"));
   expect(db.select().from(user).where(eq(user.email, "users-test-stranger@example.com")).get()).toBeUndefined();
 });
 
@@ -104179,7 +104181,7 @@ test("an address its provider has not confirmed is shown so, and keeps the role 
   const id = "users-test-unconfirmed";
   db.insert(user).values({ id, email: "users-test-unconfirmed@example.com", name: "unconfirmed", emailVerified: false, role: "crew" }).run();
   expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBe(true);
-  await expect(setRole(admin, id, "admin")).rejects.toThrow("not confirmed");
+  await expect(setRole(admin, id, "admin")).rejects.toThrow(w.teamRefused.unconfirmed("unconfirmed"));
   db.update(user).set({ emailVerified: true }).where(eq(user.id, id)).run();
   expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBeUndefined();
   await setRole(admin, id, "admin");
@@ -104243,8 +104245,8 @@ test("only the page's roles manage users; an administrator cannot change or remo
   const outsider = await signUp("users-test-outsider@example.com").catch(() => undefined);
   if (outsider && outsider.role !== "admin")
     await expect(listUsers(outsider, ORIGIN)).rejects.toThrow(AccessDenied);
-  await expect(setRole(admin, admin.id, "crew")).rejects.toThrow(/own role/);
-  await expect(removeUser(admin, admin.id)).rejects.toThrow(/yourself/);
+  await expect(setRole(admin, admin.id, "crew")).rejects.toThrow(w.teamRefused.ownRole);
+  await expect(removeUser(admin, admin.id)).rejects.toThrow(w.teamRefused.yourself);
 
   const colleague = db
     .insert(user)
@@ -104267,7 +104269,7 @@ test("only the page's roles manage users; an administrator cannot change or remo
   await withdrawInvitation(admin, pending.id);
   expect((await listUsers(admin, ORIGIN)).invitations.map((i) => i.id)).not.toContain(pending.id);
   // A withdrawn invitation lets nobody in.
-  await expect(signUp("users-test-pending@example.com")).rejects.toThrow(/invited/);
+  await expect(signUp("users-test-pending@example.com")).rejects.toThrow(w.notLetIn.notInvited("Fairweather Painters"));
 });
 "
 `;
@@ -107365,7 +107367,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/use/job.server.ts": "e10821b2 generated",
   "src/generated/use/together.server.ts": "755d886f generated",
   "src/generated/users.server.ts": "270f9e2c generated",
-  "src/generated/users.test.ts": "b3d4acf9 generated",
+  "src/generated/users.test.ts": "2f8230c6 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
@@ -118433,7 +118435,7 @@ test("an invited address signs up with the invited role, and the invitation is u
 });
 
 test("with sign-up closed, an address nobody invited is refused", async () => {
-  await expect(signUp("users-test-stranger@example.com")).rejects.toThrow(/invited/);
+  await expect(signUp("users-test-stranger@example.com")).rejects.toThrow(w.notLetIn.notInvited("Alder Quay"));
   expect(db.select().from(user).where(eq(user.email, "users-test-stranger@example.com")).get()).toBeUndefined();
 });
 
@@ -118441,7 +118443,7 @@ test("an address its provider has not confirmed is shown so, and keeps the role 
   const id = "users-test-unconfirmed";
   db.insert(user).values({ id, email: "users-test-unconfirmed@example.com", name: "unconfirmed", emailVerified: false, role: "staff" }).run();
   expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBe(true);
-  await expect(setRole(admin, id, "admin")).rejects.toThrow("not confirmed");
+  await expect(setRole(admin, id, "admin")).rejects.toThrow(w.teamRefused.unconfirmed("unconfirmed"));
   db.update(user).set({ emailVerified: true }).where(eq(user.id, id)).run();
   expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBeUndefined();
   await setRole(admin, id, "admin");
@@ -118505,8 +118507,8 @@ test("only the page's roles manage users; an administrator cannot change or remo
   const outsider = await signUp("users-test-outsider@example.com").catch(() => undefined);
   if (outsider && outsider.role !== "admin")
     await expect(listUsers(outsider, ORIGIN)).rejects.toThrow(AccessDenied);
-  await expect(setRole(admin, admin.id, "staff")).rejects.toThrow(/own role/);
-  await expect(removeUser(admin, admin.id)).rejects.toThrow(/yourself/);
+  await expect(setRole(admin, admin.id, "staff")).rejects.toThrow(w.teamRefused.ownRole);
+  await expect(removeUser(admin, admin.id)).rejects.toThrow(w.teamRefused.yourself);
 
   const colleague = db
     .insert(user)
@@ -118529,7 +118531,7 @@ test("only the page's roles manage users; an administrator cannot change or remo
   await withdrawInvitation(admin, pending.id);
   expect((await listUsers(admin, ORIGIN)).invitations.map((i) => i.id)).not.toContain(pending.id);
   // A withdrawn invitation lets nobody in.
-  await expect(signUp("users-test-pending@example.com")).rejects.toThrow(/invited/);
+  await expect(signUp("users-test-pending@example.com")).rejects.toThrow(w.notLetIn.notInvited("Alder Quay"));
 });
 "
 `;
@@ -122023,7 +122025,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/use/together.server.ts": "1bca6022 generated",
   "src/generated/use/venue.server.ts": "87dfb2f2 generated",
   "src/generated/users.server.ts": "fcb8f96d generated",
-  "src/generated/users.test.ts": "7be2015f generated",
+  "src/generated/users.test.ts": "3ad05a74 generated",
   "src/generated/venue.schema.ts": "14b2684a generated",
   "src/generated/venue.server.ts": "5c2d0fa1 generated",
   "src/generated/venue.ts": "e846e54f generated",
@@ -130625,6 +130627,7 @@ import { expect, test } from "vitest";
 import { db } from "#/db";
 import { apiKey, auditLog, user } from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
+import { w } from "#/kit/words";
 import { keyViewer, listKeys, makeKey, revokeKey } from "./keys.server";
 import { removeUser, setRole } from "./users.server";
 
@@ -130644,7 +130647,7 @@ test("an administrator makes a key; it stands for its role until revoked or past
   revokeKey(admin, made?.id ?? 0);
   expect(keyViewer(\`Bearer \${key}\`)).toBeNull();
   // A key cannot be made already ended; one whose end has passed stops working.
-  expect(() => makeKey(admin, "Ended", "staff", new Date(Date.now() - 1000))).toThrow("The end date is in the past.");
+  expect(() => makeKey(admin, "Ended", "staff", new Date(Date.now() - 1000))).toThrow(w.endDatePast);
   const old = makeKey(admin, "Old", "staff", new Date(Date.now() + 1000));
   db.update(apiKey).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(apiKey.name, "Old")).run();
   expect(keyViewer(\`Bearer \${old}\`)).toBeNull();
@@ -130665,7 +130668,7 @@ test("an administrator makes a key; it stands for its role until revoked or past
   // No key from an administrator whose address is not yet confirmed.
   const unsure = { id: "keys-test-unsure", name: "Unsure", email: "keys-test-unsure@example.com", role: "admin" };
   db.insert(user).values(unsure).run();
-  expect(() => makeKey(unsure, "Not theirs", "admin")).toThrow("Confirm your address");
+  expect(() => makeKey(unsure, "Not theirs", "admin")).toThrow(w.confirmAddressFirst);
   // And with the role they had: a new role ends the keys they made.
   const demoted = { id: "keys-test-demoted", name: "Demoted", email: "keys-test-demoted@example.com", role: "admin", emailVerified: true };
   db.insert(user).values(demoted).run();
@@ -133296,7 +133299,7 @@ test("an invited address signs up with the invited role, and the invitation is u
 });
 
 test("with sign-up closed, an address nobody invited is refused", async () => {
-  await expect(signUp("users-test-stranger@example.com")).rejects.toThrow(/invited/);
+  await expect(signUp("users-test-stranger@example.com")).rejects.toThrow(w.notLetIn.notInvited("Northwind Status"));
   expect(db.select().from(user).where(eq(user.email, "users-test-stranger@example.com")).get()).toBeUndefined();
 });
 
@@ -133304,7 +133307,7 @@ test("an address its provider has not confirmed is shown so, and keeps the role 
   const id = "users-test-unconfirmed";
   db.insert(user).values({ id, email: "users-test-unconfirmed@example.com", name: "unconfirmed", emailVerified: false, role: "staff" }).run();
   expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBe(true);
-  await expect(setRole(admin, id, "admin")).rejects.toThrow("not confirmed");
+  await expect(setRole(admin, id, "admin")).rejects.toThrow(w.teamRefused.unconfirmed("unconfirmed"));
   db.update(user).set({ emailVerified: true }).where(eq(user.id, id)).run();
   expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBeUndefined();
   await setRole(admin, id, "admin");
@@ -133368,8 +133371,8 @@ test("only the page's roles manage users; an administrator cannot change or remo
   const outsider = await signUp("users-test-outsider@example.com").catch(() => undefined);
   if (outsider && outsider.role !== "admin")
     await expect(listUsers(outsider, ORIGIN)).rejects.toThrow(AccessDenied);
-  await expect(setRole(admin, admin.id, "staff")).rejects.toThrow(/own role/);
-  await expect(removeUser(admin, admin.id)).rejects.toThrow(/yourself/);
+  await expect(setRole(admin, admin.id, "staff")).rejects.toThrow(w.teamRefused.ownRole);
+  await expect(removeUser(admin, admin.id)).rejects.toThrow(w.teamRefused.yourself);
 
   const colleague = db
     .insert(user)
@@ -133392,7 +133395,7 @@ test("only the page's roles manage users; an administrator cannot change or remo
   await withdrawInvitation(admin, pending.id);
   expect((await listUsers(admin, ORIGIN)).invitations.map((i) => i.id)).not.toContain(pending.id);
   // A withdrawn invitation lets nobody in.
-  await expect(signUp("users-test-pending@example.com")).rejects.toThrow(/invited/);
+  await expect(signUp("users-test-pending@example.com")).rejects.toThrow(w.notLetIn.notInvited("Northwind Status"));
 });
 "
 `;
@@ -137841,7 +137844,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/incident.server.ts": "d8b5c770 generated",
   "src/generated/incident.ts": "6092aa90 generated",
   "src/generated/keys.server.ts": "1155d143 generated",
-  "src/generated/keys.test.ts": "238ec175 generated",
+  "src/generated/keys.test.ts": "b988ff14 generated",
   "src/generated/maintenance.import.server.ts": "75685111 generated",
   "src/generated/maintenance.import.ts": "ee42e48b generated",
   "src/generated/maintenance.schema.ts": "80ec6842 generated",
@@ -137859,7 +137862,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/use/maintenance.server.ts": "050c81cd generated",
   "src/generated/use/together.server.ts": "bde0a7f7 generated",
   "src/generated/users.server.ts": "918420d6 generated",
-  "src/generated/users.test.ts": "6481f6f8 generated",
+  "src/generated/users.test.ts": "9447efe3 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
@@ -143944,7 +143947,7 @@ test("an invited address signs up with the invited role, and the invitation is u
 });
 
 test("with sign-up closed, an address nobody invited is refused", async () => {
-  await expect(signUp("users-test-stranger@example.com")).rejects.toThrow(/invited/);
+  await expect(signUp("users-test-stranger@example.com")).rejects.toThrow(w.notLetIn.notInvited("Harbour Support"));
   expect(db.select().from(user).where(eq(user.email, "users-test-stranger@example.com")).get()).toBeUndefined();
 });
 
@@ -143952,7 +143955,7 @@ test("an address its provider has not confirmed is shown so, and keeps the role 
   const id = "users-test-unconfirmed";
   db.insert(user).values({ id, email: "users-test-unconfirmed@example.com", name: "unconfirmed", emailVerified: false, role: "agent" }).run();
   expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBe(true);
-  await expect(setRole(admin, id, "admin")).rejects.toThrow("not confirmed");
+  await expect(setRole(admin, id, "admin")).rejects.toThrow(w.teamRefused.unconfirmed("unconfirmed"));
   db.update(user).set({ emailVerified: true }).where(eq(user.id, id)).run();
   expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBeUndefined();
   await setRole(admin, id, "admin");
@@ -144016,8 +144019,8 @@ test("only the page's roles manage users; an administrator cannot change or remo
   const outsider = await signUp("users-test-outsider@example.com").catch(() => undefined);
   if (outsider && outsider.role !== "admin")
     await expect(listUsers(outsider, ORIGIN)).rejects.toThrow(AccessDenied);
-  await expect(setRole(admin, admin.id, "agent")).rejects.toThrow(/own role/);
-  await expect(removeUser(admin, admin.id)).rejects.toThrow(/yourself/);
+  await expect(setRole(admin, admin.id, "agent")).rejects.toThrow(w.teamRefused.ownRole);
+  await expect(removeUser(admin, admin.id)).rejects.toThrow(w.teamRefused.yourself);
 
   const colleague = db
     .insert(user)
@@ -144040,7 +144043,7 @@ test("only the page's roles manage users; an administrator cannot change or remo
   await withdrawInvitation(admin, pending.id);
   expect((await listUsers(admin, ORIGIN)).invitations.map((i) => i.id)).not.toContain(pending.id);
   // A withdrawn invitation lets nobody in.
-  await expect(signUp("users-test-pending@example.com")).rejects.toThrow(/invited/);
+  await expect(signUp("users-test-pending@example.com")).rejects.toThrow(w.notLetIn.notInvited("Harbour Support"));
 });
 "
 `;
@@ -146958,7 +146961,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/use/together.server.ts": "b446c2f7 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/generated/users.server.ts": "b766fe9e generated",
-  "src/generated/users.test.ts": "606fe125 generated",
+  "src/generated/users.test.ts": "e6444a3e generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
@@ -163651,6 +163654,7 @@ import { expect, test } from "vitest";
 import { db } from "#/db";
 import { apiKey, auditLog, user } from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
+import { w } from "#/kit/words";
 import { keyViewer, listKeys, makeKey, revokeKey } from "./keys.server";
 import { removeUser, setRole } from "./users.server";
 
@@ -163670,7 +163674,7 @@ test("an administrator makes a key; it stands for its role until revoked or past
   revokeKey(admin, made?.id ?? 0);
   expect(keyViewer(\`Bearer \${key}\`)).toBeNull();
   // A key cannot be made already ended; one whose end has passed stops working.
-  expect(() => makeKey(admin, "Ended", "staff", new Date(Date.now() - 1000))).toThrow("The end date is in the past.");
+  expect(() => makeKey(admin, "Ended", "staff", new Date(Date.now() - 1000))).toThrow(w.endDatePast);
   const old = makeKey(admin, "Old", "staff", new Date(Date.now() + 1000));
   db.update(apiKey).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(apiKey.name, "Old")).run();
   expect(keyViewer(\`Bearer \${old}\`)).toBeNull();
@@ -163691,7 +163695,7 @@ test("an administrator makes a key; it stands for its role until revoked or past
   // No key from an administrator whose address is not yet confirmed.
   const unsure = { id: "keys-test-unsure", name: "Unsure", email: "keys-test-unsure@example.com", role: "admin" };
   db.insert(user).values(unsure).run();
-  expect(() => makeKey(unsure, "Not theirs", "admin")).toThrow("Confirm your address");
+  expect(() => makeKey(unsure, "Not theirs", "admin")).toThrow(w.confirmAddressFirst);
   // And with the role they had: a new role ends the keys they made.
   const demoted = { id: "keys-test-demoted", name: "Demoted", email: "keys-test-demoted@example.com", role: "admin", emailVerified: true };
   db.insert(user).values(demoted).run();
@@ -175161,7 +175165,7 @@ test("an invited address signs up with the invited role, and the invitation is u
 });
 
 test("with sign-up closed, an address nobody invited is refused", async () => {
-  await expect(signUp("users-test-stranger@example.com")).rejects.toThrow(/invited/);
+  await expect(signUp("users-test-stranger@example.com")).rejects.toThrow(w.notLetIn.notInvited("Fallowglass Workshop"));
   expect(db.select().from(user).where(eq(user.email, "users-test-stranger@example.com")).get()).toBeUndefined();
 });
 
@@ -175169,7 +175173,7 @@ test("an address its provider has not confirmed is shown so, and keeps the role 
   const id = "users-test-unconfirmed";
   db.insert(user).values({ id, email: "users-test-unconfirmed@example.com", name: "unconfirmed", emailVerified: false, role: "member" }).run();
   expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBe(true);
-  await expect(setRole(admin, id, "admin")).rejects.toThrow("not confirmed");
+  await expect(setRole(admin, id, "admin")).rejects.toThrow(w.teamRefused.unconfirmed("unconfirmed"));
   db.update(user).set({ emailVerified: true }).where(eq(user.id, id)).run();
   expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBeUndefined();
   await setRole(admin, id, "admin");
@@ -175233,8 +175237,8 @@ test("only the page's roles manage users; an administrator cannot change or remo
   const outsider = await signUp("users-test-outsider@example.com").catch(() => undefined);
   if (outsider && outsider.role !== "admin")
     await expect(listUsers(outsider, ORIGIN)).rejects.toThrow(AccessDenied);
-  await expect(setRole(admin, admin.id, "staff")).rejects.toThrow(/own role/);
-  await expect(removeUser(admin, admin.id)).rejects.toThrow(/yourself/);
+  await expect(setRole(admin, admin.id, "staff")).rejects.toThrow(w.teamRefused.ownRole);
+  await expect(removeUser(admin, admin.id)).rejects.toThrow(w.teamRefused.yourself);
 
   const colleague = db
     .insert(user)
@@ -175257,7 +175261,7 @@ test("only the page's roles manage users; an administrator cannot change or remo
   await withdrawInvitation(admin, pending.id);
   expect((await listUsers(admin, ORIGIN)).invitations.map((i) => i.id)).not.toContain(pending.id);
   // A withdrawn invitation lets nobody in.
-  await expect(signUp("users-test-pending@example.com")).rejects.toThrow(/invited/);
+  await expect(signUp("users-test-pending@example.com")).rejects.toThrow(w.notLetIn.notInvited("Fallowglass Workshop"));
 });
 "
 `;
@@ -188291,7 +188295,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/hooks.ts": "2240eab8 generated",
   "src/generated/icons.png.ts": "a385cb28 generated",
   "src/generated/keys.server.ts": "e8cf9ee4 generated",
-  "src/generated/keys.test.ts": "238ec175 generated",
+  "src/generated/keys.test.ts": "b988ff14 generated",
   "src/generated/kit-line.formulas.test.ts": "e8272786 generated",
   "src/generated/kit-line.formulas.ts": "652cdb0f generated",
   "src/generated/kit-line.name.ts": "238ba9f3 generated",
@@ -188371,7 +188375,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/use/together.server.ts": "4a2ef53d generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/generated/users.server.ts": "00acef2a generated",
-  "src/generated/users.test.ts": "b6c9c34b generated",
+  "src/generated/users.test.ts": "3e7800ac generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
   "src/kit/AiMark.tsx": "5e05450b kit",

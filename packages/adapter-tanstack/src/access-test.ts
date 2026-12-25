@@ -1013,11 +1013,11 @@ ${body}
     const viewer = signedIn(${JSON.stringify(maker)});
     const earlier = new Date(Date.now() - 60 * 60 * 1000);
     const later = new Date(Date.now() + 60 * 60 * 1000);
-    await expect(${data}.create(viewer, { ...${made}, windowFrom: later, windowUntil: earlier })).rejects.toThrow("Until must come after From.");
+    await expect(${data}.create(viewer, { ...${made}, windowFrom: later, windowUntil: earlier })).rejects.toThrow(w.windowOrder);
     const waiting = insert${model.name}(stranger.id, { ${fits}windowFrom: later });
-    await expect(${data}.update(viewer, waiting.id, { windowUntil: earlier })).rejects.toThrow("Until must come after From.");
+    await expect(${data}.update(viewer, waiting.id, { windowUntil: earlier })).rejects.toThrow(w.windowOrder);
     // A time sent as undefined is left as stored, so it is weighed as stored (a second reviewer on #1788).
-    await expect(${data}.update(viewer, waiting.id, { windowFrom: undefined, windowUntil: earlier })).rejects.toThrow("Until must come after From.");
+    await expect(${data}.update(viewer, waiting.id, { windowFrom: undefined, windowUntil: earlier })).rejects.toThrow(w.windowOrder);
     await ${data}.update(viewer, waiting.id, { windowFrom: earlier, windowUntil: later });
   });`);
     }
@@ -1742,7 +1742,7 @@ ${orm.length ? `import { ${orm.join(", ")} } from "drizzle-orm";\n` : ""}import 
 import { db } from "#/db";
 ${tables.length ? `import { ${tables.join(", ")} } from "#/db/schema";\n` : ""}import * as schema from "#/db/schema";
 import { AccessDenied${singletonMergeChecks ? ", Conflict" : ""}${own ? ", type Viewer" : ""} } from "#/kit/access";
-${locks && !other ? 'import { BadInput } from "#/kit/refusal";\nimport { w } from "#/kit/words";\n' : ""}${signedIn && !own ? 'import { caller as signedIn } from "#/kit/testing";\n' : ""}${audited ? 'import { forgetInLog, pruneAudit } from "#/kit/audit.server";\n' : ""}${closers.length || keepers.length ? 'import { setClockAt, setClockOffset } from "#/kit/now";\n' : ""}${occupiers.length ? 'import { instantOf } from "#/kit/zoned";\nimport { app } from "./app";\n' : ""}${filed ? 'import { mkdirSync, writeFileSync } from "node:fs";\nimport { join } from "node:path";\nimport { dataDir } from "#/kit/visitor";\nimport { receiptFor } from "#/kit/receipts.server";\n' : ""}${imports.join("\n")}${other ? `\n${other.imports}` : ""}${
+${locks && !other ? 'import { BadInput } from "#/kit/refusal";\n' : ""}${!other && describes.some((d) => /\bw\.(cannotChangeNow|windowOrder)\b/.test(d)) ? 'import { w } from "#/kit/words";\n' : ""}${signedIn && !own ? 'import { caller as signedIn } from "#/kit/testing";\n' : ""}${audited ? 'import { forgetInLog, pruneAudit } from "#/kit/audit.server";\n' : ""}${closers.length || keepers.length ? 'import { setClockAt, setClockOffset } from "#/kit/now";\n' : ""}${occupiers.length ? 'import { instantOf } from "#/kit/zoned";\nimport { app } from "./app";\n' : ""}${filed ? 'import { mkdirSync, writeFileSync } from "node:fs";\nimport { join } from "node:path";\nimport { dataDir } from "#/kit/visitor";\nimport { receiptFor } from "#/kit/receipts.server";\n' : ""}${imports.join("\n")}${other ? `\n${other.imports}` : ""}${
   ir.models.some((m) => m.window)
     ? `
 import { traced } from "#/kit/trace.server";

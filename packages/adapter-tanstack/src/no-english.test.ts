@@ -107,6 +107,9 @@ const LEFT = new Set([
   "wrote about “…”:",
 ]);
 
+/** Thrown as it stands in every app, and put in words where it is shown (refusal.ts). */
+const THROWN = new Set(["This cannot be done now.", "full"]);
+
 test.each(
   Object.keys(examples).flatMap((path) => /([^/]+)\/smithable\.yml$/.exec(path)?.[1] ?? []),
 )("the pages of %s in Swedish say nothing in English but the spec's own", (example) => {
@@ -185,6 +188,16 @@ test.each(
       /(?:Error\(|return |[?:] )(["`])(\p{Lu}[^"`]* [^"`]*)\1/gu,
     ))
       if (!LEFT.has(text as string)) found.push(`${path}: ${text}`);
+  // The app's own tests expect a refusal by its word: an English piece of one is not in the
+  // Swedish app's.
+  for (const { path, content: code } of files.filter((f) =>
+    /^src\/generated\/.*\.test\.ts$/.test(f.path),
+  ))
+    for (const [, quoted, pattern] of code.matchAll(/\.toThrow\((?:"([^"]+)"|\/([^/]+)\/)\)/g)) {
+      const text = (quoted ?? pattern) as string;
+      if (!THROWN.has(text) && ENGLISH.some((english) => english.includes(text)))
+        found.push(`${path}: ${text}`);
+    }
   expect(found).toEqual([]);
 });
 
@@ -236,6 +249,13 @@ const sources = {
   }),
 } as Record<string, string>;
 
+/** Every text of the words file, one with values in it cut at them. */
+const ENGLISH = [
+  ...(sources["../templates/src/kit/words/en.ts"] ?? "").matchAll(/"([^"\n]+)"|`([^`\n]+)`/g),
+]
+  .flatMap(([, text, filled = ""]) => (text ? [text] : filled.split(/\$\{[^}]*\}/)))
+  .map((text) => text.trim());
+
 test("every event the app writes down in its log has words, in each language", async () => {
   const events = new Set<string>();
   // What an audit line names itself: a text, or a choice between two.
@@ -282,13 +302,7 @@ test("every detail a line of the log holds has a name in words, in each language
 });
 
 test("the tests written for a Swedish app look for no English sentence of the kit", async () => {
-  // Every text of the words file that is more than one word, a text with values in it cut at them.
-  const english = [
-    ...(sources["../templates/src/kit/words/en.ts"] ?? "").matchAll(/"([^"\n]+)"|`([^`\n]+)`/g),
-  ]
-    .flatMap(([, text, filled = ""]) => (text ? [text] : filled.split(/\$\{[^}]*\}/)))
-    .map((text) => text.trim())
-    .filter((text) => /^[A-Z][a-z]+ \S*[a-z]/.test(text));
+  const english = ENGLISH.filter((text) => /^[A-Z][a-z]+ \S*[a-z]/.test(text));
   expect(english).toEqual(
     expect.arrayContaining(["Sign in as", "Send me a code", "Invitation to"]),
   );

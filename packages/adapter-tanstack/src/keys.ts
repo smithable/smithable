@@ -143,6 +143,7 @@ import { expect, test } from "vitest";
 import { db } from "#/db";
 import { apiKey, auditLog, user } from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
+import { w } from "#/kit/words";
 import { keyViewer, listKeys, makeKey, revokeKey } from "./keys.server";
 import { removeUser${other ? ", setRole" : ""} } from "./users.server";
 
@@ -162,7 +163,7 @@ test("an administrator makes a key; it stands for its role until revoked or past
   revokeKey(admin, made?.id ?? 0);
   expect(keyViewer(\`Bearer \${key}\`)).toBeNull();
   // A key cannot be made already ended; one whose end has passed stops working.
-  expect(() => makeKey(admin, "Ended", ${JSON.stringify(role)}, new Date(Date.now() - 1000))).toThrow("The end date is in the past.");
+  expect(() => makeKey(admin, "Ended", ${JSON.stringify(role)}, new Date(Date.now() - 1000))).toThrow(w.endDatePast);
   const old = makeKey(admin, "Old", ${JSON.stringify(role)}, new Date(Date.now() + 1000));
   db.update(apiKey).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(apiKey.name, "Old")).run();
   expect(keyViewer(\`Bearer \${old}\`)).toBeNull();
@@ -182,7 +183,7 @@ ${other ? `  expect(() => makeKey({ ...admin, id: "keys-test-other", role: ${JSO
   // No key from an administrator whose address is not yet confirmed.
   const unsure = { id: "keys-test-unsure", name: "Unsure", email: "keys-test-unsure@example.com", role: "admin" };
   db.insert(user).values(unsure).run();
-  expect(() => makeKey(unsure, "Not theirs", "admin")).toThrow("Confirm your address");
+  expect(() => makeKey(unsure, "Not theirs", "admin")).toThrow(w.confirmAddressFirst);
 ${
   other
     ? `  // And with the role they had: a new role ends the keys they made.
