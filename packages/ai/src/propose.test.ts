@@ -528,6 +528,12 @@ describe("small talk (A 151)", () => {
   });
 });
 
+test("the models are told that a year is text, unless it is a number to the app (T4755)", () => {
+  const { system } = promptFor({ tier: "local" }, buildContext(index, "Add the year it was built"));
+  expect(system).toContain("A year on its own is a string");
+  expect(system).toContain("unless a formula calculates with it or it is held within bounds");
+});
+
 test("a question's context leaves out the operations, and keeps the custom code after them", () => {
   const text =
     "Request: who can?\n\nRelevant parts\n\nOperations (change the app only through these):\n- addField x\n- grant y\n\nCustom code:\n--- a.ts\ncode";
