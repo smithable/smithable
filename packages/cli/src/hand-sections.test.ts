@@ -267,6 +267,10 @@ test("what is all there, and the app's own names, are no section's", () => {
     return ir ? handEdits(dir, ir) : "not read";
   };
   expect(same(SPEC)).toBeUndefined();
+  // A payment asked for later holds no record back, and the payments made stay without it.
+  const later = project(without(/ {2}claimPayment:.*\n/));
+  const { ir } = loadSpec(later, captureIo());
+  expect(ir && handEdits(later, ir)).toBeUndefined();
   const named = `smithable: 0.1
 app: { name: Books }
 models:
