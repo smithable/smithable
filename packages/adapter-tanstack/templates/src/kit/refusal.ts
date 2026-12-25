@@ -1,6 +1,7 @@
 // Smithable app kit: the refusals a program or an assistant can act on, in the app's words. The
 // API answers them as 400 and 404, the tools as their error, the panel as a line under the answer.
 
+import { AccessDenied } from "./access";
 import { clockText, dateText, whenAt } from "./time-text";
 import { w } from "./words";
 
@@ -288,4 +289,24 @@ export function refusalText(
         .join(", "),
     );
   return message || fallback;
+}
+
+/**
+ * Refuses a person the viewer may not choose, in the fields of `labels`: on a change any but the one
+ * the record has (`before`), and on a new one any but its maker where the field is theirs (`mine`).
+ */
+export function personKept(
+  values: object,
+  labels: Record<string, string>,
+  before?: object,
+  mine: Record<string, string | null> = {},
+): void {
+  const given = values as Record<string, unknown>;
+  const had = (before ?? mine) as Record<string, unknown>;
+  for (const [key, label] of Object.entries(labels)) {
+    const person = given[key];
+    if (person === undefined || person === (had[key] ?? null) || (!before && person === null))
+      continue;
+    throw new AccessDenied(true, w.notYoursToChoose(label));
+  }
 }

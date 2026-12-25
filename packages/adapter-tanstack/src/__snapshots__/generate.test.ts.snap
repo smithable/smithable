@@ -9985,7 +9985,8 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput, valueGiven } from "#/kit/refusal";
+import { BadInput, personKept, valueGiven } from "#/kit/refusal";
+import { ownCode } from "#/kit/caller.server";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { userChoices } from "./user-choices.server";
@@ -10077,7 +10078,17 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
 
 /** What a record must be given, with each field's label. */
 const REQUIRED = { title: "Title", projectId: "Project" };
+/** The people a task names, beside whose it is, with each field's label. */
+const PEOPLE = { assigneeId: "Assignee" };
 export const taskData = {
+  /**
+   * Refuses another person than the record has (\`before\`) from anyone who may not choose one: only a
+   * role that may change everyone's, the app and your own code do (record-rules.md §6).
+   */
+  checkPeople(viewer: Viewer | null, values: object, before?: object): void {
+    if (viewer && (viewer.system || taskAccess.write.roles.includes(viewer.role) || ownCode(viewer))) return;
+    personKept(values, PEOPLE, before);
+  },
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
   shownRefs<R extends Record<string, unknown>>(viewer: Viewer | null, rows: R[]): R[] {
@@ -10399,6 +10410,8 @@ export const taskData = {
   /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
   createNow(viewer: Viewer | null, values: TaskSettable, guard?: (tx: Tx) => void) {
     check(taskAccess.create, viewer);
+    // Whom a visitor's record names is not theirs to say: left empty below, or refused.
+    if (viewer) taskData.checkPeople(viewer, values);
     let row: typeof schema.tasks.$inferSelect;
     try {
       // The checks and the insert in one transaction.
@@ -10460,6 +10473,7 @@ export const taskData = {
         // is refused, unless the viewer changes everyone's.
         else if (before.ownerId !== row.ownerId && !(!!viewer && (!!viewer.system || taskAccess.write.roles.includes(viewer.role))))
           throw new AccessDenied(true);
+        if (what === "changed") taskData.checkPeople(viewer, given, before);
         const updated = withOwner(before);
         const checked = taskData.checkUpdate(tx, viewer, id, updated, before);
         const after = tx.update(schema.tasks).set({ updatedAt: new Date(), ...checked }).where(eq(schema.tasks.id, id)).returning().get();
@@ -15166,7 +15180,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/task.import.server.ts": "bb24e601 generated",
   "src/generated/task.import.ts": "ddfa3fd1 generated",
   "src/generated/task.schema.ts": "777642e1 generated",
-  "src/generated/task.server.ts": "f77c3720 generated",
+  "src/generated/task.server.ts": "0d86ea4d generated",
   "src/generated/task.ts": "5adbbbe4 generated",
   "src/generated/uploads.ts": "359ac00d generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
@@ -15216,7 +15230,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/assistant.server.ts": "9005bbd8 kit",
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "eb0b6c7e kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
@@ -15248,7 +15262,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "e04c45be kit",
+  "src/kit/refusal.ts": "944b702c kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -15267,7 +15281,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "b4de3837 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "9b4d94be generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -24407,7 +24421,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
   "src/kit/call.server.ts": "5cd3432b kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "eb0b6c7e kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
@@ -24441,7 +24455,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "e04c45be kit",
+  "src/kit/refusal.ts": "944b702c kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -24456,7 +24470,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "b4de3837 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "5ed656f4 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -41654,7 +41668,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
   "src/kit/call.server.ts": "5cd3432b kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "eb0b6c7e kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/clock.ts": "0fb76fbc kit",
   "src/kit/condition.ts": "a1f3472f kit",
@@ -41691,7 +41705,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "e04c45be kit",
+  "src/kit/refusal.ts": "944b702c kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -41711,7 +41725,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "b4de3837 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "72496fa8 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -51186,7 +51200,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
   "src/kit/call.server.ts": "5cd3432b kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "eb0b6c7e kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
@@ -51221,7 +51235,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "e04c45be kit",
+  "src/kit/refusal.ts": "944b702c kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -51234,7 +51248,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "b4de3837 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f5223564 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -57771,7 +57785,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "eb0b6c7e kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
@@ -57802,7 +57816,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "e04c45be kit",
+  "src/kit/refusal.ts": "944b702c kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -57815,7 +57829,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "b4de3837 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "c893d5b5 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -68825,7 +68839,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/assistant.server.ts": "9005bbd8 kit",
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "eb0b6c7e kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
@@ -68857,7 +68871,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/params.ts": "e33814df kit",
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
-  "src/kit/refusal.ts": "e04c45be kit",
+  "src/kit/refusal.ts": "944b702c kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -68875,7 +68889,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "b4de3837 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "a5f24452 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -80414,7 +80428,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
   "src/kit/call.server.ts": "5cd3432b kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "eb0b6c7e kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/clock.ts": "0fb76fbc kit",
   "src/kit/condition.ts": "a1f3472f kit",
@@ -80451,7 +80465,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "e04c45be kit",
+  "src/kit/refusal.ts": "944b702c kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -80471,7 +80485,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "b4de3837 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "b135197f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -93510,7 +93524,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
   "src/kit/call.server.ts": "5cd3432b kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "eb0b6c7e kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
@@ -93549,7 +93563,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/push-crypto.server.ts": "5d88f4a0 kit",
   "src/kit/push.server.ts": "38f4b235 kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "e04c45be kit",
+  "src/kit/refusal.ts": "944b702c kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/sequence.server.ts": "89a0dd0d kit",
@@ -93564,7 +93578,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "b4de3837 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "75666ed2 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -99605,7 +99619,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/assistant.server.ts": "9005bbd8 kit",
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "eb0b6c7e kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
@@ -99640,7 +99654,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "e04c45be kit",
+  "src/kit/refusal.ts": "944b702c kit",
   "src/kit/review-mail.server.ts": "653c32e5 kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
@@ -99660,7 +99674,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "b4de3837 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f87d436f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -107962,7 +107976,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
   "src/kit/call.server.ts": "5cd3432b kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "eb0b6c7e kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
@@ -107998,7 +108012,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "e04c45be kit",
+  "src/kit/refusal.ts": "944b702c kit",
   "src/kit/reply-to.test.ts": "9a55dda8 kit",
   "src/kit/reply-to.ts": "0a272d05 kit",
   "src/kit/search.ts": "42cc1f05 kit",
@@ -108014,7 +108028,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "b4de3837 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "99098064 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -109395,7 +109409,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "eb0b6c7e kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
@@ -109423,7 +109437,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/params.ts": "e33814df kit",
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
-  "src/kit/refusal.ts": "e04c45be kit",
+  "src/kit/refusal.ts": "944b702c kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -109434,7 +109448,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "b4de3837 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "481d8250 generated",
@@ -114176,7 +114190,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/assistant.server.ts": "9005bbd8 kit",
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "eb0b6c7e kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
@@ -114209,7 +114223,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "e04c45be kit",
+  "src/kit/refusal.ts": "944b702c kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -114228,7 +114242,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "b4de3837 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "851ce62b generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -122690,7 +122704,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "eb0b6c7e kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
@@ -122720,7 +122734,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/params.ts": "e33814df kit",
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
-  "src/kit/refusal.ts": "e04c45be kit",
+  "src/kit/refusal.ts": "944b702c kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -122732,7 +122746,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "b4de3837 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "617e4fd1 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -138614,7 +138628,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/assistant.server.ts": "9005bbd8 kit",
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "eb0b6c7e kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
@@ -138647,7 +138661,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/params.ts": "e33814df kit",
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
-  "src/kit/refusal.ts": "e04c45be kit",
+  "src/kit/refusal.ts": "944b702c kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -138665,7 +138679,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "b4de3837 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "944abfcc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -139874,6 +139888,7 @@ export async function runAssignTo(viewer: Viewer | null, id: number, asked: z.ou
   if (!row) throw new AccessDenied(viewer !== null);
   check(assignToAccess, viewer, row.ownerId);
   if (!assignToFits(row, viewer)) throw new Error("This cannot be done now.");
+  supportCaseData.checkPeople(viewer, { assigneeId: asked["assigneeId"] }, row);
   const one = { ...plan(viewer, row, asked), seen };
   return supportCaseData.update(viewer, id, one.values, "assignTo", ["assigneeId"], (tx) => {
     guard?.(tx);
@@ -139896,6 +139911,7 @@ export async function runAssignToMany(viewer: Viewer | null, ids: number[], aske
     const row = await supportCaseData.get(viewer, id);
     if (!row || !allows(assignToAccess, viewer, row.ownerId) || !assignToFits(row, viewer)) continue;
     try {
+      supportCaseData.checkPeople(viewer, { assigneeId: asked["assigneeId"] }, row);
       plans.push({ ...plan(viewer, row, asked), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
@@ -140170,6 +140186,7 @@ export async function runClose(viewer: Viewer | null, id: number, asked: z.outpu
   if (!row) throw new AccessDenied(viewer !== null);
   check(closeAccess, viewer, row.ownerId);
   if (!closeFits(row, viewer)) throw new Error("This cannot be done now.");
+  supportCaseData.checkPeople(viewer, { assigneeId: asked["assigneeId"] }, row);
   const one = { ...plan(viewer, row, asked), seen };
   return supportCaseData.update(viewer, id, one.values, "close", ["status"], (tx) => {
     guard?.(tx);
@@ -140192,6 +140209,7 @@ export async function runCloseMany(viewer: Viewer | null, ids: number[], asked: 
     const row = await supportCaseData.get(viewer, id);
     if (!row || !allows(closeAccess, viewer, row.ownerId) || !closeFits(row, viewer)) continue;
     try {
+      supportCaseData.checkPeople(viewer, { assigneeId: asked["assigneeId"] }, row);
       plans.push({ ...plan(viewer, row, asked), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
@@ -140466,6 +140484,7 @@ export async function runStartWork(viewer: Viewer | null, id: number, asked: z.o
   if (!row) throw new AccessDenied(viewer !== null);
   check(startWorkAccess, viewer, row.ownerId);
   if (!startWorkFits(row, viewer)) throw new Error("This cannot be done now.");
+  supportCaseData.checkPeople(viewer, { assigneeId: asked["assigneeId"] }, row);
   const one = { ...plan(viewer, row, asked), seen };
   return supportCaseData.update(viewer, id, one.values, "startWork", ["status"], (tx) => {
     guard?.(tx);
@@ -140488,6 +140507,7 @@ export async function runStartWorkMany(viewer: Viewer | null, ids: number[], ask
     const row = await supportCaseData.get(viewer, id);
     if (!row || !allows(startWorkAccess, viewer, row.ownerId) || !startWorkFits(row, viewer)) continue;
     try {
+      supportCaseData.checkPeople(viewer, { assigneeId: asked["assigneeId"] }, row);
       plans.push({ ...plan(viewer, row, asked), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
@@ -142028,7 +142048,8 @@ import { refusal } from "#/kit/log.server";
 import { titleOf } from "#/kit/format";
 import { outgoing } from "#/generated/outgoing.server";
 import { contains } from "#/kit/search";
-import { BadInput, valueGiven } from "#/kit/refusal";
+import { BadInput, personKept, valueGiven } from "#/kit/refusal";
+import { ownCode } from "#/kit/caller.server";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { deleteFile } from "#/kit/uploads";
@@ -142131,7 +142152,17 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
 
 /** What a record must be given, with each field's label. */
 const REQUIRED = { content: "Content", supportCaseId: "Support case" };
+/** The people a message names, beside whose it is, with each field's label. */
+const PEOPLE = { agentId: "Agent" };
 export const messageData = {
+  /**
+   * Refuses another person than the record has (\`before\`) from anyone who may not choose one: only a
+   * role that may change everyone's, the app and your own code do (record-rules.md §6).
+   */
+  checkPeople(viewer: Viewer | null, values: object, before?: object): void {
+    if (viewer && (viewer.system || messageAccess.write.roles.includes(viewer.role) || ownCode(viewer))) return;
+    personKept(values, PEOPLE, before, { agentId: personOf(viewer) });
+  },
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
   shownRefs<R extends Record<string, unknown>>(viewer: Viewer | null, rows: R[]): R[] {
@@ -142461,6 +142492,8 @@ export const messageData = {
   /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
   createNow(viewer: Viewer | null, values: MessageSettable, guard?: (tx: Tx) => void) {
     check(messageAccess.create, viewer);
+    // Whom a visitor's record names is not theirs to say: left empty below, or refused.
+    if (viewer) messageData.checkPeople(viewer, values);
     let row: typeof schema.messages.$inferSelect;
     try {
       // The checks and the insert in one transaction.
@@ -142523,6 +142556,7 @@ export const messageData = {
         // is refused, unless the viewer changes everyone's.
         else if (before.ownerId !== row.ownerId && !(!!viewer && (!!viewer.system || messageAccess.write.roles.includes(viewer.role))))
           throw new AccessDenied(true);
+        if (what === "changed") messageData.checkPeople(viewer, given, before);
         const updated = withOwner(before);
         const checked = messageData.checkUpdate(tx, viewer, id, updated, before);
         const after = tx.update(schema.messages).set({ updatedAt: new Date(), ...checked }).where(eq(schema.messages.id, id)).returning().get();
@@ -143203,7 +143237,8 @@ import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { outgoing } from "#/generated/outgoing.server";
 import { contains } from "#/kit/search";
-import { BadInput, valueGiven } from "#/kit/refusal";
+import { BadInput, personKept, valueGiven } from "#/kit/refusal";
+import { ownCode } from "#/kit/caller.server";
 import { fits } from "#/kit/model";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
@@ -143298,7 +143333,17 @@ function checkFiles<V extends Partial<SupportCaseSettable>>(viewer: Viewer | nul
 
 /** What a record must be given, with each field's label. */
 const REQUIRED = { subject: "Subject", customerEmail: "Customer email" };
+/** The people a support case names, beside whose it is, with each field's label. */
+const PEOPLE = { assigneeId: "Assignee" };
 export const supportCaseData = {
+  /**
+   * Refuses another person than the record has (\`before\`) from anyone who may not choose one: only a
+   * role that may change everyone's, the app and your own code do (record-rules.md §6).
+   */
+  checkPeople(viewer: Viewer | null, values: object, before?: object): void {
+    if (viewer && (viewer.system || supportCaseAccess.write.roles.includes(viewer.role) || ownCode(viewer))) return;
+    personKept(values, PEOPLE, before);
+  },
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
   shownRefs<R extends Record<string, unknown>>(_viewer: Viewer | null, rows: R[]): R[] {
@@ -143647,6 +143692,8 @@ export const supportCaseData = {
   /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
   createNow(viewer: Viewer | null, values: SupportCaseSettable, guard?: (tx: Tx) => void) {
     check(supportCaseAccess.create, viewer);
+    // Whom a visitor's record names is not theirs to say: left empty below, or refused.
+    if (viewer) supportCaseData.checkPeople(viewer, values);
     let row: typeof schema.supportCases.$inferSelect;
     try {
       // The checks and the insert in one transaction.
@@ -143709,6 +143756,7 @@ export const supportCaseData = {
         // is refused, unless the viewer changes everyone's.
         else if (before.ownerId !== row.ownerId && !(!!viewer && (!!viewer.system || supportCaseAccess.write.roles.includes(viewer.role))))
           throw new AccessDenied(true);
+        if (what === "changed") supportCaseData.checkPeople(viewer, given, before);
         const updated = withOwner(before);
         const checked = supportCaseData.checkUpdate(tx, viewer, id, updated, before, what, frees);
         const after = tx.update(schema.supportCases).set({ updatedAt: new Date(), ...checked }).where(eq(schema.supportCases.id, id)).returning().get();
@@ -147660,13 +147708,13 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/access.test.ts": "2aada3aa generated",
   "src/generated/actions/assign-to-me.server.ts": "53216508 generated",
   "src/generated/actions/assign-to-me.ts": "7f1c30db generated",
-  "src/generated/actions/assign-to.server.ts": "8962ad88 generated",
+  "src/generated/actions/assign-to.server.ts": "ca4374d0 generated",
   "src/generated/actions/assign-to.ts": "6eee3bd7 generated",
-  "src/generated/actions/close.server.ts": "485702b4 generated",
+  "src/generated/actions/close.server.ts": "e5bf9410 generated",
   "src/generated/actions/close.ts": "1d3e7f21 generated",
   "src/generated/actions/reopen.server.ts": "5c023484 generated",
   "src/generated/actions/reopen.ts": "47cc7a6f generated",
-  "src/generated/actions/start-work.server.ts": "b4008c2e generated",
+  "src/generated/actions/start-work.server.ts": "c80398c6 generated",
   "src/generated/actions/start-work.ts": "dd76c1d2 generated",
   "src/generated/activity.server.ts": "e6128683 generated",
   "src/generated/app.ts": "50242584 generated",
@@ -147676,7 +147724,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/hooks.ts": "aa34203b generated",
   "src/generated/icons.png.ts": "b2347c4b generated",
   "src/generated/message.schema.ts": "4261619c generated",
-  "src/generated/message.server.ts": "caa930d1 generated",
+  "src/generated/message.server.ts": "f979a6cb generated",
   "src/generated/message.ts": "89adb449 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "c2c3f44b generated",
@@ -147685,7 +147733,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/support-case.import.server.ts": "bdc78941 generated",
   "src/generated/support-case.import.ts": "739c0ebe generated",
   "src/generated/support-case.schema.ts": "da32d7c9 generated",
-  "src/generated/support-case.server.ts": "7667e56d generated",
+  "src/generated/support-case.server.ts": "9607d8e0 generated",
   "src/generated/support-case.ts": "33dadf52 generated",
   "src/generated/uploads.ts": "6450cbe6 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
@@ -147737,7 +147785,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
   "src/kit/call.server.ts": "5cd3432b kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "eb0b6c7e kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
@@ -147773,7 +147821,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "e04c45be kit",
+  "src/kit/refusal.ts": "944b702c kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -147793,7 +147841,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "b4de3837 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "eb1c3b3c generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -169641,7 +169689,8 @@ import { refusal } from "#/kit/log.server";
 import { sortRows } from "#/kit/model";
 import { repairName } from "./repair.name";
 import { contains } from "#/kit/search";
-import { BadInput, valueGiven } from "#/kit/refusal";
+import { BadInput, personKept, valueGiven } from "#/kit/refusal";
+import { ownCode } from "#/kit/caller.server";
 import { fits } from "#/kit/model";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
@@ -169877,7 +169926,17 @@ function byParts<T>(ids: number[], read: (ids: number[]) => T[]): T[] {
 
 /** What a record must be given, with each field's label. */
 const REQUIRED = { item: "Item", condition: "Condition" };
+/** The people a repair names, beside whose it is, with each field's label. */
+const PEOPLE = { assigneeId: "Assignee" };
 export const repairData = {
+  /**
+   * Refuses another person than the record has (\`before\`) from anyone who may not choose one: only a
+   * role that may change everyone's, the app and your own code do (record-rules.md §6).
+   */
+  checkPeople(viewer: Viewer | null, values: object, before?: object): void {
+    if (viewer && (viewer.system || repairAccess.write.roles.includes(viewer.role) || ownCode(viewer))) return;
+    personKept(values, PEOPLE, before, { assigneeId: personOf(viewer) });
+  },
   ownerFor,
   chooses,
   ownerLike,
@@ -170282,6 +170341,8 @@ export const repairData = {
   /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
   createNow(viewer: Viewer | null, values: RepairSettable, guard?: (tx: Tx) => void) {
     check(repairAccess.create, viewer);
+    // Whom a visitor's record names is not theirs to say: left empty below, or refused.
+    if (viewer) repairData.checkPeople(viewer, values);
     let row: typeof schema.repairs.$inferSelect;
     try {
       // The checks and the insert in one transaction.
@@ -170348,6 +170409,7 @@ export const repairData = {
         // is refused, unless the viewer changes everyone's.
         else if (before.memberEmail !== row.memberEmail && !(!!viewer && (!!viewer.system || repairAccess.write.roles.includes(viewer.role))))
           throw new AccessDenied(true);
+        if (what === "changed") repairData.checkPeople(viewer, given, before);
         const updated = withOwner(before);
         const checked = repairData.checkUpdate(tx, viewer, id, updated, before, what, frees);
         const after = tx.update(schema.repairs).set(checked).where(eq(schema.repairs.id, id)).returning().get();
@@ -189326,7 +189388,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/repair.import.ts": "919aeb91 generated",
   "src/generated/repair.name.ts": "ef1376a9 generated",
   "src/generated/repair.schema.ts": "9dc40a82 generated",
-  "src/generated/repair.server.ts": "182c2fad generated",
+  "src/generated/repair.server.ts": "2902ea1d generated",
   "src/generated/repair.ts": "18e2545c generated",
   "src/generated/review.server.ts": "0b14deb2 generated",
   "src/generated/review.ts": "52d4fb9b generated",
@@ -189426,7 +189488,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
   "src/kit/call.server.ts": "5cd3432b kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "eb0b6c7e kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/clock.ts": "0fb76fbc kit",
   "src/kit/condition.ts": "a1f3472f kit",
@@ -189467,7 +189529,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "e04c45be kit",
+  "src/kit/refusal.ts": "944b702c kit",
   "src/kit/review-mail.server.ts": "653c32e5 kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
@@ -189490,7 +189552,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "b4de3837 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "cca83dfb generated",
   "src/lib/app-card.ts": "93f0b476 generated",

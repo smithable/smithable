@@ -137,6 +137,9 @@ export function accepted(caller: Caller | null): Viewer | null {
   );
 }
 
+/** Whether this is a caller handed to your own code, which decides by itself whom a record names. */
+export const ownCode = (viewer: Viewer | null): boolean => viewer !== null && made.has(viewer);
+
 /** A caller for a test (src/kit/testing.ts); never outside a test run: the build fixes the mode. */
 export function testCaller(viewer: Viewer): Caller {
   if (import.meta.env.MODE !== "test")

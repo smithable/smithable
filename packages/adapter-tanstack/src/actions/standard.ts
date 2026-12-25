@@ -12,7 +12,7 @@ import {
   titleField,
 } from "@smithable/core";
 import { hasSignIn } from "../auth.js";
-import { checksLoaded, hasLocks, ownerRuled } from "../data.js";
+import { checksLoaded, chosenPeople, hasLocks, ownerRuled } from "../data.js";
 import { formulaCompiler, formulasName } from "../formulas.js";
 import { actionCloses, byRole, closing, keepsPlace } from "../occupies.js";
 import { OUTGOING_IMPORT, toldAbout } from "../outgoing.js";
@@ -47,6 +47,27 @@ import {
   whenNamesViewer,
 } from "./asked.js";
 import { actionNames } from "./inputs.js";
+
+/**
+ * What refuses a person asked for whom the viewer may not choose, before the action is worked out:
+ * as a form's change or new record of the same model does (record-rules.md §6). A person its set
+ * names is the app's own choice, and one a copy carries over is the record's.
+ */
+function askedPeople(action: StandardActionIR, ir: SpecIR, auth: AuthIR, t: Texts): string[] {
+  if (!hasSignIn(auth)) return [];
+  const asked = askedKeys(action, ir);
+  return [...new Set(asked.map((x) => x.model))].flatMap((name) => {
+    const model = modelNamed(ir, name);
+    const people = asked.filter(
+      (x) => x.model === name && chosenPeople(model).includes(x.fieldSpec),
+    );
+    if (!people.length) return [];
+    const given = people.map((x) => `${x.field}: asked[${JSON.stringify(x.key)}]`).join(", ");
+    return [
+      `${timed(action, ir) ? "if (asked) " : ""}${names(model, t).data}.checkPeople(viewer, { ${given} }${name === action.on ? ", row" : ""});`,
+    ];
+  });
+}
 
 export function standardActionModule(
   action: StandardActionIR,
@@ -319,6 +340,7 @@ export function standardActionServer(
   const granted = closes
     ? `${closes.granted}(${a.access}, viewer)`
     : keepsPlace(model, auth) && byRole(a.access);
+  const people = askedPeople(action, ir, auth, t);
   // An action that only adds, or whose asked values were all left out, changes no field of its own;
   // an update of nothing is an error, so the time of change is set in any case.
   const sets = action.set.some((v) => !("asked" in v));
@@ -382,7 +404,7 @@ export async function ${a.run}(viewer: Viewer | null, id: number${askedOrNobody}
   if (!row) throw new AccessDenied(viewer !== null);
   check(${a.access}, viewer${ownerArg(hasSignIn(auth), model, n)});
 ${closes && actionCloses(action, model) ? `  if ${closes.stops(a.access, "row")} throw new Conflict("change-closed");\n` : ""}  if (!${a.fits}(row, viewer)) throw new Error("This cannot be done now.");
-${adds.map(({ tn }) => `  check(${tn.access}.create, viewer);\n`).join("")}  const one = { ...plan(viewer, row${askedArg}), seen };
+${adds.map(({ tn }) => `  check(${tn.access}.create, viewer);\n`).join("")}${people.map((line) => `  ${line}\n`).join("")}  const one = { ...plan(viewer, row${askedArg}), seen };
 ${
   adds.length
     ? `  // One transaction: the change and the records it adds, or nothing.
@@ -414,7 +436,7 @@ ${adds.map(({ tn }) => `  check(${tn.access}.create, viewer);\n`).join("")}  con
     const row = await ${n.data}.get(viewer, id);
     if (!row || !allows(${a.access}, viewer${ownerArg(hasSignIn(auth), model, n)}) || !${a.fits}(row, viewer)) continue;
     try {
-      plans.push({ ...plan(viewer, row${askedArg}), seen });
+${people.map((line) => `      ${line}\n`).join("")}      plans.push({ ...plan(viewer, row${askedArg}), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`${templateText(n.label)} "\${String(row.${title} ?? row.id)}": \${why}\`);
@@ -645,7 +667,9 @@ export async function ${a.run}(viewer: Viewer | null, id: number${asked ? `, ask
   if (!row) throw new AccessDenied(viewer !== null);
   check(${a.access}, viewer);
   if (!${a.fits}(row, viewer)) throw new Error("This cannot be done now.");
-  // Its stored fields, then what the copy says differs (worked out on the original).
+${askedPeople(action, ir, auth, t)
+  .map((line) => `  ${line}\n`)
+  .join("")}  // Its stored fields, then what the copy says differs (worked out on the original).
   const values = ${checks}.parse({
     ${carried.length ? `${pick("row", carried)},` : ""}
 ${values.map((v) => `    ${v}`).join("\n")}

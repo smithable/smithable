@@ -2017,7 +2017,8 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { titleOf } from "#/kit/format";
-import { BadInput, valueGiven } from "#/kit/refusal";
+import { BadInput, personKept, valueGiven } from "#/kit/refusal";
+import { ownCode } from "#/kit/caller.server";
 import { w } from "#/kit/words";
 import { deleteFile } from "#/kit/uploads";
 import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";
@@ -2087,7 +2088,17 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
 
 /** What a record must be given, with each field's label. */
 const REQUIRED = { content: "Content" };
+/** The people a message names, beside whose it is, with each field's label. */
+const PEOPLE = { agentId: "Agent" };
 export const messageData = {
+  /**
+   * Refuses another person than the record has (\`before\`) from anyone who may not choose one: only a
+   * role that may change everyone's, the app and your own code do (record-rules.md §6).
+   */
+  checkPeople(viewer: Viewer | null, values: object, before?: object): void {
+    if (viewer && (viewer.system || messageAccess.write.roles.includes(viewer.role) || ownCode(viewer))) return;
+    personKept(values, PEOPLE, before, { agentId: personOf(viewer) });
+  },
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
   shownRefs<R extends Record<string, unknown>>(viewer: Viewer | null, rows: R[]): R[] {
@@ -2233,6 +2244,8 @@ export const messageData = {
   /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
   createNow(viewer: Viewer | null, values: MessageSettable, guard?: (tx: Tx) => void) {
     check(messageAccess.create, viewer);
+    // Whom a visitor's record names is not theirs to say: left empty below, or refused.
+    if (viewer) messageData.checkPeople(viewer, values);
     let row: typeof schema.messages.$inferSelect;
     try {
       // The checks and the insert in one transaction.
@@ -2294,6 +2307,7 @@ export const messageData = {
         // is refused, unless the viewer changes everyone's.
         else if (before.ownerId !== row.ownerId && !(!!viewer && (!!viewer.system || messageAccess.write.roles.includes(viewer.role))))
           throw new AccessDenied(true);
+        if (what === "changed") messageData.checkPeople(viewer, given, before);
         const updated = withOwner(before);
         const checked = messageData.checkUpdate(tx, viewer, id, updated, before, what, frees);
         const after = tx.update(schema.messages).set({ updatedAt: new Date(), ...checked }).where(eq(schema.messages.id, id)).returning().get();
@@ -8630,7 +8644,8 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { BadInput, valueGiven } from "#/kit/refusal";
+import { BadInput, personKept, valueGiven } from "#/kit/refusal";
+import { ownCode } from "#/kit/caller.server";
 import { w } from "#/kit/words";
 import { userChoices } from "./user-choices.server";
 import { afterChange, afterDelete } from "./hooks";
@@ -8663,7 +8678,17 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 /** What a record must be given, with each field's label. */
 const REQUIRED = { subject: "Subject", handlerId: "Handler" };
+/** The people a request names, beside whose it is, with each field's label. */
+const PEOPLE = { handlerId: "Handler" };
 export const requestData = {
+  /**
+   * Refuses another person than the record has (\`before\`) from anyone who may not choose one: only a
+   * role that may change everyone's, the app and your own code do (record-rules.md §6).
+   */
+  checkPeople(viewer: Viewer | null, values: object, before?: object): void {
+    if (viewer && (viewer.system || requestAccess.write.roles.includes(viewer.role) || ownCode(viewer))) return;
+    personKept(values, PEOPLE, before);
+  },
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
   shownRefs<R extends Record<string, unknown>>(_viewer: Viewer | null, rows: R[]): R[] {
@@ -8801,6 +8826,8 @@ export const requestData = {
   /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
   createNow(viewer: Viewer | null, values: RequestSettable, guard?: (tx: Tx) => void) {
     check(requestAccess.create, viewer);
+    // Whom a visitor's record names is not theirs to say: left empty below, or refused.
+    if (viewer) requestData.checkPeople(viewer, values);
     // Visitors add these without an account: at most 10,000 of theirs, so a flood stops here.
     const made = db.select({ n: count() }).from(schema.requests).where(isNull(schema.requests.ownerId)).get();
     // The cap is a setting of the server (VISITOR_ROWS), 10,000 unless said.
@@ -8867,6 +8894,7 @@ export const requestData = {
         // is refused, unless the viewer changes everyone's.
         else if (before.ownerId !== row.ownerId && !(!!viewer && (!!viewer.system || requestAccess.write.roles.includes(viewer.role))))
           throw new AccessDenied(true);
+        if (what === "changed") requestData.checkPeople(viewer, given, before);
         const updated = withOwner(before);
         const checked = requestData.checkUpdate(tx, viewer, id, updated, before);
         const after = tx.update(schema.requests).set({ updatedAt: new Date(), ...checked }).where(eq(schema.requests.id, id)).returning().get();
@@ -10715,7 +10743,8 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { titleOf } from "#/kit/format";
-import { BadInput, valueGiven } from "#/kit/refusal";
+import { BadInput, personKept, valueGiven } from "#/kit/refusal";
+import { ownCode } from "#/kit/caller.server";
 import { w } from "#/kit/words";
 import { userChoices } from "./user-choices.server";
 import { afterChange, afterDelete } from "./hooks";
@@ -10775,7 +10804,17 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
 
 /** What a record must be given, with each field's label. */
 const REQUIRED = { content: "Content", supportCaseId: "Support case" };
+/** The people a message names, beside whose it is, with each field's label. */
+const PEOPLE = { agentId: "Agent" };
 export const messageData = {
+  /**
+   * Refuses another person than the record has (\`before\`) from anyone who may not choose one: only a
+   * role that may change everyone's, the app and your own code do (record-rules.md §6).
+   */
+  checkPeople(viewer: Viewer | null, values: object, before?: object): void {
+    if (viewer && (viewer.system || messageAccess.write.roles.includes(viewer.role) || ownCode(viewer))) return;
+    personKept(values, PEOPLE, before);
+  },
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
   shownRefs<R extends Record<string, unknown>>(viewer: Viewer | null, rows: R[]): R[] {
@@ -10900,6 +10939,8 @@ export const messageData = {
   /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
   createNow(viewer: Viewer | null, values: MessageSettable, guard?: (tx: Tx) => void) {
     check(messageAccess.create, viewer);
+    // Whom a visitor's record names is not theirs to say: left empty below, or refused.
+    if (viewer) messageData.checkPeople(viewer, values);
     let row: typeof schema.messages.$inferSelect;
     try {
       // The checks and the insert in one transaction.
@@ -10961,6 +11002,7 @@ export const messageData = {
         // is refused, unless the viewer changes everyone's.
         else if (before.ownerId !== row.ownerId && !(!!viewer && (!!viewer.system || messageAccess.write.roles.includes(viewer.role))))
           throw new AccessDenied(true);
+        if (what === "changed") messageData.checkPeople(viewer, given, before);
         const updated = withOwner(before);
         const checked = messageData.checkUpdate(tx, viewer, id, updated, before);
         const after = tx.update(schema.messages).set({ updatedAt: new Date(), ...checked }).where(eq(schema.messages.id, id)).returning().get();

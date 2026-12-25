@@ -951,6 +951,8 @@ export const w = {
   requiredNow: (label: string) => `${label} is required now.`,
   notYoursToFill: (label: string) =>
     `${label} must be filled in, and your role may not choose it. Ask someone who may.`,
+  notYoursToChoose: (label: string) =>
+    `Your role may not choose ${label}. Leave it as it is, or ask someone who may.`,
   /** Under a time the change to summer time skips: the one that is saved for it. */
   timeSkipped: (taken: string) =>
     `The clocks go forward then, so there is no such time: ${taken} is saved.`,

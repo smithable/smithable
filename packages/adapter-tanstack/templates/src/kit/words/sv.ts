@@ -903,6 +903,8 @@ export const w = {
   requiredNow: (label: string) => `${label} måste fyllas i nu.`,
   notYoursToFill: (label: string) =>
     `${label} måste fyllas i, och din roll får inte välja det. Be någon som får.`,
+  notYoursToChoose: (label: string) =>
+    `Din roll får inte välja ${label}. Låt det vara som det är, eller be någon som får.`,
   timeSkipped: (taken: string) =>
     `Klockan ställs fram då, så den tiden finns inte: ${taken} sparas.`,
   requiredValue: (label: string) => `${label} måste fyllas i.`,

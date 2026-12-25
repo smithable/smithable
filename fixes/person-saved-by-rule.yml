@@ -1,0 +1,8 @@
+id: person-saved-by-rule
+title: What a role may save in a field that names a person did not follow the rule that says who is given the list of people.
+severity: security
+exposure: Someone signed in could name another user, or themselves, in such a field of a record they may change.
+introduced: unknown
+affects:
+  features: [any]
+migration: none

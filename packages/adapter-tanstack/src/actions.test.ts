@@ -497,6 +497,31 @@ test("a role that may not change everyone's records gets no names for a User fie
   expect(file("src/generated/users.ts")).toBe("");
 });
 
+// T5675: the save goes by that rule too; the test app custom-code runs it (whose.test.ts).
+test("a person is saved by the rule that says who is given the people", () => {
+  const app = (fields: string, action = "{ on: Task, set: { assignee: } }") =>
+    generate(
+      "assign",
+      action,
+      undefined,
+      fields,
+      `roles:\n  staff: { pages: all, create: all, write: all, actions: all }\n  customer: { pages: all, create: [Task], actions: [assign] }\ndefaultRole: customer\n`,
+    );
+  const file = app("assignee: User\n      by: { type: User, default: ME() }");
+  const data = file("src/generated/task.server.ts");
+  expect(data).toContain("personKept(values, PEOPLE, before, { byId: personOf(viewer) });");
+  // A new record's before it is made, a form's change against the record as it is then.
+  expect(data).toContain("if (viewer) taskData.checkPeople(viewer, values);");
+  expect(data).toContain('if (what === "changed") taskData.checkPeople(viewer, given, before);');
+  const asked = 'taskData.checkPeople(viewer, { assigneeId: asked["assigneeId"] }, row);';
+  expect(file("src/generated/actions/assign.server.ts").split(asked)).toHaveLength(3);
+  // The app's own choice asks nothing, and a model that names nobody has no check.
+  const own = app("assignee: User", "{ on: Task, set: { assignee: ME() } }");
+  expect(own("src/generated/actions/assign.server.ts")).not.toContain("checkPeople");
+  const none = app("size: int", "{ on: Task, set: { size: 1 } }");
+  expect(none("src/generated/task.server.ts")).not.toContain("checkPeople");
+});
+
 // A form's own model may give both a reference's choices and the people: one import holds both.
 test("a form that refers to its own model and to a person imports both choices", () => {
   const file = generate(
