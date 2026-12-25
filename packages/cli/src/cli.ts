@@ -132,6 +132,8 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
     );
     return 0;
   }
+  // `help` and `help <command>` are --help, asked as a word.
+  if (argv[0] === "help") argv = [...argv.slice(argv[1] === "help" ? 2 : 1), "--help"];
   let parsed: ReturnType<typeof parse>;
   try {
     parsed = parse(argv);
