@@ -80,7 +80,7 @@ import { currentHashes, placedRealistic, placeStyle, reseedPictures } from "./pi
 import { loadPlugins } from "./plugins.js";
 import { projectRevision, sourceDigests } from "./project-revision.js";
 import { ProjectWrites } from "./project-writes.js";
-import { RULE_BASELINE, recordRule } from "./rules.js";
+import { RULE_BASELINE, recordRules } from "./rules.js";
 import { runtimeContinues, runtimeMatches, runtimePreflight } from "./runtime-preflight.js";
 import { themeTransaction } from "./theme-transaction.js";
 import { changeTree, type TreeChange } from "./tree-files.js";
@@ -892,9 +892,7 @@ export async function applyAndCheckpoint(
     lap("data and type check");
 
     const finishRules = writes?.watch(() => [join(dir, RULE_BASELINE)]);
-    for (const effect of result.effects) {
-      if (effect.kind === "rule-identified") recordRule(dir, effect.rule, effect.text);
-    }
+    recordRules(dir, result.effects, after);
     finishRules?.();
     // A sample user who is gone is signed out of the preview with the change that removed them.
     if (auth && files.people !== result.files.people) {
