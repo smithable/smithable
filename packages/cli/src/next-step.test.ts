@@ -1,13 +1,15 @@
 // A wrong turn on the command line ends with what to do next.
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 import { run } from "./cli.js";
 import { codePart } from "./code.js";
+import { saidOf } from "./new.js";
 import { op } from "./op.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
+import { askSpec, loadSpec } from "./validate.js";
 
 const CRM = fileURLToPath(new URL("../../../examples/crm", import.meta.url));
 
@@ -60,4 +62,30 @@ test("custom-code and validate outside a project say where to run them", async (
   expect(custom.code).toBe(2);
   expect(custom.err).toContain("is not a Smithable project");
   expect((await ran("validate", dir)).err).toContain("smithable new my-app");
+});
+
+test("a question about the app is answered without the warnings before it", () => {
+  const dir = tempDir("smithable-next-step-");
+  writeFileSync(join(dir, "smithable.yml"), readFileSync(join(CRM, "smithable.yml")));
+  writeFileSync(
+    join(dir, "smithable.auth.yml"),
+    readFileSync(join(CRM, "smithable.auth.yml"), "utf8").replace(
+      /^ {2}admins:.*$/m,
+      "  admins: [owner@acme.example]",
+    ),
+  );
+  const whole = captureIo();
+  expect(loadSpec(dir, whole).ir).toBeDefined();
+  expect(whole.stderr).toContain("warning");
+  const asked = captureIo();
+  expect(askSpec(dir, asked).ir).toBeDefined();
+  expect(asked.stderr).toBe("");
+});
+
+test("what a build made aside says names the project's own folder", () => {
+  const io = captureIo();
+  saidOf(io, join("my-app", ".smithable-build"), "my-app").err(
+    `${join("my-app", ".smithable-build", "smithable.auth.yml")}:4:1  warning\n`,
+  );
+  expect(io.stderr).toBe(`${join("my-app", "smithable.auth.yml")}:4:1  warning\n`);
 });

@@ -75,6 +75,8 @@ export function loadSpec(
   extraPlugins: string[] = [],
   /** When given, every finding is collected here as well (`validate --json`). */
   found?: Diagnostic[],
+  /** For a command that answers a question: its answer comes first, so only errors are said. */
+  errorsOnly = false,
 ): {
   ir?: SpecIR;
   auth?: AuthIR;
@@ -103,7 +105,9 @@ export function loadSpec(
   // `smithable validate` alone, from `found`, never by every command that loads the spec.
   const print = (diagnostics: Diagnostic[]) => {
     found?.push(...diagnostics);
-    for (const d of diagnostics) if (d.severity !== "note") io.err(`${formatDiagnostic(d)}\n`);
+    for (const d of diagnostics)
+      if (d.severity === "error" || (d.severity !== "note" && !errorsOnly))
+        io.err(`${formatDiagnostic(d)}\n`);
   };
   const failed = (file: string, diagnostics: Diagnostic[]) => {
     const errors = diagnostics.filter((d) => d.severity === "error").length;
@@ -159,7 +163,7 @@ export function loadSpec(
     // On the hosted service at Strict: a sign-in provider the level does not allow.
     if (name === "smithable.auth.yml" && project.auth)
       print(levelWarnings(hostedLevel(), project.auth, { path: authPath, text: auth }));
-    if (name === "smithable.content.yml")
+    if (name === "smithable.content.yml" && !errorsOnly)
       for (const language of missing.splice(0))
         io.err(
           `${join(dir, translationPath(language))} is missing: the app is in ${language} ("languages"), and its texts show in the app's own language. smithable op addLanguage ${language} writes it.\n`,
@@ -167,6 +171,9 @@ export function loadSpec(
   }
   return { ...project, path, plugins, ...(themes.length ? { themes } : {}) };
 }
+
+/** `loadSpec` for a command that asks something of the app: warnings are `validate`'s to say. */
+export const askSpec = (dir: string, io: Io) => loadSpec(dir, io, [], undefined, true);
 
 /** The project's language files' texts, by language (smithable.content.<language>.yml). */
 /**

@@ -1267,7 +1267,7 @@ export async function create(
         );
         return 0;
       }
-      return build(at, io, {
+      return build(at, saidOf(io, at, dir), {
         shown: dir,
         dropMissing: Boolean(options.describe && !website),
         sampleData,
@@ -1603,7 +1603,7 @@ export async function buildDraft(
       dir,
       io.err,
       (at) =>
-        build(at, io, {
+        build(at, saidOf(io, at, dir), {
           shown: dir,
           dropMissing: draft.described && !draft.website,
           ...(draft.website ? { website: draft.website } : {}),
@@ -1748,6 +1748,12 @@ function answerPairs(text: string): { question: string; answer: string }[] | und
 export function answeredWith(description: string, answers = ""): string {
   return describedWith(description, answersGiven(answers));
 }
+
+/** What a build made aside says, naming its files where the person will find them. */
+export const saidOf = (io: Io, at: string, dir: string): Io => ({
+  out: (text) => io.out(text.split(at).join(dir)),
+  err: (text) => io.err(text.split(at).join(dir)),
+});
 
 /** The kind of app the description says it is, else the closest starter. */
 function pickedStarter(description: string): string {
