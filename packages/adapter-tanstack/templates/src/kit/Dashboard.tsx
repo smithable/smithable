@@ -5,8 +5,10 @@ import { AppLink } from "./AppLink";
 import type { Bucket } from "./aggregate";
 import { compactText, dayText, instantText, moneyText, numberText } from "./format";
 import { type AppUi, textMarker } from "./model";
+import { now } from "./now";
 import { dateText, whenOf } from "./time-text";
 import { w } from "./words";
+import { wallTime } from "./zoned";
 
 type Kind = "money" | "int" | "decimal";
 
@@ -32,21 +34,32 @@ export function StatCard({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** A bucket's name: its week's Monday, its month, its quarter or year, or the choice's value. */
+/**
+ * A bucket's name: its week's Monday, its month, its quarter or year, or the choice's value. A week
+ * or a month of another year than this one has that year too: in `name`, the whole name, and apart
+ * from `short` as `year`, for a line of its own under a mark, where the room is narrow.
+ */
 export function bucketName(
   key: string,
-  period?: "week" | "month" | "quarter" | "year",
-  labels?: Record<string, string>,
-): string {
-  return period === "week"
-    ? dateText(whenOf(key))
-    : period === "month"
-      ? w.monthsShort[Number(key.slice(5, 7)) - 1]
-      : period === "quarter"
-        ? w.quarterOf(Number(key.slice(6)), key.slice(0, 4))
-        : period === "year"
-          ? key
-          : (labels?.[key] ?? key);
+  period: "week" | "month" | "quarter" | "year" | undefined,
+  labels: Record<string, string> | undefined,
+  timeZone: string | undefined,
+): { name: string; short: string; year?: string } {
+  if (period === "week" || period === "month") {
+    const text = (year: boolean) =>
+      period === "week"
+        ? dateText(whenOf(key), { year })
+        : `${w.monthsShort[Number(key.slice(5, 7)) - 1]}${year ? ` ${key.slice(0, 4)}` : ""}`;
+    const other = key.slice(0, 4) !== wallTime(now(), timeZone).slice(0, 4);
+    return { name: text(other), short: text(false), ...(other ? { year: key.slice(0, 4) } : {}) };
+  }
+  const name =
+    period === "quarter"
+      ? w.quarterOf(Number(key.slice(6)), key.slice(0, 4))
+      : period === "year"
+        ? key
+        : (labels?.[key] ?? key);
+  return { name, short: name };
 }
 
 /** Bars with their values written on them, so the chart reads without a pointer or color. */
@@ -77,7 +90,11 @@ export function BarChart({
   texts?: string;
 }) {
   const max = Math.max(...bars.map((b) => b.value ?? 0), 1);
-  const named = (key: string) => bucketName(key, period, labels);
+  const named = bars.map((bar) => ({
+    ...bar,
+    ...bucketName(bar.key, period, labels, app.timeZone),
+  }));
+  const dated = named.some((bar) => bar.year);
   return (
     <Card data-kit="tile" className="p-card">
       <h2 className="font-semibold" {...chartTitle(texts)}>
@@ -87,7 +104,7 @@ export function BarChart({
         <p className="mt-4 text-muted-foreground">{w.noActivityInPeriod}</p>
       ) : (
         <ol className="mt-6 flex h-56 items-end gap-2 sm:gap-4">
-          {bars.map((bar) => (
+          {named.map((bar) => (
             <li
               key={bar.key}
               className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1"
@@ -101,11 +118,10 @@ export function BarChart({
                 style={{ height: `${((bar.value ?? 0) / max) * 100}%` }}
               />
               {/* A long name is cut to its bar's width; the whole name on hover. */}
-              <span
-                className="w-full truncate text-center text-xs text-muted-foreground"
-                title={named(bar.key)}
-              >
-                {named(bar.key)}
+              <span className="w-full text-center text-xs text-muted-foreground" title={bar.name}>
+                <span className="block truncate">{bar.short}</span>
+                {/* Every bar has the line when one does, so all stand on the same height. */}
+                {dated && <span className="block">{bar.year ?? "\u00a0"}</span>}
               </span>
             </li>
           ))}
