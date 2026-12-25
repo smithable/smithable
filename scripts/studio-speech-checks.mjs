@@ -774,9 +774,11 @@ async function checkSmithQuestions(page) {
   }));
   assert.ok(geometry.height >= 48 && Math.abs(geometry.width - geometry.available) < 2);
   assert.equal(geometry.align, "left");
-  await page.waitForTimeout(1800);
-  assert.equal(asks.length, 1, "Smith went on without the required answer");
-  assert.equal(applied, 0);
+  // Smith says his question aloud and then waits for it. Had he gone on by himself, his request
+  // would stand before the answer's in the list below.
+  await page.waitForFunction(() =>
+    window.speechFixture.utterances.some((u) => u.text.includes("When should the reminder run?")),
+  );
   // Beyond the generic follow-up window: a required answer still belongs to its question.
   await page.evaluate(() => {
     const now = Date.now.bind(Date);
@@ -792,7 +794,11 @@ async function checkSmithQuestions(page) {
   );
   await send.click();
   await card.getByText("Proposed change", { exact: true }).waitFor();
-  assert.equal(asks[1], "Add a reminder (Weekdays only, after the morning meeting)");
+  assert.deepEqual(
+    asks,
+    ["Add a reminder", "Add a reminder (Weekdays only, after the morning meeting)"],
+    "Smith went on without the required answer",
+  );
   assert.equal(applied, 0, "answering applied a change without confirmation");
   await card.getByRole("button", { name: "Discard", exact: true }).click();
   for (const mode of ["typed", "button"]) {

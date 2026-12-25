@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { STACK_PROFILE } from "@smithable/adapter-tanstack";
 import { migrateSpec, writeActionGrants, writeNamedBy, writeUniqueScopes } from "@smithable/core";
-import { leftBehind } from "./carried-names.js";
+import { LEFT_NAMES, leftBehind, namesRecord } from "./carried-names.js";
 import { migrationConsequences, migrationKind, type SchemaSnapshot } from "./fixes.js";
 import { generate, projectProfile } from "./generate.js";
 import { ensureRepository, uncommittedRefusal } from "./git.js";
@@ -71,11 +71,12 @@ async function upgradeFiles(dir: string, io: Io, writes: ProjectWrites): Promise
     existsSync(drizzle) ? readdirSync(drizzle).filter((f) => f.endsWith(".sql")) : [];
   const before = new Set(sqlFiles());
   // What renames made before they carried the kit's rows left under the old names.
-  const { sql: carried, unsure } = loaded.ir ? leftBehind(dir, loaded.ir) : { sql: [], unsure: [] };
-  if (unsure.length)
-    io.err(
-      `Renamed earlier, and the old name has stood for something else too: ${unsure.join(", ")}. What the app keeps beside the records (activity, reviews, mail threads, number series) stays under the old name.\n`,
-    );
+  const {
+    sql: carried,
+    names,
+    unsure,
+  } = loaded.ir ? leftBehind(dir, loaded.ir) : { sql: [], names: [], unsure: [] };
+  if (unsure.length) io.err(`Renamed earlier: ${unsure.join(", ")}. ${LEFT_NAMES}\n`);
   if (
     (await generate(dir, io, { tools: true, force: false, upgrade: true, writes, carried })) !== 0
   ) {
@@ -118,7 +119,7 @@ async function upgradeFiles(dir: string, io: Io, writes: ProjectWrites): Promise
   // What a destructive one loses, from drizzle-kit's snapshots before and after it (A 246).
   const consequences = migration === "destructive" ? schemaLosses(drizzle, before) : undefined;
   const commit = writes.commit(
-    `smithable: Upgrade to stack profile ${STACK_PROFILE.id}\n\nSmithable-Upgrade: ${JSON.stringify({ from, to: STACK_PROFILE.id, smithable: VERSION, spec: migrated.applied, titles: titles.written, unique: scopes.written, grants: grants.written, migration, ...(consequences ? { consequences } : {}) })}\n`,
+    `smithable: Upgrade to stack profile ${STACK_PROFILE.id}\n\nSmithable-Upgrade: ${JSON.stringify({ from, to: STACK_PROFILE.id, smithable: VERSION, spec: migrated.applied, titles: titles.written, unique: scopes.written, grants: grants.written, migration, ...namesRecord({ names, unsure }), ...(consequences ? { consequences } : {}) })}\n`,
   );
   if (!commit.ok) {
     io.err(`Could not checkpoint the upgrade: ${commit.out}\n`);
@@ -126,6 +127,10 @@ async function upgradeFiles(dir: string, io: Io, writes: ProjectWrites): Promise
   }
   io.out(
     `Upgraded from stack profile ${from} to ${STACK_PROFILE.id}; the type check and tests pass. Undo with: smithable undo\n${
+      names.length
+        ? `Renamed earlier: ${names.join(", ")}. What the app keeps beside those records came along.\n`
+        : ""
+    }${
       migration === "none"
         ? ""
         : migration === "additive"

@@ -1,0 +1,64 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { askInOrder } from "./ask-order";
+import type { DocsIndex } from "./docs-search";
+
+const index: DocsIndex = {
+  pages: [["self-host.html", "Self-hosting"]],
+  parts: [
+    [0, "Backups", "backups", "Back the database up to an S3 bucket every night."],
+    [0, "Customers", "customers", "Who can delete customers is said in the access rules."],
+  ],
+};
+
+/** What was asked of Studio's server, in order; the rules settle only what is in `ruled`. */
+let sent: { path: string; body: Record<string, unknown> }[];
+const ruled = "Who can delete customers?";
+
+beforeEach(() => {
+  sent = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (String(url).endsWith("/search.json")) return Response.json(index);
+    const body = JSON.parse(String(init?.body));
+    sent.push({ path: url, body });
+    if (url === "/api/docs-phrases") return Response.json({ phrases: ["database bucket"] });
+    if (body.rulesOnly && body.request !== ruled) return Response.json({ kind: "unsettled" });
+    return Response.json({ kind: "answer", text: "So.", concepts: [], usage: "", id: "1" });
+  });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+test("a question a rule answers asks for no search phrases, and the docs still show beside it", async () => {
+  const onDocs = vi.fn();
+  expect(await askInOrder(ruled, { turn: "t" }, onDocs)).toMatchObject({ kind: "answer" });
+  expect(sent).toEqual([
+    { path: "/api/ask", body: { request: ruled, turn: "t", rulesOnly: true } },
+  ]);
+  await vi.waitFor(() =>
+    expect(onDocs).toHaveBeenCalledWith([
+      expect.objectContaining({ title: "Self-hosting › Customers" }),
+    ]),
+  );
+});
+
+test("a question for a model goes with the docs' parts its search phrases found", async () => {
+  const onDocs = vi.fn();
+  // Its own words match nothing in the docs: only the phrases find the part.
+  await askInOrder("Hur sparar jag en kopia?", {}, onDocs);
+  expect(sent.map(({ path, body }) => [path, body.rulesOnly])).toEqual([
+    ["/api/ask", true],
+    ["/api/docs-phrases", undefined],
+    ["/api/ask", undefined],
+  ]);
+  expect(sent[2]?.body.docs).toEqual([
+    expect.objectContaining({ title: "Self-hosting › Backups", text: index.parts[0]?.[3] }),
+  ]);
+  expect(onDocs).toHaveBeenCalledOnce();
+});
+
+test("a change is asked once, with the docs' parts and no search phrases", async () => {
+  const onDocs = vi.fn();
+  await askInOrder("Add a database field", {}, onDocs);
+  expect(sent.map(({ path }) => path)).toEqual(["/api/ask"]);
+  expect(sent[0]?.body.docs).toHaveLength(1);
+  expect(onDocs).not.toHaveBeenCalled();
+});

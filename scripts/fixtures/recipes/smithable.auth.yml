@@ -8,3 +8,7 @@ public:
   read:
     - Recipe: { where: { status: published } }
     - Step: { where: { ready: true } }
+
+# So the lists have what the API and assistants ask with, such as a figure split by a record.
+api:
+  models: [Recipe, Step]

@@ -6,6 +6,7 @@ export type ReviewPart =
   | "noting"
   | "own-code"
   | "own-files"
+  | "left-names"
   | "kept"
   | "pictures"
   | "access"
@@ -100,6 +101,17 @@ export function reviewSections(
               review.ownFiles.length === 1
                 ? "1 file is outside the check by your choice"
                 : `${review.ownFiles.length} files are outside the check by your choice`,
+          },
+        ]
+      : []),
+    // On the hosted service too, where the owner sees nothing else of an upgrade.
+    ...(review.leftNames?.length
+      ? [
+          {
+            id: "left-names" as const,
+            title: "Renamed earlier",
+            state: "suggestion" as const,
+            summary: "some history stayed under an old name",
           },
         ]
       : []),

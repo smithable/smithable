@@ -51,8 +51,8 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
       return json({ ok: true });
     }
   }
-  // Search phrases for a question (T755): the page searches the docs with them beside the
-  // question. The cheapest model the AI policy allows; with none, the question alone.
+  // Search phrases for a question no rule answered (T755): the page searches the docs with them
+  // beside the question. The cheapest model the AI policy allows; with none, the question alone.
   if (req.method === "POST" && url.pathname === "/api/docs-phrases") {
     const { text } = await body();
     const cheapest = providersFor()[0];
@@ -66,7 +66,7 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
   if (req.method === "POST" && url.pathname === "/api/ask") {
     // A model proposes; nothing changes until the proposal is applied. The conversation so
     // far and the docs' parts the page found go with the request (A 152), each cut short.
-    const { request, conversation, docs, scope, place, dictated, turn } = await body();
+    const { request, conversation, docs, scope, place, dictated, turn, rulesOnly } = await body();
     const slot = scope === "reference-help" ? "referenceHelp" : "standard";
     const text = (value: unknown, max: number) =>
       typeof value === "string" ? value.slice(0, max) : undefined;
@@ -92,9 +92,7 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
       },
     );
     const quiet = { out: () => {}, err: (t: string) => log(t) };
-    // A proposal shown and never applied was declined.
     const previous = pending[slot];
-    if (previous) proposalOutcome(dir, previous.id, "declined");
     const id = randomUUID();
     // "No, keep it" to a question about access the plan took away: that plan without those
     // steps, kept with the question, and no second model call (T4661).
@@ -107,16 +105,26 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
     // The revision the plan is made against, taken before it is made: an edit while the model
     // answers moves it, and Apply then checks the plan again (change-verified.md §4.1).
     const asked = kept ? previous?.base : projectRevision(dir);
+    // The rules alone, before the page asks a model for search phrases: when they do not settle it
+    // the page is told so and asks again with the docs' parts. Nothing has changed until then.
+    const ruled =
+      rulesOnly === true && !kept
+        ? await proposeFor(dir, quiet, String(request ?? ""), id, { rulesOnly: true })
+        : undefined;
+    if (rulesOnly === true && !kept && !ruled) return json({ kind: "unsettled" });
+    // A proposal shown and never applied was declined.
+    if (previous) proposalOutcome(dir, previous.id, "declined");
     const proposal: Proposal | undefined = kept
       ? { kind: "change", ...kept, usage: [], generator: "kept access" }
-      : await proposeFor(dir, quiet, String(request ?? ""), id, {
+      : (ruled ??
+        (await proposeFor(dir, quiet, String(request ?? ""), id, {
           conversation: turns,
           docs: parts,
           dictated: dictated === true,
           onCloser: () => {
             if (typeof turn === "string") ctx.lookingCloser?.(turn.slice(0, 60));
           },
-        });
+        })));
     const steps =
       proposal?.kind === "change"
         ? proposal.operations

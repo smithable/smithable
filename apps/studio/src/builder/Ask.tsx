@@ -4,6 +4,7 @@
 
 import { type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
+  type AskAround,
   type Assumption,
   api,
   type Project,
@@ -33,6 +34,7 @@ import type { StudioQuestion } from "../studio-questions";
 import { Button, cx } from "../ui";
 import { AiNotice } from "./AiNotice";
 import { type AskDraft, keepAskDraft, readAskDraft } from "./ask-draft";
+import { askInOrder } from "./ask-order";
 import {
   feedbackRequest,
   followUp,
@@ -43,7 +45,7 @@ import {
 } from "./ask-rules";
 import { type Beta, BetaLines, InviteChip, useMinutesLeft } from "./Beta";
 import { CHIP, CHIP_MAIN, MINE, SMITHS } from "./chat-style";
-import { asksTheDocs, type DocsHit, docsIndex, searchDocs } from "./docs-search";
+import type { DocsHit } from "./docs-search";
 import { useHistoryFlow } from "./HistoryFlow";
 import {
   AssumptionLine,
@@ -432,37 +434,12 @@ export function Ask({
     setOutput("");
     setLocal(undefined);
     setDocs(undefined);
-    // Smith looks in the docs for every request (studio-v3.md §2, T755): the parts found go with
-    // it so the model answers from them (A 152), and are shown beside the answer to a question.
     // Only the latest question's hits are shown, however the index's loading falls.
     const asked = ++docsAsked.current;
-    const question = asksTheDocs(text);
-    let found: DocsHit[] = [];
-    if (trace) {
-      // A question's search phrases from the cheapest model, asked beside the index (T755).
-      const phrases = question ? api.docsPhrases(text) : Promise.resolve([] as string[]);
-      const searched = Promise.all([docsIndex(), phrases]).then(
-        ([index, words]) => {
-          // A question gets five parts, a change three: its prompt is small (T844 D).
-          const hits = searchDocs(index, text, words, question ? 5 : 3);
-          if (question && asked === docsAsked.current) setDocs(hits);
-          return hits;
-        },
-        () => {
-          if (question && asked === docsAsked.current) setDocs("unreachable");
-          return [];
-        },
-      );
-      // The question waits a moment for the docs, not longer: Smith answers without them then.
-      found = await Promise.race([
-        searched,
-        new Promise<DocsHit[]>((done) => setTimeout(() => done([]), 2500)),
-      ]);
-    }
     try {
       const sent = `${Date.now()}-${Math.random()}`;
       setTurn(sent);
-      const next = await api.ask(text, {
+      const around: AskAround = {
         turn: sent,
         scope,
         conversation: [
@@ -473,10 +450,14 @@ export function Ask({
             : []),
           ...(selection ? [{ request: "Current preview selection", reply: selection }] : []),
         ],
-        docs: found.map(({ title, url, text, score }) => ({ title, url, text, score })),
         ...(place ? { place } : {}),
         ...(dictated ? { dictated: true } : {}),
-      });
+      };
+      const next = trace
+        ? await askInOrder(text, around, (found) => {
+            if (asked === docsAsked.current) setDocs(found);
+          })
+        : await api.ask(text, { ...around, docs: [] });
       last.current = { text, at: Date.now(), question: next.kind === "question" };
       proposalRevision.current = revision;
       setProposal(next);

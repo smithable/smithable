@@ -344,15 +344,13 @@ export const customerData = {
 
   /**
    * The customers the viewer may read whose name contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.customers.id })
       .from(schema.customers)
-      .where(and(contains([schema.customers.name], text), customerData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.customers.name], text), customerData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a customer: the ones the viewer may read. */
@@ -2962,15 +2960,13 @@ export const supportCaseData = {
 
   /**
    * The support cases the viewer may read whose subject contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.supportCases.id })
       .from(schema.supportCases)
-      .where(and(contains([schema.supportCases.subject], text), supportCaseData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.supportCases.subject], text), supportCaseData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a support case: the ones the viewer may read. */
@@ -4934,15 +4930,13 @@ export const clientData = {
 
   /**
    * The clients the viewer may read whose name contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.clients.id })
       .from(schema.clients)
-      .where(and(contains([schema.clients.name], text), clientData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.clients.name], text), clientData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a client: the ones the viewer may read. */
@@ -5202,7 +5196,7 @@ const COMPUTED: string[] = ["total","netTotal","vatTotal"];
 function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown, string> {
   switch (by) {
     case "client":
-      return new Map(db.select({ id: schema.clients.id, title: schema.clients.name }).from(schema.clients).where(and(inArray(schema.clients.id, ids), clientData.readable(viewer))).all().map((r) => [r.id, String(r.title)]));
+      return new Map(byParts(ids, (part) => db.select({ id: schema.clients.id, title: schema.clients.name }).from(schema.clients).where(and(inArray(schema.clients.id, part), clientData.readable(viewer))).all()).map((r) => [r.id, String(r.title)]));
     default:
       return new Map();
   }
@@ -5890,6 +5884,7 @@ export const invoiceData = {
   eraseIn(tx: Tx, viewer: Viewer | null, app: boolean, ids: number[]): (() => void)[] {
     const after: (() => void)[] = [];
     if (ids.length === 0) return after;
+    if (ids.length > 500) return byParts(ids, (part) => invoiceData.eraseIn(tx, viewer, app, part));
     const rows = tx
       .select({ id: schema.invoices.id, ownerId: schema.invoices.ownerId, contract: schema.invoices.contract })
       .from(schema.invoices)
@@ -5925,15 +5920,13 @@ export const invoiceData = {
 
   /**
    * The invoices the viewer may read whose number contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.invoices.id })
       .from(schema.invoices)
-      .where(and(contains([schema.invoices.number], text), invoiceData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.invoices.number], text), invoiceData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a invoice: the ones the viewer may read. */
@@ -6255,7 +6248,7 @@ const COMPUTED: string[] = ["amount","vatAmount"];
 function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown, string> {
   switch (by) {
     case "invoice":
-      return new Map(db.select({ id: schema.invoices.id, title: schema.invoices.number }).from(schema.invoices).where(and(inArray(schema.invoices.id, ids), invoiceData.readable(viewer))).all().map((r) => [r.id, String(r.title)]));
+      return new Map(byParts(ids, (part) => db.select({ id: schema.invoices.id, title: schema.invoices.number }).from(schema.invoices).where(and(inArray(schema.invoices.id, part), invoiceData.readable(viewer))).all()).map((r) => [r.id, String(r.title)]));
     default:
       return new Map();
   }
@@ -7241,15 +7234,13 @@ export const authorData = {
 
   /**
    * The authors the viewer may read whose name contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.authors.id })
       .from(schema.authors)
-      .where(and(contains([schema.authors.name], text), authorData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.authors.name], text), authorData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a author: the ones the viewer may read. */
@@ -7814,6 +7805,7 @@ export const bookData = {
   eraseIn(tx: Tx, viewer: Viewer | null, app: boolean, ids: number[]): (() => void)[] {
     const after: (() => void)[] = [];
     if (ids.length === 0) return after;
+    if (ids.length > 500) return byParts(ids, (part) => bookData.eraseIn(tx, viewer, app, part));
     const rows = tx
       .select({ id: schema.books.id })
       .from(schema.books)
@@ -11394,15 +11386,13 @@ export const supportCaseData = {
 
   /**
    * The support cases the viewer may read whose subject contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.supportCases.id })
       .from(schema.supportCases)
-      .where(and(contains([schema.supportCases.subject], text), supportCaseData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.supportCases.subject], text), supportCaseData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a support case: the ones the viewer may read. */
