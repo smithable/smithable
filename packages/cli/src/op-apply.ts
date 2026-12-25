@@ -29,7 +29,6 @@ import {
   validateAuth,
   validateContent,
   validatePeople,
-  validateSpec,
   validateUx,
   verificationBefore,
 } from "@smithable/core";
@@ -87,6 +86,7 @@ import { projectRevision, sourceDigests } from "./project-revision.js";
 import { ProjectWrites } from "./project-writes.js";
 import { RULE_BASELINE, recordRules } from "./rules.js";
 import { runtimeContinues, runtimeMatches, runtimePreflight } from "./runtime-preflight.js";
+import { specOf, specOptions } from "./spec-of.js";
 import { migrationsOf } from "./taken-back.js";
 import { themeTransaction } from "./theme-transaction.js";
 import { trashMayLose, trashStillNeeded } from "./trash-off.js";
@@ -389,10 +389,9 @@ export async function applyAndCheckpoint(
       return 1;
     }
   }
-  const after = validateSpec({ path: SPEC, text: result.files.spec }, { plugins: files.plugins })
-    .ir as SpecIR;
+  const after = specOf({ ...result.files, plugins: files.plugins }) as SpecIR;
   // A mended file with nothing to compare with: core asks first, and nothing here is counted.
-  const before = specBefore(files, { plugins: files.plugins })?.ir ?? after;
+  const before = specBefore(files, specOptions(files))?.ir ?? after;
   // What was edited by hand before this change would go into its migration, unasked. A change that
   // puts back what the edit took is the way on.
   const byHand = handEdits(dir, before);

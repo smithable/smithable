@@ -307,19 +307,39 @@ test.each(LOSING)(
     cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
     await change(dir, fields, recorded);
     const io = captureIo();
-    // The yes is for the project's own values: a type that changed cleared some of them.
-    expect(await undoLatest(dir, io, { yes: true }), io.stderr).toBe(0);
+    // Nothing is asked: what the change itself cleared is nobody's edit, and comes back.
+    expect(await undoLatest(dir, io), io.stderr).toBe(0);
+    expect(io.stderr).toBe("");
     expect(publish(dir)).toBe("");
     const rows = [{ id: 1, name: "Soup", allergens: "fish" }];
     expect(live(dir)).toEqual(rows);
     // It goes on from there: another change, and the same one made and undone again.
     await note(dir, START);
     await change(dir, { ...fields, note: "string" }, recorded);
-    expect(await undoLatest(dir, captureIo(), { yes: true })).toBe(0);
+    expect(await undoLatest(dir, captureIo())).toBe(0);
     expect(publish(dir)).toBe("");
     expect(publish(dir, "data")).toBe("");
     expect(live(dir)).toEqual([{ ...rows[0], note: null }]);
     expect(sql(databasePath(dir), "SELECT * FROM dishes")).toEqual(live(dir));
+  },
+);
+
+test.each(LOSING)(
+  "%s: only a record edited after it is asked about",
+  async (_, fields, recorded) => {
+    const dir = await project();
+    sql(databasePath(dir), "INSERT INTO dishes VALUES (2, 'Stew', 'nuts')");
+    await change(dir, fields, recorded);
+    sql(databasePath(dir), "UPDATE dishes SET name = 'Broth' WHERE id = 1");
+    const io = captureIo();
+    expect(await undoLatest(dir, io)).toBe(1);
+    expect(io.stderr).toContain(
+      "It puts back the earlier values of 1 record edited since (dishes: 1).",
+    );
+    // The copy it was compared with is not left behind.
+    expect(
+      readdirSync(join(dir, "data/.smithable/snapshots")).filter((f) => /^compare/.test(f)),
+    ).toEqual([]);
   },
 );
 

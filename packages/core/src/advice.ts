@@ -87,7 +87,25 @@ function lockedSums(ctx: ParseContext, ir: SpecIR, model: ModelIR): void {
   }
 }
 
+/** A recipient that is both a field and a role: the field is meant, which nothing else says. */
+function fieldNotRole(ctx: ParseContext, ir: SpecIR): void {
+  const roles = ctx.defined("role");
+  for (const { name, recipient, when } of ir.outgoing) {
+    if (recipient?.kind !== "field" || recipient.path.length > 1 || !("model" in when)) continue;
+    const [field = ""] = recipient.path;
+    if (!roles?.has(field)) continue;
+    ctx.note(
+      ctx.at(`recipient:${name}`),
+      "recipient-field-not-role",
+      `Outgoing "${name}" goes to the ${field} of the ${when.model}, not to everyone with the role ${field}: a field goes before a role of the same name.`,
+      undefined,
+      "If the role is meant, give the field or the role another name.",
+    );
+  }
+}
+
 export function advise(ctx: ParseContext, ir: SpecIR): void {
+  fieldNotRole(ctx, ir);
   for (const model of ir.models) {
     lockedSums(ctx, ir, model);
     for (const other of ir.models) {
