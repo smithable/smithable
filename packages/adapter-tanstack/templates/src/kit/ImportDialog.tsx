@@ -15,7 +15,7 @@ import { tx, w } from "./words";
 export interface ImportAnswer {
   columns: { column: string; field: string }[];
   ignored: string[];
-  workedOut: string[];
+  workedOut?: string[];
   refusals: ImportRefusal[];
   mapping: (string | null)[];
   digest?: string;
@@ -180,7 +180,7 @@ export function ImportDialog({
               {done && shown.ignored.length > 0 && (
                 <p>{w.importIgnored(shown.ignored.join(", "))}</p>
               )}
-              {shown.workedOut.length > 0 && <p>{w.importWorkedOut(shown.workedOut.join(", "))}</p>}
+              {!!shown.workedOut?.length && <p>{w.importWorkedOut(shown.workedOut.join(", "))}</p>}
               <p role="status" className="font-medium">
                 {done ? w.importAdded(done.count) : w.importWillAdd(shown.count)}
               </p>
