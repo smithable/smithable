@@ -2341,9 +2341,16 @@ test("unheld and unpaid only for a role that changes everyone's orders", async (
     failures.push("kiosk payment flow");
   } finally {
     await browser.close();
-    // Each with its operation: taken out by hand they are refused (T5458, T5615).
+    // The last payment goes with its operation, and the payments made stay (T5622).
+    const lines = () => one("select count(*) n, total(amount) amount from payments");
+    const made = lines();
     const paying = smithable(dir, "op", "removePayment", "orderPayment", "--yes");
     if (paying.code !== 0) failures.push(`kiosk payments put back: ${paying.out}`);
+    else if (!made?.n || JSON.stringify(lines()) !== JSON.stringify(made))
+      failures.push(
+        `kiosk payments made: ${JSON.stringify(made)}, then ${JSON.stringify(lines())}`,
+      );
+    // The field with its operation: by hand it is refused (T5458).
     const back = smithable(dir, "op", "removeField", "Order", "paid", "--yes");
     if (back.code !== 0) failures.push(`kiosk payments put back: ${back.out}`);
     else if (readFileSync(spec, "utf8") !== original)
