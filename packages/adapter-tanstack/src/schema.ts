@@ -281,6 +281,33 @@ ${[...authBlock, AUDIT_TABLE, ...(ir.models.some((m) => m.review) ? [FILE_REVIEW
 }
 
 /**
+ * Why the schema module cannot hold these models' tables: two of its tables with one name, in the
+ * code or in the database, or one named like something the module imports. Read from the module, so
+ * a table of any feature counts, and only where the app has it.
+ */
+export function tableClash(module: string, models: ModelIR[]): string | undefined {
+  const all = (pattern: RegExp) => [...module.matchAll(pattern)].map((m) => m[1] as string);
+  const imported = all(/^import (?:type )?\{ (.*) \} from /gm).flatMap((names) =>
+    names.split(", ").map((name) => name.replace("type ", "")),
+  );
+  const twice = [
+    [...imported, ...all(/^export const (\w+) = /gm)],
+    all(/^export const \w+ = sqliteTable\(\s*"([^"]+)"/gm),
+  ].flatMap((names) => names.filter((name, i) => names.indexOf(name) !== i));
+  if (!twice.length) return undefined;
+  const named = models.filter((m) => {
+    const { table, sqlTable } = tableNames(m);
+    return twice.includes(table) || twice.includes(sqlTable);
+  });
+  const [first, second] = named;
+  if (!first) return `Two parts of the app would make the table ${twice[0]}.`;
+  const { table } = tableNames(first);
+  return second && tableNames(second).table === table
+    ? `The models ${first.name} and ${second.name} would both make the table ${table}: give one another name.`
+    : `The model ${first.name} would make the table ${table}, which the app itself uses: give the model another name.`;
+}
+
+/**
  * Who changed what (docs/design/logging.md §3.3), in every app: written by src/kit/audit.server.ts
  * in the change's own transaction, never edited by the app.
  */
