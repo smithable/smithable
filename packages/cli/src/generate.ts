@@ -216,7 +216,7 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
   }
 
   // An operation applies its own migration, and has asked this of the spec before it.
-  const byHand = flags.migration?.apply ? undefined : handEdits(dir, ir.models);
+  const byHand = flags.migration?.apply ? undefined : handEdits(dir, ir);
   if (byHand) {
     io.err(byHand);
     return 1;

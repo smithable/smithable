@@ -395,10 +395,10 @@ export async function applyAndCheckpoint(
   const before = specBefore(files, { plugins: files.plugins })?.ir ?? after;
   // What was edited by hand before this change would go into its migration, unasked. A change that
   // puts back what the edit took is the way on.
-  const byHand = handEdits(dir, before.models);
+  const byHand = handEdits(dir, before);
   if (
     byHand &&
-    (handEdits(dir, after.models) ||
+    (handEdits(dir, after) ||
       result.effects.some((e) => e.kind === "rename-field" || e.kind === "rename-model"))
   ) {
     result.verification = verifyBefore();

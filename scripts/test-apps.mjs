@@ -2341,8 +2341,9 @@ test("unheld and unpaid only for a role that changes everyone's orders", async (
     failures.push("kiosk payment flow");
   } finally {
     await browser.close();
-    // The payment by hand, the field with its operation: by hand it is refused (T5458).
-    writeFileSync(spec, withField);
+    // Each with its operation: taken out by hand they are refused (T5458, T5615).
+    const paying = smithable(dir, "op", "removePayment", "orderPayment", "--yes");
+    if (paying.code !== 0) failures.push(`kiosk payments put back: ${paying.out}`);
     const back = smithable(dir, "op", "removeField", "Order", "paid", "--yes");
     if (back.code !== 0) failures.push(`kiosk payments put back: ${back.out}`);
     else if (readFileSync(spec, "utf8") !== original)
@@ -10703,10 +10704,12 @@ async function invoicePaymentFlow(dir, base) {
     failures.push("invoice payment flow");
   } finally {
     await browser.close();
-    writeFileSync(spec, original);
+    // The mail's text by hand, the payment with its operation: by hand it is refused (T5615).
     writeFileSync(contentFile, content);
-    const back = spawnSync("node", [cli, "generate", dir], { cwd: repo, encoding: "utf8" });
-    if (back.status !== 0) failures.push(`invoice payments put back: ${back.stdout}${back.stderr}`);
+    const back = smithable(dir, "op", "removePayment", "invoicePayment", "--yes");
+    if (back.code !== 0) failures.push(`invoice payments put back: ${back.out}`);
+    else if (readFileSync(spec, "utf8") !== original)
+      failures.push("invoice payments put back: smithable.yml is not as it was");
   }
 }
 
