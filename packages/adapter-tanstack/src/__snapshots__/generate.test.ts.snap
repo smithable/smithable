@@ -8317,7 +8317,7 @@ const COMPUTED: string[] = [];
 function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown, string> {
   switch (by) {
     case "project":
-      return new Map(db.select({ id: schema.projects.id, title: schema.projects.name }).from(schema.projects).where(and(inArray(schema.projects.id, ids), projectData.readable(viewer))).all().map((r) => [r.id, String(r.title)]));
+      return new Map(byParts(ids, (part) => db.select({ id: schema.projects.id, title: schema.projects.name }).from(schema.projects).where(and(inArray(schema.projects.id, part), projectData.readable(viewer))).all()).map((r) => [r.id, String(r.title)]));
     default:
       return new Map();
   }
@@ -9673,15 +9673,13 @@ export const projectData = {
 
   /**
    * The projects the viewer may read whose name contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.projects.id })
       .from(schema.projects)
-      .where(and(contains([schema.projects.name], text), projectData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.projects.name], text), projectData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a project: the ones the viewer may read. */
@@ -10014,7 +10012,7 @@ const COMPUTED: string[] = [];
 function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown, string> {
   switch (by) {
     case "project":
-      return new Map(db.select({ id: schema.projects.id, title: schema.projects.name }).from(schema.projects).where(and(inArray(schema.projects.id, ids), projectData.readable(viewer))).all().map((r) => [r.id, String(r.title)]));
+      return new Map(byParts(ids, (part) => db.select({ id: schema.projects.id, title: schema.projects.name }).from(schema.projects).where(and(inArray(schema.projects.id, part), projectData.readable(viewer))).all()).map((r) => [r.id, String(r.title)]));
     default:
       return new Map();
   }
@@ -15111,19 +15109,19 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/note.import.server.ts": "5540e4c1 generated",
   "src/generated/note.import.ts": "3e2b3aba generated",
   "src/generated/note.schema.ts": "258a040e generated",
-  "src/generated/note.server.ts": "9fe3526e generated",
+  "src/generated/note.server.ts": "03bcbd98 generated",
   "src/generated/note.ts": "ddbffce8 generated",
   "src/generated/pages.ts": "3984a4bc generated",
   "src/generated/project.import.server.ts": "50723178 generated",
   "src/generated/project.import.ts": "11d441f5 generated",
   "src/generated/project.schema.ts": "b7c6c8ff generated",
-  "src/generated/project.server.ts": "6b09f82b generated",
+  "src/generated/project.server.ts": "e02dd9b8 generated",
   "src/generated/project.ts": "e4720b35 generated",
   "src/generated/roles.ts": "03e26a94 generated",
   "src/generated/task.import.server.ts": "bb24e601 generated",
   "src/generated/task.import.ts": "ddfa3fd1 generated",
   "src/generated/task.schema.ts": "777642e1 generated",
-  "src/generated/task.server.ts": "eae943c1 generated",
+  "src/generated/task.server.ts": "37a870af generated",
   "src/generated/task.ts": "591e4cb3 generated",
   "src/generated/uploads.ts": "359ac00d generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
@@ -18270,15 +18268,13 @@ export const barberData = {
 
   /**
    * The barbers the viewer may read whose name contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.barbers.id })
       .from(schema.barbers)
-      .where(and(contains([schema.barbers.name], text), barberData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.barbers.name], text), barberData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a barber: the ones the viewer may read. */
@@ -19769,15 +19765,13 @@ export const serviceData = {
 
   /**
    * The services the viewer may read whose name contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.services.id })
       .from(schema.services)
-      .where(and(contains([schema.services.name], text), serviceData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.services.name], text), serviceData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a service: the ones the viewer may read. */
@@ -24174,7 +24168,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/barber.import.server.ts": "81979e64 generated",
   "src/generated/barber.import.ts": "01285ddc generated",
   "src/generated/barber.schema.ts": "4548571f generated",
-  "src/generated/barber.server.ts": "66addb30 generated",
+  "src/generated/barber.server.ts": "6d034cb9 generated",
   "src/generated/barber.ts": "c7b37c1d generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "168d49fb generated",
@@ -24187,7 +24181,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/service.import.server.ts": "4db7b00c generated",
   "src/generated/service.import.ts": "a3c0ed9f generated",
   "src/generated/service.schema.ts": "9c839b79 generated",
-  "src/generated/service.server.ts": "7a69fbc9 generated",
+  "src/generated/service.server.ts": "278296be generated",
   "src/generated/service.ts": "3c9c6d1d generated",
   "src/generated/site.ts": "97fb8041 generated",
   "src/generated/time-off.import.server.ts": "c86689c0 generated",
@@ -29004,15 +28998,13 @@ export const classTypeData = {
 
   /**
    * The class types the viewer may read whose name contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.classTypes.id })
       .from(schema.classTypes)
-      .where(and(contains([schema.classTypes.name], text), classTypeData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.classTypes.name], text), classTypeData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a class type: the ones the viewer may read. */
@@ -30795,15 +30787,13 @@ export const instructorData = {
 
   /**
    * The instructors the viewer may read whose name contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.instructors.id })
       .from(schema.instructors)
-      .where(and(contains([schema.instructors.name], text), instructorData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.instructors.name], text), instructorData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a instructor: the ones the viewer may read. */
@@ -33198,9 +33188,9 @@ const COMPUTED: string[] = ["placesLeft"];
 function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown, string> {
   switch (by) {
     case "classType":
-      return new Map(db.select({ id: schema.classTypes.id, title: schema.classTypes.name }).from(schema.classTypes).where(and(inArray(schema.classTypes.id, ids), classTypeData.readable(viewer))).all().map((r) => [r.id, String(r.title)]));
+      return new Map(byParts(ids, (part) => db.select({ id: schema.classTypes.id, title: schema.classTypes.name }).from(schema.classTypes).where(and(inArray(schema.classTypes.id, part), classTypeData.readable(viewer))).all()).map((r) => [r.id, String(r.title)]));
     case "instructor":
-      return new Map(db.select({ id: schema.instructors.id, title: schema.instructors.name }).from(schema.instructors).where(and(inArray(schema.instructors.id, ids), instructorData.readable(viewer))).all().map((r) => [r.id, String(r.title)]));
+      return new Map(byParts(ids, (part) => db.select({ id: schema.instructors.id, title: schema.instructors.name }).from(schema.instructors).where(and(inArray(schema.instructors.id, part), instructorData.readable(viewer))).all()).map((r) => [r.id, String(r.title)]));
     default:
       return new Map();
   }
@@ -41254,7 +41244,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/class-type.import.server.ts": "009fb685 generated",
   "src/generated/class-type.import.ts": "8b49796f generated",
   "src/generated/class-type.schema.ts": "c737b98d generated",
-  "src/generated/class-type.server.ts": "01b5488c generated",
+  "src/generated/class-type.server.ts": "f7eecd95 generated",
   "src/generated/class-type.ts": "bcd0e6ac generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "1afdb5ab generated",
@@ -41266,7 +41256,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/instructor.import.server.ts": "6844b9d4 generated",
   "src/generated/instructor.import.ts": "127741af generated",
   "src/generated/instructor.schema.ts": "8a3547d1 generated",
-  "src/generated/instructor.server.ts": "d6b521a4 generated",
+  "src/generated/instructor.server.ts": "9a015e5f generated",
   "src/generated/instructor.ts": "0f2b6dce generated",
   "src/generated/message.import.server.ts": "0f94b4e0 generated",
   "src/generated/message.import.ts": "ed18e31f generated",
@@ -41287,7 +41277,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/session.import.ts": "32d6ec90 generated",
   "src/generated/session.name.ts": "81a9b22f generated",
   "src/generated/session.schema.ts": "ea859e10 generated",
-  "src/generated/session.server.ts": "6bbe71ea generated",
+  "src/generated/session.server.ts": "ce1ef638 generated",
   "src/generated/session.ts": "0993355d generated",
   "src/generated/site.ts": "8c9e5581 generated",
   "src/generated/timers.server.ts": "c76e457a generated",
@@ -45680,15 +45670,13 @@ export const projectData = {
 
   /**
    * The projects the viewer may read whose title contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.projects.id })
       .from(schema.projects)
-      .where(and(contains([schema.projects.title], text), projectData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.projects.title], text), projectData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a project: the ones the viewer may read. */
@@ -46410,15 +46398,13 @@ export const serviceData = {
 
   /**
    * The services the viewer may read whose name contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.services.id })
       .from(schema.services)
-      .where(and(contains([schema.services.name], text), serviceData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.services.name], text), serviceData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a service: the ones the viewer may read. */
@@ -50740,14 +50726,14 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/project.import.server.ts": "8b54e651 generated",
   "src/generated/project.import.ts": "11d441f5 generated",
   "src/generated/project.schema.ts": "8d736d38 generated",
-  "src/generated/project.server.ts": "c07d0c46 generated",
+  "src/generated/project.server.ts": "1bc3c271 generated",
   "src/generated/project.ts": "656fda7b generated",
   "src/generated/roles.ts": "2040923c generated",
   "src/generated/sees-all.ts": "c557e7dd generated",
   "src/generated/service.import.server.ts": "4db7b00c generated",
   "src/generated/service.import.ts": "a3c0ed9f generated",
   "src/generated/service.schema.ts": "73f0d11e generated",
-  "src/generated/service.server.ts": "59f9d187 generated",
+  "src/generated/service.server.ts": "1d3c0aa8 generated",
   "src/generated/service.ts": "f33d5daa generated",
   "src/generated/site.ts": "6c048661 generated",
   "src/generated/uploads.ts": "2c8f4f4e generated",
@@ -60104,6 +60090,11 @@ function ownerFor(viewer: Viewer | null, given: string | null | undefined): stri
 /** How long a record stays in the trash, and the most a trash view shows. */
 const TRASH_DAYS = 30;
 const DAY = 24 * 60 * 60 * 1000;
+/** What \`read\` gives for all of \`ids\`, asked five hundred at a time: a query takes only so many values. */
+function byParts<T>(ids: number[], read: (ids: number[]) => T[]): T[] {
+  return Array.from({ length: Math.ceil(ids.length / 500) }, (_, i) => read(ids.slice(i * 500, (i + 1) * 500))).flat() as T[];
+}
+
 export const customerData = {
   ownerFor,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -60720,6 +60711,7 @@ export const customerData = {
   eraseIn(tx: Tx, viewer: Viewer | null, app: boolean, ids: number[]): (() => void)[] {
     const after: (() => void)[] = [];
     if (ids.length === 0) return after;
+    if (ids.length > 500) return byParts(ids, (part) => customerData.eraseIn(tx, viewer, app, part));
     after.push(...followUpData.eraseIn(tx, viewer, app, tx.select({ id: schema.followUps.id }).from(schema.followUps).where(and(isNotNull(schema.followUps.deletedAt), inArray(schema.followUps.customerId, ids))).all().map((r) => r.id)));
     after.push(...orderData.eraseIn(tx, viewer, app, tx.select({ id: schema.orders.id }).from(schema.orders).where(and(isNotNull(schema.orders.deletedAt), inArray(schema.orders.customerId, ids))).all().map((r) => r.id)));
 
@@ -60750,15 +60742,13 @@ export const customerData = {
 
   /**
    * The customers the viewer may read whose name contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.customers.id })
       .from(schema.customers)
-      .where(and(contains([schema.customers.name], text), customerData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.customers.name], text), customerData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a customer: the ones the viewer may read. */
@@ -61687,7 +61677,7 @@ const COMPUTED: string[] = [];
 function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown, string> {
   switch (by) {
     case "customer":
-      return new Map(db.select({ id: schema.customers.id, title: schema.customers.name }).from(schema.customers).where(and(inArray(schema.customers.id, ids), customerData.readable(viewer))).all().map((r) => [r.id, String(r.title)]));
+      return new Map(byParts(ids, (part) => db.select({ id: schema.customers.id, title: schema.customers.name }).from(schema.customers).where(and(inArray(schema.customers.id, part), customerData.readable(viewer))).all()).map((r) => [r.id, String(r.title)]));
     default:
       return new Map();
   }
@@ -62321,6 +62311,7 @@ export const followUpData = {
   eraseIn(tx: Tx, viewer: Viewer | null, app: boolean, ids: number[]): (() => void)[] {
     const after: (() => void)[] = [];
     if (ids.length === 0) return after;
+    if (ids.length > 500) return byParts(ids, (part) => followUpData.eraseIn(tx, viewer, app, part));
     const rows = tx
       .select({ id: schema.followUps.id, ownerId: schema.followUps.ownerId })
       .from(schema.followUps)
@@ -62966,7 +62957,7 @@ const COMPUTED: string[] = ["shippingCost"];
 function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown, string> {
   switch (by) {
     case "customer":
-      return new Map(db.select({ id: schema.customers.id, title: schema.customers.name }).from(schema.customers).where(and(inArray(schema.customers.id, ids), customerData.readable(viewer))).all().map((r) => [r.id, String(r.title)]));
+      return new Map(byParts(ids, (part) => db.select({ id: schema.customers.id, title: schema.customers.name }).from(schema.customers).where(and(inArray(schema.customers.id, part), customerData.readable(viewer))).all()).map((r) => [r.id, String(r.title)]));
     default:
       return new Map();
   }
@@ -63600,6 +63591,7 @@ export const orderData = {
   eraseIn(tx: Tx, viewer: Viewer | null, app: boolean, ids: number[]): (() => void)[] {
     const after: (() => void)[] = [];
     if (ids.length === 0) return after;
+    if (ids.length > 500) return byParts(ids, (part) => orderData.eraseIn(tx, viewer, app, part));
     const rows = tx
       .select({ id: schema.orders.id, ownerId: schema.orders.ownerId })
       .from(schema.orders)
@@ -68191,14 +68183,14 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/customer.import.server.ts": "205e9c05 generated",
   "src/generated/customer.import.ts": "14b32ff6 generated",
   "src/generated/customer.schema.ts": "e6ad7cbe generated",
-  "src/generated/customer.server.ts": "4bc2c2d7 generated",
+  "src/generated/customer.server.ts": "44c80059 generated",
   "src/generated/customer.ts": "a20fcbb7 generated",
   "src/generated/dev-door.server.ts": "2011c475 generated",
   "src/generated/follow-up.formulas.ts": "464cc51b generated",
   "src/generated/follow-up.import.server.ts": "2733d3b3 generated",
   "src/generated/follow-up.import.ts": "4e37c3a3 generated",
   "src/generated/follow-up.schema.ts": "a4599e2b generated",
-  "src/generated/follow-up.server.ts": "389f9d50 generated",
+  "src/generated/follow-up.server.ts": "abfbea49 generated",
   "src/generated/follow-up.ts": "5c86f158 generated",
   "src/generated/hooks.ts": "9838f33f generated",
   "src/generated/icons.png.ts": "862ea077 generated",
@@ -68208,7 +68200,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/order.import.server.ts": "b4f64f0e generated",
   "src/generated/order.import.ts": "3cda78a8 generated",
   "src/generated/order.schema.ts": "0a39b791 generated",
-  "src/generated/order.server.ts": "fc1487e0 generated",
+  "src/generated/order.server.ts": "71bc44d3 generated",
   "src/generated/order.ts": "4899c177 generated",
   "src/generated/pages.ts": "93284445 generated",
   "src/generated/roles.ts": "1cc6979a generated",
@@ -72729,15 +72721,13 @@ export const clientData = {
 
   /**
    * The clients the viewer may read whose name contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.clients.id })
       .from(schema.clients)
-      .where(and(contains([schema.clients.name], text), clientData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.clients.name], text), clientData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a client: the ones the viewer may read. */
@@ -74016,7 +74006,7 @@ const COMPUTED: string[] = ["total","netTotal","vatTotal"];
 function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown, string> {
   switch (by) {
     case "client":
-      return new Map(db.select({ id: schema.clients.id, title: schema.clients.name }).from(schema.clients).where(and(inArray(schema.clients.id, ids), clientData.readable(viewer))).all().map((r) => [r.id, String(r.title)]));
+      return new Map(byParts(ids, (part) => db.select({ id: schema.clients.id, title: schema.clients.name }).from(schema.clients).where(and(inArray(schema.clients.id, part), clientData.readable(viewer))).all()).map((r) => [r.id, String(r.title)]));
     default:
       return new Map();
   }
@@ -74595,15 +74585,13 @@ export const invoiceData = {
 
   /**
    * The invoices the viewer may read whose number contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.invoices.id })
       .from(schema.invoices)
-      .where(and(contains([schema.invoices.number], text), invoiceData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.invoices.number], text), invoiceData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a invoice: the ones the viewer may read. */
@@ -74943,7 +74931,7 @@ const COMPUTED: string[] = ["amount","vatAmount"];
 function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown, string> {
   switch (by) {
     case "invoice":
-      return new Map(db.select({ id: schema.invoices.id, title: schema.invoices.number }).from(schema.invoices).where(and(inArray(schema.invoices.id, ids), invoiceData.readable(viewer))).all().map((r) => [r.id, String(r.title)]));
+      return new Map(byParts(ids, (part) => db.select({ id: schema.invoices.id, title: schema.invoices.number }).from(schema.invoices).where(and(inArray(schema.invoices.id, part), invoiceData.readable(viewer))).all()).map((r) => [r.id, String(r.title)]));
     default:
       return new Map();
   }
@@ -79688,7 +79676,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/client.import.server.ts": "88c127e4 generated",
   "src/generated/client.import.ts": "a34abacb generated",
   "src/generated/client.schema.ts": "45fa8d56 generated",
-  "src/generated/client.server.ts": "016639a6 generated",
+  "src/generated/client.server.ts": "6015f86d generated",
   "src/generated/client.ts": "06c9c07c generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "a2aa07de generated",
@@ -79697,14 +79685,14 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/invoice-line.formulas.test.ts": "f67cb44c generated",
   "src/generated/invoice-line.formulas.ts": "9a593ba5 generated",
   "src/generated/invoice-line.schema.ts": "a1a621b7 generated",
-  "src/generated/invoice-line.server.ts": "bceabd27 generated",
+  "src/generated/invoice-line.server.ts": "dd69e283 generated",
   "src/generated/invoice-line.ts": "35aa4522 generated",
   "src/generated/invoice.document.server.ts": "8b530637 generated",
   "src/generated/invoice.formulas.ts": "ac175676 generated",
   "src/generated/invoice.import.server.ts": "6b9f8ed3 generated",
   "src/generated/invoice.import.ts": "972b2177 generated",
   "src/generated/invoice.schema.ts": "cccbda8a generated",
-  "src/generated/invoice.server.ts": "7a4606ce generated",
+  "src/generated/invoice.server.ts": "2dae43f5 generated",
   "src/generated/invoice.ts": "cf661d8c generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "8a4f3007 generated",
@@ -85097,15 +85085,13 @@ export const dishData = {
 
   /**
    * The dishes the viewer may read whose name contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.dishes.id })
       .from(schema.dishes)
-      .where(and(contains([schema.dishes.name], text), dishData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.dishes.name], text), dishData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a dish: the ones the viewer may read. */
@@ -85999,15 +85985,13 @@ export const orderData = {
 
   /**
    * The orders the viewer may read whose name contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.orders.id })
       .from(schema.orders)
-      .where(and(contains([schema.orders.name], text), orderData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.orders.name], text), orderData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a order: the ones the viewer may read. */
@@ -92695,7 +92679,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/dish.import.server.ts": "ed0608e1 generated",
   "src/generated/dish.import.ts": "d6c594d4 generated",
   "src/generated/dish.schema.ts": "95d2ee27 generated",
-  "src/generated/dish.server.ts": "a0b630f3 generated",
+  "src/generated/dish.server.ts": "f7e53e02 generated",
   "src/generated/dish.ts": "6f9b13cd generated",
   "src/generated/hooks.ts": "64144585 generated",
   "src/generated/icons.png.ts": "207e0c09 generated",
@@ -92708,7 +92692,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/order.import.server.ts": "aaf4e686 generated",
   "src/generated/order.import.ts": "3cda78a8 generated",
   "src/generated/order.schema.ts": "cf6bfc1f generated",
-  "src/generated/order.server.ts": "e68e214c generated",
+  "src/generated/order.server.ts": "e0cbedbb generated",
   "src/generated/order.ts": "1ffdc1e8 generated",
   "src/generated/outgoing.server.ts": "4d99b377 generated",
   "src/generated/pages.ts": "77feee0c generated",
@@ -102824,15 +102808,13 @@ export const jobData = {
 
   /**
    * The jobs the viewer may read whose title contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.jobs.id })
       .from(schema.jobs)
-      .where(and(contains([schema.jobs.title], text), jobData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.jobs.title], text), jobData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a job: the ones the viewer may read. */
@@ -107053,7 +107035,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/job.import.server.ts": "29c50380 generated",
   "src/generated/job.import.ts": "ac8b8693 generated",
   "src/generated/job.schema.ts": "4fde69c0 generated",
-  "src/generated/job.server.ts": "9ee50374 generated",
+  "src/generated/job.server.ts": "9ef02bd3 generated",
   "src/generated/job.ts": "ad3ec017 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "5ef77bcf generated",
@@ -116436,15 +116418,13 @@ export const menuData = {
 
   /**
    * The menus the viewer may read whose name contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.menus.id })
       .from(schema.menus)
-      .where(and(contains([schema.menus.name], text), menuData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.menus.name], text), menuData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a menu: the ones the viewer may read. */
@@ -121661,7 +121641,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/menu.import.server.ts": "73d38a4c generated",
   "src/generated/menu.import.ts": "dee34d2f generated",
   "src/generated/menu.schema.ts": "018a735f generated",
-  "src/generated/menu.server.ts": "9b30f729 generated",
+  "src/generated/menu.server.ts": "d9785e80 generated",
   "src/generated/menu.ts": "55e3c9ac generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/pages.ts": "b1c929dd generated",
@@ -127441,15 +127421,13 @@ export const componentData = {
 
   /**
    * The components the viewer may read whose name contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.components.id })
       .from(schema.components)
-      .where(and(contains([schema.components.name], text), componentData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.components.name], text), componentData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a component: the ones the viewer may read. */
@@ -128568,7 +128546,7 @@ const COMPUTED: string[] = [];
 function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown, string> {
   switch (by) {
     case "component":
-      return new Map(db.select({ id: schema.components.id, title: schema.components.name }).from(schema.components).where(and(inArray(schema.components.id, ids), componentData.readable(viewer))).all().map((r) => [r.id, String(r.title)]));
+      return new Map(byParts(ids, (part) => db.select({ id: schema.components.id, title: schema.components.name }).from(schema.components).where(and(inArray(schema.components.id, part), componentData.readable(viewer))).all()).map((r) => [r.id, String(r.title)]));
     default:
       return new Map();
   }
@@ -129125,15 +129103,13 @@ export const incidentData = {
 
   /**
    * The incidents the viewer may read whose title contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.incidents.id })
       .from(schema.incidents)
-      .where(and(contains([schema.incidents.title], text), incidentData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.incidents.title], text), incidentData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a incident: the ones the viewer may read. */
@@ -129498,7 +129474,7 @@ const COMPUTED: string[] = [];
 function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown, string> {
   switch (by) {
     case "incident":
-      return new Map(db.select({ id: schema.incidents.id, title: schema.incidents.title }).from(schema.incidents).where(and(inArray(schema.incidents.id, ids), incidentData.readable(viewer))).all().map((r) => [r.id, String(r.title)]));
+      return new Map(byParts(ids, (part) => db.select({ id: schema.incidents.id, title: schema.incidents.title }).from(schema.incidents).where(and(inArray(schema.incidents.id, part), incidentData.readable(viewer))).all()).map((r) => [r.id, String(r.title)]));
     default:
       return new Map();
   }
@@ -130518,7 +130494,7 @@ const COMPUTED: string[] = [];
 function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown, string> {
   switch (by) {
     case "component":
-      return new Map(db.select({ id: schema.components.id, title: schema.components.name }).from(schema.components).where(and(inArray(schema.components.id, ids), componentData.readable(viewer))).all().map((r) => [r.id, String(r.title)]));
+      return new Map(byParts(ids, (part) => db.select({ id: schema.components.id, title: schema.components.name }).from(schema.components).where(and(inArray(schema.components.id, part), componentData.readable(viewer))).all()).map((r) => [r.id, String(r.title)]));
     default:
       return new Map();
   }
@@ -137423,7 +137399,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/component.import.server.ts": "ed7a7b38 generated",
   "src/generated/component.import.ts": "b12379cf generated",
   "src/generated/component.schema.ts": "8a49641f generated",
-  "src/generated/component.server.ts": "c92606c6 generated",
+  "src/generated/component.server.ts": "17b72243 generated",
   "src/generated/component.ts": "0a27ff9c generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "62de424a generated",
@@ -137432,19 +137408,19 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/incident-update.import.server.ts": "15fefd94 generated",
   "src/generated/incident-update.import.ts": "536b0158 generated",
   "src/generated/incident-update.schema.ts": "cc47d218 generated",
-  "src/generated/incident-update.server.ts": "06d97619 generated",
+  "src/generated/incident-update.server.ts": "734a6373 generated",
   "src/generated/incident-update.ts": "d3184748 generated",
   "src/generated/incident.import.server.ts": "ff19c0ad generated",
   "src/generated/incident.import.ts": "ee487d68 generated",
   "src/generated/incident.schema.ts": "45d7d984 generated",
-  "src/generated/incident.server.ts": "87c0f187 generated",
+  "src/generated/incident.server.ts": "f02eb944 generated",
   "src/generated/incident.ts": "6092aa90 generated",
   "src/generated/keys.server.ts": "1ace9914 generated",
   "src/generated/keys.test.ts": "238ec175 generated",
   "src/generated/maintenance.import.server.ts": "75685111 generated",
   "src/generated/maintenance.import.ts": "ee42e48b generated",
   "src/generated/maintenance.schema.ts": "80ec6842 generated",
-  "src/generated/maintenance.server.ts": "dedc61ef generated",
+  "src/generated/maintenance.server.ts": "32b6c1df generated",
   "src/generated/maintenance.ts": "d30ee97f generated",
   "src/generated/mcp.server.ts": "f9a1b714 generated",
   "src/generated/my-time.ts": "c315432b generated",
@@ -140965,7 +140941,7 @@ const COMPUTED: string[] = [];
 function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown, string> {
   switch (by) {
     case "supportCase":
-      return new Map(db.select({ id: schema.supportCases.id, title: schema.supportCases.subject }).from(schema.supportCases).where(and(inArray(schema.supportCases.id, ids), supportCaseData.readable(viewer))).all().map((r) => [r.id, String(r.title)]));
+      return new Map(byParts(ids, (part) => db.select({ id: schema.supportCases.id, title: schema.supportCases.subject }).from(schema.supportCases).where(and(inArray(schema.supportCases.id, part), supportCaseData.readable(viewer))).all()).map((r) => [r.id, String(r.title)]));
     default:
       return new Map();
   }
@@ -142679,15 +142655,13 @@ export const supportCaseData = {
 
   /**
    * The support cases the viewer may read whose subject contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.supportCases.id })
       .from(schema.supportCases)
-      .where(and(contains([schema.supportCases.subject], text), supportCaseData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.supportCases.subject], text), supportCaseData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a support case: the ones the viewer may read. */
@@ -146502,7 +146476,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/hooks.ts": "aa34203b generated",
   "src/generated/icons.png.ts": "b2347c4b generated",
   "src/generated/message.schema.ts": "4261619c generated",
-  "src/generated/message.server.ts": "2df31c6c generated",
+  "src/generated/message.server.ts": "4ac6e870 generated",
   "src/generated/message.ts": "c911af8e generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "c2c3f44b generated",
@@ -146511,7 +146485,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/support-case.import.server.ts": "bdc78941 generated",
   "src/generated/support-case.import.ts": "739c0ebe generated",
   "src/generated/support-case.schema.ts": "da32d7c9 generated",
-  "src/generated/support-case.server.ts": "7e9c5230 generated",
+  "src/generated/support-case.server.ts": "b798e94d generated",
   "src/generated/support-case.ts": "76ebb21d generated",
   "src/generated/uploads.ts": "6450cbe6 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
@@ -153509,7 +153483,7 @@ const COMPUTED: string[] = [];
 function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown, string> {
   switch (by) {
     case "bench":
-      return new Map(db.select({ id: schema.benches.id, title: schema.benches.name }).from(schema.benches).where(and(inArray(schema.benches.id, ids), benchData.readable(viewer))).all().map((r) => [r.id, String(r.title)]));
+      return new Map(byParts(ids, (part) => db.select({ id: schema.benches.id, title: schema.benches.name }).from(schema.benches).where(and(inArray(schema.benches.id, part), benchData.readable(viewer))).all()).map((r) => [r.id, String(r.title)]));
     default:
       return new Map();
   }
@@ -156932,15 +156906,13 @@ export const benchData = {
 
   /**
    * The benches the viewer may read whose name contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.benches.id })
       .from(schema.benches)
-      .where(and(contains([schema.benches.name], text), benchData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.benches.name], text), benchData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a bench: the ones the viewer may read. */
@@ -157266,7 +157238,7 @@ const COMPUTED: string[] = [];
 function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown, string> {
   switch (by) {
     case "bench":
-      return new Map(db.select({ id: schema.benches.id, title: schema.benches.name }).from(schema.benches).where(and(inArray(schema.benches.id, ids), benchData.readable(viewer))).all().map((r) => [r.id, String(r.title)]));
+      return new Map(byParts(ids, (part) => db.select({ id: schema.benches.id, title: schema.benches.name }).from(schema.benches).where(and(inArray(schema.benches.id, part), benchData.readable(viewer))).all()).map((r) => [r.id, String(r.title)]));
     default:
       return new Map();
   }
@@ -158124,7 +158096,7 @@ const COMPUTED: string[] = [];
 function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown, string> {
   switch (by) {
     case "session":
-      return new Map(db.select({ id: schema.sessions.id, title: schema.sessions.title }).from(schema.sessions).where(and(inArray(schema.sessions.id, ids), sessionData.readable(viewer))).all().map((r) => [r.id, String(r.title)]));
+      return new Map(byParts(ids, (part) => db.select({ id: schema.sessions.id, title: schema.sessions.title }).from(schema.sessions).where(and(inArray(schema.sessions.id, part), sessionData.readable(viewer))).all()).map((r) => [r.id, String(r.title)]));
     default:
       return new Map();
   }
@@ -161610,15 +161582,13 @@ export const employeeData = {
 
   /**
    * The employees the viewer may read whose name contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.employees.id })
       .from(schema.employees)
-      .where(and(contains([schema.employees.name], text), employeeData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.employees.name], text), employeeData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a employee: the ones the viewer may read. */
@@ -162719,6 +162689,7 @@ export const guideData = {
   eraseIn(tx: Tx, viewer: Viewer | null, app: boolean, ids: number[]): (() => void)[] {
     const after: (() => void)[] = [];
     if (ids.length === 0) return after;
+    if (ids.length > 500) return byParts(ids, (part) => guideData.eraseIn(tx, viewer, app, part));
     const rows = tx
       .select({ id: schema.guides.id, ownerId: schema.guides.ownerId, cover: schema.guides.cover })
       .from(schema.guides)
@@ -163396,9 +163367,9 @@ const COMPUTED: string[] = ["total"];
 function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown, string> {
   switch (by) {
     case "order":
-      return new Map(db.select({ id: schema.kitOrders.id, title: schema.kitOrders.name }).from(schema.kitOrders).where(and(inArray(schema.kitOrders.id, ids), kitOrderData.readable(viewer))).all().map((r) => [r.id, String(r.title)]));
+      return new Map(byParts(ids, (part) => db.select({ id: schema.kitOrders.id, title: schema.kitOrders.name }).from(schema.kitOrders).where(and(inArray(schema.kitOrders.id, part), kitOrderData.readable(viewer))).all()).map((r) => [r.id, String(r.title)]));
     case "kit":
-      return new Map(db.select({ id: schema.repairKits.id, title: schema.repairKits.name }).from(schema.repairKits).where(and(inArray(schema.repairKits.id, ids), repairKitData.readable(viewer))).all().map((r) => [r.id, String(r.title)]));
+      return new Map(byParts(ids, (part) => db.select({ id: schema.repairKits.id, title: schema.repairKits.name }).from(schema.repairKits).where(and(inArray(schema.repairKits.id, part), repairKitData.readable(viewer))).all()).map((r) => [r.id, String(r.title)]));
     default:
       return new Map();
   }
@@ -164867,15 +164838,13 @@ export const kitOrderData = {
 
   /**
    * The kit orders the viewer may read whose name contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.kitOrders.id })
       .from(schema.kitOrders)
-      .where(and(contains([schema.kitOrders.name], text), kitOrderData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.kitOrders.name], text), kitOrderData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a kit order: the ones the viewer may read. */
@@ -169078,15 +169047,13 @@ export const repairData = {
 
   /**
    * The repairs the viewer may read whose item contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.repairs.id })
       .from(schema.repairs)
-      .where(and(contains([schema.repairs.item], text), repairData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.repairs.item], text), repairData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a repair: the ones the viewer may read. */
@@ -170143,15 +170110,13 @@ export const repairKitData = {
 
   /**
    * The repair kits the viewer may read whose name contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.repairKits.id })
       .from(schema.repairKits)
-      .where(and(contains([schema.repairKits.name], text), repairKitData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.repairKits.name], text), repairKitData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a repair kit: the ones the viewer may read. */
@@ -170375,7 +170340,7 @@ const COMPUTED: string[] = [];
 function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown, string> {
   switch (by) {
     case "repair":
-      return new Map(db.select({ id: schema.repairs.id, title: schema.repairs.item }).from(schema.repairs).where(and(inArray(schema.repairs.id, ids), repairData.readable(viewer))).all().map((r) => [r.id, String(r.title)]));
+      return new Map(byParts(ids, (part) => db.select({ id: schema.repairs.id, title: schema.repairs.item }).from(schema.repairs).where(and(inArray(schema.repairs.id, part), repairData.readable(viewer))).all()).map((r) => [r.id, String(r.title)]));
     default:
       return new Map();
   }
@@ -171564,7 +171529,7 @@ const COMPUTED: string[] = [];
 function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown, string> {
   switch (by) {
     case "mentor":
-      return new Map(db.select({ id: schema.employees.id, title: schema.employees.name }).from(schema.employees).where(and(inArray(schema.employees.id, ids), employeeData.readable(viewer))).all().map((r) => [r.id, String(r.title)]));
+      return new Map(byParts(ids, (part) => db.select({ id: schema.employees.id, title: schema.employees.name }).from(schema.employees).where(and(inArray(schema.employees.id, part), employeeData.readable(viewer))).all()).map((r) => [r.id, String(r.title)]));
     default:
       return new Map();
   }
@@ -172150,15 +172115,13 @@ export const sessionData = {
 
   /**
    * The sessions the viewer may read whose title contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.sessions.id })
       .from(schema.sessions)
-      .where(and(contains([schema.sessions.title], text), sessionData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.sessions.title], text), sessionData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a session: the ones the viewer may read. */
@@ -187787,36 +187750,36 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/appointment.import.ts": "f0eeac85 generated",
   "src/generated/appointment.name.ts": "c4618f7a generated",
   "src/generated/appointment.schema.ts": "8064c91e generated",
-  "src/generated/appointment.server.ts": "b4e55b0b generated",
+  "src/generated/appointment.server.ts": "f83de87f generated",
   "src/generated/appointment.ts": "24448fe6 generated",
   "src/generated/ask.server.ts": "b5854abc generated",
   "src/generated/bench-maintenance.import.server.ts": "45142018 generated",
   "src/generated/bench-maintenance.import.ts": "50d7fa84 generated",
   "src/generated/bench-maintenance.schema.ts": "a44415b1 generated",
-  "src/generated/bench-maintenance.server.ts": "efd9dd5e generated",
+  "src/generated/bench-maintenance.server.ts": "c0c2e6fc generated",
   "src/generated/bench-maintenance.ts": "29f6834b generated",
   "src/generated/bench.import.server.ts": "9b4f9da3 generated",
   "src/generated/bench.import.ts": "d8e94cd2 generated",
   "src/generated/bench.schema.ts": "11632ca7 generated",
-  "src/generated/bench.server.ts": "e9ad7dd9 generated",
+  "src/generated/bench.server.ts": "44514d2e generated",
   "src/generated/bench.ts": "8bc1d6ba generated",
   "src/generated/booking.import.server.ts": "470b652d generated",
   "src/generated/booking.import.ts": "14147db7 generated",
   "src/generated/booking.name.ts": "aba5786c generated",
   "src/generated/booking.schema.ts": "0560a9bc generated",
-  "src/generated/booking.server.ts": "e9151c36 generated",
+  "src/generated/booking.server.ts": "37d31b02 generated",
   "src/generated/booking.ts": "eb65b6e9 generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "aecb18cf generated",
   "src/generated/employee.import.server.ts": "c62aa810 generated",
   "src/generated/employee.import.ts": "ed2d2356 generated",
   "src/generated/employee.schema.ts": "5b8c9b58 generated",
-  "src/generated/employee.server.ts": "10967783 generated",
+  "src/generated/employee.server.ts": "1102ab34 generated",
   "src/generated/employee.ts": "e8c4871a generated",
   "src/generated/guide.import.server.ts": "13cccaa7 generated",
   "src/generated/guide.import.ts": "8a3c3d34 generated",
   "src/generated/guide.schema.ts": "c89a58fa generated",
-  "src/generated/guide.server.ts": "8ec5b270 generated",
+  "src/generated/guide.server.ts": "0a0c72bf generated",
   "src/generated/guide.ts": "8a7d0f89 generated",
   "src/generated/hooks.ts": "2240eab8 generated",
   "src/generated/icons.png.ts": "a385cb28 generated",
@@ -187826,7 +187789,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/kit-line.formulas.ts": "652cdb0f generated",
   "src/generated/kit-line.name.ts": "238ba9f3 generated",
   "src/generated/kit-line.schema.ts": "16bd5dd1 generated",
-  "src/generated/kit-line.server.ts": "36fddbee generated",
+  "src/generated/kit-line.server.ts": "104d2896 generated",
   "src/generated/kit-line.ts": "4c5ad6cb generated",
   "src/generated/kit-order.document.server.ts": "78223889 generated",
   "src/generated/kit-order.formulas.ts": "faad7a2a generated",
@@ -187834,7 +187797,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/kit-order.import.ts": "e4ef0d37 generated",
   "src/generated/kit-order.name.ts": "d45391fb generated",
   "src/generated/kit-order.schema.ts": "ecc421eb generated",
-  "src/generated/kit-order.server.ts": "3c64b589 generated",
+  "src/generated/kit-order.server.ts": "45ea06bc generated",
   "src/generated/kit-order.ts": "fc014def generated",
   "src/generated/mcp.server.ts": "f593c242 generated",
   "src/generated/member-profile.schema.ts": "38da26ba generated",
@@ -187856,10 +187819,10 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/repair-kit.import.server.ts": "c298f587 generated",
   "src/generated/repair-kit.import.ts": "9f7c34d8 generated",
   "src/generated/repair-kit.schema.ts": "30ae4452 generated",
-  "src/generated/repair-kit.server.ts": "2be34396 generated",
+  "src/generated/repair-kit.server.ts": "e33a62d5 generated",
   "src/generated/repair-kit.ts": "a5d477bd generated",
   "src/generated/repair-update.schema.ts": "187a6312 generated",
-  "src/generated/repair-update.server.ts": "6ffb3a05 generated",
+  "src/generated/repair-update.server.ts": "790cec5f generated",
   "src/generated/repair-update.ts": "cd264125 generated",
   "src/generated/repair.document.server.ts": "0586d523 generated",
   "src/generated/repair.formulas.ts": "49bbd193 generated",
@@ -187867,7 +187830,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/repair.import.ts": "919aeb91 generated",
   "src/generated/repair.name.ts": "ef1376a9 generated",
   "src/generated/repair.schema.ts": "9dc40a82 generated",
-  "src/generated/repair.server.ts": "3e22b904 generated",
+  "src/generated/repair.server.ts": "75a42539 generated",
   "src/generated/repair.ts": "af5d5b81 generated",
   "src/generated/review.server.ts": "0b14deb2 generated",
   "src/generated/review.ts": "52d4fb9b generated",
@@ -187876,7 +187839,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/session.import.ts": "32d6ec90 generated",
   "src/generated/session.name.ts": "c02548a0 generated",
   "src/generated/session.schema.ts": "c5ae6d8a generated",
-  "src/generated/session.server.ts": "a0a855e1 generated",
+  "src/generated/session.server.ts": "f8b0ac92 generated",
   "src/generated/session.ts": "f31462ee generated",
   "src/generated/site.ts": "e02a0cbe generated",
   "src/generated/timers.server.ts": "87549336 generated",
