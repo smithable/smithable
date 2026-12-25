@@ -57,8 +57,30 @@ test("the new session's form takes its start from the address; seeds are placed 
   expect(form).toContain(
     "validateSearch: (s: Search) => optional({ startsAt: text(s.startsAt, 40) })",
   );
-  expect(form).toContain("instantOf(search.startsAt, app.timeZone)");
+  expect(form).toContain("instantOf(search.startsAt, shownZone(app.timeZone))");
   expect(file("src/db/seed.ts")).toContain("function aroundToday(");
+});
+
+test("an hour pressed in the calendar is that hour in the zone the calendar is shown in (T5461)", async () => {
+  const kit = (name: string): string => `../templates/src/kit/${name}.ts`;
+  const { personFrom, shownZone } = await import(kit("time-text"));
+  const { instantOf, wallTime } = await import(kit("zoned"));
+  const form = file("src/routes/sessions/new.tsx") ?? "";
+  const [, read = ""] = /startsAt: (instantOf\(.*?\)\)) \}/.exec(form) ?? [];
+  const start = new Function("instantOf", "shownZone", "search", "app", `return ${read};`);
+  const app = { timeZone: "Europe/Mariehamn" };
+  const opened = (startsAt: string): Date => start(instantOf, shownZone, { startsAt }, app);
+  // The calendar gives the hour as it shows it.
+  expect(opened("2026-12-28T09:00").toISOString()).toBe("2026-12-28T07:00:00.000Z");
+  personFrom(() => ({ zone: "America/New_York" }));
+  try {
+    const at = opened("2026-12-28T09:00");
+    expect(at.toISOString()).toBe("2026-12-28T14:00:00.000Z");
+    // The form then shows the hour that was pressed.
+    expect(wallTime(at, shownZone(app.timeZone))).toBe("2026-12-28T09:00");
+  } finally {
+    personFrom(() => ({}));
+  }
 });
 
 test("without a calendar, no kit file, no search on the new form and no moved samples", () => {

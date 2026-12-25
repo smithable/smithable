@@ -22338,6 +22338,7 @@ import { guardPage } from "#/kit/page-guard";
 import { PageHeader } from "#/kit/AppShell";
 import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
+import { shownZone } from "#/kit/time-text";
 import { instantOf } from "#/kit/zoned";
 import { optional, type Search, text } from "#/kit/params";
 
@@ -22361,7 +22362,7 @@ function NewAppointmentPage() {
         ui={appointmentUi}
         app={app}
         schema={appointmentSchema}
-        preset={{ ...(search.startsAt ? { startsAt: instantOf(search.startsAt, app.timeZone) } : {}) }}
+        preset={{ ...(search.startsAt ? { startsAt: instantOf(search.startsAt, shownZone(app.timeZone)) } : {}) }}
         options={options}
         submitLabel={w.createOne("appointment")}
         onSubmit={async (values) => {
@@ -24233,7 +24234,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/SearchBox.tsx": "044824dc kit",
   "src/kit/SelectionBar.tsx": "d0d433b1 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
-  "src/kit/Slots.tsx": "5e8121a9 kit",
+  "src/kit/Slots.tsx": "fc519580 kit",
   "src/kit/Together.tsx": "28b48a15 kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
@@ -24307,7 +24308,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
   "src/routes/appointments/$id.tsx": "8c84f37f generated",
   "src/routes/appointments/index.tsx": "043b099a generated",
-  "src/routes/appointments/new.tsx": "cf4771c5 generated",
+  "src/routes/appointments/new.tsx": "3fd27c4c generated",
   "src/routes/barbers/$id.tsx": "749d656b generated",
   "src/routes/barbers/index.tsx": "a318eada generated",
   "src/routes/barbers/new.tsx": "49d2cb83 generated",
@@ -37674,6 +37675,7 @@ import { guardPage } from "#/kit/page-guard";
 import { PageHeader } from "#/kit/AppShell";
 import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
+import { shownZone } from "#/kit/time-text";
 import { instantOf } from "#/kit/zoned";
 import { count, optional, type Search, text } from "#/kit/params";
 
@@ -37697,7 +37699,7 @@ function NewSessionPage() {
         ui={sessionUi}
         app={app}
         schema={sessionSchema}
-        preset={{ ...(search.startsAt ? { startsAt: instantOf(search.startsAt, app.timeZone) } : {}), ...(search.classType ? { classTypeId: search.classType } : {}), ...(search.instructor ? { instructorId: search.instructor } : {}) }}
+        preset={{ ...(search.startsAt ? { startsAt: instantOf(search.startsAt, shownZone(app.timeZone)) } : {}), ...(search.classType ? { classTypeId: search.classType } : {}), ...(search.instructor ? { instructorId: search.instructor } : {}) }}
         fixed={[...(search.classType ? ["classTypeId"] : []), ...(search.instructor ? ["instructorId"] : [])]}
         options={options}
         submitLabel={w.createOne("session")}
@@ -40352,6 +40354,7 @@ import { guardPage } from "#/kit/page-guard";
 import { PageHeader } from "#/kit/AppShell";
 import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
+import { shownZone } from "#/kit/time-text";
 import { instantOf } from "#/kit/zoned";
 import { count, optional, type Search, text } from "#/kit/params";
 
@@ -40375,7 +40378,7 @@ function NewSessionPage() {
         ui={sessionUi}
         app={app}
         schema={sessionSchema}
-        preset={{ ...(search.startsAt ? { startsAt: instantOf(search.startsAt, app.timeZone) } : {}), ...(search.classType ? { classTypeId: search.classType } : {}), ...(search.instructor ? { instructorId: search.instructor } : {}) }}
+        preset={{ ...(search.startsAt ? { startsAt: instantOf(search.startsAt, shownZone(app.timeZone)) } : {}), ...(search.classType ? { classTypeId: search.classType } : {}), ...(search.instructor ? { instructorId: search.instructor } : {}) }}
         fixed={[...(search.classType ? ["classTypeId"] : []), ...(search.instructor ? ["instructorId"] : [])]}
         options={options}
         submitLabel={w.createOne("session")}
@@ -41454,7 +41457,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/admin/posts/new.tsx": "2131bd64 generated",
   "src/routes/admin/sessions/$id.tsx": "36386df2 generated",
   "src/routes/admin/sessions/index.tsx": "c4703df1 generated",
-  "src/routes/admin/sessions/new.tsx": "bdc24b1c generated",
+  "src/routes/admin/sessions/new.tsx": "30ba9ea5 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/live.ts": "66c7a058 generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
@@ -41492,7 +41495,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/schedule/index.tsx": "c66b40c7 generated",
   "src/routes/sessions/$id.tsx": "c8c55cad generated",
   "src/routes/sessions/index.tsx": "e1e2603c generated",
-  "src/routes/sessions/new.tsx": "55613a12 generated",
+  "src/routes/sessions/new.tsx": "9bc76e1b generated",
   "src/routes/sign-in.tsx": "64dbc342 generated",
   "src/routes/sitemap[.]xml.ts": "018df36b generated",
   "src/start.ts": "b0988775 kit",
@@ -177853,6 +177856,7 @@ import { guardPage } from "#/kit/page-guard";
 import { PageHeader } from "#/kit/AppShell";
 import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
+import { shownZone } from "#/kit/time-text";
 import { instantOf } from "#/kit/zoned";
 import { count, optional, type Search, text } from "#/kit/params";
 
@@ -177876,7 +177880,7 @@ function NewAppointmentPage() {
         ui={appointmentUi}
         app={app}
         schema={appointmentSchema}
-        preset={{ ...(search.startsAt ? { startsAt: instantOf(search.startsAt, app.timeZone) } : {}), ...(search.bench ? { benchId: search.bench } : {}) }}
+        preset={{ ...(search.startsAt ? { startsAt: instantOf(search.startsAt, shownZone(app.timeZone)) } : {}), ...(search.bench ? { benchId: search.bench } : {}) }}
         fixed={[...(search.bench ? ["benchId"] : [])]}
         options={options}
         submitLabel={w.createOne("appointment")}
@@ -182484,6 +182488,7 @@ import { guardPage } from "#/kit/page-guard";
 import { PageHeader } from "#/kit/AppShell";
 import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
+import { shownZone } from "#/kit/time-text";
 import { instantOf } from "#/kit/zoned";
 import { count, optional, type Search, text } from "#/kit/params";
 
@@ -182511,7 +182516,7 @@ function NewSessionPage() {
         ui={sessionUi}
         app={app}
         schema={sessionSchema}
-        preset={{ ...(search.startsAt ? { startsAt: instantOf(search.startsAt, app.timeZone) } : {}), ...(search.mentor ? { mentorId: search.mentor } : {}) }}
+        preset={{ ...(search.startsAt ? { startsAt: instantOf(search.startsAt, shownZone(app.timeZone)) } : {}), ...(search.mentor ? { mentorId: search.mentor } : {}) }}
         fixed={[...(search.mentor ? ["mentorId"] : [])]}
         options={options}
         submitLabel={w.createOne("session")}
@@ -182932,6 +182937,7 @@ import { guardPage } from "#/kit/page-guard";
 import { PageHeader } from "#/kit/AppShell";
 import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
+import { shownZone } from "#/kit/time-text";
 import { instantOf } from "#/kit/zoned";
 import { count, optional, type Search, text } from "#/kit/params";
 
@@ -182959,7 +182965,7 @@ function NewSessionPage() {
         ui={sessionUi}
         app={app}
         schema={sessionSchema}
-        preset={{ ...(search.startsAt ? { startsAt: instantOf(search.startsAt, app.timeZone) } : {}), ...(search.mentor ? { mentorId: search.mentor } : {}) }}
+        preset={{ ...(search.startsAt ? { startsAt: instantOf(search.startsAt, shownZone(app.timeZone)) } : {}), ...(search.mentor ? { mentorId: search.mentor } : {}) }}
         fixed={[...(search.mentor ? ["mentorId"] : [])]}
         options={options}
         submitLabel={w.createOne("session")}
@@ -184086,6 +184092,7 @@ import { guardPage } from "#/kit/page-guard";
 import { PageHeader } from "#/kit/AppShell";
 import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
+import { shownZone } from "#/kit/time-text";
 import { instantOf } from "#/kit/zoned";
 import { count, optional, type Search, text } from "#/kit/params";
 
@@ -184109,7 +184116,7 @@ function NewAppointmentPage() {
         ui={appointmentUi}
         app={app}
         schema={appointmentSchema}
-        preset={{ ...(search.startsAt ? { startsAt: instantOf(search.startsAt, app.timeZone) } : {}), ...(search.bench ? { benchId: search.bench } : {}) }}
+        preset={{ ...(search.startsAt ? { startsAt: instantOf(search.startsAt, shownZone(app.timeZone)) } : {}), ...(search.bench ? { benchId: search.bench } : {}) }}
         fixed={[...(search.bench ? ["benchId"] : [])]}
         options={options}
         submitLabel={w.createOne("appointment")}
@@ -186930,6 +186937,7 @@ import { guardPage } from "#/kit/page-guard";
 import { PageHeader } from "#/kit/AppShell";
 import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
+import { shownZone } from "#/kit/time-text";
 import { instantOf } from "#/kit/zoned";
 import { count, optional, type Search, text } from "#/kit/params";
 
@@ -186953,7 +186961,7 @@ function NewSessionPage() {
         ui={sessionUi}
         app={app}
         schema={sessionSchema}
-        preset={{ ...(search.startsAt ? { startsAt: instantOf(search.startsAt, app.timeZone) } : {}), ...(search.mentor ? { mentorId: search.mentor } : {}) }}
+        preset={{ ...(search.startsAt ? { startsAt: instantOf(search.startsAt, shownZone(app.timeZone)) } : {}), ...(search.mentor ? { mentorId: search.mentor } : {}) }}
         fixed={[...(search.mentor ? ["mentorId"] : [])]}
         options={options}
         submitLabel={w.createOne("session")}
@@ -188175,7 +188183,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/SearchBox.tsx": "044824dc kit",
   "src/kit/SelectionBar.tsx": "d0d433b1 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
-  "src/kit/Slots.tsx": "5e8121a9 kit",
+  "src/kit/Slots.tsx": "fc519580 kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/SoundInput.tsx": "8ae69391 kit",
   "src/kit/Together.tsx": "28b48a15 kit",
@@ -188281,7 +188289,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
   "src/routes/appointments/$id.tsx": "8390eb2c generated",
   "src/routes/appointments/index.tsx": "aeeba468 generated",
-  "src/routes/appointments/new.tsx": "5cc52e28 generated",
+  "src/routes/appointments/new.tsx": "c6b411c9 generated",
   "src/routes/bench-calendar/index.tsx": "b7d7f2ea generated",
   "src/routes/bench-maintenance/$id.tsx": "9ce21bdb generated",
   "src/routes/bench-maintenance/index.tsx": "e72db720 generated",
@@ -188336,11 +188344,11 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/robots[.]txt.ts": "74ffc87d generated",
   "src/routes/saved-sessions/$id.tsx": "933fa8aa generated",
   "src/routes/saved-sessions/index.tsx": "2ceb36f6 generated",
-  "src/routes/saved-sessions/new.tsx": "26e410c5 generated",
+  "src/routes/saved-sessions/new.tsx": "6d32e2fa generated",
   "src/routes/services/index.tsx": "39452879 generated",
   "src/routes/sessions/$id.tsx": "63163c69 generated",
   "src/routes/sessions/index.tsx": "67124bc7 generated",
-  "src/routes/sessions/new.tsx": "2381ea0f generated",
+  "src/routes/sessions/new.tsx": "35d750c0 generated",
   "src/routes/sign-in.tsx": "1dedd1c4 generated",
   "src/routes/sitemap[.]xml.ts": "d693fe98 generated",
   "src/routes/supplies/index.tsx": "d9418439 generated",
@@ -188353,7 +188361,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/workshop-data/activity.tsx": "193f37ee generated",
   "src/routes/workshop-data/appointments/$id.tsx": "26332831 generated",
   "src/routes/workshop-data/appointments/index.tsx": "c576b6f6 generated",
-  "src/routes/workshop-data/appointments/new.tsx": "c51f246c generated",
+  "src/routes/workshop-data/appointments/new.tsx": "1c9cbf65 generated",
   "src/routes/workshop-data/ask.tsx": "9b241d33 generated",
   "src/routes/workshop-data/bench-maintenances/$id.tsx": "755e0b65 generated",
   "src/routes/workshop-data/bench-maintenances/index.tsx": "6872fcb0 generated",
@@ -188394,7 +188402,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/workshop-data/repairs/new.tsx": "ffd1e23f generated",
   "src/routes/workshop-data/sessions/$id.tsx": "2591d045 generated",
   "src/routes/workshop-data/sessions/index.tsx": "11bceb66 generated",
-  "src/routes/workshop-data/sessions/new.tsx": "a2c81174 generated",
+  "src/routes/workshop-data/sessions/new.tsx": "1936b181 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "e834a0db kit",
   "src/theme.css": "5c5fc6bd generated",

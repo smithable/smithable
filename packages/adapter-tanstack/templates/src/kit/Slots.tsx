@@ -41,11 +41,14 @@ function Slots({
   keys,
   "aria-describedby": describedBy,
 }: FieldControlProps & { load: Load; keys: { resource: string; length: string } }) {
+  // The form's text is in the person's zone (format.ts), the days and times here in the app's.
+  const zone = shownZone(timeZone);
+  const chosen = value ? wallTime(instantOf(value, zone), timeZone) : "";
   const today = wallTime(new Date(), timeZone).slice(0, 10);
   const resource = values[keys.resource] ? Number(values[keys.resource]) : null;
   const length = values[keys.length] ? Number(values[keys.length]) : null;
   // A booking being changed opens on its own day; a new one on the first day with a free time.
-  const [day, setDay] = useState<string | undefined>(value ? value.slice(0, 10) : undefined);
+  const [day, setDay] = useState<string | undefined>(chosen.slice(0, 10) || undefined);
   const [times, setTimes] = useState<Times | null>();
   // The times that could not be read are said so, never as none; each look again counts one.
   const [failed, setFailed] = useState(false);
@@ -78,14 +81,12 @@ function Slots({
     };
   }, [load, resource, length, day, today, look]);
 
-  /** A wall time in the app's zone ("2026-10-21T10:15") as the language writes a clock. */
-  const clock = (wall: string) => {
-    const at = instantOf(wall, timeZone);
-    const zone = shownZone(timeZone);
-    const shown = whenOf(wallTime(at, zone));
+  /** A time as the person's clock shows it ("2026-10-21T10:15"), beside the app's wall time. */
+  const clock = (own: string, wall: string) => {
+    const shown = whenOf(own);
     const time = clockText(shown.hour, shown.minute);
     // Past midnight where the person is: the day says so, under the app's day it belongs to.
-    return wallTime(at, zone).slice(0, 10) === wall.slice(0, 10)
+    return own.slice(0, 10) === wall.slice(0, 10)
       ? time
       : `${w.weekdaysShort[shown.weekday]} ${time}`;
   };
@@ -95,11 +96,12 @@ function Slots({
   const shown = day ?? today;
   // The time chosen (a booking's own, which its own record takes) is always among those shown.
   const listed = (times?.times ?? []).map((t) => ({
-    ...t,
+    resource: t.resource,
     wall: wallTime(new Date(t.at), timeZone),
+    own: wallTime(new Date(t.at), zone),
   }));
-  if (value && value.slice(0, 10) === shown && !listed.some((t) => t.wall === value))
-    listed.push({ at: "", resource: resource ?? 0, wall: value });
+  if (value && chosen.slice(0, 10) === shown && !listed.some((t) => t.own === value))
+    listed.push({ resource: resource ?? 0, wall: chosen, own: value });
   listed.sort((a, b) => a.wall.localeCompare(b.wall));
   return (
     <div id={id} data-kit="slots" className="min-w-0 space-y-3" aria-describedby={describedBy}>
@@ -139,25 +141,25 @@ function Slots({
       ) : (
         <fieldset className="flex min-w-0 flex-wrap gap-2">
           <legend className="sr-only">{w.chooseTime}</legend>
-          {listed.map(({ wall, resource: free }) => {
+          {listed.map(({ wall, own, resource: free }) => {
             return (
               <button
                 key={wall}
                 type="button"
-                aria-pressed={value === wall}
+                aria-pressed={value === own}
                 data-part="time"
                 onClick={() => {
-                  onChange(wall);
+                  onChange(own);
                   if (resource === null && free) set?.(keys.resource, String(free));
                 }}
                 className={cn(
                   "min-h-control min-w-20 rounded-md border px-3 text-sm tabular-nums",
-                  value === wall
+                  value === own
                     ? "border-primary bg-primary text-primary-foreground"
                     : "bg-background",
                 )}
               >
-                {clock(wall)}
+                {clock(own, wall)}
               </button>
             );
           })}
