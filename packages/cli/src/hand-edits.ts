@@ -4,6 +4,33 @@ import { unsaidChanges } from "@smithable/adapter-tanstack";
 import type { ModelIR } from "@smithable/core";
 import { treeText } from "./secrets.js";
 
+/** The snapshot of the project's newest migration. Undefined without one, or when it cannot be read. */
+function newestSnapshot(dir: string): string | undefined {
+  const meta = join(dir, "drizzle", "meta");
+  if (!existsSync(join(meta, "_journal.json"))) return undefined;
+  try {
+    const { entries } = JSON.parse(treeText(join(meta, "_journal.json"))) as {
+      entries: { idx: number }[];
+    };
+    const last = entries.at(-1);
+    return last && treeText(join(meta, `${String(last.idx).padStart(4, "0")}_snapshot.json`));
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether the project's newest migration has the payments' tables, the kit's and not a model's. */
+export function keepsPayments(dir: string): boolean {
+  try {
+    const { tables } = JSON.parse(newestSnapshot(dir) ?? "{}") as {
+      tables?: Record<string, { columns: Record<string, unknown> }>;
+    };
+    return Boolean(tables?.payments?.columns.provider_mode && tables.payment_refunds);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Why the project's schema cannot move on from its newest migration to these models: a field or a
  * model was renamed or taken out in smithable.yml by hand, and only its operation says which.
@@ -11,17 +38,11 @@ import { treeText } from "./secrets.js";
  * cannot be read is runTools' to refuse.
  */
 export function handEdits(dir: string, models: ModelIR[]): string | undefined {
-  const meta = join(dir, "drizzle", "meta");
-  if (!existsSync(join(meta, "_journal.json"))) return undefined;
+  const snapshot = newestSnapshot(dir);
+  if (!snapshot) return undefined;
   let unsaid: string[];
   try {
-    const { entries } = JSON.parse(treeText(join(meta, "_journal.json"))) as {
-      entries: { idx: number }[];
-    };
-    const last = entries.at(-1);
-    if (!last) return undefined;
-    const snapshot = join(meta, `${String(last.idx).padStart(4, "0")}_snapshot.json`);
-    unsaid = unsaidChanges(treeText(snapshot), models);
+    unsaid = unsaidChanges(snapshot, models);
   } catch {
     return undefined;
   }
