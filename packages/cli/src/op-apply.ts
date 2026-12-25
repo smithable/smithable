@@ -32,13 +32,7 @@ import {
   validateUx,
   verificationBefore,
 } from "@smithable/core";
-import {
-  conversionFills,
-  conversions,
-  misfits,
-  requiredMisfits,
-  saysMisfits,
-} from "./convert-fields.js";
+import { conversionFills, conversions, requiredMisfits } from "./convert-fields.js";
 import { movedInList, ownTaken } from "./custom-code.js";
 import {
   endSessions,
@@ -411,14 +405,13 @@ export async function applyAndCheckpoint(
   lap("apply and validate");
   // A plan's data loss: the stored fields the files no longer have.
   const lost = plan ? (plan.lost ?? lostFields(before, after)) : [];
-  const names = namesIn(result.effects);
-  // A version's fields that change type: said where values do not fit, as an operation says it.
-  const cleared = plan ? misfits(dir, before, after, names).filter((m) => m.lost) : [];
-  const destructive = plan ? lost.length > 0 || cleared.length > 0 : result.destructive;
+  const asks = plan?.asks ?? [];
+  const destructive = plan ? lost.length + asks.length > 0 : result.destructive;
   const reviewedRevision =
     flags.confirmation && (destructive || replacesFile || flags.confirmation.digest !== undefined)
       ? projectRevision(dir)
       : undefined;
+  const names = namesIn(result.effects);
   const required =
     requiredButEmpty(dir, before, after, result.effects) ??
     requiredMisfits(dir, before, after, names);
@@ -539,7 +532,7 @@ export async function applyAndCheckpoint(
                         `this deletes the ${lost.join(", ")} ${lost.length === 1 ? "column" : "columns"} and the values in ${lost.length === 1 ? "it" : "them"}.`,
                       ]
                     : []),
-                  ...cleared.map(saysMisfits),
+                  ...asks.map((a) => a.says),
                 ].join(" Also ")
               : dataImpact(dir, before, after, result.effects, args)
             : "",
@@ -863,9 +856,8 @@ export async function applyAndCheckpoint(
     // What a confirmed change may empty: a type converted, a choice value cleared, the trash.
     const typeOf = (ir: SpecIR, model: string, field: string) =>
       ir.models.find((m) => m.name === model)?.fields.find((f) => f.name === field)?.type;
-    const mayLose = new Set([
-      ...cleared.map((m) => `${m.model}.${m.field.name}`),
-      ...result.effects.flatMap((e) =>
+    const mayLose = new Set(
+      result.effects.flatMap((e) =>
         e.kind === "change-field" &&
         ((result.destructive &&
           typeOf(before, e.model, e.field) !== typeOf(after, e.model, e.field)) ||
@@ -873,9 +865,9 @@ export async function applyAndCheckpoint(
           ? [`${e.model}.${e.field}`]
           : [],
       ),
-    ]);
+    );
     for (const e of result.effects) if (e.kind === "remove-trash") mayLose.add(e.model);
-    for (const key of lost) mayLose.add(key);
+    for (const key of [...lost, ...asks.map((a) => a.key)]) mayLose.add(key);
     const data = dataCheck(
       countedBefore,
       countModels(dir, after, v.changed.models),

@@ -428,7 +428,13 @@ export {
 } from "./sections/list-keys.js";
 export { deadlineText } from "./sections/models.js";
 export { partText, readNamePart } from "./sections/name-parts.js";
-export { type NameKind, nameProblem, OWN_COLUMNS, RESERVED_WORDS } from "./sections/names.js";
+export {
+  isOwnColumn,
+  type NameKind,
+  nameProblem,
+  OWN_COLUMNS,
+  RESERVED_WORDS,
+} from "./sections/names.js";
 export { recipientText } from "./sections/outgoing/recipients.js";
 export { notSendable, outgoingText } from "./sections/outgoing.js";
 export { searchableFields } from "./sections/pages.js";
