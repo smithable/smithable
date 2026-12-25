@@ -4552,11 +4552,23 @@ try {
       await write(good);
       // A key says what it is for when the pointer rests on it.
       await cursor(good.indexOf("    crud: Customer"));
-      await page.locator(".cm-line", { hasText: "crud: Customer" }).getByText("crud").hover();
-      await page
+      // The editor looks once at a resting pointer, and not again when its lines were drawn anew
+      // meanwhile (a suggestion that arrives late): the pointer rests again until the help shows
+      // (T5403), 30 seconds in all.
+      const word = page.locator(".cm-line", { hasText: "crud: Customer" }).getByText("crud");
+      const help = page
         .locator(".cm-tooltip-hover")
-        .getByText(/list, view, create, edit and delete/)
-        .waitFor();
+        .getByText(/list, view, create, edit and delete/);
+      for (let rests = 1; ; rests++) {
+        await page.mouse.move(0, 0);
+        await word.hover();
+        try {
+          await help.waitFor({ timeout: 2000 * P });
+          break;
+        } catch (error) {
+          if (rests === 15) throw error;
+        }
+      }
       await page.mouse.move(0, 0);
       // The text back as saved, and whitespace only: leaving makes no change.
       await write(`${good}\n\n`);
