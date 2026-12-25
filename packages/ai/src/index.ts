@@ -82,6 +82,7 @@ export {
   readSharing,
   readsBothSharings,
   visitorsMayLook,
+  visitorsMaySend,
   visitorsQuestion,
   visitorsReading,
 } from "./read-description.js";

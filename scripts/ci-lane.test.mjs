@@ -29,6 +29,15 @@ const bash = (script, env, cwd) =>
     env: { PATH: process.env.PATH, ...env },
   });
 
+/** A run's place in GitHub's line: ci.yml's own expression, whose operators mean the same in JavaScript. */
+function place(run) {
+  const [, before, expression] = /^(.*?)\$\{\{ (.*) \}\}$/.exec(concurrency.group);
+  const github = { ref: "refs/heads/main", run_id: "10", run_attempt: "1", event: {}, ...run };
+  github.event = { pull_request: {}, ...github.event };
+  const format = (words, value) => words.replace("{0}", value);
+  return before + new Function("github", "format", `return ${expression}`)(github, format);
+}
+
 /** The scope step's outputs for a pull request that writes `files`, merged into main as GitHub does. */
 function scope(files, { main = {}, ...env } = {}) {
   const dir = scratch();
@@ -161,11 +170,27 @@ test("a push to main, the daily run and a run by hand check everything", () => {
   assert.deepEqual(on.push, { branches: ["main"] });
   assert.equal(jobs.scope.if, "github.event_name != 'push' || vars.WIDE_LANE == 'true'");
   // One run after a merge at a time, none cut off, apart from the daily run's group.
-  assert.match(concurrency.group, /^ci-\$\{\{ github\.event_name == 'push' && 'after-merge' \|\| /);
+  assert.equal(place({ event_name: "push" }), "ci-after-merge");
+  assert.equal(place({ event_name: "schedule" }), "ci-refs/heads/main");
   assert.match(
     concurrency["cancel-in-progress"],
     /^\$\{\{ github\.event_name == 'pull_request' \}\}$/,
   );
+});
+
+test("a run started again after a merge has its own place in the line, a pull request's does not (T5066)", () => {
+  const push = { event_name: "push", run_id: "11" };
+  const again = place({ ...push, run_attempt: "2" });
+  // Neither the run of a newer merge nor another run started again is in it.
+  assert.equal(again, "ci-rerun-11");
+  assert.notEqual(again, place({ ...push, run_id: "12", run_attempt: "2" }));
+  assert.equal(place({ ...push, run_attempt: "10" }), again);
+  for (const event_name of ["schedule", "workflow_dispatch"])
+    assert.equal(place({ event_name, run_id: "13", run_attempt: "2" }), "ci-rerun-13");
+  // An older commit's run, started again, still gives way to a newer push of the pull request.
+  const pull = { event_name: "pull_request", event: { pull_request: { number: 7 } } };
+  assert.equal(place({ ...pull, run_attempt: "2" }), "ci-7");
+  assert.equal(place(pull), "ci-7");
 });
 
 test("every run of a pull request reports check, also one a label started", () => {
