@@ -90,8 +90,20 @@ function Slots({
       : `${w.weekdaysShort[shown.weekday]} ${time}`;
   };
   const dayName = (date: string) => dateText(whenOf(date), { weekday: "short" });
+  // The field is the group of its buttons, named by the form's label; before there are any, the
+  // line in their place takes the focus a refused save gives the field.
+  const group = {
+    id,
+    role: "group",
+    "aria-labelledby": `${id}-label`,
+    "aria-describedby": describedBy,
+  };
   if (length === null)
-    return <p className="text-sm text-muted-foreground">{w.chooseLengthFirst}</p>;
+    return (
+      <div {...group} tabIndex={-1} className="text-sm text-muted-foreground">
+        {w.chooseLengthFirst}
+      </div>
+    );
   const shown = day ?? today;
   // The time chosen (a booking's own, which its own record takes) is always among those shown.
   const listed = (times?.times ?? []).map((t) => ({
@@ -102,7 +114,7 @@ function Slots({
     listed.push({ at: "", resource: resource ?? 0, wall: value });
   listed.sort((a, b) => a.wall.localeCompare(b.wall));
   return (
-    <div id={id} data-kit="slots" className="min-w-0 space-y-3" aria-describedby={describedBy}>
+    <div {...group} data-kit="slots" className="min-w-0 space-y-3">
       <fieldset className="flex w-0 min-w-full gap-2 overflow-x-auto pb-1">
         <legend className="sr-only">{w.day}</legend>
         {Array.from({ length: DAYS }, (_, i) => addDays(today, i)).map((date) => (

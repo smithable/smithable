@@ -126,8 +126,10 @@ export function FieldInput({
           max={field.max}
           step={step}
           value={text === "" || Number.isNaN(readNumber(text)) ? field.min : readNumber(text)}
+          // With no value it stands at its lowest: said, as the dash beside it is seen.
+          aria-valuetext={text === "" ? w.orderEmpty : undefined}
           onChange={(e) => onChange(e.target.value)}
-          className="h-2 grow accent-primary"
+          className="h-6 grow accent-primary pointer-coarse:h-11"
         />
         <output htmlFor={id} className="min-w-12 text-right text-sm tabular-nums">
           {text === "" ? "—" : text}

@@ -115,6 +115,7 @@ export function PictureInput({
   set: _set,
   working,
   timeZone: _timeZone,
+  "aria-describedby": describedBy,
   ...aria
 }: FieldControlProps & { model: string; field: string }) {
   const picture = parse(value);
@@ -163,6 +164,12 @@ export function PictureInput({
     (picture && record !== undefined
       ? versioned(`/files/${model}/${record}/${field}`, picture)
       : undefined);
+  // What a person reaches is the button: it is the field's control, named by its words and the label.
+  const button = {
+    id,
+    "aria-labelledby": `${id} ${id}-label`,
+    "aria-describedby": describedBy,
+  };
   return (
     <div className="space-y-3" {...aria}>
       {picture ? (
@@ -194,6 +201,7 @@ export function PictureInput({
             />
             <div className="flex gap-2">
               <Button
+                {...button}
                 type="button"
                 variant="outline"
                 disabled={busy}
@@ -201,7 +209,14 @@ export function PictureInput({
               >
                 {w.replace}
               </Button>
-              <Button type="button" variant="ghost" disabled={busy} onClick={() => set("")}>
+              <Button
+                id={`${id}-remove`}
+                type="button"
+                variant="ghost"
+                aria-labelledby={`${id}-remove ${id}-label`}
+                disabled={busy}
+                onClick={() => set("")}
+              >
                 <X aria-hidden className="size-4" /> {w.remove}
               </Button>
             </div>
@@ -209,6 +224,7 @@ export function PictureInput({
         </div>
       ) : (
         <Button
+          {...button}
           type="button"
           variant="outline"
           disabled={busy}
@@ -219,9 +235,9 @@ export function PictureInput({
       )}
       <input
         ref={fileInput}
-        id={id}
         name={name}
         type="file"
+        aria-hidden
         disabled={busy}
         accept="image/*"
         className="sr-only"
@@ -275,6 +291,7 @@ export function PicturesInput({
   set: _set,
   working,
   timeZone: _timeZone,
+  "aria-describedby": describedBy,
   ...aria
 }: FieldControlProps & { model: string; field: string; max: number }) {
   const pictures = parseList(value);
@@ -368,8 +385,16 @@ export function PicturesInput({
     (record !== undefined && stored.has(p.file)
       ? versioned(`/files/${model}/${record}/${field}/${stored.get(p.file)}`, p)
       : undefined);
+  // The field's control is the button that adds, named by its words and the label; with no room for
+  // more there is none, and the list is the field.
+  const full = pictures.length >= max;
+  const named = {
+    id,
+    "aria-labelledby": full ? `${id}-label` : `${id} ${id}-label`,
+    "aria-describedby": describedBy,
+  };
   return (
-    <div className="space-y-3" {...aria}>
+    <div className="space-y-3" {...aria} {...(full && { role: "group", ...named })}>
       {pictures.length > 0 && (
         <ol className="grid gap-4 sm:grid-cols-2">
           {pictures.map((p, i) => (
@@ -468,8 +493,9 @@ export function PicturesInput({
           ))}
         </ol>
       )}
-      {pictures.length < max && (
+      {!full && (
         <Button
+          {...named}
           type="button"
           variant="outline"
           disabled={busy}
@@ -481,9 +507,9 @@ export function PicturesInput({
       )}
       <input
         ref={fileInput}
-        id={id}
         name={name}
         type="file"
+        aria-hidden
         disabled={busy}
         accept="image/*"
         multiple
