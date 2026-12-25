@@ -50,6 +50,7 @@ export {
   renameInSnapshot,
   renameModelInSnapshot,
   renameModelSql,
+  unsaidChanges,
 } from "./migrations.js";
 export { marksExplained, payLinksExplained, pushEntries } from "./outgoing.js";
 export type { PrivacyFactKey } from "./pages/legal.js";
