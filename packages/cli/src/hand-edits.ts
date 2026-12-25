@@ -6,7 +6,8 @@ import { treeText } from "./secrets.js";
 
 /**
  * Why the project's schema cannot move on from its newest migration to these models: a field or a
- * model was renamed or taken out in smithable.yml by hand, and only its operation says which.
+ * model was renamed or taken out in smithable.yml by hand, and only its operation says which, or a
+ * required one was put in with nothing for the records already there.
  * Undefined when nothing is unsaid, or when the project has no migration yet. A journal that
  * cannot be read is runTools' to refuse.
  */
@@ -26,5 +27,5 @@ export function handEdits(dir: string, models: ModelIR[]): string | undefined {
     return undefined;
   }
   if (!unsaid.length) return undefined;
-  return `smithable.yml was changed by hand in a way only an operation can carry out:\n${unsaid.map((line) => `  ${line}\n`).join("")}Nothing was written. Put the old names back in smithable.yml, then use the operation.\n`;
+  return `smithable.yml was changed by hand in a way only an operation can carry out:\n${unsaid.map((line) => `  ${line}\n`).join("")}Nothing was written. Put smithable.yml back as it was there, then use the operation.\n`;
 }

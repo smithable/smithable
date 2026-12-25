@@ -659,10 +659,18 @@ const KIT_COLUMNS = new Set([
   ...["deleted_at", "deleted_by", "deleted_with", "window_from", "window_until"],
 ]);
 
+/** A required column the database has no default for: a date and time's is the app's code's. */
+const givesNothing = ({ required, default: value, type, formula }: FieldIR) =>
+  required &&
+  !formula &&
+  (value === undefined || (type.kind === "scalar" && type.name === "datetime"));
+
 /**
  * What the newest snapshot keeps for the spec's own models and fields that `models` has no place
  * for: a model or a field renamed or taken out in the file, where no operation said which it was.
- * One line each, with the operation that says it. The kit's own tables and columns are not named.
+ * And a new required field on a model that had a table, where the database has nothing to give the
+ * records already there: its operation gives them the default, or asks. One line each, with the
+ * operation. The kit's own tables and columns are not named.
  */
 export function unsaidChanges(snapshotJson: string, models: ModelIR[]): string[] {
   const { tables = {} } = JSON.parse(snapshotJson) as {
@@ -680,7 +688,7 @@ export function unsaidChanges(snapshotJson: string, models: ModelIR[]): string[]
             const { kind } = field.type;
             if (kind === "relation" && field.type.many) return [];
             const { column } = columnOf(model.name, field.name, kind === "relation");
-            return [[column, field.name] as const];
+            return [[column, field] as const];
           }),
         ),
       },
@@ -699,18 +707,27 @@ export function unsaidChanges(snapshotJson: string, models: ModelIR[]): string[]
           ? `The table ${table} has no model any more, and ${arrived.join(", ")} ${arrived.length === 1 ? "is" : "are"} new. If it is a rename, use "smithable op renameModel <old> <new>".`
           : `The table ${table} has no model any more. To take a model out with its records, use "smithable op editSpec".`,
       ];
-    const fresh = [...is.columns].filter(([c]) => !was.columns[c]).map(([, field]) => field);
-    return Object.keys(was.columns)
-      .filter((column) => !KIT_COLUMNS.has(column) && !is.columns.has(column))
-      .map((column) => {
-        // The field is there, kept in another way: a value, one reference and many each have their own.
-        const same = is.fields.find((f) => [snake(f), `${snake(f)}_id`].includes(column));
-        if (same)
-          return `${is.model}.${same} is kept in another way than ${table}.${column}. To change its type, use "smithable op changeField ${is.model} ${same} <type>".`;
-        return fresh.length
-          ? `${table}.${column} has no field any more, and ${is.model}.${fresh.join(`, ${is.model}.`)} ${fresh.length === 1 ? "is" : "are"} new. If it is a rename, use "smithable op renameField ${is.model} <old> <new>"; to take the old one out, "smithable op removeField ${is.model} <old>".`
-          : `${table}.${column} has no field any more. To take it out with its values, use "smithable op removeField ${is.model} <field>".`;
-      });
+    const added = [...is.columns].filter(([c]) => !was.columns[c]).map(([, field]) => field);
+    const fresh = added.map((field) => field.name);
+    const gone = Object.keys(was.columns).filter(
+      (column) => !KIT_COLUMNS.has(column) && !is.columns.has(column),
+    );
+    if (!gone.length)
+      return added
+        .filter(givesNothing)
+        .map(
+          ({ name }) =>
+            `${is.model}.${name} is new and required, and records that are there already have no value for it. Take it out again and use "smithable op addField ${is.model} ${name} <type>", or make it optional (without "!").`,
+        );
+    return gone.map((column) => {
+      // The field is there, kept in another way: a value, one reference and many each have their own.
+      const same = is.fields.find((f) => [snake(f), `${snake(f)}_id`].includes(column));
+      if (same)
+        return `${is.model}.${same} is kept in another way than ${table}.${column}. To change its type, use "smithable op changeField ${is.model} ${same} <type>".`;
+      return fresh.length
+        ? `${table}.${column} has no field any more, and ${is.model}.${fresh.join(`, ${is.model}.`)} ${fresh.length === 1 ? "is" : "are"} new. If it is a rename, use "smithable op renameField ${is.model} <old> <new>"; to take the old one out, "smithable op removeField ${is.model} <old>".`
+        : `${table}.${column} has no field any more. To take it out with its values, use "smithable op removeField ${is.model} <field>".`;
+    });
   });
 }
 
