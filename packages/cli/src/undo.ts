@@ -667,10 +667,11 @@ async function undoLocked(
     }
   } catch (error) {
     // Only SQLite's fixed result text or a system error code: a message can name paths or values,
-    // and what was thrown may be anything.
+    // and what was thrown may be anything. Once there is a preview, it came from the caller.
     const { errstr, code = "" } =
       error instanceof Error ? (error as NodeJS.ErrnoException & { errstr?: string }) : {};
-    const why = code === "ERR_SQLITE_ERROR" ? errstr : /^E[A-Z]+$/.test(code) ? code : undefined;
+    const own = code === "ERR_SQLITE_ERROR" ? errstr : /^E[A-Z]+$/.test(code) ? code : undefined;
+    const why = preview ? undefined : own;
     io.err(
       `Cannot compare the current database with the undo snapshot${why ? ` (${why})` : ""}. Nothing was undone.\n`,
     );

@@ -258,6 +258,10 @@ test.each([
   ["an error", new Error("/srv/secret: Grace")],
   ["a plain object", { errstr: "/srv/secret: Grace" }],
   ["nothing", null],
+  [
+    "one made to look like SQLite's",
+    Object.assign(new Error(), { code: "ERR_SQLITE_ERROR", errstr: "/srv/secret: Grace" }),
+  ],
 ])("a refused compare never repeats the words of %s", async (_, thrown) => {
   const dir = project();
   records(dir, [["Ada", 7, "low"]]);
