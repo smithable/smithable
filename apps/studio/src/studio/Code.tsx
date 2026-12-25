@@ -407,6 +407,7 @@ function SpecEditor({
           words={(op, args) =>
             spec.ir ? describeChange(op, args, spec.ir, spec.content) : undefined
           }
+          models={spec.ir?.models ?? []}
           onClose={() => setWizard(undefined)}
         />
       )}

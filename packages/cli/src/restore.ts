@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
 import { columnOf } from "@smithable/adapter-tanstack";
 import {
   type AuthIR,
@@ -20,10 +19,17 @@ import {
   YamlEditor,
   type YamlValue,
 } from "@smithable/core";
-import { asProject } from "./as-project.js";
 import { misfits } from "./convert-fields.js";
-import { BUSY_MS, countValue, countValues, databasePath } from "./database.js";
-import { git, isChangeMessage, ownRepository, trailer, uncommittedRefusal } from "./git.js";
+import { countValue, countValues, databasePath, roleHolders } from "./database.js";
+import {
+  git,
+  HistoryError,
+  history,
+  isChangeMessage,
+  ownRepository,
+  trailer,
+  uncommittedRefusal,
+} from "./git.js";
 import type { Io } from "./io.js";
 import { managedAt, managedDiff, managedOnDisk, SPEC_FILES, validateManaged } from "./managed.js";
 import { type FilesPlan, type LockedOperation, type Outcome, runFilesChange } from "./op.js";
@@ -54,9 +60,7 @@ export interface Version {
 /** Every change on the main line (first parents), newest first, the undone ones included. */
 export function versions(dir: string): Version[] {
   if (!ownRepository(dir)) return [];
-  const log = git(dir, ["log", "--first-parent", "--format=%H%x1f%ct%x1f%B%x1e"])
-    .out.split("\x1e")
-    .filter((e) => e.trim());
+  const log = history(dir, ["--first-parent", "--format=%H%x1f%ct%x1f%B%x1e"]);
   const reverted = new Set<string>();
   const list: Version[] = [];
   for (const entry of log) {
@@ -138,6 +142,15 @@ export interface RestorePlan {
  * sentence. The checks that ask (a loss, a role people hold) are in the plan, for the caller.
  */
 export function restorePlan(dir: string, change: string): RestorePlan | string {
+  try {
+    return planned(dir, change);
+  } catch (error) {
+    if (error instanceof HistoryError) return error.message;
+    throw error;
+  }
+}
+
+function planned(dir: string, change: string): RestorePlan | string {
   if (!ownRepository(dir)) return "There is no version to apply: this project has no history yet.";
   const refused = uncommittedRefusal(dir, "so applying a version can be undone on its own");
   if (refused) return refused.trimEnd();
@@ -499,20 +512,15 @@ const NO_NAMES: KeptNames = { model: () => undefined, field: () => undefined };
  * shapes bear them out: a rename is never guessed from the shapes alone (§4.5).
  */
 function recordedRenames(dir: string, version: string, today: SpecIR, then: SpecIR): Renames {
-  const range = git(dir, [
-    "log",
+  const entries = history(dir, [
     "--first-parent",
     "--reverse",
     "--format=%H%x1f%B%x1e",
     `${version}..HEAD`,
-  ]);
-  const entries = range.out
-    .split("\x1e")
-    .filter((e) => e.trim())
-    .map((e) => {
-      const [sha = "", message = ""] = e.trim().split("\x1f");
-      return { sha, message };
-    });
+  ]).map((e) => {
+    const [sha = "", message = ""] = e.trim().split("\x1f");
+    return { sha, message };
+  });
   // Each of the version's models and fields, by the name it has after each rename in turn
   // (undefined once it has gone).
   const models = new Map<string, string | undefined>(then.models.map((m) => [m.name, m.name]));
@@ -574,7 +582,6 @@ function recordedRenames(dir: string, version: string, today: SpecIR, then: Spec
   // commit's spec under the name followed has gone, and one on that name later is another: its
   // identity ends there and no rename brings today's back as the version's.
   const remade: Remade = { records: false, roles: [] };
-  if (!range.ok) return { models: [], fields: [], names: NO_NAMES, remade, unresolved: true };
   for (const { sha, message } of entries) {
     const done = stepsDone(dir, message);
     const shape = shapeAt(sha);
@@ -749,30 +756,6 @@ function shapeChange(dir: string, today: SpecIR, then: SpecIR, renames: Renames)
   return { effects, comesBack, goes, lost, unread };
 }
 
-/** How many people hold each role in the development database (none when there is none). */
-function roleHoldersHere(dir: string): Map<string, number> | undefined {
-  const holders = new Map<string, number>();
-  // No database, or an app without sign-in: nobody holds a role.
-  if (!existsSync(databasePath(dir))) return holders;
-  let db: DatabaseSync | undefined;
-  try {
-    db = new DatabaseSync(databasePath(dir), { readOnly: true, timeout: BUSY_MS });
-    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'user'").get())
-      return holders;
-    const rows = db.prepare('SELECT role, count(*) AS n FROM "user" GROUP BY role').all() as {
-      role: string | null;
-      n: number;
-    }[];
-    for (const row of rows) if (row.role) holders.set(row.role, Number(row.n));
-    return holders;
-  } catch {
-    // Locked or unreadable: unknown, which the plan refuses (never "nobody").
-    return undefined;
-  } finally {
-    db?.close();
-  }
-}
-
 /**
  * The access block (§3): every way the version's roles and rules let more in than today's, in
  * plain words, with the people it concerns counted from today's records. Empty when no rule or
@@ -819,6 +802,3 @@ export function accessBlock(
   }
   return lines;
 }
-
-// Run as the project's user where one is configured (as-project.ts).
-export const roleHolders = asProject("roleHolders", roleHoldersHere);

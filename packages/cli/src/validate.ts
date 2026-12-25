@@ -1,15 +1,13 @@
 import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { marksExplained, payLinksExplained } from "@smithable/adapter-tanstack";
 import {
-  ASK_FILE,
   type AskIR,
   type AuthIR,
   actionAccess,
   BUSINESS_TEXTS,
   type ContentIR,
   cardCover,
-  cutoutFindings,
   type Diagnostic,
   DUE_WITHIN,
   deadlineText,
@@ -24,14 +22,13 @@ import {
   type ListReadIR,
   modelAccess,
   orderOnly,
-  PEOPLE_FILE,
   type PersonIR,
   pageModel,
   parseTheme,
-  paymentsProviderNote,
   plural,
   privacyCheck,
   type READ_KEYS,
+  readProject,
   recordPicture,
   recordSummary,
   resolveLook,
@@ -39,7 +36,6 @@ import {
   type SamplesIR,
   type SpecIR,
   type SpecPlugin,
-  sectionImages,
   siteMenus,
   stagePage,
   type ThemeIR,
@@ -49,15 +45,6 @@ import {
   type UniqueScope,
   type UxIR,
   uniqueScope,
-  validateAsk,
-  validateAuth,
-  validateContent,
-  validateContext,
-  validateKept,
-  validatePeople,
-  validateSamples,
-  validateSpec,
-  validateUx,
   WINDOW_KEY,
   weekBy,
   windowWords,
@@ -123,174 +110,61 @@ export function loadSpec(
     return { path };
   };
 
-  const authPath = join(dirname(path), "smithable.auth.yml");
+  const dir = dirname(path);
+  const authPath = join(dir, "smithable.auth.yml");
   if (!existsSync(authPath)) {
     io.err(
       `${authPath} is missing. Every project has one; for an app without sign-in it contains:\n\n  smithableAuth: 0.1\n  signIn: none\n`,
     );
     return { path };
   }
-  const authFile = { path: authPath, text: readText(authPath) };
-  // The roles are needed to check smithable.yml; the full check of the auth file needs its IR.
-  const roles = validateAuth(authFile).auth?.roles.map((r) => r.name);
+  const auth = readText(authPath);
   let plugins: SpecPlugin[];
   try {
-    plugins = loadPlugins(dirname(path), extraPlugins);
+    plugins = loadPlugins(dir, extraPlugins);
   } catch (error) {
     io.err(`${error instanceof Error ? error.message : String(error)}\n`);
     return { path };
   }
-  const { ir, diagnostics } = validateSpec(
-    { path, text },
-    { ...(roles ? { roles } : {}), plugins },
-  );
-  print(diagnostics);
-  if (!ir || hasErrors(diagnostics)) return failed(path, diagnostics);
-  const authResult = validateAuth(authFile, ir);
-  print(authResult.diagnostics);
-  if (!authResult.auth) return failed(authPath, authResult.diagnostics);
-  const auth = authResult.auth;
-  // On the hosted service at Strict: a sign-in provider the level does not allow.
-  print(levelWarnings(hostedLevel(), auth, authFile));
-
-  // The optional companions: visible text and presentation.
-  let content: ContentIR | undefined;
-  const contentPath = join(dirname(path), "smithable.content.yml");
-  if (existsSync(contentPath)) {
-    const result = validateContent(
-      { path: contentPath, text: readText(contentPath) },
-      ir,
-      undefined,
-      auth,
-    );
-    print(result.diagnostics);
-    if (!result.content) return failed(contentPath, result.diagnostics);
-    content = result.content;
-    // Each other language's texts (docs/design/languages.md §2), against the content file.
-    for (const language of content.languages ?? []) {
-      const file = join(dirname(path), translationPath(language));
-      if (!existsSync(file)) {
-        io.err(
-          `${file} is missing: the app is in ${language} ("languages"), and its texts show in the app's own language. smithable op addLanguage ${language} writes it.\n`,
-        );
-        continue;
-      }
-      const read = validateContent(
-        { path: file, text: readText(file) },
-        ir,
-        { of: content, language },
-        auth,
-      );
-      print(read.diagnostics);
-      if (!read.content) return failed(file, read.diagnostics);
-      content.translations = { ...content.translations, [language]: read.content };
-    }
-  }
-  // The project's own themes, which the ux file's preset may name.
-  const themes: ThemeIR[] = [];
-  for (const file of projectThemeFiles(dirname(path))) {
-    const result = parseTheme({ path: file, text: readText(file) });
-    print(result.diagnostics);
-    if (!result.theme) return failed(file, result.diagnostics);
-    themes.push(result.theme);
-  }
-  let ux: UxIR | undefined;
-  const uxPath = join(dirname(path), "smithable.ux.yml");
-  if (existsSync(uxPath)) {
-    const result = validateUx(
-      { path: uxPath, text: readText(uxPath) },
-      ir,
-      themes,
-      auth,
-      sectionImages(content),
-    );
-    print(result.diagnostics);
-    if (!result.ux) return failed(uxPath, result.diagnostics);
-    ux = result.ux;
-  }
-  // A licensed cut-out stands only in a split hero's own picture, which the two files say together.
-  const placed = cutoutFindings(ir, content, ux, contentPath);
-  if (placed.length) {
-    print(placed);
-    return failed(contentPath, placed);
-  }
-  const sampleFiles = projectFiles(dirname(path), "samples");
-  // The sample users, people of the sample data who act in a development build.
-  let people: PersonIR[] | undefined;
-  const peopleFile = sampleFiles.find(
-    (file) => file.replace(/^.*[\\/]/, "").replace(/\.ya?ml$/, "") === PEOPLE_FILE,
-  );
-  if (peopleFile) {
-    const result = validatePeople({ path: peopleFile, text: readText(peopleFile) }, auth);
-    print(result.diagnostics);
-    if (result.diagnostics.some((d) => d.severity === "error"))
-      return failed(peopleFile, result.diagnostics);
-    people = result.people;
-  }
-  // The project's sample records, seeded instead of generated ones.
-  let samples: SamplesIR | undefined;
-  if (sampleFiles.length) {
-    const result = validateSamples(
-      sampleFiles.map((file) => ({ path: file, text: readText(file) })),
-      ir,
-      content,
-      // A record may name a sample user as its owner.
-      { people: people ?? [], auth },
-    );
-    print(result.diagnostics);
-    const bad = result.diagnostics.find((d) => d.severity === "error");
-    if (bad) return failed(join(dirname(path), "samples"), result.diagnostics);
-    samples = result.samples;
-  }
-  // The Ask check's questions (docs/design/ask-words.md §4): stale names are warnings, said here.
-  let asks: AskIR[] | undefined;
-  const askFile = sampleFiles.find(
-    (file) => file.replace(/^.*[\\/]/, "").replace(/\.ya?ml$/, "") === ASK_FILE,
-  );
-  if (askFile) {
-    const result = validateAsk({ path: askFile, text: readText(askFile) }, ir, auth);
-    print(result.diagnostics);
-    if (result.diagnostics.some((d) => d.severity === "error"))
-      return failed(askFile, result.diagnostics);
-    asks = result.asks;
-  }
-  const contextPath = join(dirname(path), "smithable.context.yml");
-  if (existsSync(contextPath)) {
-    const problems = validateContext({
-      path: contextPath,
-      text: readText(contextPath),
-    });
-    print(problems);
-    if (hasErrors(problems)) return failed(contextPath, problems);
-  }
-  // The rules the owner keeps checked: what one needs and the app lacks is a warning.
-  const keptPath = join(dirname(path), KEPT_PATH);
-  if (existsSync(keptPath)) {
-    const problems = validateKept(
-      { path: keptPath, text: readText(keptPath) },
-      { ir, auth },
-    ).diagnostics;
-    print(problems);
-    if (hasErrors(problems)) return failed(keptPath, problems);
-  }
-  // A note, not a failure: payments work with fake until a release (payments.md §3.5).
-  const providerNote = paymentsProviderNote(ir, {
-    path: contextPath,
-    text: existsSync(contextPath) ? readText(contextPath) : undefined,
-  });
-  if (providerNote) print([providerNote]);
-  return {
-    ir,
-    auth,
-    path,
-    plugins,
-    ...(content ? { content } : {}),
-    ...(ux ? { ux } : {}),
-    ...(themes.length ? { themes } : {}),
-    ...(samples ? { samples } : {}),
-    ...(people ? { people } : {}),
-    ...(asks ? { asks } : {}),
+  const optional = (name: string) => {
+    const file = join(dir, name);
+    return existsSync(file) ? readText(file) : undefined;
   };
+  const folder = (name: string) =>
+    Object.fromEntries(
+      projectFiles(dir, name).map((file) => [`${name}/${basename(file)}`, readText(file)]),
+    );
+  const translations = projectTranslations(dir);
+  const { files, themes, ...project } = readProject(
+    {
+      spec: text,
+      auth,
+      content: optional("smithable.content.yml"),
+      translations,
+      themes: folder("themes"),
+      ux: optional("smithable.ux.yml"),
+      samples: folder("samples"),
+      context: optional("smithable.context.yml"),
+      kept: optional(KEPT_PATH),
+    },
+    { plugins, at: (name) => (name === "smithable.yml" ? path : join(dir, name)) },
+  );
+  // The texts of a language the app is in and has no file for: not wrong, so no finding.
+  const missing = (project.content?.languages ?? []).filter((l) => translations[l] === undefined);
+  for (const { name, path: file, diagnostics } of files) {
+    print(diagnostics);
+    // The first file with an error ends it: what comes after leans on it.
+    if (hasErrors(diagnostics)) return failed(file, diagnostics);
+    // On the hosted service at Strict: a sign-in provider the level does not allow.
+    if (name === "smithable.auth.yml" && project.auth)
+      print(levelWarnings(hostedLevel(), project.auth, { path: authPath, text: auth }));
+    if (name === "smithable.content.yml")
+      for (const language of missing.splice(0))
+        io.err(
+          `${join(dir, translationPath(language))} is missing: the app is in ${language} ("languages"), and its texts show in the app's own language. smithable op addLanguage ${language} writes it.\n`,
+        );
+  }
+  return { ...project, path, plugins, ...(themes.length ? { themes } : {}) };
 }
 
 /** The project's language files' texts, by language (smithable.content.<language>.yml). */

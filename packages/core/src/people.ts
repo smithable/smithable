@@ -36,9 +36,13 @@ export function validatePeople(
   auth: Pick<AuthIR, "roles">,
 ): { people: PersonIR[]; diagnostics: Diagnostic[] } {
   const counter = new LineCounter();
-  const doc = parseDocument(file.text, { lineCounter: counter, keepSourceTokens: true });
+  const doc = parseDocument(file.text, {
+    lineCounter: counter,
+    keepSourceTokens: true,
+    prettyErrors: false,
+  });
   const ctx = new ParseContext(file.path, counter);
-  for (const error of doc.errors) ctx.error(null, "yaml", error.message);
+  ctx.yamlErrors(doc);
   const people: PersonIR[] = [];
   if (doc.errors.length) return { people, diagnostics: ctx.diagnostics };
   // An empty file, or one of comments only: no people yet (removing the last one leaves it so).

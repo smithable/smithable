@@ -79,11 +79,11 @@ async function form(props: Props) {
       field("discount", "int"),
       field("total", "int", { computed: true }),
     ],
-    compute: (row: Props) => ({
+    compute: vi.fn((row: Props) => ({
       total:
         ((row.lines as { amount: number }[] | undefined) ?? []).reduce((s, l) => s + l.amount, 0) -
         Number(row.discount ?? 0),
-    }),
+    })),
   };
   const draw = () => {
     hooks.cursor = 0;
@@ -99,6 +99,12 @@ async function form(props: Props) {
   };
   return {
     draw,
+    /** How many times one drawing of the form works the formulas out. */
+    computes: () => {
+      ui.compute.mockClear();
+      draw();
+      return ui.compute.mock.calls.length;
+    },
     total: () => text(all(draw()).find((e) => e.props.id === "formfield-total")).trim(),
     enter: (name: string, value: string) => {
       const input = all(draw()).find(
@@ -153,4 +159,20 @@ test("a new record is worked out from what is entered", async () => {
   const { total, enter } = await form({});
   enter("discount", "5");
   expect(total()).toContain("−5");
+});
+
+test("the formulas are worked out once when no computed value was sent to keep", async () => {
+  const created = await form({});
+  expect(created.computes()).toBe(1);
+  created.enter("discount", "5");
+  expect(created.computes()).toBe(1);
+  hooks.values.clear();
+  const preset = await form({ preset: { discount: 5 } });
+  expect(preset.computes()).toBe(1);
+  hooks.values.clear();
+  const { total: _, ...without } = order;
+  expect((await form({ initial: without })).computes()).toBe(1);
+  hooks.values.clear();
+  // The server's total is compared with what the record as given works out to.
+  expect((await form({ initial: order })).computes()).toBe(2);
 });

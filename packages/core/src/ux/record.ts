@@ -284,17 +284,15 @@ export function readSections(
   const sections: { name: string; fields: string[] }[] = [];
   const seen = new Set<string>();
   for (const item of node.items as ParsedNode[]) {
-    const entries = checkKeys(
-      ctx,
-      mapEntries(ctx, item, `a section of ${where}`) ?? [],
-      `a section of ${where}`,
-      {
-        allowed: ["name", "fields"],
-      },
-    );
+    const written = mapEntries(ctx, item, `a section of ${where}`);
+    if (!written) continue;
+    const entries = checkKeys(ctx, written, `a section of ${where}`, {
+      allowed: ["name", "fields"],
+    });
+    // A name or fields left out is reported at the section.
     const name = readString(
       ctx,
-      entries.find((e) => e.key === "name")?.value ?? null,
+      entries.find((e) => e.key === "name")?.value ?? item,
       `"name" of a section of ${where}`,
     );
     if (name === undefined) continue;
@@ -307,7 +305,7 @@ export function readSections(
       continue;
     }
     const fields = names(
-      entries.find((e) => e.key === "fields")?.value ?? null,
+      entries.find((e) => e.key === "fields")?.value ?? item,
       `the fields of section "${name}" of ${where}`,
       false,
     );

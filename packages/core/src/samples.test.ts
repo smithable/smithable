@@ -647,3 +647,20 @@ test("a record that holds an alias to itself is still moved", () => {
   expect(text).toContain("chef: Cy");
   expect(text).toContain("extra: *row");
 });
+
+test("broken YAML is reported at its own line, in one line of text", () => {
+  const at = (text: string) =>
+    check({ "samples/Instructor.yml": text }).diagnostics.map((d) => [d.line, d.column, d.message]);
+  const open = [[3, 9, 'Missing closing "quote']];
+  // The open quote runs to the end of the file, ends with its line, or is the last thing there.
+  expect(at('- name: Ann\n- name: Bo\n- name: "Cy\n- name: Di\n')).toEqual(open);
+  expect(at('- name: Ann\n- name: Bo\n- name: "Cy\n- name: "Di"\n')).toEqual(open);
+  expect(at('- name: Ann\n- name: Bo\n- name: "Cy')).toEqual(open);
+  expect(at("- name: Ann\n- name: Bo\n- name: 'Cy\n- name: Di\n")).toEqual([
+    [3, 9, "Missing closing 'quote"],
+  ]);
+  // Another mistake than a quote, with the hint the other files give.
+  const [nested] = check({ "samples/Instructor.yml": "- name: Ann\n- name: Bo: Cy\n" }).diagnostics;
+  expect(nested).toMatchObject({ line: 2, hint: expect.stringContaining("in quotes") });
+  expect(nested?.message).not.toContain("\n");
+});

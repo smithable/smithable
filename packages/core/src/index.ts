@@ -381,6 +381,12 @@ export { builtInKey, resolvePlugin } from "./plugin-load.js";
 export { type PreviewPage, previewPages, previewRecordPath } from "./preview-pages.js";
 export { privacyCheck } from "./privacy-check.js";
 export {
+  type FileFindings,
+  type ProjectTexts,
+  type ReadProject,
+  readProject,
+} from "./read-project.js";
+export {
   SUMMARY_PARTS,
   type SummaryFields,
   type SummaryPart,

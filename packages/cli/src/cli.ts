@@ -44,6 +44,7 @@ import { inspect, test } from "./inspect.js";
 import { type Io, keepStdoutForProtocol, processIo } from "./io.js";
 import { checkKept } from "./kept-run.js";
 import { mediaInUseCommand } from "./media-cache.js";
+import { noProject } from "./needs-project.js";
 import { op } from "./op.js";
 import { own } from "./own.js";
 import { backupContinuous, restoreAt } from "./pitr.js";
@@ -177,6 +178,12 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
     }
     io.out(about);
     return 0;
+  }
+  // Before anything is read or written: a folder that is no project is left as it is.
+  const missing = noProject(command, args, values);
+  if (missing) {
+    io.err(missing);
+    return 1;
   }
   if (command === "completion") {
     const text = script(args[0] ?? "");

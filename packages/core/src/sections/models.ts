@@ -48,7 +48,7 @@ import { deadlineText, readCapacity } from "./models/capacity.js";
 import { RESERVED_FIELDS, readField, ruleConditions } from "./models/fields.js";
 import { checkFormulas } from "./models/formulas.js";
 import { followNameParts, readNamedBy } from "./models/named-by.js";
-import { checkRelations, type RelationNodes } from "./models/relations.js";
+import { checkOwners, checkRelations, type RelationNodes } from "./models/relations.js";
 import { followReview, readReview } from "./models/review.js";
 import { followThread, readThread } from "./models/thread.js";
 import { followUnique, readUniqueTogether } from "./models/unique.js";
@@ -428,10 +428,14 @@ export const modelsSection: SpecSection<"models"> = {
   parse(ctx, node) {
     if (node === undefined) return [];
     const models: ModelIR[] = [];
-    const relationNodes: RelationNodes = new Map();
-    const namedByEntries: [ModelIR, Entry][] = [];
     ctx.define("model", USER_MODEL);
     const entries = mapEntries(ctx, node, `"models"`) ?? [];
+    const shared: Shared = {
+      names: new Set([USER_MODEL, ...entries.map((e) => e.key)]),
+      relationNodes: new Map(),
+      namedBy: [],
+      unread: new Set(),
+    };
     for (const { key, keyNode, value } of entries) {
       if (key === USER_MODEL) {
         ctx.error(
@@ -453,11 +457,14 @@ export const modelsSection: SpecSection<"models"> = {
       );
       if (problem) ctx.error(keyNode, TAKEN_NAME, problem);
       ctx.define("model", key);
-      models.push(readModel(ctx, key, keyNode, value, relationNodes, namedByEntries));
+      models.push(readModel(ctx, key, keyNode, value, shared));
     }
-    checkRelations(ctx, models, relationNodes);
-    for (const [model, entry] of namedByEntries) readNamedBy(ctx, model, models, entry);
-    for (const [model, entry] of namedByEntries) {
+    checkRelations(ctx, models, shared.relationNodes, shared.unread);
+    // From here to the end of the spec a check may look at any model's fields.
+    ctx.unreadField = shared.unread.size > 0;
+    checkOwners(ctx, models);
+    for (const [model, entry] of shared.namedBy) readNamedBy(ctx, model, models, entry);
+    for (const [model, entry] of shared.namedBy) {
       const circle = nameCircle(model, models);
       if (circle)
         ctx.error(
@@ -472,14 +479,23 @@ export const modelsSection: SpecSection<"models"> = {
   },
 };
 
+/** What the models, read one by one, leave for the checks that need them all. */
+interface Shared {
+  /** Every model's name, for a type that names one. */
+  names: ReadonlySet<string>;
+  relationNodes: RelationNodes;
+  /** Each model's `namedBy`: a part may be one reference away. */
+  namedBy: [ModelIR, Entry][];
+  /** The models with a field that could not be read, or whose type names no model. */
+  unread: Set<string>;
+}
+
 function readModel(
   ctx: ParseContext,
   name: string,
   keyNode: ParsedNode,
   node: ParsedNode | null,
-  relationNodes: RelationNodes,
-  /** Each model's `namedBy`, read once every model is known: a part may be one reference away. */
-  namedByEntries: [ModelIR, Entry][],
+  shared: Shared,
 ): ModelIR {
   const model: ModelIR = { name, fields: [] };
   ctx.mark(`model:${name}`, keyNode);
@@ -555,7 +571,10 @@ function readModel(
   const pending: ((model: ModelIR) => void)[] = [];
   for (const entry of fieldEntries) {
     const field = readField(ctx, name, entry, pending);
-    if (!field) continue;
+    if (!field) {
+      shared.unread.add(name);
+      continue;
+    }
     // Kept even when refused, so what refers to it finds it: the error alone stops the build.
     model.fields.push(field);
     ctx.mark(`field:${name}.${field.name}`, entry.keyNode);
@@ -569,9 +588,12 @@ function readModel(
     const sensitive = sensitiveKind(field);
     if (sensitive)
       ctx.warning(entry.keyNode, sensitive, sensitiveMessage(sensitive, name, field.name));
-    if (field.type.kind === "relation")
-      relationNodes.set(`${name}.${field.name}`, entry.value ?? entry.keyNode);
+    if (field.type.kind === "relation") {
+      shared.relationNodes.set(`${name}.${field.name}`, entry.value ?? entry.keyNode);
+      if (!shared.names.has(field.type.model)) shared.unread.add(name);
+    }
   }
+  ctx.unreadField = shared.unread.has(name);
   for (const read of pending) read(model);
   const review = known.find((e) => e.key === "review");
   if (review) readReview(ctx, model, review);
@@ -579,7 +601,8 @@ function readModel(
   if (unique) readUniqueTogether(ctx, model, unique);
   const thread = known.find((e) => e.key === "thread");
   if (thread) readThread(ctx, model, thread);
+  ctx.unreadField = false;
   const namedBy = known.find((e) => e.key === "namedBy");
-  if (namedBy) namedByEntries.push([model, namedBy]);
+  if (namedBy) shared.namedBy.push([model, namedBy]);
   return model;
 }

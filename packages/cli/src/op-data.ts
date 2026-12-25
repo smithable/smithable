@@ -1,9 +1,16 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { columnOf, plural } from "@smithable/adapter-tanstack";
-import { convertsField, type Effect, type SpecIR, storageOf, YamlEditor } from "@smithable/core";
+import {
+  type AuthIR,
+  convertsField,
+  type Effect,
+  type SpecIR,
+  storageOf,
+  YamlEditor,
+} from "@smithable/core";
 import { misfits, saysMisfits } from "./convert-fields.js";
-import { countOutside, countValue, countValues } from "./database.js";
+import { countOutside, countValue, countValues, roleHolders } from "./database.js";
 import { treeText } from "./secrets.js";
 import { trashImpact } from "./trash-off.js";
 
@@ -164,6 +171,29 @@ export function requiredButEmpty(
     }
   }
   return undefined;
+}
+
+/**
+ * The roles a change takes away while people hold them, each in a sentence with how many: they keep
+ * signing in, without what the role let them do. When the people cannot be read, it says that.
+ */
+export function rolesTaken(dir: string, before?: AuthIR, after?: AuthIR): string[] {
+  const gone = (before?.roles ?? [])
+    .map((role) => role.name)
+    .filter((name) => !after?.roles.some((role) => role.name === name));
+  if (!gone.length) return [];
+  const holders = roleHolders(dir);
+  if (!holders)
+    return [
+      `this takes away the ${gone.length === 1 ? "role" : "roles"} ${gone.join(", ")}, and who has ${gone.length === 1 ? "it" : "them"} could not be read just now.`,
+    ];
+  return gone.flatMap((name) => {
+    const people = holders.get(name);
+    if (!people) return [];
+    const [have, they] =
+      people === 1 ? ["person has", "that person keeps"] : ["people have", "they keep"];
+    return `${people} ${have} the role ${name}, which goes: ${they} signing in, without what it let them do, until given another role.`;
+  });
 }
 
 /** The names a change gives, for the fields that change type under them. */
