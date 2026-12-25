@@ -141,13 +141,15 @@ async function oneChange(
         io.err("The project changed while the reload was asked. Nothing was changed: try again.\n");
         return false;
       }
-      const refused = writeRefusal(dir, change.paths);
-      if (refused) {
-        io.err(refused);
-        return false;
-      }
-      // The app's own files are the same after it, so what was asked and prepared still fits.
-      if (!(await updateFirst(dir, io, change.update))) return false;
+      const clean = () => {
+        const refused = writeRefusal(dir, change.paths);
+        if (refused) io.err(refused);
+        return !refused;
+      };
+      if (!clean()) return false;
+      // The app's own files are the same after it, so what was asked and prepared still fits. It can
+      // take minutes: what someone saved meanwhile is theirs, neither committed nor put back here.
+      if (!(await updateFirst(dir, io, change.update)) || !clean()) return false;
       // The tree was clean at the check: any failure from here puts it back, still under the lock.
       try {
         change.write();

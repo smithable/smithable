@@ -337,6 +337,23 @@ test("a commit the project was taken back to is checked, though a newer one was"
   expect(kept(dir, old).state).toBe("passed");
 });
 
+test("a commit of another branch, asked for late, does not take the place of the one the app is at", async () => {
+  const dir = project();
+  const { of, ask, end } = inTurn(dir);
+  const start = headOf(dir);
+  const first = ask(start);
+  await vi.waitFor(() => expect(of).toHaveLength(1));
+  const other = commit(dir, "on another branch");
+  expect(git(dir, ["checkout", "-q", "-b", "mine", start]).ok).toBe(true);
+  const now = commit(dir, "where the app is");
+  await ask(now);
+  await ask(other);
+  end();
+  await first;
+  expect(of).toEqual([start, now]);
+  expect(kept(dir, now).state).toBe("passed");
+});
+
 test("what a person's own check found stays while the change waits, and when it is passed over", async () => {
   const dir = project();
   const { of, ask, end } = inTurn(dir);

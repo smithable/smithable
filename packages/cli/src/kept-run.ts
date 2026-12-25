@@ -124,12 +124,14 @@ function takeTurn(root: string, asked: Asked, engine: string): boolean {
   const passed = (one: Asked) => say(one, "Not checked: a newer change came right after.", true);
   const turn = readTurn(root);
   const { revision } = asked;
+  // What the app is now is never passed over: also when the project was taken back to it, or when
+  // a commit of another branch is asked for late.
+  const head = git(root, ["rev-parse", "HEAD"]).out.trim();
   if (
     turn &&
     turn.newest !== revision &&
-    // The project may have been taken back to it since: then it is what the app is now.
-    git(root, ["rev-parse", "HEAD"]).out.trim() !== revision &&
-    git(root, ["merge-base", "--is-ancestor", revision, turn.newest]).ok
+    head !== revision &&
+    (turn.newest === head || git(root, ["merge-base", "--is-ancestor", revision, turn.newest]).ok)
   ) {
     passed(asked);
     return false;

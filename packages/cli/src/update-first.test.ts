@@ -224,6 +224,24 @@ test("a build updates an old app first, and after a stop goes on from the plan i
   );
 });
 
+/** A picture library with another picture to step to. */
+function library() {
+  const entries: VersionEntry[] = ["roof-a", "roof-b"].map((id) => ({
+    id,
+    kind: "hero",
+    generated: true,
+    tags: ["roof"],
+    alt: `A ${id}`,
+    sha256: sha256(Buffer.from(id)),
+    url: `${libraryBase()}/files/${id}.webp`,
+  }));
+  const version: LibraryVersion = { version: "v1", entries, styles: [] };
+  return pinnedPictureVersion(
+    version,
+    async (input) => new Response(String(input).split("/files/")[1]?.replace(".webp", "") ?? ""),
+  );
+}
+
 test.each([
   ["", false],
   [", also after an update that was cut off", true],
@@ -235,26 +253,30 @@ test.each([
     expect(beginOp(dir, marker)).toBe(true);
     put(dir, KIT, "half an update");
   }
-  const entries: VersionEntry[] = ["roof-a", "roof-b"].map((id) => ({
-    id,
-    kind: "hero",
-    generated: true,
-    tags: ["roof"],
-    alt: `A ${id}`,
-    sha256: sha256(Buffer.from(id)),
-    url: `${libraryBase()}/files/${id}.webp`,
-  }));
-  const version: LibraryVersion = { version: "v1", entries, styles: [] };
-  const fetchFn = pinnedPictureVersion(
-    version,
-    async (input) => new Response(String(input).split("/files/")[1]?.replace(".webp", "") ?? ""),
-  );
+  const fetchFn = library();
   const io = captureIo();
   expect(await reloadPicture(dir, io, "hero.webp", { fetchFn }), io.stderr).toBe(0);
   expect(updatedThen(dir, before, "smithable: Reload the picture hero.webp")).toContain(
     "public/images/hero.webp",
   );
   expect(text(dir, "public/images/hero.webp")).toBe("roof-b");
+});
+
+test("what someone saves while the update runs is neither in the reload nor thrown away", async () => {
+  const dir = await oldApp();
+  const before = head(dir);
+  const io = captureIo();
+  const spec = `${SPEC}# mine\n`;
+  // Told that the update is over, just before the reload would write.
+  const runtimeProgress = (stage: RuntimeStage | null) => {
+    if (stage === null) put(dir, "smithable.yml", spec);
+  };
+  const update = { runtimeProgress };
+  expect(await reloadPicture(dir, io, "hero.webp", { fetchFn: library(), update })).toBe(1);
+  expect(io.stderr).toContain("Commit or discard these changes first");
+  expect(subjects(dir, before)).toEqual([UPDATE]);
+  expect(text(dir, "smithable.yml")).toBe(spec);
+  expect(text(dir, "public/images/hero.webp")).toBe("roof-a");
 });
 
 test("Studio follows an update made by one of these commands", async () => {
