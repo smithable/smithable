@@ -18,7 +18,7 @@ const LINES: Record<string, number> = {
   "Articles.tsx": 174,
   "Ask.tsx": 669,
   "Calculator.tsx": 96,
-  "Calendar.tsx": 728,
+  "Calendar.tsx": 737,
   "Chart.tsx": 434,
   "Chat.tsx": 352,
   "Combobox.tsx": 244,

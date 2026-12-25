@@ -101,7 +101,7 @@ import { FOOT_FILE, footFades, LOOK_FILES, looksCss, usedLookPlugins } from "./l
 import { TEMPLATES } from "./templates.gen.js";
 import { themeCss, themeOf } from "./themes.js";
 import { timersModule, timersTestModule } from "./timers.js";
-import { callerModule, recordsModule, togetherModule, useModule } from "./use.js";
+import { callerModule, recordsModule, togetherModule, useFile } from "./use.js";
 import { rolesModule, usersServerModule, usersTestSource } from "./users.js";
 
 export { favicon } from "./generate/app-files.js";
@@ -1180,10 +1180,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
             `${base}.server.ts`,
             dataModule(model, t, ir, auth, ux, linkedModels(ir, options.content)),
           ),
-          generated(
-            `${useModule(model).replace("#/", "src/")}.ts`,
-            recordsModule(model, ir, t, auth),
-          ),
+          generated(useFile(model), recordsModule(model, ir, t, auth)),
           // A record as its document, read by its page and by a mail that sends it (record-documents.md §5).
           ...ir.pages
             .filter(
