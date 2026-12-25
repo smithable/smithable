@@ -2,7 +2,7 @@
 // (docs/design/languages.md §1). The texts still empty in that language are put into it a
 // part at a time and saved with setTexts as one change, which undo takes back.
 
-import { draftTranslation, type TranslationDraft, type Untranslated } from "@smithable/ai";
+import { costOf, draftTranslation, type TranslationDraft, type Untranslated } from "@smithable/ai";
 import { LANGUAGES, type Language, textPaths, textsToTranslate } from "@smithable/core";
 import { pausedText, providersFor, unsaidLocations } from "./ask.js";
 import type { Io } from "./io.js";
@@ -76,12 +76,13 @@ export async function translate(
   for (const [why, paths] of Object.entries(draft.missing))
     io.out(`Left empty, ${WHY[why as Untranslated]}: ${paths.join(", ")}\n`);
   const last = draft.usage.at(-1);
+  const cost = costOf(draft.usage);
   const trailer = `Smithable-AI: ${JSON.stringify({
     request: `translate ${language}`,
     tier: last?.tier,
     model: last?.model,
     tokens: draft.usage.reduce((n, u) => n + u.inputTokens + u.outputTokens, 0),
-    cost: Number(draft.usage.reduce((n, u) => n + u.cost, 0).toFixed(6)),
+    cost: cost && Number(cost.toFixed(6)),
     currency: last?.currency,
   })}`;
   return withOperationMutation(dir, io, async (root, run) => {
