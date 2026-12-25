@@ -336,9 +336,10 @@ export function landingRoute(
       .add("#/lib/viewer.server", "currentViewer");
     if (code.includes("schema.")) imports.add("#/db/schema", "* as schema");
     if (code.includes("(unlessRefused)")) imports.add("#/kit/access", "unlessRefused");
-    const drizzle = ["and", "asc", "desc", "eq", "inArray", "isNull", "or", "sql"].filter((f) =>
-      new RegExp(`(^|[^.\\w])${f}[(\`]`).test(code),
-    );
+    // Each as it is written in the query: a call, or sql`…` (whose own text may say desc).
+    const drizzle = ["and(", "asc(", "eq(", "inArray(", "isNull(", "or(", "sql`"]
+      .filter((f) => new RegExp(`(^|[^.\\w])${f.replace("(", "\\(")}`).test(code))
+      .map((f) => f.slice(0, -1));
     if (drizzle.length) imports.add("drizzle-orm", ...drizzle);
     rowsFn = `
 /** What the page shows of its records: each section's own rows and no more, as the viewer may read them. */

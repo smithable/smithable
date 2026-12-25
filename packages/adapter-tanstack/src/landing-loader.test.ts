@@ -88,6 +88,8 @@ navigation:
   expect(said).toContain(`"team": await employeeData.list(viewer, undefined, 6, ${order}\`),`);
   const down = route("smithableUx: 0.1\npages:\n  people: { table: { sort: -order } }\n");
   expect(down).toContain(`employeeData.list(viewer, undefined, 6, ${order} desc\`),`);
+  // Only what the query calls: an unused import is an error in the app's type check.
+  expect(down).toContain('import { sql } from "drizzle-orm";');
   expect(said).toContain("line: row.role == null ? undefined : String(row.role),");
   // The look's line shapes the records only: no component prop the kit does not take.
   expect(said).not.toMatch(/\sline=/);
