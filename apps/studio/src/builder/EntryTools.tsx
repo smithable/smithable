@@ -1,6 +1,6 @@
 // What an entry of Behavior can do beyond its settings (docs/design/studio-v3.md §5): a kind of
 // record's records from a file, a page's code made the person's own.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api } from "../api";
 import { useCodeModeOn } from "../code-jump";
 import { CUSTOM_CODE_DOCS } from "../docs";
@@ -16,8 +16,10 @@ import { usePendingEdit } from "./pending-edit";
  */
 export function ImportRecords({ model, run }: { model: string; run: Run }) {
   const [open, setOpen] = useState(false);
-  const [text, setText] = useState<string>();
-  const [preview, setPreview] = useState<{ ok: boolean; output: string }>();
+  // The file as it was checked, with what the check said: Import takes no other.
+  const [checked, setChecked] = useState<{ text: string; ok: boolean; output: string }>();
+  // The file chosen last: a slower check of one before it is not shown.
+  const chosen = useRef(0);
   usePendingEdit(open);
   if (!open)
     return (
@@ -42,33 +44,34 @@ export function ImportRecords({ model, run }: { model: string; run: Run }) {
             const input = e.currentTarget;
             const file = input.files?.[0];
             if (!file) return;
-            const csv = await file.text();
+            const turn = ++chosen.current;
+            setChecked(undefined);
+            const text = await file.text();
             // Read: the same file can be picked again (after fixing it).
             input.value = "";
-            setText(csv);
             const result = await api
-              .operation("importRecords", { model, text: csv, dryRun: true })
+              .operation("importRecords", { model, text, dryRun: true })
               .catch((error: Error) => ({ ok: false, output: error.message }));
-            setPreview({ ok: result.ok, output: result.output.trim() });
+            if (turn === chosen.current)
+              setChecked({ text, ok: result.ok, output: result.output.trim() });
           }}
         />
       </label>
-      {preview && (
+      {checked && (
         <pre
           role="status"
           aria-label="Import preview"
-          className={`max-h-64 overflow-auto rounded border p-2 text-xs whitespace-pre-wrap ${preview.ok ? "border-line bg-panel" : "border-red-200 bg-red-50 text-red-800"}`}
+          className={`max-h-64 overflow-auto rounded border p-2 text-xs whitespace-pre-wrap ${checked.ok ? "border-line bg-panel" : "border-red-200 bg-red-50 text-red-800"}`}
         >
-          {preview.output}
+          {checked.output}
         </pre>
       )}
       <div className="flex gap-2">
         <Button
-          disabled={!text || !preview?.ok}
+          disabled={!checked?.ok}
           onClick={async () => {
-            if (text && (await run("importRecords", { model, text }))) {
-              setText(undefined);
-              setPreview(undefined);
+            if (checked && (await run("importRecords", { model, text: checked.text }))) {
+              setChecked(undefined);
               setOpen(false);
             }
           }}
