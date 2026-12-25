@@ -74,6 +74,9 @@ test("a record paid for when it is made is made unpaid only by the app and those
     w: { paidWhenMade: (label: string) => `${label} is paid for` },
     orderAccess: { write: { roles: ["admin"] } },
     checkReferences: () => {},
+    // Its required values are value-given-runtime.test.ts's.
+    valueGiven: () => {},
+    REQUIRED: {},
   });
   const made = { name: "One", total: 10 };
   for (const viewer of [{ role: "member" }, null])

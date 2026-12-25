@@ -94,3 +94,66 @@ models:
     db.close();
   }
 });
+
+test("an import counts the places and the times the database holds and its own rows", () => {
+  const { ir: spec, diagnostics } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Lab, timezone: Europe/Helsinki }
+models:
+  Item:
+    fields: { name: string!, most: int! = 1 }
+  Loan:
+    trash: true
+    fields: { item: Item!, person: string!, status: { type: out | back, default: out } }
+    capacity: { per: item, max: item.most, where: { status: out } }
+  Vet:
+    fields: { name: string! }
+    schedule: { hours: { mon-fri: "09:00-17:00" }, gap: 10 }
+  Visit:
+    fields: { vet: Vet!, startsAt: datetime!, minutes: int! = 30 }
+    occupies: { resource: vet, starts: startsAt, duration: minutes }
+`,
+  });
+  expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  if (!spec) throw new Error("the fixture spec does not read");
+  const dir = tempDir("import-places-");
+  mkdirSync(join(dir, "data", "db"), { recursive: true });
+  const db = new DatabaseSync(databasePath(dir));
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-25T08:00:00Z"));
+  try {
+    db.exec(`
+      CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT, most INTEGER);
+      CREATE TABLE loans (id INTEGER PRIMARY KEY, item_id INTEGER, person TEXT, status TEXT, deleted_at INTEGER);
+      CREATE TABLE vets (id INTEGER PRIMARY KEY, name TEXT);
+      CREATE TABLE visits (id INTEGER PRIMARY KEY, vet_id INTEGER, starts_at INTEGER, minutes INTEGER);
+      INSERT INTO items VALUES (1, 'Lent', 1), (2, 'Free', 1), (3, 'Two', 2);
+      INSERT INTO loans VALUES (1, 1, 'Ann', 'out', NULL), (2, 2, 'Bo', 'back', NULL), (3, 2, 'Cy', 'out', 5);
+      INSERT INTO vets VALUES (1, 'Jukka'), (2, 'Anna');
+      INSERT INTO visits VALUES (1, 1, ${Date.parse("2027-01-12T08:00:00Z")}, 30);
+    `);
+    const refused = (model: string, text: string) =>
+      prepareImport(
+        dir,
+        { kind: "import-records", model, source: { text }, map: {}, dryRun: true } as never,
+        spec,
+      ).refusals.map((r) => `${r.line} ${r.message}`);
+    // Lent already; the second of two for one place; one that takes none; two where two may.
+    expect(
+      refused(
+        "Loan",
+        "item,person,status\nLent,Di,out\nFree,Ed,\nFree,Flo,out\nFree,Gus,back\nTwo,Hal,out\nTwo,Ida,out\n",
+      ),
+    ).toEqual(["2 No places left in this item.", "4 No places left in this item."]);
+    // 10:00 in Helsinki is held until 10:30 and the gap after it.
+    expect(
+      refused(
+        "Visit",
+        "vet,startsAt\nJukka,2027-01-12T10:30\nJukka,2027-01-12T10:40\nAnna,2027-01-12T10:00\nAnna,2027-01-12T10:15\nAnna,2026-01-12T10:00\nAnna,2026-01-12T10:00\n",
+      ),
+    ).toEqual(["2 This time of the vet is taken.", "5 This time of the vet is taken."]);
+  } finally {
+    clock.mockRestore();
+    db.close();
+  }
+});

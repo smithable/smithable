@@ -29,7 +29,7 @@ import { cardFiles } from "./card.js";
 import { installing as installBecause } from "./change-timing.js";
 import { CUSTOM_CODE, customCodeText, customOutside } from "./custom-code.js";
 import { readGenerationLock, recordedStackPins, stackPinsNotice } from "./generation-lock.js";
-import { handEdits } from "./hand-edits.js";
+import { handEdits, keepsPayments } from "./hand-edits.js";
 import { exec, execQuiet, type Io, lap, note, tool } from "./io.js";
 import { looseColumns } from "./loose-columns.js";
 import { runtimeUpgradeInstruction, templateKitRevision } from "./maintenance.js";
@@ -173,6 +173,7 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
     auth,
     ...(plugins?.length ? { plugins } : {}),
     customPages: customPages(dir),
+    ...(keepsPayments(dir) ? { keepsPayments: true } : {}),
     sectionLoads: sectionLoads(dir),
     cardFiles: cardFiles(dir, content ?? {}),
     ...(content ? { content: taggedContent(dir, content) } : {}),

@@ -23,11 +23,19 @@ import {
   type Options,
   textMarker,
 } from "./model";
+import { newOnce, type Once } from "./once";
 import { PictureDialog } from "./PictureDialog";
-import { refusalText } from "./refusal";
+import { problemText, refusalText, wrongFields } from "./refusal";
 import { WINDOW_FIELDS, windowLine } from "./show-window";
 import { type InUse, inUseFacts, TogetherDialog } from "./Together";
 import { w } from "./words";
+
+/**
+ * The rows edited in place on a form's page (InlineRows.tsx). Each says whether something in it is
+ * not saved, and saves it when asked: whether that went through. The form asks them before it
+ * saves and before the page is left.
+ */
+export type RowsBeside = Set<{ unsaved: () => boolean; save: () => Promise<boolean> }>;
 
 interface ModelFormProps<S extends z.ZodType> {
   ui: ModelUi;
@@ -42,7 +50,8 @@ interface ModelFormProps<S extends z.ZodType> {
   submitLabel: string;
   /** Long record editors keep Save in view; a form embedded in a page keeps its natural order. */
   stickyActions?: boolean;
-  onSubmit: (values: z.output<S>) => Promise<unknown>;
+  /** `once` names this submission: the headers of the call that makes a record (once.ts). */
+  onSubmit: (values: z.output<S>, once: Once) => Promise<unknown>;
   onCancel?: () => void;
   /** The cancel button's text, e.g. "Back" in a step of an onboarding. */
   cancelLabel?: string;
@@ -59,6 +68,8 @@ interface ModelFormProps<S extends z.ZodType> {
    * can be older than what is stored, and a save from it would be refused as changed since).
    */
   hold?: boolean;
+  /** The rows edited in place on the same page: a save and leaving wait for them. */
+  rows?: RowsBeside;
   /** On the read-only view, the record's first picture field large: aside the fields or on top. */
   pictures?: "aside" | "top";
   /**
@@ -127,9 +138,15 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
   const [start, setStart] = useState(inputs);
   const leaving = useRef(false);
   const dirty = !readOnly && Object.keys(inputs).some((k) => inputs[k] !== start[k]);
+  /** Saves what is written in the page's rows; whether nothing in them is left unsaved. */
+  const rowsSaved = async () => {
+    const all = await Promise.all([...(props.rows ?? [])].map((row) => row.save()));
+    return all.every(Boolean);
+  };
   const blocker = useBlocker({
-    shouldBlockFn: () => dirty && !leaving.current,
-    enableBeforeUnload: () => dirty && !leaving.current,
+    shouldBlockFn: async () => !leaving.current && (dirty || !(await rowsSaved())),
+    enableBeforeUnload: () =>
+      !leaving.current && (dirty || [...(props.rows ?? [])].some((row) => row.unsaved())),
     withResolver: true,
   });
   // Computed fields follow what has been entered so far.
@@ -169,6 +186,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
   // phone list and in the table), and a label must reach its own field.
   const formId = useId();
   const deleteButton = useRef<HTMLButtonElement>(null);
+  const once = useRef<Once>(undefined);
   const recordName = initial?.[ui.titleField];
 
   // Required while the values fit the field's condition (record-rules.md §3).
@@ -184,7 +202,11 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
       for (const issue of result.error.issues) {
         const field = ui.fields.find((f) => f.name === issue.path[0]);
         if (field && !messages[field.name])
-          messages[field.name] = friendly(field, issue, values[field.name]);
+          messages[field.name] = problemText(
+            issue,
+            field.kind,
+            values[field.name] === null || values[field.name] === undefined,
+          );
       }
     for (const field of ui.fields) {
       const value = values[field.name];
@@ -207,6 +229,14 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
     const wrong = ui.fields.filter((f) => messages[f.name]).map((f) => f.name);
     setSummary(wrong);
     if (ok && result.success) {
+      // A row that cannot be saved says why; the form is not saved without it, and stays.
+      if (props.rows?.size) {
+        setBusy(true);
+        const saved = await rowsSaved();
+        setBusy(false);
+        setFailure(saved ? undefined : w.rowNotSaved);
+        if (!saved) return;
+      }
       // A change that tells people asks first (A 134).
       const tell = initial && tellsOf(result.data as Record<string, unknown>);
       if (tell) {
@@ -223,11 +253,16 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
   async function save(values: z.output<S>) {
     if (hold) return;
     leaving.current = true;
-    const saved = await run(() => onSubmit(values));
+    once.current ??= newOnce();
+    const sent = once.current;
+    const saved = await run(() => onSubmit(values, sent));
     // A form that stays after its save (a dialog's, a page that does not move on) guards again,
     // from what was saved.
     leaving.current = false;
-    if (saved) setStart(inputs);
+    if (saved) {
+      setStart(inputs);
+      once.current = undefined;
+    }
   }
 
   /** What a save would tell people: the fields it changes and how many records hear of it. */
@@ -296,11 +331,13 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
       const facts = inUseFacts(error);
       if (facts) setInUse(facts);
       else setFailure(failureMessage(ui, error, app.timeZone));
-      // A value another record has: its field says so too, as a required one left empty does.
-      const taken = takenField(ui, error);
-      if (taken) {
-        setErrors((before) => ({ ...before, [taken.name]: w.alreadyHas(ui.label, taken.label) }));
-        document.getElementById(`${formId}field-${taken.name}`)?.focus();
+      // What is wrong with a field (another record has its value): the field says so too, as a
+      // required one left empty does.
+      const wrong = wrongFields(ui.fields, error, ui.label);
+      const first = Object.keys(wrong)[0];
+      if (first) {
+        setErrors((before) => ({ ...before, ...wrong }));
+        document.getElementById(`${formId}field-${first}`)?.focus();
       }
       return false;
     } finally {
@@ -817,34 +854,14 @@ function LeaveDialog({ onStay, onLeave }: { onStay: () => void; onLeave: () => v
   );
 }
 
-/** A message a non-developer understands, instead of Zod's technical text. */
-function friendly(field: FieldUi, issue: z.core.$ZodIssue, value: unknown): string {
-  if (value === null || value === undefined) return w.required;
-  if (issue.code !== "invalid_type") return issue.message;
-  switch (field.kind) {
-    case "int":
-      return w.enterWholeNumber;
-    case "decimal":
-    case "money":
-      return w.enterNumber;
-    case "date":
-      return w.enterValidDate;
-    case "datetime":
-      return w.enterValidDateTime;
-    default:
-      return issue.message;
-  }
-}
-
-/** The field whose value another record has, from a "taken:<column>" refusal. */
-function takenField(ui: ModelUi, error: unknown) {
-  const column = /^taken:(\w+)$/.exec(error instanceof Error ? error.message : "")?.[1];
-  return ui.fields.find((f) => f.name.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`) === column);
-}
-
 /** Explains server errors (refusal.ts): a unique field taken, a record in use, a booking full. */
 function failureMessage(ui: ModelUi, error: unknown, timeZone?: string): string {
-  return refusalText(error, w.tryAgain, { label: ui.label, fields: ui.fields, timeZone });
+  return refusalText(error, w.tryAgain, {
+    label: ui.label,
+    fields: ui.fields,
+    timeZone,
+    changes: true,
+  });
 }
 
 /** Form inputs for a record being edited, or for a new one: defaults, including formula defaults. */

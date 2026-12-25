@@ -1,8 +1,9 @@
 // Smithable app kit: a list of related records edited in place on their parent's page
 // (`record.lists: { lines: inline }`): a row per record with its fields as inputs, computed
 // fields shown, an empty row at the end to add one. Each row saves on its own, through the
-// related model's own create, change and delete, when the focus leaves it or on Enter.
-import { useId, useState } from "react";
+// related model's own create, change and delete, when the focus leaves it or on Enter. A row that
+// could not be saved keeps what was written and says what is wrong, and the page's form waits for it.
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import {
   Table,
@@ -14,12 +15,17 @@ import {
 } from "#/components/ui/table";
 import { FieldInput } from "./FieldInput";
 import { displayValue, formatValue, fromInput, toInput } from "./format";
+import type { RowsBeside } from "./ModelForm";
 import type { AppUi, FieldUi, Options, RecordUi, Row } from "./model";
-import { refusalText } from "./refusal";
+import { newOnce, type Once } from "./once";
+import { refusalText, wrongFields } from "./refusal";
 import { w } from "./words";
 
 type Inputs = Record<string, string | boolean>;
 type Values = Record<string, unknown>;
+
+/** The page's rows, for its form and its lists to share (ModelForm's `rows`). */
+export const useRows = (): RowsBeside => useState<RowsBeside>(() => new Set())[0];
 
 export function InlineRows({
   ui,
@@ -32,6 +38,7 @@ export function InlineRows({
   remove,
   options,
   sum,
+  beside,
 }: {
   // biome-ignore lint/suspicious/noExplicitAny: the related model's rows, of whichever model
   ui: RecordUi<any>;
@@ -41,13 +48,15 @@ export function InlineRows({
   fields: string[];
   /** The related record's name, lowercase: "invoice line". */
   label: string;
-  create?: (values: Values) => Promise<void>;
+  create?: (values: Values, once: Once) => Promise<void>;
   update?: (id: number, values: Values) => Promise<void>;
   remove?: (id: number) => Promise<void>;
   /** The choices for the rows' references. */
   options?: Options;
   /** The parent's own total of these rows, shown under them. */
   sum?: { label: string; value: string };
+  /** The page's rows (useRows), which its form asks before it saves and before the page is left. */
+  beside?: RowsBeside;
 }) {
   const shown = fields
     .map((name) => ui.fields.find((f) => f.name === name))
@@ -89,6 +98,7 @@ export function InlineRows({
               app={app}
               label={label}
               options={options}
+              beside={beside}
               save={editable && update ? (values) => update(row.id, values) : undefined}
               remove={editable && remove ? () => remove(row.id) : undefined}
             />
@@ -100,6 +110,7 @@ export function InlineRows({
               app={app}
               label={label}
               options={options}
+              beside={beside}
               save={create}
               hasRemove={Boolean(remove)}
             />
@@ -133,16 +144,18 @@ function InlineRow({
   remove,
   hasRemove,
   options,
+  beside,
 }: {
   row?: Row;
   fields: FieldUi[];
   app: AppUi;
   label: string;
-  save?: (values: Values) => Promise<void>;
+  save?: (values: Values, once: Once) => Promise<void>;
   remove?: () => Promise<void>;
   /** The empty row keeps the remove column's place. */
   hasRemove?: boolean;
   options?: Options;
+  beside?: RowsBeside;
 }) {
   // The row's own: two lists on a page may show the same record, and each has an empty row.
   const id = useId();
@@ -157,13 +170,40 @@ function InlineRow({
   const [saved, setSaved] = useState<Inputs>(start);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const changed = JSON.stringify(inputs) !== JSON.stringify(saved);
-  const commit = async () => {
-    if (!save || !changed || busy) return;
-    // The empty row adds a record once something is written in it.
-    if (!row && Object.values(inputs).every((v) => v === "" || v === false)) return;
+  const first = fields.find((f) => !f.computed)?.name ?? "";
+  /** The fields the last save found wrong. */
+  const [wrong, setWrong] = useState<string[]>([]);
+  // The empty row adds a record once something is written in it.
+  const unsaved =
+    Boolean(save) &&
+    JSON.stringify(inputs) !== JSON.stringify(saved) &&
+    (Boolean(row) || Object.values(inputs).some((v) => v !== "" && v !== false));
+  const saving = useRef<Promise<string | undefined>>(undefined);
+  // A new row whose save got no answer may be there already: only the person sends it again, by
+  // Enter or by changing it, never the focus or the form.
+  const unanswered = useRef(false);
+  const once = useRef<Once>(undefined);
+  /** Saves what is written, once: nothing when it went through, else the field to mend. */
+  const commit = (asked = false): Promise<string | undefined> => {
+    if (saving.current) return saving.current;
+    if (unanswered.current && unsaved && !asked) return Promise.resolve(first);
+    if (!unsaved) {
+      // Put back as it was: there is nothing left to mend.
+      setError(undefined);
+      setWrong([]);
+      return Promise.resolve(undefined);
+    }
+    saving.current = send().finally(() => {
+      saving.current = undefined;
+    });
+    return saving.current;
+  };
+  const send = async () => {
+    if (!save) return;
     setBusy(true);
     setError(undefined);
+    setWrong([]);
+    once.current ??= newOnce();
     try {
       await save(
         Object.fromEntries(
@@ -171,15 +211,41 @@ function InlineRow({
             .filter((f) => !f.computed)
             .map((f) => [f.name, fromInput(f, inputs[f.name] ?? "", app.timeZone)]),
         ),
+        once.current,
       );
+      once.current = undefined;
       if (row) setSaved(inputs);
       else setInputs(start());
     } catch (e) {
-      setError(refusalText(e, w.tryAgain, { label, fields, timeZone: app.timeZone }));
+      const names = Object.keys(wrongFields(fields, e, label));
+      setError(
+        refusalText(e, w.tryAgain, { label, fields, timeZone: app.timeZone, changes: true }),
+      );
+      setWrong(names);
+      unanswered.current = !row && e instanceof TypeError;
+      return names[0] ?? first;
     } finally {
       setBusy(false);
     }
   };
+  // The row as it is now, for the page's form to ask.
+  const now = useRef({ unsaved, commit });
+  now.current = { unsaved, commit };
+  useEffect(() => {
+    if (!beside) return;
+    const held = {
+      unsaved: () => now.current.unsaved,
+      save: async () => {
+        const mend = await now.current.commit();
+        if (mend !== undefined) document.getElementById(`${id}-${mend}`)?.focus();
+        return mend === undefined;
+      },
+    };
+    beside.add(held);
+    return () => {
+      beside.delete(held);
+    };
+  }, [beside, id]);
   const name = row ? String(row[fields[0]?.name ?? "id"] ?? row.id) : w.newOne(label);
   return (
     <>
@@ -195,7 +261,7 @@ function InlineRow({
           if (e.key !== "Enter" || e.defaultPrevented) return;
           if (["TEXTAREA", "BUTTON"].includes((e.target as HTMLElement).tagName)) return;
           e.preventDefault();
-          void commit();
+          void commit(true);
         }}
       >
         {fields.map((f) => (
@@ -220,11 +286,14 @@ function InlineRow({
                   field={f}
                   id={`${id}-${f.name}`}
                   value={inputs[f.name] ?? ""}
-                  invalid={Boolean(error)}
+                  invalid={wrong.includes(f.name)}
                   options={options}
                   currency={app.currency}
                   timeZone={app.timeZone}
-                  onChange={(value) => setInputs((now) => ({ ...now, [f.name]: value }))}
+                  onChange={(value) => {
+                    unanswered.current = false;
+                    setInputs((now) => ({ ...now, [f.name]: value }));
+                  }}
                 />
               </>
             ) : row ? (

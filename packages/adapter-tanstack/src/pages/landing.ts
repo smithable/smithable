@@ -54,6 +54,7 @@ import {
   literal,
   modelNamed,
   names,
+  said,
   type Texts,
   titleField,
 } from "../shared.js";
@@ -222,9 +223,15 @@ export function landingRoute(
   /** A hero's or call to action's button: its page or part, else the start, else (see above) the page's own form. */
   const heroLink = (section: LandingSection, label: string | undefined) => {
     const part = partOf(section.button, section.buttonSection);
-    if (part) return link(part.page.route, label ?? "Get started", false, part.hash);
+    /** Its own label, else the app's words. */
+    const to = (route: string | undefined, hash?: string) => {
+      if (label !== undefined) return link(route, label, false, hash);
+      imports.add("#/kit/words", "w");
+      return link(route, "w.getStarted", true, hash);
+    };
+    if (part) return to(part.page.route, part.hash);
     const own = routeOf(section.button);
-    if (own || !visitorForm) return link(own ?? start, label ?? "Get started");
+    if (own || !visitorForm) return to(own ?? start);
     const parts = partSections(page);
     const form = parts.find((s) => s.kind === "contact" && s.form);
     const hash = form ? sectionAnchor(parts, form) : "contact";
@@ -643,7 +650,7 @@ ${values.join("\n")}
         // same address state, offering only what that page reads (its search, its choice filters).
         const searchLabels = (listPage?.search ?? []).map((name) => {
           const f = model.fields.find((x) => x.name === name);
-          return (f ? (t.field(model, f).label ?? humanize(f.name)) : name).toLowerCase();
+          return said(t, f ? (t.field(model, f).label ?? humanize(f.name)) : name);
         });
         const chips = (section.filters ?? []).flatMap((name) => {
           const f = model.fields.find((x) => x.name === name);
@@ -667,8 +674,8 @@ ${values.join("\n")}
                 ...(section.search && searchLabels.length
                   ? {
                       search: {
-                        label: `Search ${n.pluralLabel.toLowerCase()}`,
-                        placeholder: `Search by ${searchLabels.length > 1 ? `${searchLabels.slice(0, -1).join(", ")} or ${searchLabels.at(-1)}` : searchLabels[0]}`,
+                        label: code(`w.searchThe(${n.ui}.pluralLabel)`),
+                        placeholder: code(`w.searchBy([${searchLabels.join(", ")}])`),
                       },
                     }
                   : {}),
@@ -681,7 +688,8 @@ ${values.join("\n")}
             ? listPage.route
             : undefined;
         // The badge's words and the plural title as the model's module has them.
-        if (choice || !own.title) imports.add(n.module, n.ui);
+        if (choice || !own.title || door?.search) imports.add(n.module, n.ui);
+        if (door?.search) imports.add("#/kit/words", "w", ...(t.translated ? ["tx"] : []));
         // The badge's color by meaning, as in the model's tables.
         const tones =
           choice &&
@@ -795,6 +803,7 @@ ${values.join("\n")}
         ];
         imports.add(n.module, n.create).add(`${n.module}.schema`, n.schema).add(n.module, n.ui);
         imports.add("#/generated/app", "app").add("#/kit/ModelForm", "ModelForm");
+        if (!own.button) imports.add("#/kit/words", "w");
         return [
           `${open("Contact")}${props}
           form={(sent, human) => (
@@ -808,9 +817,9 @@ ${values.join("\n")}
                   : ""
               }
               stickyActions={false}
-              submitLabel=${attr(own.button ?? "Send")}
-              onSubmit={async (values) => {
-                if (human()) await ${n.create}({ data: values });
+              submitLabel=${own.button ? attr(own.button) : "{w.send}"}
+              onSubmit={async (values, once) => {
+                if (human()) await ${n.create}({ data: values, headers: once });
                 sent();
               }}
             />
@@ -912,9 +921,10 @@ ${values.join("\n")}
       }
       case "callToAction":
         imports.add("#/kit/Landing", "CallToAction");
+        if (!own.title) imports.add("#/kit/words", "w");
         return [
           `${open("CallToAction")}
-          title=${attr(own.title ?? "Ready to get started?")}${
+          title=${own.title ? attr(own.title) : "{w.readyToStart}"}${
             own.text
               ? `
           text=${attr(own.text)}`
@@ -937,6 +947,7 @@ ${values.join("\n")}
         // A page kind's own part is the kind's page itself.
         if (!kit) return [];
         imports.add("#/kit/Landing", kit);
+        if (kit === "Pricing") imports.add("#/kit/words", "w");
         const heading = own.title
           ? `
           title=${attr(own.title)}`
@@ -949,7 +960,7 @@ ${values.join("\n")}
           ? [
               `${open("Pricing")}${heading}${lead}
           plans={${items(section.name)}}
-          link=${link(start, "Get started")}
+          link=${link(start, "w.getStarted", true)}
         />`,
             ]
           : [

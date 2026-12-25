@@ -200,7 +200,7 @@ describe("the support portal: an owner by address, and reading through a referen
       'export const messageOurs: string[] = ["admin", "agent"];',
     );
     expect(app.file("src/routes/cases/$id.tsx")).toContain(
-      'await createMessage({ data: { content: text, supportCaseId: row.id, sender: viewer && messageOurs.includes(viewer.role) ? "agent" : "customer" } as never });',
+      'await createMessage({ data: { content: text, supportCaseId: row.id, sender: viewer && messageOurs.includes(viewer.role) ? "agent" : "customer" } as never, headers: once });',
     );
     expect(messages).toContain('if (!ours(viewer)) values = { ...values, sender: "customer" };');
     expect(messages).toContain(`    if (!ours(viewer)) {

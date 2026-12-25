@@ -5,7 +5,13 @@ import { afterEach, expect, test, vi } from "vitest";
 type Props = Record<string, unknown>;
 type Element = { type: unknown; props: Props; key?: unknown };
 type Drawn = { type: string; props: Props; parent?: Drawn; children: Drawn[] };
-const hooks = vi.hoisted(() => ({ values: new Map<string, unknown>(), at: "", cursor: 0 }));
+type Blocker = { shouldBlockFn: () => Promise<boolean>; enableBeforeUnload: () => boolean };
+const hooks = vi.hoisted(() => ({
+  values: new Map<string, unknown>(),
+  at: "",
+  cursor: 0,
+  blocker: undefined as Blocker | undefined,
+}));
 
 vi.mock("react", () => {
   function useState(initial?: unknown) {
@@ -23,19 +29,33 @@ vi.mock("react", () => {
     useState,
     useRef: (initial: unknown) => useState(() => ({ current: initial }))[0],
     useId: () => `${hooks.at}#${hooks.cursor++}`,
-    // Only a search on the server has an effect here, and these lists have none.
-    useEffect() {},
+    // Run once: what a row or a form does when it is first shown.
+    useEffect: (effect: () => unknown) => void useState(effect),
   };
 });
 
 const element = (type: unknown, props: Props, key?: unknown) => ({ type, props, key });
 vi.mock("react/jsx-runtime", () => ({ jsx: element, jsxs: element, Fragment: "fragment" }));
 vi.mock("react/jsx-dev-runtime", () => ({ jsxDEV: element, Fragment: "fragment" }));
-vi.mock("lucide-react", () => ({ ChevronDown: "i", X: "i" }));
+vi.mock("lucide-react", () =>
+  Object.fromEntries(
+    "Calculator ChevronDown ChevronLeft ChevronRight CircleAlert ImageIcon X"
+      .split(" ")
+      .map((name) => [name, "i"]),
+  ),
+);
+vi.mock("@tanstack/react-router", () => ({
+  useBlocker: (blocker: Blocker) => {
+    hooks.blocker = blocker;
+    return { status: "idle" };
+  },
+}));
 vi.mock("#/components/ui/button", () => ({ Button: "button" }));
+vi.mock("#/components/ui/card", () => ({ Card: "section" }));
 vi.mock("#/components/ui/input", () => ({
   Checkbox: "input",
   Input: "input",
+  Label: "label",
   NativeSelect: "select",
   Textarea: "textarea",
   fieldClassName: "",
@@ -70,6 +90,12 @@ function drawInto(parent: Drawn, node: unknown, at: string): void {
   drawInto(drawn, props.children, `${at}/${String(type)}`);
 }
 
+/** What stands under a node, as it reads. */
+const text = (node: unknown): string => {
+  if (Array.isArray(node)) return node.map(text).join("");
+  if (typeof node === "object" && node) return text((node as Element).props?.children);
+  return typeof node === "string" || typeof node === "number" ? String(node) : "";
+};
 const all = (node: Drawn, filter: (d: Drawn) => boolean): Drawn[] => [
   ...(filter(node) ? [node] : []),
   ...node.children.flatMap((child) => all(child, filter)),
@@ -98,7 +124,10 @@ function pressEnter(target: Drawn) {
   }
 }
 
-afterEach(() => hooks.values.clear());
+afterEach(() => {
+  hooks.values.clear();
+  vi.unstubAllGlobals();
+});
 
 const quantity = { name: "quantity", label: "Quantity", kind: "int" };
 const product = { name: "product", label: "Product", kind: "relation" };
@@ -176,7 +205,12 @@ test.each([
   expect(saved(list)).not.toHaveBeenCalled();
   expect(list.field(part, "product").props.value).toBe("Table");
   pressEnter(list.field(part, "product"));
-  expect(saved(list)).toHaveBeenCalledExactlyOnceWith(...by, { quantity: 3, product: 2 });
+  expect(saved(list)).toHaveBeenCalledExactlyOnceWith(
+    ...by,
+    { quantity: 3, product: 2 },
+    // A new row also names its submission (once.ts).
+    ...(part === "new-row" ? [expect.anything()] : []),
+  );
 });
 
 test("Enter on the remove button removes the row and saves nothing", async () => {
@@ -199,4 +233,167 @@ test("two lists on a page share no id, and each label leads to the field in its 
     const cell = label.parent as Drawn;
     expect(one(cell, (d) => d.type === "input").props.id).toBe(label.props.htmlFor);
   }
+});
+
+/** An order's page: its form over its lines, and what the server says of a line without a number. */
+async function orderPage() {
+  const rowsPath: string = "../templates/src/kit/InlineRows.tsx";
+  const formPath: string = "../templates/src/kit/ModelForm.tsx";
+  const { InlineRows } = await import(rowsPath);
+  const { ModelForm } = await import(formPath);
+  const focus = vi.fn();
+  vi.stubGlobal("document", { getElementById: (id: string) => ({ focus: () => focus(id) }) });
+  const problem = { expected: "number", code: "invalid_type", path: ["values", "quantity"] };
+  const save = vi.fn(async (_id: number, values: Props) => {
+    const received = values.quantity === null ? "null" : "NaN";
+    if (!Number.isFinite(values.quantity))
+      throw new Error(
+        JSON.stringify([
+          { ...problem, message: `Invalid input: expected number, received ${received}` },
+        ]),
+      );
+  });
+  const create = vi.fn((values: Props) => save(0, values));
+  const onSubmit = vi.fn(async () => {});
+  const beside = new Set();
+  const app = { timeZone: "UTC" };
+  const note = { name: "note", label: "Note", kind: "string", get: (row: Props) => row.note };
+  const page = [
+    element(ModelForm, {
+      ui: { model: "Order", label: "Order", titleField: "note", fields: [note] },
+      app,
+      schema: { safeParse: (data: unknown) => ({ success: true, data }) },
+      initial: { id: 1, note: "a" },
+      submitLabel: "Save",
+      rows: beside,
+      onSubmit,
+    }),
+    element(InlineRows, {
+      ui: { fields: [quantity, product] },
+      app,
+      rows: [{ id: 7, quantity: 1, product: 1, updatedAt: "then" }],
+      fields: ["quantity", "product"],
+      label: "line",
+      create,
+      update: save,
+      options,
+      beside,
+    }),
+  ];
+  const draw = () => {
+    const root: Drawn = { type: "main", props: {}, children: [] };
+    drawInto(root, page, "page");
+    return root;
+  };
+  const field = (part: string, name: string) =>
+    one(
+      one(
+        one(draw(), (d) => d.props["data-part"] === part),
+        (d) => d.props["data-field"] === name && d.type === "td",
+      ),
+      (d) => d.type === "input",
+    );
+  return {
+    draw,
+    field,
+    type: (part: string, name: string, value: string) =>
+      (field(part, name).props.onChange as (e: unknown) => void)({ target: { value } }),
+    pick(part: string, name: string, value: string) {
+      this.type(part, name, value);
+      pressEnter(field(part, name));
+    },
+    leaveRow: (part: string) =>
+      (one(draw(), (d) => d.props["data-part"] === part).props.onBlur as (e: unknown) => void)({
+        currentTarget: { contains: () => false },
+      }),
+    alerts: () => all(draw(), (d) => d.props.role === "alert").map((d) => text(d.props.children)),
+    submit: () =>
+      (one(draw(), (d) => d.type === "form").props.onSubmit as (e: unknown) => Promise<void>)({
+        preventDefault() {},
+      }),
+    held: () => {
+      draw();
+      return (hooks.blocker as Blocker).shouldBlockFn();
+    },
+    asksOnClose: () => {
+      draw();
+      return (hooks.blocker as Blocker).enableBeforeUnload();
+    },
+    save,
+    create,
+    onSubmit,
+    focus,
+  };
+}
+
+test.each([
+  { part: "row", typed: "abc", says: "Quantity: Enter a whole number" },
+  { part: "new-row", typed: "", says: "Quantity: Required" },
+])("a $part that cannot be saved is kept, says why and holds the page", async (at) => {
+  const page = await orderPage();
+  page.type(at.part, "quantity", at.typed);
+  if (at.part === "new-row") page.pick(at.part, "product", "Table");
+  page.leaveRow(at.part);
+  await vi.waitFor(() => expect(page.alerts()).toEqual([at.says]));
+  // Only the field to mend is marked, and what was written stands.
+  expect(page.field(at.part, "quantity").props["aria-invalid"]).toBe(true);
+  expect(page.field(at.part, "product").props["aria-invalid"]).toBeUndefined();
+  expect(page.field(at.part, "quantity").props.value).toBe(at.typed);
+
+  await page.submit();
+  expect(page.onSubmit).not.toHaveBeenCalled();
+  expect(page.alerts()).toContain(at.says);
+  expect(page.alerts().join(" ")).toContain("A line on this page is not saved yet.");
+  expect(page.focus).toHaveBeenLastCalledWith(page.field(at.part, "quantity").props.id);
+  expect(page.asksOnClose()).toBe(true);
+  expect(await page.held()).toBe(true);
+
+  // Mended, the line is saved with the form, and the page may be left.
+  page.type(at.part, "quantity", "4");
+  await page.submit();
+  expect(page.onSubmit).toHaveBeenCalledTimes(1);
+  expect(page.alerts()).toEqual([]);
+  expect(page.asksOnClose()).toBe(false);
+  expect(await page.held()).toBe(false);
+});
+
+test("a new line whose save got no answer is sent again only by the person", async () => {
+  const page = await orderPage();
+  page.save.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  page.type("new-row", "quantity", "3");
+  page.leaveRow("new-row");
+  const said = "No answer came, so it may have gone through. Look before you try again.";
+  await vi.waitFor(() => expect(page.alerts()).toEqual([said]));
+  // Neither the focus leaving it nor the form's Save adds it once more.
+  page.leaveRow("new-row");
+  await page.submit();
+  expect(page.create).toHaveBeenCalledTimes(1);
+  expect(page.onSubmit).not.toHaveBeenCalled();
+  pressEnter(page.field("new-row", "quantity"));
+  await vi.waitFor(() => expect(page.field("new-row", "quantity").props.value).toBe(""));
+  expect(page.create).toHaveBeenCalledTimes(2);
+  // Both are the same submission to the server (once.ts); the next line is another.
+  page.type("new-row", "quantity", "3");
+  page.leaveRow("new-row");
+  await vi.waitFor(() => expect(page.create).toHaveBeenCalledTimes(3));
+  const [lost, again, next] = page.create.mock.calls.map((call) => (call as unknown[])[1]);
+  expect(again).toEqual(lost);
+  expect(next).not.toEqual(lost);
+});
+
+test("leaving the page waits for a line being saved, and saves it once", async () => {
+  const page = await orderPage();
+  let done = () => {};
+  page.save.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        done = resolve;
+      }),
+  );
+  page.type("row", "quantity", "3");
+  page.leaveRow("row");
+  const held = page.held();
+  done();
+  expect(await held).toBe(false);
+  expect(page.save).toHaveBeenCalledTimes(1);
 });

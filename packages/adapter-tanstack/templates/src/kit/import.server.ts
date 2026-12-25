@@ -13,7 +13,7 @@ import { db } from "#/db";
 import { auditLog } from "#/db/schema";
 import { AccessDenied, allows, Conflict, type Rule, type Viewer } from "./access";
 import { audit } from "./audit.server";
-import { convertCell, type ImportRefusal, type Lookup, planImport } from "./import";
+import { convertCell, type ImportRefusal, type Lookup, otherOrder, planImport } from "./import";
 import { log } from "./log.server";
 import { mailMode } from "./mail";
 import type { ModelUi } from "./model";
@@ -29,6 +29,8 @@ const DIGEST_KEY = randomBytes(32);
 export interface ImportAnswer {
   columns: { column: string; field: string }[];
   ignored: string[];
+  /** Columns of fields the app works out itself, left out. */
+  workedOut: string[];
   refusals: ImportRefusal[];
   /** The field each column fills, by its place in the file, or null where it is left out. */
   mapping: (string | null)[];
@@ -97,14 +99,15 @@ export async function importRows(o: {
   const answer: ImportAnswer = {
     columns: plan.columns.map((c) => ({ column: c.column, field: c.field.label })),
     ignored: plan.ignored,
-    refusals: [...plan.refusals],
+    workedOut: plan.workedOut,
+    refusals: [...plan.refusals, ...otherOrder(plan.columns, lines)],
     mapping: plan.mapping,
     ...(o.dryRun ? { digest } : {}),
     count: 0,
   };
   const mail = mailMode();
   if (mail) answer.mail = mail;
-  if (plan.refusals.length) return answer;
+  if (answer.refusals.length) return answer;
   // The import goes in as previewed, or not at all: a choice of columns needs the preview's digest.
   const sent = Buffer.from(o.digest ?? "");
   if (
@@ -126,7 +129,10 @@ export async function importRows(o: {
       const converted = convertCell(field, cells[at] ?? "", lookup, o.timeZone);
       if ("problem" in converted) problems.push({ line, column: name, message: converted.problem });
       // An empty cell leaves the field to its default.
-      else if (converted.value !== null || field.default === undefined)
+      else if (
+        converted.value !== null ||
+        !(field.default !== undefined || o.ui.defaults?.[field.name])
+      )
         values[field.name] = converted.value;
     }
     if (!problems.length) {
