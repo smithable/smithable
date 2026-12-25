@@ -6,6 +6,7 @@
 import {
   type AssistantCaller,
   assistantOffer,
+  humanize,
   kebab,
   type PageIR,
   type PatternOf,
@@ -272,7 +273,7 @@ import { and, desc, eq, gte, lt${targets.length ? ", sql" : ""} } from "drizzle-
 import { z } from "zod";
 import { db } from "#/db";
 import { auditLog } from "#/db/schema";
-import { describeActivity, LABELS } from "#/generated/activity.server";
+import { describeActivity, did, LABELS } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess } from "#/generated/pages";
 import { AccessDenied } from "#/kit/access";
@@ -323,7 +324,7 @@ const getActivity = createServerFn()
     // Undo is the importer's, and here only for the models a list page imports into (an API
     // import is taken back through the API).
     const lines = described.lines.map(({ undo, ...line }) => (undo && undo.who === viewer.id && (${JSON.stringify(imports.map((m) => m.name))} as string[]).includes(undo.model) ? { ...line, undo: { model: undo.model, id: undo.id } } : line));
-    const actions = db.selectDistinct({ action: auditLog.action }).from(auditLog).all().map((a) => a.action).sort();
+    const actions = db.selectDistinct({ name: auditLog.action }).from(auditLog).all().map(({ name }) => ({ name, label: did(name) })).sort((a, b) => a.label.localeCompare(b.label));
     // The models by label, for the filter (the labels live on the server with the lines).
     const models = Object.entries(LABELS).map(([name, label]) => ({ name, label }));
     return { lines, people, actions, models${targets.length ? ", waiting: data.target ? waitingCalls(data.target) : 0" : ""} };
@@ -421,6 +422,14 @@ export function activityModule({ ir, t }: Pick<GenContext, "ir" | "t">, keys: bo
     title: titleField(model),
   }));
   const mails = outgoingOf(ir).length > 0 || keepsContact(ir);
+  // The actions the content file words; the others are their names in words.
+  const labels = [...new Set(ir.actions.map((a) => a.name))].flatMap((name) => {
+    const label = t.action({ name });
+    if (label === humanize(name)) return [];
+    return [
+      `${JSON.stringify(name)}: ${t.translated ? `tx(${JSON.stringify(label)})` : JSON.stringify(label)}`,
+    ];
+  });
   // A model named by one column is read with a select; one named by parts, by its function.
   const plain = models.some(({ model }) => !composedName(model));
   return `${HEADER}${plain ? 'import { inArray } from "drizzle-orm";\n' : ""}import { db } from "#/db";
@@ -428,10 +437,14 @@ import { ${["auditLog", "user", ...(keys ? ["apiKey"] : [])].sort().join(", ")} 
 ${plain ? `${SCHEMA_IMPORT}\n` : ""}${models.map(({ n }) => `import { ${n.ui} } from "${n.module}";\n`).join("")}${models
   .filter(({ model }) => composedName(model))
   .map(({ model, n }) => `import { ${nameFunction(model)} } from "${n.module}.name";\n`)
-  .join("")}import { w } from "#/kit/words";
+  .join("")}import { didText } from "#/kit/format";
+import { ${t.translated ? "tx, " : ""}w } from "#/kit/words";
 
 /** Each model's label, for the filter and the lines. */
 export const LABELS: Record<string, string> = ${literal(Object.fromEntries(models.map(({ model, n }) => [model.name, code(`${n.ui}.label`)])))};
+
+/** What was done, as people read it: an action by its button's label, an event in the app's words. */
+export const did = (action: string) => didText(action${labels.length ? `, { ${labels.join(", ")} }` : ""});
 
 /** The rows of the activity log, described; the people, for the filter. */
 export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
@@ -497,8 +510,8 @@ ${
     return {
       id: r.id,
       at: r.at,
-      who: r.who === "visitor" || r.who === "the app" ? r.who : (removedUser(r.who) ?? r.who),
-      action: r.action,
+      who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : removedUser(r.who),
+      action: did(r.action),
       record: now
         ? \`\${label} "\${now}"\`
         : gone

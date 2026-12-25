@@ -12,8 +12,9 @@ import { w } from "./words";
 export interface ActivityLine {
   id: number;
   at: Date;
-  /** Who, by name: a user's, "visitor", "the app", or "a removed user (#7)". */
+  /** Who, by name: a user's, "visitor", "the app", or "a removed user (#7)", in the app's words. */
   who: string;
+  /** What was done, as `didText` says it. */
   action: string;
   /** The record, by its title now, or "a deleted customer (#42)". */
   record?: string;
@@ -27,9 +28,6 @@ export interface ActivityLine {
   /** An import of the viewer's own, less than a day old: "Undo the import" (A 238). */
   undo?: { model: string; id: number };
 }
-
-/** An action's name as its button reads it: markSent → mark sent. */
-const words = (action: string) => action.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
 
 export interface ActivityFilters {
   who?: string;
@@ -61,7 +59,7 @@ export function ActivityLog({
   filters?: ActivityFilters;
   people?: { id: string; name: string }[];
   models?: { name: string; label: string }[];
-  actions?: string[];
+  actions?: { name: string; label: string }[];
   /** The targets the app's outgoing calls go to: a filter for each one's deliveries. */
   targets?: string[];
   /** How many calls wait for the filtered target's address. */
@@ -129,8 +127,8 @@ export function ActivityLog({
             >
               <option value="">{w.anything}</option>
               {actions?.map((a) => (
-                <option key={a} value={a}>
-                  {words(a)}
+                <option key={a.name} value={a.name}>
+                  {a.label}
                 </option>
               ))}
             </select>
@@ -192,21 +190,8 @@ export function ActivityLog({
                   app,
                 )}
               </time>
-              <span className="font-medium">
-                {line.who === "visitor" ? w.visitor : line.who === "the app" ? w.theApp : line.who}
-              </span>
-              <span>
-                {/* What the preview leaves undone, said as what a published app would do. */}
-                {line.action === "kept in the preview"
-                  ? w.keptInPreview
-                  : line.action === "skipped in the preview"
-                    ? w.skippedInPreview
-                    : line.action === "calls waiting"
-                      ? w.callsWaitForAddress
-                      : line.action === "mail to nobody"
-                        ? w.mailToNobody
-                        : words(line.action)}
-              </span>
+              <span className="font-medium">{line.who}</span>
+              <span>{line.action}</span>
               {line.record && <span className="font-medium">{line.record}</span>}
               {line.fields?.length ? (
                 <span className="text-muted-foreground">({line.fields.join(", ")})</span>
