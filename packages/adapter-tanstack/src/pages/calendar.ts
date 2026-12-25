@@ -126,7 +126,9 @@ export function calendarRoute(page: CalendarPage, ctx: GenContext): string {
     if (f.type.kind !== "relation") return `String(row.${f.name} ?? "")`;
     const title = shownTitleKey(ir, f.type.model);
     return f.type.model === USER_MODEL || title !== "id"
-      ? `String(row.${f.name}?.${title} ?? "")`
+      ? title === "$name"
+        ? `String((row.${f.name} as { $name?: string } | null | undefined)?.$name ?? "")`
+        : `String(row.${f.name}?.${title} ?? "")`
       : `\`#\${row.${f.name}Id}\``;
   };
   const own = titleField(model);
@@ -229,8 +231,10 @@ export function calendarRoute(page: CalendarPage, ctx: GenContext): string {
   const capacityItem = capacity
     ? `\n        places: { left: Number(row.${capacity.left} ?? 0), of: Number(row.${capacity.of} ?? 0) },`
     : "";
-  const opens = recordPages(model.name, ir);
-  const opensId = recordPageId(model.name, ir);
+  // The records' own page, when it has a path and a name to open them by.
+  const path = recordPages(model.name, ir);
+  const id = recordPageId(model.name, ir);
+  const opens = path && id ? { path, id } : undefined;
   const range = dateOnly
     ? `and(gte(${n.table}.${starts.name}, data.from.slice(0, 10)), lt(${n.table}.${starts.name}, data.to.slice(0, 10)))`
     : `and(gte(${n.table}.${starts.name}, new Date(data.from)), lt(${n.table}.${starts.name}, new Date(data.to)))`;
@@ -267,10 +271,15 @@ const getRange = createServerFn()
             : ""
         }
       ${eachDone},${lanes}
-${filtering?.options.length ? `      options: { ${filtering.options.join(", ")} },\n` : ""}      // Records are made on their page: the viewer must be able to open it, too.
-      canCreate: ${opens && opensId ? `allows(${n.access}.create, viewer) && allows(pageAccess[${JSON.stringify(opensId)}], viewer)` : "false"},
-      canOpen: ${opensId ? `allows(pageAccess[${JSON.stringify(opensId)}], viewer)` : "false"},
-    };
+${filtering?.options.length ? `      options: { ${filtering.options.join(", ")} },\n` : ""}${
+  // Without a page of their own its records are neither opened nor made from here.
+  opens
+    ? `      // Records are made on their page: the viewer must be able to open it, too.
+      canCreate: allows(${n.access}.create, viewer) && allows(pageAccess[${JSON.stringify(opens.id)}], viewer),
+      canOpen: allows(pageAccess[${JSON.stringify(opens.id)}], viewer),
+`
+    : ""
+}    };
   });
 ${filtering ? filtering.picks.join("") : ""}
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
@@ -306,7 +315,7 @@ ${guard(`pageAccess[${JSON.stringify(page.id)}]`, closed)}${ctx.t.head(page)}  v
 });
 
 function ${component}() {
-  const { items, canCreate, canOpen${laneModel ? ", lanes" : ""}${filtering?.options.length ? ", options" : ""} } = Route.useLoaderData();
+  const { items${opens ? ", canCreate, canOpen" : ""}${laneModel ? ", lanes" : ""}${filtering?.options.length ? ", options" : ""} } = Route.useLoaderData();
   const search = Route.useSearch();
   // From this page: a next address built from the one in force is typed by this page's search.
   const navigate = useNavigate({ from: ${JSON.stringify(indexPath(page.route))} });
@@ -337,10 +346,10 @@ function ${component}() {
         onNavigate={(next, replace) => navigate({ to: ${JSON.stringify(page.route)}, search: next, replace })}${
           opens
             ? `
-        onOpen={canOpen ? (id) => navigate({ to: ${JSON.stringify(join(opens, "$id"))}, params: { id: String(id) } }) : undefined}
+        onOpen={canOpen ? (id) => navigate({ to: ${JSON.stringify(join(opens.path, "$id"))}, params: { id: String(id) } }) : undefined}
         onCreate={
           canCreate
-            ? (start) => navigate({ to: ${JSON.stringify(join(opens, "new"))}, search: { ${starts.name}: ${dateOnly ? "start.slice(0, 10)" : "start"} } })
+            ? (start) => navigate({ to: ${JSON.stringify(join(opens.path, "new"))}, search: { ${starts.name}: ${dateOnly ? "start.slice(0, 10)" : "start"} } })
             : undefined
         }`
             : ""

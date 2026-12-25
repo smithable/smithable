@@ -1,0 +1,8 @@
+id: valid-specs-build
+title: An app could fail its own type check on a spec that is right, such as a document with lines, a merge of numbered records or a calendar of records without a page.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [any]
+migration: none
