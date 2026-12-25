@@ -64,6 +64,32 @@ test.each([false, true])(
   },
 );
 
+test("a change's record leaves an unknown cost out, never as 0", async () => {
+  const run = vi.spyOn(operations, "runOperation").mockResolvedValue(0);
+  const call = { provider: "smithable", model: "m", tier: "smithable", currency: "EUR" } as const;
+  const recorded = async (cost?: number) => {
+    const usage = [{ ...call, inputTokens: 1, outputTokens: 1, ...(cost ? { cost } : {}) }];
+    const operation = { op: "addField", args: {}, description: "", destructive: false };
+    await applyProposal(
+      tempDir("smithable-proposal-"),
+      captureIo(),
+      "A field",
+      { kind: "change", files: { spec: "" }, operations: [operation], usage },
+      "original",
+    );
+    const trailer = run.mock.lastCall?.[4].trailer ?? "";
+    return JSON.parse(trailer.slice("Smithable-AI: ".length));
+  };
+  try {
+    expect(await recorded(0.25)).toMatchObject({ tokens: 2, cost: 0.25 });
+    const unknown = await recorded();
+    expect(unknown).toMatchObject({ tokens: 2 });
+    expect(unknown).not.toHaveProperty("cost");
+  } finally {
+    run.mockRestore();
+  }
+});
+
 test("a change a wording rule read says so, not that no model was used", () => {
   expect(usageLine([], "required-field")).toBe("Generator (required-field) · 0 tokens");
   expect(usageLine([])).toBe("No model was used");
@@ -83,6 +109,13 @@ test("what a request used: tokens in and out, the cost, and the calls the cache 
     ]),
   ).toBe(
     "Smithable model (m) · 1,200 tokens (1,000 in, 200 out) · $0.0030 · 1 of 2 calls from the cache",
+  );
+  const unknown = { ...call, inputTokens: 10, outputTokens: 0 };
+  expect(usageLine([unknown])).toBe(
+    "Smithable model (m) · 10 tokens (10 in, 0 out) · unknown cost",
+  );
+  expect(usageLine([{ ...unknown, cost: 0.003 }, unknown])).toBe(
+    "Smithable model (m) · 20 tokens (20 in, 0 out) · $0.0030 + unknown cost",
   );
 });
 

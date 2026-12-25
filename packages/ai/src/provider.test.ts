@@ -4,7 +4,9 @@ import {
   CutOffAnswerError,
   cached,
   completeJson,
+  costOf,
   DeclinedAnswerError,
+  FailedAnswerError,
   listPrice,
   ModelTimeoutError,
   openAICompatible,
@@ -894,4 +896,60 @@ test("a refusal in a stream is said as one", async () => {
   await expect(
     localModel().complete({ system: "s", user: "u", schema: {} }),
   ).rejects.toBeInstanceOf(DeclinedAnswerError);
+});
+
+const spent = { text: "{}", model: "m", inputTokens: 100, outputTokens: 20 };
+test.each([
+  ["an answer", undefined],
+  ["a cut-off answer", new CutOffAnswerError(spent)],
+  ["a failed run", new FailedAnswerError("It ended.", "error", spent)],
+  ["a refusal", new DeclinedAnswerError(spent)],
+])(
+  "%s is counted, and without a known price its cost is unknown, not nothing",
+  async (_, error) => {
+    const ask = async (price?: Provider["price"]) => {
+      const usage: Usage[] = [];
+      const provider: Provider = {
+        name: "custom",
+        tier: "frontier",
+        location: "elsewhere",
+        ...(price ? { price } : {}),
+        complete: async () => {
+          if (error) throw error;
+          return spent;
+        },
+      };
+      const call = completeJson(provider, { system: "s", user: "u", schema: {} }, usage);
+      if (error) await expect(call).rejects.toBe(error);
+      else expect(await call).toEqual({});
+      return usage;
+    };
+    const used = { provider: "custom", tier: "frontier", model: "m", currency: "EUR" };
+    const priced = await ask({ input: 1, output: 5 });
+    expect(priced).toEqual([{ ...used, inputTokens: 100, outputTokens: 20, cost: 0.0002 }]);
+    const unknown = await ask();
+    expect(unknown).toStrictEqual([{ ...used, inputTokens: 100, outputTokens: 20 }]);
+    expect(costOf(priced)).toBe(0.0002);
+    expect(costOf([...priced, ...unknown])).toBeUndefined();
+  },
+);
+
+test("a hosted model without a known price has none; a local one and a kept answer cost nothing", async () => {
+  const model = (tier: "local" | "smithable") =>
+    openAICompatible({
+      name: tier,
+      baseUrl: "http://model",
+      model: "some-model",
+      tier,
+      location: "local",
+    });
+  expect(model("smithable").price).toBeUndefined();
+  expect(model("local").price).toEqual({ input: 0, output: 0 });
+  const usage: Usage[] = [];
+  const kept = cached(model("smithable"), {
+    get: async () => JSON.stringify(spent),
+    set: async () => {},
+  });
+  await completeJson(kept, { system: "s", user: "u", schema: {} }, usage);
+  expect(usage).toMatchObject([{ cost: 0, cached: true }]);
 });

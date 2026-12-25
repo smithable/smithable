@@ -5,6 +5,7 @@ import { join, resolve, sep } from "node:path";
 import { surfaceText } from "@smithable/adapter-tanstack";
 import {
   allowedBy,
+  costOf,
   type Location,
   parsePolicy,
   type Usage,
@@ -130,7 +131,7 @@ export function claudeCodeCoder(model?: string, limit = CODER_LIMIT): Coder {
         tier: "frontier",
         inputTokens: done.inputTokens,
         outputTokens: done.outputTokens,
-        cost: done.cost?.amount ?? 0,
+        ...(done.cost ? { cost: done.cost.amount } : {}),
         currency: "USD",
       };
     },
@@ -156,7 +157,6 @@ function commandCoder(command: string): Coder {
         tier: "frontier",
         inputTokens: 0,
         outputTokens: 0,
-        cost: 0,
         currency: "USD",
       };
     },
@@ -325,18 +325,19 @@ export async function runCoderLocked(
         ...sum,
         inputTokens: sum.inputTokens + u.inputTokens,
         outputTokens: sum.outputTokens + u.outputTokens,
-        cost: sum.cost + u.cost,
       }),
       first,
     );
-    const known = draft.usages.every((u) => u.cost > 0 && u.currency === usage.currency);
+    const cost = draft.usages.every((u) => u.cost && u.currency === usage.currency)
+      ? costOf(draft.usages)
+      : undefined;
     const trailer = `Smithable-AI: ${JSON.stringify({
       request: task.request,
       tier: usage.tier,
       model: usage.model,
       tokens: usage.inputTokens + usage.outputTokens,
       // One run of several without a cost leaves the sum unknown, which is written as 0.
-      cost: known ? Number(usage.cost.toFixed(6)) : 0,
+      cost: cost ? Number(cost.toFixed(6)) : 0,
       currency: usage.currency,
     })}`;
     const ms = Date.now() - started;
@@ -348,7 +349,7 @@ export async function runCoderLocked(
     }
     io.out(`Wrote ${names.join(", ")}; the type check and tests pass. Undo with: smithable undo\n`);
     task.onBuilt?.(
-      { ms, ...(known ? { cost: { amount: usage.cost, currency: usage.currency } } : {}) },
+      { ms, ...(cost ? { cost: { amount: cost, currency: usage.currency } } : {}) },
       projectRevision(dir),
     );
     return 0;

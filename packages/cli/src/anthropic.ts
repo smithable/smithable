@@ -32,7 +32,7 @@ export function anthropic(
     tier: "frontier",
     location: "elsewhere",
     model,
-    price: price ? { input: price.input, output: price.output } : { input: 0, output: 0 },
+    ...(price ? { price: { input: price.input, output: price.output } } : {}),
     currency: "USD",
     complete: ({ system, user, schema, maxOutputTokens, beforeRetry }) =>
       modelCall({ name: "Anthropic's API", tier: "frontier", model, beforeRetry }, async (call) => {

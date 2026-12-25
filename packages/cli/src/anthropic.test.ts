@@ -346,3 +346,17 @@ test("a 400 to a request without structured output is an error, not asked again 
   ).rejects.toThrow("400");
   expect(calls).toBe(1);
 });
+
+test("a model whose price is not known has an unknown cost, not none", async () => {
+  vi.stubGlobal("fetch", async () =>
+    Response.json({
+      stop_reason: "end_turn",
+      content: [{ type: "text", text: "{}" }],
+      usage: { input_tokens: 1000, output_tokens: 10 },
+    }),
+  );
+  const usage: Usage[] = [];
+  await completeJson(anthropic("claude-unlisted", "k"), request, usage);
+  expect(usage).toMatchObject([{ inputTokens: 1000, outputTokens: 10 }]);
+  expect(usage[0]).not.toHaveProperty("cost");
+});

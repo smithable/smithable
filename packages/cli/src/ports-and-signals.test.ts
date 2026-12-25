@@ -80,7 +80,8 @@ test.each([
 ])("%s refuses a --port that is no port number", async (_, words, highest) => {
   for (const said of ["abc", "", "0", "3000.5", String(highest + 1)]) {
     const io = captureIo();
-    const at = words[0] === "theme" ? [] : ["--dir", dir];
+    // The theme lab needs no project, and preview is given its folder without an option.
+    const at = words[0] === "theme" ? [] : words[0] === "preview" ? [dir] : ["--dir", dir];
     expect(await run([...words, ...at, "--port", said], io)).toBe(2);
     expect(io.stderr).toBe(`--port is a port number from 1 to ${highest}, not "${said}".\n`);
     expect(io.stdout).toBe("");
