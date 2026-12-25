@@ -352,6 +352,23 @@ test.each([
   expect(await page.held()).toBe(false);
 });
 
+test("a new line whose save got no answer is sent again only by the person", async () => {
+  const page = await orderPage();
+  page.save.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  page.type("new-row", "quantity", "3");
+  page.leaveRow("new-row");
+  const said = "No answer came, so it may have gone through. Look before you try again.";
+  await vi.waitFor(() => expect(page.alerts()).toEqual([said]));
+  // Neither the focus leaving it nor the form's Save adds it once more.
+  page.leaveRow("new-row");
+  await page.submit();
+  expect(page.create).toHaveBeenCalledTimes(1);
+  expect(page.onSubmit).not.toHaveBeenCalled();
+  pressEnter(page.field("new-row", "quantity"));
+  await vi.waitFor(() => expect(page.field("new-row", "quantity").props.value).toBe(""));
+  expect(page.create).toHaveBeenCalledTimes(2);
+});
+
 test("leaving the page waits for a line being saved, and saves it once", async () => {
   const page = await orderPage();
   let done = () => {};

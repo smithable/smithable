@@ -201,11 +201,13 @@ export function refusalText(
     titleOf?: (id: number) => string;
     full?: string;
     timeZone?: string;
+    /** The call changes something: with no answer it may have been done, and the person must look. */
+    changes?: boolean;
   } = {},
 ): string {
   const label = on.label ?? w.record;
   // The connection dropped: the browser's own words ("Failed to fetch") are no one's language.
-  if (error instanceof TypeError) return fallback;
+  if (error instanceof TypeError) return on.changes ? w.answerLost : fallback;
   // A thrown string is a message too (a row's save, a selection's delete).
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
   const taken = /^taken:(\w+)$/.exec(message)?.[1];
