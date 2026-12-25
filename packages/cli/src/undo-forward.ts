@@ -16,7 +16,7 @@ import {
 import { conversionFills, conversions, misfits, saysMisfits } from "./convert-fields.js";
 import { countValue, countValues } from "./database.js";
 import type { MigrationPlan } from "./generate.js";
-import { git } from "./git.js";
+import { git, history } from "./git.js";
 import { SPEC_FILES, showAt } from "./managed.js";
 import { namesIn } from "./op-data.js";
 import { loadPlugins } from "./plugins.js";
@@ -51,10 +51,13 @@ const stored = (field?: FieldIR) => (field && storageOf(field) !== "none" ? fiel
 
 /** The steps of the changes made after a commit, oldest first; undefined when one is not known. */
 function stepsSince(dir: string, sha: string): RecordedStep[] | undefined {
-  const log = git(dir, ["log", "--first-parent", "--reverse", "--format=%B%x1e", `${sha}..HEAD`]);
-  if (!log.ok) return undefined;
   const all: RecordedStep[] = [];
-  for (const message of log.out.split("\x1e").filter((m) => m.trim())) {
+  for (const message of history(dir, [
+    "--first-parent",
+    "--reverse",
+    "--format=%B%x1e",
+    `${sha}..HEAD`,
+  ])) {
     const steps = stepsDone(dir, message.trim());
     if (!steps) return undefined;
     all.push(...steps);

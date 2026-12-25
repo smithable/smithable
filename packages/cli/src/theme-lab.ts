@@ -20,7 +20,7 @@ import {
   type SpecIR,
 } from "@smithable/core";
 import { openBrowser } from "./dev.js";
-import { answersOnIpv6, devServer, type Io, portTaken } from "./io.js";
+import { devServer, type Io, listening, portFault } from "./io.js";
 import { mintLookTicket } from "./look-ticket.js";
 import { create } from "./new.js";
 import { runOperation } from "./op.js";
@@ -136,11 +136,11 @@ export async function themeLab(
   // The app shown: one given (tests reuse theirs), or the chosen starter's made now; the lab's
   // switch replaces it with another starter's on the same port.
   const previewPort = port + 1;
-  for (const asked of [port, previewPort])
-    if (await answersOnIpv6(asked)) {
-      io.err(portTaken(asked));
-      return 1;
-    }
+  const taken = (await portFault(port)) ?? (await portFault(previewPort));
+  if (taken) {
+    io.err(taken);
+    return 1;
+  }
   const preview = `http://localhost:${previewPort}`;
   let shown:
     | { starter?: string; app: string; ir: SpecIR; content?: ContentIR; child: ChildProcess }
@@ -413,7 +413,13 @@ export async function themeLab(
     res.writeHead(200, { "content-type": TYPES[extname(path)] ?? "application/octet-stream" });
     res.end(readFileSync(path));
   });
-  await new Promise<void>((done) => server.listen(port, "127.0.0.1", done));
+  // Free a moment ago, but the app took its time to start.
+  const fault = await listening(server, port, "127.0.0.1");
+  if (fault) {
+    io.err(fault);
+    await stop();
+    return 1;
+  }
   const lab = `http://localhost:${port}`;
   io.out(
     `The theme lab is at ${lab} (the app at ${preview}). A theme saved goes to ${project ? `the project ${project}, through addTheme` : `${join(target, "themes")}`}. Ctrl+C stops it.\n`,

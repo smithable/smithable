@@ -21,7 +21,7 @@ import {
   storesPictures,
   USER_MODEL,
 } from "../../ir.js";
-import { capitalize } from "../../naming.js";
+import { article, capitalize } from "../../naming.js";
 import { didYouMean } from "../../suggest.js";
 import { readSetValue } from "../field-type.js";
 
@@ -180,7 +180,7 @@ export function readStandardAction(
       ctx.error(
         at,
         "invalid-add",
-        `Adding a ${key} needs a value for ${missing.map((f) => f.name).join(", ")}, or ask for ${missing.length > 1 ? "them" : "it"} (a key with no value).`,
+        `Adding ${article(key)} needs a value for ${missing.map((f) => f.name).join(", ")}, or ask for ${missing.length > 1 ? "them" : "it"} (a key with no value).`,
       );
       failed = true;
       continue;

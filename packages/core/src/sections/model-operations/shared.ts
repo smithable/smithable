@@ -27,7 +27,7 @@ export function isCalculator(ir: SpecIR, name: string): boolean {
 
 export function field(ir: SpecIR, modelName: string, name: string): FieldIR {
   const found = model(ir, modelName).fields.find((f) => f.name === name);
-  if (!found) throw new OperationError(`Model "${modelName}" has no field named "${name}".`);
+  if (!found) throw new OperationError(`${modelName} has no field named "${name}".`);
   return found;
 }
 

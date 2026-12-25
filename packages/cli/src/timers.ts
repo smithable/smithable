@@ -9,9 +9,13 @@ import { loadSpec } from "./validate.js";
  * served), which is how a test sees a reminder land in the outbox.
  */
 export function timers(dir: string, io: Io, args: string[], at?: string): number {
+  if (args[0] !== undefined && args[0] !== "run") {
+    io.err(`timers takes run <name>, or nothing to list them, not "${args[0]}".\n`);
+    return 2;
+  }
   const { ir } = loadSpec(dir, io);
   if (!ir) return 1;
-  if (args[0] !== "run") {
+  if (args[0] === undefined) {
     if (!ir.timers.length) io.out("The app has no timers.\n");
     for (const t of ir.timers) io.out(`${t.name}: ${timerText(t)}\n`);
     return 0;

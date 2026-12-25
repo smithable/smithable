@@ -1,7 +1,7 @@
 // A model's capacity (../models.ts): how many records each referenced record may have, until when
 // they may be added and deleted, read as written and checked once every model is parsed.
 import { isScalar, type ParsedNode } from "yaml";
-import { readCondition } from "../../condition.js";
+import { conditionProblem, readCondition } from "../../condition.js";
 import {
   checkKeys,
   mapEntries,
@@ -166,11 +166,8 @@ export function checkCapacity(ctx: ParseContext, models: ModelIR[], model: Model
   }
   for (const [name, wanted] of Object.entries(capacity.where ?? {})) {
     if (!conditionFits(model, name, wanted)) {
-      ctx.error(
-        at,
-        "invalid-capacity",
-        `"where" in ${where}: "${name}" must be a choice field of ${model.name} with one of its values (or a list of them), or a yes/no field with true or false.`,
-      );
+      const { message, hint } = conditionProblem(model, name, wanted, `"where" in ${where}`);
+      ctx.error(at, "invalid-capacity", message, hint);
       delete model.capacity;
       return;
     }

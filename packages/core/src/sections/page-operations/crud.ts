@@ -33,8 +33,14 @@ const addPage: Operation<{ page: string; model: string; route?: string }> = {
     }
     if (ir.pages.some((p) => p.id === page))
       throw new OperationError(`Page "${page}" already exists.`);
-    if (!ir.models.some((m) => m.name === model))
-      throw new OperationError(`There is no model named "${model}".`);
+    if (!ir.models.some((m) => m.name === model)) {
+      // "crud=Thing", as smithable.yml writes the page: the operation takes the name alone.
+      const alone = /^\w+\s*[=:]\s*(\w+)$/.exec(model)?.[1];
+      const meant = ir.models.some((m) => m.name === alone);
+      throw new OperationError(
+        `There is no model named "${model}".${meant ? ` Give its name alone: ${alone}.` : ""}`,
+      );
+    }
     spec.add(["pages"], page, route ? { route, crud: model } : { crud: model });
     addToMainMenu(spec, page);
     return [];

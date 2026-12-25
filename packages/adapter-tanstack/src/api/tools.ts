@@ -112,7 +112,7 @@ function toolsModule(
   // Whose a record is, for allows: its owner column, or what the kind's data function says for an
   // owner by address or one step away (docs/design/support-portal-path.md §2).
   const ownerOfKind = models.some(({ model }) => addressOwned(model))
-    ? '"whose" in kind ? kind.whose(viewer, row) : row[kind.owner]'
+    ? "kind.whose ? kind.whose(viewer, row) : row[kind.owner]"
     : "row[kind.owner]";
   const entries = models.map(({ model, n }) => {
     const c = model.name[0]?.toLowerCase() + model.name.slice(1);
@@ -142,7 +142,7 @@ function toolsModule(
       titleField(model) === "id"
         ? ", named: undefined"
         : `, named: (viewer: Viewer | null, text: string) => ${n.data}.named(viewer, text)`;
-    return `  ${model.name}: { data: ${n.data}, toApi: ${c}ToApi, fromApi: ${c}FromApi, title: ${JSON.stringify(shownTitleKey(ir, model.name))}, refs: ${JSON.stringify(Object.fromEntries(refs))}, searched: ${JSON.stringify(searched)}, lists: ${JSON.stringify(lists)} as Record<string, { kind: string; ref: string }>, label: ${JSON.stringify(n.label.toLowerCase())}${named}${confirms && payToCreate(ir, model) ? ", paid: true" : ""}${confirms ? `, access: ${n.access}, owner: ${JSON.stringify(ownerKey(model))}, ${addressOwned(model) ? `whose: (viewer: Viewer | null, row: Record<string, unknown>) => ${n.data}.whose(viewer, row as never), ` : ""}targets: ${JSON.stringify(Object.fromEntries(model.fields.filter((f) => f.type.kind === "relation" && !f.type.many && models.some((m) => m.model.name === (f.type as { model: string }).model)).map((f) => [f.name, (f.type as { model: string }).model])))} as Record<string, string>` : ""} },`;
+    return `  ${model.name}: { data: ${n.data}, toApi: ${c}ToApi, fromApi: ${c}FromApi, title: ${JSON.stringify(shownTitleKey(ir, model.name))}, refs: ${JSON.stringify(Object.fromEntries(refs))}, searched: ${JSON.stringify(searched)}, lists: ${JSON.stringify(lists)}, label: ${JSON.stringify(n.label.toLowerCase())}${named}${confirms && payToCreate(ir, model) ? ", paid: true" : ""}${confirms ? `, access: ${n.access}, owner: ${JSON.stringify(ownerKey(model))}, ${addressOwned(model) ? `whose: (viewer: Viewer | null, row: Record<string, unknown>) => ${n.data}.whose(viewer, row as never), ` : ""}targets: ${JSON.stringify(Object.fromEntries(model.fields.filter((f) => f.type.kind === "relation" && !f.type.many && models.some((m) => m.model.name === (f.type as { model: string }).model)).map((f) => [f.name, (f.type as { model: string }).model])))}` : ""} },`;
   });
   // For a proposed action: the kind it runs on, who may run it and when, and its name in words.
   const proposals = actions.map((action) => {
@@ -286,7 +286,7 @@ import { type Answer, answer, ${confirms ? "type Card, " : ""}hostModel${confirm
     : ""
 }${app ? `import { count, LIMITS${confirms ? ", writeAllowed" : ""} } from "#/kit/limit";\nimport { w } from "#/kit/words";\n` : confirms ? 'import { writeAllowed } from "#/kit/limit";\n' : ""}import { BadInput, NotFound } from "#/kit/refusal";
 import { NoSuchValue, nearest } from "#/kit/where";${people || askedPerson ? `\nimport { ${[people && "peopleNamed", askedPerson && "personName"].filter(Boolean).join(", ")} } from "./user-choices.server";` : ""}
-${confirms ? 'import { type Offer, offered } from "#/kit/tools";\nimport { traceThrough } from "#/kit/trace.server";' : 'import type { Offer } from "#/kit/tools";'}
+${confirms ? 'import { type ChangeKind, type Offer, offered } from "#/kit/tools";\nimport { traceThrough } from "#/kit/trace.server";' : 'import type { Offer, ToolKind } from "#/kit/tools";'}
 ${
   app
     ? ""
@@ -329,14 +329,15 @@ export function offerFor(viewer: Viewer | null): Offer & { describe: Record<stri
   return Object.hasOwn(OFFERS, caller) ? OFFERS[caller] : { summary: "", tools: [], describe: {} };
 }
 
+type Kind = ${confirms ? "ChangeKind" : "ToolKind"};
+
 /** Each kind's data functions and conversions, its title field, and its references' titles. */
-const KINDS = {
+const KINDS: Record<string, Kind> = {
 ${entries.join("\n")}
 };
-type Kind = (typeof KINDS)[keyof typeof KINDS];
 
 const kindOf = (args: Record<string, unknown>): Kind => {
-  const kind = Object.hasOwn(KINDS, String(args.kind)) ? KINDS[args.kind as keyof typeof KINDS] : undefined;
+  const kind = Object.hasOwn(KINDS, String(args.kind)) ? KINDS[String(args.kind)] : undefined;
   if (!kind) throw new BadInput(\`There is no kind "\${String(args.kind)}". Kinds: \${Object.keys(KINDS).join(", ")}.\`);
   return kind;
 };
@@ -376,7 +377,7 @@ const titleWord = (kind: Kind) => (kind.title === "$name" ? "name" : kind.title)
 
 /** A field's value in a row: a reference as its id and title, nothing else changed. */
 function shown(kind: Kind, row: Record<string, unknown>, api: Record<string, unknown>, field: string): unknown {
-  const title = (kind.refs as Record<string, string>)[field];
+  const title = kind.refs[field];
   const related = row[field] as Record<string, unknown> | null | undefined;
   // A name of parts, as the data functions set it on the rows they give (record-names.md).
   if (field === "$name") return row.$name ?? null;
@@ -430,7 +431,7 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   if (typeof args.search !== "string") return undefined;
   // Nothing found by a search: say where it looked, the nearest titles, and how a reference is matched instead.
   const refs = Object.keys(kind.refs);
-  const near = "titles" in kind.data ? nearest(args.search, kind.data.titles(viewer)) : [];
+  const near = nearest(args.search, kind.data.titles?.(viewer) ?? []);
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
@@ -443,7 +444,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
           ? `
       // The trash: what the caller may delete in it, with when it was deleted.
       if (args.trashed === true) {
-        if (!("trash" in kind.data)) throw new BadInput("This kind of record has no trash.");
+        if (!kind.data.trash) throw new BadInput("This kind of record has no trash.");
         const trashed = await kind.data.trash(viewer);
         return {
           columns: ["id", kind.title, "deletedAt"],
@@ -507,9 +508,8 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // With its lists, as its page shows them: an invoice with its lines (twenty of each at most).
       const lists: Record<string, unknown> = {};
       for (const [field, list] of Object.entries(kind.lists)) {
-        const related = KINDS[list.kind as keyof typeof KINDS] as Kind;
-        const find = related.data.find.bind(related.data) as (viewer: Viewer | null, options: { where: unknown; limit: number }) => Promise<{ items: unknown[]; total: number }>;
-        const shown = await find(viewer, { where: { [list.ref]: row.id }, limit: 20 }).catch(() => undefined);
+        const related = KINDS[list.kind];
+        const shown = await related.data.find(viewer, { where: { [list.ref]: row.id }, limit: 20 }).catch(() => undefined);
         if (shown) lists[field] = { rows: shown.items.map((r) => related.toApi(r as Record<string, any>)), total: shown.total };
       }
       return { ...kind.toApi(row as Record<string, any>), ...lists };
@@ -627,7 +627,7 @@ ${
   confirms
     ? `
 /** Each action Ask may propose: the kind it runs on, its rule, when it fits, its name in words. */
-const RUNS: Record<string, { kind: keyof typeof KINDS; access: Rule; fits: (row: never, viewer: { id: string } | null) => boolean; label: string; asks?: { parse: (input: unknown) => unknown }; shows?: Record<string, [string, string, string | null]> }> = {
+const RUNS: Record<string, { kind: string; access: Rule; fits: (row: never, viewer: { id: string } | null) => boolean; label: string; asks?: { parse: (input: unknown) => unknown }; shows?: Record<string, [string, string, string | null]> }> = {
 ${proposals.join("\n")}
 };
 
@@ -713,12 +713,12 @@ async function propose(viewer: Viewer, tool: string, args: Record<string, unknow
     kept = { ...rest, id: row.id, ...(input ? { input } : {}) };
     // Each asked value by its field's label; a record it refers to by its title, a person by name.
     const shownAsked = async (key: string, value: unknown) => {
-      const [model, field, target] = run.shows?.[key] ?? [String(run.kind), key, null];
+      const [model, field, target] = run.shows?.[key] ?? [run.kind, key, null];
       let to = cardValue(value);
       if (value !== null && value !== undefined && value !== "")
         try {
           if (target === "person") {${askedPerson ? "\n            to = personName(String(value)) ?? to;\n          " : ""}} else if (target && Object.hasOwn(KINDS, target)) {
-            const other = KINDS[target as keyof typeof KINDS];
+            const other = KINDS[target];
             const ref = (await found(other, viewer, value)) as Record<string, any>;
             to = String(ref[other.title] ?? ref.id);
           }
@@ -745,7 +745,7 @@ async function propose(viewer: Viewer, tool: string, args: Record<string, unknow
     for (const [field, target] of Object.entries(kind.targets)) {
       const given = values[field];
       if (given === undefined || given === null || given === "") continue;
-      const other = KINDS[target as keyof typeof KINDS];
+      const other = KINDS[target];
       const row = (await found(other, viewer, given)) as Record<string, any>;
       values[field] = row.id;
       titles[field] = String(row[other.title] ?? row.id);
@@ -756,7 +756,7 @@ async function propose(viewer: Viewer, tool: string, args: Record<string, unknow
       if (!allows(kind.access.create, viewer)) throw new AccessDenied(true);
       // One made by paying for it is made on its own page, where it is paid: the add itself refuses
       // it (callTool), so Ask does not propose it (T821 #1).
-      if ((kind as { paid?: boolean }).paid)
+      if (kind.paid)
         throw new BadInput(\`A \${kind.label} is paid for when it is made, so it is made on its own page.\`);
       kind.fromApi(values);
       kept = args;

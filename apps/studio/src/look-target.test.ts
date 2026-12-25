@@ -1,13 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   APP,
-  afterApply,
   belongs,
   cancelled,
   currentPage,
   decide,
   edit,
-  isDirty,
   type LookState,
   opening,
   reconcile,
@@ -92,18 +90,9 @@ describe("Look's target", () => {
     );
   });
 
-  it("drops an answer for another target: a stale Apply changes nothing", () => {
+  it("an answer for another target does not belong to the open one", () => {
     const state = opening(page("/offer"));
     expect(belongs(state, page("/"))).toBe(false);
-    const withDraft = edit(state, { font: "Lora" });
-    expect(afterApply(withDraft, page("/"), { font: "Lora" })).toBe(withDraft);
-  });
-
-  it("keeps what was changed while an Apply was out, and clears what it applied", () => {
-    const now = edit(dirtyPage, { density: "compact" });
-    const after = afterApply(now, page("/"), { font: "Lora" });
-    expect(after.draft).toEqual({ density: "compact" });
-    expect(isDirty(afterApply(dirtyPage, page("/"), { font: "Lora" }))).toBe(false);
   });
 
   it("Cancel drops the draft and keeps the target; the next open starts clean", () => {

@@ -108,13 +108,15 @@ test("a draft starts with the starter's access default and sees the starter as i
   expect(blankFor(undefined)).toBe(BLANK);
   expect(blankFor({ "smithable.yml": "" })).toBe(BLANK);
   const prompts: string[] = [];
+  let listed: string[] = [];
   const provider: Provider = {
     name: "fake",
     tier: "frontier",
     location: "eu",
     price: { input: 1, output: 3 },
-    async complete({ user }) {
+    async complete({ system, user }) {
       prompts.push(user);
+      listed = `${system}\n${user}`.split("\n");
       return {
         text: JSON.stringify({
           operations: [
@@ -143,6 +145,9 @@ test("a draft starts with the starter's access default and sees the starter as i
   // The starter's roles and access are part of the example: its auth file is shown too.
   expect(prompts[0]).toContain("smithable.auth.yml:\n```yaml\nsmithableAuth: 0.1");
   expect(draftOperations().map((o) => o.name)).toContain("setDefaultAccess");
+  // Each operation a draft may use is listed once, with its arguments or by name.
+  for (const { name, summary } of draftOperations())
+    expect(listed.filter((line) => line === `- ${name}: ${summary}`)).toHaveLength(1);
 });
 
 test("a shared draft with open sign-up is made invite-only, with a team page", async () => {

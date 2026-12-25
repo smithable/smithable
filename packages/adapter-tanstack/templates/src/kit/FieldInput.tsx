@@ -11,6 +11,8 @@ interface FieldInputProps {
   id: string;
   value: string | boolean;
   invalid: boolean;
+  /** Told to screen readers: the form asks for a value here, always or as it is filled in now. */
+  required?: boolean;
   /** Ids of the field's help and error text. */
   describedBy?: string;
   /** Choices for reference fields. */
@@ -40,6 +42,7 @@ export function FieldInput({
   id,
   value,
   invalid,
+  required,
   describedBy,
   options,
   record,
@@ -56,6 +59,7 @@ export function FieldInput({
     "data-part": "input",
     "data-field": field.name,
     "aria-invalid": invalid || undefined,
+    "aria-required": required || undefined,
     "aria-describedby":
       [describedBy, field.kind === "money" && currency && `${id}-currency`]
         .filter(Boolean)
@@ -141,13 +145,16 @@ export function FieldInput({
       if (field.max !== undefined && next > field.max) return;
       onChange(String(next));
     };
+    // Each button is named with its field, "Less Seats", by the id each form gives the label.
     return (
       <div className="flex items-center gap-2" data-part="stepper">
         <Button
+          id={`${id}-less`}
           type="button"
           variant="outline"
           size="icon"
           aria-label={w.less}
+          aria-labelledby={`${id}-less ${id}-label`}
           onClick={() => step(-1)}
         >
           −
@@ -163,10 +170,12 @@ export function FieldInput({
           className="w-24 text-center"
         />
         <Button
+          id={`${id}-more`}
           type="button"
           variant="outline"
           size="icon"
           aria-label={w.more}
+          aria-labelledby={`${id}-more ${id}-label`}
           onClick={() => step(1)}
         >
           +
@@ -205,6 +214,7 @@ export function FieldInput({
         options={options?.[field.name] ?? []}
         required={field.required}
         invalid={invalid}
+        aria-required={common["aria-required"]}
         describedBy={describedBy}
         onChange={onChange}
       />
@@ -261,6 +271,7 @@ function Radios({
   required?: boolean;
   onChange: (value: string) => void;
   "aria-invalid"?: boolean;
+  "aria-required"?: boolean;
   "aria-describedby"?: string;
 }) {
   return (

@@ -133,6 +133,8 @@ test("an old key in the history and an advisory with no fix do not stop the upda
   expect(kept).toBe(true);
   expect(said).toContain("These were there before the update");
   expect(said).toContain("Secrets: .env:2  generic-api-key");
+  // Each check is named as it starts, in both rounds.
+  expect(said.split("  Secrets…").length - 1).toBe(2);
   expect(said).toContain("Dependencies: @x/a@1.0.1: GHSA-1");
 });
 

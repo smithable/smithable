@@ -152,7 +152,7 @@ test("a grant is all or a list of names, offering the app's pages, kinds of reco
   expect(choicesFor("smithable.yml", ["models"], spec)).toEqual([]);
 });
 
-test("a field is renamed through renameField; other entries offer no rename", () => {
+test("an entry is renamed through its own operation; others offer no rename", () => {
   expect(renameFor("smithable.yml", ["models", "Customer", "fields", "phone"], "mobile")).toEqual([
     "renameField",
     { model: "Customer", from: "phone", to: "mobile" },
@@ -165,7 +165,16 @@ test("a field is renamed through renameField; other entries offer no rename", ()
     "renamePage",
     { from: "home", to: "start" },
   ]);
+  expect(renameFor("smithable.yml", ["actions", "merge"], "join")).toEqual([
+    "renameAction",
+    { from: "merge", to: "join" },
+  ]);
+  expect(renameFor("smithable.yml", ["queries", "churnRisk"], "atRisk")).toEqual([
+    "renameQuery",
+    { from: "churnRisk", to: "atRisk" },
+  ]);
   expect(renameFor("smithable.ux.yml", ["pages", "home"], "start")).toBeUndefined();
+  expect(renameFor("smithable.yml", ["timers", "remind"], "nudge")).toBeUndefined();
 });
 
 test("a page, an action and a query are taken away through their own operations", () => {
