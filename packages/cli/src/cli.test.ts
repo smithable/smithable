@@ -11,6 +11,13 @@ import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 import { VERSION } from "./version.js";
 
+/** A folder with a spec file: enough of a project for a command to start. */
+function specOnly(): string {
+  const dir = tempDir("smithable-spec-only-");
+  writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1\n");
+  return dir;
+}
+
 test("--version prints the Smithable and spec versions", async () => {
   const io = captureIo();
   expect(await run(["--version"], io)).toBe(0);
@@ -186,7 +193,8 @@ test("a committed operation names custom files that may need updating in plain o
     });
   try {
     const io = captureIo();
-    expect(await run(["op", "renameField", "Customer", "phone", "mobile", "--yes"], io)).toBe(0);
+    const words = ["op", "renameField", "Customer", "phone", "mobile", "--yes"];
+    expect(await run([...words, "--dir", specOnly()], io)).toBe(0);
     expect(io.stdout).toContain(`${consequence}\n`);
   } finally {
     operation.mockRestore();
@@ -202,6 +210,7 @@ test("import hears its options before, between and after the names, and drops no
     return 0;
   });
   const map = ["--map", "Company=name"];
+  const shop = specOnly();
   const given = async (...words: string[]) => {
     heard = undefined;
     expect(await run(words, captureIo())).toBe(0);
@@ -210,21 +219,25 @@ test("import hears its options before, between and after the names, and drops no
   try {
     const plain = { model: "Customer", from: "c.csv" };
     const both = {
-      dir: "shop",
+      dir: shop,
       name: "importRecords",
       args: { ...plain, map: { Company: "name" }, dryRun: true },
     };
     for (const words of [
-      ["import", "Customer", "c.csv", "--dry-run", ...map, "--dir", "shop"],
-      ["import", "--dir", "shop", "--dry-run", ...map, "Customer", "c.csv"],
-      ["import", ...map, "--dry-run", "Customer", "--dir=shop", "c.csv"],
-      ["import", "Customer", "--dry-run", "c.csv", ...map, "--dir", "shop"],
-      ["import", "Customer", ...map, "c.csv", "--dir", "shop", "--dry-run"],
-      ["--dry-run", "import", "Customer", ...map, "--yes", "c.csv", "--dir", "shop"],
+      ["import", "Customer", "c.csv", "--dry-run", ...map, "--dir", shop],
+      ["import", "--dir", shop, "--dry-run", ...map, "Customer", "c.csv"],
+      ["import", ...map, "--dry-run", "Customer", `--dir=${shop}`, "c.csv"],
+      ["import", "Customer", "--dry-run", "c.csv", ...map, "--dir", shop],
+      ["import", "Customer", ...map, "c.csv", "--dir", shop, "--dry-run"],
+      ["--dry-run", "import", "Customer", ...map, "--yes", "c.csv", "--dir", shop],
     ])
       expect(await given(...words), words.join(" ")).toEqual(both);
-    expect(await given("import", "Customer", "c.csv")).toMatchObject({ args: plain });
-    expect(await given("import", "--dry-run", "false", "Customer", "c.csv")).toMatchObject({
+    expect(await given("import", "Customer", "c.csv", "--dir", shop)).toMatchObject({
+      args: plain,
+    });
+    expect(
+      await given("import", "--dry-run", "false", "Customer", "c.csv", "--dir", shop),
+    ).toMatchObject({
       args: { ...plain, dryRun: false },
     });
     // One it does not know is refused, wherever it stands: a misspelt --dry-run imports nothing.
@@ -232,13 +245,15 @@ test("import hears its options before, between and after the names, and drops no
       ["import", "--dryrun", "Customer", "c.csv"],
       ["import", "Customer", "c.csv", "--dryrun"],
     ])
-      await expect(run(words, captureIo())).rejects.toThrow("has no option --dryrun");
-    await expect(run(["import", "Customer", "c.csv", "d.csv"], captureIo())).rejects.toThrow(
-      '"d.csv" is more than importRecords takes',
-    );
+      await expect(run([...words, "--dir", shop], captureIo())).rejects.toThrow(
+        "has no option --dryrun",
+      );
+    await expect(
+      run(["import", "Customer", "c.csv", "d.csv", "--dir", shop], captureIo()),
+    ).rejects.toThrow('"d.csv" is more than importRecords takes');
     // The file is missing: the pair of --map is not taken for it.
     const io = captureIo();
-    expect(await run(["import", ...map, "Customer"], io)).toBe(2);
+    expect(await run(["import", ...map, "Customer", "--dir", shop], io)).toBe(2);
     expect(io.stderr).toContain("import takes the kind of record and the file");
   } finally {
     operation.mockRestore();
