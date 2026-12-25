@@ -42,6 +42,7 @@ timers:
 - **`cron`** takes the five-field expression (minute, hour, day of the month, month, weekday: `*`, numbers, ranges, steps and lists) for what `every` cannot say.
 - With a **custom action** in `run` the timer runs it once, so it has no `on`. With `on`, a clock timer runs its action over every record that fits `where`, and its event fires once per record.
 - With neither `on` nor `run` (`morning: { every: day, at: "06:30" }`) it only raises its event, for a list mail: an outgoing entry with `list` that names it.
+- In autumn, when the clocks go back and an hour comes twice, a time in that hour runs once. So a timer of every few minutes rests for an hour.
 
 ## What a timer may do
 

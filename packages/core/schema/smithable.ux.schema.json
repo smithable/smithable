@@ -811,9 +811,10 @@
                     "overlay": {
                       "enum": [
                         "brand",
-                        "dark"
+                        "dark",
+                        "paper"
                       ],
-                      "description": "A cover or photo hero's wash: brand or dark; unsaid, the layout's own."
+                      "description": "A cover or photo hero's wash: brand, dark or paper (the page's own background under its own text color); unsaid, the layout's own."
                     },
                     "mark": {
                       "enum": [

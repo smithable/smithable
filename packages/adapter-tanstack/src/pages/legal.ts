@@ -9,6 +9,7 @@ import {
   modelAccess,
   type PageIR,
   personalFields,
+  readingRoles,
   type SpecIR,
   sha256Hex,
 } from "@smithable/core";
@@ -50,22 +51,20 @@ export function legalFacts(
   const keeps = own.keeps ?? {};
   const records = ir.models.flatMap((m) => {
     const named = keeps[m.name] !== undefined;
-    const personal = personalFields(m);
-    if (!personal.length && !named) return [];
-    // Named by the maker only: every field it holds, by label.
-    const listed = personal.length
-      ? personal
-      : m.fields.filter((f) => !(f.type.kind === "relation" && f.type.many));
-    const read = modelAccess(m, auth).read;
-    const readers: "visitors" | "members" | string[] = read.public
+    if (!personalFields(m).length && !named) return [];
+    const reading = readingRoles(m, ir.models, auth);
+    const readers: "visitors" | "members" | string[] = modelAccess(m, auth).read.public
       ? "visitors"
-      : read.roles.length >= everyone.length
+      : reading.length >= everyone.length
         ? "members"
-        : read.roles;
+        : reading;
     return [
       {
         label: code(`${names(m, t).ui}.pluralLabel`),
-        fields: listed.map((f) => t.field(m, f).label ?? humanLabel(f.name)),
+        // Every field it holds, by label, not only the personal ones: the page is read as the whole list.
+        fields: m.fields
+          .filter((f) => !f.formula && !(f.type.kind === "relation" && f.type.many))
+          .map((f) => t.field(m, f).label ?? humanLabel(f.name)),
         readers,
         ...(named ? { keeps: keeps[m.name] } : {}),
       },
@@ -293,9 +292,13 @@ export function legalRoute(
     .add("#/generated/pages", "pageAccess")
     .add("#/kit/page-guard", "guardPage")
     .add("#/kit/LegalPage", "LegalPage", "type LegalFacts");
-  // The records' kinds by their plural, from their modules.
+  // The kinds of record named, kept or asked for in a form, by their plural, from their modules.
   for (const m of ir.models)
-    if (facts.records.some((r) => r.label.text === `${names(m, t).ui}.pluralLabel`))
+    if (
+      [...facts.records, ...(facts.forms ?? [])].some(
+        (r) => r.label.text === `${names(m, t).ui}.pluralLabel`,
+      )
+    )
       imports.add(names(m, t).module, names(m, t).ui);
   // What only the running app knows (§6.1): read when the page is shown, never frozen in.
   const ai = Boolean(facts.assistant);

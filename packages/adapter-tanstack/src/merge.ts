@@ -82,18 +82,18 @@ export const mergesOf = (ir: SpecIR, model: string): StandardActionIR[] =>
 const placesOf = (ir: SpecIR, model: string) =>
   referrersOf(ir, model).filter((r) => placeKeys(r.model, ir).includes(r.key));
 
+/** Whether a merge of `into` moves this model's records to the one that stays, where they take their place or time. */
+export const movedByMerge = (ir: SpecIR, into: string, model: string): boolean =>
+  mergesOf(ir, into).some((a) => a.merge?.into !== "new") &&
+  placesOf(ir, into).some((r) => r.model.name === model);
+
 /**
  * Whether a record that holds a place or a time can come back from the trash or be moved by a merge,
  * so its data module has checkPlace.
  */
 export const comesBack = (ir: SpecIR, model: ModelIR): boolean =>
   placeKeys(model, ir).length > 0 &&
-  (Boolean(model.trash) ||
-    ir.models.some(
-      (m) =>
-        mergesOf(ir, m.name).some((a) => a.merge?.into !== "new") &&
-        placesOf(ir, m.name).some((r) => r.model.name === model.name),
-    ));
+  (Boolean(model.trash) || ir.models.some((m) => movedByMerge(ir, m.name, model.name)));
 
 /** The models whose records the undo of a merge of this one takes out of the trash to a place or a time. */
 export const placedBack = (ir: SpecIR, model: ModelIR): ModelIR[] =>
@@ -460,6 +460,16 @@ ${
               `      // It takes its place there, or the merge is refused.\n      for (const m of plan.moved) if (m.model === ${JSON.stringify(r.model.name)} && m.key === ${JSON.stringify(r.key)}) ${names(r.model, t).data}.checkPlace(tx, m.id);\n`,
           )
           .join(""),
+        placesOf(ir, model.name)
+          .filter(
+            (r) =>
+              model.schedule && r.model.occupies && r.key === occupying(r.model, ir)?.resourceKey,
+          )
+          .map(
+            (r) =>
+              `${names(r.model, t).data}.overlapping(raw.map((r) => r.id), plan.moved.filter((m) => m.model === ${JSON.stringify(r.model.name)} && m.key === ${JSON.stringify(r.key)}).map((m) => m.id))`,
+          )
+          .join(" + "),
       )
 }`;
 }
@@ -485,6 +495,8 @@ function chosenCode(
   needed: { key: string; when: FieldIR["requiredWhen"]; label: string }[],
   /** What moved takes its place and its time at the kept record, as code. */
   places: string,
+  /** How many of what moves would find their time taken there, as code; empty when nothing takes time. */
+  overlaps: string,
 ): string {
   const a = actionNames(action);
   return `
@@ -526,7 +538,7 @@ export async function ${a.preview}(viewer: Viewer | null, ids: number[]) {
     // Only what the viewer may read is counted.
     const readable = {${readers.map((x, i) => `\n      ${JSON.stringify(others[i]?.name)}: (ids: number[]) => ids.length ? db.select({ id: ${x.table}.id }).from(${x.table}).where(and(inArray(${x.table}.id, ids), ${x.data}.readable(viewer))).all().length : 0,`).join("")}
     } as Record<string, (ids: number[]) => number>;
-    const values = valuesOf(raw, {}, free);
+    const values = valuesOf(raw, {}, free);${overlaps ? `\n    // Said before it is pressed: the run refuses these.\n    const overlaps = ${overlaps};` : ""}
     return {
       // The records as get() shows them to the viewer (veiled files, hidden owners); the stored rows stay here.
       records: rows as unknown as Raw[],
@@ -539,7 +551,7 @@ export async function ${a.preview}(viewer: Viewer | null, ids: number[]) {
       goes: fate,
       emptied: [] as string[],
       removable: false,
-      refused: null as string | null,
+      refused: ${overlaps ? "overlaps ? w.mergeOverlaps(overlaps) : null" : "null as string | null"},
     };
   } catch (error) {
     if (!(error instanceof Conflict)) throw error;

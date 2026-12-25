@@ -100,8 +100,16 @@ const SIGN_IN = "signIn: { providers: [email] }\ndefaultAccess: shared\n";
 /** A companion example as a whole file: a fragment gets the version line and the page it sits in. */
 function whole(header: string, text: string, needed = ""): string {
   const fragment = /^ {4}\S/.test(text) ? `pages:\n  home:\n${text}` : text;
-  return fragment.includes(header) ? fragment : `${header}: 0.1\n${needed}${fragment}`;
+  const hasHeader = new RegExp(`^${header}:`, "m").test(fragment);
+  return hasHeader ? fragment : `${header}: 0.1\n${needed}${fragment}`;
 }
+
+test("only the version line itself counts as one, not a comment that names it", () => {
+  const fragment = "# Beside smithableAuth: 0.1 in the same file.\nroles: [admin]\n";
+  const file = whole("smithableAuth", fragment, SIGN_IN);
+  expect(file).toBe(`smithableAuth: 0.1\n${SIGN_IN}${fragment}`);
+  expect(whole("smithableAuth", file, SIGN_IN)).toBe(file);
+});
 
 test("the companion examples are read by their parsers", () => {
   const app = validateSpec({ path: "smithable.yml", text: APP });

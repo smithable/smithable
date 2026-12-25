@@ -1,5 +1,5 @@
 // Smithable app kit: opening hours (docs/design/orders.md §3), in the app's time zone: whether
-// a moment is open, when it next opens, and the quarter hours an order may be wanted for.
+// a moment is open, when it next opens, and the times an order may be wanted for.
 import { instantOf, wallTime } from "./zoned";
 
 /** Minutes after midnight, [opens, closes). */
@@ -35,18 +35,39 @@ export function nextOpening(hours: Hours, now: Date, timeZone?: string): Date | 
   return undefined;
 }
 
+/** Whether an order may be wanted at a moment: in the hours, their closing time included. */
+export const wantedOpen = (hours: Hours, at: Date, timeZone?: string) =>
+  openAt(hours, at, timeZone) || openAt(hours, new Date(at.getTime() - 60_000), timeZone);
+
 /**
- * The quarter hours today an order may be wanted for: from `lead` minutes after now to the
- * span's close, in the spans still open.
+ * The earliest moment an order may be wanted for: `lead` minutes after now, to the next five
+ * minutes, or when the hours next open after that; undefined when they never do.
  */
-export function wantedTimes(hours: Hours, now: Date, timeZone?: string, lead = 0): Date[] {
-  const today = wallTime(now, timeZone).slice(0, 10);
-  const earliest = now.getTime() + lead * 60_000;
-  const times: Date[] = [];
-  for (const [opens, closes] of hours[dayOf(today)] ?? [])
-    for (let m = Math.ceil(opens / 15) * 15; m <= closes; m += 15) {
-      const at = instantOf(`${today}T${clock(m)}`, timeZone);
-      if (at.getTime() >= earliest) times.push(at);
-    }
-  return times;
+export function earliestWanted(
+  hours: Hours | undefined,
+  now: Date,
+  timeZone?: string,
+  lead = 0,
+): Date | undefined {
+  const at = new Date(Math.ceil((now.getTime() + lead * 60_000) / 300_000) * 300_000);
+  return !hours || wantedOpen(hours, at, timeZone) ? at : nextOpening(hours, at, timeZone);
+}
+
+/**
+ * Why an order may not be wanted at a moment, as the form says it at the field (refusal.ts): sooner
+ * than `lead` minutes from now, or outside the hours; undefined when it may.
+ */
+export function wantedRefusal(
+  field: string,
+  at: Date,
+  hours: Hours | undefined,
+  now: Date,
+  timeZone?: string,
+  lead = 0,
+): string | undefined {
+  if (at.getTime() < now.getTime() + lead * 60_000) {
+    const earliest = earliestWanted(hours, now, timeZone, lead);
+    if (earliest) return `too-early:${field}:${earliest.toISOString()}`;
+  }
+  return !hours || wantedOpen(hours, at, timeZone) ? undefined : `outside-hours:${field}`;
 }
