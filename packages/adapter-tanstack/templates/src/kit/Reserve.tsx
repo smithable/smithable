@@ -93,7 +93,7 @@ export function Reserve({
     try {
       await action();
     } catch (error) {
-      setFailure(refusalText(error, w.tryAgain, { full: w.lastPlaceTaken }));
+      setFailure(refusalText(error, w.tryAgain, { full: w.lastPlaceTaken, changes: true }));
     } finally {
       setAsking(false);
       setPlaces(await load({ data: id }).catch(() => null));

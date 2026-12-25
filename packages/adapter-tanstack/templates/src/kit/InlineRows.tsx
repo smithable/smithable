@@ -169,6 +169,7 @@ function InlineRow({
   const [saved, setSaved] = useState<Inputs>(start);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const first = fields.find((f) => !f.computed)?.name ?? "";
   /** The fields the last save found wrong. */
   const [wrong, setWrong] = useState<string[]>([]);
   // The empty row adds a record once something is written in it.
@@ -177,9 +178,13 @@ function InlineRow({
     JSON.stringify(inputs) !== JSON.stringify(saved) &&
     (Boolean(row) || Object.values(inputs).some((v) => v !== "" && v !== false));
   const saving = useRef<Promise<string | undefined>>(undefined);
+  // A new row whose save got no answer may be there already: only the person sends it again, by
+  // Enter or by changing it, never the focus or the form.
+  const unanswered = useRef(false);
   /** Saves what is written, once: nothing when it went through, else the field to mend. */
-  const commit = () => {
+  const commit = (asked = false): Promise<string | undefined> => {
     if (saving.current) return saving.current;
+    if (unanswered.current && unsaved && !asked) return Promise.resolve(first);
     if (!unsaved) {
       // Put back as it was: there is nothing left to mend.
       setError(undefined);
@@ -208,9 +213,12 @@ function InlineRow({
       else setInputs(start());
     } catch (e) {
       const names = Object.keys(wrongFields(fields, e, label));
-      setError(refusalText(e, w.tryAgain, { label, fields, timeZone: app.timeZone }));
+      setError(
+        refusalText(e, w.tryAgain, { label, fields, timeZone: app.timeZone, changes: true }),
+      );
       setWrong(names);
-      return names[0] ?? fields.find((f) => !f.computed)?.name ?? "";
+      unanswered.current = !row && e instanceof TypeError;
+      return names[0] ?? first;
     } finally {
       setBusy(false);
     }
@@ -248,7 +256,7 @@ function InlineRow({
           if (e.key !== "Enter" || e.defaultPrevented) return;
           if (["TEXTAREA", "BUTTON"].includes((e.target as HTMLElement).tagName)) return;
           e.preventDefault();
-          void commit();
+          void commit(true);
         }}
       >
         {fields.map((f) => (
@@ -277,7 +285,10 @@ function InlineRow({
                   options={options}
                   currency={app.currency}
                   timeZone={app.timeZone}
-                  onChange={(value) => setInputs((now) => ({ ...now, [f.name]: value }))}
+                  onChange={(value) => {
+                    unanswered.current = false;
+                    setInputs((now) => ({ ...now, [f.name]: value }));
+                  }}
                 />
               </>
             ) : row ? (
