@@ -1341,7 +1341,10 @@ export async function studio(
   // The app's own code runs once Studio has its port: where the port is taken, Studio ends here
   // and has started nothing.
   await once(server, "listening");
-  if (options.host === "0.0.0.0") await listenAlsoOn(server, port, eachAddress());
+  if (options.host === "0.0.0.0") {
+    const without = await listenAlsoOn(server, port, eachAddress());
+    if (without.length) io.err(`Studio does not listen on ${without.join(", ")} by itself.\n`);
+  }
   startApp();
   // The first operation then finds its tools loaded.
   void warmTools(dir);

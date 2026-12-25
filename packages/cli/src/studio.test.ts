@@ -126,8 +126,12 @@ test("Studio answers on another address too, and passes over one it cannot have"
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   const { port } = server.address() as AddressInfo;
   const at = (host: string) => fetch(`http://${host}:${port}/`).then((res) => res.text());
-  // The first is its own already, and the last is no address of this machine.
-  await listenAlsoOn(server, port, ["127.0.0.1", "127.0.0.2", "192.0.2.1"]);
+  // The first is its own already, the third is no address of this machine, and the last cannot be
+  // listened on without the interface it belongs to.
+  const without = await listenAlsoOn(server, port, [
+    ...["127.0.0.1", "127.0.0.2", "192.0.2.1", "fe80::1"],
+  ]);
+  expect(without).toEqual(["fe80::1 (EINVAL)"]);
   expect([await at("127.0.0.1"), await at("127.0.0.2")]).toEqual(["Studio", "Studio"]);
   await closeStudioServer(server, new Set());
   await expect(at("127.0.0.2")).rejects.toThrow();

@@ -51,21 +51,28 @@ export const eachAddress = (): string[] => [
 /**
  * Studio answers on each of these addresses by itself, beside the one it listens on already: a port
  * asked for at one address goes before the port on all. Where the system gives it to nobody then,
- * or has no such address, there is nothing to do.
+ * or has no such address, there is nothing to do. These only add, so no address stops Studio: the
+ * answer names those it does not have for another reason.
  */
-export async function listenAlsoOn(server: Server, port: number, hosts: string[]): Promise<void> {
+export async function listenAlsoOn(
+  server: Server,
+  port: number,
+  hosts: string[],
+): Promise<string[]> {
+  const without: string[] = [];
   for (const host of hosts) {
     const also = createNetServer((socket) => server.emit("connection", socket));
-    await new Promise<void>((resolve, reject) => {
-      also.once("error", (error: NodeJS.ErrnoException) =>
-        ["EADDRINUSE", "EADDRNOTAVAIL", "EAFNOSUPPORT"].includes(error.code ?? "")
-          ? resolve()
-          : reject(error),
-      );
+    await new Promise<void>((resolve) => {
+      also.on("error", ({ code = "" }: NodeJS.ErrnoException) => {
+        if (!["EADDRINUSE", "EADDRNOTAVAIL", "EAFNOSUPPORT"].includes(code))
+          without.push(`${host} (${code})`);
+        resolve();
+      });
       also.listen({ port, host, ipv6Only: true }, resolve);
     });
     if (also.listening) server.once("close", () => also.close());
   }
+  return without;
 }
 
 export async function closeStudioServer(
