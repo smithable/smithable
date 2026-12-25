@@ -125,7 +125,7 @@ function ReplyBox({ reply }: { reply: (text: string) => Promise<unknown> }) {
           await reply(text.trim());
           setText("");
         } catch (error) {
-          setFailure(refusalText(error, w.somethingWentWrong));
+          setFailure(refusalText(error, w.somethingWentWrong, { changes: true }));
         } finally {
           setBusy(false);
         }

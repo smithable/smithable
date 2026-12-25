@@ -69,7 +69,8 @@ export function SelectionBar({
   const confirm = useRef<HTMLDialogElement>(null);
   const counted = (done: number, skipped: number, verb: string) =>
     w.counted(done, noun[0], noun[1], verb, skipped);
-  const words = (error: unknown) => refusalText(error, w.tryAgain, { label: noun[0], titleOf });
+  const words = (error: unknown, changes = true) =>
+    refusalText(error, w.tryAgain, { label: noun[0], titleOf, changes });
   const remove = async (together?: boolean) => {
     setBusy(true);
     setFailure(undefined);
@@ -118,7 +119,7 @@ export function SelectionBar({
                       if (a.ask) throw new Error(words(error));
                       return setFailure(words(error));
                     }
-                    await onDone().catch((error) => setFailure(words(error)));
+                    await onDone().catch((error) => setFailure(words(error, false)));
                   }}
                 />
               ))}

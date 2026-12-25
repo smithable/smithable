@@ -188,7 +188,13 @@ export function MergeDialog({
         ...(into === "new" ? { made: Number(made) } : {}),
       });
     } catch (error) {
-      setFailure(refusalText(error, w.somethingWentWrong, { label: ui.label, fields: ui.fields }));
+      setFailure(
+        refusalText(error, w.somethingWentWrong, {
+          label: ui.label,
+          fields: ui.fields,
+          changes: true,
+        }),
+      );
     }
     setBusy(false);
   };
