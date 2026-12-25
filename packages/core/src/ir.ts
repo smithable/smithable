@@ -688,7 +688,7 @@ export interface CustomActionIR extends ActionBase {
   /**
    * The code's contract (docs/design/intents.md §6): the models it reads, and the models, or
    * fields of them, it writes. The generated server function hands the code data functions for
-   * those alone, a fence; Studio says it in words.
+   * those alone, and what it writes is held when it runs too; Studio says it in words.
    */
   touches?: { reads: string[]; writes: { model: string; fields?: string[] }[] };
   /** The outgoing entries the code may fire. */

@@ -32,6 +32,7 @@ import {
   validateUx,
   verificationBefore,
 } from "@smithable/core";
+import { conversionFills, conversions, defaultFills, requiredMisfits } from "./convert-fields.js";
 import { movedInList, ownTaken } from "./custom-code.js";
 import {
   endSessions,
@@ -66,6 +67,7 @@ import {
   choicesInUse,
   dataImpact,
   lostFields,
+  namesIn,
   outsideBounds,
   requiredButEmpty,
 } from "./op-data.js";
@@ -403,7 +405,10 @@ export async function applyAndCheckpoint(
     flags.confirmation && (destructive || replacesFile || flags.confirmation.digest !== undefined)
       ? projectRevision(dir)
       : undefined;
-  const required = requiredButEmpty(dir, before, after, result.effects);
+  const names = namesIn(result.effects);
+  const required =
+    requiredButEmpty(dir, before, after, result.effects) ??
+    requiredMisfits(dir, before, after, names);
   // A required field over empty values is a consequence too, still refused (§4).
   if (required) v.consequences.push({ about: "records", says: required, undo: "full" });
   // Records already outside a field's narrowed bounds (T758): said with the change, not refused;
@@ -809,6 +814,8 @@ export async function applyAndCheckpoint(
       renames,
       values,
       models,
+      converts: conversions(before, after, names),
+      fill: [...conversionFills(before, after, names), ...defaultFills(before, after, names)],
       apply: true,
     } as MigrationPlan;
     const code = await generate(dir, io, {
@@ -932,6 +939,7 @@ export async function applyAndCheckpoint(
     if (!commit.ok) return fail(`Could not commit the change: ${commit.out}`);
     committed = true;
     v.revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
+    if (flags.outcome) flags.outcome.change = v.revision;
     lap("commit");
     // Undo goes back through recent changes: their snapshots stay, older ones go.
     const recent = git(dir, [

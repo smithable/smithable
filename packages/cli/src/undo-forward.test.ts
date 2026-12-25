@@ -15,12 +15,15 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { validateSpec } from "@smithable/core";
 import { afterEach, expect, test } from "vitest";
+import { conversionFills, conversions } from "./convert-fields.js";
 import { databasePath, snapshotDatabase } from "./database.js";
 import { runTools } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
 import { captureIo } from "./test-io.js";
 import { undoChange, undoLatest } from "./undo.js";
+import { specAt } from "./undo-forward.js";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -72,9 +75,9 @@ exports.generateSQLiteDrizzleJson = async (s, prevId) => ({ version: "6", dialec
 exports.generateSQLiteMigration = async (from, to) => Object.entries(to.tables).flatMap(([t, { columns }]) => {
   const had = from.tables[t].columns;
   const list = Object.keys(columns);
-  if (list.some((c) => had[c] && had[c].notNull !== columns[c].notNull)) {
+  if (list.some((c) => had[c] && (had[c].notNull !== columns[c].notNull || had[c].type !== columns[c].type))) {
     const cols = list.map((c) => '"' + c + '"').join(", ");
-    return ["CREATE TABLE \`__new_" + t + "\` (\\n" + list.map((c) => "\\t\`" + c + "\` " + (c === "id" ? "integer PRIMARY KEY NOT NULL" : "text" + (columns[c].notNull ? " NOT NULL" : ""))).join(",\\n") + "\\n);\\n",
+    return ["CREATE TABLE \`__new_" + t + "\` (\\n" + list.map((c) => "\\t\`" + c + "\` " + (c === "id" ? "integer PRIMARY KEY NOT NULL" : columns[c].type + (columns[c].notNull ? " NOT NULL" : ""))).join(",\\n") + "\\n);\\n",
       "INSERT INTO \`__new_" + t + "\`(" + cols + ") SELECT " + cols + " FROM \`" + t + "\`;", "DROP TABLE \`" + t + "\`;", "ALTER TABLE \`__new_" + t + "\` RENAME TO \`" + t + "\`;"];
   }
   return [
@@ -99,6 +102,8 @@ function write(dir: string, files: Record<string, string>): void {
   }
 }
 
+const STORED: Record<string, string> = { int: "integer", money: "integer", decimal: "real" };
+
 /** The spec and the schema of an app with one kind of record. */
 const app = (fields: Fields) => ({
   "smithable.yml": `smithable: 0.1\napp: { name: Menu }\nmodels:\n  Dish:\n    fields:\n${Object.entries(
@@ -112,7 +117,11 @@ const app = (fields: Fields) => ({
       columns: Object.fromEntries(
         [["id", ""], ...Object.entries(fields)].map(([name, type]) => [
           name,
-          { name, type: "text", notNull: type?.endsWith("!") },
+          {
+            name,
+            type: STORED[type?.replace(/!.*/, "") ?? ""] ?? "text",
+            notNull: type?.includes("!"),
+          },
         ]),
       ),
     },
@@ -188,10 +197,18 @@ async function change(
 ): Promise<string> {
   const id = `copy-${git(dir, ["rev-parse", "--short", "HEAD"]).out}`;
   snapshotDatabase(dir, id);
+  const today = specAt(dir, "HEAD");
+  const schema = readFileSync(join(dir, "src/db/schema.ts"), "utf8");
   write(dir, app(fields));
+  const next = validateSpec({ path: "smithable.yml", text: app(fields)["smithable.yml"] }).ir;
+  const converts = today && next ? conversions(today, next, { renames }) : [];
+  const fill = today && next ? conversionFills(today, next, { renames }) : [];
   const io = captureIo();
-  const plan = { name: recorded.op, renames, apply: true };
-  expect(await runTools(dir, io, plan, ["src/db/schema.ts"]), io.stderr).toBe(0);
+  const plan = { name: recorded.op, renames, converts, fill, apply: true };
+  // As an operation says it: the files that changed.
+  const same = readFileSync(join(dir, "src/db/schema.ts"), "utf8") === schema;
+  const files = ["smithable.yml", ...(same ? [] : ["src/db/schema.ts"])];
+  expect(await runTools(dir, io, plan, files), io.stderr).toBe(0);
   git(dir, ["add", "-A"]);
   git(dir, [
     "commit",
@@ -294,6 +311,98 @@ test("a required date that came back empty stays so when a later change rebuilds
     { id: 1, name: "Soup", until: "5" },
   ]);
 });
+
+test("a type changed clears what does not fit, and undone it reads back what was kept (T5411)", async () => {
+  const dir = await project();
+  const more = "INSERT INTO dishes VALUES (2, 'Bread', '8'), (3, 'Tea', NULL)";
+  const db = new DatabaseSync(databasePath(dir));
+  db.exec(more);
+  db.close();
+  cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+  const type = (to: string) => ({
+    op: "changeField",
+    args: { model: "Dish", field: "allergens", type: to },
+  });
+  const all = (file: string) =>
+    sql<{ v: unknown }>(file, "SELECT allergens AS v FROM dishes ORDER BY id").map((r) => r.v);
+  const [here, there] = [databasePath(dir), join(dir, "live/db/app.db")];
+  await change(dir, { name: "string!", allergens: "int" }, type("int"));
+  expect(publish(dir)).toBe("");
+  expect([all(here), all(there)]).toEqual([
+    [null, 8, null],
+    [null, 8, null],
+  ]);
+  // An amount has the same column: no table is rebuilt, and the value still follows.
+  await change(dir, { name: "string!", allergens: "money" }, type("money"));
+  expect(publish(dir)).toBe("");
+  expect([all(here), all(there)]).toEqual([
+    [null, 800, null],
+    [null, 800, null],
+  ]);
+  for (const [mine, theirs] of [
+    [8, 8],
+    ["8", "8"],
+  ]) {
+    const io = captureIo();
+    expect(await undoLatest(dir, io, { yes: true }), io.stderr).toBe(0);
+    expect(publish(dir)).toBe("");
+    // Here the copy brings everything back; a published app has only what was kept.
+    expect(all(here)[1]).toBe(mine);
+    expect(all(there)).toEqual([null, theirs, null]);
+  }
+  expect(all(here)).toEqual(["fish", "8", null]);
+});
+
+test("a required number undone to a required date lets a published app start (T5411)", async () => {
+  const fields: Fields = { name: "string!", due: "date!" };
+  const dir = await project(fields);
+  const db = new DatabaseSync(databasePath(dir));
+  db.exec("UPDATE dishes SET due = '2026-12-25'");
+  db.close();
+  cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+  await change(
+    dir,
+    { name: "string!", due: "string!" },
+    { op: "changeField", args: { model: "Dish", field: "due", type: "string!" } },
+  );
+  expect(publish(dir)).toBe("");
+  // Someone writes in the published app what no date is.
+  const live2 = new DatabaseSync(join(dir, "live/db/app.db"));
+  live2.exec("INSERT INTO dishes VALUES (2, 'Bread', 'soon')");
+  live2.close();
+  const io = captureIo();
+  expect(await undoLatest(dir, io), io.stderr).toBe(0);
+  expect(publish(dir)).toBe("");
+  expect(live(dir)[0]).toEqual({ id: 1, name: "Soup", due: "2026-12-25" });
+  expect(live(dir)).toHaveLength(2);
+});
+
+test.each([
+  // The same column: the record keeps what it has. A table built again: it is without.
+  ["date!", "2026-12-25", "2026-12-25", "soon"],
+  ["int!", "8", 8, null],
+  ["int! unique", "8", 8, null],
+])(
+  "a required text made %s lets a published app with other values start (T5411)",
+  async (type, here, is, other) => {
+    const dir = await project({ name: "string!", due: type.replace(/\w+/, "string") });
+    const db = new DatabaseSync(databasePath(dir));
+    db.exec(`UPDATE dishes SET due = '${here}'`);
+    db.close();
+    cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+    sql(join(dir, "live/db/app.db"), "INSERT INTO dishes VALUES (2, 'Bread', 'soon')");
+    const op = { op: "changeField", args: { model: "Dish", field: "due", type } };
+    await change(dir, { name: "string!", due: type }, op);
+    expect(publish(dir)).toBe("");
+    const due = () => live(dir).map((r) => (r as { due?: unknown }).due);
+    expect(due()).toEqual([is, other]);
+    // And at the next change, which builds the table again.
+    const free = { op: "changeField", args: { model: "Dish", field: "name", type: "string" } };
+    await change(dir, { name: "string", due: type }, free);
+    expect(publish(dir)).toBe("");
+    expect(due()).toEqual([is, other]);
+  },
+);
 
 test("changes undone one after the other each follow in a published app", async () => {
   const dir = await project();

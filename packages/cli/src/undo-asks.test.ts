@@ -63,6 +63,20 @@ const later = (dir: string) => op(dir, "editSpec", { path: ["app", "name"], valu
 const migrated = () => vi.mocked(generate).mock.calls.at(-1)?.[2]?.migration?.values;
 const type = (field: string, to: string) => ({ model: "Customer", field, type: to });
 
+test("a change says which one it made, for its Undo; one that changes nothing says none", async () => {
+  const dir = project();
+  const made = async (same = false) => {
+    const outcome: { change?: string } = {};
+    const args = { path: ["app", "name"], value: "Store" };
+    // As Studio's route does for an edit that leaves the files as they are.
+    const flags = { yes: true, outcome, skipUnchanged: () => same };
+    expect(await runOperation(dir, captureIo(), "editSpec", args, flags)).toBe(0);
+    return outcome.change;
+  };
+  expect(await made()).toBe(git(dir, ["rev-parse", "HEAD"]).out);
+  expect(await made(true)).toBeUndefined();
+});
+
 test.each([
   ["may be empty", "default: none", "is left empty", ""],
   ["has a default", "default: mid", 'gets "mid"', "mid"],
@@ -95,7 +109,7 @@ test.each([
   expect(migrated()).toEqual([{ model: "Customer", field: "level", from: "top", to }]);
 });
 
-test("a type goes back only after a yes, with the number of values", async () => {
+test("a type goes back only after a yes, with the number of values that do not fit", async () => {
   const dir = project();
   const change = await op(dir, "changeField", type("score", "string"));
   await later(dir);
@@ -106,7 +120,7 @@ test("a type goes back only after a yes, with the number of values", async () =>
   const asked = captureIo();
   expect(await undoChange(dir, asked, change)).toBe(1);
   expect(asked.stderr).toContain(
-    "this converts Customer.score to a different type; values that do not fit are lost (2 of 2 customers have a value for it).",
+    "this converts Customer.score to a different type; 1 of the 2 values in it does not fit and is cleared.",
   );
   const io = captureIo();
   expect(await undoChange(dir, io, change, { yes: true }), io.stderr).toBe(0);

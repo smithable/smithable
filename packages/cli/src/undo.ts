@@ -82,6 +82,8 @@ export interface UndoPreview extends SnapshotRows {
   warning: string;
 }
 
+const ANOTHER_CAME = "Another change came between. Review the newest change before undoing it.\n";
+
 interface UndoFlags {
   check?: boolean;
   yes?: boolean;
@@ -89,6 +91,8 @@ interface UndoFlags {
   confirmation?: string;
   onPreview?: (preview: UndoPreview) => void;
   onRestored?: () => void;
+  /** The change shown as the newest: when another one is by now, that one is not undone for it. */
+  newest?: string;
   /** Why the change that would be undone may not be, asked once the project is held. */
   refuses?: (dir: string, change: string) => string | undefined;
   outcome?: Outcome;
@@ -278,6 +282,10 @@ async function undoChangeLocked(
     return 1;
   }
   const changes = undoableChanges(dir);
+  if (flags.newest !== undefined && changes[0] && changes[0].sha !== flags.newest) {
+    io.err(ANOTHER_CAME);
+    return 1;
+  }
   const target =
     change === undefined
       ? changes[0]
@@ -585,7 +593,7 @@ async function undoLocked(
     return 1;
   }
   if (expectedChange !== undefined && target.sha !== expectedChange) {
-    io.err("Another change came between. Review the newest change before undoing it.\n");
+    io.err(ANOTHER_CAME);
     return 1;
   }
   // An import's records are in no file: without the copy from before it they would only stay.

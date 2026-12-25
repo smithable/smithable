@@ -5,10 +5,12 @@ import { DatabaseSync } from "node:sqlite";
 import { columnOf } from "@smithable/adapter-tanstack";
 import { expect, test, vi } from "vitest";
 import { databasePath } from "./database.js";
-import { ensureRepository } from "./git.js";
+import { generate } from "./generate.js";
+import { ensureRepository, git } from "./git.js";
 import { runOperation } from "./op.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
+import { undoChange } from "./undo.js";
 
 vi.mock("./generate.js", () => ({ generate: vi.fn(async () => 0) }));
 
@@ -61,7 +63,7 @@ test.each([
   [
     "a text made a number",
     field("notes", "text", "int"),
-    "this converts Customer.notes to a different type; values that do not fit are lost (1 of 1",
+    "this converts Customer.notes to a different type; the one value in it does not fit and is cleared. Undo brings it back here",
   ],
   [
     "a number made a choice",
@@ -112,4 +114,106 @@ test("a confirmed edit is done", async () => {
   const { text } = field("notes", "text", "int");
   expect(await runOperation(dir, captureIo(), "editSpec", { text }, { yes: true })).toBe(0);
   expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toBe(text);
+});
+
+/** The records of the project's database put as this SQL says. */
+function records(dir: string, sql: string) {
+  const db = new DatabaseSync(databasePath(dir));
+  db.exec(sql);
+  db.close();
+}
+const table = columnOf("Customer", "id").table;
+
+test("a change of type says how many values fit, and none to clear is said too (T5411)", async () => {
+  const dir = project();
+  const asks = async (type: string, name = "notes") => {
+    const io = captureIo();
+    const args = { model: "Customer", field: name, type };
+    expect(await runOperation(dir, io, "changeField", args, { yes: false })).toBe(1);
+    return io.stderr;
+  };
+  records(
+    dir,
+    `INSERT INTO "${table}" VALUES (2, 'Bo', '8', NULL, NULL, NULL), (3, 'Cy', '9', NULL, NULL, NULL)`,
+  );
+  expect(await asks("int")).toContain(
+    "1 of the 3 values in it does not fit and is cleared. Undo brings it back here, but not in an app that is already published.",
+  );
+  records(dir, `UPDATE "${table}" SET notes = '7' WHERE id = 1`);
+  expect(await asks("int")).toContain("all 3 values in it fit and are kept.");
+  records(dir, `UPDATE "${table}" SET notes = NULL`);
+  expect(await asks("int")).toContain("no customer has a value in it.");
+});
+
+test("a required field is refused while a value does not fit, unless its default is what they get (T5411)", async () => {
+  const dir = project();
+  const io = captureIo();
+  const change = (type: string) =>
+    runOperation(
+      dir,
+      io,
+      "editSpec",
+      { text: spec.replace("name: string!", `name: ${type}`) },
+      { yes: true },
+    );
+  expect(await change("int!")).toBe(1);
+  expect(io.stderr).toContain(
+    '1 customer has a value in name that does not fit the new type, and name is required. Correct it first, give the field a default for it, or make it optional (without "!").',
+  );
+  // A required text may be stored empty, which no number is either.
+  records(dir, `UPDATE "${table}" SET name = ''`);
+  io.stderr = "";
+  expect(await change("int!")).toBe(1);
+  expect(io.stderr).toContain("1 customer has a value in name that does not fit the new type");
+  expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toBe(spec);
+  expect(await change("{ type: int, required: true, default: 5 }")).toBe(0);
+  const { migration } = vi.mocked(generate).mock.lastCall?.[2] ?? {};
+  expect(migration?.fill).toEqual([{ table, column: "name", value: "5" }]);
+});
+
+test("an earlier change of type undone asks as any change of type, and its migration converts (T5411)", async () => {
+  const dir = project();
+  const args = { model: "Customer", field: "score", type: "string" };
+  expect(await runOperation(dir, captureIo(), "changeField", args, { yes: true })).toBe(0);
+  const sha = git(dir, ["rev-parse", "HEAD"]).out;
+  const later = { model: "Customer", field: "phone", type: "string" };
+  expect(await runOperation(dir, captureIo(), "addField", later, { yes: true })).toBe(0);
+  // The mocked tools wrote no migration: the column as a text, with a value no number is.
+  records(
+    dir,
+    `ALTER TABLE "${table}" DROP COLUMN score; ALTER TABLE "${table}" ADD score TEXT; ALTER TABLE "${table}" ADD phone TEXT; UPDATE "${table}" SET score = 'many'`,
+  );
+  const io = captureIo();
+  const says =
+    "this converts Customer.score to a different type; the one value in it does not fit and is cleared.";
+  expect(await undoChange(dir, io, sha, { check: true })).toBe(0);
+  expect(io.stdout).toContain(says);
+  expect(await undoChange(dir, io, sha, {})).toBe(1);
+  expect(io.stderr).toContain(says);
+  expect(await undoChange(dir, io, sha, { yes: true }), io.stderr).toBe(0);
+  const { migration } = vi.mocked(generate).mock.lastCall?.[2] ?? {};
+  expect(migration?.converts?.map((c) => [c.table, c.column])).toEqual([[table, "score"]]);
+});
+
+test("a field new and required, or made required, gives its default to the records without a value (T5414)", async () => {
+  const dir = project();
+  const fill = async (name: string, args: Record<string, unknown>) => {
+    const io = captureIo();
+    const given = { model: "Customer", ...args };
+    expect(await runOperation(dir, io, name, given, { yes: true }), io.stderr).toBe(0);
+    return vi.mocked(generate).mock.lastCall?.[2]?.migration?.fill;
+  };
+  const at = "2027-05-04T10:00Z";
+  const seen = { field: "seenAt", type: `datetime! = ${at}` };
+  // The database's own default is not there for a moment: the app's code gives it.
+  expect(await fill("addField", seen)).toEqual([
+    { table, column: "seen_at", value: String(Date.parse(at)) },
+  ]);
+  records(dir, `ALTER TABLE "${table}" ADD seen_at INTEGER`);
+  expect(await fill("changeField", { field: "score", type: "int! = 7" })).toEqual([
+    { table, column: "score", value: "7" },
+  ]);
+  // One that has values already, or may be left out, gets nothing.
+  expect(await fill("changeField", { field: "score", type: "int! = 8" })).toEqual([]);
+  expect(await fill("addField", { field: "until", type: `datetime = ${at}` })).toEqual([]);
 });

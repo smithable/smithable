@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { columnOf, plural } from "@smithable/adapter-tanstack";
 import { convertsField, type Effect, type SpecIR, storageOf, YamlEditor } from "@smithable/core";
+import { misfits, saysMisfits } from "./convert-fields.js";
 import { countOutside, countValue, countValues } from "./database.js";
 import { treeText } from "./secrets.js";
 
@@ -164,6 +165,14 @@ export function requiredButEmpty(
   return undefined;
 }
 
+/** The names a change gives, for the fields that change type under them. */
+export const namesIn = (effects: Effect[]) => ({
+  models: effects.flatMap((e) => (e.kind === "rename-model" ? [{ from: e.from, to: e.to }] : [])),
+  renames: effects.flatMap((e) =>
+    e.kind === "rename-field" ? [{ model: e.model, from: e.from, to: e.to }] : [],
+  ),
+});
+
 /** What a destructive change does to existing data, in plain words: each loss, in one text. */
 export function dataImpact(
   dir: string,
@@ -179,12 +188,17 @@ export function dataImpact(
       ? `${counts.filled} of ${counts.total} ${plural(model).toLowerCase()} have a value for it`
       : "";
   };
+  const counted = misfits(dir, before, after, namesIn(effects));
   const converts = (model: string, field: string) => {
+    const own = counted.find((m) => m.model === model && m.field.name === field);
+    if (own) return saysMisfits(own);
+    // A reference, or no database to count in.
     const held = values(model, field);
-    return `this converts ${model}.${field} to a different type; values that do not fit are lost${held ? ` (${held})` : ""}.`;
+    return `this converts ${model}.${field} to a different type; values that do not fit are cleared${held ? ` (${held})` : ""}.`;
   };
   const says = effects.flatMap((e) => {
     if (e.kind === "remove-field") {
+      if (e.storage === "none") return [];
       const held = values(e.model, e.field, e.storage === "reference");
       return [`this deletes the ${e.field} column${held ? `; ${held}` : ""}.`];
     }

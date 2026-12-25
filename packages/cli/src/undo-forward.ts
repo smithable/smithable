@@ -13,10 +13,12 @@ import {
   validateSpec,
   YamlEditor,
 } from "@smithable/core";
+import { conversionFills, conversions, misfits, saysMisfits } from "./convert-fields.js";
 import { countValue, countValues } from "./database.js";
 import type { MigrationPlan } from "./generate.js";
 import { git } from "./git.js";
 import { SPEC_FILES, showAt } from "./managed.js";
+import { namesIn } from "./op-data.js";
 import { loadPlugins } from "./plugins.js";
 import { type RecordedStep, renamesOf, stepsDone, undoneNames } from "./recorded-steps.js";
 
@@ -172,8 +174,8 @@ function ownColumnsAt(dir: string, rev: string) {
 const storedAs = (key: string) => (key === "sound" ? "file" : key);
 
 /**
- * What the records hold that the app without the change cannot: values of a field whose type goes
- * back, and choice values that go. Each is asked for with its count, in words; the records of a
+ * What the records hold that the app without the change cannot: values that do not fit a type that
+ * goes back, and choice values that go. Each is asked for with its count, in words; the records of a
  * choice that goes are left empty, or get the field's default (else its first choice) where it may
  * not be empty. `taken` is what the names and the change's own values do (takenBack).
  */
@@ -188,6 +190,7 @@ export function heldBeyond(
   const modelNow = new Map(
     taken.flatMap((e) => (e.kind === "rename-model" ? [[e.from, e.to] as const] : [])),
   );
+  const converted = misfits(dir, today, after, namesIn(taken));
   for (const model of today.models) {
     const back = modelNow.get(model.name) ?? model.name;
     for (const field of model.fields.filter(stored)) {
@@ -201,11 +204,24 @@ export function heldBeyond(
       const { table, column } = columnOf(model.name, field.name, storageOf(field) === "reference");
       const was = storedAs(typeKey(field.type)).replace(/^\w+/, (t) => modelNow.get(t) ?? t);
       if (was !== storedAs(typeKey(then.type))) {
+        if (storageOf(field) === "value" && storageOf(then) === "value") {
+          const fit = converted.find((c) => c.model === back && c.field.name === name);
+          if (fit?.lost)
+            asks.push({
+              key,
+              says: saysMisfits({
+                ...fit,
+                model: model.name,
+                field: { ...fit.field, name: field.name },
+              }),
+            });
+          continue;
+        }
         const held = countValues(dir, table, column);
         if (held?.filled)
           asks.push({
             key,
-            says: `this converts ${key} to a different type; values that do not fit are lost (${held.filled} of ${held.total} ${plural(model.name).toLowerCase()} have a value for it).`,
+            says: `this converts ${key} to a different type; the values in it are cleared (${held.filled} of ${held.total} ${plural(model.name).toLowerCase()} have a value for it).`,
           });
         continue;
       }
@@ -290,5 +306,13 @@ export function undoMigration(
       ];
     });
   });
+  // A field that goes back to its old type, required or not, by the rules of any change of type.
+  plan.converts = conversions(today, after, plan);
+  const filled = new Set(plan.fill.map((f) => `${f.table}.${f.column}`));
+  plan.fill.push(
+    ...conversionFills(today, after, plan, true).filter(
+      (f) => !filled.has(`${f.table}.${f.column}`),
+    ),
+  );
   return plan;
 }

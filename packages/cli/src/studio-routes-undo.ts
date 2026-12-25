@@ -47,6 +47,7 @@ export async function undoRoute(ctx: StudioContext, x: Exchange): Promise<boolea
       check,
       confirm,
       undoConfirmation,
+      newest,
       expectedChange,
       expectedRevision,
       keepNewerLook,
@@ -113,6 +114,8 @@ export async function undoRoute(ctx: StudioContext, x: Exchange): Promise<boolea
         });
       return json({ ...result, revision });
     }
+    if (newest !== undefined && (typeof newest !== "string" || !/^[a-f0-9]{40}$/.test(newest)))
+      return json({ ok: false, output: "That is not a change's id." }, 400);
     const packages = installed();
     let undoPreview: UndoPreview | undefined;
     let restoredSnapshot = false;
@@ -138,7 +141,7 @@ export async function undoRoute(ctx: StudioContext, x: Exchange): Promise<boolea
               ...flags,
               yes: confirm === true && !undoConfirmation,
             })
-          : undoLatest(dir, io, flags),
+          : undoLatest(dir, io, { ...flags, ...(newest ? { newest } : {}) }),
       ),
     );
     if (result.ok && !check)

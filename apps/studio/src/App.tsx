@@ -49,7 +49,7 @@ import { StyleBar } from "./builder/StyleBar";
 import { SummaryTab } from "./builder/SummaryTab";
 import { Visualize } from "./builder/Visualize";
 import { ASK_SMITH } from "./builder/Wizard";
-import { type Pending, useChanges } from "./changes";
+import { anyway, type Pending, useChanges } from "./changes";
 import { closerStore } from "./closer";
 import { type CodeJump, CodeModeContext, SHOW_CODE } from "./code-jump";
 import { readSpec, type Spec, useSpec } from "./engine";
@@ -213,7 +213,7 @@ export function App() {
   const [message, setMessage] = useState<{
     ok: boolean;
     text: string;
-    change?: boolean;
+    change?: string;
     report?: "offer";
     /** Something went wrong (not a change refused): the bar offers Troubleshoot. */
     failure?: boolean;
@@ -2450,7 +2450,7 @@ export function App() {
                           : pending.undo
                             ? undoChanges(pending.undo, true, pending.undoConfirmation)
                             : pending.undoConfirmation
-                              ? undo(pending.undoConfirmation)
+                              ? undo(pending.undoes, pending.undoConfirmation)
                               : run(
                                   pending.name,
                                   pending.args,
@@ -2460,15 +2460,15 @@ export function App() {
                                 )
                       }
                     >
-                      Apply anyway
+                      {anyway(pending)}
                     </Button>
                     <Button variant="ghost" onClick={() => setPending(undefined)}>
                       Cancel
                     </Button>
                   </>
                 ) : message?.change ? (
-                  // The change is the latest one, so undo takes back exactly it.
-                  <Button variant="ghost" disabled={busy} onClick={() => void undo()}>
+                  // Exactly this change: when another came since, the undo is refused.
+                  <Button variant="ghost" disabled={busy} onClick={() => void undo(message.change)}>
                     Undo this change
                   </Button>
                 ) : (
