@@ -2300,9 +2300,8 @@ function RecordCardsView({
 }) {
   if (cards.length === 0 && !door) return null;
   type CardItem = (typeof cards)[number];
-  // Beside its heading a section has two thirds of the width: three side by side at most.
-  const across = (own: 3 | 4) =>
-    headingAt === "aside" && (columns ?? own) > 3 ? 3 : (columns ?? own);
+  // Beside its heading a section has two thirds of the width: three side by side at most there.
+  const beside = (own: 3 | 4) => headingAt === "aside" && (columns ?? own) > 3 && "lg:grid-cols-3";
   // The whole card or row opens it; the link is the title.
   const heading = (card: CardItem) =>
     card.href ? (
@@ -2489,7 +2488,7 @@ function RecordCardsView({
           ))}
         </ul>
       ) : layout === "grid" ? (
-        <ul className={cn("grid grid-cols-2 gap-3", PICTURE_COLUMNS[across(4)])}>
+        <ul className={cn("grid grid-cols-2 gap-3", PICTURE_COLUMNS[columns ?? 4], beside(4))}>
           {cards.map((card) => (
             <li key={card.key} className="relative">
               <figure className="space-y-2">
@@ -2506,7 +2505,7 @@ function RecordCardsView({
           ))}
         </ul>
       ) : (
-        <ul className={cn("grid gap-4", CARD_COLUMNS[across(3)])}>
+        <ul className={cn("grid gap-4", CARD_COLUMNS[columns ?? 3], beside(3))}>
           {cards.map((card) => (
             <li key={card.key}>
               <Card
