@@ -254,7 +254,11 @@ test("a database that cannot be compared refuses the undo and says why", async (
   expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(change);
 });
 
-test("a refused compare never repeats an error's own words", async () => {
+test.each([
+  ["an error", new Error("/srv/secret: Grace")],
+  ["a plain object", { errstr: "/srv/secret: Grace" }],
+  ["nothing", null],
+])("a refused compare never repeats the words of %s", async (_, thrown) => {
   const dir = project();
   records(dir, [["Ada", 7, "low"]]);
   const change = await later(dir);
@@ -262,7 +266,7 @@ test("a refused compare never repeats an error's own words", async () => {
   db.exec(`INSERT INTO "${columnOf("Customer", "id").table}" (name) VALUES ('Grace')`);
   db.close();
   const onPreview = () => {
-    throw new Error("/srv/secret: Grace");
+    throw thrown;
   };
   const io = captureIo();
   expect(await undoChange(dir, io, change, { yes: true, onPreview })).toBe(1);
