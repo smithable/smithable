@@ -645,9 +645,9 @@ export async function proposeChange(options: {
       named = namedAfter(named, answer, []);
       if (named.gaps.length) claim = `\n\n${gapClaim(named)}`;
     };
-    const again = (answer: Answer) => {
+    const again = (answer: Answer, why = problem) => {
       user = asked();
-      prompt = `${user}\n\nYour previous answer was:\n${JSON.stringify(answer)}\nIt cannot be applied: ${problem}\nAnswer again.${now}`;
+      prompt = `${user}\n\nYour previous answer was:\n${JSON.stringify(answer)}\nIt cannot be applied: ${why}\nAnswer again.${now}`;
     };
     for (let attempt = 0; attempt < 1 + REPAIRS; attempt++) {
       let answer: Answer;
@@ -889,7 +889,7 @@ export async function proposeChange(options: {
         ? ((refused ?? shut ?? (lost.length ? lossProblem(lost) : astray?.problem)) as string)
         : checked.message;
       hear(answer);
-      again(answer);
+      again(answer, checked.ok ? undefined : checked.hinted);
     }
   }
   const message = `No model found a change that applies. ${problem}`;
@@ -1166,13 +1166,16 @@ export function buildOf(
   };
 }
 
-/** Applies the operations one after the other to copies of the files. */
+/**
+ * Applies the operations one after the other to copies of the files. A refusal's `hinted` is for
+ * the model that answers again: its message with each error's hint.
+ */
 function dryRun(
   files: ProjectFiles,
   operations: { op?: string; args?: OperationArgs }[],
 ):
   | { ok: true; operations: ProposedOperation[]; files: ProjectFiles; effects: Effect[] }
-  | { ok: false; message: string } {
+  | { ok: false; message: string; hinted?: string } {
   if (operations.length === 0) return { ok: false, message: "The answer has no operations." };
   let current = files;
   const proposed: ProposedOperation[] = [];
@@ -1180,8 +1183,14 @@ function dryRun(
   for (const { op = "", args = {} } of operations) {
     const result = applyOperation(current, op, args);
     if (!result.ok) {
-      const detail = result.diagnostics.map((d) => d.message).join(" ");
-      return { ok: false, message: `${op}: ${result.message}${detail ? ` ${detail}` : ""}` };
+      // The errors only: a warning or a note on the side is not the reason.
+      const errors = result.diagnostics.filter((d) => d.severity === "error");
+      const said = (hints: boolean) =>
+        [
+          `${op}: ${result.message}`,
+          ...errors.map((d) => (hints && d.hint ? `${d.message} ${d.hint}` : d.message)),
+        ].join(" ");
+      return { ok: false, message: said(false), hinted: said(true) };
     }
     // A step that leaves every file as it was is no change (T4660): a model repeating what is
     // done already, like a title set to the text it has, would otherwise be applied and traced.
