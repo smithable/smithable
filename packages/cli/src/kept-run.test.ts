@@ -286,11 +286,8 @@ test("a package linked from another folder is not the revision's: nothing is tol
 
 test("a copy that cannot be made says so, and is not left as being checked", async () => {
   const dir = project();
-  // A temporary folder that takes the lock, and nothing else.
+  // A temporary folder that takes nothing.
   const full = tempDir("smithable-full-");
-  mkdirSync(join(full, `sm-project-mutation-locks-${process.getuid?.() ?? "user"}`), {
-    mode: 0o700,
-  });
   chmodSync(full, 0o500);
   vi.stubEnv("TMPDIR", full);
   try {

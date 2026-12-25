@@ -41,7 +41,8 @@ const WRITES_ITSELF: Record<string, string> = {
   "picture-style.ts": "inside asProject",
   "pictures.ts": "the picture cache, and a new app's pictures (from new.ts)",
   "pitr.ts": "its own scratch folders (wx); --yes writes the app's database, command line only",
-  "project-mutation.ts": "its lock folder, private under the temp folder",
+  "project-mutation.ts":
+    "its lock files, inside .git or data/.smithable/lock (never in the tree); with a project user, private under the temp folder",
   "project-writes.ts":
     "removes its commit's own index, inside .git (never in the tree); the tree goes through changeTree",
   "release-review.ts":
