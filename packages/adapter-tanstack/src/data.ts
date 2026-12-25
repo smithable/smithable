@@ -78,7 +78,7 @@ import {
 import { OUTGOING_IMPORT, toldAbout } from "./outgoing.js";
 import { documentReads } from "./pages/document.js";
 import { sortedByName } from "./pages/reading.js";
-import { describeCode, payToCreate } from "./payments.js";
+import { payToCreate } from "./payments.js";
 import {
   addable,
   addressOwned,
@@ -1222,7 +1222,6 @@ export function dataModule(
     auth,
     orderPage,
     payEntry,
-    titleKey,
     owner,
     counted,
     mails,
@@ -3865,7 +3864,6 @@ interface InsertBlock extends DataBlock {
   auth: AuthIR;
   orderPage: PatternOf<"order"> | undefined;
   payEntry: ReturnType<typeof payToCreate>;
-  titleKey: string;
   owner: string;
   counted: string[];
   mails: boolean;
@@ -3879,7 +3877,7 @@ interface InsertBlock extends DataBlock {
 
 /** The insert in create's transaction: the record, its order's lines, its audit line, its payment and who is told. */
 function insertFunction(c: InsertBlock): { insert: string; filledIn: string[] } {
-  const { model, n, signedIn, ir, t, auth, orderPage, payEntry, titleKey, owner, counted } = c;
+  const { model, n, signedIn, ir, t, auth, orderPage, payEntry, owner, counted } = c;
   const { mails, queue, tell, compute, liveList } = c;
   // A person's default ME(): who makes the record; a field the form shows keeps what was chosen.
   // The owner field is set by ownerFor below (which falls back to the viewer): not twice.
@@ -4011,9 +4009,6 @@ function insertFunction(c: InsertBlock): { insert: string; filledIn: string[] } 
     ...fixedOf(c.ruled),
   ];
   const createValues = fixed.length ? `{ ...${filled}, ${fixed.join(", ")} }` : filled;
-  // What the payer sees at the provider: the entry's text with the record's fields, or its title.
-  const describe = (text: string | undefined, row: string) =>
-    describeCode(model, text, row, titleKey);
   const payAmount = payEntry && model.fields.find((f) => f.name === payEntry.amount);
   const paying =
     payEntry && payAmount
@@ -4026,7 +4021,7 @@ function insertFunction(c: InsertBlock): { insert: string; filledIn: string[] } 
           };
           const amount = Math.round(Number(priced.${dataKey(payAmount)} ?? 0));
           // Nothing to pay only at exactly zero; a negative or unreadable amount is refused there.
-          if (amount !== 0) askPayment(tx, ${JSON.stringify(payEntry.name)}, made.id, amount, ${JSON.stringify(ir.app.currency ?? "EUR")}, ${describe(payEntry.description, "priced")});
+          if (amount !== 0) askPayment(tx, ${JSON.stringify(payEntry.name)}, made.id, amount, ${JSON.stringify(ir.app.currency ?? "EUR")}, describePayment.${payEntry.name}?.(priced, tx) ?? "");
           ${orderPage ? "// An order with no lines is no order: it stays held, never released at a total of zero.\n          else if (lines?.length) made.payHeldAt" : "else made.payHeldAt"} = tx.update(${n.table}).set({ payHeldAt: null }).where(eq(${n.table}.id, made.id)).returning().get().payHeldAt;
         }`
       : "";
@@ -4187,7 +4182,7 @@ ${traceImports(model, ir)}${((composedName(model) || lined) && referenced) || by
     "",
   )}${longTitle(model) ? 'import { titleOf } from "#/kit/format";\n' : ""}${mails ? `${OUTGOING_IMPORT}\n` : ""}${filteredBy || ((referenced || paged) && titleColumn !== "id") || (paged && (searched.length || nameSearch.some((c) => c.includes("contains(")))) ? `import { contains } from "#/kit/search";\n` : ""}import { ${mustGive(model).length ? "BadInput, valueGiven" : "BadInput"} } from "#/kit/refusal";
 ${fitting ? 'import { fits } from "#/kit/model";\n' : ""}${paged ? 'import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";\n' : ""}import { w } from "#/kit/words";
-${pictures.length ? `import { ${[...(singles.length || pictureLists.length ? ["deletePicture", "dropCopies"] : []), ...(docSingles.length || docLists.length ? ["deleteFile"] : [])].join(", ")} } from "#/kit/uploads";\n` : ""}${model.fields.some(isUpload) ? 'import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";\n' : ""}${model.review && signedIn ? 'import { tellReviewers } from "#/kit/review-mail.server";\n' : ""}${capacity?.closes || capacity?.cancelUntil || occ ? 'import { now } from "#/kit/now";\n' : ""}${payEntry ? 'import { askPayment } from "#/kit/payments.server";\n' : ""}${sends ? `import { ${trashing ? "endLinks, " : ""}removeCopies } from "#/kit/view.server";\n` : ""}${userFields(model).some((f) => f.name !== model.ownedBy) ? 'import { userChoices } from "./user-choices.server";\n' : ""}import { afterChange, afterDelete } from "./hooks";
+${pictures.length ? `import { ${[...(singles.length || pictureLists.length ? ["deletePicture", "dropCopies"] : []), ...(docSingles.length || docLists.length ? ["deleteFile"] : [])].join(", ")} } from "#/kit/uploads";\n` : ""}${model.fields.some(isUpload) ? 'import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";\n' : ""}${model.review && signedIn ? 'import { tellReviewers } from "#/kit/review-mail.server";\n' : ""}${capacity?.closes || capacity?.cancelUntil || occ ? 'import { now } from "#/kit/now";\n' : ""}${payEntry ? 'import { askPayment } from "#/kit/payments.server";\nimport { describePayment } from "./payments.text.server";\n' : ""}${sends ? `import { ${trashing ? "endLinks, " : ""}removeCopies } from "#/kit/view.server";\n` : ""}${userFields(model).some((f) => f.name !== model.ownedBy) ? 'import { userChoices } from "./user-choices.server";\n' : ""}import { afterChange, afterDelete } from "./hooks";
 ${occ ? occupiesImports() : ""}${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model.name)}.closes";\n` : ""}${unmerge ? unmergeImports(ir, model, t, sending) : ""}${[
   ...others,
 ]

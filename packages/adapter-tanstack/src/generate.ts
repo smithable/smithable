@@ -74,6 +74,7 @@ import {
   paymentRoutes,
   paymentsFunctions,
   paymentsServerModule,
+  paymentTextModule,
 } from "./payments.js";
 import { pushModule, SERVICE_WORKER, smsModule } from "./push.js";
 import { reviewed, reviewRolesModule, reviewServerModule } from "./review.js";
@@ -723,6 +724,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
               "src/generated/payments.server.ts",
               paymentsServerModule(ir, options.paymentProvider ?? "fake"),
             ),
+            generated("src/generated/payments.text.server.ts", paymentTextModule(ir, t)),
             generated(
               "src/generated/payments.ts",
               paymentsFunctions(ir, t, payEntries(ir, options.content).length > 0),

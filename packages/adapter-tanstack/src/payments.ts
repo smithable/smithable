@@ -1,17 +1,22 @@
 import {
   type Condition,
+  camel,
   type FieldIR,
   kebab,
   type ModelIR,
+  type NamePartIR,
   type SpecIR,
   titleField,
+  USER_MODEL,
 } from "@smithable/core";
 import { liveListWith, windowedLists } from "./data.js";
 import { formulaCompiler, formulasName, listTree, withFormulasName } from "./formulas.js";
+import { composed, nameColumns, nameFunction } from "./names.js";
 import { toldAbout } from "./outgoing.js";
 import {
   dataKey,
   HEADER,
+  inert,
   modelNamed,
   names,
   SCHEMA_IMPORT,
@@ -207,16 +212,11 @@ export const payToCreate = (ir: SpecIR, model: ModelIR) =>
  * page. Each answers the browser that started the payment only (a cookie bound to the Payment).
  */
 export function paymentsFunctions(ir: SpecIR, t: Texts, links = false): string {
-  // Each entry's record, read as the viewer may (its access and its condition of reading), and
-  // what the payer sees at the provider.
+  // Each entry's record, read as the viewer may (its access and its condition of reading).
   const readers = ir.payments.map((p) => {
     const model = modelNamed(ir, p.on);
     const n = names(model, t);
     return `  ${p.name}: async (viewer, id) => (await import("${n.module}.server")).${n.data}.get(viewer, id),`;
-  });
-  const describers = ir.payments.map((p) => {
-    const model = modelNamed(ir, p.on);
-    return `  ${p.name}: (row) => ${describeCode(model, p.description, "row", titleField(model))},`;
   });
   return `${HEADER}// Payments (payments.md §4.1–4.2, §4.4): Pay and Refund, the return page and the fake provider's page.
 import { createServerFn } from "@tanstack/react-start";
@@ -231,10 +231,6 @@ const id = z.number().int().positive();
 type Row = Record<string, unknown> & { id: number };
 const READ: Record<string, (viewer: Viewer | null, id: number) => Promise<Row | null>> = {
 ${readers.join("\n")}
-};
-// biome-ignore lint/suspicious/noExplicitAny: a record's fields, as its data module reads them
-const DESCRIBE: Record<string, (row: any) => string> = {
-${describers.join("\n")}
 };
 
 async function writer() {
@@ -252,7 +248,8 @@ export const payRecord = createServerFn({ method: "POST" })
     const row = read && (await read(viewer, data.id));
     if (!row) throw new AccessDenied(viewer !== null);
     const { startPayment } = await import("#/kit/payments.server");
-    return startPayment(data.entry, row, DESCRIBE[data.entry]?.(row) ?? "");
+    const { describePayment } = await import("./payments.text.server");
+    return startPayment(data.entry, row, describePayment[data.entry]?.(row) ?? "");
   });
 
 ${
@@ -267,7 +264,8 @@ export const payLinkPage = createServerFn()
     const headers = getRequestHeaders();
     viewAllowed(headers, undefined, w.payLinkViews);
     const { payLinkShown } = await import("#/kit/pay-link.server");
-    const shown = payLinkShown(token, DESCRIBE);
+    const { describePayment } = await import("./payments.text.server");
+    const shown = payLinkShown(token, describePayment);
     if (!shown) viewMissed(headers);
     return shown;
   });
@@ -280,11 +278,12 @@ export const payWithLink = createServerFn({ method: "POST" })
     writeAllowed(await currentViewer(), headers);
     viewAllowed(headers, undefined, w.payLinkViews);
     const { payByLink, payLinkShown } = await import("#/kit/pay-link.server");
-    if (!payLinkShown(token, DESCRIBE)) {
+    const { describePayment } = await import("./payments.text.server");
+    if (!payLinkShown(token, describePayment)) {
       viewMissed(headers);
       throw new AccessDenied(false);
     }
-    return payByLink(token, DESCRIBE);
+    return payByLink(token, describePayment);
   });
 
 `
@@ -520,27 +519,104 @@ export const Route = createFileRoute("/incoming/payments-${name}")({
 }
 
 /**
- * What the payer sees at the provider, as code over `row`: the entry's text with the record's
- * fields, or its title. Literal text is escaped, so a description cannot break the code.
+ * src/generated/payments.text.server.ts: what the payer sees at the provider, by payments entry: its
+ * text with the record's fields and those of a record one reference away, or the record's title.
+ * Literal text is escaped, so a description cannot break the code.
  */
-export function describeCode(
-  model: ModelIR,
-  text: string | undefined,
-  row: string,
-  titleKey: string | undefined,
-): string {
-  const value = (name: string) => {
-    const field = model.fields.find((x) => x.name === name);
-    if (!field || field.type.kind === "relation") return undefined;
-    const read = `${row}.${dataKey(field)}`;
-    return field.type.kind === "scalar" && field.type.name === "money"
-      ? `\${(Number(${read} ?? 0) / 100).toFixed(2)}`
-      : `\${String(${read} ?? "")}`;
+export function paymentTextModule(ir: SpecIR, t: Texts): string {
+  // The models read for a text, each with the fields it needs beside its title.
+  const read = new Map<ModelIR, NamePartIR[]>();
+  const rowOf = (model: ModelIR, id: string, part?: NamePartIR) => {
+    read.set(model, [...(read.get(model) ?? []), ...(part ? [part] : [])]);
+    return `${camel(model.name)}Row(tx, ${id})`;
   };
-  if (!text)
-    return titleKey && titleKey !== "id" ? `String(${row}.${titleKey} ?? "")` : `String(${row}.id)`;
-  const filled = text
-    .replace(/[\\`$]/g, (c) => `\\${c}`)
-    .replace(/\{([A-Za-z][A-Za-z0-9]*)\}/g, (all, name: string) => value(name) ?? all);
-  return `\`${filled}\``;
+  const title = (model: ModelIR, row: string) =>
+    composed(model)
+      ? `${nameFunction(model)}(${row})`
+      : `String(${row}.${titleField(model)} ?? "")`;
+  const named = new Set<ModelIR>();
+  // A reference by its record's title; nothing for none, and for one in the trash.
+  const refTitle = (field: FieldIR, row: string) => {
+    if (field.type.kind !== "relation") return '""';
+    if (field.type.model === USER_MODEL) return `${row}?.${field.name}?.name ?? ""`;
+    const target = modelNamed(ir, field.type.model);
+    if (composed(target)) named.add(target);
+    const ref = `${row}?.${field.name}`;
+    return `${ref}${target.trash ? ` && !${ref}.deletedAt` : ""} ? ${title(target, `${row}.${field.name}`)} : ""`;
+  };
+  const scalar = (field: FieldIR, at: string) =>
+    field.type.kind === "scalar" && field.type.name === "money"
+      ? `(Number(${at} ?? 0) / 100).toFixed(2)`
+      : `String(${at} ?? "")`;
+  const entries = ir.payments.map((p) => {
+    const model = modelNamed(ir, p.on);
+    // The records the text reads, each once: this one with its references, then those.
+    const lines = new Map<string, string>();
+    const own = (part?: NamePartIR) => {
+      lines.set("own", `const own = ${rowOf(model, "row.id", part)};`);
+      return "own";
+    };
+    const ownTitle = () => {
+      if (!composed(model)) return title(model, "row");
+      named.add(model);
+      return `${own()} ? ${title(model, "own")} : ""`;
+    };
+    const value = (first: string, second?: string): string | undefined => {
+      if (first === "title" && !second) return ownTitle();
+      const field = model.fields.find((f) => f.name === first);
+      if (!field) return undefined;
+      if (!second)
+        return field.type.kind === "relation"
+          ? refTitle(field, own({ field: first }))
+          : scalar(field, `row.${dataKey(field)}`);
+      if (field.type.kind !== "relation" || field.type.many) return undefined;
+      if (field.type.model === USER_MODEL)
+        return second === "name" || second === "email"
+          ? `${own({ through: first, field: second })}?.${first}?.${second} ?? ""`
+          : undefined;
+      const target = modelNamed(ir, field.type.model);
+      const f = target.fields.find((x) => x.name === second);
+      if (!f) return undefined;
+      own({ field: first });
+      const at = `${first}Record`;
+      lines.set(at, `const ${at} = ${rowOf(target, `own?.${first}?.id`, { field: second })};`);
+      return f.type.kind === "relation" ? refTitle(f, at) : scalar(f, `${at}?.${second}`);
+    };
+    const text = p.description
+      ? `\`${p.description
+          .replace(/[\\`$]/g, (c) => `\\${c}`)
+          .replace(
+            /\{\s*([A-Za-z][A-Za-z0-9]*)(?:\.([A-Za-z][A-Za-z0-9]*))?\s*\}/g,
+            (all, first: string, second?: string) => {
+              const code = value(first, second);
+              return code ? `\${${code}}` : all;
+            },
+          )}\``
+      : ownTitle();
+    const reads = [...lines.values()];
+    const given = reads.length ? "row, tx = db" : /\brow\./.test(text) ? "row" : "";
+    return `  ${p.name}: (${given}) => ${reads.length ? `{\n    ${reads.join("\n    ")}\n    return ${text};\n  }` : text},`;
+  });
+  const rows = [...read].map(([model, parts]) => {
+    const columns = nameColumns(ir, model, model.trash ? ", deletedAt: true" : "", parts);
+    return `
+/** What a text shows of one ${inert(t.modelLabel(model).toLowerCase())}${model.trash ? "; nothing of one in the trash" : ""}. */
+function ${camel(model.name)}Row(tx: Tx, id: number | undefined) {
+  if (id === undefined) return undefined;
+  const row = tx.query.${names(model, t).tableKey}.findFirst({ where: (t, { eq }) => eq(t.id, id), ...${columns} }).sync();
+  return ${model.trash ? "row?.deletedAt ? undefined : row" : "row"};
+}
+`;
+  });
+  return `${HEADER}// What the payer sees at the provider (payments.md §3.1), by payments entry.
+import ${rows.length ? "" : "type "}{ db } from "#/db";
+${[...named].map((m) => `import { ${nameFunction(m)} } from "./${kebab(m.name)}.name";\n`).join("")}
+type Tx = Pick<typeof db, "query">;
+${rows.join("")}
+/** \`row\` is the record as its data module reads it; \`tx\` the transaction it was made in, if any. */
+// biome-ignore lint/suspicious/noExplicitAny: a record's fields, as its data module reads them
+export const describePayment: Record<string, (row: any, tx?: Tx) => string> = {
+${entries.join("\n")}
+};
+`;
 }
