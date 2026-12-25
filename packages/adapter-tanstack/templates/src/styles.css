@@ -344,7 +344,7 @@
     :is(
         [data-kit="order-total"],
         [data-part="consent"],
-        [data-kit="model-form"] [data-part="actions"]
+        [data-kit="model-form"] [data-part="actions"].sticky
       )
       *
   ) {

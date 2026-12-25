@@ -99,7 +99,7 @@ if (typeof document !== "undefined") {
 `;
 
 const BARS =
-  'header[data-part="header"], [data-kit="selection-bar"], [data-kit="live-notice"], [data-kit="order-total"], [data-part="consent"], [data-kit="model-form"] [data-part="actions"]';
+  'header[data-part="header"], [data-kit="selection-bar"], [data-kit="live-notice"], [data-kit="order-total"], [data-part="consent"], [data-kit="model-form"] [data-part="actions"].sticky';
 
 /** The focused control, and whether any bar that does not hold it lies over it. */
 function focused(page) {
@@ -232,6 +232,20 @@ test("A bar that stays on the screen never covers what has the focus", {
         await page.close();
       }
     }
+    // A notice that grows over what already has the focus: the page moves it clear.
+    const told = await open("app", 375);
+    await told.evaluate(() => scrollTo(0, 500));
+    await told.getByRole("link", { name: "Link 15", exact: true }).evaluate((el) => {
+      el.scrollIntoView({ block: "start" });
+      el.focus({ preventScroll: true });
+    });
+    assert.deepEqual((await focused(told)).under, []);
+    await told.locator('[data-kit="live-notice"]').evaluate((el) => {
+      el.append(" And more has come in since, from the other rooms of the workshop.".repeat(3));
+    });
+    await told.waitForTimeout(200);
+    assert.deepEqual((await focused(told)).under, []);
+    await told.close();
     // A list that scrolls by itself keeps its marked row in view.
     const page = await open("order", 375);
     await page.locator("#choice").focus();
