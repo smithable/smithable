@@ -2,7 +2,7 @@
 import { Button } from "#/components/ui/button";
 import { Checkbox, Input, NativeSelect, Textarea } from "#/components/ui/input";
 import { Combobox } from "./Combobox";
-import { readNumber } from "./format";
+import { readNumber, toInput } from "./format";
 import type { FieldUi, Options } from "./model";
 import { w } from "./words";
 
@@ -96,6 +96,12 @@ export function FieldInput({
     );
   }
   const text = typeof value === "string" ? value : "";
+  // A value the record holds that is no choice now (one renamed in the spec by hand) is shown as it
+  // is stored: a list without it would show its first choice as the record's.
+  const choices =
+    !text || field.choices?.some((c) => c.value === text)
+      ? field.choices
+      : [{ value: text, label: text }, ...(field.choices ?? [])];
   if (field.input) {
     const Control = field.input;
     return (
@@ -126,8 +132,10 @@ export function FieldInput({
           max={field.max}
           step={step}
           value={text === "" || Number.isNaN(readNumber(text)) ? field.min : readNumber(text)}
+          // With no value it stands at its lowest: said, as the dash beside it is seen.
+          aria-valuetext={text === "" ? w.orderEmpty : undefined}
           onChange={(e) => onChange(e.target.value)}
-          className="h-2 grow accent-primary"
+          className="h-6 grow accent-primary pointer-coarse:h-11"
         />
         <output htmlFor={id} className="min-w-12 text-right text-sm tabular-nums">
           {text === "" ? "—" : text}
@@ -183,12 +191,12 @@ export function FieldInput({
       </div>
     );
   }
-  if (field.control === "radio" && field.choices) {
+  if (field.control === "radio" && choices) {
     return (
       <Radios
         {...common}
         value={text}
-        choices={field.choices}
+        choices={choices}
         required={field.required}
         onChange={onChange}
       />
@@ -224,7 +232,7 @@ export function FieldInput({
     return (
       <NativeSelect {...common} value={text} onChange={(e) => onChange(e.target.value)}>
         {!field.required && <option value="">—</option>}
-        {field.choices?.map((choice) => (
+        {choices?.map((choice) => (
           <option key={choice.value} value={choice.value}>
             {choice.label}
           </option>
@@ -237,6 +245,7 @@ export function FieldInput({
     <Input
       {...common}
       type={inputTypes[field.kind] ?? "text"}
+      min={field.earliest && String(toInput(field, field.earliest, timeZone))}
       inputMode={numeric ? (field.kind === "int" ? "numeric" : "decimal") : undefined}
       value={text}
       onChange={(e) => onChange(e.target.value)}

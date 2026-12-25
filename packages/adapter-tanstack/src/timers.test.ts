@@ -227,6 +227,36 @@ outgoing:
   expect(timers).toContain('clock: {"every":"day","at":"06:30"}');
 });
 
+test("a list mail may be called what the written code calls something else", () => {
+  const names = ["listMail", "db", "as", "due", "tx", "bookingData"];
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Studio }
+models:
+  Booking: { fields: { title: string! } }
+timers:
+  morning: { every: day, at: "06:30" }
+outgoing:
+${names.map((n) => `  ${n}: { when: morning, to: mail, recipient: admin, list: { model: Booking, columns: [title] } }`).join("\n")}
+`,
+  }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\nroles: { admin: {} }\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  const files = generateApp(ir, { smithableVersion: "0.0.0", auth });
+  const timers = files.find((f) => f.path === "src/generated/timers.server.ts")?.content ?? "";
+  for (const name of names) {
+    // Its records go by a name no entry can have, and nothing the code uses is declared again.
+    expect(timers).toContain(`listMail(tx, "${name}", mail_${name}, due.slice(0, 10));`);
+    expect(timers).not.toMatch(new RegExp(`const ${name} = await`));
+  }
+});
+
 // A timer has nobody to ask, so its action is told so instead of being given the timer's claim as the values.
 test("a timer runs actions that ask for something", () => {
   const ir = validateSpec({

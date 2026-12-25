@@ -14,6 +14,7 @@ import { ConsentSettings } from "./Consent";
 import { useDrawnPath } from "./drawn-path";
 import { formatValue } from "./format";
 import { type AppUi, menuItemMarker, navigationMarker, textMarker } from "./model";
+import { useTextApp } from "./text-zone";
 import { type Person, personNow } from "./time-text";
 import { tx, w } from "./words";
 
@@ -639,7 +640,11 @@ export function BackTo({ to, title }: { to: LinkProps["to"]; title: string }) {
 
 /** When a record last changed, and by whom when its history may be read. */
 export function LastChange({ at, who, app }: { at: Date | string; who?: string; app: AppUi }) {
-  const when = formatValue({ name: "at", kind: "datetime", label: "", required: false }, at, app);
+  const when = formatValue(
+    { name: "at", kind: "datetime", label: "", required: false },
+    at,
+    useTextApp(app),
+  );
   return (
     <p data-part="last-change" className="-mt-4 mb-6 text-sm text-muted-foreground">
       {who ? w.changedBy(when, who) : w.changed(when)}

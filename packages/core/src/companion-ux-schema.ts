@@ -85,22 +85,24 @@ const look = Object.fromEntries(
                           : kind === "faq" && option === "columns"
                             ? `One of ${values.join(", ")}, for the list layout. ${UNSAID} 1.`
                             : kind === "hero" && option === "overlay"
-                              ? "A cover or photo hero's wash: brand or dark; unsaid, the layout's own."
+                              ? "A cover or photo hero's wash: brand, dark or paper (the page's own background under its own text color); unsaid, the layout's own."
                               : kind === "hero" && option === "height"
                                 ? "auto: only as tall as its content; full: the window's height under the header; unsaid, the layout's own."
                                 : kind === "hero" && option === "phoneFocal"
                                   ? "On a phone, the point kept in view of a picture across the hero (cover, photo, centered or tiles); unsaid, focal's."
                                   : kind === "hero" && option === "eyebrow"
                                     ? "A line over the title from the page's contact section: address (its city) or hours (the first line of its hours)."
-                                    : option === "band"
-                                      ? `The section across the width on a surface of the theme: ${values.join(", ")}. ${UNSAID} an open section (none), or the muted band a banded theme gives every second section.`
-                                      : option === "measure"
-                                        ? `The width of the body text: reading (66ch) or wide (80ch). ${UNSAID} the section's own width, as before.`
-                                        : option === "field" || option === "cards"
-                                          ? `A ${option} look by name, or none. Unsaid, the page's, the app's or the theme's.`
-                                          : option === "mark" || kind === "footer"
-                                            ? `One of ${values.join(", ")}; unsaid, ${values[0]}.`
-                                            : `One of ${values.join(", ")}. ${UNSAID} the section's own.`,
+                                    : option === "heading"
+                                      ? "aside: from a wide screen, the section's title and lead stand in a column at the start with the content beside them; above (unsaid): over the content, as on a phone always."
+                                      : option === "band"
+                                        ? `The section across the width on a surface of the theme: ${values.join(", ")}. ${UNSAID} an open section (none), or the muted band a banded theme gives every second section.`
+                                        : option === "measure"
+                                          ? `The width of the body text: reading (66ch) or wide (80ch). ${UNSAID} the section's own width, as before.`
+                                          : option === "field" || option === "cards"
+                                            ? `A ${option} look by name, or none. Unsaid, the page's, the app's or the theme's.`
+                                            : option === "mark" || kind === "footer"
+                                              ? `One of ${values.join(", ")}; unsaid, ${values[0]}.`
+                                              : `One of ${values.join(", ")}. ${UNSAID} the section's own.`,
                     },
         ]),
       ),

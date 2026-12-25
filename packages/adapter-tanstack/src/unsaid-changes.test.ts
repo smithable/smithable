@@ -49,8 +49,10 @@ test.each(Object.keys(specs))("%s: only the spec's own models and fields are nam
   if (!ir || !auth) throw new Error(`${path} was not read`);
   const files = generateApp(ir, { smithableVersion: "0.0.0", auth });
   const made = snapshot(files.find((f) => f.path === "src/db/schema.ts")?.content as string);
-  expect(unsaidChanges(made, ir.models)).toEqual([]);
+  expect(unsaidChanges(made, ir)).toEqual([]);
   // With no model left, every model's table is named, and none of the kit's.
-  const named = unsaidChanges(made, []).map((line) => /^The table (\S+) /.exec(line)?.[1]);
+  const named = unsaidChanges(made, { ...ir, models: [] }).flatMap(
+    (line) => /^The table (\S+) /.exec(line)?.[1] ?? [],
+  );
   expect(named.sort()).toEqual(ir.models.map((m) => tableNames(m).sqlTable).sort());
 });

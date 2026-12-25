@@ -28,6 +28,7 @@ import { PictureDialog } from "./PictureDialog";
 import { problemText, refusalText, wrongFields } from "./refusal";
 import { WINDOW_FIELDS, windowLine } from "./show-window";
 import { type InUse, inUseFacts, TogetherDialog } from "./Together";
+import { useTextApp } from "./text-zone";
 import { w } from "./words";
 
 /**
@@ -107,6 +108,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
     tells,
     pictures: picturesLook,
   } = props;
+  const textApp = useTextApp(app);
   const all = presented(props.ui, props);
   // A field the app fills is never in the form, only on the record's page (record-rules.md §1);
   // nor one the viewer may not fill (whose record it is, for someone who can only make their own).
@@ -181,6 +183,8 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
     changes: { label: string; from: string; to: string }[];
     /** Each list the save mails: how many records it has and what they are called. */
     told: { count: number; label: string }[];
+    /** What the model itself asks before these values are saved (ui.asks). */
+    question?: string;
   }>();
   // Ids unique to this form: a page may show the same form twice (a row's action dialog in the
   // phone list and in the table), and a label must reach its own field.
@@ -239,15 +243,24 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
       }
       // A change that tells people asks first (A 134).
       const tell = initial && tellsOf(result.data as Record<string, unknown>);
-      if (tell) {
-        setTelling({ values: result.data, ...tell });
+      let question: string | undefined;
+      // What could not be asked is not saved unasked.
+      if (
+        ui.asks &&
+        !(await run(async () => {
+          question = await ui.asks?.(result.data as Record<string, unknown>, initial);
+        }))
+      )
+        return;
+      if (tell || question) {
+        setTelling({ values: result.data, changes: [], told: [], ...tell, question });
         confirmTell.current?.showModal();
       } else await save(result.data);
       return;
     }
     // The first field to fix gets the focus; the summary over the form is read out.
     const first = wrong[0];
-    if (first) document.getElementById(`${formId}field-${first}`)?.focus();
+    if (first) focusField(`${formId}field-${first}`);
   }
 
   async function save(values: z.output<S>) {
@@ -333,11 +346,11 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
       else setFailure(failureMessage(ui, error, app.timeZone));
       // What is wrong with a field (another record has its value): the field says so too, as a
       // required one left empty does.
-      const wrong = wrongFields(ui.fields, error, ui.label);
+      const wrong = wrongFields(ui.fields, error, ui.label, app.timeZone);
       const first = Object.keys(wrong)[0];
       if (first) {
         setErrors((before) => ({ ...before, ...wrong }));
-        document.getElementById(`${formId}field-${first}`)?.focus();
+        focusField(`${formId}field-${first}`);
       }
       return false;
     } finally {
@@ -417,14 +430,14 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
           </Label>
         )}
         {settled && initial ? (
-          <div id={id}>{shown(ui, field, { ...initial, ...computed }, app)}</div>
+          <div id={id}>{shown(ui, field, { ...initial, ...computed }, textApp)}</div>
         ) : field.computed ? (
           <p
             id={id}
             className="flex min-h-control items-center gap-2 rounded-md bg-muted px-3 text-sm font-semibold tabular-nums"
           >
             <Calculator aria-hidden className="size-5 text-muted-foreground" />
-            {formatValue(field, computed[field.name], app)}
+            {formatValue(field, computed[field.name], textApp)}
             <span className="sr-only">{w.calculated}</span>
           </p>
         ) : fixed?.includes(field.name) || locked(field) ? (
@@ -561,7 +574,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
                           field.kind === "money" && "text-xl font-semibold tabular-nums",
                         )}
                       >
-                        {shown(ui, field, record, app)}
+                        {shown(ui, field, record, textApp)}
                       </dd>
                     </div>
                   ))}
@@ -623,7 +636,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
                       className="underline"
                       onClick={(event) => {
                         event.preventDefault();
-                        document.getElementById(`${formId}field-${f.name}`)?.focus();
+                        focusField(`${formId}field-${f.name}`);
                       }}
                     >
                       {f.label}
@@ -661,7 +674,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
                         ? (fromInput(field, inputs[name] ?? "", app.timeZone) as Date | null)
                         : null;
                     }) as [Date | null, Date | null]),
-                    app.timeZone,
+                    textApp.timeZone,
                   )}
                 </p>
               )}
@@ -672,7 +685,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
               <p className="text-sm font-medium" data-part="label">
                 {field.label}
               </p>
-              <div>{shown(all, field, { ...initial, ...computed }, app)}</div>
+              <div>{shown(all, field, { ...initial, ...computed }, textApp)}</div>
             </div>
           ))}
         </fieldset>
@@ -745,14 +758,14 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
               }}
             />
           )}
-          {tells && (
+          {(tells || ui.asks) && (
             <dialog
               ref={confirmTell}
               aria-labelledby={`${formId}tell`}
               className="m-auto w-[calc(100%-2.5rem)] max-w-md rounded-lg border bg-card p-card text-card-foreground backdrop:bg-black/50"
             >
               <h2 id={`${formId}tell`} className="text-lg font-semibold">
-                {w.saveTheChange}
+                {initial ? w.saveTheChange : w.saveAnyway}
               </h2>
               <ul className="mt-2 space-y-1">
                 {telling?.changes.map((c) => (
@@ -761,6 +774,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
                   </li>
                 ))}
               </ul>
+              {telling?.question && <p className="mt-2">{telling.question}</p>}
               {telling?.told.map((t) => (
                 <p key={t.label} className="mt-2 text-muted-foreground">
                   {w.eachIsTold(t.count, t.label)}
@@ -815,6 +829,14 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
       </form>
     </Card>
   );
+}
+
+/** Puts the focus on a field: its control, or the first one in a field of several (radio buttons, free times). */
+function focusField(id: string) {
+  const field = document.getElementById(id);
+  const control = "a[href], button, input, select, textarea";
+  const first = field?.matches(control) ? field : field?.querySelector<HTMLElement>(control);
+  (first ?? field)?.focus();
 }
 
 /** Leaving a form with edits not saved: stay (the default, Escape) or leave without them. */

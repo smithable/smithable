@@ -141,8 +141,10 @@ and a public form do not give, which is why it is a page kind and not content on
    gives the order the new price and the confirmation shows it.
 3. **When it is open.** `hours` says when orders are taken: outside them the bar says "Closed,
    opens Friday 11:00" and the create path refuses with the same words, so a page kept open
-   overnight cannot order. `wanted` offers times from now plus `lead` to closing, in quarter
-   hours; without `hours` the page always takes orders and `wanted` is free. A `Stop`-like model
+   overnight cannot order. The wanted time (the one `datetime` in `ask`, or the one `wanted`
+   names) is held on the server to now plus `lead` and to the hours, and the form shows the
+   earliest; without `hours` the page always takes orders and only `lead` holds, and without
+   either the time is free. A `Stop`-like model
    does not drive the hours: a truck's owner changes `hours` when it changes, or leaves it off.
 4. **A number people can say.** `into`'s `int!` field named in content (`order: { number:
    number }`, default: a field named `number`) is set by the app, the next after the highest, in
@@ -150,7 +152,8 @@ and a public form do not give, which is why it is a page kind and not content on
    never entered.
 5. **Writes limited like a public form**, the same as today's contact forms: by address, with
    the kit's words when refused. An order with no lines, more than fifty lines, or a quantity
-   over ninety-nine is refused as a bad request, in words.
+   outside the lines' own field (its `min` and `max`; ninety-nine when it has no `max`) is
+   refused as a bad request.
 
 Operations: `addOrderPage <page> --from <Model> --into <Model> [--ask f,g] [--route /]`,
 checked: `from` has one `money` field (or `price` names it in content) and is readable by

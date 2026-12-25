@@ -811,9 +811,10 @@
                     "overlay": {
                       "enum": [
                         "brand",
-                        "dark"
+                        "dark",
+                        "paper"
                       ],
-                      "description": "A cover or photo hero's wash: brand or dark; unsaid, the layout's own."
+                      "description": "A cover or photo hero's wash: brand, dark or paper (the page's own background under its own text color); unsaid, the layout's own."
                     },
                     "mark": {
                       "enum": [
@@ -952,6 +953,13 @@
                       ],
                       "description": "The section across the width on a surface of the theme: none, muted, inverse, primary. Unsaid, the theme's, else an open section (none), or the muted band a banded theme gives every second section."
                     },
+                    "heading": {
+                      "enum": [
+                        "above",
+                        "aside"
+                      ],
+                      "description": "aside: from a wide screen, the section's title and lead stand in a column at the start with the content beside them; above (unsaid): over the content, as on a phone always."
+                    },
                     "by": {
                       "type": "string",
                       "description": "The date field that places each record under its day in a week layout; unsaid, the model's first date field."
@@ -1081,6 +1089,13 @@
                         2
                       ],
                       "description": "One of 1, 2, for the list layout. Unsaid, the theme's, else 1."
+                    },
+                    "heading": {
+                      "enum": [
+                        "above",
+                        "aside"
+                      ],
+                      "description": "aside: from a wide screen, the section's title and lead stand in a column at the start with the content beside them; above (unsaid): over the content, as on a phone always."
                     },
                     "band": {
                       "enum": [

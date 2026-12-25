@@ -13,6 +13,8 @@ const RHYTHM = { rhythm: RHYTHMS };
 export const HERO_ACROSS: readonly string[] = ["cover", "photo", "centered", "tiles"];
 export const BANDS = ["none", "muted", "inverse", "primary"] as const;
 export type Band = (typeof BANDS)[number];
+/** Where a section's heading stands from a wide screen: over its content, or beside it at the start. */
+const HEADING = ["above", "aside"] as const;
 /** A field behind a section's text: none, or a field look of the registry (look-plugins.ts). */
 const FIELDS = FIELD_LOOKS;
 /** A section's cards: none (the theme's card, opaque), or a cards look of the registry. */
@@ -46,7 +48,7 @@ export const SECTION_LOOKS: Partial<
     ...MEDIA_LOOKS,
     // A picture across the hero is cut to a tall shape on a phone: the point kept there.
     phoneFocal: MEDIA_LOOKS.focal,
-    overlay: ["brand", "dark"],
+    overlay: ["brand", "dark", "paper"],
     mark: ["title", "logo"],
     eyebrow: ["address", "hours"],
     facts: "models",
@@ -64,6 +66,7 @@ export const SECTION_LOOKS: Partial<
     layout: ["cards", "list", "grid", "ledger", "week"],
     columns: [3, 2, 4, 5, 6],
     band: BANDS,
+    heading: HEADING,
     by: "text",
     line: "fields",
     cards: CARDS,
@@ -71,7 +74,7 @@ export const SECTION_LOOKS: Partial<
   testimonials: { ...RHYTHM, layout: ["cards", "carousel", "one"], band: BANDS, cards: CARDS },
   pricing: { ...RHYTHM, highlight: "text", band: BANDS, cards: CARDS },
   // An FAQ's columns are its list's (every answer shown); the accordion is one column.
-  faq: { ...RHYTHM, layout: ["accordion", "list"], columns: [1, 2], band: BANDS },
+  faq: { ...RHYTHM, layout: ["accordion", "list"], columns: [1, 2], heading: HEADING, band: BANDS },
   gallery: { ...RHYTHM, ...MEDIA_LOOKS, columns: [3, 2, 4, 5, 6], band: BANDS },
   callToAction: { ...RHYTHM, band: BANDS, field: FIELDS },
   contact: { ...RHYTHM, band: BANDS, cards: CARDS },

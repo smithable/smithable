@@ -69,7 +69,10 @@ export function detach(dir: string, io: Io): number {
   writeFileSync(join(dir, "README.md"), readme(ir, true, auth));
 
   const docs = join(dir, "docs", "smithable");
-  const specs = readdirSync(dir).filter((f) => /^smithable(\.[a-z]+)?\.yml$/.test(f));
+  // Each spec file, and the content file of each other language (smithable.content.sv.yml).
+  const specs = readdirSync(dir).filter((f) =>
+    /^smithable(\.[a-z]+|\.content\.[A-Za-z-]+)?\.yml$/.test(f),
+  );
   mkdirSync(docs, { recursive: true });
   for (const spec of specs) renameSync(join(dir, spec), join(docs, spec));
   // Agent guidance about Smithable goes too; CLAUDE.md only if it is still just the pointer.

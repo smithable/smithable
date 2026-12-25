@@ -377,7 +377,8 @@ function SplitBars({
   );
 }
 
-/** A pie or a donut: each share an arc of one circle's stroke, with its color named beside it. */
+/** A pie or a donut: each share an arc of one circle's stroke, with its color, name and number in
+ * the key beside it. A line parts each share from the next, so they read without their colors. */
 function Shares({
   rows,
   total,
@@ -423,12 +424,33 @@ function Shares({
             <title>{`${a.row.name}: ${shown(a.row.value)}`}</title>
           </circle>
         ))}
+        {/* In the card's color, across the ring where each share starts. Turned into place, not
+            computed by sine and cosine, so the server and every browser write the same numbers. */}
+        {arcs.length > 1 &&
+          arcs.map((a, n) => (
+            <line
+              key={a.row.key}
+              x1={50 + r - width / 2}
+              x2={50 + r + width / 2}
+              y1={50}
+              y2={50}
+              transform={`rotate(${a.start * 3.6} 50 50)`}
+              className="stroke-card"
+              // Narrower beside a small share, which two full lines would cover: at most half of
+              // the smaller neighbour's arc, measured halfway across the ring.
+              strokeWidth={Math.min(
+                1.5,
+                (Math.PI * r * Math.min(a.share, (arcs.at(n - 1) ?? a).share)) / 100,
+              )}
+            />
+          ))}
       </svg>
       <ul aria-hidden className="space-y-1 text-sm">
         {arcs.map((a) => (
           <li key={a.row.key} className="flex items-center gap-2">
             <span className="size-3 shrink-0 rounded-sm" style={{ background: color(a.i) }} />
             {a.row.name}
+            <span className="ml-auto pl-2 tabular-nums">{shown(a.row.value)}</span>
           </li>
         ))}
       </ul>

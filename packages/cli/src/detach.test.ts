@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { kitSources } from "@smithable/adapter-tanstack";
@@ -32,6 +32,24 @@ test("detach keeps applied style rules and drops Smithable's markers around them
   expect(styles).toContain('[data-kit="card"] {\n  color: #aa0000;\n}');
   expect(styles.toLowerCase()).not.toContain("smithable");
   expect(readFileSync(join(dir, "README.md"), "utf8")).not.toMatch(/style rules?/i);
+});
+
+test("detach moves the content file of every language with the other spec files", () => {
+  const dir = mkdtempSync(join(tmpdir(), "smithable-detach-"));
+  dirs.push(dir);
+  const specs = {
+    "smithable.yml": "smithable: 0.1\napp:\n  name: Shop\n",
+    "smithable.auth.yml": "smithableAuth: 0.1\nsignIn: none\n",
+    "smithable.content.yml": "smithableContent: 0.1\nlanguages: [sv]\n",
+    "smithable.content.sv.yml": "smithableContent: 0.1\n",
+  };
+  for (const [name, text] of Object.entries(specs)) writeFileSync(join(dir, name), text);
+  mkdirSync(join(dir, ".smithable"));
+  writeFileSync(join(dir, ".smithable", "files.json"), '{"files":[]}');
+  const io = captureIo();
+  expect(detach(dir, io), io.stderr).toBe(0);
+  expect(readdirSync(join(dir, "docs", "smithable")).sort()).toEqual(Object.keys(specs).sort());
+  expect(readdirSync(dir).filter((f) => f.startsWith("smithable"))).toEqual([]);
 });
 
 test("only Studio preview loads the background bridge and detach keeps plain Landing source", () => {

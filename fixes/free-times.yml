@@ -1,0 +1,8 @@
+id: free-times
+title: Free times are offered for a length the app fills in and for a small move, a time that has passed is refused to who books it, and time away over bookings says how many before it is saved.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/Slots.tsx]
+migration: none

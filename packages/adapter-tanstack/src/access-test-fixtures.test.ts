@@ -301,3 +301,23 @@ actions:
   expect(own("remarkJob", "[Job, Remark]")).toBe("true");
   expect(own("jot", "[Job]")).toBe("true");
 });
+
+test("what belongs to a record is read by whoever reads the record", () => {
+  const models = (
+    fault: string,
+  ) => `  Fault: { ownedBy: resident, fields: { title: string!, status: open | done, resident: User } }
+  Remark: { ownedBy: fault, fields: { body: text!, fault: ${fault} } }
+`;
+  const roles = "  board: { read: [Fault], write: [Remark] }\n  resident: { create: all }\n";
+  const required = testOf(models("Fault!"), roles, "Remark", "board");
+  expect(required).toContain("readOthers: true,\n      readOwn: true,");
+  expect(required).toContain("changeOthers: true,");
+  expect(required).toContain("deleteOthers: false,");
+  expect(required).toContain("const others = insertRemark(stranger.id);");
+  // Without a record it belongs to, nobody else reads it: the test's has one.
+  expect(testOf(models("Fault"), roles, "Remark", "board")).toMatch(
+    /const others = insertRemark\(stranger\.id, \{ faultId: insertFault\(signedIn\("\w+"\)\.id\)\.id \}\);/,
+  );
+  // Who reads only their own faults reads only the remarks of those.
+  expect(testOf(models("Fault!"), roles, "Remark", "resident")).toContain("readOthers: false,");
+});

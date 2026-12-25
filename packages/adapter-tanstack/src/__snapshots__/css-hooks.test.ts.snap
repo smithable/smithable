@@ -210,6 +210,7 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-part="row"",
     "data-part="cover"",
     "data-part="description"",
+    "data-part="card-fields"",
     "data-part="row-actions"",
     "data-part="header"",
     "data-part="select-all"",

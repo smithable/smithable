@@ -1,5 +1,6 @@
 import {
   type AuthIR,
+  formForVisitors,
   type ModelIR,
   modelAccess,
   type PageIR,
@@ -99,7 +100,9 @@ export function newRoute(
       `const made = await ${n.create}({ data: ${sent}, headers: once });
           if (made.pay) return window.location.assign(made.pay);`
     : `await ${n.create}({ data: ${sent}, headers: once });`;
-  return `${HEADER}import { createFileRoute, useNavigate } from "@tanstack/react-router";
+  // A visitor may not read what they sent: thanked for here, not led to a list that is not theirs.
+  const thanked = auth !== undefined && formForVisitors(page, auth);
+  return `${HEADER}import { createFileRoute, useNavigate } from "@tanstack/react-router";${thanked ? '\nimport { useState } from "react";' : ""}
 import { app } from "#/generated/app";
 import { pageAccess } from "#/generated/pages";
 import { ${n.create}, ${n.ui} } from "${n.module}";
@@ -117,7 +120,22 @@ ${searched.length ? `  validateSearch: (s: Search) => optional({ ${searched.join
 function ${component}() {
 ${options ? "  const { options } = Route.useLoaderData();\n" : ""}${searched.length ? "  const search = Route.useSearch();\n" : ""}  const navigate = useNavigate();
   const back = () => ${back};
-  return (
+${
+  thanked
+    ? `  const { viewer } = Route.useRouteContext();
+  const [sent, setSent] = useState(false);
+  if (sent)
+    return (
+      <>
+        <PageHeader title={w.newOne(${JSON.stringify(n.label.toLowerCase())})} />
+        <p ref={(thanks) => thanks?.focus()} tabIndex={-1} role="status" className="text-lg outline-none">
+          {w.thankYou}
+        </p>
+      </>
+    );
+`
+    : ""
+}  return (
     <>
       <PageHeader title={w.newOne(${JSON.stringify(n.label.toLowerCase())})} />
       <ModelForm
@@ -127,9 +145,14 @@ ${options ? "  const { options } = Route.useLoaderData();\n" : ""}${searched.len
 ${options ? "        options={options}\n" : ""}        submitLabel={w.createOne(${JSON.stringify(n.label.toLowerCase())})}
         onSubmit={async (values, once) => {
           ${create}
-          await back();
+          ${
+            thanked
+              ? `if (viewer) await back();
+          else setSent(true);`
+              : "await back();"
+          }
         }}
-        onCancel={back}
+        onCancel={${thanked ? "viewer ? back : undefined" : "back"}}
       />
     </>
   );

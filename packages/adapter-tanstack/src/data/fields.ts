@@ -68,7 +68,7 @@ export function fieldUi(model: ModelIR, field: FieldIR, t: Texts, ir: SpecIR, ux
     ...(model.occupies?.starts === field.name
       ? {
           input: code(
-            `bindSlots(${timesName(model)}, ${literal({ resource: occupying(model, ir)?.resourceKey, length: occupying(model, ir)?.lengthKey })})`,
+            `bindSlots(${timesName(model)}, ${literal({ resource: occupying(model, ir)?.resourceKey, length: occupying(model, ir)?.lengthKey, minutes: occupying(model, ir)?.fixedLength })})`,
           ),
         }
       : {}),
