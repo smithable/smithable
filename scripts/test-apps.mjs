@@ -10704,7 +10704,7 @@ async function invoicePaymentFlow(dir, base) {
     failures.push("invoice payment flow");
   } finally {
     await browser.close();
-    // The mail's text by hand, the payment with its operation: by hand it is refused (T5615).
+    // The mail's text by hand, the payment with its operation.
     writeFileSync(contentFile, content);
     const back = smithable(dir, "op", "removePayment", "invoicePayment", "--yes");
     if (back.code !== 0) failures.push(`invoice payments put back: ${back.out}`);

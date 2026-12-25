@@ -778,8 +778,7 @@ function sectionsGone(
             `setOwner ${model.name} ${model.ownedBy}`,
           )
         : "",
-      // Without any payment left, the payments' own line says it.
-      has("pay_held_at") && !model.heldByPayment && ir.payments.length
+      has("pay_held_at") && !model.heldByPayment
         ? gone(
             `Paying for ${model.name} as it is made is`,
             "which ones wait for their payment",
@@ -799,9 +798,6 @@ function sectionsGone(
   const channel = (name: "push" | "sms") => ir.outgoing.some((o) => channelsOf(o)?.includes(name));
   return [
     ...ofModels,
-    kept("payments") && !ir.payments.length
-      ? gone("The payments are", "the payments made", "removePayment <name>")
-      : "",
     kept("file_reviews") && !ir.models.some((m) => m.review)
       ? gone("The review of files is", "what was decided", "setReview <model> none")
       : "",
