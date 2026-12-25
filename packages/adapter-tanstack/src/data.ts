@@ -46,7 +46,7 @@ import {
   withFormulasName,
 } from "./formulas.js";
 import { hasKeys } from "./keys.js";
-import { mergesOf, unmergeCode, unmergeImports } from "./merge.js";
+import { comesBack, mergesOf, placedBack, unmergeCode, unmergeImports } from "./merge.js";
 import { linesFunction, linesParts, nameColumns, nameFunction, saidFields } from "./names.js";
 import {
   byRole,
@@ -62,6 +62,7 @@ import {
   occupiesHelpers,
   occupiesImports,
   occupying,
+  placeKeys,
 } from "./occupies.js";
 import { OUTGOING_IMPORT, toldAbout } from "./outgoing.js";
 import { documentReads } from "./pages/document.js";
@@ -1258,6 +1259,7 @@ export function dataModule(
     drizzle.push("isNull");
   // A merged record's Restore puts back what the merge moved (docs/design/intents.md §3).
   const unmerge = unmergeCode(ir, model, auth, t, sending);
+  if (unmerge) for (const m of placedBack(ir, model)) if (m !== model) others.add(m);
   const singles = model.fields.filter(isPicture).map(dataKey);
   const pictureLists = model.fields.filter(isPictures).map(dataKey);
   const docSingles = model.fields.filter((f) => isFile(f) || isSound(f)).map(dataKey);
@@ -1306,7 +1308,7 @@ export function dataModule(
   return `${HEADER}${importsFunction({ closes, model, n, signedIn, ir, t, sending, paged, drizzle, lined, referenced, composedRefs, mails, filteredBy, titleColumn, searched, nameSearch, pictures, singles, pictureLists, docSingles, docLists, capacity, payEntry, sends, trashing, occ, unmerge, others, labelledKinds, formulas, formulaDefaults, counted, sided: Boolean(sided), needed, together, byName: hasListPage && listsByName(model, ir, ux) })}
 /** A transaction, as the write checks and the group's functions are called inside one. */
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-${formulaDefaults.length ? formulaDefaultsFunction({ formulaDefaults }) : ""}${usedBy}${pointers.length ? missingReferenceFunction({ ir, pointers, label }) : ""}${roots.length ? rootInTrashFunction({ roots, t }) : ""}${unmerge}${occ ? occupiesHelpers(model, ir, occ) : ""}
+${formulaDefaults.length ? formulaDefaultsFunction({ formulaDefaults }) : ""}${usedBy}${pointers.length ? missingReferenceFunction({ ir, pointers, label }) : ""}${roots.length ? rootInTrashFunction({ roots, t }) : ""}${unmerge}${occ ? occupiesHelpers(model, ir, occ, comesBack(ir, model)) : ""}
 ${reviewFunctions({ model, n, signedIn, appName: ir.app.name, veils, owner })}${accessExports({ model, n, auth, access, sided: Boolean(sided) })}
 ${ownedAuto ? shownToFunction({ n }) : ""}
 ${paged ? pagedConstants({ model, n, ir, t, stored }) : ""}
@@ -1319,6 +1321,7 @@ ${counts ? countFunction({ n }) : ""}${tallied ? tallyFunction({ n }) : ""}${cap
 ${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, orderLine: isOrderLine(ir, model), payEntry, insertAudited, pointers })}${updateFunction({ closes, keeps, model, n, signedIn, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ closes, model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures, needed })}${
   trashing
     ? trashFunctions({
+        places: placeKeys(model, ir).length > 0,
         closes,
         keeps,
         model,
@@ -3557,6 +3560,26 @@ ${updateBody}
     return updated;
   },
 ${
+  comesBack(ir, model)
+    ? `
+  /**
+   * A ${inert(n.label.toLowerCase())} that comes back from the trash, or was moved with another record, takes its
+   * place${occ ? " and its time" : ""} in the same transaction, as a new one does: refused when somebody else has it.
+   */
+  checkPlace(tx: Tx, id: number): void {
+    const values = tx.select().from(${n.table}).where(eq(${n.table}.id, id)).get();
+    if (!values${model.trash ? " || values.deletedAt" : ""}) return;${
+      capacity
+        ? `
+    const counted = (${capacity.where ? "r" : "_r"}: Record<string, unknown>) => ${countedJs};
+    if (values.${capacity.per}Id != null && counted(values)) {${capacityCheck("id")}
+    }`
+        : ""
+    }${occ ? "\n    checkTime(tx, values, id, true);" : ""}
+  },
+`
+    : ""
+}${
   keeps
     ? `
   /** Since when a ${inert(n.label.toLowerCase())} is closed to its owner (booking.md §7), from its stored ${keeps.per}, and whether it holds a place; nothing before. */
@@ -4031,7 +4054,7 @@ ${traceImports(model, ir)}${((composedName(model) || lined) && referenced) || by
     "",
   )}${longTitle(model) ? 'import { titleOf } from "#/kit/format";\n' : ""}${mails ? `${OUTGOING_IMPORT}\n` : ""}${filteredBy || ((referenced || paged) && titleColumn !== "id") || (paged && (searched.length || nameSearch.some((c) => c.includes("contains(")))) ? `import { contains } from "#/kit/search";\n` : ""}import { BadInput } from "#/kit/refusal";
 ${fitting ? 'import { fits } from "#/kit/model";\n' : ""}${paged ? 'import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";\n' : ""}import { w } from "#/kit/words";
-${pictures.length ? `import { ${[...(singles.length || pictureLists.length ? ["deletePicture", "dropCopies"] : []), ...(docSingles.length || docLists.length ? ["deleteFile"] : [])].join(", ")} } from "#/kit/uploads";\n` : ""}${model.fields.some(isUpload) ? 'import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";\n' : ""}${model.review && signedIn ? 'import { tellReviewers } from "#/kit/review-mail.server";\n' : ""}${capacity?.closes || capacity?.cancelUntil ? 'import { now } from "#/kit/now";\n' : ""}${payEntry ? 'import { askPayment } from "#/kit/payments.server";\n' : ""}${sends ? `import { ${trashing ? "endLinks, " : ""}removeCopies } from "#/kit/view.server";\n` : ""}${userFields(model).some((f) => f.name !== model.ownedBy) ? 'import { userChoices } from "./user-choices.server";\n' : ""}import { afterChange, afterDelete } from "./hooks";
+${pictures.length ? `import { ${[...(singles.length || pictureLists.length ? ["deletePicture", "dropCopies"] : []), ...(docSingles.length || docLists.length ? ["deleteFile"] : [])].join(", ")} } from "#/kit/uploads";\n` : ""}${model.fields.some(isUpload) ? 'import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";\n' : ""}${model.review && signedIn ? 'import { tellReviewers } from "#/kit/review-mail.server";\n' : ""}${capacity?.closes || capacity?.cancelUntil || (occ && comesBack(ir, model)) ? 'import { now } from "#/kit/now";\n' : ""}${payEntry ? 'import { askPayment } from "#/kit/payments.server";\n' : ""}${sends ? `import { ${trashing ? "endLinks, " : ""}removeCopies } from "#/kit/view.server";\n` : ""}${userFields(model).some((f) => f.name !== model.ownedBy) ? 'import { userChoices } from "./user-choices.server";\n' : ""}import { afterChange, afterDelete } from "./hooks";
 ${occ ? occupiesImports() : ""}${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model.name)}.closes";\n` : ""}${unmerge ? unmergeImports(ir, model, t, sending) : ""}${[
   ...others,
 ]
@@ -4101,6 +4124,8 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 /** What a model's trash functions read of it (docs/design/trash.md). */
 interface TrashBlock extends DataBlock {
+  /** Whether its records take a place or a time, which one that comes back has to find free. */
+  places: boolean;
   ownedAuto: boolean;
   sends: boolean;
   held: string[];
@@ -4134,7 +4159,7 @@ function trashFunctions(c: TrashBlock): string {
   const { model, n, signedIn, ownedAuto, sends, held, veils, rowOwner, selectOwner, titleKey } = c;
   const { listWith, getWith, unmerge, roots, together, group, members, eraseMembers, pictures } = c;
   const { asListed, shownOne, compute, dataOf, tell, dropPictures, closes, keeps } = c;
-  const { needed, rootNeeded, pointsAt } = c;
+  const { needed, rootNeeded, pointsAt, places } = c;
   const self = n.data;
   // In the trash view: the record a member went with, by name, and how many went with a root.
   const groupShown = `${
@@ -4268,7 +4293,7 @@ ${
             : ""
         }
           const back = tx.update(${n.table}).set({ deletedAt: null, deletedBy: null, deletedWith: null }).where(eq(${n.table}.id, row.id)).returning().get();
-          audit(tx, viewer, { action: "restored", model: "${model.name}", record: row.id, title: back.${titleKey} });${
+          audit(tx, viewer, { action: "restored", model: "${model.name}", record: row.id, title: back.${titleKey} });${places ? `\n          ${self}.checkPlace(tx, row.id);` : ""}${
             together && group.length
               ? `
           // What went to the trash with it comes back with it.
@@ -4431,8 +4456,8 @@ ${
       : ""
   }
     const back = tx.update(${n.table}).set({ deletedAt: null, deletedBy: null, deletedWith: null }).where(eq(${n.table}.deletedWith, tag)).returning().all();
-    for (const row of back)
-      audit(tx, viewer, { action: "restored", model: "${model.name}", record: row.id, title: row.${titleKey}, details: { with: tag } });
+    for (const row of back)${places ? " {" : ""}
+      audit(tx, viewer, { action: "restored", model: "${model.name}", record: row.id, title: row.${titleKey}, details: { with: tag } });${places ? `\n      ${n.data}.checkPlace(tx, row.id);\n    }` : ""}
   },`
       : ""
   }`;
