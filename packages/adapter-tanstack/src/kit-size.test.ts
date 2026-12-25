@@ -9,7 +9,7 @@ import { TEMPLATES } from "./templates.gen.js";
  */
 const LINES: Record<string, number> = {
   "ActionButton.tsx": 192,
-  "ActivityLog.tsx": 294,
+  "ActivityLog.tsx": 279,
   "AiMark.tsx": 204,
   "AppCard.tsx": 440,
   "AppLink.tsx": 22,
@@ -25,7 +25,7 @@ const LINES: Record<string, number> = {
   "ConfirmDialog.tsx": 61,
   "Consent.tsx": 68,
   "ContactOwner.tsx": 147,
-  "Dashboard.tsx": 233,
+  "Dashboard.tsx": 232,
   "Document.tsx": 224,
   "FakeCheckout.tsx": 57,
   "FieldInput.tsx": 304,
@@ -101,7 +101,7 @@ const LINES: Record<string, number> = {
   "drawn-path.ts": 21,
   "file-address.ts": 27,
   "filter.ts": 69,
-  "format.ts": 257,
+  "format.ts": 271,
   "formats.ts": 32,
   "formula.ts": 187,
   "grounded.ts": 126,

@@ -160,7 +160,7 @@ test("main's rules decide, never the pull request's; without them nothing is in 
   assert.match(none.summary, /could not be judged/);
 });
 
-test("a push to main, the daily run and a run by hand check everything", () => {
+test("a push to main while the lane is on, the daily run and a run by hand check everything", () => {
   for (const GITHUB_EVENT_NAME of ["push", "workflow_dispatch"]) {
     const said = scope(ORDINARY, { GITHUB_EVENT_NAME, BASE: "" });
     assert.deepEqual([said.full, said.basics, said.lane], ["true", "true", "false"]);
@@ -168,7 +168,6 @@ test("a push to main, the daily run and a run by hand check everything", () => {
     assert.equal(said.studio, String(GITHUB_EVENT_NAME === "push"));
   }
   assert.deepEqual(on.push, { branches: ["main"] });
-  assert.equal(jobs.scope.if, "github.event_name != 'push' || vars.WIDE_LANE == 'true'");
   // One run after a merge at a time, none cut off, apart from the daily run's group.
   assert.equal(place({ event_name: "push" }), "ci-after-merge");
   assert.equal(place({ event_name: "schedule" }), "ci-refs/heads/main");
@@ -176,6 +175,27 @@ test("a push to main, the daily run and a run by hand check everything", () => {
     concurrency["cancel-in-progress"],
     /^\$\{\{ github\.event_name == 'pull_request' \}\}$/,
   );
+});
+
+test("a push to main while the lane is closed runs the short checks and nothing longer (T5514)", () => {
+  for (const WIDE_LANE of ["", "false", "TRUE", "1"]) {
+    const said = scope(ORDINARY, { GITHUB_EVENT_NAME: "push", BASE: "", WIDE_LANE });
+    assert.deepEqual(
+      [said.basics, said.full, said.studio, said.speech, said.lane],
+      ["true", "false", "false", "false", "false"],
+      WIDE_LANE,
+    );
+  }
+  // The daily run and one by hand never ask the variable.
+  const hand = { GITHUB_EVENT_NAME: "workflow_dispatch", BASE: "", WIDE_LANE: "false" };
+  assert.equal(scope(ORDINARY, hand).full, "true");
+  assert.equal(jobs.scope.if, undefined, "no push is skipped");
+  assert.match(
+    jobs.site.if,
+    /&& \(github\.event_name != 'push' \|\| needs\.scope\.outputs\.full == 'true'\) &&/,
+  );
+  for (const name of SHORT.filter((name) => name !== "scope"))
+    assert.equal(jobs[name].if, "needs.scope.outputs.basics == 'true'", name);
 });
 
 test("a run started again after a merge has its own place in the line, a pull request's does not (T5066)", () => {

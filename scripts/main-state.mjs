@@ -60,7 +60,7 @@ export function mainState(ask, { pr, head, docs = false }) {
       const said = shortChecks(ask.jobs(run.id));
       if (said?.state === "red")
         return refuse(
-          `main is red: ${said.failed} failed in run ${run.id}, on ${run.head_sha.slice(0, 9)}. Only its mend merges, once the orchestrator or HA has named it (docs/ci.md). After the mend main opens again with a green run on it; while the wide lane is closed no merge starts one: gh workflow run ci.yml --ref main`,
+          `main is red: ${said.failed} failed in run ${run.id}, on ${run.head_sha.slice(0, 9)}. Only its mend merges, once the orchestrator or HA has named it (docs/ci.md). The mend's merge starts a run on main, and main opens again when its short checks are green`,
         );
       if (said) break;
     }

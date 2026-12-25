@@ -15,8 +15,8 @@
 # request that scripts/lane-scope.mjs finds nothing against then runs the short checks alone (the job
 # `after-merge` says so), and a push to main runs them again with every long check: the browser walks, the
 # example apps and the site. One such run goes at a time; a newer push takes the place of the one that waits
-# and covers its commits. With the variable off a push to main starts nothing: a merge is of a pull request
-# that was checked, or of plain documents. Main itself gets the full check once a day, in the evening (17:11 UTC, about 19:00 Mariehamn),
+# and covers its commits. With the variable off a push to main runs the short checks alone, one run at a time in the
+# same way: two changes that only clash together show within minutes of the merge, and a release knows which commit passed. Main itself gets the full check once a day, in the evening (17:11 UTC, about 19:00 Mariehamn),
 # which is also where two changes that only clash together show (a pull request is no longer run
 # again when it is merely behind main), and an administrator's merge past the check. It is
 # skipped when main's
@@ -62,8 +62,7 @@ on:
     # later in Mariehamn; the times are looked at again in March.
     - cron: "11 18 * * *"
   workflow_dispatch:
-  # Plain documents too: every commit of main is then in some run. While the wide lane is off such a run skips
-  # every job (a trigger cannot ask a variable).
+  # Plain documents too: every commit of main is then in some run.
   push:
     branches: [main]
 # Only one run may wait for a place, and a newer one takes it. A run started again (T5066) has a place of its own, or
@@ -73,8 +72,6 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   scope:
-    # A push to main runs only while the wide lane is on. A pull request always does, whatever started its run.
-    if: github.event_name != 'push' || vars.WIDE_LANE == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: { contents: read, actions: read }
@@ -164,6 +161,8 @@ jobs:
             # Studio's smoke test is in no part of the full check. After a merge it always runs: the push can cover
             # merges whose own run was replaced, so its changed files do not say whether one of them skipped it.
             if [ "$GITHUB_EVENT_NAME" = push ]; then studio=true; fi
+            # The pull request ran the long checks itself while the lane is closed: the short ones alone, here.
+            if [ "$GITHUB_EVENT_NAME" = push ] && [ "$WIDE_LANE" != true ]; then full=false; studio=false; why="push, the wide lane is closed: the short checks alone"; fi
           elif ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             full=true; studio=true; speech=true; why="no base to compare with"
           else
@@ -425,10 +424,11 @@ jobs:
           echo "Results: $RESULTS"
           for r in $RESULTS; do [ "$r" = success ] || { echo "A short check ended $r."; exit 1; }; done
 
-  # The long checks begin here. Before the merge unless the pull request is in the wide lane; on main always.
+  # The long checks begin here. Before the merge unless the pull request is in the wide lane; on main always,
+  # but for a push while the lane is closed.
   site:
     needs: scope
-    if: needs.scope.outputs.basics == 'true' && needs.scope.outputs.lane != 'true'
+    if: needs.scope.outputs.basics == 'true' && (github.event_name != 'push' || needs.scope.outputs.full == 'true') && needs.scope.outputs.lane != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions: { contents: read }

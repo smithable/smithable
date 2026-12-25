@@ -29,6 +29,7 @@ import { cardFiles } from "./card.js";
 import { installing as installBecause } from "./change-timing.js";
 import { CUSTOM_CODE, customCodeText, customOutside } from "./custom-code.js";
 import { readGenerationLock, recordedStackPins, stackPinsNotice } from "./generation-lock.js";
+import { handEdits } from "./hand-edits.js";
 import { exec, execQuiet, type Io, lap, note, tool } from "./io.js";
 import { looseColumns } from "./loose-columns.js";
 import { runtimeUpgradeInstruction, templateKitRevision } from "./maintenance.js";
@@ -206,6 +207,13 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
           })
           .join(""),
     );
+    return 1;
+  }
+
+  // An operation applies its own migration, and has asked this of the spec before it.
+  const byHand = flags.migration?.apply ? undefined : handEdits(dir, ir.models);
+  if (byHand) {
+    io.err(byHand);
     return 1;
   }
 

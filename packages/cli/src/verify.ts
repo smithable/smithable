@@ -329,15 +329,19 @@ export function dataCheck(
     [key, now(key), modelOf(key), modelOf(now(key))].some((k) => mayLose.has(k));
   const lost: string[] = [];
   const confirmed: string[] = [];
+  let uncounted: string | undefined;
   for (const key of keys) {
     const was = before[key];
     const is = after[now(key)];
-    if (was === null || was === undefined || is === null || is === undefined)
-      return {
-        state: "inconclusive",
-        says: `${key} could not be counted before and after the change.`,
-        reason: "not counted",
-      };
+    // There before and not to be found after: never a success.
+    if (was !== null && was !== undefined && (is === null || is === undefined)) {
+      lost.push(`${key} ${was} → not found`);
+      continue;
+    }
+    if (was === null || was === undefined || is === null || is === undefined) {
+      uncounted ??= key;
+      continue;
+    }
     if (is >= was) continue;
     (may(key) ? confirmed : lost).push(`${key} ${was} → ${is}`);
   }
@@ -348,6 +352,12 @@ export function dataCheck(
       state: "failed",
       says: `Values were lost: ${lost.join(", ")}.`,
       reason: "counts dropped",
+    };
+  if (uncounted)
+    return {
+      state: "inconclusive",
+      says: `${uncounted} could not be counted before and after the change.`,
+      reason: "not counted",
     };
   const gone = removed.length ? ` Removed with the spec's change: ${removed.join(", ")}.` : "";
   if (records === 0) return { state: "passed", says: gone ? gone.trim() : "No records to keep." };
