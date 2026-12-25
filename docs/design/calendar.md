@@ -37,7 +37,7 @@ The route's server function asks the model's data function for the records whose
 
 ### 3.3 The kit's `Calendar.tsx`
 
-Written for Smithable, with no calendar library: the grid is CSS grid with rows per quarter hour, blocks placed by their start and length, overlaps laid out in columns by the usual sweep (records sorted by start, each put in the first free column of its overlapping group). Hours shown default to 07:00–21:00 and widen to the week's earliest and latest record. Weeks start on Monday. Colours come from the theme, one tone for all blocks in this version.
+Written for Smithable, with no calendar library: the grid is CSS grid with rows per quarter hour, blocks placed by their start and length, overlaps laid out in columns by the usual sweep (records sorted by start, each put in the first free column of its overlapping group). Hours shown default to 07:00–21:00 and widen to the week's earliest and latest record, never past midnight; a record over midnight is a block on each day it touches. Weeks start on Monday. Colours come from the theme, one tone for all blocks in this version.
 
 Accessibility: each day is a `section` labelled with its date, and its records an ordered list of links or buttons whose text is complete ("Vinyasa, Tuesday 30 September, 09:00–10:00"). The grid is their layout, not a second copy, so screen readers get a plain list per day. Previous, Today and Next are buttons with names, the week's heading is announced when it changes (`aria-live="polite"`), and the visual checks (axe, no sideways scrolling at 390 px) cover the page.
 

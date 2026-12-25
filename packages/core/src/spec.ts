@@ -222,6 +222,15 @@ function withPayments(ctx: ParseContext, parsed: Partial<SpecIR>): void {
           "payment-skipped",
           `${p.on} is paid to be created, but the incoming call "${i.name}" makes ${p.on} records too: those are created unpaid, without the pay step.`,
         );
+    // An order's lines are made with the order: nobody can pay for one of them first.
+    for (const { id, pattern } of parsed.pages ?? [])
+      if (pattern.kind === "order" && pattern.line === p.on)
+        ctx.warning(
+          ctx.at(`payment:${p.name}`),
+          "payment-blocks-order",
+          `${p.on} is paid to be created, but the order page "${id}" makes ${p.on} records as the lines of ${pattern.into}: every order there is refused.`,
+          `Let the payment be on ${pattern.into}, which is what the customer pays for.`,
+        );
   }
 }
 

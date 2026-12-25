@@ -8,6 +8,7 @@ import { Button } from "#/components/ui/button";
 import { versioned } from "./file-address";
 import { fileSize } from "./format";
 import type { FieldControlProps } from "./model";
+import { refusalText } from "./refusal";
 import { w } from "./words";
 
 export interface FileValue {
@@ -103,7 +104,7 @@ export function FileInput({
     try {
       onChange(JSON.stringify(await send(model, field, file)));
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : w.fileNotAdded);
+      setFailure(refusalText(error, w.fileNotAdded));
     } finally {
       setBusy(false);
       working?.(false);
@@ -224,7 +225,7 @@ export function FilesInput({
           set([...latest.current, sent]);
         } catch (error) {
           // The others go on; the ones left out are named.
-          failed.push(`${file.name}: ${error instanceof Error ? error.message : w.fileNotAdded}`);
+          failed.push(`${file.name}: ${refusalText(error, w.fileNotAdded)}`);
         }
       }
       if (failed.length) setFailure(failed.join(" "));

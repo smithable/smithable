@@ -10,6 +10,7 @@ import { Card } from "#/components/ui/card";
 import { parseCsv } from "./csv-read";
 import { type ImportRefusal, importable } from "./import";
 import type { ModelUi } from "./model";
+import { refusalText } from "./refusal";
 import { tx, w } from "./words";
 
 export interface ImportAnswer {
@@ -66,7 +67,7 @@ export function ImportDialog({
     try {
       await work();
     } catch (error) {
-      setFailure((error as Error).message);
+      setFailure(refusalText(error, w.tryAgain));
     } finally {
       setBusy(false);
     }

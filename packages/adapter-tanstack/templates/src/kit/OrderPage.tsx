@@ -57,7 +57,6 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
   const [chosen, setChosen] = useState<Record<number, number>>({});
   const [step, setStep] = useState<"choose" | "details">("choose");
   const [placed, setPlaced] = useState<{ number: string; lines: [Choice, number][] }>();
-  const [problem, setProblem] = useState<string>();
   const money = (n: number) => moneyText(n, app.currency);
   const lines = menu.choices.flatMap((c): [Choice, number][] =>
     chosen[c.id] ? [[c, chosen[c.id] as number]] : [],
@@ -114,11 +113,6 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
       {step === "details" ? (
         <div className="space-y-3 p-5">
           <h2 className="text-lg font-semibold">{w.orderDetails}</h2>
-          {problem && (
-            <p role="alert" className="text-sm text-destructive">
-              {problem}
-            </p>
-          )}
           <ModelForm
             ui={ui}
             app={app}
@@ -126,22 +120,16 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
             submitLabel={pays ? w.payAmount(money(total)) : w.orderPlace}
             onCancel={() => setStep("choose")}
             onSubmit={async (values) => {
-              setProblem(undefined);
-              try {
-                const made = await place(
-                  values,
-                  lines.map(([c, quantity]) => ({ id: c.id, quantity })),
-                );
-                if (made.pay) {
-                  window.location.assign(made.pay);
-                  return;
-                }
-                setPlaced({ number: String(made.number), lines });
-              } catch (error) {
-                const message = (error as Error).message;
-                const sold = /sold-out:(.*)$/.exec(message)?.[1];
-                setProblem(sold ? w.orderSoldOut(sold) : message);
+              // Refused, the form says why, at the field when it is one's (refusal.ts).
+              const made = await place(
+                values,
+                lines.map(([c, quantity]) => ({ id: c.id, quantity })),
+              );
+              if (made.pay) {
+                window.location.assign(made.pay);
+                return;
               }
+              setPlaced({ number: String(made.number), lines });
             }}
           />
         </div>
