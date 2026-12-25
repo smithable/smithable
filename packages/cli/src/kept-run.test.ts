@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -256,6 +257,122 @@ test("a run is of the revision it was started for, also when a newer one is ther
   expect(of).toEqual([old]);
   expect(kept(dir, old).state).toBe("passed");
   expect(kept(dir, next).state).toBe("not-run");
+});
+
+/** Runs of these commits asked for after each change, the first held until `end` is called. */
+function inTurn(dir: string) {
+  const of: string[] = [];
+  let end = () => {};
+  const held = new Promise<void>((done) => {
+    end = done;
+  });
+  const answer = ran(dir, { found: found("allowed", "refused") });
+  const ask = (revision: string) =>
+    checkKept(dir, "local", {
+      revision,
+      run: async (_, at) => {
+        of.push(at);
+        if (of.length === 1) await held;
+        return answer();
+      },
+    });
+  return { of, ask, end: () => end() };
+}
+
+test("five commits in a row have at most two runs, the last one of the last commit", async () => {
+  const dir = project();
+  const { of, ask, end } = inTurn(dir);
+  const commits = [headOf(dir)];
+  const first = ask(headOf(dir));
+  await vi.waitFor(() => expect(of).toHaveLength(1));
+  for (const message of ["second", "third", "fourth", "fifth"]) {
+    commits.push(commit(dir, message));
+    // Its process has nothing more to do: the one that checks goes on with the newest.
+    expect(await ask(headOf(dir))).toBeUndefined();
+    expect(kept(dir)).toMatchObject({
+      state: "not-run",
+      says: "Waits for the check of an earlier change.",
+    });
+  }
+  end();
+  await first;
+  expect(of).toEqual([commits[0], commits[4]]);
+  expect(commits.map((one) => kept(dir, one).state)).toEqual([
+    "passed",
+    "not-run",
+    "not-run",
+    "not-run",
+    "passed",
+  ]);
+  expect(kept(dir, commits[2]).says).toBe("Not checked: a newer change came right after.");
+  // The turn is free again.
+  const next = commit(dir, "sixth");
+  await ask(next);
+  expect(of).toEqual([commits[0], commits[4], next]);
+});
+
+test("a commit asked for after a newer one is passed over", async () => {
+  const dir = project();
+  const old = headOf(dir);
+  const next = commit(dir, "a newer change");
+  const { of, ask, end } = inTurn(dir);
+  end();
+  await ask(next);
+  await ask(old);
+  expect(of).toEqual([next]);
+  expect(kept(dir, old).says).toBe("Not checked: a newer change came right after.");
+  expect(kept(dir, next).state).toBe("passed");
+});
+
+test("a commit the project was taken back to is checked, though a newer one was", async () => {
+  const dir = project();
+  const old = headOf(dir);
+  const next = commit(dir, "a newer change");
+  const { of, ask, end } = inTurn(dir);
+  end();
+  await ask(next);
+  expect(git(dir, ["reset", "-q", "--hard", old]).ok).toBe(true);
+  await ask(old);
+  expect(of).toEqual([next, old]);
+  expect(kept(dir, old).state).toBe("passed");
+});
+
+test("what a person's own check found stays while the change waits, and when it is passed over", async () => {
+  const dir = project();
+  const { of, ask, end } = inTurn(dir);
+  const first = ask(headOf(dir));
+  await vi.waitFor(() => expect(of).toHaveLength(1));
+  const second = commit(dir, "second");
+  await checkKept(dir, "local", { run: ran(dir, { found: found("allowed", "refused") }) });
+  expect(kept(dir, second).state).toBe("passed");
+  await ask(second);
+  expect(kept(dir, second).state).toBe("passed");
+  await ask(commit(dir, "third"));
+  expect(kept(dir, second).state).toBe("passed");
+  end();
+  await first;
+});
+
+test("a check whose process is gone, or that has hung, holds up no later one", async () => {
+  const dir = project();
+  const { of, ask, end } = inTurn(dir);
+  end();
+  const gone = spawnSync(process.execPath, ["-e", ""]).pid;
+  const turn = join(dir, "data/.smithable/kept-turn.json");
+  mkdirSync(join(dir, "data/.smithable"), { recursive: true });
+  for (const by of [
+    { pid: gone, since: Date.now() },
+    { pid: process.pid, since: Date.now() - 3_600_000 },
+  ]) {
+    const waited = headOf(dir);
+    const next = { run: "1", revision: waited, where: "local" };
+    writeFileSync(turn, JSON.stringify({ newest: waited, by, next }));
+    const now = commit(dir, "a later change");
+    await ask(now);
+    expect(of.at(-1)).toBe(now);
+    expect(kept(dir, now).state).toBe("passed");
+  }
+  expect(of).toHaveLength(2);
 });
 
 test("a package linked from another folder is not the revision's: nothing is told", async () => {
