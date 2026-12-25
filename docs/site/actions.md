@@ -100,7 +100,7 @@ As a field's default (`default: ME()` on a reference to a user) it fills in whoe
 
 Ticking rows on a list brings up a selection bar. It offers **Delete** (or **Move to trash**), **Export CSV** for just those rows, and every standard action the list's page offers that fits at least one of them, with how many it fits: **Postpone (3)**. Nothing in the spec says which actions go there: an action on the page's `actions:` is on the bar too, except copy actions (a copy is one record at a time). A field the action asks for is asked once for all the rows.
 
-The action runs on each chosen row it fits and you may run it on, and leaves the others as they are; the bar says how many it changed and how many it skipped. If the server refuses one of the rows it should change, none of them is changed. At most a thousand rows go in one press. Custom actions are not on the bar.
+The action runs on each chosen row it fits and you may run it on, and leaves the others as they are; the bar says how many it changed and how many it skipped. If the server refuses one of the rows it should change, none of them is changed. At most a thousand rows go in one press. A custom action is on the bar only when its input holds a list of the page's records ([on the rows picked](code.md#on-the-rows-picked)).
 
 ## What ends up in the spec
 
