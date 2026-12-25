@@ -50,6 +50,8 @@ beforeEach(() => {
 const { existsSync, readFileSync } = require("node:fs");
 const args = process.argv;
 const ends = existsSync("ends") ? readFileSync("ends", "utf8") : "";
+if (ends === "never") process.on("SIGTERM", () => {});
+require("node:fs").appendFileSync("pids", process.pid + "\\n");
 require("node:http").createServer((req, res) => {
   res.end("{}");
   if (ends === "killed") setTimeout(() => process.kill(process.pid, "SIGKILL"), 300);
@@ -137,6 +139,55 @@ test("a preview whose server is killed does not end well; one stopped with Ctrl+
   own[0]?.("SIGINT");
   expect(await ended).toBe(0);
 }, 40_000);
+
+test("Studio ends a preview that is stuck: Retry gives one that answers, Ctrl+C leaves none", async () => {
+  writeFileSync(join(dir, "ends"), "never");
+  const pids = () => readFileSync(join(dir, "pids"), "utf8").trim().split("\n").map(Number);
+  const alive = () =>
+    pids().filter((pid) => {
+      try {
+        return process.kill(pid, 0);
+      } catch {
+        return false;
+      }
+    });
+  // Raw, so that calling one takes it away as the signal does.
+  const before = process.rawListeners("SIGINT");
+  const own = () => process.rawListeners("SIGINT").filter((listener) => !before.includes(listener));
+  const io = captureIo();
+  const ended = studio(dir, io, port);
+  const answers = () => fetch(`http://127.0.0.1:${port + 1}/`).then((r) => r.ok);
+  try {
+    await vi.waitFor(async () => expect(await answers()).toBe(true), { timeout: 20_000 });
+    const [first] = pids();
+    const retry = await fetch(`http://127.0.0.1:${port}/api/preview/restart`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-smithable": "1" },
+      body: "{}",
+    });
+    expect(retry.ok).toBe(true);
+    await vi.waitFor(() => expect(alive()).not.toContain(first), { timeout: 10_000 });
+    await vi.waitFor(async () => expect(await answers()).toBe(true), { timeout: 10_000 });
+    // One start for one Retry: none that met the old server's port.
+    expect(pids()).toHaveLength(2);
+    expect(alive()).toEqual([pids()[1]]);
+
+    // Ctrl+C, and once more by someone who does not wait: gone at once, well within the grace.
+    own()[0]?.("SIGINT");
+    await vi.waitFor(() => expect(own()).toHaveLength(1));
+    const asked = Date.now();
+    own()[0]?.("SIGINT");
+    expect(await ended).toBe(0);
+    expect(Date.now() - asked).toBeLessThan(4000);
+    expect(alive()).toEqual([]);
+    expect(own()).toEqual([]);
+  } finally {
+    // Studio first, or it starts another for the one killed here.
+    for (const listener of own()) listener("SIGINT");
+    for (const pid of alive()) process.kill(pid, "SIGKILL");
+    await ended;
+  }
+}, 60_000);
 
 test.each(["killed", "by itself"])(
   "preview --live ends when its server ends, %s",
