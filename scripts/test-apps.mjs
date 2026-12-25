@@ -13840,12 +13840,13 @@ test("the session cookie's name and attributes", async () => {
           const count =
             "const{DatabaseSync}=require('node:sqlite');console.log(new DatabaseSync('data/db/app.db').prepare('select count(*) n from customers').get().n)";
           const customers = () => Number(run("node", ["-e", count], dir).trim());
-          // Outside the project, as a download would be: the project stays clean for the checkpoint.
+          // One in the project's data folder, as the import page says, and one outside the project, as
+          // a download would be: neither is a change of the project.
           const files = mkdtempSync(join(tmpdir(), "smithable-import-"));
-          const imported = join(files, "imported.csv");
+          const imported = "data/imported.csv";
           const broken = join(files, "broken.csv");
           writeFileSync(
-            imported,
+            join(dir, imported),
             'Name,E-mail,Segment,Credit limit\nÅland Fish AB,fish@example.ax,Enterprise,"25 000,00"\nMarina Café,cafe@example.ax,smb,1200\n',
           );
           writeFileSync(broken, "Name,Credit limit\nGood AB,10\nBad AB,lots\n");
@@ -13868,6 +13869,7 @@ test("the session cookie's name and attributes", async () => {
           const undone = smithable(dir, "undo", "--yes");
           if (undone.code !== 0 || customers() !== before) throw new Error(`undo: ${undone.out}`);
           rmSync(files, { recursive: true });
+          rmSync(join(dir, imported));
         },
       );
 
