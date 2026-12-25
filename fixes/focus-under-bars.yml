@@ -4,5 +4,5 @@ severity: fix
 exposure: none
 introduced: unknown
 affects:
-  kit: [src/styles.css, src/kit/Consent.tsx, src/kit/Live.tsx, src/kit/SelectionBar.tsx, src/kit/measure.ts]
+  kit: [src/kit/Consent.tsx, src/kit/Live.tsx, src/kit/SelectionBar.tsx, src/kit/measure.ts]
 migration: none
