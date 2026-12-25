@@ -700,6 +700,7 @@ export const w = {
   changedSinceShown:
     "Någon har ändrat posten sedan den visades för dig. Titta på den igen och försök sedan igen.",
   requiredNow: (label: string) => `${label} måste fyllas i nu.`,
+  requiredValue: (label: string) => `${label} måste fyllas i.`,
   notThere: (label: string) => `${label}: det finns ingen sådan post. Ange id för en som finns.`,
   someNotThere: "En post den hänvisar till finns inte. Ange id för poster som finns.",
   removePicture: (n: number) => `Ta bort bild ${n}`,

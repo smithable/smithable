@@ -28,7 +28,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
 import { type CustomerSettable } from "./customer";
@@ -52,6 +52,8 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name" };
 export const customerData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -66,6 +68,7 @@ export const customerData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: CustomerSettable): CustomerSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -74,9 +77,10 @@ export const customerData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<CustomerSettable>, _before: typeof schema.customers.$inferSelect): Partial<CustomerSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<CustomerSettable>, before: typeof schema.customers.$inferSelect): Partial<CustomerSettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -490,7 +494,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { askPayment } from "#/kit/payments.server";
 import { afterChange, afterDelete } from "./hooks";
@@ -545,6 +549,8 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { sessionId: "Session" };
 export const bookingData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -562,6 +568,7 @@ export const bookingData = {
 
     const taken = tx.select({ n: count() }).from(schema.bookings).where(and(eq(schema.bookings.sessionId, values.sessionId), eq(schema.bookings.status, "confirmed"))).get()?.n ?? 0;
     if (taken >= (tx.select({ n: schema.sessions.capacity }).from(schema.sessions).where(eq(schema.sessions.id, values.sessionId)).get()?.n ?? 0)) throw new Conflict("full");
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -585,6 +592,7 @@ export const bookingData = {
           if (taken >= (tx.select({ n: schema.sessions.capacity }).from(schema.sessions).where(eq(schema.sessions.id, perId)).get()?.n ?? 0)) throw new Conflict("full");
         }
       }
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -1044,7 +1052,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
 import { bookingData } from "./booking.server";
@@ -1087,6 +1095,8 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { startsAt: "Starts at" };
 export const sessionData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -1101,6 +1111,7 @@ export const sessionData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: SessionSettable): SessionSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -1109,13 +1120,14 @@ export const sessionData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(tx: Tx, _viewer: Viewer | null, id: number, given: Partial<SessionSettable>, _before: typeof schema.sessions.$inferSelect): Partial<SessionSettable> {
+  checkUpdate(tx: Tx, _viewer: Viewer | null, id: number, given: Partial<SessionSettable>, before: typeof schema.sessions.$inferSelect): Partial<SessionSettable> {
     const updated = given;
     const values = updated;
     if (values.capacity != null) {
       const booked = tx.select({ n: count() }).from(schema.bookings).where(and(eq(schema.bookings.sessionId, id), eq(schema.bookings.status, "confirmed"))).get()?.n ?? 0;
       if (values.capacity < booked) throw new Conflict(\`booked:\${booked}\`);
     }
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -1518,7 +1530,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { fits } from "#/kit/model";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -1544,6 +1556,8 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { amount: "Amount" };
 export const orderData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -1560,6 +1574,7 @@ export const orderData = {
     const next: Record<string, unknown> = withOrderFormulas({ ...values });
     if (fits({ big: true }, next) && (next.approvedBy ?? "") === "") throw new BadInput(w.requiredNow("Approved by"));
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -1577,6 +1592,7 @@ export const orderData = {
         const next: Record<string, unknown> = { ...was, ...given };
         if (fits({ big: true }, next) && (next.approvedBy ?? "") === "") throw new BadInput(w.requiredNow("Approved by"));
       }
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -1970,7 +1986,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { titleOf } from "#/kit/format";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { deleteFile } from "#/kit/uploads";
 import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";
@@ -2038,6 +2054,8 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { content: "Content" };
 export const messageData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -2062,6 +2080,7 @@ export const messageData = {
     // The side of the thread (conversation.md §2): anyone else writes on the other side.
     if (!ours(viewer)) values = { ...values, sender: "customer" };
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -2083,6 +2102,7 @@ export const messageData = {
         const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
         if ((what === "changed" || !frees.includes("supportCaseId")) && "supportCaseId" in given && JSON.stringify(given.supportCaseId ?? null) !== JSON.stringify(before.supportCaseId ?? null)) throw new BadInput(w.cannotChangeNow("Support case"));
       }
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -2506,7 +2526,7 @@ import { AccessDenied, addressOf, addressOwner, allows, check, Conflict, type Mo
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { deleteFile } from "#/kit/uploads";
 import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";
@@ -2593,6 +2613,8 @@ function checkFiles<V extends Partial<SupportCaseSettable>>(viewer: Viewer | nul
   };
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { subject: "Subject" };
 export const supportCaseData = {
   ownerFor,
   chooses,
@@ -2615,6 +2637,7 @@ export const supportCaseData = {
     let values = given;
     values = checkFiles(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -2630,6 +2653,7 @@ export const supportCaseData = {
         const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
         if ((what === "changed" || !frees.includes("customerEmail")) && "customerEmail" in given && JSON.stringify(given.customerEmail ?? null) !== JSON.stringify(before.customerEmail ?? null)) throw new BadInput(w.cannotChangeNow("Customer email"));
       }
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -3140,7 +3164,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, addressOf, addressOwner, allows, check, Conflict, type ModelAccess, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
 import { type VisitSettable } from "./visit";
@@ -3191,6 +3215,8 @@ function ownerLike(viewer: Viewer | null, given: string | null | undefined, from
   return asAddress(from) ?? ownerFor(viewer, undefined);
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { reason: "Reason" };
 export const visitData = {
   ownerFor,
   chooses,
@@ -3207,6 +3233,7 @@ export const visitData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: VisitSettable): VisitSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -3215,9 +3242,10 @@ export const visitData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<VisitSettable>, _before: typeof schema.visits.$inferSelect): Partial<VisitSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<VisitSettable>, before: typeof schema.visits.$inferSelect): Partial<VisitSettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -3625,7 +3653,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { removeCopies } from "#/kit/view.server";
@@ -3685,6 +3713,8 @@ function titlesOf(_viewer: Viewer | null, _by: string, _ids: number[]): Map<unkn
 const BY: string[] = [];
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { businessName: "Business name" };
 export const businessProfileData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -3699,6 +3729,7 @@ export const businessProfileData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: BusinessProfileSettable): BusinessProfileSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -3707,9 +3738,10 @@ export const businessProfileData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<BusinessProfileSettable>, _before: typeof schema.businessProfiles.$inferSelect): Partial<BusinessProfileSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<BusinessProfileSettable>, before: typeof schema.businessProfiles.$inferSelect): Partial<BusinessProfileSettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -4342,7 +4374,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { removeCopies } from "#/kit/view.server";
@@ -4420,6 +4452,8 @@ function titlesOf(_viewer: Viewer | null, _by: string, _ids: number[]): Map<unkn
 const BY: string[] = [];
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name", email: "Email" };
 export const clientData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -4434,6 +4468,7 @@ export const clientData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: ClientSettable): ClientSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -4442,9 +4477,10 @@ export const clientData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<ClientSettable>, _before: typeof schema.clients.$inferSelect): Partial<ClientSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<ClientSettable>, before: typeof schema.clients.$inferSelect): Partial<ClientSettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -5101,7 +5137,7 @@ import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { outgoing } from "#/generated/outgoing.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { fits } from "#/kit/model";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
@@ -5240,6 +5276,8 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { number: "Number", clientId: "Client" };
 export const invoiceData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -5261,6 +5299,7 @@ export const invoiceData = {
     values = checkFiles(viewer, values);
     checkReferences(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -5283,6 +5322,7 @@ export const invoiceData = {
         if ((what === "changed" || !frees.includes("deliveryDate")) && "deliveryDate" in given && JSON.stringify(given.deliveryDate ?? null) !== JSON.stringify(before.deliveryDate ?? null) && fits({ status: ["sent", "paid", "overdue"] }, was)) throw new BadInput(w.cannotChangeNow("Delivery date"));
         if ((what === "changed" || !frees.includes("vatNote")) && "vatNote" in given && JSON.stringify(given.vatNote ?? null) !== JSON.stringify(before.vatNote ?? null) && fits({ status: ["sent", "paid", "overdue"] }, was)) throw new BadInput(w.cannotChangeNow("VAT note"));
       }
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -6208,7 +6248,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { removeCopies } from "#/kit/view.server";
@@ -6298,6 +6338,8 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { invoiceId: "Invoice", description: "Description", unitPrice: "Unit price" };
 export const invoiceLineData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -6313,6 +6355,7 @@ export const invoiceLineData = {
     const values = given;
     checkReferences(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -6321,10 +6364,11 @@ export const invoiceLineData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<InvoiceLineSettable>, _before: typeof schema.invoiceLines.$inferSelect): Partial<InvoiceLineSettable> {
+  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<InvoiceLineSettable>, before: typeof schema.invoiceLines.$inferSelect): Partial<InvoiceLineSettable> {
     const updated = given;
     checkReferences(viewer, updated);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -6936,7 +6980,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, readScope, typ
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
 import { bookData } from "./book.server";
@@ -6973,6 +7017,8 @@ export const authorAccess: ModelAccess = {
 
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name" };
 export const authorData = {
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
   shownRefs<R extends Record<string, unknown>>(_viewer: Viewer | null, rows: R[]): R[] {
@@ -6986,6 +7032,7 @@ export const authorData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: AuthorSettable): AuthorSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -6994,9 +7041,10 @@ export const authorData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<AuthorSettable>, _before: typeof schema.authors.$inferSelect): Partial<AuthorSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<AuthorSettable>, before: typeof schema.authors.$inferSelect): Partial<AuthorSettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -7394,7 +7442,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
 import { authorData } from "./author.server";
@@ -7446,6 +7494,8 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { title: "Title", authorId: "Author" };
 export const bookData = {
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
   shownRefs<R extends Record<string, unknown>>(viewer: Viewer | null, rows: R[]): R[] {
@@ -7460,6 +7510,7 @@ export const bookData = {
     const values = (Object.fromEntries(Object.entries(given).filter(([key]) => !["deletedAt","deletedBy","deletedWith"].includes(key))) as typeof given);
     checkReferences(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -7468,10 +7519,11 @@ export const bookData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<BookSettable>, _before: typeof schema.books.$inferSelect): Partial<BookSettable> {
+  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<BookSettable>, before: typeof schema.books.$inferSelect): Partial<BookSettable> {
     const updated = (Object.fromEntries(Object.entries(given).filter(([key]) => !["deletedAt","deletedBy","deletedWith"].includes(key))) as typeof given);
     checkReferences(viewer, updated);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -8015,7 +8067,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { askPayment } from "#/kit/payments.server";
 import { afterChange, afterDelete } from "./hooks";
@@ -8040,6 +8092,8 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name", total: "Total" };
 export const orderData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -8054,6 +8108,7 @@ export const orderData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: OrderSettable): OrderSettable {
     const values = (Object.fromEntries(Object.entries(given).filter(([key]) => !["payHeldAt"].includes(key))) as typeof given);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -8062,9 +8117,10 @@ export const orderData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<OrderSettable>, _before: typeof schema.orders.$inferSelect): Partial<OrderSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<OrderSettable>, before: typeof schema.orders.$inferSelect): Partial<OrderSettable> {
     const updated = (Object.fromEntries(Object.entries(given).filter(([key]) => !["payHeldAt"].includes(key))) as typeof given);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -8484,7 +8540,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { userChoices } from "./user-choices.server";
 import { afterChange, afterDelete } from "./hooks";
@@ -8515,6 +8571,8 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { subject: "Subject", handlerId: "Handler" };
 export const requestData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -8529,6 +8587,7 @@ export const requestData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: RequestSettable): RequestSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -8537,9 +8596,10 @@ export const requestData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<RequestSettable>, _before: typeof schema.requests.$inferSelect): Partial<RequestSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<RequestSettable>, before: typeof schema.requests.$inferSelect): Partial<RequestSettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -8949,7 +9009,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
 import { type TaskSettable } from "./task";
@@ -8988,6 +9048,8 @@ function ownerFor(viewer: Viewer | null, given: string | null | undefined): stri
   return owner;
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { title: "Title" };
 export const taskData = {
   ownerFor,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -9002,6 +9064,7 @@ export const taskData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: TaskSettable): TaskSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -9010,9 +9073,10 @@ export const taskData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<TaskSettable>, _before: typeof schema.tasks.$inferSelect): Partial<TaskSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<TaskSettable>, before: typeof schema.tasks.$inferSelect): Partial<TaskSettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -9413,7 +9477,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { deletePicture, dropCopies } from "#/kit/uploads";
 import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";
@@ -9491,6 +9555,8 @@ function checkFiles<V extends Partial<ListingSettable>>(viewer: Viewer | null, v
   };
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { title: "Title", photo: "Photo" };
 export const listingData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -9511,6 +9577,7 @@ export const listingData = {
     let values = given;
     values = checkFiles(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -9522,6 +9589,7 @@ export const listingData = {
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<ListingSettable>, before: typeof schema.listings.$inferSelect): Partial<ListingSettable> {
     const updated = checkFiles(viewer, given, before);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -9959,7 +10027,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { deleteFile } from "#/kit/uploads";
 import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";
@@ -10081,6 +10149,8 @@ function byParts<T>(ids: number[], read: (ids: number[]) => T[]): T[] {
   return Array.from({ length: Math.ceil(ids.length / 500) }, (_, i) => read(ids.slice(i * 500, (i + 1) * 500))).flat() as T[];
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name" };
 export const tenantData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -10101,6 +10171,7 @@ export const tenantData = {
     let values = given;
     values = checkFiles(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -10112,6 +10183,7 @@ export const tenantData = {
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<TenantSettable>, before: typeof schema.tenants.$inferSelect): Partial<TenantSettable> {
     const updated = checkFiles(viewer, given, before);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -10524,7 +10596,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { titleOf } from "#/kit/format";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { userChoices } from "./user-choices.server";
 import { afterChange, afterDelete } from "./hooks";
@@ -10582,6 +10654,8 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { content: "Content", supportCaseId: "Support case" };
 export const messageData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -10599,6 +10673,7 @@ export const messageData = {
     // The side of the thread (conversation.md §2): anyone else writes on the other side.
     if (!ours(viewer)) values = { ...values, direction: "in" };
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -10616,6 +10691,7 @@ export const messageData = {
       updated.direction = "in";
     }
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -11029,7 +11105,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
 import { messageData } from "./message.server";
@@ -11072,6 +11148,8 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { subject: "Subject" };
 export const supportCaseData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -11086,6 +11164,7 @@ export const supportCaseData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: SupportCaseSettable): SupportCaseSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -11094,9 +11173,10 @@ export const supportCaseData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<SupportCaseSettable>, _before: typeof schema.supportCases.$inferSelect): Partial<SupportCaseSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<SupportCaseSettable>, before: typeof schema.supportCases.$inferSelect): Partial<SupportCaseSettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 

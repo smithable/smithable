@@ -8263,7 +8263,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { deleteFile } from "#/kit/uploads";
@@ -8358,6 +8358,8 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { title: "Title", projectId: "Project" };
 export const noteData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -8379,6 +8381,7 @@ export const noteData = {
     values = checkFiles(viewer, values);
     checkReferences(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -8391,6 +8394,7 @@ export const noteData = {
     const updated = checkFiles(viewer, given, before);
     checkReferences(viewer, updated);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -9128,7 +9132,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -9202,6 +9206,8 @@ function titlesOf(_viewer: Viewer | null, _by: string, _ids: number[]): Map<unkn
 const BY: string[] = [];
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name" };
 export const projectData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -9216,6 +9222,7 @@ export const projectData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: ProjectSettable): ProjectSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -9224,9 +9231,10 @@ export const projectData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<ProjectSettable>, _before: typeof schema.projects.$inferSelect): Partial<ProjectSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<ProjectSettable>, before: typeof schema.projects.$inferSelect): Partial<ProjectSettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -9955,7 +9963,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { userChoices } from "./user-choices.server";
@@ -10045,6 +10053,8 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { title: "Title", projectId: "Project" };
 export const taskData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -10060,6 +10070,7 @@ export const taskData = {
     const values = given;
     checkReferences(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -10068,10 +10079,11 @@ export const taskData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<TaskSettable>, _before: typeof schema.tasks.$inferSelect): Partial<TaskSettable> {
+  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<TaskSettable>, before: typeof schema.tasks.$inferSelect): Partial<TaskSettable> {
     const updated = given;
     checkReferences(viewer, updated);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -15109,19 +15121,19 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/note.import.server.ts": "5540e4c1 generated",
   "src/generated/note.import.ts": "3e2b3aba generated",
   "src/generated/note.schema.ts": "258a040e generated",
-  "src/generated/note.server.ts": "d966085a generated",
+  "src/generated/note.server.ts": "a541ef75 generated",
   "src/generated/note.ts": "ddbffce8 generated",
   "src/generated/pages.ts": "3984a4bc generated",
   "src/generated/project.import.server.ts": "50723178 generated",
   "src/generated/project.import.ts": "11d441f5 generated",
   "src/generated/project.schema.ts": "b7c6c8ff generated",
-  "src/generated/project.server.ts": "83836670 generated",
+  "src/generated/project.server.ts": "16ab600d generated",
   "src/generated/project.ts": "e4720b35 generated",
   "src/generated/roles.ts": "03e26a94 generated",
   "src/generated/task.import.server.ts": "bb24e601 generated",
   "src/generated/task.import.ts": "ddfa3fd1 generated",
   "src/generated/task.schema.ts": "777642e1 generated",
-  "src/generated/task.server.ts": "c200ffd5 generated",
+  "src/generated/task.server.ts": "08a8d455 generated",
   "src/generated/task.ts": "591e4cb3 generated",
   "src/generated/uploads.ts": "359ac00d generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
@@ -15200,7 +15212,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "16164bd2 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -15218,7 +15230,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "23fbb05a kit",
+  "src/kit/words/en.ts": "a80114a4 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "9b4d94be generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -17150,7 +17162,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { outgoing } from "#/generated/outgoing.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
 import { app } from "./app";
@@ -17256,6 +17268,8 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { serviceId: "Service", barberId: "Barber", startsAt: "Starts at", name: "Name" };
 export const appointmentData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -17272,6 +17286,7 @@ export const appointmentData = {
     checkReferences(viewer, values);
 
     checkTime(tx, { status: "requested", ...Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined)) });
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -17299,6 +17314,7 @@ export const appointmentData = {
     const moving: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
     if (!holdsTime(before) || ["barberId", "startsAt", "serviceId", "status"].some((k) => k in moving && JSON.stringify(moving[k]) !== JSON.stringify(before[k as keyof typeof before])))
       checkTime(tx, { ...before, ...moving }, id);
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -17910,7 +17926,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { deletePicture, dropCopies } from "#/kit/uploads";
 import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";
@@ -17965,6 +17981,8 @@ function checkFiles<V extends Partial<BarberSettable>>(viewer: Viewer | null, va
   };
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name" };
 export const barberData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -17985,6 +18003,7 @@ export const barberData = {
     let values = given;
     values = checkFiles(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -17996,6 +18015,7 @@ export const barberData = {
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<BarberSettable>, before: typeof schema.barbers.$inferSelect): Partial<BarberSettable> {
     const updated = checkFiles(viewer, given, before);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -19437,7 +19457,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
 import { appointmentUi } from "./appointment";
@@ -19479,6 +19499,8 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name" };
 export const serviceData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -19493,6 +19515,7 @@ export const serviceData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: ServiceSettable): ServiceSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -19501,9 +19524,10 @@ export const serviceData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<ServiceSettable>, _before: typeof schema.services.$inferSelect): Partial<ServiceSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<ServiceSettable>, before: typeof schema.services.$inferSelect): Partial<ServiceSettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -20066,7 +20090,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
 import { barberData } from "./barber.server";
@@ -20120,6 +20144,8 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { barberId: "Barber", from: "From", until: "Until" };
 export const timeOffData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -20135,6 +20161,7 @@ export const timeOffData = {
     const values = given;
     checkReferences(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -20143,10 +20170,11 @@ export const timeOffData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<TimeOffSettable>, _before: typeof schema.timeOffs.$inferSelect): Partial<TimeOffSettable> {
+  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<TimeOffSettable>, before: typeof schema.timeOffs.$inferSelect): Partial<TimeOffSettable> {
     const updated = given;
     checkReferences(viewer, updated);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -24171,12 +24199,12 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/appointment.import.server.ts": "1abcc278 generated",
   "src/generated/appointment.import.ts": "f0eeac85 generated",
   "src/generated/appointment.schema.ts": "bf958be1 generated",
-  "src/generated/appointment.server.ts": "cff8c0bc generated",
+  "src/generated/appointment.server.ts": "4fdc4c28 generated",
   "src/generated/appointment.ts": "caad1682 generated",
   "src/generated/barber.import.server.ts": "81979e64 generated",
   "src/generated/barber.import.ts": "01285ddc generated",
   "src/generated/barber.schema.ts": "4548571f generated",
-  "src/generated/barber.server.ts": "0a0bdc46 generated",
+  "src/generated/barber.server.ts": "fe5c416c generated",
   "src/generated/barber.ts": "c7b37c1d generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "168d49fb generated",
@@ -24189,13 +24217,13 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/service.import.server.ts": "4db7b00c generated",
   "src/generated/service.import.ts": "a3c0ed9f generated",
   "src/generated/service.schema.ts": "9c839b79 generated",
-  "src/generated/service.server.ts": "7fb61703 generated",
+  "src/generated/service.server.ts": "55fbd8be generated",
   "src/generated/service.ts": "3c9c6d1d generated",
   "src/generated/site.ts": "97fb8041 generated",
   "src/generated/time-off.import.server.ts": "c86689c0 generated",
   "src/generated/time-off.import.ts": "48ac1dd9 generated",
   "src/generated/time-off.schema.ts": "3c90c7ca generated",
-  "src/generated/time-off.server.ts": "a4929382 generated",
+  "src/generated/time-off.server.ts": "8af9ce16 generated",
   "src/generated/time-off.ts": "8160ce81 generated",
   "src/generated/uploads.ts": "c804f71f generated",
   "src/generated/use/appointment.server.ts": "856f8a55 generated",
@@ -24273,7 +24301,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "16164bd2 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -24287,7 +24315,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "23fbb05a kit",
+  "src/kit/words/en.ts": "a80114a4 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "5ed656f4 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -27513,7 +27541,7 @@ import { refusal } from "#/kit/log.server";
 import { bookingName } from "./booking.name";
 import { outgoing } from "#/generated/outgoing.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { now } from "#/kit/now";
@@ -27602,6 +27630,8 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { sessionId: "Session" };
 export const bookingData = {
   ownerFor,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -27628,6 +27658,7 @@ export const bookingData = {
       const closesAt = (() => { const at = tx.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, values.sessionId)).get()?.t; return at ? new Date(at.getTime() - 0) : undefined; })();
       if (closesAt && now().getTime() >= closesAt.getTime()) throw new Conflict("closed");
     }
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -27659,6 +27690,7 @@ export const bookingData = {
           }
         }
       }
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -28415,7 +28447,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -28492,6 +28524,8 @@ function titlesOf(_viewer: Viewer | null, _by: string, _ids: number[]): Map<unkn
 const BY: string[] = ["level"];
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name" };
 export const classTypeData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -28506,6 +28540,7 @@ export const classTypeData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: ClassTypeSettable): ClassTypeSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -28514,9 +28549,10 @@ export const classTypeData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<ClassTypeSettable>, _before: typeof schema.classTypes.$inferSelect): Partial<ClassTypeSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<ClassTypeSettable>, before: typeof schema.classTypes.$inferSelect): Partial<ClassTypeSettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -30180,7 +30216,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { deletePicture, dropCopies } from "#/kit/uploads";
@@ -30265,6 +30301,8 @@ function checkFiles<V extends Partial<InstructorSettable>>(viewer: Viewer | null
   };
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name" };
 export const instructorData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -30285,6 +30323,7 @@ export const instructorData = {
     let values = given;
     values = checkFiles(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -30296,6 +30335,7 @@ export const instructorData = {
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<InstructorSettable>, before: typeof schema.instructors.$inferSelect): Partial<InstructorSettable> {
     const updated = checkFiles(viewer, given, before);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -31071,7 +31111,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -31125,6 +31165,8 @@ function titlesOf(_viewer: Viewer | null, _by: string, _ids: number[]): Map<unkn
 const BY: string[] = [];
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name", email: "Email", message: "Message" };
 export const messageData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -31139,6 +31181,7 @@ export const messageData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: MessageSettable): MessageSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -31147,9 +31190,10 @@ export const messageData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<MessageSettable>, _before: typeof schema.messages.$inferSelect): Partial<MessageSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<MessageSettable>, before: typeof schema.messages.$inferSelect): Partial<MessageSettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -32178,7 +32222,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { deletePicture, dropCopies } from "#/kit/uploads";
@@ -32245,6 +32289,8 @@ function checkFiles<V extends Partial<PostSettable>>(viewer: Viewer | null, valu
   };
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { title: "Title", body: "Body" };
 export const postData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -32265,6 +32311,7 @@ export const postData = {
     let values = given;
     values = checkFiles(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -32276,6 +32323,7 @@ export const postData = {
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<PostSettable>, before: typeof schema.posts.$inferSelect): Partial<PostSettable> {
     const updated = checkFiles(viewer, given, before);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -33120,7 +33168,7 @@ import { sortRows } from "#/kit/model";
 import { sessionName } from "./session.name";
 import { outgoing } from "#/generated/outgoing.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -33233,6 +33281,8 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { classTypeId: "Class type", instructorId: "Instructor", startsAt: "Starts at" };
 export const sessionData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -33253,6 +33303,7 @@ export const sessionData = {
     const values = given;
     checkReferences(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -33261,7 +33312,7 @@ export const sessionData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(tx: Tx, viewer: Viewer | null, id: number, given: Partial<SessionSettable>, _before: typeof schema.sessions.$inferSelect): Partial<SessionSettable> {
+  checkUpdate(tx: Tx, viewer: Viewer | null, id: number, given: Partial<SessionSettable>, before: typeof schema.sessions.$inferSelect): Partial<SessionSettable> {
     const updated = given;
     checkReferences(viewer, updated);
     const values = updated;
@@ -33269,6 +33320,7 @@ export const sessionData = {
       const booked = tx.select({ n: count() }).from(schema.bookings).where(and(eq(schema.bookings.sessionId, id))).get()?.n ?? 0;
       if (values.capacity < booked) throw new Conflict(\`booked:\${booked}\`);
     }
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -41264,12 +41316,12 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/booking.import.ts": "14147db7 generated",
   "src/generated/booking.name.ts": "aba5786c generated",
   "src/generated/booking.schema.ts": "de61c042 generated",
-  "src/generated/booking.server.ts": "9567a4dc generated",
+  "src/generated/booking.server.ts": "e62d5a81 generated",
   "src/generated/booking.ts": "c8e68fa2 generated",
   "src/generated/class-type.import.server.ts": "009fb685 generated",
   "src/generated/class-type.import.ts": "8b49796f generated",
   "src/generated/class-type.schema.ts": "c737b98d generated",
-  "src/generated/class-type.server.ts": "ce61087f generated",
+  "src/generated/class-type.server.ts": "bec480e2 generated",
   "src/generated/class-type.ts": "bcd0e6ac generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "1afdb5ab generated",
@@ -41281,12 +41333,12 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/instructor.import.server.ts": "6844b9d4 generated",
   "src/generated/instructor.import.ts": "127741af generated",
   "src/generated/instructor.schema.ts": "8a3547d1 generated",
-  "src/generated/instructor.server.ts": "d9e46bdb generated",
+  "src/generated/instructor.server.ts": "a29eda63 generated",
   "src/generated/instructor.ts": "0f2b6dce generated",
   "src/generated/message.import.server.ts": "0f94b4e0 generated",
   "src/generated/message.import.ts": "ed18e31f generated",
   "src/generated/message.schema.ts": "3ae9ea6f generated",
-  "src/generated/message.server.ts": "96d81319 generated",
+  "src/generated/message.server.ts": "d86c4686 generated",
   "src/generated/message.ts": "acdd8577 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "6101b636 generated",
@@ -41294,7 +41346,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/post.import.server.ts": "ed0b4560 generated",
   "src/generated/post.import.ts": "ecea506c generated",
   "src/generated/post.schema.ts": "ee860383 generated",
-  "src/generated/post.server.ts": "adf7fad1 generated",
+  "src/generated/post.server.ts": "cae1a147 generated",
   "src/generated/post.ts": "66309712 generated",
   "src/generated/roles.ts": "12ea3da4 generated",
   "src/generated/session.formulas.ts": "26cfcc26 generated",
@@ -41302,7 +41354,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/session.import.ts": "32d6ec90 generated",
   "src/generated/session.name.ts": "81a9b22f generated",
   "src/generated/session.schema.ts": "ea859e10 generated",
-  "src/generated/session.server.ts": "3f03858a generated",
+  "src/generated/session.server.ts": "c5187531 generated",
   "src/generated/session.ts": "0993355d generated",
   "src/generated/site.ts": "8c9e5581 generated",
   "src/generated/timers.server.ts": "c76e457a generated",
@@ -41400,7 +41452,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "16164bd2 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -41419,7 +41471,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "23fbb05a kit",
+  "src/kit/words/en.ts": "a80114a4 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "72496fa8 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -44314,7 +44366,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { lookingAt } from "#/kit/trace.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
 import { projectData } from "./project.server";
@@ -44380,6 +44432,8 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name", email: "Email", message: "Message" };
 export const enquiryData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -44395,6 +44449,7 @@ export const enquiryData = {
     const values = withFormulaDefaults(given);
     checkReferences(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -44403,10 +44458,11 @@ export const enquiryData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<EnquirySettable>, _before: typeof schema.enquiries.$inferSelect): Partial<EnquirySettable> {
+  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<EnquirySettable>, before: typeof schema.enquiries.$inferSelect): Partial<EnquirySettable> {
     const updated = given;
     checkReferences(viewer, updated);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -45246,7 +45302,7 @@ import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { lookingAt, requestNow } from "#/kit/trace.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { deletePicture, dropCopies } from "#/kit/uploads";
 import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";
@@ -45310,6 +45366,8 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { title: "Title", serviceId: "Service" };
 export const projectData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -45331,6 +45389,7 @@ export const projectData = {
     values = checkFiles(viewer, values);
     checkReferences(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -45343,6 +45402,7 @@ export const projectData = {
     const updated = checkFiles(viewer, given, before);
     checkReferences(viewer, updated);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -46079,7 +46139,7 @@ import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { lookingAt } from "#/kit/trace.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
 import { projectData } from "./project.server";
@@ -46122,6 +46182,8 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name" };
 export const serviceData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -46136,6 +46198,7 @@ export const serviceData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: ServiceSettable): ServiceSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -46144,9 +46207,10 @@ export const serviceData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<ServiceSettable>, _before: typeof schema.services.$inferSelect): Partial<ServiceSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<ServiceSettable>, before: typeof schema.services.$inferSelect): Partial<ServiceSettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -50776,7 +50840,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/enquiry.import.server.ts": "f4ca0948 generated",
   "src/generated/enquiry.import.ts": "f07dd5b3 generated",
   "src/generated/enquiry.schema.ts": "0fcaedbc generated",
-  "src/generated/enquiry.server.ts": "7f40a6e0 generated",
+  "src/generated/enquiry.server.ts": "0f3702dd generated",
   "src/generated/enquiry.ts": "508bf81f generated",
   "src/generated/hooks.ts": "26144930 generated",
   "src/generated/icons.png.ts": "2649cb6c generated",
@@ -50785,14 +50849,14 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/project.import.server.ts": "8b54e651 generated",
   "src/generated/project.import.ts": "11d441f5 generated",
   "src/generated/project.schema.ts": "8d736d38 generated",
-  "src/generated/project.server.ts": "3e2081f2 generated",
+  "src/generated/project.server.ts": "6f746b9d generated",
   "src/generated/project.ts": "656fda7b generated",
   "src/generated/roles.ts": "2040923c generated",
   "src/generated/sees-all.ts": "c557e7dd generated",
   "src/generated/service.import.server.ts": "4db7b00c generated",
   "src/generated/service.import.ts": "a3c0ed9f generated",
   "src/generated/service.schema.ts": "73f0d11e generated",
-  "src/generated/service.server.ts": "c22a9af9 generated",
+  "src/generated/service.server.ts": "e365994e generated",
   "src/generated/service.ts": "f33d5daa generated",
   "src/generated/site.ts": "6c048661 generated",
   "src/generated/uploads.ts": "2c8f4f4e generated",
@@ -50875,7 +50939,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "16164bd2 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -50887,7 +50951,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "23fbb05a kit",
+  "src/kit/words/en.ts": "a80114a4 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f5223564 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -52630,7 +52694,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { deletePicture, dropCopies } from "#/kit/uploads";
 import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";
@@ -52664,6 +52728,8 @@ function checkFiles<V extends Partial<EmployeeSettable>>(viewer: Viewer | null, 
   };
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name" };
 export const employeeData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -52684,6 +52750,7 @@ export const employeeData = {
     let values = given;
     values = checkFiles(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -52695,6 +52762,7 @@ export const employeeData = {
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<EmployeeSettable>, before: typeof schema.employees.$inferSelect): Partial<EmployeeSettable> {
     const updated = checkFiles(viewer, given, before);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -53364,7 +53432,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
 import { type MessageSettable } from "./message";
@@ -53388,6 +53456,8 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name", email: "Email", message: "Message" };
 export const messageData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -53402,6 +53472,7 @@ export const messageData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: MessageSettable): MessageSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -53420,6 +53491,7 @@ export const messageData = {
         if ((what === "changed" || !frees.includes("phone")) && "phone" in given && JSON.stringify(given.phone ?? null) !== JSON.stringify(before.phone ?? null)) throw new BadInput(w.cannotChangeNow("Phone"));
         if ((what === "changed" || !frees.includes("message")) && "message" in given && JSON.stringify(given.message ?? null) !== JSON.stringify(before.message ?? null)) throw new BadInput(w.cannotChangeNow("Message"));
       }
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -57332,14 +57404,14 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/employee.import.server.ts": "c62aa810 generated",
   "src/generated/employee.import.ts": "ed2d2356 generated",
   "src/generated/employee.schema.ts": "5b8c9b58 generated",
-  "src/generated/employee.server.ts": "aa56e6e9 generated",
+  "src/generated/employee.server.ts": "58a85abb generated",
   "src/generated/employee.ts": "b9cc42eb generated",
   "src/generated/hooks.ts": "af6a6f55 generated",
   "src/generated/icons.png.ts": "1f9ef62c generated",
   "src/generated/message.import.server.ts": "0f94b4e0 generated",
   "src/generated/message.import.ts": "ed18e31f generated",
   "src/generated/message.schema.ts": "7cfa9968 generated",
-  "src/generated/message.server.ts": "39690d69 generated",
+  "src/generated/message.server.ts": "c8c5300d generated",
   "src/generated/message.ts": "1e5ba764 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/pages.ts": "913c179a generated",
@@ -57415,7 +57487,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "16164bd2 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -57427,7 +57499,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "23fbb05a kit",
+  "src/kit/words/en.ts": "a80114a4 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "c893d5b5 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -59962,7 +60034,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -60154,6 +60226,8 @@ function byParts<T>(ids: number[], read: (ids: number[]) => T[]): T[] {
   return Array.from({ length: Math.ceil(ids.length / 500) }, (_, i) => read(ids.slice(i * 500, (i + 1) * 500))).flat() as T[];
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name" };
 export const customerData = {
   ownerFor,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -60168,6 +60242,7 @@ export const customerData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: CustomerSettable): CustomerSettable {
     const values = (Object.fromEntries(Object.entries(given).filter(([key]) => !["deletedAt","deletedBy","deletedWith"].includes(key))) as typeof given);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -60176,9 +60251,10 @@ export const customerData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<CustomerSettable>, _before: typeof schema.customers.$inferSelect): Partial<CustomerSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<CustomerSettable>, before: typeof schema.customers.$inferSelect): Partial<CustomerSettable> {
     const updated = (Object.fromEntries(Object.entries(given).filter(([key]) => !["deletedAt","deletedBy","deletedWith"].includes(key))) as typeof given);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -61680,7 +61756,7 @@ import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { titleOf } from "#/kit/format";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -61795,6 +61871,8 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { customerId: "Customer" };
 export const followUpData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -61810,6 +61888,7 @@ export const followUpData = {
     const values = withFormulaDefaults((Object.fromEntries(Object.entries(given).filter(([key]) => !["deletedAt","deletedBy","deletedWith"].includes(key))) as typeof given));
     checkReferences(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -61818,10 +61897,11 @@ export const followUpData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<FollowUpSettable>, _before: typeof schema.followUps.$inferSelect): Partial<FollowUpSettable> {
+  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<FollowUpSettable>, before: typeof schema.followUps.$inferSelect): Partial<FollowUpSettable> {
     const updated = (Object.fromEntries(Object.entries(given).filter(([key]) => !["deletedAt","deletedBy","deletedWith"].includes(key))) as typeof given);
     checkReferences(viewer, updated);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -62975,7 +63055,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -63092,6 +63172,8 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { number: "Number", customerId: "Customer", total: "Total" };
 export const orderData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -63107,6 +63189,7 @@ export const orderData = {
     const values = withFormulaDefaults((Object.fromEntries(Object.entries(given).filter(([key]) => !["deletedAt","deletedBy","deletedWith"].includes(key))) as typeof given));
     checkReferences(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -63115,10 +63198,11 @@ export const orderData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<OrderSettable>, _before: typeof schema.orders.$inferSelect): Partial<OrderSettable> {
+  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<OrderSettable>, before: typeof schema.orders.$inferSelect): Partial<OrderSettable> {
     const updated = (Object.fromEntries(Object.entries(given).filter(([key]) => !["deletedAt","deletedBy","deletedWith"].includes(key))) as typeof given);
     checkReferences(viewer, updated);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -68306,14 +68390,14 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/customer.import.server.ts": "205e9c05 generated",
   "src/generated/customer.import.ts": "14b32ff6 generated",
   "src/generated/customer.schema.ts": "e6ad7cbe generated",
-  "src/generated/customer.server.ts": "d9bba2ca generated",
+  "src/generated/customer.server.ts": "52d41b87 generated",
   "src/generated/customer.ts": "a20fcbb7 generated",
   "src/generated/dev-door.server.ts": "2011c475 generated",
   "src/generated/follow-up.formulas.ts": "464cc51b generated",
   "src/generated/follow-up.import.server.ts": "2733d3b3 generated",
   "src/generated/follow-up.import.ts": "4e37c3a3 generated",
   "src/generated/follow-up.schema.ts": "a4599e2b generated",
-  "src/generated/follow-up.server.ts": "78c2bd4c generated",
+  "src/generated/follow-up.server.ts": "1742e7d2 generated",
   "src/generated/follow-up.ts": "5c86f158 generated",
   "src/generated/hooks.ts": "9838f33f generated",
   "src/generated/icons.png.ts": "862ea077 generated",
@@ -68323,7 +68407,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/order.import.server.ts": "b4f64f0e generated",
   "src/generated/order.import.ts": "3cda78a8 generated",
   "src/generated/order.schema.ts": "0a39b791 generated",
-  "src/generated/order.server.ts": "6c68954f generated",
+  "src/generated/order.server.ts": "e0af4505 generated",
   "src/generated/order.ts": "4899c177 generated",
   "src/generated/pages.ts": "93284445 generated",
   "src/generated/roles.ts": "1cc6979a generated",
@@ -68408,7 +68492,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "16164bd2 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -68425,7 +68509,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "23fbb05a kit",
+  "src/kit/words/en.ts": "a80114a4 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "a5f24452 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -71435,7 +71519,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -71494,6 +71578,8 @@ function titlesOf(_viewer: Viewer | null, _by: string, _ids: number[]): Map<unkn
 const BY: string[] = [];
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { businessName: "Business name" };
 export const businessProfileData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -71508,6 +71594,7 @@ export const businessProfileData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: BusinessProfileSettable): BusinessProfileSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -71516,9 +71603,10 @@ export const businessProfileData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<BusinessProfileSettable>, _before: typeof schema.businessProfiles.$inferSelect): Partial<BusinessProfileSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<BusinessProfileSettable>, before: typeof schema.businessProfiles.$inferSelect): Partial<BusinessProfileSettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -72259,7 +72347,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -72336,6 +72424,8 @@ function titlesOf(_viewer: Viewer | null, _by: string, _ids: number[]): Map<unkn
 const BY: string[] = [];
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name", email: "Email" };
 export const clientData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -72350,6 +72440,7 @@ export const clientData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: ClientSettable): ClientSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -72358,9 +72449,10 @@ export const clientData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<ClientSettable>, _before: typeof schema.clients.$inferSelect): Partial<ClientSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<ClientSettable>, before: typeof schema.clients.$inferSelect): Partial<ClientSettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -74036,7 +74128,7 @@ import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { outgoing } from "#/generated/outgoing.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { fits } from "#/kit/model";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
@@ -74170,6 +74262,8 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { number: "Number", clientId: "Client" };
 export const invoiceData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -74191,6 +74285,7 @@ export const invoiceData = {
     values = checkFiles(viewer, values);
     checkReferences(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -74213,6 +74308,7 @@ export const invoiceData = {
         if ((what === "changed" || !frees.includes("deliveryDate")) && "deliveryDate" in given && JSON.stringify(given.deliveryDate ?? null) !== JSON.stringify(before.deliveryDate ?? null) && fits({ status: ["sent", "paid", "overdue"] }, was)) throw new BadInput(w.cannotChangeNow("Delivery date"));
         if ((what === "changed" || !frees.includes("vatNote")) && "vatNote" in given && JSON.stringify(given.vatNote ?? null) !== JSON.stringify(before.vatNote ?? null) && fits({ status: ["sent", "paid", "overdue"] }, was)) throw new BadInput(w.cannotChangeNow("Vat note"));
       }
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -75015,7 +75111,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -75104,6 +75200,8 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { invoiceId: "Invoice", description: "Description", unitPrice: "Unit price" };
 export const invoiceLineData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -75119,6 +75217,7 @@ export const invoiceLineData = {
     const values = given;
     checkReferences(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -75127,10 +75226,11 @@ export const invoiceLineData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<InvoiceLineSettable>, _before: typeof schema.invoiceLines.$inferSelect): Partial<InvoiceLineSettable> {
+  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<InvoiceLineSettable>, before: typeof schema.invoiceLines.$inferSelect): Partial<InvoiceLineSettable> {
     const updated = given;
     checkReferences(viewer, updated);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -79812,12 +79912,12 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/app.ts": "74f19a10 generated",
   "src/generated/ask.server.ts": "b3645185 generated",
   "src/generated/business-profile.schema.ts": "7037e2dd generated",
-  "src/generated/business-profile.server.ts": "168b6c63 generated",
+  "src/generated/business-profile.server.ts": "db8d0a80 generated",
   "src/generated/business-profile.ts": "a519ad5a generated",
   "src/generated/client.import.server.ts": "88c127e4 generated",
   "src/generated/client.import.ts": "a34abacb generated",
   "src/generated/client.schema.ts": "45fa8d56 generated",
-  "src/generated/client.server.ts": "4caa088a generated",
+  "src/generated/client.server.ts": "1e227813 generated",
   "src/generated/client.ts": "06c9c07c generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "a2aa07de generated",
@@ -79826,14 +79926,14 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/invoice-line.formulas.test.ts": "f67cb44c generated",
   "src/generated/invoice-line.formulas.ts": "9a593ba5 generated",
   "src/generated/invoice-line.schema.ts": "a1a621b7 generated",
-  "src/generated/invoice-line.server.ts": "e46650dc generated",
+  "src/generated/invoice-line.server.ts": "7c779e94 generated",
   "src/generated/invoice-line.ts": "35aa4522 generated",
   "src/generated/invoice.document.server.ts": "8b530637 generated",
   "src/generated/invoice.formulas.ts": "ac175676 generated",
   "src/generated/invoice.import.server.ts": "6b9f8ed3 generated",
   "src/generated/invoice.import.ts": "972b2177 generated",
   "src/generated/invoice.schema.ts": "cccbda8a generated",
-  "src/generated/invoice.server.ts": "1a5fe490 generated",
+  "src/generated/invoice.server.ts": "7d73b601 generated",
   "src/generated/invoice.ts": "cf661d8c generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "8a4f3007 generated",
@@ -79930,7 +80030,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "16164bd2 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -79949,7 +80049,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "23fbb05a kit",
+  "src/kit/words/en.ts": "a80114a4 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "b135197f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -83328,7 +83428,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
 import { type CateringEnquirySettable } from "./catering-enquiry";
@@ -83364,6 +83464,8 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name", email: "Email", message: "Message" };
 export const cateringEnquiryData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -83378,6 +83480,7 @@ export const cateringEnquiryData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: CateringEnquirySettable): CateringEnquirySettable {
     const values = withFormulaDefaults(given);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -83386,9 +83489,10 @@ export const cateringEnquiryData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<CateringEnquirySettable>, _before: typeof schema.cateringEnquiries.$inferSelect): Partial<CateringEnquirySettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<CateringEnquirySettable>, before: typeof schema.cateringEnquiries.$inferSelect): Partial<CateringEnquirySettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -84872,7 +84976,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { deletePicture, dropCopies } from "#/kit/uploads";
 import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";
@@ -84924,6 +85028,8 @@ function checkFiles<V extends Partial<DishSettable>>(viewer: Viewer | null, valu
   };
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name", price: "Price" };
 export const dishData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -84944,6 +85050,7 @@ export const dishData = {
     let values = given;
     values = checkFiles(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -84955,6 +85062,7 @@ export const dishData = {
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<DishSettable>, before: typeof schema.dishes.$inferSelect): Partial<DishSettable> {
     const updated = checkFiles(viewer, given, before);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -85759,7 +85867,7 @@ import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { outgoing } from "#/generated/outgoing.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
 import { dishData } from "./dish.server";
@@ -85805,6 +85913,8 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name", phone: "Phone" };
 export const orderData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -85819,6 +85929,7 @@ export const orderData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: OrderSettable): OrderSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -85827,9 +85938,10 @@ export const orderData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<OrderSettable>, _before: typeof schema.orders.$inferSelect): Partial<OrderSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<OrderSettable>, before: typeof schema.orders.$inferSelect): Partial<OrderSettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -86357,7 +86469,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
 import { orderData } from "./order.server";
@@ -86416,6 +86528,8 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { orderId: "Order", dishId: "Dish", unitPrice: "Unit price" };
 export const orderLineData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -86431,6 +86545,7 @@ export const orderLineData = {
     const values = given;
     checkReferences(viewer, Object.fromEntries(Object.entries(values).filter(([k]) => !known.includes(k))) as typeof values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -86439,10 +86554,11 @@ export const orderLineData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<OrderLineSettable>, _before: typeof schema.orderLines.$inferSelect): Partial<OrderLineSettable> {
+  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<OrderLineSettable>, before: typeof schema.orderLines.$inferSelect): Partial<OrderLineSettable> {
     const updated = given;
     checkReferences(viewer, updated);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -87275,7 +87391,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { deletePicture, dropCopies } from "#/kit/uploads";
 import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";
@@ -87314,6 +87430,8 @@ function checkFiles<V extends Partial<StopSettable>>(viewer: Viewer | null, valu
   };
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { place: "Place", startsAt: "Starts at", endsAt: "Ends at" };
 export const stopData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -87334,6 +87452,7 @@ export const stopData = {
     let values = given;
     values = checkFiles(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -87345,6 +87464,7 @@ export const stopData = {
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<StopSettable>, before: typeof schema.stops.$inferSelect): Partial<StopSettable> {
     const updated = checkFiles(viewer, given, before);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -92813,27 +92933,27 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/catering-enquiry.import.server.ts": "faa6ebb8 generated",
   "src/generated/catering-enquiry.import.ts": "3d02cd81 generated",
   "src/generated/catering-enquiry.schema.ts": "e10bf0d6 generated",
-  "src/generated/catering-enquiry.server.ts": "e9776b8d generated",
+  "src/generated/catering-enquiry.server.ts": "94d61fee generated",
   "src/generated/catering-enquiry.ts": "6e190749 generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "a88b402e generated",
   "src/generated/dish.import.server.ts": "ed0608e1 generated",
   "src/generated/dish.import.ts": "d6c594d4 generated",
   "src/generated/dish.schema.ts": "95d2ee27 generated",
-  "src/generated/dish.server.ts": "5267b0f9 generated",
+  "src/generated/dish.server.ts": "cba37039 generated",
   "src/generated/dish.ts": "6f9b13cd generated",
   "src/generated/hooks.ts": "64144585 generated",
   "src/generated/icons.png.ts": "207e0c09 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/order-line.formulas.ts": "4cf8a58f generated",
   "src/generated/order-line.schema.ts": "2cf71e78 generated",
-  "src/generated/order-line.server.ts": "915a1b11 generated",
+  "src/generated/order-line.server.ts": "4899a688 generated",
   "src/generated/order-line.ts": "a13eae70 generated",
   "src/generated/order.formulas.ts": "53904802 generated",
   "src/generated/order.import.server.ts": "aaf4e686 generated",
   "src/generated/order.import.ts": "3cda78a8 generated",
   "src/generated/order.schema.ts": "cf6bfc1f generated",
-  "src/generated/order.server.ts": "fb9d79ce generated",
+  "src/generated/order.server.ts": "d304a5a7 generated",
   "src/generated/order.ts": "1ffdc1e8 generated",
   "src/generated/outgoing.server.ts": "4d99b377 generated",
   "src/generated/pages.ts": "77feee0c generated",
@@ -92843,7 +92963,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/stop.import.server.ts": "0e88e6d0 generated",
   "src/generated/stop.import.ts": "4062b642 generated",
   "src/generated/stop.schema.ts": "5a7ccc63 generated",
-  "src/generated/stop.server.ts": "3bfca946 generated",
+  "src/generated/stop.server.ts": "7c2f48d0 generated",
   "src/generated/stop.ts": "ce16e66c generated",
   "src/generated/uploads.ts": "35415118 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
@@ -92929,7 +93049,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/push-crypto.server.ts": "5d88f4a0 kit",
   "src/kit/push.server.ts": "38f4b235 kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "16164bd2 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/sequence.server.ts": "89a0dd0d kit",
@@ -92943,7 +93063,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "23fbb05a kit",
+  "src/kit/words/en.ts": "a80114a4 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "75666ed2 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -94892,7 +95012,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { deletePicture, dropCopies } from "#/kit/uploads";
@@ -95003,6 +95123,8 @@ function checkFiles<V extends Partial<ItemSettable>>(viewer: Viewer | null, valu
   };
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { title: "Title", photos: "Photos", description: "Description" };
 export const itemData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -95023,6 +95145,7 @@ export const itemData = {
     let values = given;
     values = checkFiles(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -95034,6 +95157,7 @@ export const itemData = {
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<ItemSettable>, before: typeof schema.items.$inferSelect): Partial<ItemSettable> {
     const updated = checkFiles(viewer, given, before);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -98901,7 +99025,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/generated/item.import.server.ts": "7ff35424 generated",
   "src/generated/item.import.ts": "d70a4c2b generated",
   "src/generated/item.schema.ts": "b554672d generated",
-  "src/generated/item.server.ts": "2e91cde8 generated",
+  "src/generated/item.server.ts": "59b91d50 generated",
   "src/generated/item.ts": "cb9fe869 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/pages.ts": "85e88911 generated",
@@ -98987,7 +99111,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "16164bd2 kit",
   "src/kit/review-mail.server.ts": "653c32e5 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
@@ -99006,7 +99130,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "23fbb05a kit",
+  "src/kit/words/en.ts": "a80114a4 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f87d436f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -101807,7 +101931,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { outgoing } from "#/generated/outgoing.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
 import { jobData } from "./job.server";
@@ -101873,6 +101997,8 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name", email: "Email", message: "Message" };
 export const enquiryData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -101888,6 +102014,7 @@ export const enquiryData = {
     const values = withFormulaDefaults(given);
     checkReferences(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -101908,6 +102035,7 @@ export const enquiryData = {
         if ((what === "changed" || !frees.includes("phone")) && "phone" in given && JSON.stringify(given.phone ?? null) !== JSON.stringify(before.phone ?? null)) throw new BadInput(w.cannotChangeNow("Phone"));
         if ((what === "changed" || !frees.includes("message")) && "message" in given && JSON.stringify(given.message ?? null) !== JSON.stringify(before.message ?? null)) throw new BadInput(w.cannotChangeNow("Message"));
       }
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -102647,7 +102775,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { deletePicture, dropCopies } from "#/kit/uploads";
 import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";
@@ -102682,6 +102810,8 @@ function checkFiles<V extends Partial<JobSettable>>(viewer: Viewer | null, value
   };
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { title: "Title" };
 export const jobData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -102702,6 +102832,7 @@ export const jobData = {
     let values = given;
     values = checkFiles(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -102713,6 +102844,7 @@ export const jobData = {
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<JobSettable>, before: typeof schema.jobs.$inferSelect): Partial<JobSettable> {
     const updated = checkFiles(viewer, given, before);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -107212,14 +107344,14 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/enquiry.import.server.ts": "d8694334 generated",
   "src/generated/enquiry.import.ts": "f07dd5b3 generated",
   "src/generated/enquiry.schema.ts": "6f9d158b generated",
-  "src/generated/enquiry.server.ts": "54c71eab generated",
+  "src/generated/enquiry.server.ts": "38c71919 generated",
   "src/generated/enquiry.ts": "2206cd79 generated",
   "src/generated/hooks.ts": "bc42fa22 generated",
   "src/generated/icons.png.ts": "bffd6657 generated",
   "src/generated/job.import.server.ts": "29c50380 generated",
   "src/generated/job.import.ts": "ac8b8693 generated",
   "src/generated/job.schema.ts": "4fde69c0 generated",
-  "src/generated/job.server.ts": "834261bc generated",
+  "src/generated/job.server.ts": "b2f082f6 generated",
   "src/generated/job.ts": "ad3ec017 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "5ef77bcf generated",
@@ -107306,7 +107438,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "16164bd2 kit",
   "src/kit/reply-to.test.ts": "9a55dda8 kit",
   "src/kit/reply-to.ts": "0a272d05 kit",
   "src/kit/search.ts": "080eb55b kit",
@@ -107321,7 +107453,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "23fbb05a kit",
+  "src/kit/words/en.ts": "a80114a4 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "99098064 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -108717,7 +108849,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "16164bd2 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -108727,7 +108859,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "23fbb05a kit",
+  "src/kit/words/en.ts": "a80114a4 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "481d8250 generated",
@@ -110590,7 +110722,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { deletePicture, dropCopies } from "#/kit/uploads";
@@ -110667,6 +110799,8 @@ function checkFiles<V extends Partial<ItemSettable>>(viewer: Viewer | null, valu
   };
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name" };
 export const itemData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -110687,6 +110821,7 @@ export const itemData = {
     let values = withFormulaDefaults(given);
     values = checkFiles(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -110698,6 +110833,7 @@ export const itemData = {
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<ItemSettable>, before: typeof schema.items.$inferSelect): Partial<ItemSettable> {
     const updated = checkFiles(viewer, given, before);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -113392,7 +113528,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/generated/item.import.server.ts": "7ff35424 generated",
   "src/generated/item.import.ts": "d70a4c2b generated",
   "src/generated/item.schema.ts": "e9020acc generated",
-  "src/generated/item.server.ts": "15196d36 generated",
+  "src/generated/item.server.ts": "9be940a2 generated",
   "src/generated/item.ts": "5239285b generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/pages.ts": "e4262913 generated",
@@ -113472,7 +113608,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "16164bd2 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -113490,7 +113626,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "23fbb05a kit",
+  "src/kit/words/en.ts": "a80114a4 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "851ce62b generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -115473,7 +115609,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
 import { menuData } from "./menu.server";
@@ -115527,6 +115663,8 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name", menuId: "Menu", price: "Price" };
 export const dishData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -115542,6 +115680,7 @@ export const dishData = {
     const values = given;
     checkReferences(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -115550,10 +115689,11 @@ export const dishData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<DishSettable>, _before: typeof schema.dishes.$inferSelect): Partial<DishSettable> {
+  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<DishSettable>, before: typeof schema.dishes.$inferSelect): Partial<DishSettable> {
     const updated = given;
     checkReferences(viewer, updated);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -116245,7 +116385,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { fits } from "#/kit/model";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -116289,6 +116429,8 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name" };
 export const menuData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -116306,6 +116448,7 @@ export const menuData = {
     if (fits({ kind: "seasonal" }, next) && (next.startsOn ?? "") === "") throw new BadInput(w.requiredNow("Starts on"));
     if (fits({ kind: "seasonal" }, next) && (next.endsOn ?? "") === "") throw new BadInput(w.requiredNow("Ends on"));
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -116324,6 +116467,7 @@ export const menuData = {
         if (fits({ kind: "seasonal" }, next) && (next.startsOn ?? "") === "") throw new BadInput(w.requiredNow("Starts on"));
         if (fits({ kind: "seasonal" }, next) && (next.endsOn ?? "") === "") throw new BadInput(w.requiredNow("Ends on"));
       }
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -117017,7 +117161,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { serviceHourName } from "./service-hour.name";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
 import { type ServiceHourSettable } from "./service-hour";
@@ -117041,6 +117185,8 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { hours: "Hours" };
 export const serviceHourData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -117060,6 +117206,7 @@ export const serviceHourData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: ServiceHourSettable): ServiceHourSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -117068,9 +117215,10 @@ export const serviceHourData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<ServiceHourSettable>, _before: typeof schema.serviceHours.$inferSelect): Partial<ServiceHourSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<ServiceHourSettable>, before: typeof schema.serviceHours.$inferSelect): Partial<ServiceHourSettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -118400,7 +118548,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
 import { type VenueSettable } from "./venue";
@@ -118424,6 +118572,8 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name" };
 export const venueData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -118438,6 +118588,7 @@ export const venueData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: VenueSettable): VenueSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -118446,9 +118597,10 @@ export const venueData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<VenueSettable>, _before: typeof schema.venues.$inferSelect): Partial<VenueSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<VenueSettable>, before: typeof schema.venues.$inferSelect): Partial<VenueSettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -121826,14 +121978,14 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/dish.import.server.ts": "5f15766a generated",
   "src/generated/dish.import.ts": "d6c594d4 generated",
   "src/generated/dish.schema.ts": "bbb03cb1 generated",
-  "src/generated/dish.server.ts": "6cd951a2 generated",
+  "src/generated/dish.server.ts": "41039770 generated",
   "src/generated/dish.ts": "7ab17148 generated",
   "src/generated/hooks.ts": "5b6ec26a generated",
   "src/generated/icons.png.ts": "d6f42d2a generated",
   "src/generated/menu.import.server.ts": "73d38a4c generated",
   "src/generated/menu.import.ts": "dee34d2f generated",
   "src/generated/menu.schema.ts": "018a735f generated",
-  "src/generated/menu.server.ts": "32308885 generated",
+  "src/generated/menu.server.ts": "1e9d1633 generated",
   "src/generated/menu.ts": "55e3c9ac generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/pages.ts": "b1c929dd generated",
@@ -121842,7 +121994,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/service-hour.import.ts": "80216648 generated",
   "src/generated/service-hour.name.ts": "9493f747 generated",
   "src/generated/service-hour.schema.ts": "e504a4c4 generated",
-  "src/generated/service-hour.server.ts": "d9f87e9d generated",
+  "src/generated/service-hour.server.ts": "2a127b54 generated",
   "src/generated/service-hour.ts": "f4a13a77 generated",
   "src/generated/site.ts": "997347ac generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
@@ -121854,7 +122006,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/users.server.ts": "2576458a generated",
   "src/generated/users.test.ts": "991a5259 generated",
   "src/generated/venue.schema.ts": "14b2684a generated",
-  "src/generated/venue.server.ts": "5c2d0fa1 generated",
+  "src/generated/venue.server.ts": "7f0da8f4 generated",
   "src/generated/venue.ts": "e846e54f generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "c35240f4 kit",
@@ -121915,7 +122067,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "16164bd2 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -121926,7 +122078,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "23fbb05a kit",
+  "src/kit/words/en.ts": "a80114a4 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "617e4fd1 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -127078,7 +127230,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -127133,6 +127285,8 @@ function titlesOf(_viewer: Viewer | null, _by: string, _ids: number[]): Map<unkn
 const BY: string[] = ["status"];
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name" };
 export const componentData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -127147,6 +127301,7 @@ export const componentData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: ComponentSettable): ComponentSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -127155,9 +127310,10 @@ export const componentData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<ComponentSettable>, _before: typeof schema.components.$inferSelect): Partial<ComponentSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<ComponentSettable>, before: typeof schema.components.$inferSelect): Partial<ComponentSettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -128659,7 +128815,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -128771,6 +128927,8 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { title: "Title", detectedAt: "Detected at" };
 export const incidentData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -128786,6 +128944,7 @@ export const incidentData = {
     const values = given;
     checkReferences(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -128794,10 +128953,11 @@ export const incidentData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<IncidentSettable>, _before: typeof schema.incidents.$inferSelect): Partial<IncidentSettable> {
+  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<IncidentSettable>, before: typeof schema.incidents.$inferSelect): Partial<IncidentSettable> {
     const updated = given;
     checkReferences(viewer, updated);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -129636,7 +129796,7 @@ import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { titleOf } from "#/kit/format";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -129722,6 +129882,8 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { incidentId: "Incident", at: "At", message: "Message" };
 export const incidentUpdateData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -129737,6 +129899,7 @@ export const incidentUpdateData = {
     const values = given;
     checkReferences(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -129745,10 +129908,11 @@ export const incidentUpdateData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<IncidentUpdateSettable>, _before: typeof schema.incidentUpdates.$inferSelect): Partial<IncidentUpdateSettable> {
+  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<IncidentUpdateSettable>, before: typeof schema.incidentUpdates.$inferSelect): Partial<IncidentUpdateSettable> {
     const updated = given;
     checkReferences(viewer, updated);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -130655,7 +130819,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -130742,6 +130906,8 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { title: "Title", startsAt: "Starts at", endsAt: "Ends at" };
 export const maintenanceData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -130757,6 +130923,7 @@ export const maintenanceData = {
     const values = given;
     checkReferences(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -130765,10 +130932,11 @@ export const maintenanceData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<MaintenanceSettable>, _before: typeof schema.maintenances.$inferSelect): Partial<MaintenanceSettable> {
+  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<MaintenanceSettable>, before: typeof schema.maintenances.$inferSelect): Partial<MaintenanceSettable> {
     const updated = given;
     checkReferences(viewer, updated);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -137629,7 +137797,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/component.import.server.ts": "ed7a7b38 generated",
   "src/generated/component.import.ts": "b12379cf generated",
   "src/generated/component.schema.ts": "8a49641f generated",
-  "src/generated/component.server.ts": "90f425ce generated",
+  "src/generated/component.server.ts": "8964a627 generated",
   "src/generated/component.ts": "0a27ff9c generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "62de424a generated",
@@ -137638,19 +137806,19 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/incident-update.import.server.ts": "15fefd94 generated",
   "src/generated/incident-update.import.ts": "536b0158 generated",
   "src/generated/incident-update.schema.ts": "cc47d218 generated",
-  "src/generated/incident-update.server.ts": "ca62ca1e generated",
+  "src/generated/incident-update.server.ts": "2efa479c generated",
   "src/generated/incident-update.ts": "d3184748 generated",
   "src/generated/incident.import.server.ts": "ff19c0ad generated",
   "src/generated/incident.import.ts": "ee487d68 generated",
   "src/generated/incident.schema.ts": "45d7d984 generated",
-  "src/generated/incident.server.ts": "d8b5c770 generated",
+  "src/generated/incident.server.ts": "4ea87c4b generated",
   "src/generated/incident.ts": "6092aa90 generated",
   "src/generated/keys.server.ts": "1ace9914 generated",
   "src/generated/keys.test.ts": "238ec175 generated",
   "src/generated/maintenance.import.server.ts": "75685111 generated",
   "src/generated/maintenance.import.ts": "ee42e48b generated",
   "src/generated/maintenance.schema.ts": "80ec6842 generated",
-  "src/generated/maintenance.server.ts": "b408f4f4 generated",
+  "src/generated/maintenance.server.ts": "77c2d4af generated",
   "src/generated/maintenance.ts": "d30ee97f generated",
   "src/generated/mcp.server.ts": "2cc736d9 generated",
   "src/generated/my-time.ts": "c315432b generated",
@@ -137741,7 +137909,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "16164bd2 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -137758,7 +137926,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "23fbb05a kit",
+  "src/kit/words/en.ts": "a80114a4 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "944abfcc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -141111,7 +141279,7 @@ import { refusal } from "#/kit/log.server";
 import { titleOf } from "#/kit/format";
 import { outgoing } from "#/generated/outgoing.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { deleteFile } from "#/kit/uploads";
@@ -141212,6 +141380,8 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { content: "Content", supportCaseId: "Support case" };
 export const messageData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -141236,6 +141406,7 @@ export const messageData = {
     // The side of the thread (conversation.md §2): anyone else writes on the other side.
     if (!ours(viewer)) values = { ...values, sender: "customer" };
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -141253,6 +141424,7 @@ export const messageData = {
       updated.sender = "customer";
     }
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -142277,7 +142449,7 @@ import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { outgoing } from "#/generated/outgoing.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { fits } from "#/kit/model";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
@@ -142370,6 +142542,8 @@ function checkFiles<V extends Partial<SupportCaseSettable>>(viewer: Viewer | nul
   };
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { subject: "Subject", customerEmail: "Customer email" };
 export const supportCaseData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -142392,6 +142566,7 @@ export const supportCaseData = {
     const next: Record<string, unknown> = { status: "open", ...Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined)) };
     if (fits({ status: ["inProgress", "closed"] }, next) && (next.assigneeId ?? "") === "") throw new BadInput(w.requiredNow("Assignee"));
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -142410,6 +142585,7 @@ export const supportCaseData = {
         const next: Record<string, unknown> = { ...was, ...given };
         if (fits({ status: ["inProgress", "closed"] }, next) && (next.assigneeId ?? "") === "") throw new BadInput(w.requiredNow("Assignee"));
       }
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -146707,7 +146883,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/hooks.ts": "aa34203b generated",
   "src/generated/icons.png.ts": "b2347c4b generated",
   "src/generated/message.schema.ts": "4261619c generated",
-  "src/generated/message.server.ts": "0c49cbaf generated",
+  "src/generated/message.server.ts": "dfd2e0a2 generated",
   "src/generated/message.ts": "c911af8e generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "c2c3f44b generated",
@@ -146716,7 +146892,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/support-case.import.server.ts": "bdc78941 generated",
   "src/generated/support-case.import.ts": "739c0ebe generated",
   "src/generated/support-case.schema.ts": "da32d7c9 generated",
-  "src/generated/support-case.server.ts": "4b8b1f84 generated",
+  "src/generated/support-case.server.ts": "871fe0fa generated",
   "src/generated/support-case.ts": "76ebb21d generated",
   "src/generated/uploads.ts": "6450cbe6 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
@@ -146801,7 +146977,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "16164bd2 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -146820,7 +146996,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "23fbb05a kit",
+  "src/kit/words/en.ts": "a80114a4 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "eb1c3b3c generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -153612,7 +153788,7 @@ import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { appointmentName } from "./appointment.name";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { fits } from "#/kit/model";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
@@ -153747,6 +153923,8 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { benchId: "Bench", startsAt: "Starts at" };
 export const appointmentData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -153770,6 +153948,7 @@ export const appointmentData = {
     if (fits({ status: "booked" }, next) && (next.project ?? "") === "") throw new BadInput(w.requiredNow("Project"));
 
     checkTime(tx, { minutes: 60, status: "booked", ...Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined)) });
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -153793,6 +153972,7 @@ export const appointmentData = {
     const moving: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
     if (!holdsTime(before) || ["benchId", "startsAt", "minutes", "status"].some((k) => k in moving && JSON.stringify(moving[k]) !== JSON.stringify(before[k as keyof typeof before])))
       checkTime(tx, { ...before, ...moving }, id);
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -156549,7 +156729,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -156623,6 +156803,8 @@ function titlesOf(_viewer: Viewer | null, _by: string, _ids: number[]): Map<unkn
 const BY: string[] = [];
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name" };
 export const benchData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -156637,6 +156819,7 @@ export const benchData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: BenchSettable): BenchSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -156645,9 +156828,10 @@ export const benchData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<BenchSettable>, _before: typeof schema.benches.$inferSelect): Partial<BenchSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<BenchSettable>, before: typeof schema.benches.$inferSelect): Partial<BenchSettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -157415,7 +157599,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -157502,6 +157686,8 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { benchId: "Bench", startsAt: "Starts at", endsAt: "Ends at", reason: "Reason" };
 export const benchMaintenanceData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -157517,6 +157703,7 @@ export const benchMaintenanceData = {
     const values = given;
     checkReferences(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -157525,10 +157712,11 @@ export const benchMaintenanceData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<BenchMaintenanceSettable>, _before: typeof schema.benchMaintenances.$inferSelect): Partial<BenchMaintenanceSettable> {
+  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<BenchMaintenanceSettable>, before: typeof schema.benchMaintenances.$inferSelect): Partial<BenchMaintenanceSettable> {
     const updated = given;
     checkReferences(viewer, updated);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -158274,7 +158462,7 @@ import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { bookingName } from "./booking.name";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { now } from "#/kit/now";
@@ -158360,6 +158548,8 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { sessionId: "Session" };
 export const bookingData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -158386,6 +158576,7 @@ export const bookingData = {
       const closesAt = (() => { const at = tx.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, values.sessionId)).get()?.t; return at ? new Date(at.getTime() - 7200000) : undefined; })();
       if (closesAt && now().getTime() >= closesAt.getTime()) throw new Conflict("closed");
     }
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -158421,6 +158612,7 @@ export const bookingData = {
         const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
         if ((what === "changed" || !frees.includes("sessionId")) && "sessionId" in given && JSON.stringify(given.sessionId ?? null) !== JSON.stringify(before.sessionId ?? null)) throw new BadInput(w.cannotChangeNow("Session"));
       }
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -161221,7 +161413,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { deletePicture, dropCopies } from "#/kit/uploads";
@@ -161287,6 +161479,8 @@ function checkFiles<V extends Partial<EmployeeSettable>>(viewer: Viewer | null, 
   };
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name" };
 export const employeeData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -161307,6 +161501,7 @@ export const employeeData = {
     let values = given;
     values = checkFiles(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -161318,6 +161513,7 @@ export const employeeData = {
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<EmployeeSettable>, before: typeof schema.employees.$inferSelect): Partial<EmployeeSettable> {
     const updated = checkFiles(viewer, given, before);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -162104,7 +162300,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { deletePicture, dropCopies } from "#/kit/uploads";
@@ -162269,6 +162465,8 @@ function byParts<T>(ids: number[], read: (ids: number[]) => T[]): T[] {
   return Array.from({ length: Math.ceil(ids.length / 500) }, (_, i) => read(ids.slice(i * 500, (i + 1) * 500))).flat() as T[];
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { title: "Title", body: "Body" };
 export const guideData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -162289,6 +162487,7 @@ export const guideData = {
     let values = (Object.fromEntries(Object.entries(given).filter(([key]) => !["deletedAt","deletedBy","deletedWith"].includes(key))) as typeof given);
     values = checkFiles(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -162300,6 +162499,7 @@ export const guideData = {
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<GuideSettable>, before: typeof schema.guides.$inferSelect): Partial<GuideSettable> {
     const updated = checkFiles(viewer, (Object.fromEntries(Object.entries(given).filter(([key]) => !["deletedAt","deletedBy","deletedWith"].includes(key))) as typeof given), before);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -163541,7 +163741,7 @@ import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { kitLineName } from "./kit-line.name";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -163635,6 +163835,8 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { orderId: "Order", kitId: "Kit", unitPrice: "Unit price" };
 export const kitLineData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -163655,6 +163857,7 @@ export const kitLineData = {
     const values = given;
     checkReferences(viewer, Object.fromEntries(Object.entries(values).filter(([k]) => !known.includes(k))) as typeof values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -163663,10 +163866,11 @@ export const kitLineData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<KitLineSettable>, _before: typeof schema.kitLines.$inferSelect): Partial<KitLineSettable> {
+  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<KitLineSettable>, before: typeof schema.kitLines.$inferSelect): Partial<KitLineSettable> {
     const updated = given;
     checkReferences(viewer, updated);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -164458,7 +164662,7 @@ import { refusal } from "#/kit/log.server";
 import { sortRows } from "#/kit/model";
 import { kitOrderName } from "./kit-order.name";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -164536,6 +164740,8 @@ function titlesOf(_viewer: Viewer | null, _by: string, _ids: number[]): Map<unkn
 const BY: string[] = ["status"];
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name", email: "Email" };
 export const kitOrderData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -164555,6 +164761,7 @@ export const kitOrderData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: KitOrderSettable): KitOrderSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -164563,9 +164770,10 @@ export const kitOrderData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<KitOrderSettable>, _before: typeof schema.kitOrders.$inferSelect): Partial<KitOrderSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<KitOrderSettable>, before: typeof schema.kitOrders.$inferSelect): Partial<KitOrderSettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -166393,7 +166601,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -166448,6 +166656,8 @@ function titlesOf(_viewer: Viewer | null, _by: string, _ids: number[]): Map<unkn
 const BY: string[] = ["topic","updates"];
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { displayName: "Display name" };
 export const memberProfileData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -166462,6 +166672,7 @@ export const memberProfileData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: MemberProfileSettable): MemberProfileSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -166470,9 +166681,10 @@ export const memberProfileData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<MemberProfileSettable>, _before: typeof schema.memberProfiles.$inferSelect): Partial<MemberProfileSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<MemberProfileSettable>, before: typeof schema.memberProfiles.$inferSelect): Partial<MemberProfileSettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -167179,7 +167391,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -167235,6 +167447,8 @@ function titlesOf(_viewer: Viewer | null, _by: string, _ids: number[]): Map<unkn
 const BY: string[] = ["status"];
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name", email: "Email", message: "Message" };
 export const messageData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -167249,6 +167463,7 @@ export const messageData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: MessageSettable): MessageSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -167257,9 +167472,10 @@ export const messageData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<MessageSettable>, _before: typeof schema.messages.$inferSelect): Partial<MessageSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<MessageSettable>, before: typeof schema.messages.$inferSelect): Partial<MessageSettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -168485,7 +168701,7 @@ import { refusal } from "#/kit/log.server";
 import { sortRows } from "#/kit/model";
 import { repairName } from "./repair.name";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { fits } from "#/kit/model";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
@@ -168719,6 +168935,8 @@ function byParts<T>(ids: number[], read: (ids: number[]) => T[]): T[] {
   return Array.from({ length: Math.ceil(ids.length / 500) }, (_, i) => read(ids.slice(i * 500, (i + 1) * 500))).flat() as T[];
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { item: "Item", condition: "Condition" };
 export const repairData = {
   ownerFor,
   chooses,
@@ -168749,6 +168967,7 @@ export const repairData = {
     const next: Record<string, unknown> = { status: "received", ...Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined)) };
     if (fits({ status: "ready" }, next) && (next.estimate ?? "") === "") throw new BadInput(w.requiredNow("Estimate"));
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -168767,6 +168986,7 @@ export const repairData = {
         const next: Record<string, unknown> = { ...was, ...given };
         if (fits({ status: "ready" }, next) && (next.estimate ?? "") === "") throw new BadInput(w.requiredNow("Estimate"));
       }
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -169765,7 +169985,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { deletePicture, dropCopies } from "#/kit/uploads";
@@ -169853,6 +170073,8 @@ function checkFiles<V extends Partial<RepairKitSettable>>(viewer: Viewer | null,
   };
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name", price: "Price" };
 export const repairKitData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -169873,6 +170095,7 @@ export const repairKitData = {
     let values = given;
     values = checkFiles(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -169884,6 +170107,7 @@ export const repairKitData = {
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<RepairKitSettable>, before: typeof schema.repairKits.$inferSelect): Partial<RepairKitSettable> {
     const updated = checkFiles(viewer, given, before);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -170535,7 +170759,7 @@ import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { titleOf } from "#/kit/format";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { deleteFile } from "#/kit/uploads";
@@ -170630,6 +170854,8 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { note: "Note" };
 export const repairUpdateData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -170656,6 +170882,7 @@ export const repairUpdateData = {
     values = checkFiles(viewer, values);
     checkReferences(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -170672,6 +170899,7 @@ export const repairUpdateData = {
         const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
         if ((what === "changed" || !frees.includes("repairId")) && "repairId" in given && JSON.stringify(given.repairId ?? null) !== JSON.stringify(before.repairId ?? null)) throw new BadInput(w.cannotChangeNow("Repair"));
       }
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -171694,7 +171922,7 @@ import { refusal } from "#/kit/log.server";
 import { sortRows } from "#/kit/model";
 import { sessionName } from "./session.name";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { deletePicture, dropCopies, deleteFile } from "#/kit/uploads";
@@ -171820,6 +172048,8 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { title: "Title", startsAt: "Starts at" };
 export const sessionData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -171846,6 +172076,7 @@ export const sessionData = {
     values = checkFiles(viewer, values);
     checkReferences(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -171862,6 +172093,7 @@ export const sessionData = {
       const booked = tx.select({ n: count() }).from(schema.bookings).where(and(eq(schema.bookings.sessionId, id), eq(schema.bookings.status, "confirmed"))).get()?.n ?? 0;
       if (values.seats < booked) throw new Conflict(\`booked:\${booked}\`);
     }
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -188009,36 +188241,36 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/appointment.import.ts": "f0eeac85 generated",
   "src/generated/appointment.name.ts": "c4618f7a generated",
   "src/generated/appointment.schema.ts": "8064c91e generated",
-  "src/generated/appointment.server.ts": "053fbe2c generated",
+  "src/generated/appointment.server.ts": "cfde70d1 generated",
   "src/generated/appointment.ts": "24448fe6 generated",
   "src/generated/ask.server.ts": "7733cb3f generated",
   "src/generated/bench-maintenance.import.server.ts": "45142018 generated",
   "src/generated/bench-maintenance.import.ts": "50d7fa84 generated",
   "src/generated/bench-maintenance.schema.ts": "a44415b1 generated",
-  "src/generated/bench-maintenance.server.ts": "f256cbe0 generated",
+  "src/generated/bench-maintenance.server.ts": "91abdc22 generated",
   "src/generated/bench-maintenance.ts": "29f6834b generated",
   "src/generated/bench.import.server.ts": "9b4f9da3 generated",
   "src/generated/bench.import.ts": "d8e94cd2 generated",
   "src/generated/bench.schema.ts": "11632ca7 generated",
-  "src/generated/bench.server.ts": "25405d8e generated",
+  "src/generated/bench.server.ts": "493ea19d generated",
   "src/generated/bench.ts": "8bc1d6ba generated",
   "src/generated/booking.import.server.ts": "470b652d generated",
   "src/generated/booking.import.ts": "14147db7 generated",
   "src/generated/booking.name.ts": "aba5786c generated",
   "src/generated/booking.schema.ts": "0560a9bc generated",
-  "src/generated/booking.server.ts": "e65daa90 generated",
+  "src/generated/booking.server.ts": "87fd048f generated",
   "src/generated/booking.ts": "eb65b6e9 generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "aecb18cf generated",
   "src/generated/employee.import.server.ts": "c62aa810 generated",
   "src/generated/employee.import.ts": "ed2d2356 generated",
   "src/generated/employee.schema.ts": "5b8c9b58 generated",
-  "src/generated/employee.server.ts": "0f0c3f8c generated",
+  "src/generated/employee.server.ts": "2a7e7f24 generated",
   "src/generated/employee.ts": "e8c4871a generated",
   "src/generated/guide.import.server.ts": "13cccaa7 generated",
   "src/generated/guide.import.ts": "8a3c3d34 generated",
   "src/generated/guide.schema.ts": "c89a58fa generated",
-  "src/generated/guide.server.ts": "4c205aab generated",
+  "src/generated/guide.server.ts": "6e4f7be5 generated",
   "src/generated/guide.ts": "8a7d0f89 generated",
   "src/generated/hooks.ts": "2240eab8 generated",
   "src/generated/icons.png.ts": "a385cb28 generated",
@@ -188048,7 +188280,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/kit-line.formulas.ts": "652cdb0f generated",
   "src/generated/kit-line.name.ts": "238ba9f3 generated",
   "src/generated/kit-line.schema.ts": "16bd5dd1 generated",
-  "src/generated/kit-line.server.ts": "fff66906 generated",
+  "src/generated/kit-line.server.ts": "627b2b19 generated",
   "src/generated/kit-line.ts": "4c5ad6cb generated",
   "src/generated/kit-order.document.server.ts": "78223889 generated",
   "src/generated/kit-order.formulas.ts": "faad7a2a generated",
@@ -188056,16 +188288,16 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/kit-order.import.ts": "e4ef0d37 generated",
   "src/generated/kit-order.name.ts": "d45391fb generated",
   "src/generated/kit-order.schema.ts": "ecc421eb generated",
-  "src/generated/kit-order.server.ts": "914e494a generated",
+  "src/generated/kit-order.server.ts": "5d654ced generated",
   "src/generated/kit-order.ts": "fc014def generated",
   "src/generated/mcp.server.ts": "1be92f2d generated",
   "src/generated/member-profile.schema.ts": "38da26ba generated",
-  "src/generated/member-profile.server.ts": "9e9e6f02 generated",
+  "src/generated/member-profile.server.ts": "c1c2f79f generated",
   "src/generated/member-profile.ts": "08c18b5a generated",
   "src/generated/message.import.server.ts": "0f94b4e0 generated",
   "src/generated/message.import.ts": "ed18e31f generated",
   "src/generated/message.schema.ts": "18dbd80b generated",
-  "src/generated/message.server.ts": "4e3d0289 generated",
+  "src/generated/message.server.ts": "0f1bd114 generated",
   "src/generated/message.ts": "3c91061e generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "f8c39f42 generated",
@@ -188078,10 +188310,10 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/repair-kit.import.server.ts": "c298f587 generated",
   "src/generated/repair-kit.import.ts": "9f7c34d8 generated",
   "src/generated/repair-kit.schema.ts": "30ae4452 generated",
-  "src/generated/repair-kit.server.ts": "f32233c3 generated",
+  "src/generated/repair-kit.server.ts": "ece84ad1 generated",
   "src/generated/repair-kit.ts": "a5d477bd generated",
   "src/generated/repair-update.schema.ts": "187a6312 generated",
-  "src/generated/repair-update.server.ts": "bcca948b generated",
+  "src/generated/repair-update.server.ts": "922982f1 generated",
   "src/generated/repair-update.ts": "cd264125 generated",
   "src/generated/repair.document.server.ts": "0586d523 generated",
   "src/generated/repair.formulas.ts": "49bbd193 generated",
@@ -188089,7 +188321,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/repair.import.ts": "919aeb91 generated",
   "src/generated/repair.name.ts": "ef1376a9 generated",
   "src/generated/repair.schema.ts": "9dc40a82 generated",
-  "src/generated/repair.server.ts": "ab5e8160 generated",
+  "src/generated/repair.server.ts": "eedc6358 generated",
   "src/generated/repair.ts": "af5d5b81 generated",
   "src/generated/review.server.ts": "0b14deb2 generated",
   "src/generated/review.ts": "52d4fb9b generated",
@@ -188098,7 +188330,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/session.import.ts": "32d6ec90 generated",
   "src/generated/session.name.ts": "c02548a0 generated",
   "src/generated/session.schema.ts": "c5ae6d8a generated",
-  "src/generated/session.server.ts": "f1d0b95e generated",
+  "src/generated/session.server.ts": "8dfbb144 generated",
   "src/generated/session.ts": "f31462ee generated",
   "src/generated/site.ts": "e02a0cbe generated",
   "src/generated/timers.server.ts": "87549336 generated",
@@ -188227,7 +188459,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "16164bd2 kit",
   "src/kit/review-mail.server.ts": "653c32e5 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
@@ -188249,7 +188481,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "23fbb05a kit",
+  "src/kit/words/en.ts": "a80114a4 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "cca83dfb generated",
   "src/lib/app-card.ts": "93f0b476 generated",
