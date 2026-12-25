@@ -1,12 +1,13 @@
 // Smithable app kit: a button that runs an action on a record, then shows the record as it is now.
 // An action that asks for values opens a dialog with the form's own fields first; one that asks
 // before it runs (record-documents.md §6) puts its question first, filled from the record as it is.
-import { useRef, useState } from "react";
+import { useContext, useRef, useState } from "react";
 import type { z } from "zod";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { ModelForm } from "./ModelForm";
 import { type AppUi, type ModelUi, type Options, textMarker } from "./model";
+import { RowName } from "./Overflow";
 import { refusalText } from "./refusal";
 import { tx, w } from "./words";
 
@@ -47,6 +48,7 @@ export function ActionButton({
   // The app's texts in the language now (languages.md §4).
   const label = tx(own);
   const help = ownHelp && tx(ownHelp);
+  const rowName = useContext(RowName);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -111,6 +113,8 @@ export function ActionButton({
         type="button"
         variant="outline"
         title={help}
+        // In a list's row, the record too; a description stands in for the title, so it has the help.
+        aria-description={rowName ? [rowName, help].filter(Boolean).join(". ") : undefined}
         disabled={busy}
         onClick={() => (confirm ? void confirmFirst() : go())}
       >

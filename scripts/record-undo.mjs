@@ -196,7 +196,7 @@ try {
     .waitFor({ timeout: 90000 });
   await go("/instructors");
   // The table again, without its phone column.
-  await preview.locator("td", { hasText: "Emma Lindqvist" }).waitFor({ timeout: 60000 });
+  await preview.getByRole("rowheader", { name: "Emma Lindqvist" }).waitFor({ timeout: 60000 });
   await preview
     .locator('td[data-field="phone"]')
     .first()

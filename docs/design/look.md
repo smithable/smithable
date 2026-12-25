@@ -57,7 +57,7 @@ pages:
     table: { columns: [name, level, duration], sort: -createdAt, view: cards }
 ```
 
-- `view: table | cards`. Cards show the title, a picture when the model has one (articles.md) and the first three columns; a phone shows cards for every list already, so this is the wide-screen choice.
+- `view: table | cards`. Cards show the title, a picture when the model has one (articles.md) and the first three columns; a phone shows cards for every list already, so this is the wide-screen choice. A card whose row does not open shows the list's other columns too, each with its label.
 - `sort: field | -field`, the list's order until someone clicks a column; today newest first.
 - Operations `setView page table|cards`, `setSort page [-]field`.
 

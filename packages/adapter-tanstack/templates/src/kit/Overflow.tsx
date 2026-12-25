@@ -3,9 +3,15 @@
 // list's row (`inRow`) two show; with three or more the first shows and the rest open beside
 // a "…" button, in the row's own height, so a table's scrolling box does not cut them off.
 import { ChevronDown, Ellipsis } from "lucide-react";
-import { Children } from "react";
+import { Children, createContext, useContext } from "react";
 import { buttonVariants } from "#/components/ui/button";
 import { w } from "./words";
+
+/**
+ * The record whose row the buttons stand in, set by a list (ModelTable): each button's description,
+ * so that twenty "Approve" in a row are told apart. Empty outside a list.
+ */
+export const RowName = createContext("");
 
 export function Overflow({
   children,
@@ -19,6 +25,7 @@ export function Overflow({
   /** Every action behind the "…" button, however few (a list's actions: menu, look-gap §4). */
   all?: boolean;
 }) {
+  const rowName = useContext(RowName);
   // Actions the viewer may not run render nothing and do not count.
   const items = Children.toArray(children);
   const shown = all ? 0 : inRow ? 2 : max;
@@ -30,6 +37,7 @@ export function Overflow({
       <details data-part="more-actions" className="relative">
         <summary
           aria-label={inRow ? w.more : undefined}
+          aria-description={rowName || undefined}
           className={`${buttonVariants({ variant: "outline", ...(inRow ? { size: "icon" } : {}) })} cursor-pointer list-none`}
         >
           {inRow ? <Ellipsis aria-hidden /> : w.more}

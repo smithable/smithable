@@ -1041,7 +1041,7 @@ async function bookingFlow(dir, base) {
     );
     if (!booker) throw new Error("the member's booking names no attendee");
     await page
-      .getByRole("cell", { name: booker.name, exact: true })
+      .getByRole("rowheader", { name: booker.name, exact: true })
       .waitFor({ timeout: 10000 * P });
     // The stepper's − and + are named with the field too ("Less Capacity").
     await page.getByRole("spinbutton", { name: "Capacity" }).fill("0");
@@ -2101,8 +2101,32 @@ async function kioskFlow(dir, base) {
     const toCustomer = textsNow().find((t) => t.startsWith("To: +358401112222")) ?? "";
     if (/\/orders\//.test(toCustomer))
       throw new Error(`the customer's text has a link: ${JSON.stringify(toCustomer)}`);
+    // Each row's buttons say whose row it is, and a click beside its checkbox ticks it.
+    const orderRow = page.getByRole("row", { name: /Pia Wall/ });
+    const told = await orderRow.getByRole("button").first().getAttribute("aria-description");
+    if (!told?.startsWith("Pia Wall")) throw new Error(`the row's button is described by ${told}`);
+    const tick = orderRow.getByRole("checkbox");
+    const around = await orderRow.locator("td").first().boundingBox();
+    if (!around) throw new Error("the row's checkbox has no cell");
+    await page.mouse.click(around.x + 3, around.y + around.height - 4);
+    if (!(await tick.isChecked())) throw new Error("a click beside the checkbox did not tick it");
+    await tick.uncheck();
+    // An order's lines open nowhere: on a phone their cards show what the table does.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, `${base}${pushed.message.link}`);
+    const lineCard = page.locator('[data-kit="model-table"] li[data-part="row"]').first();
+    await lineCard.waitFor({ timeout: 15000 * P });
+    const onCard = await lineCard.innerText();
+    const inTable = await page
+      .locator('[data-kit="model-table"] tbody tr')
+      .first()
+      .locator('[data-part="cell"]')
+      .allTextContents();
+    const gone = inTable.filter((value) => !onCard.includes(value));
+    if (!inTable.length || gone.length)
+      throw new Error(`the line's card lacks ${gone.join(", ")} of ${inTable.join(", ")}`);
     console.log(
-      "  ✓ kiosk: a visitor orders two fish soups and gets number 11, staff are mailed, pushed (decrypted as a browser would) and texted; a dish sold out in the basket is refused in words; Accept mails and texts the customer",
+      "  ✓ kiosk: a visitor orders two fish soups and gets number 11, staff are mailed, pushed (decrypted as a browser would) and texted; a dish sold out in the basket is refused in words; Accept mails and texts the customer; a row's buttons name the order, a click beside its checkbox ticks it, and on a phone an order's lines show every column",
     );
   } catch (error) {
     console.log(
@@ -7145,7 +7169,7 @@ async function inputSecurityFlow(dir, base) {
       await page.getByText("Thank you!", { exact: false }).waitFor({ timeout: 10000 * P });
       await signInAs(page, base, "admin");
       await open(page, `${base}/messages`);
-      const row = page.getByRole("cell", { name: /^Mallory/ }).first();
+      const row = page.getByRole("rowheader", { name: /^Mallory/ }).first();
       await row.waitFor({ timeout: 10000 * P });
       if (!(await row.innerText()).includes("<img src=x"))
         throw new Error("the message's name is not shown as the text it is");
@@ -8708,7 +8732,7 @@ async function landingFlow(dir, base) {
     await signInAs(page, base, "admin");
     await open(page, `${base}/messages`);
     await page
-      .getByRole("cell", { name: "Aino Visitor", exact: true })
+      .getByRole("rowheader", { name: "Aino Visitor", exact: true })
       .waitFor({ timeout: 10000 * P });
     console.log(
       "  ✓ browser: a visitor sends the contact form without an account; an admin reads it",
@@ -8720,13 +8744,13 @@ async function landingFlow(dir, base) {
       .getByRole("link", { name: /^Messages/ })
       .click();
     await page.waitForURL(/\/admin\/messages\/?$/);
-    await page.getByRole("cell", { name: "Aino Visitor", exact: true }).click();
+    await page.getByRole("rowheader", { name: "Aino Visitor", exact: true }).click();
     await page.waitForURL(/\/admin\/messages\/\d+$/);
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     await page.getByRole("button", { name: "Delete message" }).click();
     await page.waitForURL(/\/admin\/messages\/?$/);
     await page
-      .getByRole("cell", { name: "Aino Visitor", exact: true })
+      .getByRole("rowheader", { name: "Aino Visitor", exact: true })
       .waitFor({ state: "detached", timeout: 10000 * P });
     // Activity: the visitor's message and the admin's delete are in the audit log; the deleted
     // message keeps its name on its delete line until it is forgotten in the log.
@@ -8788,7 +8812,7 @@ async function documentFlow(dir, base) {
       .getByRole("row", { name: /2026-001/ })
       .getByText("€1,700.00")
       .waitFor({ timeout: 10000 * P });
-    await page.getByRole("cell", { name: "2026-005", exact: true }).click();
+    await page.getByRole("rowheader", { name: "2026-005", exact: true }).click();
     await page.waitForURL(/\/invoices\/\d+$/);
     const id = page.url().match(/\/invoices\/(\d+)$/)?.[1];
     // Only claiming to be a PDF: refused in the app's words.
@@ -9252,7 +9276,7 @@ async function copyFlow(dir, base) {
     // An action on a record's own page: the form shows the record as the action left it, so
     // "Save changes" afterwards cannot quietly undo it.
     await open(page, `${base}/invoices`);
-    await page.getByRole("cell", { name: "2026-006", exact: true }).click();
+    await page.getByRole("rowheader", { name: "2026-006", exact: true }).click();
     await page.getByRole("heading", { name: "2026-006", exact: true }).waitFor();
     const markSent = page
       .getByRole("button", { name: "Mark sent", exact: true })
@@ -9320,14 +9344,18 @@ async function pickFlow(dir, base) {
     await page.getByRole("option", { name: "Kallio Design" }).click({ timeout: 10000 * P });
     await page.waitForURL(/client/, { timeout: 10000 * P });
     await page
-      .getByRole("cell", { name: "2026-001", exact: true })
+      .getByRole("rowheader", { name: "2026-001", exact: true })
       .waitFor({ state: "detached", timeout: 10000 * P });
-    await page.getByRole("cell", { name: "2026-006", exact: true }).waitFor({ timeout: 10000 * P });
+    await page
+      .getByRole("rowheader", { name: "2026-006", exact: true })
+      .waitFor({ timeout: 10000 * P });
     const url = new URL(page.url());
     url.searchParams.set("client", JSON.stringify("999999"));
     await open(page, url.href);
     await page.getByRole("button", { name: "Client: Not found" }).waitFor({ timeout: 10000 * P });
-    await page.getByRole("cell", { name: "2026-001", exact: true }).waitFor({ timeout: 10000 * P });
+    await page
+      .getByRole("rowheader", { name: "2026-001", exact: true })
+      .waitFor({ timeout: 10000 * P });
     console.log(
       "  ✓ browser: a client filter set to search finds clients as one types and filters by the one chosen; an unknown id is not found and filters nothing",
     );
@@ -10847,7 +10875,9 @@ async function isolationFlow(dir, base) {
     await page.getByRole("textbox", { name: "Email *" }).fill("me@client.example.com");
     await page.getByRole("button", { name: "Create client" }).click();
     await page.waitForURL(`${base}/clients`);
-    await page.getByRole("cell", { name: "My Client", exact: true }).waitFor({ timeout: 5000 * P });
+    await page
+      .getByRole("rowheader", { name: "My Client", exact: true })
+      .waitFor({ timeout: 5000 * P });
     if (await page.getByText("Other Client").count())
       throw new Error("another user's client is listed");
     // Export CSV takes what the member may read, nothing more.
@@ -11769,9 +11799,9 @@ async function browserFlow(dir, base) {
     await page.getByRole("searchbox", { name: "Search by name or email" }).fill("NORDIC");
     await page.waitForURL(/q=NORDIC/);
     await page
-      .getByRole("cell", { name: "Baltic Freight AB", exact: true })
+      .getByRole("rowheader", { name: "Baltic Freight AB", exact: true })
       .waitFor({ state: "detached", timeout: 5000 * P });
-    await page.getByRole("cell", { name: "Nordic Timber Oy", exact: true }).waitFor();
+    await page.getByRole("rowheader", { name: "Nordic Timber Oy", exact: true }).waitFor();
     console.log(
       "  ✓ browser: searching customers by name ignores case and keeps the search in the URL",
     );
@@ -11801,7 +11831,7 @@ async function browserFlow(dir, base) {
     await page.waitForURL(`${base}/customers`);
     await expectText("create: the new customer is listed with its amount", "€1,500.00");
 
-    await page.getByRole("cell", { name: "Mariehamn Marine AB", exact: true }).click();
+    await page.getByRole("rowheader", { name: "Mariehamn Marine AB", exact: true }).click();
     await page.getByRole("textbox", { name: "Credit limit" }).fill("2750.50");
     await page.getByRole("button", { name: "Save changes" }).click();
     await page.waitForURL(`${base}/customers`);
@@ -11810,18 +11840,18 @@ async function browserFlow(dir, base) {
     // The trash (docs/design/trash.md): Move to trash, Undo, the unique value it keeps, the Trash
     // page, the record's own page read-only with Restore, then removal for good.
     const trashIt = async () => {
-      await page.getByRole("cell", { name: "Mariehamn Marine AB", exact: true }).click();
+      await page.getByRole("rowheader", { name: "Mariehamn Marine AB", exact: true }).click();
       await page.getByRole("button", { name: "Move to trash" }).click();
       await page.waitForURL(`${base}/customers`);
     };
     await trashIt();
     const notice = page.locator('[data-part="trash-notice"]');
     await notice.getByText("“Mariehamn Marine AB” is in the trash.").waitFor();
-    if (await page.getByRole("cell", { name: "Mariehamn Marine AB", exact: true }).count())
+    if (await page.getByRole("rowheader", { name: "Mariehamn Marine AB", exact: true }).count())
       throw new Error("a trashed customer is still listed");
     await notice.getByRole("button", { name: "Undo" }).click();
     await page
-      .getByRole("cell", { name: "Mariehamn Marine AB", exact: true })
+      .getByRole("rowheader", { name: "Mariehamn Marine AB", exact: true })
       .waitFor({ timeout: 10000 * P });
     await trashIt();
     // A unique value holds among live records only: the email is free again, and restoring the
@@ -11841,11 +11871,11 @@ async function browserFlow(dir, base) {
       "Another customer already has this email.",
     );
     await open(page, `${base}/customers`);
-    await page.getByRole("cell", { name: "Mariehamn Marine Again", exact: true }).click();
+    await page.getByRole("rowheader", { name: "Mariehamn Marine Again", exact: true }).click();
     await page.getByRole("button", { name: "Move to trash" }).click();
     await page.waitForURL(`${base}/customers`);
     await open(page, `${base}/customers/trash`);
-    await page.getByRole("cell", { name: "Mariehamn Marine AB", exact: true }).click();
+    await page.getByRole("rowheader", { name: "Mariehamn Marine AB", exact: true }).click();
     await page.waitForURL(/\/customers\/\d+$/);
     const banner = page.locator('[data-part="trashed"]');
     await banner
@@ -11856,7 +11886,7 @@ async function browserFlow(dir, base) {
     await banner.getByRole("button", { name: "Restore" }).click();
     await banner.waitFor({ state: "detached" });
     await open(page, `${base}/customers`);
-    await page.getByRole("cell", { name: "Mariehamn Marine AB", exact: true }).waitFor();
+    await page.getByRole("rowheader", { name: "Mariehamn Marine AB", exact: true }).waitFor();
     await trashIt();
     await open(page, `${base}/customers/trash`);
     await page.locator("tr", { hasText: "Mariehamn Marine AB" }).getByRole("checkbox").check();
@@ -11866,7 +11896,7 @@ async function browserFlow(dir, base) {
       .click();
     await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
     await page
-      .getByRole("cell", { name: "Mariehamn Marine AB", exact: true })
+      .getByRole("rowheader", { name: "Mariehamn Marine AB", exact: true })
       .waitFor({ state: "detached", timeout: 10000 * P });
     const kept = query(
       dir,
@@ -11894,10 +11924,10 @@ async function browserFlow(dir, base) {
       .getByRole("button", { name: "Restore" })
       .click();
     await customersTrash
-      .getByRole("cell", { name: "Mariehamn Marine Again", exact: true })
+      .getByRole("rowheader", { name: "Mariehamn Marine Again", exact: true })
       .waitFor({ state: "detached", timeout: 10000 * P });
     await open(page, `${base}/customers`);
-    await page.getByRole("cell", { name: "Mariehamn Marine Again", exact: true }).waitFor();
+    await page.getByRole("rowheader", { name: "Mariehamn Marine Again", exact: true }).waitFor();
     await open(page, `${base}/team/activity`);
     await page.getByRole("heading", { name: "Activity" }).waitFor();
     console.log(
@@ -11941,7 +11971,7 @@ async function browserFlow(dir, base) {
     await signInAs(page, base, "sales");
     await signInAs(page, base, "admin");
     await open(page, `${base}/customers`);
-    await page.getByRole("cell", { name: "Arctic Outdoor Co", exact: true }).click();
+    await page.getByRole("rowheader", { name: "Arctic Outdoor Co", exact: true }).click();
     await chooseRecord(page, "Account manager", "Dev sales");
     await page.getByRole("button", { name: "Save changes" }).click();
     await page.waitForURL(`${base}/customers`);
@@ -11992,8 +12022,10 @@ async function browserFlow(dir, base) {
     console.log("  ✓ browser: an order is created for a customer chosen from a list");
 
     await open(page, `${base}/customers`);
-    await page.getByRole("cell", { name: "Skerry Software", exact: true }).click();
-    await page.getByRole("cell", { name: "ORD-2001", exact: true }).waitFor({ timeout: 5000 * P });
+    await page.getByRole("rowheader", { name: "Skerry Software", exact: true }).click();
+    await page
+      .getByRole("rowheader", { name: "ORD-2001", exact: true })
+      .waitFor({ timeout: 5000 * P });
     console.log("  ✓ browser: the customer's page lists its orders");
 
     // Deleting a record that others point to (docs/design/delete-together.md): the dialog says
@@ -12006,7 +12038,7 @@ async function browserFlow(dir, base) {
     await together.getByRole("button", { name: "Move all to the trash" }).click();
     await page.waitForURL(`${base}/customers`);
     await open(page, `${base}/orders`);
-    if (await page.getByRole("cell", { name: "ORD-2001", exact: true }).count())
+    if (await page.getByRole("rowheader", { name: "ORD-2001", exact: true }).count())
       throw new Error("the order of a customer moved to the trash with it is still listed");
     await open(page, `${base}/customers/trash`);
     await page.locator("tr", { hasText: "Skerry Software" }).getByText("and 2 records").waitFor();
@@ -12030,7 +12062,7 @@ async function browserFlow(dir, base) {
       .getByRole("button", { name: "Restore" })
       .click();
     await page
-      .getByRole("cell", { name: "Skerry Software", exact: true })
+      .getByRole("rowheader", { name: "Skerry Software", exact: true })
       .waitFor({ state: "detached", timeout: 10000 * P });
     await open(page, `${base}/orders`);
     await page
@@ -12056,7 +12088,9 @@ async function browserFlow(dir, base) {
       .getByRole("cell", { name: "Nordic Timber Oy", exact: true })
       .first()
       .waitFor({ state: "detached", timeout: 5000 * P });
-    await page.getByRole("cell", { name: "ORD-2001", exact: true }).waitFor({ timeout: 5000 * P });
+    await page
+      .getByRole("rowheader", { name: "ORD-2001", exact: true })
+      .waitFor({ timeout: 5000 * P });
     console.log("  ✓ browser: orders are found by their customer's name");
 
     // A merge (intents.md §3): the two Arctic Outdoors picked in the list, the one with the orders
@@ -12064,7 +12098,7 @@ async function browserFlow(dir, base) {
     // puts back what moved.
     await open(page, `${base}/customers`);
     const rowOf = (name) =>
-      page.locator("tr").filter({ has: page.getByRole("cell", { name, exact: true }) });
+      page.locator("tr").filter({ has: page.getByRole("rowheader", { name, exact: true }) });
     await rowOf("Arctic Outdoor Co").getByRole("checkbox").check();
     await rowOf("Arctic Outdoor").getByRole("checkbox").check();
     await page.getByRole("button", { name: "Merge customers" }).click();
@@ -12079,7 +12113,7 @@ async function browserFlow(dir, base) {
       .check();
     await merging.getByRole("button", { name: "Merge customers" }).click();
     await page
-      .getByRole("cell", { name: "Arctic Outdoor", exact: true })
+      .getByRole("rowheader", { name: "Arctic Outdoor", exact: true })
       .waitFor({ state: "detached", timeout: 10000 * P });
     await page.getByText("“Arctic Outdoor” is in the trash.").waitFor({ timeout: 5000 * P });
     const notes = query(dir, "select notes from customers where name = 'Arctic Outdoor Co'")[0]
@@ -12092,7 +12126,7 @@ async function browserFlow(dir, base) {
       throw new Error(`after the merge: ${JSON.stringify({ notes, mergedOrder })}`);
     await page.getByRole("button", { name: "Undo" }).click();
     await page
-      .getByRole("cell", { name: "Arctic Outdoor", exact: true })
+      .getByRole("rowheader", { name: "Arctic Outdoor", exact: true })
       .waitFor({ timeout: 10000 * P });
     const back = query(
       dir,
@@ -12131,7 +12165,7 @@ async function browserFlow(dir, base) {
       throw new Error("sales can merge customers");
     if (await page.getByRole("link", { name: "Schedule follow ups" }).count())
       throw new Error("sales can schedule follow-ups");
-    await page.getByRole("cell", { name: "Nordic Timber Oy", exact: true }).click();
+    await page.getByRole("rowheader", { name: "Nordic Timber Oy", exact: true }).click();
     await page.getByRole("button", { name: "Save changes" }).waitFor();
     if (await page.getByRole("button", { name: /^(Delete|Move to trash)$/ }).count())
       throw new Error("sales can delete customers");
