@@ -1,4 +1,5 @@
 export { humanize, kebab, plural } from "@smithable/core";
+export { convertedValue } from "./convert-values.js";
 export { type SampleUser, samplePeople } from "./dev-door.js";
 export { FONT_ASSET_VERSION, FONT_ASSETS, fontImportRuntime, fontImportUrls } from "./fonts.js";
 export { appMark } from "./generate/app-files.js";
@@ -19,11 +20,13 @@ export { KEPT_CONFIG, KEPT_REACHED, KEPT_REPORT, keptRunFiles } from "./kept-tes
 export { kitSummary } from "./kit-summary.js";
 export {
   CARRIED,
+  type ColumnConversion,
   type ColumnFill,
   carryFieldSql,
   carryModelSql,
   choiceValueSql,
   columnOf,
+  convertColumns,
   copyKeptColumns,
   dropTakenColumn,
   dropTakenTables,

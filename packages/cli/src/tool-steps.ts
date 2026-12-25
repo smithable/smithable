@@ -7,6 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   choiceValueSql,
+  convertColumns,
   copyKeptColumns,
   dropTakenColumn,
   dropTakenTables,
@@ -189,7 +190,10 @@ export async function createMigration(
       statements.push(...(await diff(base, JSON.parse(settled) as Snapshot)));
       base = settled;
     }
-    statements.push(...(await diff(base, current)), ...valueSql(migration));
+    statements.push(
+      ...convertColumns(await diff(base, current), migration.converts, migration.fill),
+      ...valueSql(migration),
+    );
     if (statements.length === 0) return true;
     const idx = last.idx + 1;
     const tag = `${numbered(idx)}_${migration.name}`;

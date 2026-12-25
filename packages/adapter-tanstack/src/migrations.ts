@@ -64,7 +64,7 @@ export interface ColumnFill {
  * default, else an empty text, 0, no, an empty list. Undefined where nothing stands for "empty" (a date, a picture, a reference)
  * or two records may not hold the same: the column then lets records be without one.
  */
-export function emptyValue(field: FieldIR, timeZone?: string): string | undefined {
+export function emptyValue(field: FieldIR, timeZone: string | undefined): string | undefined {
   if (field.type.kind === "relation" || field.unique || field.sequence) return undefined;
   const type = field.type.kind === "choice" ? "choice" : field.type.name;
   if (field.default !== undefined) {
@@ -128,6 +128,66 @@ export function fillColumns(sql: string, fills: ColumnFill[] = []): string {
       );
   }
   return filled;
+}
+
+/** A column whose values are converted: the SQL of the new value on the old one, "column" (T5411). */
+export interface ColumnConversion {
+  table: string;
+  column: string;
+  value: string;
+  /** No two records may share a value: `value` then looks at the whole table (a window function). */
+  unique?: true;
+}
+
+/**
+ * The migration's statements with the values of fields that change type converted: in the copy of a
+ * table drizzle-kit rebuilds, after fillColumns, and with a statement of its own where the column's
+ * type stays the same (an int and an amount of money are both an integer) and nothing is rebuilt.
+ */
+export function convertColumns(
+  statements: string[],
+  conversions: ColumnConversion[] = [],
+  fills: ColumnFill[] = [],
+): string[] {
+  let out = statements;
+  const own: string[] = [];
+  for (const { table, column, value, unique } of conversions) {
+    const copy = new RegExp(
+      `(INSERT INTO \`__new_${table}\`\\([^)]*\\) SELECT )([^;]*?)( FROM \`${table}\`;)`,
+    );
+    if (out.some((s) => copy.test(s)))
+      out = out.map((s) =>
+        s.replace(
+          copy,
+          (_, into: string, select: string, from: string) =>
+            `${into}${select.replace(`"${column}"`, () => value)}${from}`,
+        ),
+      );
+    else if (unique) {
+      // Worked out for the whole table first, and each record given a value of its own in between:
+      // one record's new value may be what another still has.
+      const all = (sql: string) => own.push(`${sql};\n`);
+      all(
+        `CREATE TABLE \`__converted\` AS SELECT "id", "${column}" AS "was", ${value} AS "now" FROM \`${table}\` WHERE "${column}" IS NOT NULL`,
+      );
+      all(`CREATE UNIQUE INDEX \`__converted_id\` ON \`__converted\` (\`id\`)`);
+      all(`UPDATE \`${table}\` SET \`${column}\` = '~' || \`id\` WHERE \`${column}\` IS NOT NULL`);
+      const required = fills.some((f) => f.table === table && f.column === column);
+      all(
+        `UPDATE \`${table}\` SET \`${column}\` = (SELECT ${required ? "coalesce(`now`, `was`)" : "`now`"} FROM \`__converted\` WHERE \`__converted\`.\`id\` = \`${table}\`.\`id\`) WHERE \`${column}\` IS NOT NULL`,
+      );
+      all("DROP TABLE `__converted`");
+    } else {
+      const fill = fills.find((f) => f.table === table && f.column === column);
+      const set = fill?.value === undefined ? value : `coalesce(${value}, ${fill.value})`;
+      // A required column with nothing to put in it keeps what it has: the app must start.
+      const kept = fill && fill.value === undefined ? ` AND (${value}) IS NOT NULL` : "";
+      own.push(
+        `UPDATE \`${table}\` SET \`${column}\` = ${set} WHERE \`${column}\` IS NOT NULL${kept};\n`,
+      );
+    }
+  }
+  return [...out, ...own];
 }
 
 /**

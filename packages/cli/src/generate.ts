@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import {
+  type ColumnConversion,
   type ColumnFill,
+  convertColumns,
   copyKeptColumns,
   dropTakenColumn,
   dropTakenTablesSql,
@@ -102,6 +104,8 @@ export interface MigrationPlan {
   values?: { model: string; field: string; from: string; to: string }[];
   /** An undo's required columns, and what records without a value get (fillColumns). */
   fill?: ColumnFill[];
+  /** The fields that change type, and what their values become (convert-fields.ts). */
+  converts?: ColumnConversion[];
   /** Apply the migration to the dev database now. */
   apply: boolean;
   /** Set by the tools: the migration was applied to the dev database, or applying it failed. */
@@ -397,7 +401,9 @@ export async function runTools(
   const schema =
     needs((p) => p === "src/db/schema.ts") ||
     (migration?.renames.length ?? 0) > 0 ||
-    (migration?.models?.length ?? 0) > 0;
+    (migration?.models?.length ?? 0) > 0 ||
+    // A text and a date have the same column: only the values change.
+    (migration?.converts?.length ?? 0) > 0;
 
   const run = (args: string[]) => {
     const [command, rest] =
@@ -625,6 +631,8 @@ function migrate(
   const before = newest();
   if (!run(["exec", "drizzle-kit", "generate", ...name])) return false;
   let tag = newest();
+  // Values converted where no table is rebuilt (convertColumns).
+  let own = convertColumns([], migration?.converts, migration?.fill);
   if (tag && tag !== before) {
     const file = join(dir, "drizzle", `${tag}.sql`);
     const from = before && join(dir, "drizzle", "meta", `${before.slice(0, 4)}_snapshot.json`);
@@ -633,11 +641,17 @@ function migrate(
     const fills = [...(migration?.fill ?? [])];
     if (base && sql.includes("`__new_"))
       fills.push(...looseColumns(dir, journalTags(dir).slice(0, -1), base));
-    writeTreeFile(file, fillColumns(base ? copyKeptColumns(sql, base) : sql, fills));
+    const [text = "", ...rest] = convertColumns(
+      [fillColumns(base ? copyKeptColumns(sql, base) : sql, fills)],
+      migration?.converts,
+      migration?.fill,
+    );
+    own = rest;
+    writeTreeFile(file, text);
   }
   // Records holding a choice value that goes get the new one: in the new migration, or in one of
   // its own when the schema did not change (a choice is stored as text).
-  const updates = valueSql(migration);
+  const updates = [...own, ...valueSql(migration)];
   if (updates.length) {
     if (!tag || tag === before) {
       if (!run(["exec", "drizzle-kit", "generate", "--custom", ...name])) return false;

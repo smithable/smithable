@@ -95,7 +95,7 @@ test.each([
   expect(migrated()).toEqual([{ model: "Customer", field: "level", from: "top", to }]);
 });
 
-test("a type goes back only after a yes, with the number of values", async () => {
+test("a type goes back only after a yes, with the number of values that do not fit", async () => {
   const dir = project();
   const change = await op(dir, "changeField", type("score", "string"));
   await later(dir);
@@ -106,7 +106,7 @@ test("a type goes back only after a yes, with the number of values", async () =>
   const asked = captureIo();
   expect(await undoChange(dir, asked, change)).toBe(1);
   expect(asked.stderr).toContain(
-    "this converts Customer.score to a different type; values that do not fit are lost (2 of 2 customers have a value for it).",
+    "this converts Customer.score to a different type; 1 of the 2 values in it does not fit and is cleared.",
   );
   const io = captureIo();
   expect(await undoChange(dir, io, change, { yes: true }), io.stderr).toBe(0);
