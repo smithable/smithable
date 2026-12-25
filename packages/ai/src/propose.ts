@@ -185,6 +185,10 @@ export function signature(op: AnyOperation): string {
   return `- ${op.name} { ${args.join(", ")} }: ${op.summary}`;
 }
 
+/** An operation by name only: what it takes, in order, and what it does. */
+const byName = (op: AnyOperation) =>
+  `- ${[op.name, ...op.positional.map((p) => `<${p.replace("...", "")}>`)].join(" ")}: ${op.summary}`;
+
 /**
  * The operations that can be about the request's concepts (ARCHITECTURE §9.3): one that
  * changes an existing model, field or page is offered only when the context has one. Operations
@@ -295,7 +299,9 @@ export function answerSchema(operations: AnyOperation[], strict = true, builds =
  * What a provider is asked. A local model pays no tokens but prefills slowly, so it gets the
  * same system text and the whole operation list every time: a stable prefix its server keeps
  * in its cache, with only the request's context after it. A hosted model pays per token, so
- * it gets only the operations that fit the request, after the context.
+ * it gets the arguments of the operations that fit the request only, after the context, and the
+ * others by name: a request in other words than the app's (another language) fits few. Each
+ * operation is listed once, so the context's own list is left out.
  */
 export function promptFor(
   provider: Pick<Provider, "tier">,
@@ -313,16 +319,18 @@ export function promptFor(
   const system = kit.length
     ? `${base}\n\nWhat every app does by itself (its kit, the same in every app; no operation changes it):\n${kit.map((line) => `- ${line}`).join("\n")}`
     : base;
+  const about = withoutOperations(context.text);
   if (provider.tier === "local") {
     return {
       system: `${system}\n\nOperation arguments:\n${proposable(plugins).map(signature).join("\n")}`,
-      user: `${context.text}\n\nOperations that fit this request: ${operations.map((o) => o.name).join(", ")}.`,
+      user: `${about}\n\nOperations that fit this request: ${operations.map((o) => o.name).join(", ")}.`,
       operations,
     };
   }
+  const others = proposable(plugins).filter((o) => !operations.includes(o));
   return {
     system,
-    user: `${context.text}\n\nOperation arguments:\n${operations.map(signature).join("\n")}`,
+    user: `${about}\n\nOperation arguments:\n${operations.map(signature).join("\n")}${others.length ? `\n\nMore operations (change the app only through these and the ones above):\n${others.map(byName).join("\n")}` : ""}`,
     operations,
   };
 }
@@ -939,7 +947,10 @@ const questionSystem = (kit: readonly string[] = []) =>
     ? `${QUESTION}\n\nWhat every app does by itself (its kit, the same in every app):\n${kit.map((line) => `- ${line}`).join("\n")}`
     : QUESTION;
 
-/** The context without its list of operations, which a question does not choose from. */
+/**
+ * The context without its list of operations: a question and a coder choose from none, and a
+ * change's prompt has its own.
+ */
 export function withoutOperations(text: string): string {
   const at = text.indexOf("\n\nOperations (change the app only through these):");
   if (at < 0) return text;
