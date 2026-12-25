@@ -212,6 +212,10 @@ export function texts(content: ContentIR) {
 
 export type Texts = ReturnType<typeof texts>;
 
+/** A text of the maker's as an expression: read in the language now where the app has several. */
+export const said = (t: Texts, text: string): string =>
+  t.translated ? `tx(${JSON.stringify(text)})` : JSON.stringify(text);
+
 /** The model's Drizzle table variable and SQL table name. */
 export function tableNames(model: ModelIR) {
   const pluralName = plural(model.name);
