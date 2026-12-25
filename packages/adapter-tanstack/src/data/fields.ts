@@ -11,6 +11,7 @@ import {
   USER_MODEL,
   type UxIR,
 } from "@smithable/core";
+import { momentText } from "../moments.js";
 import { occupying } from "../occupies.js";
 import { code, dataKey, literal, shownTitleKey, type Texts } from "../shared.js";
 import { timesName } from "./server-names.js";
@@ -49,7 +50,14 @@ export function fieldUi(model: ModelIR, field: FieldIR, t: Texts, ir: SpecIR, ux
       ? { relation: { key: field.name, titleField: shownTitleKey(ir, field.type.model) } }
       : {}),
     ...(field.default !== undefined
-      ? { default: kind === "money" ? Math.round(Number(field.default) * 100) : field.default }
+      ? {
+          default:
+            kind === "money"
+              ? Math.round(Number(field.default) * 100)
+              : kind === "datetime"
+                ? momentText(String(field.default), ir.app.timezone)
+                : field.default,
+        }
       : {}),
     ...(field.min !== undefined && kind !== "string" && kind !== "text" ? { min: field.min } : {}),
     ...(field.max !== undefined && kind !== "string" && kind !== "text" ? { max: field.max } : {}),

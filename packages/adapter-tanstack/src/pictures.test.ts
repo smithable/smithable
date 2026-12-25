@@ -337,7 +337,7 @@ pages:
   expect(landing).toContain('name: "category"');
   expect(landing).not.toContain('name: "price"');
   expect(landing).toContain("href: `/${row.id}`,");
-  expect(landing).toContain(".slice(0, 8)");
+  expect(landing).toMatch(/"latest": await itemData\.list\(viewer, [^\n]*\b8\),/);
 });
 
 test("mine: a page of only the viewer's own records, the owner condition always on, no Mine toggle", () => {
