@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { parse } from "yaml";
 import { applyOperation, translationPath } from "./apply.js";
 import { type ContentIR, textsToTranslate, translationMap, validateContent } from "./content.js";
 import type { SpecIR } from "./ir.js";
@@ -206,4 +207,89 @@ test("setTexts writes several texts in one change, each as setText would", () =>
   const file = set.files.translations?.sv ?? "";
   expect(file).toMatch(/label: Kund\b/);
   expect(file).toMatch(/title: Kunder\b/);
+});
+
+test("setItems moves each language's texts with their items, and leaves a new one empty", () => {
+  const page = (lines: string) =>
+    `smithableContent: 0.1\n${lines}pages:\n  home:\n    faq:\n      items:\n`;
+  const item = (question: string, answer: string) =>
+    `        - question: ${question}\n          answer: ${answer}\n`;
+  const own = {
+    spec: "smithable: 0.1\napp: { name: Harbour }\npages:\n  home:\n    route: /\n    landing: { hero: , faq: }\n",
+    auth: "smithableAuth: 0.1\nsignIn: none\ndefaultAccess: shared\npublic:\n  pages: [home]\n",
+    content:
+      page("languages: [sv]\n") +
+      item("Is there parking?", "Behind the hall.") +
+      item("Do you take cards?", "All of them."),
+    translations: {
+      sv:
+        page("") +
+        item("Finns det parkering?", "Bakom hallen.") +
+        item("Tar ni kort?", "Alla sorter."),
+    },
+  };
+  const parking = { question: "Is there parking?", answer: "Behind the hall." };
+  const cards = { question: "Do you take cards?", answer: "All of them." };
+  const parkering = { question: "Finns det parkering?", answer: "Bakom hallen." };
+  const kort = { question: "Tar ni kort?", answer: "Alla sorter." };
+  const set = (items: Record<string, string>[]) => {
+    const done = applyOperation(own, "setItems", { page: "home", section: "faq", items });
+    if (!done.ok) throw new Error(`${done.message} ${JSON.stringify(done.diagnostics)}`);
+    const sv = parse(done.files.translations?.sv ?? "").pages?.home?.faq?.items;
+    return { sv, said: done.description };
+  };
+
+  // One put first.
+  const first = set([{ question: "May dogs come in?", answer: "On a lead." }, parking, cards]);
+  expect(first.sv).toEqual([{ question: "", answer: "" }, parkering, kort]);
+  expect(first.said).toBe(
+    "Give the faq section of home 3 items; the texts in sv moved with their items; 2 new texts are left empty in sv, to be translated",
+  );
+  // One removed.
+  const removed = set([cards]);
+  expect(removed.sv).toEqual([kort]);
+  expect(removed.said).toMatch(/; the texts in sv moved with their items$/);
+  // Two that changed places.
+  const swapped = set([cards, parking]);
+  expect(swapped.sv).toEqual([kort, parkering]);
+  expect(swapped.said).toMatch(/; the texts in sv moved with their items$/);
+  // An answer that says something else: its old translation would be wrong; the question's stays.
+  const changed = set([{ ...parking, answer: "Not any more." }, cards]);
+  expect(changed.sv).toEqual([{ ...parkering, answer: "" }, kort]);
+  expect(changed.said).toMatch(/items; 1 new text is left empty in sv, to be translated$/);
+  // Nothing new: nothing to say. None at all: none in the other language either.
+  expect(set([parking, cards]).said).toBe("Give the faq section of home 2 items");
+  expect(set([]).sv).toBeUndefined();
+});
+
+test("setItems leaves a link out of the other languages, and an item written there first as it is", () => {
+  const own = {
+    spec: "smithable: 0.1\napp: { name: Harbour }\npages:\n  home:\n    route: /\n    landing: { hero: , faq: , footer: }\n",
+    auth: "smithableAuth: 0.1\nsignIn: none\ndefaultAccess: shared\npublic:\n  pages: [home]\n",
+    content: "smithableContent: 0.1\nlanguages: [sv]\n",
+    translations: { sv: "smithableContent: 0.1\n" },
+  };
+  const footer = applyOperation(own, "setItems", {
+    page: "home",
+    section: "footer",
+    items: [{ label: "Terms", link: "/terms" }],
+  });
+  if (!footer.ok) throw new Error(footer.message);
+  expect(parse(footer.files.translations?.sv ?? "").pages.home.footer.items).toEqual([
+    { label: "" },
+  ]);
+  expect(footer.description).toMatch(/; 1 new text is left empty in sv, to be translated$/);
+  const faq = { page: "home", section: "faq" };
+  const sv = applyOperation(own, "setItems", {
+    ...faq,
+    items: [{ question: "Tar ni kort?" }],
+    language: "sv",
+  });
+  if (!sv.ok) throw new Error(sv.message);
+  const both = applyOperation(sv.files, "setItems", {
+    ...faq,
+    items: [{ question: "Do you take cards?" }],
+  });
+  if (!both.ok) throw new Error(both.message);
+  expect(both.files.translations?.sv).toBe(sv.files.translations?.sv);
 });

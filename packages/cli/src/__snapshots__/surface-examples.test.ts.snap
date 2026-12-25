@@ -188,6 +188,24 @@ no TextSectionView
 no MediaTextView
 no RecordCardsView
 
+// #/kit/AiMark
+export function AiMarked({
+  generated,
+  kind,
+  full,
+  tiny,
+  className,
+  children,
+}: {
+  generated?: boolean | undefined;
+  kind?: PictureKind | undefined;
+  full?: boolean;
+  tiny?: boolean;
+  className?: string;
+  children: ReactNode;
+}) {}
+export type PictureKind = "ai-realistic" | "ai-drawn" | "photograph";
+
 // #/kit/AppLink
 export function AppLink({
   href,

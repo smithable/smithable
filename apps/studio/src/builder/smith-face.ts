@@ -100,6 +100,22 @@ export function* moves(
   }
 }
 
+/** One run of the badge's effect: the pose it shows, and the one it moves from. */
+export interface Run {
+  pose: Pose;
+  lessMotion: boolean;
+  was: Pose | undefined;
+}
+
+/**
+ * The run after `last`. React's Strict Mode runs a mount's effect twice in development: the same
+ * run again moves from where the first one did, so the glasses still slide down.
+ */
+export const runAfter = (last: Run | undefined, pose: Pose, lessMotion: boolean): Run =>
+  last?.pose === pose && last.lessMotion === lessMotion
+    ? last
+    : { pose, lessMotion, was: last?.pose };
+
 /** The part of the document that says whether the tab is seen. */
 export type Seen = Pick<Document, "hidden" | "addEventListener" | "removeEventListener">;
 

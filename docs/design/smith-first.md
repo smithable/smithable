@@ -136,7 +136,7 @@ A bit more like a video game is the rhythm, not the props. In the overlay and in
 - The mascot's badge blinks between expressions, so the face never jumps, and moves a little while it holds one (a blink, a glance, speaking, a nod at work), the one motion that goes on; the part's place in the whole shows as dots under the thread ("3 of 5"), filling as the parts come.
 - A chip presses down a little when clicked; a question answered folds its other options away and leaves the chosen one as a tag on the line.
 - In the guide, the place a stop is about lights with one soft pulse of the accent when the stop arrives, then stays lit.
-- No sound, no confetti, no score, no badges, nothing that counts the person (studio-guide.md §6 stands). Every motion is off under `prefers-reduced-motion`, which is the only switch (no setting of Studio's own), and no motion takes longer than a third of a second; the one named exception is the overlay's closing, half a second, since it carries the thread to its place.
+- No sound, no confetti, no score, no badges, nothing that counts the person (studio-guide.md §6 stands). Every motion is off under `prefers-reduced-motion`, which is the only switch (no setting of Studio's own), and no motion takes longer than a third of a second, with two named exceptions: the overlay's closing, half a second, since it carries the thread to its place, and Smith's badge, which goes on moving a little and nods in a second and a half while he works.
 - **Keys.** Enter is Next and Esc is Skip only while the box is empty and no control has the focus, so nothing typed is eaten; the keys never reach Studio behind the overlay or the dimmed rest during the guide.
 
 ### 12.3 Where Smith lives after the overlay

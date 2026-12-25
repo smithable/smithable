@@ -7,6 +7,7 @@ import {
   type Pose,
   play,
   poseOf,
+  runAfter,
   type Seen,
   still,
 } from "./smith-face";
@@ -54,6 +55,19 @@ test("between two poses he blinks, and a calm face glances every third time", ()
     ...["calm", "blink", "calm", "blink", "calm", "blink"],
     ...["glance", "glance_b"],
   ]);
+});
+
+test("the same run again moves from where the first did, and a new pose from the last one", () => {
+  const mounted = runAfter(undefined, "work", false);
+  expect(mounted.was).toBeUndefined();
+  // Strict Mode's second run of the mount effect: the glasses still slide down.
+  const again = runAfter(mounted, "work", false);
+  expect(frames(again.pose, again.was, 2)).toEqual(["half", "work"]);
+  const sorry = runAfter(again, "sorry", false);
+  expect(sorry.was).toBe("work");
+  expect(runAfter(sorry, "sorry", false).was).toBe("work");
+  // Motion switched on while he works: the glasses are on already.
+  expect(runAfter(runAfter(undefined, "work", true), "work", false).was).toBe("work");
 });
 
 afterEach(() => {
