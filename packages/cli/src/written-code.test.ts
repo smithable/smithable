@@ -242,6 +242,54 @@ test("a written query is renamed and removed as an action is, and a file that us
   await app.generates();
 });
 
+test("own code that reads through the generated functions is named when a field it uses is renamed", async () => {
+  const app = await project();
+  expect((await app.op("addQuery", { query: "quiet", returns: "Customer" })).code).toBe(0);
+  const query = "src/custom/queries/quiet.ts";
+  const hooks = "src/custom/hooks.ts";
+  // A record holds the reference's id, a condition names the reference; a type is enough too.
+  app.write(
+    query,
+    `import { orders } from "#/generated/use/order.server";\n${app.read(query)}\norders.list(null).then((all) => all.map((o) => o.customerId));\n`,
+  );
+  app.write(
+    code,
+    `import { orders } from "#/generated/use/order.server";\n${app.read(code)}\norders.list(null, { where: { customer: 1 } });\n`,
+  );
+  app.write(
+    hooks,
+    `import type { OrderRecord } from "#/generated/use/order.server";\n${app.read(hooks)}\nexport const cost = (o: OrderRecord) => o.shippingCost;\n`,
+  );
+  let named: string[] = [];
+  const renamed = await app.op(
+    "renameField",
+    { model: "Order", from: "customer", to: "buyer" },
+    {
+      onResult: (r) => {
+        const all = r.verification?.consequences ?? [];
+        named = all.filter((c) => c.about === "custom-code").map((c) => c.says);
+      },
+    },
+  );
+  expect(renamed.code, renamed.said.stderr).toBe(0);
+  for (const file of [query, code])
+    expect(named).toContain(`${file} uses what changes and may need updating.`);
+
+  // An agent hears which files use the very field. A computed one is in the record too.
+  const [near, far] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "test", version: "0" });
+  await Promise.all([mcpServer(app.dir).connect(far), client.connect(near)]);
+  const call = async (from: string, to: string) => {
+    const args = { model: "Order", from, to };
+    const result = await client.callTool({ name: "smithable_rename_field", arguments: args });
+    return (result.content as { text: string }[])[0]?.text ?? "";
+  };
+  expect(await call("shippingCost", "freight")).toContain(
+    `Custom code that uses the changed field may need updating: ${hooks}.`,
+  );
+  expect(await call("placedAt", "orderedAt")).toContain("No custom code is affected.");
+});
+
 test("what the code had from outside the surface before moves with it; the owner's own file stays", async () => {
   const app = await project();
   app.write(code, `import { db } from "#/db";\n${app.read(code)}\ndb;\n`);

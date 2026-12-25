@@ -26,6 +26,7 @@ import {
 import type { MigrationPlan } from "./generate.js";
 import { looseColumnsHere } from "./loose-columns.js";
 import { REPEATED_MIGRATIONS, repeatedEnd } from "./repeated-migrations.js";
+import { takenBack } from "./taken-back.js";
 
 /** Where a step says why it failed. */
 export interface Say {
@@ -311,8 +312,12 @@ interface Snapshot {
  * costs about 2 s in a sandboxed hosted workspace. False if a migration left broken
  * references; undefined if this didn't work here, so the caller falls back to that process.
  */
-export function applyMigrations(dir: string, io: Say): boolean | undefined {
-  let sqlite: { pragma(s: string): unknown; close(): void } | undefined;
+export function applyMigrations(
+  dir: string,
+  io: Say,
+  migration?: MigrationPlan,
+): boolean | undefined {
+  let sqlite: (Ledger & { pragma(s: string): unknown; close(): void }) | undefined;
   let turn: { exec(s: string): unknown; close(): void } | undefined;
   try {
     const load = createRequire(join(resolve(dir), "package.json"));
@@ -326,16 +331,12 @@ export function applyMigrations(dir: string, io: Say): boolean | undefined {
     sqlite?.pragma("foreign_keys = OFF");
     const folder = join(resolve(dir), "drizzle");
     const { readMigrationFiles } = load("drizzle-orm/migrator") as {
-      readMigrationFiles(c: { migrationsFolder: string }): { hash: string; folderMillis: number }[];
+      readMigrationFiles(c: { migrationsFolder: string }): MigrationFile[];
     };
     const tags = journalTags(folder);
+    const files = () => readMigrationFiles({ migrationsFolder: folder });
     const check = (complete: boolean) =>
-      checkLedger(
-        sqlite as unknown as Ledger,
-        readMigrationFiles({ migrationsFolder: folder }),
-        tags,
-        complete,
-      );
+      checkLedger(sqlite as unknown as Ledger, files(), tags, complete);
     // The app's server may start in this moment and migrate too: one at a time, as it does itself.
     turn = new Database(join(data, "db", "migrating.lock"), { timeout: 60_000 });
     turn?.exec("BEGIN EXCLUSIVE");
@@ -345,7 +346,8 @@ export function applyMigrations(dir: string, io: Say): boolean | undefined {
       io.err(`${before}\n`);
       return false;
     }
-    migrate(drizzle(sqlite), { migrationsFolder: folder });
+    if (migration?.trial || !applyWithoutPairs(sqlite as unknown as Ledger, files(), tags))
+      migrate(drizzle(sqlite), { migrationsFolder: folder });
     const after = check(true);
     if (after) {
       io.err(`${after}\n`);
@@ -372,8 +374,50 @@ export function applyMigrations(dir: string, io: Say): boolean | undefined {
 }
 
 interface Ledger {
-  prepare(s: string): { all(): { hash: string; created_at: number }[]; get(): unknown };
+  exec(s: string): unknown;
+  prepare(s: string): {
+    all(): { hash: string; created_at: number }[];
+    get(): unknown;
+    run(...values: unknown[]): unknown;
+  };
+  transaction(run: () => void): () => void;
 }
+
+/** A migration as the installed migrator reads it. */
+interface MigrationFile {
+  sql: string[];
+  hash: string;
+  folderMillis: number;
+}
+
+/**
+ * Applies what is still to come when a change and the undo that takes it back are both in it: those
+ * are listed as applied and not run (taken-back.ts). False, with nothing done, when there is no such
+ * pair, or no database yet: the migrator then runs everything.
+ */
+function applyWithoutPairs(db: Ledger, files: MigrationFile[], tags: string[]): boolean {
+  const rows = appliedRows(db);
+  if (!rows.length) return false;
+  const { skipped } = takenBack(
+    files.map((f, i) => ({ tag: tags[i] ?? "", sql: f.sql[0] ?? "" })),
+    rows.length,
+  );
+  if (!skipped.size) return false;
+  const list = db.prepare("insert into __drizzle_migrations (hash, created_at) values (?, ?)");
+  db.transaction(() => {
+    for (const [i, file] of files.entries()) {
+      if (i < rows.length) continue;
+      if (!skipped.has(i)) for (const statement of file.sql) db.exec(statement);
+      list.run(file.hash, file.folderMillis);
+    }
+  })();
+  return true;
+}
+
+const appliedRows = (db: Ledger) =>
+  db.prepare("select name from sqlite_master where name = '__drizzle_migrations'").get()
+    ? db.prepare("select hash, created_at from __drizzle_migrations order by rowid").all()
+    : [];
 
 function journalTags(folder: string): string[] {
   const journal = JSON.parse(readFileSync(join(folder, "meta", "_journal.json"), "utf8")) as {
@@ -389,12 +433,7 @@ function checkLedger(
   complete: boolean,
 ): string | undefined {
   const files = read.map((f, i) => ({ ...f, tag: tags[i] ?? `#${i}` }));
-  const rows = db
-    .prepare("select name from sqlite_master where name = '__drizzle_migrations'")
-    .get()
-    ? db.prepare("select hash, created_at from __drizzle_migrations order by rowid").all()
-    : [];
-  return migrationProblem(rows, files, complete);
+  return migrationProblem(appliedRows(db), files, complete);
 }
 
 /**

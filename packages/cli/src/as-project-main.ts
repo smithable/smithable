@@ -9,7 +9,7 @@ const HOME: Record<string, () => Promise<unknown>> = {
   snapshotDatabase: () => import("./database.js"),
   snapshotBeforeRepeat: () => import("./database.js"),
   restoreDatabase: () => import("./database.js"),
-  restoreApplied: () => import("./database.js"),
+  countInSnapshot: () => import("./database.js"),
   endSessions: () => import("./database.js"),
   pruneSnapshots: () => import("./database.js"),
   countValue: () => import("./database.js"),
