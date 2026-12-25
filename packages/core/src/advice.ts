@@ -2,9 +2,11 @@
 // operation that does what it says. Deterministic, run after the sections when the spec has no
 // errors; a note never changes what the app does.
 import type { ParseContext } from "./context.js";
+import { type Expr, fieldsUsed } from "./formula.js";
 import type { FieldIR, ModelIR, SpecIR } from "./ir.js";
-import { plural } from "./naming.js";
+import { article, plural } from "./naming.js";
 import { pageModel } from "./patterns.js";
+import { namesOf } from "./visitor-warnings.js";
 
 const lower = (name: string) => name.charAt(0).toLowerCase() + name.slice(1);
 
@@ -19,8 +21,75 @@ function oneReference(from: ModelIR, to: ModelIR): FieldIR | undefined {
   return refs.length === 1 && !listed ? refs[0] : undefined;
 }
 
+/** The lists a formula adds up, each with the field it sums. */
+function sumsIn(expr: Expr): { list: string; field: string }[] {
+  switch (expr.kind) {
+    case "unary":
+      return sumsIn(expr.operand);
+    case "binary":
+      return [...sumsIn(expr.left), ...sumsIn(expr.right)];
+    case "call":
+      return expr.args.flatMap(sumsIn);
+    case "aggregate":
+      return expr.name === "SUM" && expr.field ? [{ list: expr.list, field: expr.field }] : [];
+    default:
+      return [];
+  }
+}
+
+/** Whether nobody can enter another value once the record is made, a worked-out field by what it reads. */
+function settled(model: ModelIR, name: string): boolean {
+  const field = model.fields.find((f) => f.name === name);
+  if (field?.formula) return fieldsUsed(field.formula).every((used) => settled(model, used));
+  return field?.locked === true || !!field?.byApp;
+}
+
+/**
+ * Whether a line's owner is kept from adding, moving and deleting lines of `parent` by the line's
+ * capacity (docs/design/booking.md §6): the one rule that reaches them from the record they belong to.
+ */
+function closes(line: ModelIR, parent: ModelIR): boolean {
+  const { capacity } = line;
+  const per = line.fields.find((f) => f.name === capacity?.per);
+  return (
+    per?.type.kind === "relation" &&
+    per.type.model === parent.name &&
+    !!capacity?.closes &&
+    !!capacity.cancelUntil &&
+    (!!capacity.closesChanges || per.locked === true)
+  );
+}
+
+/** A record with a field locked by a condition that sums a list whose records may still change. */
+function lockedSums(ctx: ParseContext, ir: SpecIR, model: ModelIR): void {
+  const locked = model.fields.filter((f) => f.locked && f.locked !== true).map((f) => f.name);
+  if (!locked.length) return;
+  for (const list of model.fields) {
+    const { type } = list;
+    const line =
+      type.kind === "relation" && type.many && ir.models.find((m) => m.name === type.model);
+    if (!line) continue;
+    const sums = model.fields.filter(
+      (f) =>
+        f.formula &&
+        sumsIn(f.formula).some(
+          (s) => s.list === list.name && !(closes(line, model) && settled(line, s.field)),
+        ),
+    );
+    if (!sums.length) continue;
+    ctx.note(
+      ctx.at(`field:${model.name}.${locked[0]}`),
+      "lock-not-lines",
+      `A condition locks ${namesOf(locked)} of ${model.name}, but not its ${list.name}: whoever may add, change or delete ${article(line.name)} still can, and that changes ${namesOf(sums.map((f) => f.name))}.`,
+      undefined,
+      "A lock is a rule of one field of the record itself: it does not reach the record's lines, or deleting.",
+    );
+  }
+}
+
 export function advise(ctx: ParseContext, ir: SpecIR): void {
   for (const model of ir.models) {
+    lockedSums(ctx, ir, model);
     for (const other of ir.models) {
       if (other === model) continue;
       // A model others refer to, with no list back: its page shows none of them.
