@@ -62,8 +62,9 @@ export function formAsAnswered(
   files: Files,
   given: string,
 ): { files: Files; assumption?: Assumption } {
+  if (!visitorsMaySend(given)) return { files };
   const app = read(files);
-  if (!app || app.auth.signIn === "none" || !visitorsMaySend(given)) return { files };
+  if (!app || app.auth.signIn === "none") return { files };
   if (!unkeptPromises(files, given).some((u) => u.what === A_FORM)) return { files };
   const { ir, auth } = app;
   const fits = ir.models.filter((m) => isMessage(m) && !auth.public.read.includes(m.name));
