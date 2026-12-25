@@ -356,9 +356,17 @@ test("a record that comes back or moves with a merge takes its place as a new on
   // The app's own access test tries it on its database.
   const again =
     'expect(() => bookingData.restore(signedIn("admin"), [trashed.id])).toThrow("full");';
-  expect(app(kept.replace(", where: { status: confirmed } }", " }"))("/access.test.ts")).toContain(
-    again,
-  );
+  const always = kept.replace(", where: { status: confirmed } }", " }");
+  const trial = app(always)("/access.test.ts");
+  expect(trial).toContain(again);
+  // Somebody else's, so that one booking for each person is not what refuses it; left out where
+  // a session may be booked once in the whole app, which would be.
+  expect(trial).toContain('const trashed = insertBooking(signedIn("admin").id, {');
+  expect(
+    app(always.replace("session: Session! unique", "session: { type: Session!, unique: app }"))(
+      "/access.test.ts",
+    ),
+  ).not.toContain(again);
   expect(file("src/generated/access.test.ts")).not.toContain(again);
   // Without a trash or a merge no record comes back, and nothing of it is generated.
   expect(file("src/generated/booking.server.ts")).not.toContain("checkPlace");

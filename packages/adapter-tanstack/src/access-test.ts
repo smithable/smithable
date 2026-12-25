@@ -447,9 +447,18 @@ function ${make}(owner: string | null, values: Record<string, unknown> = {}${gro
     return `${by}${at}${address}`;
   };
   let updates = false;
-  // Whether an administrator can take one of its records out of the trash.
-  const restores = (m: ModelIR) =>
-    !!m.trash && signedIn && modelAccess(m, auth).delete.roles.includes("admin");
+  // Whether an administrator can take somebody else's record out of the trash and is told of its place or
+  // time (`held`, the fields that name it), not first that a value only one record may have is taken.
+  const restores = (m: ModelIR, ...held: string[]) =>
+    !!m.trash &&
+    signedIn &&
+    modelAccess(m, auth).delete.roles.includes("admin") &&
+    ![...(m.unique ?? []), ...m.fields.map((f) => ({ fields: [f.name], scope: f.unique }))].some(
+      ({ fields, scope }) =>
+        uniqueScope(scope, m, auth) === "app" &&
+        fields.some((f) => held.includes(f)) &&
+        !fields.includes(m.ownedBy ?? ""),
+    );
   let locks = false;
   // The models whose visitors' records are counted in the audit log (an address owns them).
   const flooded: string[] = [];
@@ -830,10 +839,10 @@ ${checks.join("\n")}
       await (async (booker) => ${data}.create(booker, { ...${values}(viewer.id${sendsFiles(model) ? ", booker.id" : ""}), ${per.name}Id: place.id }))(signedIn(${JSON.stringify(reader)}));
     const last = signedIn(${JSON.stringify(reader)});
     await expect(${data}.create(last, { ...${values}(viewer.id${sendsFiles(model) ? ", last.id" : ""}), ${per.name}Id: place.id })).rejects.toThrow("full");${
-      restores(model)
+      restores(model, per.name)
         ? `
     // One that comes back from the trash asks for its place too.
-    const trashed = insert${model.name}(viewer.id, { ${per.name}Id: place.id, deletedAt: new Date() });
+    const trashed = insert${model.name}(signedIn("admin").id, { ${per.name}Id: place.id, deletedAt: new Date() });
     expect(() => ${data}.restore(signedIn("admin"), [trashed.id])).toThrow("full");`
         : ""
     }${
@@ -1591,10 +1600,10 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
     const ${o.resource}Id = insert${resource}(${id}).id;
     await ${camel(m.name)}Data.create(viewer, { ...${camel(m.name)}Values(${id}), ${o.resource}Id${holds} });
     await expect(${camel(m.name)}Data.create(viewer, { ...${camel(m.name)}Values(${id}), ${o.resource}Id${holds} })).rejects.toThrow(/^not-free:/);${
-      restores(m)
+      restores(m, o.resource, o.starts)
         ? `
     // One that comes back from the trash asks for its time too.
-    const trashed = insert${m.name}(${id}, { ${o.resource}Id${holds}, deletedAt: new Date() });
+    const trashed = insert${m.name}(signedIn("admin").id, { ${o.resource}Id${holds}, deletedAt: new Date() });
     expect(() => ${camel(m.name)}Data.restore(signedIn("admin"), [trashed.id])).toThrow(/^not-free:/);`
         : ""
     }
