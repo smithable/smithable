@@ -12,11 +12,11 @@ export const STRUCTURE = new Set(
     "action actions address after amount as ask at author available away background before body breaks button buttonSection " +
     "by byModel cancelTo cancelUntil chart clock closes column columns component concept cover " +
     "create cron currency custom date defaultRole detail duration ends except field fields filter " +
-    "filters font for form formula from gap hours into key left limit lines list look max menu merge " +
+    "filters font for form formula from gap group hours into key left limit lines list look max menu merge " +
     "model models move names note number numbers of on order ours outgoing page pages parts path per " +
     "picture preset price primary quantity query read reads recipient records refundBy reply replyFields replyTo resource " +
     "returns role route run secondButton secondButtonSection section sections series settings show side split starts steps " +
-    "style subtitle summary tile timezone title to totals triggers week with within writes"
+    "style subtitle summary tile timezone title to totals triggers wanted week with within writes"
   ).split(" "),
 );
 /** The arguments that hold records' values: text, unless the field's own choices hold it. */

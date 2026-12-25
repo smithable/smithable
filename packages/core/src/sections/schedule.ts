@@ -422,6 +422,17 @@ function checkOccupies(ctx: ParseContext, models: ModelIR[], model: ModelIR): un
     return fail(
       `"duration" must be a whole-number field of ${model.name}, or of a record it refers to ("service.minutes").`,
     );
+  // The picker reads the length from the form, which has no field the app fills: its default says it.
+  const own = model.fields.find((f) => f.name === occupies.duration);
+  if (
+    own?.byApp &&
+    own.default === undefined &&
+    !model.fields.find((f) => f.name === occupies.starts)?.byApp
+  )
+    return fail(
+      `the app fills "${own.name}", so the form cannot say how long a new ${model.name} takes, and no time can be offered.`,
+      `Give "${own.name}" a default ("default: 60"), or leave out "by: app" so that whoever books says it.`,
+    );
   for (const [name, wanted] of Object.entries(occupies.while ?? {}))
     if (!conditionFits(model, name, wanted)) {
       const { message, hint } = conditionProblem(model, name, wanted, `"while"`);

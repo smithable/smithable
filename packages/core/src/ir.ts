@@ -430,6 +430,10 @@ export interface PageIR extends SemanticText {
         hours?: Hours;
         /** Minutes from now to the earliest time a customer may want the order. */
         lead?: number;
+        /** The date-and-time field of `ask` that is when the order is wanted: held to `lead` and `hours`. */
+        wanted?: string;
+        /** from's choice field the page shows its records under, if it has one. */
+        group?: string;
         /** from's price (its one money field) and, if it has one, its yes/no field `available`. */
         price: string;
         available?: string;

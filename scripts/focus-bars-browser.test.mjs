@@ -46,10 +46,10 @@ function App({ navigation }) {
 
 function Order() {
   return (
-    <main className="p-4 pb-24">
+    <main className="p-4">
       {links}
       <Combobox id="choice" value="" invalid={false} onChange={() => {}} options={Array.from({ length: 30 }, (_, i) => ({ value: i, label: "Choice " + i }))} />
-      <div data-kit="order-total" className="fixed inset-x-0 bottom-0 z-20 border-t bg-background p-3">
+      <div data-kit="order-total" className="sticky bottom-0 z-20 border-t bg-background p-3">
         <button type="button" className="h-9">Send order</button>
       </div>
       <Consent />

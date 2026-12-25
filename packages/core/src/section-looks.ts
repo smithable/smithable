@@ -46,7 +46,7 @@ export const SECTION_LOOKS: Partial<
     ...MEDIA_LOOKS,
     // A picture across the hero is cut to a tall shape on a phone: the point kept there.
     phoneFocal: MEDIA_LOOKS.focal,
-    overlay: ["brand", "dark"],
+    overlay: ["brand", "dark", "paper"],
     mark: ["title", "logo"],
     eyebrow: ["address", "hours"],
     facts: "models",

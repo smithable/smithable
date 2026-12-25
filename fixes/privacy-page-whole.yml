@@ -1,0 +1,9 @@
+id: privacy-page-whole
+title: The privacy page did not open in an app where visitors may add a kind of record without personal data; it named only the email, phone and person fields of a record, and left out people who read what belongs to a record because they read the record.
+severity: fix
+exposure: none
+owner_action: Read the privacy page again and record your review of it, since what it says may have changed.
+introduced: unknown
+affects:
+  features: [page:legal]
+migration: none
