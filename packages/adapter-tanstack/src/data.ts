@@ -1133,14 +1133,13 @@ export function dataModule(
     ),
     ...(occ ? movingKeys(occ) : []),
   ]);
+  // What the places are counted by is read as the insert writes it.
+  for (const key of Object.keys(capacity?.where ?? {})) readsDefault.add(key);
   const defaults = model.fields
     .filter(
       (f) =>
         f.default !== undefined &&
-        (f.type.kind === "choice" ||
-          namesComputed ||
-          readsDefault.has(f.name) ||
-          Object.hasOwn(capacity?.where ?? {}, f.name)),
+        (f.type.kind === "choice" || namesComputed || readsDefault.has(f.name)),
     )
     .map((f) => `${f.name}: ${storedLiteral(f, f.default, ir.app.timezone)}, `)
     .join("");

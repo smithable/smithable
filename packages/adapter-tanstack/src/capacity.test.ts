@@ -416,3 +416,34 @@ test("a booking that needs more than its place is booked in its form, with the p
   expect(bare).toContain("<Reserve ");
   expect(bare).not.toMatch(/ (book|form)=\{/);
 });
+
+test("the places are counted by the values a new record is stored with", () => {
+  const staged = validateSpec({
+    path: "smithable.yml",
+    text: `${spec.replace("sessions: { crud: Session }", "sessions: { crud: Session }\n  desk: { crud: Booking, actions: [cancel] }").replace("  bookings: { crud: Booking }\n", "")}actions:
+  cancel: { on: Booking, set: { status: canceled } }
+`,
+  });
+  expect(staged.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const roles = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\nroles:\n  admin: all\n  member: { pages: all, create: [Booking], actions: none }\npublic: { create: [Booking] }\n",
+    },
+    staged.ir as SpecIR,
+  );
+  expect(roles.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const booking =
+    generateApp(staged.ir as SpecIR, {
+      smithableVersion: "0.0.0",
+      auth: roles.auth as AuthIR,
+      content: emptyContent(),
+    }).find((f) => f.path === "src/generated/booking.server.ts")?.content ?? "";
+  const inserted =
+    /tx\.insert\(schema\.bookings\)\.values\((.*)\)\.returning/.exec(booking)?.[1] ?? "";
+  const asked = /bookingData\.checkCreate\(tx, viewer, (.*)\);/.exec(booking)?.[1] ?? "";
+  // For a visitor, and for a role that does not run the action: the start value, whatever is sent.
+  const fixed = inserted.match(/\.\.\.\(viewer.*?\{ status: "confirmed" \}(?: : \{\})?\)/g) ?? [];
+  expect(fixed).toHaveLength(2);
+  for (const entry of fixed) expect(asked).toContain(entry);
+});
