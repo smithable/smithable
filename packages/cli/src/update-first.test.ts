@@ -10,6 +10,7 @@ import { generate, hashFile, readRecord } from "./generate.js";
 import { git } from "./git.js";
 import { runtimeDrift } from "./maintenance.js";
 import type { RuntimeStage } from "./op-flags.js";
+import { beginOp } from "./op-recovery.js";
 import { type LibraryVersion, sha256, type VersionEntry } from "./picture-style.js";
 import { libraryBase } from "./pictures.js";
 import { projectRevision } from "./project-revision.js";
@@ -223,9 +224,17 @@ test("a build updates an old app first, and after a stop goes on from the plan i
   );
 });
 
-test("a reloaded picture updates an old app first", async () => {
+test.each([
+  ["", false],
+  [", also after an update that was cut off", true],
+])("a reloaded picture updates an old app first%s", async (_name, cutOff) => {
   const dir = await oldApp();
   const before = head(dir);
+  if (cutOff) {
+    const marker = { id: "cut", snapshot: false, importing: false, runtime: "keep" as const };
+    expect(beginOp(dir, marker)).toBe(true);
+    put(dir, KIT, "half an update");
+  }
   const entries: VersionEntry[] = ["roof-a", "roof-b"].map((id) => ({
     id,
     kind: "hero",

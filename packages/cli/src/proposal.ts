@@ -101,6 +101,20 @@ function writeRefusal(dir: string, paths: string[]): string | undefined {
     : undefined;
 }
 
+/**
+ * An update of the app that was cut off is put back before anything looks for uncommitted edits,
+ * which its files would be taken for. False when it could not be, as said.
+ */
+async function recovered(dir: string, io: Io): Promise<boolean> {
+  try {
+    return await withProjectMutation(dir, async (root) => recoverRuntime(root, io));
+  } catch (error) {
+    if (!(error instanceof ProjectBusyError || error instanceof ProjectLockError)) throw error;
+    io.err(`${error.message}\n`);
+    return false;
+  }
+}
+
 const headOf = (dir: string) => git(dir, ["rev-parse", "HEAD"]).out.trim();
 
 /**
@@ -237,6 +251,7 @@ export async function reloadPicture(
     io.err("This project has no history yet, so a reload could not be undone.\n");
     return 1;
   }
+  if (!(await recovered(dir, io))) return 1;
   const refused = uncommittedRefusal(dir, "so the reload can be undone on its own");
   if (refused) {
     io.err(refused);
@@ -397,6 +412,7 @@ export async function reloadSamples(
     io.err("This project has no history yet, so a reload could not be undone.\n");
     return 1;
   }
+  if (!(await recovered(dir, io))) return 1;
   const refused = uncommittedRefusal(dir, "so the reload can be undone on its own");
   if (refused) {
     io.err(refused);
