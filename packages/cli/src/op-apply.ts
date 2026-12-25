@@ -168,6 +168,13 @@ export async function applyAndCheckpoint(
     io.err("applyTheme is already atomic; run it as a single operation.\n");
     return 2;
   }
+  // Undo takes back one import by its own records, and its file is kept out of the history.
+  if (batch?.some((step) => step.op === "importRecords")) {
+    io.err(
+      "Records are imported on their own, not in a list of changes, so that each import can be undone: run importRecords by itself. Nothing was changed.\n",
+    );
+    return 2;
+  }
   if (
     name === "applyTheme" &&
     ((flags.requestId !== undefined && !/^[A-Za-z0-9_-]{8,80}$/.test(flags.requestId)) ||
@@ -470,7 +477,8 @@ export async function applyAndCheckpoint(
     }
   }
   // A picture style: every file fetched and checked before anything is written, or nothing is.
-  const placing = result.effects.find((e) => e.kind === "place-pictures");
+  // Of several in a batch the last is the style the app then has.
+  const placing = result.effects.findLast((e) => e.kind === "place-pictures");
   const recolourRevision = placing?.recolour ? projectRevision(dir) : undefined;
   let recolour: InkWashColours | undefined;
   if (placing?.recolour) {
