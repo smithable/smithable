@@ -74,3 +74,26 @@ test("an edit that takes out only what no column holds is not one that loses dat
   expect(after({}, "editSpec", { text }).destructive).toBe(false);
   expect(after({}, "editSpec", { text: text.replace(NOTE, "") }).destructive).toBe(true);
 });
+
+test("a calculator page's field has its texts renamed or taken out with it, in each language", () => {
+  const priced = `${spec}  price:
+    calculator:
+      fields:
+        width: decimal
+        height: decimal
+        area: { type: decimal, formula: width * 2 }
+`;
+  const texts = (field: string, label: string) =>
+    `pages:\n  price:\n    fields:\n      ${field}: { label: ${label} }\n`;
+  const files = {
+    spec: priced,
+    content: `${HEAD}languages: [sv]\n${texts("height", "Tall")}`,
+    translations: { sv: HEAD + texts("height", "Hög") },
+  };
+  const renamed = after(files, "renameField", { model: "price", from: "height", to: "rise" }).files;
+  expect(renamed.content).toBe(`${HEAD}languages: [sv]\n${texts("rise", "Tall")}`);
+  expect(renamed.translations?.sv).toBe(HEAD + texts("rise", "Hög"));
+  const removed = after(files, "removeField", { model: "price", field: "height" }).files;
+  expect(removed.content).toBe(`${HEAD}languages: [sv]\n`);
+  expect(removed.translations?.sv).toBe(HEAD);
+});

@@ -157,7 +157,7 @@ test("an earlier picture style is refused, since the sample records hold its pic
 test("undo brings a removed field's and a removed kind's texts back with them, byte for byte", async () => {
   const dir = project();
   const spec =
-    "smithable: 0.1\napp: { name: Shop }\nmodels:\n  Customer:\n    fields: { name: string!, phone: string }\n  # Kept for the office.\n  Note:\n    fields: { text: string! }\npages:\n  customers: { crud: Customer }\n";
+    "smithable: 0.1\napp: { name: Shop }\nmodels:\n  Customer:\n    fields: { name: string!, phone: string }\n  # Kept for the office.\n  Note:\n    fields: { text: string! }\npages:\n  customers: { crud: Customer }\n  price:\n    calculator:\n      fields: { width: decimal, height: decimal, area: { type: decimal, formula: width * 2 } }\n";
   for (const [texts, name, args] of [
     [
       "  Customer:\n    fields:\n      phone: { label: Call }   # not Phone\n",
@@ -165,6 +165,11 @@ test("undo brings a removed field's and a removed kind's texts back with them, b
       { model: "Customer", field: "phone" },
     ],
     ["  Note:\n    label:   Memo\n", "editSpec", { path: ["models", "Note"], value: null }],
+    [
+      "  Note: { label: Memo }\npages:\n  price:\n    fields:\n      height:   { label: Tall }\n",
+      "removeField",
+      { model: "price", field: "height" },
+    ],
   ] as const) {
     const files = {
       "smithable.yml": spec,
@@ -172,7 +177,7 @@ test("undo brings a removed field's and a removed kind's texts back with them, b
     };
     commit(dir, "Write the files", files);
     const change = await op(dir, name, args);
-    expect(read(dir, "smithable.content.yml")).not.toContain("models");
+    expect(read(dir, "smithable.content.yml")).not.toMatch(/Call|Memo\n$|Tall/);
     const io = captureIo();
     expect(await undoChange(dir, io, change, { yes: true }), io.stderr).toBe(0);
     for (const [file, text] of Object.entries(files)) expect(read(dir, file)).toBe(text);
