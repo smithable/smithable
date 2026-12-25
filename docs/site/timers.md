@@ -45,6 +45,8 @@ timers:
 
 ## What a timer may do
 
+While the app is down no timer runs. When it starts again, a record's time that came within the last 24 hours runs late and an older one is skipped (Activity says how many); a clock timer runs once, late, however many times it missed.
+
 A timer runs as the app, with no one signed in: no role's rights apply, as for [calls in](incoming.md). The app's summary says each timer in one sentence ("Every Monday at 08:00: runs Send digest").
 
 A timer follows a field that is renamed, and a field or an action it uses cannot be removed while it is there. A timer that an outgoing entry listens to cannot be removed until the entry goes.

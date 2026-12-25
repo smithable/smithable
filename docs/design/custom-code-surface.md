@@ -196,7 +196,7 @@ As built (`packages/cli/src/own.ts`):
 - **Each entry has a test that names it.** A test in the adapter goes through `surface.ts`: the module exists in every example app that should have it, exports the name, and is covered by the test the entry names. The written signatures are kept as a snapshot, so a changed argument fails until someone has decided on it.
 - **What the generator writes passes.** Every stub, and a customized page of each kind, goes through the check as it is made.
 - **Adding is free.** A name is added with its test and a line in the CHANGELOG. When Smith had to give up for something that is missing, that is worth a task: it is how the list grows.
-- **Taking away takes two releases of the stack profile.** The old name stays, marked `@deprecated` with what replaces it, until the profile after next, and the check warns. `smithable upgrade` lists the files that use one, as it lists those that no longer type-check.
+- **Taking away takes two releases of the stack profile.** The old name stays, marked `@deprecated` with what replaces it, until the profile after next. No name is marked so yet, and neither the check nor `smithable upgrade` reads the mark: a file that uses a marked name is not pointed out. Once the name is gone and the file no longer type-checks, `upgrade` prints the lines that fail.
 - **The rest of `kit/` and `generated/` is ours to change** in any release, as today. The difference is that this is written down.
 - A detached app keeps the use modules as ordinary files.
 

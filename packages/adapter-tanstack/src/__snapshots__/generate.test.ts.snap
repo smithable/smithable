@@ -11399,6 +11399,7 @@ import { auditLog, invitation, user } from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
 import { forgetInLog } from "#/kit/audit.server";
 import { outbox } from "#/kit/mail";
+import { w } from "#/kit/words";
 import { auth } from "#/lib/auth";
 import { pageAccess } from "#/generated/pages";
 import { invite, listUsers, removeUser, resendInvitation, ROLES, setRole, withdrawInvitation } from "./users.server";
@@ -11424,7 +11425,7 @@ test("an invited address signs up with the invited role, and the invitation is u
   expect(invited.link).toMatch(new RegExp(\`^\${ORIGIN}/sign-in\\\\?invite=[A-Za-z0-9_-]+$\`));
   const mail = outbox().at(-1);
   expect(outbox().length).toBe(before + 1);
-  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: "Invitation to Team Tasks" });
+  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: w.invitationSubject("Team Tasks") });
   expect(mail?.text).toContain(invited.link);
   const listed = await listUsers(admin, ORIGIN);
   expect(listed.invitations.map((i) => i.email)).toContain("users-test-invited@example.com");
@@ -14719,7 +14720,7 @@ async function signIn(page: Page, role: string) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
       await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
       clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
@@ -14807,7 +14808,7 @@ function codeFor(address: string): string | undefined {
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
@@ -14825,13 +14826,13 @@ test("signing in with a code from the outbox", async ({ page }) => {
       if (attempt === 3) throw error;
     }
   }
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });
 "
@@ -15140,36 +15141,36 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/use/together.server.ts": "2d3d121c generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/generated/users.server.ts": "430996fd generated",
-  "src/generated/users.test.ts": "1b241b8a generated",
+  "src/generated/users.test.ts": "2daeb644 generated",
   "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
   "src/kit/AppShell.tsx": "33aa2ef6 kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
-  "src/kit/Ask.tsx": "4f5e2eca kit",
+  "src/kit/Ask.tsx": "906d884c kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
   "src/kit/Combobox.tsx": "e0819eef kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/FieldInput.tsx": "e8f24abe kit",
-  "src/kit/FileInput.tsx": "879d1999 kit",
-  "src/kit/ImportDialog.tsx": "354b2035 kit",
-  "src/kit/InlineRows.tsx": "974ac31d kit",
-  "src/kit/Inspector.tsx": "bf781343 kit",
+  "src/kit/FileInput.tsx": "c64815c1 kit",
+  "src/kit/ImportDialog.tsx": "b6d6a955 kit",
+  "src/kit/InlineRows.tsx": "d0cf7710 kit",
+  "src/kit/Inspector.tsx": "7dc8e92d kit",
   "src/kit/Keys.tsx": "e5579ec3 kit",
-  "src/kit/ModelForm.tsx": "83b19d13 kit",
+  "src/kit/ModelForm.tsx": "5694063c kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
-  "src/kit/PictureInput.tsx": "3d24d820 kit",
+  "src/kit/PictureInput.tsx": "258cb2d8 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
-  "src/kit/Users.tsx": "4b9863a4 kit",
+  "src/kit/Users.tsx": "4956e1be kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/api.server.ts": "3dcef74d kit",
@@ -15201,7 +15202,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
   "src/kit/mcp.server.ts": "2e063918 kit",
-  "src/kit/measure.ts": "7e0df630 kit",
+  "src/kit/measure.ts": "9255491e kit",
   "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
@@ -15210,7 +15211,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "5156ec71 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -15228,7 +15229,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "30c4cc16 kit",
+  "src/kit/words/en.ts": "d39888e7 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "9b4d94be generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -15287,9 +15288,9 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/team/activity.tsx": "a6a210a5 generated",
   "src/routes/team/index.tsx": "c1b1e9fc generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "c51fa8c3 kit",
+  "src/styles.css": "ac6e6430 kit",
   "src/theme.css": "5c5fc6bd generated",
-  "tests/smoke.spec.ts": "846c722d generated",
+  "tests/smoke.spec.ts": "61ef02bf generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -23785,7 +23786,7 @@ async function signIn(page: Page, role: string) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
       await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
       clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
@@ -23910,7 +23911,7 @@ function codeFor(address: string): string | undefined {
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
@@ -23928,13 +23929,13 @@ test("signing in with a code from the outbox", async ({ page }) => {
       if (attempt === 3) throw error;
     }
   }
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });
 "
@@ -24239,22 +24240,22 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/FieldInput.tsx": "e8f24abe kit",
-  "src/kit/FileInput.tsx": "879d1999 kit",
+  "src/kit/FileInput.tsx": "c64815c1 kit",
   "src/kit/Filters.tsx": "be95d9ee kit",
-  "src/kit/ImportDialog.tsx": "354b2035 kit",
-  "src/kit/InlineRows.tsx": "974ac31d kit",
+  "src/kit/ImportDialog.tsx": "b6d6a955 kit",
+  "src/kit/InlineRows.tsx": "d0cf7710 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
-  "src/kit/ModelForm.tsx": "83b19d13 kit",
+  "src/kit/ModelForm.tsx": "5694063c kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
-  "src/kit/PictureInput.tsx": "3d24d820 kit",
+  "src/kit/PictureInput.tsx": "258cb2d8 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
-  "src/kit/SelectionBar.tsx": "2dd367b2 kit",
+  "src/kit/SelectionBar.tsx": "a089f4d7 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Slots.tsx": "f0b425c0 kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
@@ -24286,7 +24287,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/live.server.ts": "481d4d49 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
-  "src/kit/measure.ts": "7e0df630 kit",
+  "src/kit/measure.ts": "9255491e kit",
   "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
@@ -24297,7 +24298,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "5156ec71 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -24311,7 +24312,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "30c4cc16 kit",
+  "src/kit/words/en.ts": "d39888e7 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "5ed656f4 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -24354,9 +24355,9 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/time-off/index.tsx": "84deb182 generated",
   "src/routes/time-off/new.tsx": "007c55c8 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "c51fa8c3 kit",
+  "src/styles.css": "ac6e6430 kit",
   "src/theme.css": "5c5fc6bd generated",
-  "tests/smoke.spec.ts": "5e89f745 generated",
+  "tests/smoke.spec.ts": "d97b1e87 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -40794,7 +40795,7 @@ async function signIn(page: Page, role: string) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
       await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
       clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
@@ -40949,7 +40950,7 @@ function codeFor(address: string): string | undefined {
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
@@ -40967,13 +40968,13 @@ test("signing in with a code from the outbox", async ({ page }) => {
       if (attempt === 3) throw error;
     }
   }
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });
 "
@@ -41365,7 +41366,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/AppShell.tsx": "33aa2ef6 kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Articles.tsx": "dc0a24cd kit",
-  "src/kit/Ask.tsx": "4f5e2eca kit",
+  "src/kit/Ask.tsx": "906d884c kit",
   "src/kit/Calculator.tsx": "590a4703 kit",
   "src/kit/Calendar.tsx": "3a9fcd5b kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
@@ -41373,26 +41374,26 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/FieldInput.tsx": "e8f24abe kit",
-  "src/kit/FileInput.tsx": "879d1999 kit",
+  "src/kit/FileInput.tsx": "c64815c1 kit",
   "src/kit/Filters.tsx": "be95d9ee kit",
-  "src/kit/ImportDialog.tsx": "354b2035 kit",
-  "src/kit/InlineRows.tsx": "974ac31d kit",
-  "src/kit/Inspector.tsx": "bf781343 kit",
+  "src/kit/ImportDialog.tsx": "b6d6a955 kit",
+  "src/kit/InlineRows.tsx": "d0cf7710 kit",
+  "src/kit/Inspector.tsx": "7dc8e92d kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
-  "src/kit/ModelForm.tsx": "83b19d13 kit",
+  "src/kit/ModelForm.tsx": "5694063c kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
-  "src/kit/PictureInput.tsx": "3d24d820 kit",
+  "src/kit/PictureInput.tsx": "258cb2d8 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
-  "src/kit/Reserve.tsx": "9f736718 kit",
+  "src/kit/Reserve.tsx": "c648d718 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
-  "src/kit/SelectionBar.tsx": "2dd367b2 kit",
+  "src/kit/SelectionBar.tsx": "a089f4d7 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
@@ -41430,7 +41431,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/live.server.ts": "481d4d49 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
-  "src/kit/measure.ts": "7e0df630 kit",
+  "src/kit/measure.ts": "9255491e kit",
   "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
@@ -41441,7 +41442,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "5156ec71 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -41460,7 +41461,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "30c4cc16 kit",
+  "src/kit/words/en.ts": "d39888e7 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "72496fa8 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -41537,9 +41538,9 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/sign-in.tsx": "64dbc342 generated",
   "src/routes/sitemap[.]xml.ts": "018df36b generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "c51fa8c3 kit",
+  "src/styles.css": "ac6e6430 kit",
   "src/theme.css": "5c5fc6bd generated",
-  "tests/smoke.spec.ts": "c0b731fd generated",
+  "tests/smoke.spec.ts": "ff37a25f generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -47326,6 +47327,7 @@ import { auditLog, invitation, user } from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
 import { forgetInLog } from "#/kit/audit.server";
 import { outbox } from "#/kit/mail";
+import { w } from "#/kit/words";
 import { auth } from "#/lib/auth";
 import { pageAccess } from "#/generated/pages";
 import { invite, listUsers, removeUser, resendInvitation, ROLES, setRole, withdrawInvitation } from "./users.server";
@@ -47351,7 +47353,7 @@ test("an invited address signs up with the invited role, and the invitation is u
   expect(invited.link).toMatch(new RegExp(\`^\${ORIGIN}/sign-in\\\\?invite=[A-Za-z0-9_-]+$\`));
   const mail = outbox().at(-1);
   expect(outbox().length).toBe(before + 1);
-  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: "Invitation to Northshore Joinery" });
+  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: w.invitationSubject("Northshore Joinery") });
   expect(mail?.text).toContain(invited.link);
   const listed = await listUsers(admin, ORIGIN);
   expect(listed.invitations.map((i) => i.email)).toContain("users-test-invited@example.com");
@@ -50425,7 +50427,7 @@ async function signIn(page: Page, role: string) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
       await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
       clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
@@ -50536,7 +50538,7 @@ function codeFor(address: string): string | undefined {
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
@@ -50554,13 +50556,13 @@ test("signing in with a code from the outbox", async ({ page }) => {
       if (attempt === 3) throw error;
     }
   }
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });
 "
@@ -50855,7 +50857,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/use/service.server.ts": "4342fd09 generated",
   "src/generated/use/together.server.ts": "a57401cf generated",
   "src/generated/users.server.ts": "d10cf8fd generated",
-  "src/generated/users.test.ts": "13c9a6d3 generated",
+  "src/generated/users.test.ts": "b83987f5 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
@@ -50869,25 +50871,25 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/ContactOwner.tsx": "2b0df15c kit",
   "src/kit/Dashboard.tsx": "14f2b8a6 kit",
   "src/kit/FieldInput.tsx": "e8f24abe kit",
-  "src/kit/FileInput.tsx": "879d1999 kit",
+  "src/kit/FileInput.tsx": "c64815c1 kit",
   "src/kit/Filters.tsx": "be95d9ee kit",
-  "src/kit/ImportDialog.tsx": "354b2035 kit",
-  "src/kit/InlineRows.tsx": "974ac31d kit",
+  "src/kit/ImportDialog.tsx": "b6d6a955 kit",
+  "src/kit/InlineRows.tsx": "d0cf7710 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
-  "src/kit/ModelForm.tsx": "83b19d13 kit",
+  "src/kit/ModelForm.tsx": "5694063c kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
-  "src/kit/PictureInput.tsx": "3d24d820 kit",
+  "src/kit/PictureInput.tsx": "258cb2d8 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
-  "src/kit/SelectionBar.tsx": "2dd367b2 kit",
-  "src/kit/ShowWindow.tsx": "bdad6100 kit",
+  "src/kit/SelectionBar.tsx": "a089f4d7 kit",
+  "src/kit/ShowWindow.tsx": "a6852480 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
-  "src/kit/Users.tsx": "4b9863a4 kit",
+  "src/kit/Users.tsx": "4956e1be kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "c4f4f617 kit",
@@ -50918,7 +50920,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
-  "src/kit/measure.ts": "7e0df630 kit",
+  "src/kit/measure.ts": "9255491e kit",
   "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
@@ -50929,7 +50931,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "5156ec71 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -50941,7 +50943,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "30c4cc16 kit",
+  "src/kit/words/en.ts": "d39888e7 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f5223564 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -50982,9 +50984,9 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/team/activity.tsx": "defafbaf generated",
   "src/routes/team/index.tsx": "66862ce0 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "c51fa8c3 kit",
+  "src/styles.css": "ac6e6430 kit",
   "src/theme.css": "5c5fc6bd generated",
-  "tests/smoke.spec.ts": "98150a9b generated",
+  "tests/smoke.spec.ts": "3b5f2511 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -54561,6 +54563,7 @@ import { auditLog, invitation, user } from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
 import { forgetInLog } from "#/kit/audit.server";
 import { outbox } from "#/kit/mail";
+import { w } from "#/kit/words";
 import { auth } from "#/lib/auth";
 import { pageAccess } from "#/generated/pages";
 import { invite, listUsers, removeUser, resendInvitation, ROLES, setRole, withdrawInvitation } from "./users.server";
@@ -54586,7 +54589,7 @@ test("an invited address signs up with the invited role, and the invitation is u
   expect(invited.link).toMatch(new RegExp(\`^\${ORIGIN}/sign-in\\\\?invite=[A-Za-z0-9_-]+$\`));
   const mail = outbox().at(-1);
   expect(outbox().length).toBe(before + 1);
-  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: "Invitation to Northbay Accounting" });
+  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: w.invitationSubject("Northbay Accounting") });
   expect(mail?.text).toContain(invited.link);
   const listed = await listUsers(admin, ORIGIN);
   expect(listed.invitations.map((i) => i.email)).toContain("users-test-invited@example.com");
@@ -57039,7 +57042,7 @@ async function signIn(page: Page, role: string) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
       await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
       clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
@@ -57136,7 +57139,7 @@ function codeFor(address: string): string | undefined {
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
@@ -57154,13 +57157,13 @@ test("signing in with a code from the outbox", async ({ page }) => {
       if (attempt === 3) throw error;
     }
   }
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });
 "
@@ -57416,7 +57419,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/use/message.server.ts": "13f8ebcd generated",
   "src/generated/use/together.server.ts": "43ab12b6 generated",
   "src/generated/users.server.ts": "ec12fba5 generated",
-  "src/generated/users.test.ts": "4c412bdf generated",
+  "src/generated/users.test.ts": "9337f2cf generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
@@ -57428,24 +57431,24 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/FieldInput.tsx": "e8f24abe kit",
-  "src/kit/FileInput.tsx": "879d1999 kit",
+  "src/kit/FileInput.tsx": "c64815c1 kit",
   "src/kit/Filters.tsx": "be95d9ee kit",
-  "src/kit/ImportDialog.tsx": "354b2035 kit",
-  "src/kit/InlineRows.tsx": "974ac31d kit",
+  "src/kit/ImportDialog.tsx": "b6d6a955 kit",
+  "src/kit/InlineRows.tsx": "d0cf7710 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
-  "src/kit/ModelForm.tsx": "83b19d13 kit",
+  "src/kit/ModelForm.tsx": "5694063c kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
-  "src/kit/PictureInput.tsx": "3d24d820 kit",
+  "src/kit/PictureInput.tsx": "258cb2d8 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
-  "src/kit/SelectionBar.tsx": "2dd367b2 kit",
+  "src/kit/SelectionBar.tsx": "a089f4d7 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
-  "src/kit/Users.tsx": "4b9863a4 kit",
+  "src/kit/Users.tsx": "4956e1be kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
@@ -57472,7 +57475,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
-  "src/kit/measure.ts": "7e0df630 kit",
+  "src/kit/measure.ts": "9255491e kit",
   "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
@@ -57481,7 +57484,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "5156ec71 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -57493,7 +57496,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "30c4cc16 kit",
+  "src/kit/words/en.ts": "d39888e7 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "c893d5b5 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -57532,9 +57535,9 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/team/activity.tsx": "09e642eb generated",
   "src/routes/team/index.tsx": "19a15a14 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "c51fa8c3 kit",
+  "src/styles.css": "ac6e6430 kit",
   "src/theme.css": "5c5fc6bd generated",
-  "tests/smoke.spec.ts": "1dff9eea generated",
+  "tests/smoke.spec.ts": "e6fae9ee generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -64782,6 +64785,7 @@ import { auditLog, invitation, user } from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
 import { forgetInLog } from "#/kit/audit.server";
 import { outbox } from "#/kit/mail";
+import { w } from "#/kit/words";
 import { auth } from "#/lib/auth";
 import { pageAccess } from "#/generated/pages";
 import { invite, listUsers, removeUser, resendInvitation, ROLES, setRole, withdrawInvitation } from "./users.server";
@@ -64807,7 +64811,7 @@ test("an invited address signs up with the invited role, and the invitation is u
   expect(invited.link).toMatch(new RegExp(\`^\${ORIGIN}/sign-in\\\\?invite=[A-Za-z0-9_-]+$\`));
   const mail = outbox().at(-1);
   expect(outbox().length).toBe(before + 1);
-  expect(mail).toMatchObject({ to: "users-test-invited@acme.example", subject: "Invitation to Acme CRM" });
+  expect(mail).toMatchObject({ to: "users-test-invited@acme.example", subject: w.invitationSubject("Acme CRM") });
   expect(mail?.text).toContain(invited.link);
   const listed = await listUsers(admin, ORIGIN);
   expect(listed.invitations.map((i) => i.email)).toContain("users-test-invited@acme.example");
@@ -67984,7 +67988,7 @@ async function signIn(page: Page, role: string) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
       await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
       clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
@@ -68095,7 +68099,7 @@ function codeFor(address: string): string | undefined {
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
@@ -68113,13 +68117,13 @@ test("signing in with a code from the outbox", async ({ page }) => {
       if (attempt === 3) throw error;
     }
   }
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });
 "
@@ -68416,7 +68420,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/use/together.server.ts": "c70188c7 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/generated/users.server.ts": "a3e1c122 generated",
-  "src/generated/users.test.ts": "d528ed0e generated",
+  "src/generated/users.test.ts": "737c730c generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
@@ -68424,7 +68428,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/AppLink.tsx": "841a9af0 kit",
   "src/kit/AppShell.tsx": "33aa2ef6 kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
-  "src/kit/Ask.tsx": "4f5e2eca kit",
+  "src/kit/Ask.tsx": "906d884c kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
   "src/kit/Combobox.tsx": "e0819eef kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
@@ -68432,24 +68436,24 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/Dashboard.tsx": "14f2b8a6 kit",
   "src/kit/FieldInput.tsx": "e8f24abe kit",
   "src/kit/Filters.tsx": "be95d9ee kit",
-  "src/kit/ImportDialog.tsx": "354b2035 kit",
-  "src/kit/InlineRows.tsx": "974ac31d kit",
-  "src/kit/Inspector.tsx": "bf781343 kit",
+  "src/kit/ImportDialog.tsx": "b6d6a955 kit",
+  "src/kit/InlineRows.tsx": "d0cf7710 kit",
+  "src/kit/Inspector.tsx": "7dc8e92d kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/MergeDialog.tsx": "86489966 kit",
-  "src/kit/ModelForm.tsx": "83b19d13 kit",
+  "src/kit/ModelForm.tsx": "5694063c kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
-  "src/kit/SelectionBar.tsx": "2dd367b2 kit",
+  "src/kit/SelectionBar.tsx": "a089f4d7 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
-  "src/kit/Trash.tsx": "8c78795d kit",
-  "src/kit/Users.tsx": "4b9863a4 kit",
+  "src/kit/Trash.tsx": "46c42240 kit",
+  "src/kit/Users.tsx": "4956e1be kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "c4f4f617 kit",
@@ -68482,7 +68486,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
-  "src/kit/measure.ts": "7e0df630 kit",
+  "src/kit/measure.ts": "9255491e kit",
   "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
@@ -68490,7 +68494,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "5156ec71 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -68507,7 +68511,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "30c4cc16 kit",
+  "src/kit/words/en.ts": "d39888e7 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "a5f24452 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -68549,9 +68553,9 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/team/index.tsx": "6349287f generated",
   "src/routes/team/trash.tsx": "bbce40d6 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "c51fa8c3 kit",
+  "src/styles.css": "ac6e6430 kit",
   "src/theme.css": "5c5fc6bd generated",
-  "tests/smoke.spec.ts": "8e5d220f generated",
+  "tests/smoke.spec.ts": "01561509 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -79477,7 +79481,7 @@ async function signIn(page: Page, role: string) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
       await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
       clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
@@ -79598,7 +79602,7 @@ function codeFor(address: string): string | undefined {
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
@@ -79616,13 +79620,13 @@ test("signing in with a code from the outbox", async ({ page }) => {
       if (attempt === 3) throw error;
     }
   }
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });
 "
@@ -79949,7 +79953,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/AppLink.tsx": "841a9af0 kit",
   "src/kit/AppShell.tsx": "33aa2ef6 kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
-  "src/kit/Ask.tsx": "4f5e2eca kit",
+  "src/kit/Ask.tsx": "906d884c kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
   "src/kit/Combobox.tsx": "e0819eef kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
@@ -79957,24 +79961,24 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/Dashboard.tsx": "14f2b8a6 kit",
   "src/kit/Document.tsx": "697cd7bc kit",
   "src/kit/FieldInput.tsx": "e8f24abe kit",
-  "src/kit/FileInput.tsx": "879d1999 kit",
+  "src/kit/FileInput.tsx": "c64815c1 kit",
   "src/kit/Filters.tsx": "be95d9ee kit",
-  "src/kit/ImportDialog.tsx": "354b2035 kit",
-  "src/kit/InlineRows.tsx": "974ac31d kit",
-  "src/kit/Inspector.tsx": "bf781343 kit",
+  "src/kit/ImportDialog.tsx": "b6d6a955 kit",
+  "src/kit/InlineRows.tsx": "d0cf7710 kit",
+  "src/kit/Inspector.tsx": "7dc8e92d kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
-  "src/kit/ModelForm.tsx": "83b19d13 kit",
+  "src/kit/ModelForm.tsx": "5694063c kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Onboarding.tsx": "b68216f0 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
-  "src/kit/PictureInput.tsx": "3d24d820 kit",
+  "src/kit/PictureInput.tsx": "258cb2d8 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
-  "src/kit/SelectionBar.tsx": "2dd367b2 kit",
+  "src/kit/SelectionBar.tsx": "a089f4d7 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
@@ -80013,7 +80017,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/live.server.ts": "481d4d49 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
-  "src/kit/measure.ts": "7e0df630 kit",
+  "src/kit/measure.ts": "9255491e kit",
   "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
@@ -80024,7 +80028,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "5156ec71 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -80043,7 +80047,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "30c4cc16 kit",
+  "src/kit/words/en.ts": "d39888e7 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "b135197f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -80084,9 +80088,9 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/sitemap[.]xml.ts": "5c8fa673 generated",
   "src/routes/welcome/index.tsx": "33815061 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "c51fa8c3 kit",
+  "src/styles.css": "ac6e6430 kit",
   "src/theme.css": "5c5fc6bd generated",
-  "tests/smoke.spec.ts": "a4ddbbfb generated",
+  "tests/smoke.spec.ts": "f5267721 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -88775,6 +88779,7 @@ import { auditLog, invitation, user } from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
 import { forgetInLog } from "#/kit/audit.server";
 import { outbox } from "#/kit/mail";
+import { w } from "#/kit/words";
 import { auth } from "#/lib/auth";
 import { pageAccess } from "#/generated/pages";
 import { invite, listUsers, removeUser, resendInvitation, ROLES, setRole, withdrawInvitation } from "./users.server";
@@ -88800,7 +88805,7 @@ test("an invited address signs up with the invited role, and the invitation is u
   expect(invited.link).toMatch(new RegExp(\`^\${ORIGIN}/sign-in\\\\?invite=[A-Za-z0-9_-]+$\`));
   const mail = outbox().at(-1);
   expect(outbox().length).toBe(before + 1);
-  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: "Invitation to Kiosken" });
+  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: w.invitationSubject("Kiosken") });
   expect(mail?.text).toContain(invited.link);
   const listed = await listUsers(admin, ORIGIN);
   expect(listed.invitations.map((i) => i.email)).toContain("users-test-invited@example.com");
@@ -92474,7 +92479,7 @@ async function signIn(page: Page, role: string) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
       await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
       clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
@@ -92588,7 +92593,7 @@ function codeFor(address: string): string | undefined {
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
@@ -92606,13 +92611,13 @@ test("signing in with a code from the outbox", async ({ page }) => {
       if (attempt === 3) throw error;
     }
   }
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });
 "
@@ -92961,7 +92966,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/use/stop.server.ts": "eb7ff757 generated",
   "src/generated/use/together.server.ts": "c7b1a180 generated",
   "src/generated/users.server.ts": "68623151 generated",
-  "src/generated/users.test.ts": "bbe41681 generated",
+  "src/generated/users.test.ts": "ab76eb69 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
@@ -92973,26 +92978,26 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/FieldInput.tsx": "e8f24abe kit",
-  "src/kit/FileInput.tsx": "879d1999 kit",
+  "src/kit/FileInput.tsx": "c64815c1 kit",
   "src/kit/Filters.tsx": "be95d9ee kit",
-  "src/kit/ImportDialog.tsx": "354b2035 kit",
-  "src/kit/InlineRows.tsx": "974ac31d kit",
+  "src/kit/ImportDialog.tsx": "b6d6a955 kit",
+  "src/kit/InlineRows.tsx": "d0cf7710 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
-  "src/kit/ModelForm.tsx": "83b19d13 kit",
+  "src/kit/ModelForm.tsx": "5694063c kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
-  "src/kit/OrderPage.tsx": "6b58f0ca kit",
+  "src/kit/OrderPage.tsx": "b9e45a41 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
-  "src/kit/PictureInput.tsx": "3d24d820 kit",
-  "src/kit/PushChoices.tsx": "c4014d3b kit",
+  "src/kit/PictureInput.tsx": "258cb2d8 kit",
+  "src/kit/PushChoices.tsx": "7bb69e0b kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
-  "src/kit/SelectionBar.tsx": "2dd367b2 kit",
+  "src/kit/SelectionBar.tsx": "a089f4d7 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
-  "src/kit/Users.tsx": "4b9863a4 kit",
+  "src/kit/Users.tsx": "4956e1be kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
@@ -93022,7 +93027,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/live.server.ts": "481d4d49 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
-  "src/kit/measure.ts": "7e0df630 kit",
+  "src/kit/measure.ts": "9255491e kit",
   "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
@@ -93037,7 +93042,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/push-crypto.server.ts": "5d88f4a0 kit",
   "src/kit/push.server.ts": "38f4b235 kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "5156ec71 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/sequence.server.ts": "89a0dd0d kit",
@@ -93051,7 +93056,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "30c4cc16 kit",
+  "src/kit/words/en.ts": "d39888e7 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "75666ed2 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -93096,9 +93101,9 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/team/index.tsx": "d0aa5bca generated",
   "src/routes/where/index.tsx": "7e80c6dc generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "c51fa8c3 kit",
+  "src/styles.css": "ac6e6430 kit",
   "src/theme.css": "5c5fc6bd generated",
-  "tests/smoke.spec.ts": "56fa5a9f generated",
+  "tests/smoke.spec.ts": "d89ed0dd generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -98653,7 +98658,7 @@ async function signIn(page: Page, role: string) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
       await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
       clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
@@ -98751,7 +98756,7 @@ function codeFor(address: string): string | undefined {
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
@@ -98769,13 +98774,13 @@ test("signing in with a code from the outbox", async ({ page }) => {
       if (attempt === 3) throw error;
     }
   }
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });
 "
@@ -99040,29 +99045,29 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/AppLink.tsx": "841a9af0 kit",
   "src/kit/AppShell.tsx": "33aa2ef6 kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
-  "src/kit/Ask.tsx": "4f5e2eca kit",
+  "src/kit/Ask.tsx": "906d884c kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
   "src/kit/Combobox.tsx": "e0819eef kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/ContactOwner.tsx": "2b0df15c kit",
   "src/kit/FieldInput.tsx": "e8f24abe kit",
-  "src/kit/FileInput.tsx": "879d1999 kit",
+  "src/kit/FileInput.tsx": "c64815c1 kit",
   "src/kit/Filters.tsx": "be95d9ee kit",
-  "src/kit/ImportDialog.tsx": "354b2035 kit",
-  "src/kit/InlineRows.tsx": "974ac31d kit",
-  "src/kit/Inspector.tsx": "bf781343 kit",
+  "src/kit/ImportDialog.tsx": "b6d6a955 kit",
+  "src/kit/InlineRows.tsx": "d0cf7710 kit",
+  "src/kit/Inspector.tsx": "7dc8e92d kit",
   "src/kit/Landing.tsx": "82a51194 kit",
-  "src/kit/ModelForm.tsx": "83b19d13 kit",
+  "src/kit/ModelForm.tsx": "5694063c kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
-  "src/kit/PictureInput.tsx": "3d24d820 kit",
+  "src/kit/PictureInput.tsx": "258cb2d8 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/Review.tsx": "3dc198b3 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
-  "src/kit/SelectionBar.tsx": "2dd367b2 kit",
+  "src/kit/SelectionBar.tsx": "a089f4d7 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
@@ -99099,7 +99104,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
-  "src/kit/measure.ts": "7e0df630 kit",
+  "src/kit/measure.ts": "9255491e kit",
   "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
@@ -99108,7 +99113,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "5156ec71 kit",
   "src/kit/review-mail.server.ts": "653c32e5 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
@@ -99127,7 +99132,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "30c4cc16 kit",
+  "src/kit/words/en.ts": "d39888e7 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f87d436f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -99167,9 +99172,9 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/sitemap[.]xml.ts": "abb491ed generated",
   "src/routes/welcome/index.tsx": "77a187a4 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "c51fa8c3 kit",
+  "src/styles.css": "ac6e6430 kit",
   "src/theme.css": "5c5fc6bd generated",
-  "tests/smoke.spec.ts": "a5fd9026 generated",
+  "tests/smoke.spec.ts": "3c810b32 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -104124,6 +104129,7 @@ import { auditLog, invitation, user } from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
 import { forgetInLog } from "#/kit/audit.server";
 import { outbox } from "#/kit/mail";
+import { w } from "#/kit/words";
 import { auth } from "#/lib/auth";
 import { pageAccess } from "#/generated/pages";
 import { invite, listUsers, removeUser, resendInvitation, ROLES, setRole, withdrawInvitation } from "./users.server";
@@ -104149,7 +104155,7 @@ test("an invited address signs up with the invited role, and the invitation is u
   expect(invited.link).toMatch(new RegExp(\`^\${ORIGIN}/sign-in\\\\?invite=[A-Za-z0-9_-]+$\`));
   const mail = outbox().at(-1);
   expect(outbox().length).toBe(before + 1);
-  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: "Invitation to Fairweather Painters" });
+  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: w.invitationSubject("Fairweather Painters") });
   expect(mail?.text).toContain(invited.link);
   const listed = await listUsers(admin, ORIGIN);
   expect(listed.invitations.map((i) => i.email)).toContain("users-test-invited@example.com");
@@ -106950,7 +106956,7 @@ async function signIn(page: Page, role: string) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
       await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
       clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
@@ -107051,7 +107057,7 @@ function codeFor(address: string): string | undefined {
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
@@ -107069,13 +107075,13 @@ test("signing in with a code from the outbox", async ({ page }) => {
       if (attempt === 3) throw error;
     }
   }
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });
 "
@@ -107364,7 +107370,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/use/job.server.ts": "e10821b2 generated",
   "src/generated/use/together.server.ts": "755d886f generated",
   "src/generated/users.server.ts": "c2757d41 generated",
-  "src/generated/users.test.ts": "cce68f5b generated",
+  "src/generated/users.test.ts": "b3d4acf9 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
@@ -107378,25 +107384,25 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/ContactOwner.tsx": "2b0df15c kit",
   "src/kit/Dashboard.tsx": "14f2b8a6 kit",
   "src/kit/FieldInput.tsx": "e8f24abe kit",
-  "src/kit/FileInput.tsx": "879d1999 kit",
+  "src/kit/FileInput.tsx": "c64815c1 kit",
   "src/kit/Filters.tsx": "be95d9ee kit",
-  "src/kit/ImportDialog.tsx": "354b2035 kit",
-  "src/kit/InlineRows.tsx": "974ac31d kit",
+  "src/kit/ImportDialog.tsx": "b6d6a955 kit",
+  "src/kit/InlineRows.tsx": "d0cf7710 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
-  "src/kit/ModelForm.tsx": "83b19d13 kit",
+  "src/kit/ModelForm.tsx": "5694063c kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
-  "src/kit/PictureInput.tsx": "3d24d820 kit",
+  "src/kit/PictureInput.tsx": "258cb2d8 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
-  "src/kit/SelectionBar.tsx": "2dd367b2 kit",
+  "src/kit/SelectionBar.tsx": "a089f4d7 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
-  "src/kit/Users.tsx": "4b9863a4 kit",
+  "src/kit/Users.tsx": "4956e1be kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "c4f4f617 kit",
@@ -107428,7 +107434,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/live.server.ts": "481d4d49 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
-  "src/kit/measure.ts": "7e0df630 kit",
+  "src/kit/measure.ts": "9255491e kit",
   "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
@@ -107439,7 +107445,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "5156ec71 kit",
   "src/kit/reply-to.test.ts": "9a55dda8 kit",
   "src/kit/reply-to.ts": "0a272d05 kit",
   "src/kit/search.ts": "080eb55b kit",
@@ -107454,7 +107460,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "30c4cc16 kit",
+  "src/kit/words/en.ts": "d39888e7 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "99098064 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -107493,9 +107499,9 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/team/activity.tsx": "1dd280c5 generated",
   "src/routes/team/index.tsx": "a6bc2c30 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "c51fa8c3 kit",
+  "src/styles.css": "ac6e6430 kit",
   "src/theme.css": "5c5fc6bd generated",
-  "tests/smoke.spec.ts": "542bac0a generated",
+  "tests/smoke.spec.ts": "d162a40e generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -108813,10 +108819,10 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/FieldInput.tsx": "e8f24abe kit",
-  "src/kit/ImportDialog.tsx": "354b2035 kit",
-  "src/kit/InlineRows.tsx": "974ac31d kit",
+  "src/kit/ImportDialog.tsx": "b6d6a955 kit",
+  "src/kit/InlineRows.tsx": "d0cf7710 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
-  "src/kit/ModelForm.tsx": "83b19d13 kit",
+  "src/kit/ModelForm.tsx": "5694063c kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -108848,7 +108854,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
-  "src/kit/measure.ts": "7e0df630 kit",
+  "src/kit/measure.ts": "9255491e kit",
   "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
@@ -108856,7 +108862,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "5156ec71 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -108866,7 +108872,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "30c4cc16 kit",
+  "src/kit/words/en.ts": "d39888e7 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "481d8250 generated",
@@ -108885,7 +108891,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/routes/sample/index.tsx": "2b0ef5ea generated",
   "src/routes/sitemap[.]xml.ts": "50b9a783 generated",
   "src/start.ts": "eeabe564 kit",
-  "src/styles.css": "c51fa8c3 kit",
+  "src/styles.css": "ac6e6430 kit",
   "src/theme.css": "5c5fc6bd generated",
   "tests/smoke.spec.ts": "2b88b7a9 generated",
   "tsconfig.json": "25003fc4 kit",
@@ -113214,7 +113220,7 @@ async function signIn(page: Page, role: string) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
       await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
       clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
@@ -113284,7 +113290,7 @@ function codeFor(address: string): string | undefined {
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
@@ -113302,13 +113308,13 @@ test("signing in with a code from the outbox", async ({ page }) => {
       if (attempt === 3) throw error;
     }
   }
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });
 "
@@ -113558,27 +113564,27 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/AppLink.tsx": "841a9af0 kit",
   "src/kit/AppShell.tsx": "33aa2ef6 kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
-  "src/kit/Ask.tsx": "4f5e2eca kit",
+  "src/kit/Ask.tsx": "906d884c kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
   "src/kit/Combobox.tsx": "e0819eef kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/FieldInput.tsx": "e8f24abe kit",
-  "src/kit/FileInput.tsx": "879d1999 kit",
+  "src/kit/FileInput.tsx": "c64815c1 kit",
   "src/kit/Filters.tsx": "be95d9ee kit",
-  "src/kit/ImportDialog.tsx": "354b2035 kit",
-  "src/kit/InlineRows.tsx": "974ac31d kit",
-  "src/kit/Inspector.tsx": "bf781343 kit",
+  "src/kit/ImportDialog.tsx": "b6d6a955 kit",
+  "src/kit/InlineRows.tsx": "d0cf7710 kit",
+  "src/kit/Inspector.tsx": "7dc8e92d kit",
   "src/kit/Landing.tsx": "82a51194 kit",
-  "src/kit/ModelForm.tsx": "83b19d13 kit",
+  "src/kit/ModelForm.tsx": "5694063c kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
-  "src/kit/PictureInput.tsx": "3d24d820 kit",
+  "src/kit/PictureInput.tsx": "258cb2d8 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
-  "src/kit/SelectionBar.tsx": "2dd367b2 kit",
+  "src/kit/SelectionBar.tsx": "a089f4d7 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
@@ -113613,7 +113619,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
-  "src/kit/measure.ts": "7e0df630 kit",
+  "src/kit/measure.ts": "9255491e kit",
   "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
@@ -113622,7 +113628,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "5156ec71 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -113640,7 +113646,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "30c4cc16 kit",
+  "src/kit/words/en.ts": "d39888e7 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "851ce62b generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -113672,9 +113678,9 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/routes/sign-in.tsx": "563d1820 generated",
   "src/routes/sitemap[.]xml.ts": "8c1882fb generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "c51fa8c3 kit",
+  "src/styles.css": "ac6e6430 kit",
   "src/theme.css": "5c5fc6bd generated",
-  "tests/smoke.spec.ts": "117de35c generated",
+  "tests/smoke.spec.ts": "4a462b74 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -118387,6 +118393,7 @@ import { auditLog, invitation, user } from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
 import { forgetInLog } from "#/kit/audit.server";
 import { outbox } from "#/kit/mail";
+import { w } from "#/kit/words";
 import { auth } from "#/lib/auth";
 import { pageAccess } from "#/generated/pages";
 import { invite, listUsers, removeUser, resendInvitation, ROLES, setRole, withdrawInvitation } from "./users.server";
@@ -118412,7 +118419,7 @@ test("an invited address signs up with the invited role, and the invitation is u
   expect(invited.link).toMatch(new RegExp(\`^\${ORIGIN}/sign-in\\\\?invite=[A-Za-z0-9_-]+$\`));
   const mail = outbox().at(-1);
   expect(outbox().length).toBe(before + 1);
-  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: "Invitation to Alder Quay" });
+  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: w.invitationSubject("Alder Quay") });
   expect(mail?.text).toContain(invited.link);
   const listed = await listUsers(admin, ORIGIN);
   expect(listed.invitations.map((i) => i.email)).toContain("users-test-invited@example.com");
@@ -121607,7 +121614,7 @@ async function signIn(page: Page, role: string) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
       await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
       clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
@@ -121725,7 +121732,7 @@ function codeFor(address: string): string | undefined {
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
@@ -121743,13 +121750,13 @@ test("signing in with a code from the outbox", async ({ page }) => {
       if (attempt === 3) throw error;
     }
   }
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });
 "
@@ -122014,7 +122021,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/use/together.server.ts": "1bca6022 generated",
   "src/generated/use/venue.server.ts": "87dfb2f2 generated",
   "src/generated/users.server.ts": "2576458a generated",
-  "src/generated/users.test.ts": "991a5259 generated",
+  "src/generated/users.test.ts": "7be2015f generated",
   "src/generated/venue.schema.ts": "14b2684a generated",
   "src/generated/venue.server.ts": "5c2d0fa1 generated",
   "src/generated/venue.ts": "e846e54f generated",
@@ -122030,20 +122037,20 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/FieldInput.tsx": "e8f24abe kit",
   "src/kit/Filters.tsx": "be95d9ee kit",
-  "src/kit/ImportDialog.tsx": "354b2035 kit",
-  "src/kit/InlineRows.tsx": "974ac31d kit",
+  "src/kit/ImportDialog.tsx": "b6d6a955 kit",
+  "src/kit/InlineRows.tsx": "d0cf7710 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
-  "src/kit/ModelForm.tsx": "83b19d13 kit",
+  "src/kit/ModelForm.tsx": "5694063c kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
-  "src/kit/SelectionBar.tsx": "2dd367b2 kit",
+  "src/kit/SelectionBar.tsx": "a089f4d7 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
-  "src/kit/Users.tsx": "4b9863a4 kit",
+  "src/kit/Users.tsx": "4956e1be kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
@@ -122070,7 +122077,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
-  "src/kit/measure.ts": "7e0df630 kit",
+  "src/kit/measure.ts": "9255491e kit",
   "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
@@ -122078,7 +122085,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "5156ec71 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -122089,7 +122096,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "30c4cc16 kit",
+  "src/kit/words/en.ts": "d39888e7 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "617e4fd1 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -122127,9 +122134,9 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/team/index.tsx": "9781ccd6 generated",
   "src/routes/venue/index.tsx": "5574d5f6 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "c51fa8c3 kit",
+  "src/styles.css": "ac6e6430 kit",
   "src/theme.css": "5c5fc6bd generated",
-  "tests/smoke.spec.ts": "bbdbe4ab generated",
+  "tests/smoke.spec.ts": "bf5e8c01 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -133240,6 +133247,7 @@ import { auditLog, invitation, user } from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
 import { forgetInLog } from "#/kit/audit.server";
 import { outbox } from "#/kit/mail";
+import { w } from "#/kit/words";
 import { auth } from "#/lib/auth";
 import { pageAccess } from "#/generated/pages";
 import { invite, listUsers, removeUser, resendInvitation, ROLES, setRole, withdrawInvitation } from "./users.server";
@@ -133265,7 +133273,7 @@ test("an invited address signs up with the invited role, and the invitation is u
   expect(invited.link).toMatch(new RegExp(\`^\${ORIGIN}/sign-in\\\\?invite=[A-Za-z0-9_-]+$\`));
   const mail = outbox().at(-1);
   expect(outbox().length).toBe(before + 1);
-  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: "Invitation to Northwind Status" });
+  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: w.invitationSubject("Northwind Status") });
   expect(mail?.text).toContain(invited.link);
   const listed = await listUsers(admin, ORIGIN);
   expect(listed.invitations.map((i) => i.email)).toContain("users-test-invited@example.com");
@@ -137363,7 +137371,7 @@ async function signIn(page: Page, role: string) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
       await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
       clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
@@ -137488,7 +137496,7 @@ function codeFor(address: string): string | undefined {
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
@@ -137506,13 +137514,13 @@ test("signing in with a code from the outbox", async ({ page }) => {
       if (attempt === 3) throw error;
     }
   }
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });
 "
@@ -137840,7 +137848,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/use/maintenance.server.ts": "050c81cd generated",
   "src/generated/use/together.server.ts": "bde0a7f7 generated",
   "src/generated/users.server.ts": "1ae9bc8b generated",
-  "src/generated/users.test.ts": "4e2119d0 generated",
+  "src/generated/users.test.ts": "6481f6f8 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
@@ -137849,7 +137857,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/AppShell.tsx": "33aa2ef6 kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Articles.tsx": "dc0a24cd kit",
-  "src/kit/Ask.tsx": "4f5e2eca kit",
+  "src/kit/Ask.tsx": "906d884c kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
   "src/kit/Combobox.tsx": "e0819eef kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
@@ -137857,25 +137865,25 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/Dashboard.tsx": "14f2b8a6 kit",
   "src/kit/FieldInput.tsx": "e8f24abe kit",
   "src/kit/Filters.tsx": "be95d9ee kit",
-  "src/kit/ImportDialog.tsx": "354b2035 kit",
-  "src/kit/InlineRows.tsx": "974ac31d kit",
-  "src/kit/Inspector.tsx": "bf781343 kit",
+  "src/kit/ImportDialog.tsx": "b6d6a955 kit",
+  "src/kit/InlineRows.tsx": "d0cf7710 kit",
+  "src/kit/Inspector.tsx": "7dc8e92d kit",
   "src/kit/Keys.tsx": "e5579ec3 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
-  "src/kit/ModelForm.tsx": "83b19d13 kit",
+  "src/kit/ModelForm.tsx": "5694063c kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
-  "src/kit/SelectionBar.tsx": "2dd367b2 kit",
+  "src/kit/SelectionBar.tsx": "a089f4d7 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
-  "src/kit/Users.tsx": "4b9863a4 kit",
+  "src/kit/Users.tsx": "4956e1be kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "c4f4f617 kit",
@@ -137910,7 +137918,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
   "src/kit/mcp.server.ts": "2e063918 kit",
-  "src/kit/measure.ts": "7e0df630 kit",
+  "src/kit/measure.ts": "9255491e kit",
   "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
@@ -137918,7 +137926,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/params.ts": "0a51b4e0 kit",
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "5156ec71 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -137935,7 +137943,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "30c4cc16 kit",
+  "src/kit/words/en.ts": "d39888e7 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "944abfcc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -137990,9 +137998,9 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/updates/index.tsx": "bb375f29 generated",
   "src/routes/updates/new.tsx": "ac78941b generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "c51fa8c3 kit",
+  "src/styles.css": "ac6e6430 kit",
   "src/theme.css": "5c5fc6bd generated",
-  "tests/smoke.spec.ts": "95f9fe70 generated",
+  "tests/smoke.spec.ts": "59e275c0 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -143884,6 +143892,7 @@ import { auditLog, invitation, user } from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
 import { forgetInLog } from "#/kit/audit.server";
 import { outbox } from "#/kit/mail";
+import { w } from "#/kit/words";
 import { auth } from "#/lib/auth";
 import { pageAccess } from "#/generated/pages";
 import { invite, listUsers, removeUser, resendInvitation, ROLES, setRole, withdrawInvitation } from "./users.server";
@@ -143909,7 +143918,7 @@ test("an invited address signs up with the invited role, and the invitation is u
   expect(invited.link).toMatch(new RegExp(\`^\${ORIGIN}/sign-in\\\\?invite=[A-Za-z0-9_-]+$\`));
   const mail = outbox().at(-1);
   expect(outbox().length).toBe(before + 1);
-  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: "Invitation to Harbour Support" });
+  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: w.invitationSubject("Harbour Support") });
   expect(mail?.text).toContain(invited.link);
   const listed = await listUsers(admin, ORIGIN);
   expect(listed.invitations.map((i) => i.email)).toContain("users-test-invited@example.com");
@@ -146554,7 +146563,7 @@ async function signIn(page: Page, role: string) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
       await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
       clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
@@ -146635,7 +146644,7 @@ function codeFor(address: string): string | undefined {
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
@@ -146653,13 +146662,13 @@ test("signing in with a code from the outbox", async ({ page }) => {
       if (attempt === 3) throw error;
     }
   }
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });
 "
@@ -146942,7 +146951,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/use/together.server.ts": "b446c2f7 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/generated/users.server.ts": "3680833f generated",
-  "src/generated/users.test.ts": "a153d273 generated",
+  "src/generated/users.test.ts": "606fe125 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
@@ -146950,31 +146959,31 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/AppLink.tsx": "841a9af0 kit",
   "src/kit/AppShell.tsx": "33aa2ef6 kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
-  "src/kit/Ask.tsx": "4f5e2eca kit",
+  "src/kit/Ask.tsx": "906d884c kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
   "src/kit/Combobox.tsx": "e0819eef kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/FieldInput.tsx": "e8f24abe kit",
-  "src/kit/FileInput.tsx": "879d1999 kit",
+  "src/kit/FileInput.tsx": "c64815c1 kit",
   "src/kit/Filters.tsx": "be95d9ee kit",
-  "src/kit/ImportDialog.tsx": "354b2035 kit",
-  "src/kit/InlineRows.tsx": "974ac31d kit",
-  "src/kit/Inspector.tsx": "bf781343 kit",
+  "src/kit/ImportDialog.tsx": "b6d6a955 kit",
+  "src/kit/InlineRows.tsx": "d0cf7710 kit",
+  "src/kit/Inspector.tsx": "7dc8e92d kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
-  "src/kit/ModelForm.tsx": "83b19d13 kit",
+  "src/kit/ModelForm.tsx": "5694063c kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
-  "src/kit/PictureInput.tsx": "3d24d820 kit",
+  "src/kit/PictureInput.tsx": "258cb2d8 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
-  "src/kit/SelectionBar.tsx": "2dd367b2 kit",
+  "src/kit/SelectionBar.tsx": "a089f4d7 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
-  "src/kit/Users.tsx": "4b9863a4 kit",
+  "src/kit/Users.tsx": "4956e1be kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
@@ -147008,7 +147017,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/live.server.ts": "481d4d49 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
-  "src/kit/measure.ts": "7e0df630 kit",
+  "src/kit/measure.ts": "9255491e kit",
   "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
@@ -147019,7 +147028,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "5156ec71 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
@@ -147038,7 +147047,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "30c4cc16 kit",
+  "src/kit/words/en.ts": "d39888e7 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "eb1c3b3c generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -147073,9 +147082,9 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/team/activity.tsx": "3df01b84 generated",
   "src/routes/team/index.tsx": "b9305ec9 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "c51fa8c3 kit",
+  "src/styles.css": "ac6e6430 kit",
   "src/theme.css": "5c5fc6bd generated",
-  "tests/smoke.spec.ts": "dea679ed generated",
+  "tests/smoke.spec.ts": "3b0b601f generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -175088,6 +175097,7 @@ import { auditLog, invitation, user } from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
 import { forgetInLog } from "#/kit/audit.server";
 import { outbox } from "#/kit/mail";
+import { w } from "#/kit/words";
 import { auth } from "#/lib/auth";
 import { pageAccess } from "#/generated/pages";
 import { invite, listUsers, removeUser, resendInvitation, ROLES, setRole, withdrawInvitation } from "./users.server";
@@ -175113,7 +175123,7 @@ test("an invited address signs up with the invited role, and the invitation is u
   expect(invited.link).toMatch(new RegExp(\`^\${ORIGIN}/sign-in\\\\?invite=[A-Za-z0-9_-]+$\`));
   const mail = outbox().at(-1);
   expect(outbox().length).toBe(before + 1);
-  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: "Invitation to Fallowglass Workshop" });
+  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: w.invitationSubject("Fallowglass Workshop") });
   expect(mail?.text).toContain(invited.link);
   const listed = await listUsers(admin, ORIGIN);
   expect(listed.invitations.map((i) => i.email)).toContain("users-test-invited@example.com");
@@ -187412,7 +187422,7 @@ async function signIn(page: Page, role: string) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
       await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
       clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
@@ -187723,7 +187733,7 @@ function codeFor(address: string): string | undefined {
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
@@ -187741,13 +187751,13 @@ test("signing in with a code from the outbox", async ({ page }) => {
       if (attempt === 3) throw error;
     }
   }
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });
 "
@@ -188363,7 +188373,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/use/together.server.ts": "4a2ef53d generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/generated/users.server.ts": "daa481b1 generated",
-  "src/generated/users.test.ts": "f52d6da9 generated",
+  "src/generated/users.test.ts": "b6c9c34b generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
@@ -188372,7 +188382,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/AppShell.tsx": "33aa2ef6 kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Articles.tsx": "dc0a24cd kit",
-  "src/kit/Ask.tsx": "4f5e2eca kit",
+  "src/kit/Ask.tsx": "906d884c kit",
   "src/kit/Calculator.tsx": "590a4703 kit",
   "src/kit/Calendar.tsx": "3a9fcd5b kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
@@ -188383,40 +188393,40 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/Document.tsx": "697cd7bc kit",
   "src/kit/FakeCheckout.tsx": "7a713fd7 kit",
   "src/kit/FieldInput.tsx": "e8f24abe kit",
-  "src/kit/FileInput.tsx": "879d1999 kit",
+  "src/kit/FileInput.tsx": "c64815c1 kit",
   "src/kit/Filters.tsx": "be95d9ee kit",
-  "src/kit/ImportDialog.tsx": "354b2035 kit",
-  "src/kit/InlineRows.tsx": "974ac31d kit",
-  "src/kit/Inspector.tsx": "bf781343 kit",
+  "src/kit/ImportDialog.tsx": "b6d6a955 kit",
+  "src/kit/InlineRows.tsx": "d0cf7710 kit",
+  "src/kit/Inspector.tsx": "7dc8e92d kit",
   "src/kit/Keys.tsx": "e5579ec3 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
-  "src/kit/ModelForm.tsx": "83b19d13 kit",
+  "src/kit/ModelForm.tsx": "5694063c kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Onboarding.tsx": "b68216f0 kit",
-  "src/kit/OrderPage.tsx": "6b58f0ca kit",
+  "src/kit/OrderPage.tsx": "b9e45a41 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
-  "src/kit/PaymentBack.tsx": "c7b2ef2c kit",
-  "src/kit/PaymentsPage.tsx": "2876f059 kit",
+  "src/kit/PaymentBack.tsx": "4212f72e kit",
+  "src/kit/PaymentsPage.tsx": "0e310ba9 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
-  "src/kit/PictureInput.tsx": "3d24d820 kit",
-  "src/kit/RecordPayments.tsx": "8b426ac8 kit",
+  "src/kit/PictureInput.tsx": "258cb2d8 kit",
+  "src/kit/RecordPayments.tsx": "cdcf7c10 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
-  "src/kit/Reserve.tsx": "9f736718 kit",
+  "src/kit/Reserve.tsx": "c648d718 kit",
   "src/kit/Review.tsx": "3dc198b3 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
-  "src/kit/SelectionBar.tsx": "2dd367b2 kit",
+  "src/kit/SelectionBar.tsx": "a089f4d7 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Slots.tsx": "f0b425c0 kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/SoundInput.tsx": "8ae69391 kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
-  "src/kit/Trash.tsx": "8c78795d kit",
-  "src/kit/Users.tsx": "4b9863a4 kit",
+  "src/kit/Trash.tsx": "46c42240 kit",
+  "src/kit/Users.tsx": "4956e1be kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "c4f4f617 kit",
@@ -188455,7 +188465,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
   "src/kit/mcp.server.ts": "2e063918 kit",
-  "src/kit/measure.ts": "7e0df630 kit",
+  "src/kit/measure.ts": "9255491e kit",
   "src/kit/model.ts": "3ad0b899 kit",
   "src/kit/now.ts": "5ea87828 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
@@ -188468,7 +188478,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/people-match.ts": "09a0f7dc kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
-  "src/kit/refusal.ts": "abb77a43 kit",
+  "src/kit/refusal.ts": "5156ec71 kit",
   "src/kit/review-mail.server.ts": "653c32e5 kit",
   "src/kit/search.ts": "080eb55b kit",
   "src/kit/security.ts": "b6f52acc kit",
@@ -188490,7 +188500,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "30c4cc16 kit",
+  "src/kit/words/en.ts": "d39888e7 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "cca83dfb generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -188633,9 +188643,9 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/workshop-data/sessions/index.tsx": "11bceb66 generated",
   "src/routes/workshop-data/sessions/new.tsx": "a2c81174 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "c51fa8c3 kit",
+  "src/styles.css": "ac6e6430 kit",
   "src/theme.css": "5c5fc6bd generated",
-  "tests/smoke.spec.ts": "a5300f26 generated",
+  "tests/smoke.spec.ts": "d38294c2 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",

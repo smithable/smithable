@@ -142,6 +142,53 @@ test("without records of its own the project is refused too: a published app may
   expect(place(live)).toEqual({ place: "Hall" });
 });
 
+const REQUIRED: [string, string][] = [
+  ["a text", "floor: string!"],
+  ["a reference", "part: Part!"],
+  // The app's code gives this default, the database has none.
+  ["a date and time with a default", "seenAt: datetime! = NOW()"],
+];
+test.each(REQUIRED)(
+  "%s put in as required by hand: generate names addField and writes nothing",
+  async (_, field) => {
+    const dir = project(SPEC.replace("place: string", `place: string\n      ${field}`));
+    const io = captureIo();
+    expect(await generate(dir, io, { tools: true, force: false })).toBe(1);
+    expect(io.stderr).toContain(`smithable op addField Fault ${field.split(":")[0]} <type>`);
+    untouched(dir);
+  },
+);
+
+test("a required field with no default is asked about while the records are only in a published app", async () => {
+  const dir = project(SPEC);
+  const live = tempDir("smithable-hand-edits-live-");
+  renameSync(join(dir, "data"), join(live, "data"));
+  const add = async (type: string, yes = false) => {
+    const io = captureIo();
+    let asked = 0;
+    const flags = { yes, projectCheck: () => ++asked < 2 };
+    const args = { model: "Fault", field: "floor", type };
+    expect(await runOperation(dir, io, "addField", args, flags)).toBe(1);
+    return io.stderr;
+  };
+  const said = await add("string!");
+  expect(said).toContain("If a published app already has faults, they have no value for it");
+  expect(said).toContain("Fault.floor is required and has no default.");
+  expect(said).toContain("--yes");
+  // A default worked out as a record is made gives the ones already there nothing.
+  const late = await add("datetime! = NOW()");
+  expect(late).toContain(
+    "worked out as a record is made, does not reach the records already there",
+  );
+  expect(late).toContain("give it a fixed default");
+  // Said yes to, optional, or with a default: on to the writing, where this test stops it.
+  expect(await add("string!", true)).toContain("before this request could write");
+  expect(await add("string")).toContain("before this request could write");
+  expect(await add("string! = ground")).toContain("before this request could write");
+  expect(git(dir, ["status", "--porcelain"]).out.trim()).toBe("");
+  expect(place(live)).toEqual({ place: "Hall" });
+});
+
 test("the way back is open: an operation that puts the old name in again, and no rename", async () => {
   const dir = project(REMOVED);
   const io = captureIo();
@@ -166,7 +213,10 @@ test("what the spec still has, what is new, and a project without a migration ar
   expect(models(same)).toHaveLength(2);
   expect(handEdits(same, models(same))).toBeUndefined();
   const more = project(
-    SPEC.replace("      place: string\n", "      place: string\n      note: text\n"),
+    SPEC.replace(
+      "      place: string\n",
+      "      place: string\n      note: text\n      state: string! = open\n",
+    ),
   );
   expect(handEdits(more, models(more))).toBeUndefined();
   const fresh = tempDir("smithable-hand-edits-");
