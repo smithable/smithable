@@ -138,7 +138,7 @@ export function timersModule(ir: SpecIR, t: Texts): string {
       db.transaction((tx) => {${lists
         .map(
           (o) => `
-        listMail(tx, ${JSON.stringify(o.name)}, ${camel(o.name)}, due.slice(0, 10));`,
+        listMail(tx, ${JSON.stringify(o.name)}, ${listName(o)}, due.slice(0, 10));`,
         )
         .join("")}
       });`
@@ -576,6 +576,9 @@ ${steps.join("\n")}
 `;
 }
 
+/** A list mail's records in the written code: with "_", which no name in the spec may have. */
+const listName = (o: OutgoingIR) => `mail_${camel(o.name)}`;
+
 /**
  * One list mail's run inside its timer's attempt: the records of the entry's `list`, read as the app,
  * for the transaction that queues the mail.
@@ -589,7 +592,7 @@ function listRun(
   drizzle: Set<string>,
 ): string {
   const list = o.list as OutgoingListIR;
-  const name = camel(o.name);
+  const name = listName(o);
   if (list.query) {
     use(`#/custom/queries/${kebab(list.query)}`, list.query);
     use("#/kit/caller.server", "asCaller");
@@ -621,7 +624,7 @@ function listRun(
   const far = tableRef(target);
   for (const name of ["inArray", ...(target.trash ? ["and", "isNull"] : [])]) drizzle.add(name);
   const key = dataKey(ref);
-  const at = `${name}At`;
+  const at = `${name}_at`;
   return `
       const ${at} = new Map(db.select({ id: ${far}.id, at: ${far}.${second} }).from(${far}).where(${target.trash ? `and(${inside(target, second)}, isNull(${far}.deletedAt))` : inside(target, second)}).all().map((r) => [r.id, r.at]));
       const ${name} = (await ${n.data}.list(as(${JSON.stringify(timer)}), inArray(${tableRef(model)}.${key}, [...${at}.keys()]))).sort((a, b) => earlier(${at}.get(a.${key} as number), ${at}.get(b.${key} as number)));`;

@@ -8,6 +8,7 @@ import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { instantText, moneyText } from "./format";
 import { refusalText } from "./refusal";
+import { useTextZone } from "./text-zone";
 import { w } from "./words";
 
 export interface RecordPaymentsShown {
@@ -43,6 +44,7 @@ export function RecordPayments({
 }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
+  const zone = useTextZone(timeZone);
   const { lines, pay: offer } = payments;
   if (!lines.length && !offer) return null;
   const run = async (work: () => Promise<void>) => {
@@ -90,7 +92,7 @@ export function RecordPayments({
             >
               <span className="tabular-nums">{moneyText(p.amount, p.currency)}</span>
               <span>{w.paymentStatus(p.status)}</span>
-              <span className="text-sm text-muted-foreground">{instantText(p.at, timeZone)}</span>
+              <span className="text-sm text-muted-foreground">{instantText(p.at, zone)}</span>
               {p.reference && <span className="text-xs text-muted-foreground">{p.reference}</span>}
               {p.note && <span className="text-sm text-destructive">{p.note}</span>}
               {p.refundable && (

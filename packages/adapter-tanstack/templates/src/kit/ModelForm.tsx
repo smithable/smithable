@@ -28,6 +28,7 @@ import { PictureDialog } from "./PictureDialog";
 import { problemText, refusalText, wrongFields } from "./refusal";
 import { WINDOW_FIELDS, windowLine } from "./show-window";
 import { type InUse, inUseFacts, TogetherDialog } from "./Together";
+import { InTextZone } from "./text-zone";
 import { w } from "./words";
 
 /**
@@ -258,7 +259,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
     }
     // The first field to fix gets the focus; the summary over the form is read out.
     const first = wrong[0];
-    if (first) document.getElementById(`${formId}field-${first}`)?.focus();
+    if (first) focusField(`${formId}field-${first}`);
   }
 
   async function save(values: z.output<S>) {
@@ -348,7 +349,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
       const first = Object.keys(wrong)[0];
       if (first) {
         setErrors((before) => ({ ...before, ...wrong }));
-        document.getElementById(`${formId}field-${first}`)?.focus();
+        focusField(`${formId}field-${first}`);
       }
       return false;
     } finally {
@@ -428,14 +429,20 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
           </Label>
         )}
         {settled && initial ? (
-          <div id={id}>{shown(ui, field, { ...initial, ...computed }, app)}</div>
+          <div id={id}>
+            <InTextZone app={app}>
+              {(app) => shown(ui, field, { ...initial, ...computed }, app)}
+            </InTextZone>
+          </div>
         ) : field.computed ? (
           <p
             id={id}
             className="flex min-h-control items-center gap-2 rounded-md bg-muted px-3 text-sm font-semibold tabular-nums"
           >
             <Calculator aria-hidden className="size-5 text-muted-foreground" />
-            {formatValue(field, computed[field.name], app)}
+            <InTextZone app={app}>
+              {(app) => formatValue(field, computed[field.name], app)}
+            </InTextZone>
             <span className="sr-only">{w.calculated}</span>
           </p>
         ) : fixed?.includes(field.name) || locked(field) ? (
@@ -572,7 +579,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
                           field.kind === "money" && "text-xl font-semibold tabular-nums",
                         )}
                       >
-                        {shown(ui, field, record, app)}
+                        <InTextZone app={app}>{(app) => shown(ui, field, record, app)}</InTextZone>
                       </dd>
                     </div>
                   ))}
@@ -634,7 +641,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
                       className="underline"
                       onClick={(event) => {
                         event.preventDefault();
-                        document.getElementById(`${formId}field-${f.name}`)?.focus();
+                        focusField(`${formId}field-${f.name}`);
                       }}
                     >
                       {f.label}
@@ -665,15 +672,19 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
               </div>
               {group.window && (
                 <p data-part="window-line" className="text-sm text-muted-foreground">
-                  {windowLine(
-                    ...(WINDOW_FIELDS.map((name) => {
-                      const field = group.fields.find((x) => x.name === name);
-                      return field
-                        ? (fromInput(field, inputs[name] ?? "", app.timeZone) as Date | null)
-                        : null;
-                    }) as [Date | null, Date | null]),
-                    app.timeZone,
-                  )}
+                  <InTextZone app={app}>
+                    {(shownIn) =>
+                      windowLine(
+                        ...(WINDOW_FIELDS.map((name) => {
+                          const field = group.fields.find((x) => x.name === name);
+                          return field
+                            ? (fromInput(field, inputs[name] ?? "", app.timeZone) as Date | null)
+                            : null;
+                        }) as [Date | null, Date | null]),
+                        shownIn.timeZone,
+                      )
+                    }
+                  </InTextZone>
                 </p>
               )}
             </div>
@@ -683,7 +694,11 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
               <p className="text-sm font-medium" data-part="label">
                 {field.label}
               </p>
-              <div>{shown(all, field, { ...initial, ...computed }, app)}</div>
+              <div>
+                <InTextZone app={app}>
+                  {(app) => shown(all, field, { ...initial, ...computed }, app)}
+                </InTextZone>
+              </div>
             </div>
           ))}
         </fieldset>
@@ -827,6 +842,14 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
       </form>
     </Card>
   );
+}
+
+/** Puts the focus on a field: its control, or the first one in a field of several (radio buttons, free times). */
+function focusField(id: string) {
+  const field = document.getElementById(id);
+  const control = "a[href], button, input, select, textarea";
+  const first = field?.matches(control) ? field : field?.querySelector<HTMLElement>(control);
+  (first ?? field)?.focus();
 }
 
 /** Leaving a form with edits not saved: stay (the default, Escape) or leave without them. */

@@ -192,6 +192,7 @@ export function Users({
         variant="outline"
         size="sm"
         className="border-destructive text-destructive"
+        aria-description={[u.name, u.email].filter(Boolean).join(", ")}
         disabled={busy}
         onClick={() => {
           setRemoving(u);
@@ -222,6 +223,7 @@ export function Users({
           type="button"
           variant="outline"
           size="sm"
+          aria-description={i.email}
           disabled={busy || expired(i)}
           onClick={() => copy(i.link)}
         >
@@ -231,6 +233,7 @@ export function Users({
           type="button"
           variant="outline"
           size="sm"
+          aria-description={i.email}
           disabled={busy}
           onClick={() => {
             let kept = false;
@@ -248,6 +251,7 @@ export function Users({
           type="button"
           variant="outline"
           size="sm"
+          aria-description={i.email}
           disabled={busy}
           onClick={() => run(() => onWithdraw(i.id))}
         >
