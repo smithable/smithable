@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { applyOperation, type ProjectFiles } from "./apply.js";
+import type { Diagnostic } from "./diagnostics.js";
 
 const spec = `smithable: 0.1
 app: { name: Bills }
@@ -32,6 +33,9 @@ const CLIENT = "  Client:\n    fields: { name: string!, email: email, note: stri
 const USED =
   "Client is still used by Invoice.client, the action addNote, the page clients and the role sales in smithable.auth.yml.";
 
+const lineOf = (text: string, part: string) =>
+  text.split("\n").findIndex((l) => l.includes(part)) + 1;
+
 /** The refusal of an edit; an edit that goes through fails the test. */
 function refused(given: ProjectFiles, args: Record<string, unknown>) {
   const result = applyOperation(given, "editSpec", args);
@@ -51,12 +55,15 @@ test("a kind taken out while it is used is refused once, with everything that us
       hint: "Change or remove those first, or keep Client.",
       file: "smithable.yml",
       // Where the edited text names it first: the field's own line there.
-      line: text.split("\n").findIndex((l) => l.includes("client: Client!")) + 1,
+      line: lineOf(text, "client: Client!"),
       column: 15,
+      changed: true,
     },
   ]);
+  // Taken out by its path, there is no text of the person's: the line is the one on disk.
   const byPath = refused(files, { path: ["models", "Client"], value: null });
-  expect(byPath.diagnostics).toEqual(byText.diagnostics);
+  const { changed: _, ...said } = byText.diagnostics[0] as Diagnostic;
+  expect(byPath.diagnostics).toEqual([{ ...said, line: lineOf(spec, "client: Client!") }]);
 });
 
 test("what the same edit takes out too is not named, and the auth file alone is", () => {

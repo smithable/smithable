@@ -31,6 +31,18 @@ test("a refusal loses the files' language in Builder", () => {
   );
 });
 
+test("a line of the changed text is no part of the reason", () => {
+  expect(
+    plainRefusal(
+      [
+        "addField would make smithable.yml invalid.",
+        'smithable.yml:9:14 (in the changed text)  error  There is no model named "Projct".',
+        '    hint: Did you mean "Project"?',
+      ].join("\n"),
+    ),
+  ).toBe('There is no model named "Projct".\nDid you mean "Project"?');
+});
+
 test("a mistake from before the change is not said to be the change's", () => {
   const problem = 'smithable.content.yml:3:5  error  Unknown key "titel".';
   expect(
