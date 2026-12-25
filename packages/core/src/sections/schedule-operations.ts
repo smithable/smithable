@@ -4,21 +4,26 @@ import { conditionArgs } from "../condition.js";
 import type { YamlValue } from "../edit.js";
 import { type Operation, OperationError, refTo } from "../operation.js";
 
-/** Hours given as text, "mon-fri 09:00-17:00, sat 10:00-14:00 17:00-20:00", as the spec writes them. */
+/**
+ * Hours given as text, "mon-fri 09:00-17:00, sat 10:00-14:00 17:00-20:00", as the spec writes them.
+ * A day given again ("sat 10:00-14:00, sat 17:00-20:00") has the spans of both.
+ */
 export function hoursArg(
   hours: string | Record<string, string | string[]>,
 ): Record<string, YamlValue> {
   if (typeof hours !== "string") return hours;
-  const result: Record<string, YamlValue> = {};
+  const days = new Map<string, string[]>();
   for (const part of hours.split(",")) {
     const [day, ...spans] = part.trim().split(/\s+/);
     if (!day || !spans.length)
       throw new OperationError(
         `"${part.trim()}" is not a day and its hours: write "mon-fri 09:00-17:00, sat 10:00-14:00".`,
       );
-    result[day] = spans.length === 1 ? (spans[0] as string) : spans;
+    days.set(day, [...(days.get(day) ?? []), ...spans]);
   }
-  return result;
+  return Object.fromEntries(
+    [...days].map(([day, spans]) => [day, spans.length === 1 ? (spans[0] as string) : spans]),
+  );
 }
 
 /** Spans given as text, "12:00-12:30" or "10:30-10:45, 12:00-12:30". */
@@ -60,7 +65,7 @@ const setSchedule: Operation<{
       hours: {
         type: ["string", "object"],
         description:
-          'The weekly hours, e.g. "mon-fri 09:00-17:00, sat 10:00-14:00" or { "mon-fri": "09:00-17:00" }; "none" removes the schedule.',
+          'The weekly hours, e.g. "mon-fri 09:00-17:00, sat 10:00-14:00" or { "mon-fri": "09:00-17:00" }; a day with a gap has two spans, "fri 11:00-14:00 17:00-22:00"; "none" removes the schedule.',
       },
       breaks: {
         type: ["string", "array"],
