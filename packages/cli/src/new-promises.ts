@@ -43,9 +43,13 @@ function formsMissing(files: Files): Unkept[] {
 }
 
 /** Each promise the finished draft does not keep, by name, and the offer to add what can be. */
-export function missingAssumption(files: Files, description: string): Assumption | undefined {
+export function missingAssumption(
+  files: Files,
+  description: string,
+  teamSendsForm = false,
+): Assumption | undefined {
   const forms = formsMissing(files);
-  const promised = unkeptPromises(files, description);
+  const promised = unkeptPromises(files, description, teamSendsForm);
   // The form the words promise is one of these, which are said by name.
   const left = [...forms, ...promised.filter((u) => !forms.length || u.what !== A_FORM)];
   if (!left.length) return undefined;
