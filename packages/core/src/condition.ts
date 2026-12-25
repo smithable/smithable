@@ -194,3 +194,13 @@ export function conditionText(where: Condition): string {
     .map(([k, v]) => `${k} is ${said(v)}`)
     .join(" and ");
 }
+
+/** The word "none", or an empty mapping, for a part that is taken away. */
+export const isNone = (v: unknown) =>
+  v === "none" ||
+  (Array.isArray(v) && v.length === 1 && v[0] === "none") ||
+  (typeof v === "object" &&
+    v !== null &&
+    !Array.isArray(v) &&
+    (!Object.keys(v).length ||
+      (Object.keys(v).length === 1 && "none" in v && !(v as Record<string, unknown>).none)));

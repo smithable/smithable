@@ -3,6 +3,7 @@ import {
   conditionArgs,
   conditionText,
   followRenamed,
+  isNone,
   lostValues,
   readCondition,
 } from "../condition.js";
@@ -684,10 +685,7 @@ const setTimer: Operation<TimerArgs> = {
     }
     for (const [key, raw] of given) {
       const value = key === "where" ? (raw as TimerArgs["where"]) : (raw as string);
-      const none =
-        value === "none" ||
-        (key === "where" && typeof value === "object" && !Object.keys(value).length);
-      if (none) {
+      if (isNone(value)) {
         removeKeys.push(key);
         continue;
       }
