@@ -2152,17 +2152,16 @@ async function kioskPaymentFlow(dir, base) {
     }
     throw new Error(`no ${what}`);
   };
+  const withField = original.replace(
+    /\n {6}total: \{ type: money, formula: SUM\(lines\.amount\) \}\n/,
+    "\n      total: { type: money, formula: SUM(lines.amount) }\n      paid: bool\n",
+  );
   writeFileSync(
     spec,
-    original
-      .replace(
-        /\n {6}total: \{ type: money, formula: SUM\(lines\.amount\) \}\n/,
-        "\n      total: { type: money, formula: SUM(lines.amount) }\n      paid: bool\n",
-      )
-      .replace(
-        /\noutgoing:\n/,
-        '\npayments:\n  orderPayment: { on: Order, amount: total, when: created, paid: { set: { paid: true } }, description: "Order {number}" }\n\noutgoing:\n',
-      ),
+    withField.replace(
+      /\noutgoing:\n/,
+      '\npayments:\n  orderPayment: { on: Order, amount: total, when: created, paid: { set: { paid: true } }, description: "Order {number}" }\n\noutgoing:\n',
+    ),
   );
   const generated = spawnSync("node", [cli, "generate", dir], { cwd: repo, encoding: "utf8" });
   if (generated.status !== 0) throw new Error(`${generated.stdout}${generated.stderr}`);
@@ -2342,9 +2341,12 @@ test("unheld and unpaid only for a role that changes everyone's orders", async (
     failures.push("kiosk payment flow");
   } finally {
     await browser.close();
-    writeFileSync(spec, original);
-    const back = spawnSync("node", [cli, "generate", dir], { cwd: repo, encoding: "utf8" });
-    if (back.status !== 0) failures.push(`kiosk payments put back: ${back.stdout}${back.stderr}`);
+    // The payment by hand, the field with its operation: by hand it is refused (T5458).
+    writeFileSync(spec, withField);
+    const back = smithable(dir, "op", "removeField", "Order", "paid", "--yes");
+    if (back.code !== 0) failures.push(`kiosk payments put back: ${back.out}`);
+    else if (readFileSync(spec, "utf8") !== original)
+      failures.push("kiosk payments put back: smithable.yml is not as it was");
   }
 }
 
