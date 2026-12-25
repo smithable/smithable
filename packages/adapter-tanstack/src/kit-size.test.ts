@@ -86,7 +86,7 @@ const LINES: Record<string, number> = {
   "audit.server.ts": 191,
   "bounded-body.ts": 59,
   "call.server.ts": 137,
-  "caller.server.ts": 106,
+  "caller.server.ts": 145,
   "chat.css": 231,
   "clock.ts": 89,
   "condition.ts": 97,

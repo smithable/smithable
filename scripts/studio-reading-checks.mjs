@@ -21,7 +21,7 @@ export async function checkStudioReading(page, dir) {
     await settled();
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     // Undo asks first when the preview has signed in since the change: that goes with it.
-    const anyway = page.getByRole("button", { name: "Apply anyway", exact: true });
+    const anyway = page.getByRole("button", { name: "Undo anyway", exact: true });
     for (let i = 0; ux() !== before; i++) {
       if (i === 90 * P) throw new Error(`Undo did not restore smithable.ux.yml:\n${ux()}`);
       if (await anyway.isVisible()) await anyway.click();

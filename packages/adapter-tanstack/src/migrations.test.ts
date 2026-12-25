@@ -1,6 +1,8 @@
+import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vitest";
 import {
   columnOf,
+  convertColumns,
   copyKeptColumns,
   dropTakenColumn,
   dropTakenTables,
@@ -405,4 +407,53 @@ test("an undo's required columns are filled, or let records be without, in an ad
   // Another table's column of the same name is left alone.
   expect(fillColumns(rebuilt, [{ table: "orders", column: "code", value: "0" }])).toBe(rebuilt);
   expect(fillColumns(added)).toBe(added);
+});
+
+test.each([
+  ["may be left out", ""],
+  ["is required", " NOT NULL"],
+])(
+  "values no two records may share are converted where their column stays, when it %s (T5411)",
+  (_, required) => {
+    const db = new DatabaseSync(":memory:");
+    db.exec(
+      `CREATE TABLE items (id integer PRIMARY KEY, price integer${required}); CREATE UNIQUE INDEX one ON items (price)`,
+    );
+    // 1 becomes 100, which another record still has at that point.
+    db.exec("INSERT INTO items VALUES (1, 1), (2, 100), (3, 10000)");
+    const rule = `"price" * 100`;
+    const value = `CASE WHEN row_number() OVER (PARTITION BY ${rule} ORDER BY "id") = 1 THEN ${rule} END`;
+    for (const sql of convertColumns(
+      [],
+      [{ table: "items", column: "price", value, unique: true }],
+    ))
+      db.exec(sql);
+    expect(
+      db
+        .prepare("SELECT price FROM items ORDER BY id")
+        .all()
+        .map((r) => r.price),
+    ).toEqual([100, 10000, 1000000]);
+    expect(
+      db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type = 'table'").get(),
+    ).toEqual({ n: 1 });
+  },
+);
+
+test("a value that stays in a unique column is cleared when it does not fit or comes a second time (T5411)", () => {
+  const db = new DatabaseSync(":memory:");
+  db.exec(
+    "CREATE TABLE items (id integer PRIMARY KEY, code text); CREATE UNIQUE INDEX one ON items (code)",
+  );
+  db.exec("INSERT INTO items VALUES (1, 'a'), (2, ' a'), (3, 'bad'), (4, NULL)");
+  const rule = `CASE WHEN "code" <> 'bad' THEN trim("code") END`;
+  const value = `CASE WHEN row_number() OVER (PARTITION BY ${rule} ORDER BY "id") = 1 THEN ${rule} END`;
+  for (const sql of convertColumns([], [{ table: "items", column: "code", value, unique: true }]))
+    db.exec(sql);
+  expect(
+    db
+      .prepare("SELECT code FROM items ORDER BY id")
+      .all()
+      .map((r) => r.code),
+  ).toEqual(["a", null, null, null]);
 });

@@ -15,6 +15,7 @@ const HOME: Record<string, () => Promise<unknown>> = {
   countValue: () => import("./database.js"),
   countValues: () => import("./database.js"),
   countOutside: () => import("./database.js"),
+  countMisfits: () => import("./convert-fields.js"),
   looseColumns: () => import("./loose-columns.js"),
   roleHolders: () => import("./database.js"),
   prepareImport: () => import("./import.js"),

@@ -8,6 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { isConfirmed, type KeptRule, keptFingerprint, validateKept } from "@smithable/core";
 import { afterEach, expect, test, vi } from "vitest";
 import { databasePath } from "./database.js";
+import { generate } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
 import { managedOnDisk } from "./managed.js";
 import { runOperation } from "./op.js";
@@ -881,4 +882,35 @@ test("a version applied may have changed what a name means: undoing or crossing 
     else await applied(dir, second, { yes: true });
     expect(keptRule(dir).confirmed).toBeUndefined();
   }
+});
+
+test("a version with another type for a field names the values that do not fit, and converts the others (T5411)", async () => {
+  const dir = project();
+  const type = (to: string) =>
+    op(dir, "changeField", { model: "Customer", field: "notes", type: to });
+  const numbers = await type("int");
+  await type("text");
+  mkdirSync(join(databasePath(dir), ".."), { recursive: true });
+  const run = (sql: string) => {
+    const db = new DatabaseSync(databasePath(dir));
+    db.exec(sql);
+    db.close();
+  };
+  run(
+    "CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT, email TEXT, notes TEXT); INSERT INTO customers VALUES (1, 'Ada', NULL, '8'), (2, 'Bo', NULL, 'many')",
+  );
+  const lost = () => {
+    const plan = restorePlan(dir, numbers);
+    return typeof plan === "string" ? plan : plan.lost.map((l) => l.says);
+  };
+  expect(lost()).toEqual(["Customer · notes (1 value that does not fit the type it has there)"]);
+  const io = captureIo();
+  expect(await restore(dir, io, numbers, {})).toBe(1);
+  expect(io.stderr).toContain("1 value that does not fit");
+  // With none to lose it is applied without a question, and its migration converts.
+  run("UPDATE customers SET notes = '9' WHERE id = 2");
+  expect(lost()).toEqual([]);
+  await applied(dir, numbers);
+  const { migration } = vi.mocked(generate).mock.lastCall?.[2] ?? {};
+  expect(migration?.converts?.map((c) => [c.table, c.column])).toEqual([["customers", "notes"]]);
 });

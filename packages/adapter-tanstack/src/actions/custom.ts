@@ -25,6 +25,18 @@ import {
 import { useModule } from "../use.js";
 import { actionNames, outputType } from "./inputs.js";
 
+/** What an action's contract lets it write, as the kit's `asCaller` holds its run to it (fields as stored). */
+function contractOf(action: ActionIR, ir: SpecIR): string {
+  if (!action.custom || !action.touches) return "";
+  const writes = action.touches.writes.map(({ model, fields }) => {
+    const stored = fields?.map((name) =>
+      dataKey(modelNamed(ir, model).fields.find((f) => f.name === name) as FieldIR),
+    );
+    return `${model}: ${stored ? JSON.stringify(stored) : "true"}`;
+  });
+  return `, { action: ${JSON.stringify(action.name)}, writes: { ${writes.join(", ")} } }`;
+}
+
 /**
  * A custom action's fence (docs/design/intents.md §6): functions for the models its contract's
  * touches name (reads: get and list; writes: those and create, update, remove, the update narrowed
@@ -106,7 +118,7 @@ export function touchesParts(action: ActionIR, ir: SpecIR, t: Texts, auth: AuthI
       );
       value.push(
         grants
-          ? `update: async (viewer, id, values) => ${n.data}.update(accepted(viewer as Caller | null), id, values, undefined, undefined, undefined, undefined, true)`
+          ? `update: async (viewer, id, values) => ${n.data}.update(accepted(viewer as Caller | null), id, ${keys ? `contracted("${name}", "update", values)` : "values"}, undefined, undefined, undefined, undefined, true)`
           : `update: ${use}.update`,
       );
     }
@@ -114,7 +126,8 @@ export function touchesParts(action: ActionIR, ir: SpecIR, t: Texts, auth: AuthI
   }
   return {
     type: `/**
- * What the "${action.name}" code may reach (its contract's touches): a fence, not a wall. Give each
+ * What the "${action.name}" code may reach (its contract's touches). What it does not
+ * name under writes is refused when the action runs, whatever way the code writes it. Give each
  * function the viewer the action was given: one made up, copied or changed is refused.
  */
 export interface ${a.touches} {
@@ -175,7 +188,7 @@ ${[...dataImports].map(([data, module]) => `import { ${data} } from "${module}";
     }${
       rows || told
         ? `
-    const output = await asCaller(viewer, (caller) => run(data, caller${fence ? ", touched" : ""}));${
+    const output = await asCaller(viewer, (caller) => run(data, caller${fence ? ", touched" : ""})${contractOf(action, ir)});${
       rows
         ? `
     // One line in Activity for the run, with the rows it ran on.
@@ -195,7 +208,7 @@ ${[...dataImports].map(([data, module]) => `import { ${data} } from "${module}";
     }
     return output;`
         : `
-    return asCaller(viewer, (caller) => run(data, caller${fence ? ", touched" : ""}));`
+    return asCaller(viewer, (caller) => run(data, caller${fence ? ", touched" : ""})${contractOf(action, ir)});`
     }`;
   return { records, rows, runImports, body };
 }
@@ -294,7 +307,7 @@ export function customActionServer(action: ActionIR, ir: SpecIR, t: Texts, auth:
   const { runImports, body } = customRun(action, ir, t, auth);
   const fence = touchesParts(action, ir, t, auth);
   return `${HEADER}${runImports}import { AccessDenied, check, type Viewer } from "#/kit/access";
-import { ${fence?.checks ? "accepted, " : ""}asCaller, type Caller } from "#/kit/caller.server";
+import { ${fence?.checks ? "accepted, " : ""}asCaller, type Caller${fence?.value.includes("contracted(") ? ", contracted" : ""} } from "#/kit/caller.server";
 import { ${a.access}, type ${a.outputType}${fence ? `, type ${a.touches}` : ""} } from "./${kebab(action.name)}";
 import type { ${a.inputType} } from "./${kebab(action.name)}.input";
 

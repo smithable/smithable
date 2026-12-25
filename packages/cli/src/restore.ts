@@ -19,6 +19,7 @@ import {
   YamlEditor,
   type YamlValue,
 } from "@smithable/core";
+import { misfits } from "./convert-fields.js";
 import { countValue, countValues, databasePath, roleHolders } from "./database.js";
 import { git, isChangeMessage, ownRepository, trailer, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
@@ -621,7 +622,7 @@ function recordedRenames(dir: string, version: string, today: SpecIR, then: Spec
 /**
  * The difference between today's shape and the version's, as effects and in words (§4.5): what
  * comes back, what goes, and what the records lose (a stored field or model with values gone, a
- * field of another type, a choice value in use that is gone).
+ * value that does not fit a field's type there, a choice value in use that is gone).
  */
 function shapeChange(dir: string, today: SpecIR, then: SpecIR, renames: Renames) {
   const effects: Effect[] = [];
@@ -650,6 +651,10 @@ function shapeChange(dir: string, today: SpecIR, then: SpecIR, renames: Renames)
       to: f.was,
       storage: f.reference ? "reference" : "value",
     });
+  const converted = misfits(dir, today, then, {
+    models: renames.models.map((m) => ({ from: m.now, to: m.was })),
+    renames: renames.fields.map((f) => ({ model: f.model, from: f.now, to: f.was })),
+  });
   const stored = (model: ModelIR) => model.fields.filter((f) => storageOf(f) !== "none");
   for (const model of today.models) {
     const name = thenModel(model.name);
@@ -687,11 +692,13 @@ function shapeChange(dir: string, today: SpecIR, then: SpecIR, renames: Renames)
       const nowType = typeKey(field.type);
       const thenType = typeKey(match.type).replace(/^(\w+)/, (t) => nowModel(t));
       if (nowType !== thenType) {
-        const n = filled();
+        // Values that are plainly of the other type are kept (T5411); a reference has a column of its own.
+        const fit = converted.find((c) => c.model === old.name && c.field.name === match.name);
+        const n = fit ? fit.lost : filled();
         if (n)
           lost.push({
             key: `${model.name}.${field.name}`,
-            says: `${where} (${count(n, "value", "values")} of another type)`,
+            says: `${where} (${count(n, "value that does", "values that do")} not fit the type it has there)`,
           });
         continue;
       }
