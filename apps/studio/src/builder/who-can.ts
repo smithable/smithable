@@ -454,3 +454,17 @@ export function visitorSentence(auth: AuthIR): string {
   ].filter(Boolean);
   return parts.length ? `May ${parts.join("; ")}.` : "Nothing without signing in.";
 }
+
+/** The email domains a typed text names, as setDomains saves them; "none" or no text is none. */
+export const domainsIn = (text: string) => [
+  ...new Set(
+    text
+      .toLowerCase()
+      .split(/[\s,]+/)
+      .filter((domain) => domain && domain !== "none"),
+  ),
+];
+
+/** The saved domains typed another way (capitals, spaces, one twice) are the same domains. */
+export const sameDomains = (text: string, shown: string) =>
+  text === shown || domainsIn(text).join(", ") === shown;
