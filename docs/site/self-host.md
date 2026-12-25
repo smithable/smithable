@@ -78,7 +78,7 @@ The app reads these from its environment. None is needed beyond the ones `smitha
 
 | Setting | Default | What it is for |
 |---|---|---|
-| `SMTP_URL` | none | Where mail is sent (`smtp://user:password@host:587`); or the four below. Without either, mail is written to `DATA_DIR/mail/outbox`. |
+| `SMTP_URL` | none | Where mail is sent (`smtp://user:password@host:587`); or the four below. Without either, mail is written to `DATA_DIR/mail/outbox`, and in production sign-in by a code in the mail is off: the sign-in page says the app cannot send mail. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` | none | The same, one part each. |
 | `MAIL_FROM` | none | The sender of the app's mail (`Acme <hello@acme.example>`). |
 | `MAIL_MODE` | none | Set by a host that holds or limits a copy's mail: `outbox` (or any value but the two below, an empty one too) keeps every mail in `DATA_DIR/mail/outbox` even with mail settings; `testers` (the mail server lets only testers through) and `all` send as usual. Import then says which, beside the rows it will add. |

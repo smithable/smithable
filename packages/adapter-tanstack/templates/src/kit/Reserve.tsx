@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, buttonVariants } from "#/components/ui/button";
 import { AppLink } from "./AppLink";
 import { textMarker } from "./model";
+import { refusalText } from "./refusal";
 import { clockText, dateText, whenAt } from "./time-text";
 import { w } from "./words";
 
@@ -92,18 +93,7 @@ export function Reserve({
     try {
       await action();
     } catch (error) {
-      const message = error instanceof Error ? error.message : "";
-      setFailure(
-        message === "full"
-          ? w.lastPlaceTaken
-          : message === "closed"
-            ? w.bookingClosed
-            : message === "cancel-closed"
-              ? w.cancellingClosed
-              : message.startsWith(w.tooMany("\0").split("\0")[0] ?? "")
-                ? message
-                : w.tryAgain,
-      );
+      setFailure(refusalText(error, w.tryAgain, { full: w.lastPlaceTaken }));
     } finally {
       setAsking(false);
       setPlaces(await load({ data: id }).catch(() => null));

@@ -1,0 +1,8 @@
+id: search-any-letter-case
+title: Searching a list did not find a name typed in small letters when it had a letter outside A to Z, such as "Åsa" by "åsa".
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/search.ts]
+migration: none

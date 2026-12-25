@@ -2373,11 +2373,11 @@ async function importFlow(dir, base) {
     "select name from customers where deleted_at is null order by id limit 1",
   ).name;
   const csv = [
-    "Number,Customer,Status,Amount",
-    `IMP-1,${customer},Placed,"12,50"`,
-    `IMP-2,${customer},draft,5`,
-    "IMP-3,No Such Company,draft,5",
-    `IMP-4,${customer},shipped,abc`,
+    "Number,Customer,Status,Amount,Shipping cost",
+    `IMP-1,${customer},Placed,"12,50",5`,
+    `IMP-2,${customer},draft,5,5`,
+    "IMP-3,No Such Company,draft,5,5",
+    `IMP-4,${customer},shipped,abc,5`,
   ].join("\n");
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -2398,6 +2398,8 @@ async function importFlow(dir, base) {
       .getByText('Line 1: No column fills "Total", which every record needs.')
       .waitFor({ timeout: 20000 * P });
     if ((await amount.inputValue()) !== "") throw new Error("Amount was not ignored at first");
+    // A calculated field's column, as the list's own export has it: left out, and said.
+    await dialog.getByText("Left out, as the app works them out itself: Shipping cost.").waitFor();
     await amount.selectOption({ label: "Total" });
     await dialog.getByText("2 records will be added.").waitFor({ timeout: 20000 * P });
     // Started with MAIL_MODE=outbox: the preview says the file's addresses are mailed nobody.
@@ -2428,7 +2430,7 @@ async function importFlow(dir, base) {
     ).n;
     if (left !== 0) throw new Error(`${left} imported orders are still there after the undo`);
     console.log(
-      "  ✓ crm: orders imported from a CSV (a customer by its name, a choice by its label, a decimal comma, a column pointed at Total in the picker); the preview names the refused rows by line and column and says the app's mail is held (MAIL_MODE=outbox); Undo takes the import back to the trash",
+      "  ✓ crm: orders imported from a CSV (a customer by its name, a choice by its label, a decimal comma, a column pointed at Total in the picker, a calculated column left out); the preview names the refused rows by line and column and says the app's mail is held (MAIL_MODE=outbox); Undo takes the import back to the trash",
     );
   } catch (error) {
     console.log(

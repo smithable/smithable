@@ -58,6 +58,8 @@ vi.mock("lucide-react", () => ({
   Heart: "i",
   ImageIcon: "i",
   ImagePlus: "i",
+  Minus: "i",
+  Plus: "i",
   X: "i",
 }));
 // An app has core's reader as this file (scripts/embed.mjs copies it); named as the kit imports it.
@@ -68,6 +70,7 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 // Not drawn here: only the page around them is.
 vi.mock("../templates/src/kit/FieldInput.tsx", () => ({ FieldInput: "input" }));
+vi.mock("../templates/src/kit/AppShell.tsx", () => ({ PageHeader: "header" }));
 vi.mock("../templates/src/kit/ModelTable.tsx", () => ({ ModelTable: "table" }));
 vi.mock("#/components/ui/badge", () => ({ Badge: "span" }));
 vi.mock("#/components/ui/table", () => ({
@@ -898,4 +901,42 @@ test("an action on the chosen that asks for values keeps its form open when it i
   run.mockRejectedValueOnce(new Error("Offline"));
   await (action(undefined).onRun as () => Promise<void>)();
   expect(said(bar(undefined))).toEqual(["Offline"]);
+});
+
+test("a visitor whose connection drops at Pay reads the app's words (T5170)", async () => {
+  const { PayLink } = await kitFile("PayLink");
+  vi.stubGlobal("window", { location: { assign: vi.fn() } });
+  const pay = vi.fn().mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  pay.mockRejectedValueOnce(new Error("This link has ended."));
+  const shown = { state: "open", amount: 1200, currency: "EUR", description: "Invoice 7" };
+  const draw = () => render(PayLink as Component, { shown, pay });
+  const click = async () => {
+    const [button] = childrenMatching(draw(), (e) => e.type === "button");
+    if (!button) throw new Error("no Pay button");
+    await (button.props.onClick as () => Promise<void>)();
+    return said(draw());
+  };
+  expect(await click()).toEqual(["Something went wrong. Please try again."]);
+  // What the app itself answers is still said as it came.
+  expect(await click()).toEqual(["This link has ended."]);
+});
+
+test("a refused order reaches the form, which says it at its field (T5170)", async () => {
+  const { OrderPage } = await kitFile("OrderPage");
+  const { ModelForm } = await kitFile("ModelForm");
+  const refused = new Error("taken:number");
+  const draw = () =>
+    render(OrderPage as Component, {
+      menu: { open: true, choices: [{ id: 1, name: "Soup", label: "Soup", price: 900 }] },
+      app: { name: "Kiosk", currency: "EUR" },
+      ui: { label: "Order", fields: [] },
+      sections: [],
+      place: vi.fn().mockRejectedValue(refused),
+    });
+  draw();
+  // To the details, as the page keeps its step.
+  for (const [at, value] of hooks.values) if (value === "choose") hooks.values.set(at, "details");
+  const [form] = childrenMatching(draw(), (e) => e.type === ModelForm);
+  if (!form) throw new Error("no form");
+  await expect((form.props.onSubmit as (v: unknown) => Promise<void>)({})).rejects.toBe(refused);
 });

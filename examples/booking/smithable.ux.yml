@@ -8,11 +8,9 @@ pages:
   home:
     sections:
       hero: { layout: inset, facts: [Instructor, ClassType], eyebrow: address }   # the picture as a tall card, the teachers and classes counted, the city over the title
-      classes: { layout: cards, line: level }   # each class card shows its level under the name
-      estimate: { band: muted }        # every second section on the muted band, as a club's site
-      faq: { layout: accordion, band: muted }
+      classes: { layout: list }        # the classes as ruled rows, one under the other
+      faq: { layout: accordion }
       callToAction: { band: primary }
-      contact: { band: muted }
   # The members' pages in the site frame, for staff too (page-sections.md §4).
   schedule:
     frame: site
