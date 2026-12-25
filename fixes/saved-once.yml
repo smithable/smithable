@@ -1,0 +1,8 @@
+id: saved-once
+title: A save whose answer was lost on the way made a second record when it was sent again.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [any]
+migration: none

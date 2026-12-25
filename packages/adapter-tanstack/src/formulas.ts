@@ -87,8 +87,8 @@ export function ${withFormulasName(model)}<T extends Row>(row: T): ${withType} {
 
 /**
  * A Vitest test per example: the formula must give the expected value. A decimal is not compared
- * exactly, since 0.1 + 0.2 is not exactly 0.3: it is compared to as many digits after the point as
- * the example gives, but never fewer than 2. So 10 and 0.3 accept a result within 0.005, and
+ * exactly, since an example may give 1 / 3 as 0.33: it is compared to as many digits after the
+ * point as the example gives, but never fewer than 2. So 10 and 0.3 accept a result within 0.005, and
  * 0.3333 holds it to four digits.
  */
 export function formulasTestSource(model: ModelIR): string | undefined {
@@ -325,8 +325,9 @@ export function formulaCompiler(model: ModelIR, ir: SpecIR, home?: ModelIR) {
     return ' ?? ""';
   };
 
-  /** A computed value converted back to stored units. */
-  const stored = (field: FieldIR, code: string) => (isMoney(field) ? `F.toCents(${code})` : code);
+  /** A computed value converted back to stored units: money in cents, a decimal to nine decimals. */
+  const stored = (field: FieldIR, code: string) =>
+    isMoney(field) ? `F.toCents(${code})` : isDecimal(field) ? `F.decimal(${code})` : code;
 
   return { compile, stored, imports };
 }

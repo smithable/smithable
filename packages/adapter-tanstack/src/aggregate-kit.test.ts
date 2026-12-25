@@ -29,6 +29,7 @@ const { aggregate, chart } = (await import(path)) as {
       | { by: "period"; period: string; timeZone: string; inside?: boolean }
       | { by: "choice"; values: readonly string[] },
     series?: readonly string[],
+    at?: Date,
   ) => Aggregate;
   aggregate: <R>(
     rows: R[],
@@ -36,6 +37,7 @@ const { aggregate, chart } = (await import(path)) as {
     value: (row: R) => unknown,
     group: Grouping<R>,
     series?: { of: (row: R) => unknown; values: readonly string[] },
+    at?: Date,
   ) => Aggregate;
 };
 
@@ -102,6 +104,68 @@ test("by a date: the window ends at the latest record's month; an empty month is
   } as Grouping<Row>).buckets;
   expect(weeks).toHaveLength(8);
   expect(weeks.at(-1)).toEqual({ key: "2026-03-16", value: 1 });
+});
+
+test("one record dated a year ahead leaves the bars as they are; only with every record ahead do they end there", () => {
+  const today = new Date("2026-12-25T12:00:00Z");
+  const visit = (day: string, status = "open"): Row => ({ day, status, amount: 1 });
+  const visits = [
+    "11-03",
+    "11-10",
+    "11-11",
+    "11-24",
+    "12-01",
+    "12-08",
+    "12-15",
+    "12-21",
+    "12-24",
+  ].map((day) => visit(`2026-${day}`));
+  const ahead = visit("2027-12-29", "held");
+  const bars = (some: Row[], period: string, more: { inside?: boolean; at?: Date } = {}) =>
+    aggregate(
+      some,
+      "count",
+      () => 1,
+      { ...byMonth(more.inside), period } as Grouping<Row>,
+      undefined,
+      more.at ?? today,
+    ).buckets;
+  for (const period of ["week", "month", "quarter", "year"]) {
+    const usual = bars(visits, period);
+    expect(usual.at(-1)?.value, period).toBeGreaterThan(0);
+    expect(bars([...visits, ahead], period), period).toEqual(usual);
+  }
+  expect(bars([...visits, ahead], "week").at(-1)).toEqual({ key: "2026-12-21", value: 2 });
+  // As the database adds them up; and a series value only the one ahead has is not named.
+  const split = chart(
+    [...visits, ahead].map((v) => ({ key: v.day, part: v.status, records: 1, total: 1, count: 1 })),
+    "count",
+    { by: "period", period: "month", timeZone: "UTC" },
+    ["open", "held"],
+    today,
+  );
+  expect(split).toMatchObject({ series: ["open"] });
+  expect(split.buckets.at(-1)).toEqual({ key: "2026-12", value: 5, parts: { open: 5 } });
+  // Later in today's own month is not after it; in the app's time zone, today may be next year's.
+  expect(bars([...visits, visit("2026-12-31")], "month").at(-1)?.value).toBe(6);
+  const eve = new Date("2026-12-31T23:30:00Z");
+  const january = [...visits, visit("2027-01-02")];
+  expect(bars(january, "month", { at: eve }).at(-1)?.key).toBe("2026-12");
+  expect(
+    aggregate(
+      january,
+      "count",
+      () => 1,
+      { ...byMonth(), timeZone: "Europe/Mariehamn" } as Grouping<Row>,
+      undefined,
+      eve,
+    ).buckets.at(-1),
+  ).toEqual({ key: "2027-01", value: 1 });
+  // Every record ahead: up to the newest. A dashboard's chosen period: from its first to its last.
+  expect(bars([ahead, visit("2027-11-02")], "month").map((b) => b.value)).toEqual([
+    0, 0, 0, 0, 1, 1,
+  ]);
+  expect(bars([...visits, ahead], "month", { inside: true })).toHaveLength(14);
 });
 
 test("signed numbers add as they are: a bucket may be below zero", () => {

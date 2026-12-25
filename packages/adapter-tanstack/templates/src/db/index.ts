@@ -5,14 +5,24 @@ import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { readMigrationFiles } from "drizzle-orm/migrator";
+import { fold } from "#/kit/people-match";
 import { dataDir, demo, visitor } from "#/kit/visitor";
 import * as schema from "./schema";
 
 mkdirSync(join(dataDir, "db"), { recursive: true });
 
-const sqlite = new Database(join(dataDir, "db", "app.db"));
-sqlite.pragma("journal_mode = WAL");
-sqlite.pragma("foreign_keys = ON");
+/** Opens a database as the app uses it, with fold() for searching: SQLite's own lower() knows only A to Z. */
+function connect(file: string): Database.Database {
+  const handle = new Database(file);
+  handle.pragma("journal_mode = WAL");
+  handle.pragma("foreign_keys = ON");
+  handle.function("fold", { deterministic: true }, (value) =>
+    value === null ? null : fold(String(value)),
+  );
+  return handle;
+}
+
+const sqlite = connect(join(dataDir, "db", "app.db"));
 
 const own = drizzle(sqlite, { schema, casing: "snake_case" });
 /** The database: the app's own, or in a demo the request's visitor's copy (src/kit/visitor.ts). */
@@ -209,9 +219,7 @@ function visitorDb(): typeof own {
       mkdirSync(join(root, id), { recursive: true });
       sqlite.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
     }
-    const handle = new Database(file);
-    handle.pragma("journal_mode = WAL");
-    handle.pragma("foreign_keys = ON");
+    const handle = connect(file);
     const entry = { sqlite: handle, db: drizzle(handle, { schema, casing: "snake_case" }) };
     open.set(id, entry);
     for (const old of open.keys()) {

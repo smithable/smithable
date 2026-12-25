@@ -40,6 +40,7 @@ import {
   askedKeys,
   askOptions,
   fitsCode,
+  makesRecords,
   timed,
   whenKeys,
   whenNamesViewer,
@@ -121,7 +122,7 @@ import { z } from "zod";
 ${models.map((m) => `import { ${m.ui} } from "${m.module}";\nimport { ${m.schemas.join(", ")} } from "${m.module}.schema";\n`).join("")}import type { Rule } from "#/kit/access";
 import { w } from "#/kit/words";
 import { getRequestHeaders } from "@tanstack/react-start/server";
-${asked.length ? 'import type { ModelUi } from "#/kit/model";\n' : ""}${choices ? [...choices.imports].map(([fn, module]) => `import { ${fn} } from "${module}";\n`).join("") : ""}import { writeAllowed } from "#/kit/limit";
+${asked.length ? 'import type { ModelUi } from "#/kit/model";\n' : ""}${choices ? [...choices.imports].map(([fn, module]) => `import { ${fn} } from "${module}";\n`).join("") : ""}import { writeAllowed } from "#/kit/limit";${makesRecords(action) ? `\nimport { ${action.copy ? "once" : "once, onceRecord"} } from "#/kit/once.server";${action.copy ? "" : `\nimport { ${n.data} } from "${n.module}.server";`}` : ""}
 import { currentViewer } from "#/lib/viewer.server";
 ${closes ? `import { ${closes.closed}, ${closes.granted} } from "${closes.module}";\n` : ""}import { ${a.run}${action.copy ? "" : `, ${a.runMany}`}${action.confirm ? `, ${a.question}` : ""} } from "./${kebab(action.name)}.server";
 
@@ -147,7 +148,16 @@ async function writer() {
 
 export const ${action.name} = createServerFn({ method: "POST" })
   .validator(${asked.length ? `z.object({ id: z.number().int(), values: ${a.asks} })` : "z.number().int()"})
-  .handler(async ({ data }) => ${a.run}(await writer(), ${asked.length ? "data.id, data.values" : "data"}));
+  .handler(async ({ data }) => ${
+    makesRecords(action)
+      ? `{
+    const viewer = await writer();
+    const run = () => ${a.run}(viewer, ${asked.length ? "data.id, data.values" : "data"});
+    // Sent again after a lost answer, what it made is not made twice (kit/once.server.ts).
+    return ${action.copy ? `once(viewer, ${JSON.stringify(action.name)}, data, run)` : `onceRecord(viewer, ${JSON.stringify(action.name)}, data, run, (id) => ${n.data}.get(viewer, id))`};
+  }`
+      : `${a.run}(await writer(), ${asked.length ? "data.id, data.values" : "data"})`
+  });
 ${
   action.confirm
     ? `
@@ -164,7 +174,14 @@ export const ${a.questionFn} = createServerFn({ method: "POST" })
 /** The "${action.name}" action on the chosen ${inert(n.pluralLabel.toLowerCase())} (at most 1,000 at once). */
 export const ${a.many} = createServerFn({ method: "POST" })
   .validator(z.object({ ids: z.array(z.number().int()).max(1000)${asked.length ? `, values: ${a.asks}` : ""} }))
-  .handler(async ({ data }) => ${a.runMany}(await writer(), data.ids${asked.length ? ", data.values" : ""}));
+  .handler(async ({ data }) => ${
+    makesRecords(action)
+      ? `{
+    const viewer = await writer();
+    return once(viewer, ${JSON.stringify(`${action.name} on many`)}, data, () => ${a.runMany}(viewer, data.ids${asked.length ? ", data.values" : ""}));
+  }`
+      : `${a.runMany}(await writer(), data.ids${asked.length ? ", data.values" : ""})`
+  });
 `
 }`;
 }

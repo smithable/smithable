@@ -48,6 +48,7 @@ export function orderRoute(
     .add("#/kit/page-guard", "guardPage")
     .add("#/kit/hours", "type Hours", "nextOpening", "openAt")
     .add("#/kit/limit", "writeAllowed")
+    .add("#/kit/once.server", "once")
     .add("#/kit/OrderPage", "type Menu", "OrderPage")
     .add("#/kit/refusal", "BadInput")
     .add("#/lib/viewer.server", "currentViewer");
@@ -93,17 +94,21 @@ const placeOrder = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     writeAllowed(viewer, getRequestHeaders());
-    if (HOURS && !openAt(HOURS, new Date(), app.timeZone)) throw new BadInput("closed");
-    const made = await ${ni.data}.create(viewer, data.values as ${ni.values}, data.lines${pays ? ", true" : ""});${
-      pays
-        ? `
-    // Paid to be placed (payments.md §4.1): the order waits, held, while its payer is at the provider's page.
-    const { payFor } = await import("#/kit/payments.server");
-    const pay = made.payHeldAt ? await payFor(${JSON.stringify(pays.name)}, made.id) : undefined;
-    return { number: made.${p.number}, id: made.id, pay };`
-        : `
-    return { number: made.${p.number}, id: made.id };`
-    }
+    // Sent again after a lost answer, it is the order already placed (kit/once.server.ts).
+    return once(viewer, "order", data, async () => {
+      if (HOURS && !openAt(HOURS, new Date(), app.timeZone)) throw new BadInput("closed");
+      const made = await ${ni.data}.create(viewer, data.values as ${ni.values}, data.lines${pays ? ", true" : ""});${
+        pays
+          ? `
+      // Paid to be placed (payments.md §4.1): the order waits, held, while its payer is at the provider's page.
+      const { payFor } = await import("#/kit/payments.server");
+      const pay = made.payHeldAt ? await payFor(${JSON.stringify(pays.name)}, made.id) : undefined;
+      return { number: made.${p.number}, id: made.id, pay };
+    });`
+          : `
+      return { number: made.${p.number}, id: made.id };
+    });`
+      }
   });
 
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
@@ -121,7 +126,7 @@ function OrderRoute() {
       app={app}
       ui={{ ...${ni.ui}, fields: ${ni.ui}.fields.filter((f) => ASK.includes(f.name)) }}
       schema={sent}
-      place={(values, lines) => placeOrder({ data: { values, lines } })}${pays ? "\n      pays" : ""}
+      place={(values, lines, once) => placeOrder({ data: { values, lines }, headers: once })}${pays ? "\n      pays" : ""}
     />
   );
 }

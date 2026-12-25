@@ -23,6 +23,7 @@ import {
   type Options,
   textMarker,
 } from "./model";
+import { newOnce, type Once } from "./once";
 import { PictureDialog } from "./PictureDialog";
 import { problemText, refusalText, wrongFields } from "./refusal";
 import { WINDOW_FIELDS, windowLine } from "./show-window";
@@ -49,7 +50,8 @@ interface ModelFormProps<S extends z.ZodType> {
   submitLabel: string;
   /** Long record editors keep Save in view; a form embedded in a page keeps its natural order. */
   stickyActions?: boolean;
-  onSubmit: (values: z.output<S>) => Promise<unknown>;
+  /** `once` names this submission: the headers of the call that makes a record (once.ts). */
+  onSubmit: (values: z.output<S>, once: Once) => Promise<unknown>;
   onCancel?: () => void;
   /** The cancel button's text, e.g. "Back" in a step of an onboarding. */
   cancelLabel?: string;
@@ -184,6 +186,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
   // phone list and in the table), and a label must reach its own field.
   const formId = useId();
   const deleteButton = useRef<HTMLButtonElement>(null);
+  const once = useRef<Once>(undefined);
   const recordName = initial?.[ui.titleField];
 
   // Required while the values fit the field's condition (record-rules.md §3).
@@ -250,11 +253,16 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
   async function save(values: z.output<S>) {
     if (hold) return;
     leaving.current = true;
-    const saved = await run(() => onSubmit(values));
+    once.current ??= newOnce();
+    const sent = once.current;
+    const saved = await run(() => onSubmit(values, sent));
     // A form that stays after its save (a dialog's, a page that does not move on) guards again,
     // from what was saved.
     leaving.current = false;
-    if (saved) setStart(inputs);
+    if (saved) {
+      setStart(inputs);
+      once.current = undefined;
+    }
   }
 
   /** What a save would tell people: the fields it changes and how many records hear of it. */
