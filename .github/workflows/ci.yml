@@ -66,8 +66,10 @@ on:
   # every job (a trigger cannot ask a variable).
   push:
     branches: [main]
+# Only one run may wait for a place, and a newer one takes it. A run started again (T5066) has a place of its own, or
+# the next merge would cancel it, and it the run of a merge that waits. A pull request's runs keep their one place.
 concurrency:
-  group: ci-${{ github.event_name == 'push' && 'after-merge' || github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event_name != 'pull_request' && github.run_attempt > 1 && format('rerun-{0}', github.run_id) || github.event_name == 'push' && 'after-merge' || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   scope:
