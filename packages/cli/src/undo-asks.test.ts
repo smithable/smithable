@@ -262,6 +262,14 @@ test.each([
     "one made to look like SQLite's",
     Object.assign(new Error(), { code: "ERR_SQLITE_ERROR", errstr: "/srv/secret: Grace" }),
   ],
+  [
+    "one that throws when read",
+    Object.defineProperty(new Error(), "code", {
+      get: () => {
+        throw new Error("/srv/secret: Grace");
+      },
+    }),
+  ],
 ])("a refused compare never repeats the words of %s", async (_, thrown) => {
   const dir = project();
   records(dir, [["Ada", 7, "low"]]);
