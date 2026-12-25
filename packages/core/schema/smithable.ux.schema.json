@@ -81,7 +81,7 @@
             "subtle",
             "lively"
           ],
-          "description": "How much moves: none, subtle (the default: a field's rays sway, nothing enters on scroll) or lively (which adds the entrances on scroll)."
+          "description": "How much moves: none, subtle (a field's rays sway, nothing enters on scroll) or lively (which adds the entrances on scroll). Unsaid, the preset's own."
         },
         "area": {
           "enum": [
@@ -269,7 +269,7 @@
                   "below",
                   "menu"
                 ],
-                "description": "Each row's actions as buttons (below, the default) or in a … menu at the row's end."
+                "description": "Each row's actions as buttons (below) or in a … menu at the row's end (menu). Unsaid, the theme's, else below."
               }
             }
           },
@@ -374,7 +374,7 @@
                   "form",
                   "thread"
                 ],
-                "description": "What the page shows first: form (the default), or thread, the lists shown as conversations before the form."
+                "description": "What the page shows first: form, or thread, the lists shown as conversations before the form. Unsaid, the theme's, else form."
               },
               "read": {
                 "description": "The record's parts read one at a time, a picture, a text or both filling the window: the list whose records are the parts, e.g. steps, or { parts: steps, order: place, turn: timed }.",
@@ -555,7 +555,7 @@
                   "agenda",
                   "days"
                 ],
-                "description": "week (the default): the week's grid, its hours fitted to the records; agenda: the coming four weeks as one list by day; days: the coming seven days side by side, each a list."
+                "description": "week: the week's grid, its hours fitted to the records; agenda: the coming four weeks as one list by day; days: the coming seven days side by side, each a list. Unsaid, the theme's, else week."
               },
               "filters": {
                 "type": "array",
@@ -638,7 +638,7 @@
               "wide",
               "full"
             ],
-            "description": "A landing page's width: contained (72rem, the default), wide (80rem) or full (edge to edge, the page's gutter kept)."
+            "description": "A landing page's width: contained (72rem), wide (80rem) or full (edge to edge, the page's gutter kept). Unsaid, the theme's, else contained."
           },
           "field": {
             "enum": [
@@ -676,14 +676,14 @@
                         "compact",
                         "airy"
                       ],
-                      "description": "One of standard, compact, airy; the first is the default."
+                      "description": "One of standard, compact, airy. Unsaid, the theme's, else the section's own."
                     },
                     "fit": {
                       "enum": [
                         "cover",
                         "contain"
                       ],
-                      "description": "One of cover, contain; the first is the default."
+                      "description": "One of cover, contain. Unsaid, the theme's, else the section's own."
                     },
                     "aspect": {
                       "enum": [
@@ -691,7 +691,7 @@
                         "portrait",
                         "square"
                       ],
-                      "description": "One of landscape, portrait, square; the first is the default."
+                      "description": "One of landscape, portrait, square. Unsaid, the theme's, else the section's own."
                     },
                     "focal": {
                       "enum": [
@@ -701,14 +701,14 @@
                         "left",
                         "right"
                       ],
-                      "description": "One of center, top, bottom, left, right; the first is the default."
+                      "description": "One of center, top, bottom, left, right. Unsaid, the theme's, else the section's own."
                     },
                     "measure": {
                       "enum": [
                         "reading",
                         "wide"
                       ],
-                      "description": "One of reading, wide; the first is the default."
+                      "description": "The width of the body text: reading (66ch) or wide (80ch). Unsaid, the theme's, else the section's own width, as before."
                     },
                     "layout": {
                       "enum": [
@@ -716,14 +716,14 @@
                         "stacked",
                         "collage"
                       ],
-                      "description": "One of split, stacked, collage; the first is the default."
+                      "description": "One of split, stacked, collage. Unsaid, the theme's, else the section's own."
                     },
                     "image": {
                       "enum": [
                         "left",
                         "right"
                       ],
-                      "description": "One of left, right; the first is the default."
+                      "description": "One of left, right. Unsaid, the theme's, else the section's own."
                     },
                     "band": {
                       "enum": [
@@ -732,7 +732,7 @@
                         "inverse",
                         "primary"
                       ],
-                      "description": "The section across the width on a surface of the theme: none, muted, inverse, primary; none (the default) is an open section, or the muted band a banded theme gives every second section."
+                      "description": "The section across the width on a surface of the theme: none, muted, inverse, primary. Unsaid, the theme's, else an open section (none), or the muted band a banded theme gives every second section."
                     },
                     "field": {
                       "enum": [
@@ -745,7 +745,7 @@
                         "shapes-slopes",
                         "shapes-fan"
                       ],
-                      "description": "One of none, aurora, rays-soft, rays-bold, soft-pools, shapes-horizon, shapes-slopes, shapes-fan; the first is the default."
+                      "description": "A field look by name, or none. Unsaid, the page's, the app's or the theme's."
                     }
                   }
                 },
@@ -764,21 +764,21 @@
                         "stage",
                         "tiles"
                       ],
-                      "description": "One of split, centered, plain, cover, photo, inset, stage, tiles; the first is the default."
+                      "description": "One of split, centered, plain, cover, photo, inset, stage, tiles. Unsaid, the theme's, else the section's own."
                     },
                     "image": {
                       "enum": [
                         "right",
                         "left"
                       ],
-                      "description": "One of right, left; the first is the default."
+                      "description": "One of right, left. Unsaid, the theme's, else the section's own."
                     },
                     "fit": {
                       "enum": [
                         "cover",
                         "contain"
                       ],
-                      "description": "One of cover, contain; the first is the default."
+                      "description": "One of cover, contain. Unsaid, the theme's, else the section's own."
                     },
                     "aspect": {
                       "enum": [
@@ -786,7 +786,7 @@
                         "portrait",
                         "square"
                       ],
-                      "description": "One of landscape, portrait, square; the first is the default."
+                      "description": "One of landscape, portrait, square. Unsaid, the theme's, else the section's own."
                     },
                     "focal": {
                       "enum": [
@@ -796,7 +796,7 @@
                         "left",
                         "right"
                       ],
-                      "description": "One of center, top, bottom, left, right; the first is the default."
+                      "description": "One of center, top, bottom, left, right. Unsaid, the theme's, else the section's own."
                     },
                     "phoneFocal": {
                       "enum": [
@@ -820,7 +820,7 @@
                         "title",
                         "logo"
                       ],
-                      "description": "One of title, logo; the first is the default."
+                      "description": "One of title, logo; unsaid, title."
                     },
                     "eyebrow": {
                       "enum": [
@@ -858,7 +858,7 @@
                         "shapes-slopes",
                         "shapes-fan"
                       ],
-                      "description": "One of none, aurora, rays-soft, rays-bold, soft-pools, shapes-horizon, shapes-slopes, shapes-fan; the first is the default."
+                      "description": "A field look by name, or none. Unsaid, the page's, the app's or the theme's."
                     },
                     "cards": {
                       "enum": [
@@ -866,7 +866,7 @@
                         "glass-frosted",
                         "glass-clear"
                       ],
-                      "description": "One of none, glass-frosted, glass-clear; the first is the default."
+                      "description": "A cards look by name, or none. Unsaid, the page's, the app's or the theme's."
                     }
                   }
                 },
@@ -880,7 +880,7 @@
                         "compact",
                         "airy"
                       ],
-                      "description": "One of standard, compact, airy; the first is the default."
+                      "description": "One of standard, compact, airy. Unsaid, the theme's, else the section's own."
                     },
                     "columns": {
                       "enum": [
@@ -890,7 +890,7 @@
                         5,
                         6
                       ],
-                      "description": "One of 3, 2, 4, 5, 6; the first is the default."
+                      "description": "One of 3, 2, 4, 5, 6. Unsaid, the theme's, else the section's own."
                     },
                     "band": {
                       "enum": [
@@ -899,7 +899,7 @@
                         "inverse",
                         "primary"
                       ],
-                      "description": "The section across the width on a surface of the theme: none, muted, inverse, primary; none (the default) is an open section, or the muted band a banded theme gives every second section."
+                      "description": "The section across the width on a surface of the theme: none, muted, inverse, primary. Unsaid, the theme's, else an open section (none), or the muted band a banded theme gives every second section."
                     },
                     "cards": {
                       "enum": [
@@ -907,7 +907,7 @@
                         "glass-frosted",
                         "glass-clear"
                       ],
-                      "description": "One of none, glass-frosted, glass-clear; the first is the default."
+                      "description": "A cards look by name, or none. Unsaid, the page's, the app's or the theme's."
                     }
                   }
                 },
@@ -921,7 +921,7 @@
                         "compact",
                         "airy"
                       ],
-                      "description": "One of standard, compact, airy; the first is the default."
+                      "description": "One of standard, compact, airy. Unsaid, the theme's, else the section's own."
                     },
                     "layout": {
                       "enum": [
@@ -931,7 +931,7 @@
                         "ledger",
                         "week"
                       ],
-                      "description": "One of cards, list, grid, ledger, week; the first is the default."
+                      "description": "One of cards, list, grid, ledger, week. Unsaid, the theme's, else the section's own."
                     },
                     "columns": {
                       "enum": [
@@ -941,7 +941,7 @@
                         5,
                         6
                       ],
-                      "description": "One of 3, 2, 4, 5, 6, side by side on a wide screen: 3 for cards and 4 for a grid when not said; a list has none."
+                      "description": "One of 3, 2, 4, 5, 6, side by side on a wide screen; a list has none. Unsaid, the theme's, else 3 for cards and 4 for a grid."
                     },
                     "band": {
                       "enum": [
@@ -950,7 +950,7 @@
                         "inverse",
                         "primary"
                       ],
-                      "description": "The section across the width on a surface of the theme: none, muted, inverse, primary; none (the default) is an open section, or the muted band a banded theme gives every second section."
+                      "description": "The section across the width on a surface of the theme: none, muted, inverse, primary. Unsaid, the theme's, else an open section (none), or the muted band a banded theme gives every second section."
                     },
                     "by": {
                       "type": "string",
@@ -978,7 +978,7 @@
                         "glass-frosted",
                         "glass-clear"
                       ],
-                      "description": "One of none, glass-frosted, glass-clear; the first is the default."
+                      "description": "A cards look by name, or none. Unsaid, the page's, the app's or the theme's."
                     }
                   }
                 },
@@ -992,7 +992,7 @@
                         "compact",
                         "airy"
                       ],
-                      "description": "One of standard, compact, airy; the first is the default."
+                      "description": "One of standard, compact, airy. Unsaid, the theme's, else the section's own."
                     },
                     "layout": {
                       "enum": [
@@ -1000,7 +1000,7 @@
                         "carousel",
                         "one"
                       ],
-                      "description": "One of cards, carousel, one; the first is the default."
+                      "description": "One of cards, carousel, one. Unsaid, the theme's, else the section's own."
                     },
                     "band": {
                       "enum": [
@@ -1009,7 +1009,7 @@
                         "inverse",
                         "primary"
                       ],
-                      "description": "The section across the width on a surface of the theme: none, muted, inverse, primary; none (the default) is an open section, or the muted band a banded theme gives every second section."
+                      "description": "The section across the width on a surface of the theme: none, muted, inverse, primary. Unsaid, the theme's, else an open section (none), or the muted band a banded theme gives every second section."
                     },
                     "cards": {
                       "enum": [
@@ -1017,7 +1017,7 @@
                         "glass-frosted",
                         "glass-clear"
                       ],
-                      "description": "One of none, glass-frosted, glass-clear; the first is the default."
+                      "description": "A cards look by name, or none. Unsaid, the page's, the app's or the theme's."
                     }
                   }
                 },
@@ -1031,7 +1031,7 @@
                         "compact",
                         "airy"
                       ],
-                      "description": "One of standard, compact, airy; the first is the default."
+                      "description": "One of standard, compact, airy. Unsaid, the theme's, else the section's own."
                     },
                     "highlight": {
                       "type": "string",
@@ -1044,7 +1044,7 @@
                         "inverse",
                         "primary"
                       ],
-                      "description": "The section across the width on a surface of the theme: none, muted, inverse, primary; none (the default) is an open section, or the muted band a banded theme gives every second section."
+                      "description": "The section across the width on a surface of the theme: none, muted, inverse, primary. Unsaid, the theme's, else an open section (none), or the muted band a banded theme gives every second section."
                     },
                     "cards": {
                       "enum": [
@@ -1052,7 +1052,7 @@
                         "glass-frosted",
                         "glass-clear"
                       ],
-                      "description": "One of none, glass-frosted, glass-clear; the first is the default."
+                      "description": "A cards look by name, or none. Unsaid, the page's, the app's or the theme's."
                     }
                   }
                 },
@@ -1066,21 +1066,21 @@
                         "compact",
                         "airy"
                       ],
-                      "description": "One of standard, compact, airy; the first is the default."
+                      "description": "One of standard, compact, airy. Unsaid, the theme's, else the section's own."
                     },
                     "layout": {
                       "enum": [
                         "accordion",
                         "list"
                       ],
-                      "description": "One of accordion, list; the first is the default."
+                      "description": "One of accordion, list. Unsaid, the theme's, else the section's own."
                     },
                     "columns": {
                       "enum": [
                         1,
                         2
                       ],
-                      "description": "One of 1, 2, for the list layout; the first is the default."
+                      "description": "One of 1, 2, for the list layout. Unsaid, the theme's, else 1."
                     },
                     "band": {
                       "enum": [
@@ -1089,7 +1089,7 @@
                         "inverse",
                         "primary"
                       ],
-                      "description": "The section across the width on a surface of the theme: none, muted, inverse, primary; none (the default) is an open section, or the muted band a banded theme gives every second section."
+                      "description": "The section across the width on a surface of the theme: none, muted, inverse, primary. Unsaid, the theme's, else an open section (none), or the muted band a banded theme gives every second section."
                     }
                   }
                 },
@@ -1103,14 +1103,14 @@
                         "compact",
                         "airy"
                       ],
-                      "description": "One of standard, compact, airy; the first is the default."
+                      "description": "One of standard, compact, airy. Unsaid, the theme's, else the section's own."
                     },
                     "fit": {
                       "enum": [
                         "cover",
                         "contain"
                       ],
-                      "description": "One of cover, contain; the first is the default."
+                      "description": "One of cover, contain. Unsaid, the theme's, else the section's own."
                     },
                     "aspect": {
                       "enum": [
@@ -1118,7 +1118,7 @@
                         "portrait",
                         "square"
                       ],
-                      "description": "One of landscape, portrait, square; the first is the default."
+                      "description": "One of landscape, portrait, square. Unsaid, the theme's, else the section's own."
                     },
                     "focal": {
                       "enum": [
@@ -1128,7 +1128,7 @@
                         "left",
                         "right"
                       ],
-                      "description": "One of center, top, bottom, left, right; the first is the default."
+                      "description": "One of center, top, bottom, left, right. Unsaid, the theme's, else the section's own."
                     },
                     "columns": {
                       "enum": [
@@ -1138,7 +1138,7 @@
                         5,
                         6
                       ],
-                      "description": "One of 3, 2, 4, 5, 6; the first is the default."
+                      "description": "One of 3, 2, 4, 5, 6. Unsaid, the theme's, else the section's own."
                     },
                     "band": {
                       "enum": [
@@ -1147,7 +1147,7 @@
                         "inverse",
                         "primary"
                       ],
-                      "description": "The section across the width on a surface of the theme: none, muted, inverse, primary; none (the default) is an open section, or the muted band a banded theme gives every second section."
+                      "description": "The section across the width on a surface of the theme: none, muted, inverse, primary. Unsaid, the theme's, else an open section (none), or the muted band a banded theme gives every second section."
                     }
                   }
                 },
@@ -1161,7 +1161,7 @@
                         "compact",
                         "airy"
                       ],
-                      "description": "One of standard, compact, airy; the first is the default."
+                      "description": "One of standard, compact, airy. Unsaid, the theme's, else the section's own."
                     },
                     "band": {
                       "enum": [
@@ -1170,7 +1170,7 @@
                         "inverse",
                         "primary"
                       ],
-                      "description": "The section across the width on a surface of the theme: none, muted, inverse, primary; none (the default) is an open section, or the muted band a banded theme gives every second section."
+                      "description": "The section across the width on a surface of the theme: none, muted, inverse, primary. Unsaid, the theme's, else an open section (none), or the muted band a banded theme gives every second section."
                     },
                     "field": {
                       "enum": [
@@ -1183,7 +1183,7 @@
                         "shapes-slopes",
                         "shapes-fan"
                       ],
-                      "description": "One of none, aurora, rays-soft, rays-bold, soft-pools, shapes-horizon, shapes-slopes, shapes-fan; the first is the default."
+                      "description": "A field look by name, or none. Unsaid, the page's, the app's or the theme's."
                     }
                   }
                 },
@@ -1197,7 +1197,7 @@
                         "compact",
                         "airy"
                       ],
-                      "description": "One of standard, compact, airy; the first is the default."
+                      "description": "One of standard, compact, airy. Unsaid, the theme's, else the section's own."
                     },
                     "band": {
                       "enum": [
@@ -1206,7 +1206,7 @@
                         "inverse",
                         "primary"
                       ],
-                      "description": "The section across the width on a surface of the theme: none, muted, inverse, primary; none (the default) is an open section, or the muted band a banded theme gives every second section."
+                      "description": "The section across the width on a surface of the theme: none, muted, inverse, primary. Unsaid, the theme's, else an open section (none), or the muted band a banded theme gives every second section."
                     },
                     "cards": {
                       "enum": [
@@ -1214,7 +1214,7 @@
                         "glass-frosted",
                         "glass-clear"
                       ],
-                      "description": "One of none, glass-frosted, glass-clear; the first is the default."
+                      "description": "A cards look by name, or none. Unsaid, the page's, the app's or the theme's."
                     }
                   }
                 },
@@ -1227,7 +1227,7 @@
                         "standard",
                         "contactBand"
                       ],
-                      "description": "One of standard, contactBand; the first is the default."
+                      "description": "One of standard, contactBand; unsaid, standard."
                     }
                   }
                 },
@@ -1241,14 +1241,14 @@
                         "compact",
                         "airy"
                       ],
-                      "description": "One of standard, compact, airy; the first is the default."
+                      "description": "One of standard, compact, airy. Unsaid, the theme's, else the section's own."
                     },
                     "measure": {
                       "enum": [
                         "reading",
                         "wide"
                       ],
-                      "description": "One of reading, wide; the first is the default."
+                      "description": "The width of the body text: reading (66ch) or wide (80ch). Unsaid, the theme's, else the section's own width, as before."
                     },
                     "band": {
                       "enum": [
@@ -1257,7 +1257,7 @@
                         "inverse",
                         "primary"
                       ],
-                      "description": "The section across the width on a surface of the theme: none, muted, inverse, primary; none (the default) is an open section, or the muted band a banded theme gives every second section."
+                      "description": "The section across the width on a surface of the theme: none, muted, inverse, primary. Unsaid, the theme's, else an open section (none), or the muted band a banded theme gives every second section."
                     }
                   }
                 },
@@ -1271,7 +1271,7 @@
                         "compact",
                         "airy"
                       ],
-                      "description": "One of standard, compact, airy; the first is the default."
+                      "description": "One of standard, compact, airy. Unsaid, the theme's, else the section's own."
                     },
                     "band": {
                       "enum": [
@@ -1280,7 +1280,7 @@
                         "inverse",
                         "primary"
                       ],
-                      "description": "The section across the width on a surface of the theme: none, muted, inverse, primary; none (the default) is an open section, or the muted band a banded theme gives every second section."
+                      "description": "The section across the width on a surface of the theme: none, muted, inverse, primary. Unsaid, the theme's, else an open section (none), or the muted band a banded theme gives every second section."
                     }
                   }
                 }
@@ -1289,7 +1289,7 @@
           },
           "header": {
             "type": "object",
-            "description": "A landing page's header's look: its position, sticky (kept at the top as the page scrolls, the default) or scrolling (away with the page); over the hero or not; compact on scroll or not; and its look, its own surface (none) or a bar of glass across the top (translucent, not with position scrolling) or inset from the edges (floating-glass, not with compact scroll).",
+            "description": "A landing page's header's look: its position, sticky (kept at the top as the page scrolls) or scrolling (away with the page); over the hero or not; compact on scroll or not; and its look, its own surface (none) or a bar of glass across the top (translucent, not with position scrolling) or inset from the edges (floating-glass, not with compact scroll).",
             "additionalProperties": false,
             "properties": {
               "position": {
@@ -1297,21 +1297,21 @@
                   "sticky",
                   "scrolling"
                 ],
-                "description": "One of sticky, scrolling; the first is the default."
+                "description": "One of sticky, scrolling. Unsaid, the theme's, else sticky."
               },
               "over": {
                 "enum": [
                   "none",
                   "hero"
                 ],
-                "description": "One of none, hero; the first is the default."
+                "description": "One of none, hero. Unsaid, the theme's, else none."
               },
               "compact": {
                 "enum": [
                   "none",
                   "scroll"
                 ],
-                "description": "One of none, scroll; the first is the default."
+                "description": "One of none, scroll; unsaid, none."
               },
               "look": {
                 "enum": [
@@ -1324,7 +1324,7 @@
                   "flat-contrast",
                   "floating-glass"
                 ],
-                "description": "One of none, translucent, own-design, seamless-line, translucent-own, flat-tint, flat-contrast, floating-glass; the first is the default."
+                "description": "One of none, translucent, own-design, seamless-line, translucent-own, flat-tint, flat-contrast, floating-glass. Unsaid, the app's or the theme's, else none."
               }
             }
           },
@@ -1440,7 +1440,7 @@
         "topbar",
         "topbar-centered"
       ],
-      "description": "Where the menu sits on a wide screen: sidebar (the default), topbar (a bar across the top, the name at the start) or topbar-centered (the name centred between the links)."
+      "description": "Where the menu sits on a wide screen: sidebar, topbar (a bar across the top, the name at the start) or topbar-centered (the name centred between the links). Unsaid, the theme's, else sidebar."
     },
     "menuActive": {
       "enum": [
@@ -1448,7 +1448,7 @@
         "subtle",
         "underline"
       ],
-      "description": "How the menu marks the open page: filled (the primary behind it), subtle (a tint behind it) or underline; unsaid, filled in the sidebar and underlined in a bar."
+      "description": "How the menu marks the open page: filled (the primary behind it), subtle (a tint behind it) or underline. Unsaid, the theme's, else filled in the sidebar and underlined in a bar."
     },
     "menu": {
       "type": "object",
