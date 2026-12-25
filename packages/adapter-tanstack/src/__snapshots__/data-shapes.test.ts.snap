@@ -699,9 +699,10 @@ export const bookingData = {
     return { taken, max: (db.select({ n: schema.sessions.capacity }).from(schema.sessions).where(eq(schema.sessions.id, sessionId)).get()?.n ?? 0), closesAt: undefined, cancelUntilAt: undefined };
   },
 
-  /** The viewer's own booking for a session, if they have one. */
-  mine(viewer: Viewer, sessionId: number): number | undefined {
-    return db.select({ id: schema.bookings.id }).from(schema.bookings).where(and(eq(schema.bookings.sessionId, sessionId), eq(schema.bookings.ownerId, viewer.id))).get()?.id;
+  /** The viewer's own bookings for a session, the first made first, each with what tells it from the others. */
+  async ownFor(viewer: Viewer, sessionId: number): Promise<{ id: number; name: string }[]> {
+    const rows = await db.query.bookings.findMany({ where: and(eq(schema.bookings.sessionId, sessionId), eq(schema.bookings.ownerId, viewer.id)), with: { session: { columns: { id: true } } } });
+    return bookingData.shownRefs(viewer, rows).sort((a, b) => a.id - b.id).map((row) => ({ id: row.id, name: \`Booking #\${row.id}\` }));
   },
 
   async get(viewer: Viewer | null, id: number) {
@@ -1020,6 +1021,7 @@ export const bookingPlaces = createServerFn()
   .handler(async ({ data: id }) => {
     const viewer = await currentViewer();
     if (!sessionData.canRead(viewer, id)) return null;
+    const own = viewer ? await bookingData.ownFor(viewer, id) : [];
     const { taken, max, closesAt, cancelUntilAt } = bookingData.places(id);
     return {
       left: Math.max(0, max - taken),
@@ -1027,7 +1029,9 @@ export const bookingPlaces = createServerFn()
       // The deadlines (docs/design/booking.md §6), for the block's words; null without one.
       closesAt: closesAt?.toISOString() ?? null,
       cancelUntilAt: cancelUntilAt?.toISOString() ?? null,
-      mine: viewer ? bookingData.mine(viewer, id) : undefined,
+      own,
+      // The first of them, for an app's own copy of the block from before it had them all.
+      mine: own[0]?.id,
       canBook: allows(bookingAccess.create, viewer),
       signedIn: viewer !== null,
     };

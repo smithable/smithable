@@ -270,6 +270,7 @@ exports[`every kit component's hooks, as they are 1`] = `
   "src/kit/Reserve.tsx": [
     "data-kit="place-closed"",
     "data-kit="reserve"",
+    "data-part="booking"",
   ],
   "src/kit/Review.tsx": [
     "data-kit="review"",

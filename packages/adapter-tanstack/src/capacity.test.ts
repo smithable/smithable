@@ -130,7 +130,12 @@ test("the reservation block: a session's page books and cancels through the data
     "places(sessionId: number): { taken: number; max: number; closesAt?: Date; cancelUntilAt?: Date }",
   );
   expect(data).toContain('eq(schema.bookings.status, "confirmed")');
-  expect(data).toContain("mine(viewer: Viewer, sessionId: number)");
+  expect(data).toContain(
+    "ownFor(viewer: Viewer, sessionId: number): Promise<{ id: number; name: string }[]>",
+  );
+  // Nothing tells one from another here but its number.
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: generated code.
+  expect(data).toContain("({ id: row.id, name: `Booking #${row.id}` })");
   const module = file("src/generated/booking.ts");
   expect(module).toContain("export const bookingPlaces = createServerFn()");
   expect(module).toContain("if (!sessionData.canRead(viewer, id)) return null;");
@@ -404,7 +409,12 @@ test("a booking that needs more than its place is booked in its form, with the p
   const text = (files: ReturnType<typeof make>, path: string) =>
     files.find((f) => f.path === path)?.content ?? "";
   const asks = make(child);
+  // Bookings of the same session are told apart by whom they are for, as the viewer may read it.
+  expect(text(asks, "src/generated/booking.server.ts")).toContain(
+    "name: [(row.child as Record<string, unknown> | null)?.name].filter(Boolean).join(",
+  );
   const module = text(asks, "src/generated/booking.ts");
+  expect(module).toContain("const own = viewer ? await bookingData.ownFor(viewer, id) : [];");
   expect(module).not.toContain("reserveBooking");
   expect(module).toContain('allows(pageAccess["bookings"], viewer)');
   const page = asks.map((f) => f.content).find((c) => c.includes("<Reserve ")) ?? "";

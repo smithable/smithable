@@ -245,6 +245,7 @@ export const w = {
   cancellingClosed: "Det är för sent att avboka: kontakta oss för att ändra.",
   changingClosed: "Det är för sent att flytta eller avboka här: kontakta oss för att ändra.",
   cancelYourBooking: "Avboka din plats?",
+  cancelBookingOf: (name: string) => `Avboka platsen ”${name}”?`,
   cannotBeUndone: "Det här går inte att ångra.",
   changes: "ändringar",
   chooseLengthFirst: "Välj först vad du vill boka.",

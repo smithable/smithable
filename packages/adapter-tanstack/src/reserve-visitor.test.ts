@@ -17,6 +17,7 @@ vi.mock("react", () => ({
 const element = (type: unknown, props: Props) => ({ type, props });
 vi.mock("react/jsx-runtime", () => ({ jsx: element, jsxs: element, Fragment: "fragment" }));
 vi.mock("react/jsx-dev-runtime", () => ({ jsxDEV: element, Fragment: "fragment" }));
+vi.mock("@tanstack/react-router", () => ({ useRouter: () => ({ invalidate() {} }) }));
 vi.mock("lucide-react", () => ({ CircleAlert: "i", CircleCheck: "i" }));
 vi.mock("#/components/ui/button", () => ({ Button: "button", buttonVariants: () => "as-button" }));
 vi.mock("../templates/src/kit/AppLink", () => ({ AppLink: "a" }));
@@ -48,7 +49,7 @@ async function visitor(language: string, left: number, more: Props = {}) {
   const words: string = `../templates/src/kit/words/${language}.ts`;
   const { w } = (await import(words)) as { w: Record<string, unknown> };
   vi.doMock("../templates/src/kit/words", () => ({ w }));
-  state.places = { left, max: 8, canBook: false, signedIn: false, ...more };
+  state.places = { left, max: 8, canBook: false, signedIn: false, own: [], ...more };
   state.first = true;
   const path: string = "../templates/src/kit/Reserve.tsx";
   const { Reserve } = (await import(path)) as { Reserve: (props: Props) => Element };
@@ -78,3 +79,19 @@ for (const [language, full, book, signIn] of [
     const member = await visitor(language, 0, { signedIn: true, canBook: true });
     expect([member.links, member.buttons]).toEqual([[], []]);
   });
+
+test("each of a person's own bookings is named and cancelled by itself; a single one as before", async () => {
+  const ada = { id: 4, name: "Ada" };
+  const bo = { id: 9, name: "Bo" };
+  const labels = (block: Awaited<ReturnType<typeof visitor>>) =>
+    block.buttons.map((button) => [text(button), button.props["aria-label"]]);
+  const both = await visitor("en", 3, { signedIn: true, own: [ada, bo] });
+  expect(both.text).toContain("You're booked");
+  expect(labels(both)).toEqual([
+    ["Cancel booking", "Cancel booking: Ada"],
+    ["Cancel booking", "Cancel booking: Bo"],
+  ]);
+  const one = await visitor("en", 3, { signedIn: true, own: [ada] });
+  expect(labels(one)).toEqual([["Cancel booking", undefined]]);
+  expect(one.text).not.toContain("Ada");
+});

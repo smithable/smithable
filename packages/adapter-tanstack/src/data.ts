@@ -407,6 +407,7 @@ export const ${reserveNames(model).places} = createServerFn()
   .handler(async ({ data: id }) => {
     const viewer = await currentViewer();
     if (!${perData}.canRead(viewer, id)) return null;
+    const own = viewer ? await ${n.data}.ownFor(viewer, id) : [];
     const { taken, max, closesAt, cancelUntilAt } = ${n.data}.places(id);
     return {
       left: Math.max(0, max - taken),
@@ -414,7 +415,9 @@ export const ${reserveNames(model).places} = createServerFn()
       // The deadlines (docs/design/booking.md §6), for the block's words; null without one.
       closesAt: closesAt?.toISOString() ?? null,
       cancelUntilAt: cancelUntilAt?.toISOString() ?? null,
-      mine: viewer ? ${n.data}.mine(viewer, id) : undefined,
+      own,
+      // The first of them, for an app's own copy of the block from before it had them all.
+      mine: own[0]?.id,
       canBook: allows(${n.access}.create, viewer)${formPage ? ` && allows(pageAccess[${JSON.stringify(formPage.id)}], viewer)` : ""},
       signedIn: viewer !== null,
     };
@@ -1361,7 +1364,7 @@ const REQUIRED = { ${mustGive(model)
 ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
 ${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, args: listArguments(model, ir), ownedAuto, listWith, asListed })}${looks(ir) ? previewFunctions({ model, n, ownedAuto, veils }) : ""}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, hasOwner: signedIn, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
 ${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
-${counts ? countFunction({ n }) : ""}${tallied ? tallyFunction({ n }) : ""}${capacity && signedIn ? placesFunctions({ model, n, capacity, capacityCounted, capacityMax, deadlineOf }) : ""}${occ ? freeTimesMember(occ, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, owner, closes) : ""}${getFunctions({ model, n, signedIn, ir, t, auth, getWith, ownedAuto, shownOne, liveList, compute, veils })}
+${counts ? countFunction({ n }) : ""}${tallied ? tallyFunction({ n }) : ""}${capacity && signedIn ? placesFunctions({ model, n, ir, capacity, capacityCounted, capacityMax, deadlineOf, withRefs: withReferences(model) }) : ""}${occ ? freeTimesMember(occ, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, ownerOf(model, n), closes) : ""}${getFunctions({ model, n, signedIn, ir, t, auth, getWith, ownedAuto, shownOne, liveList, compute, veils })}
 ${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, orderLine: isOrderLine(ir, model), payEntry, insertAudited, pointers })}${updateFunction({ closes, keeps, model, n, signedIn, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ closes, model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures, needed })}${
   trashing
     ? trashFunctions({
@@ -3377,24 +3380,48 @@ function shownRefsFunction(c: ShownRefsBlock): string {
 interface PlacesBlock {
   model: ModelIR;
   n: ReturnType<typeof names>;
+  ir: SpecIR;
   capacity: NonNullable<ModelIR["capacity"]>;
   capacityCounted: string[];
   capacityMax: string;
   deadlineOf: (key: "closes" | "cancelUntil", perId: string) => string;
+  /** The `with` that reads what its references are named by. */
+  withRefs: string[];
 }
 
-/** places and mine: how many of a referenced record's places are taken, and the viewer's own. */
+/**
+ * What tells a person's bookings of the same thing apart: the record's own name, else the names of
+ * what it refers to beside the thing booked and its owner (a guest), else its number.
+ */
+function bookingName(model: ModelIR, n: ReturnType<typeof names>, ir: SpecIR, per: string): string {
+  const number = `\`${templateText(n.label)} #\${row.id}\``;
+  if (composedName(model)) return `${nameFunction(model)}(row)`;
+  const title = titleField(model);
+  if (title !== "id") return `String(row.${title} ?? ${number})`;
+  const told = [...references(model), ...userFields(model)].filter(
+    (f) => f.name !== per && !(f.name === model.ownedBy && model.ownerKind === "user"),
+  );
+  if (!told.length) return number;
+  const parts = told.map((f) => {
+    const key = shownTitleKey(ir, (f.type as { model: string }).model);
+    return `(row.${f.name} as Record<string, unknown> | null)?.${key}`;
+  });
+  return `[${parts.join(", ")}].filter(Boolean).join(", ") || ${number}`;
+}
+
+/** places and ownFor: how many of a referenced record's places are taken, and the viewer's own. */
 function placesFunctions(c: PlacesBlock): string {
-  const { model, n, capacity, capacityCounted, capacityMax, deadlineOf } = c;
+  const { model, n, ir, capacity, capacityCounted, capacityMax, deadlineOf, withRefs } = c;
   return `  /** How many of a ${capacity.per}'s places are taken, and how many it has: numbers only, never whose. */
   places(${capacity.per}Id: number): { taken: number; max: number; closesAt?: Date; cancelUntilAt?: Date } {
     const taken = db.select({ n: count() }).from(${n.table}).where(and(${capacityCounted.map((c) => c.replace(`values.${capacity.per}Id`, `${capacity.per}Id`)).join(", ")})).get()?.n ?? 0;
     return { taken, max: ${capacityMax.replaceAll("tx.", "db.").replace(`values.${capacity.per}Id`, `${capacity.per}Id`)}, closesAt: ${deadlineOf("closes", `${capacity.per}Id`).replaceAll("tx.", "db.")}, cancelUntilAt: ${deadlineOf("cancelUntil", `${capacity.per}Id`).replaceAll("tx.", "db.")} };
   },
 
-  /** The viewer's own ${inert(n.label.toLowerCase())} for a ${capacity.per}, if they have one. */
-  mine(viewer: Viewer, ${capacity.per}Id: number): number | undefined {
-    return db.select({ id: ${n.table}.id }).from(${n.table}).where(and(eq(${n.table}.${capacity.per}Id, ${capacity.per}Id), ${ownCondition(model, n)}${model.trash ? `, isNull(${n.table}.deletedAt)` : ""})).get()?.id;
+  /** The viewer's own ${inert(n.pluralLabel.toLowerCase())} for a ${capacity.per}, the first made first, each with what tells it from the others. */
+  async ownFor(viewer: Viewer, ${capacity.per}Id: number): Promise<{ id: number; name: string }[]> {
+    const rows = await db.query.${n.tableKey}.findMany({ where: and(eq(${n.table}.${capacity.per}Id, ${capacity.per}Id), ${ownCondition(model, n)}${model.trash ? `, isNull(${n.table}.deletedAt)` : ""})${withRefs.length ? `, with: { ${withRefs.join(", ")} }` : ""} });
+    return ${n.data}.shownRefs(viewer, rows).sort((a, b) => a.id - b.id).map((row) => ({ id: row.id, name: ${bookingName(model, n, ir, capacity.per)} }));
   },
 
 `;

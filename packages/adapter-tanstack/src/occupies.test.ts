@@ -101,6 +101,21 @@ test("the picker's free times, and the owner's Cancel inside its window", () => 
   expect(file("src/kit/slots.ts")).toBeDefined();
 });
 
+test("a booking owned by an address is cancelled by whoever proved the address", () => {
+  const data = generate(
+    SPEC.replace("  Appointment:\n", "  Appointment:\n    ownedBy: contact\n").replace(
+      /( {2}Appointment:\n[\s\S]*? {4}fields:\n)/,
+      "$1      contact: email!\n",
+    ),
+  )("src/generated/appointment.server.ts");
+  expect(data).toContain(
+    "if (!row || addressOwner(row.contact, viewer) !== viewer.id || !holdsTime(row)) return null;",
+  );
+  expect(file("src/generated/appointment.server.ts")).toMatch(
+    /if \(!row \|\| row\.\w+ !== viewer\.id \|\| !holdsTime\(row\)\) return null;/,
+  );
+});
+
 test("the calendar has a day view with a column for each barber", () => {
   const route = file("src/routes/day/index.tsx") ?? "";
   expect(route).toContain("lane: row.barberId,");

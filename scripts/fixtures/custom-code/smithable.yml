@@ -27,6 +27,24 @@ models:
   Rental:
     ownedBy: renter
     fields: { title: string!, renter: Renter! }
+  # Seats of one course for several guests of the same person, and a stay known by an address.
+  Course: { fields: { title: string!, seats: int! = 5 } }
+  Seat:
+    ownedBy: guest
+    fields: { course: Course!, guest: Renter! }
+    capacity: { per: course, max: course.seats }
+  Room:
+    fields: { name: string! }
+    schedule: { hours: { mon-sun: "00:00-24:00" } }
+  Stay:
+    ownedBy: contact
+    fields:
+      room: Room!
+      startsAt: datetime!
+      minutes: { type: int!, default: 30 }
+      contact: email!
+      status: { type: booked | cancelled, default: booked }
+    occupies: { resource: room, starts: startsAt, duration: minutes, while: { status: booked }, cancelUntil: 1h }
 actions:
   closeOrder:
     custom: true
@@ -82,5 +100,9 @@ pages:
   rentals: { crud: Rental, filters: [owner] }
   renters: { crud: Renter, filters: [owner] }
   myRentals: { crud: Rental, mine: true }
+  courses: { crud: Course }
+  seats: { crud: Seat }
+  rooms: { crud: Room }
+  stays: { crud: Stay }
   people: { users: manage }
 ledger: { on: Order }

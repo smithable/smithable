@@ -242,6 +242,8 @@ export const w = {
   cancellingClosed: "It is too late to cancel this: contact us to change it.",
   changingClosed: "It is too late to move or cancel this here: contact us to change it.",
   cancelYourBooking: "Cancel your booking?",
+  /** One of several bookings of the same thing, by what tells it from the others. */
+  cancelBookingOf: (name: string) => `Cancel the booking “${name}”?`,
   cannotBeUndone: "This cannot be undone.",
   changes: "changes",
   chooseLengthFirst: "Choose what to book first.",

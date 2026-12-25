@@ -322,6 +322,7 @@ export function cancelMembers(
   o: Occupying,
   model: ModelIR,
   n: { table: string; data: string; values: string; label: string },
+  /** Whose `row` is, as a user id (ownerOf): for an address, the viewer when it is theirs. */
   owner: string,
   closes?: Closing,
 ): string {
@@ -332,7 +333,7 @@ export function cancelMembers(
   cancelState(viewer: Viewer | null, id: number): { can: boolean; late: boolean } | null {
     if (!viewer) return null;
     const row = db.select().from(${n.table}).where(and(eq(${n.table}.id, id), ${n.data}.readable(viewer))).get();
-    if (!row || row.${owner} !== viewer.id || !holdsTime(row)) return null;
+    if (!row || ${owner} !== viewer.id || !holdsTime(row)) return null;
     ${
       closes
         ? `const late = ${closes.closed}(row);

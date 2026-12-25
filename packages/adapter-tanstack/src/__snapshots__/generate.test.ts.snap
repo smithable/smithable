@@ -15263,7 +15263,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "240df0aa kit",
+  "src/kit/words/en.ts": "6bbf1b4a kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "9b4d94be generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -24398,7 +24398,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "240df0aa kit",
+  "src/kit/words/en.ts": "6bbf1b4a kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "5ed656f4 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -28073,9 +28073,10 @@ export const bookingData = {
     return { taken, max: (db.select({ n: schema.sessions.capacity }).from(schema.sessions).where(eq(schema.sessions.id, sessionId)).get()?.n ?? 0), closesAt: (() => { const at = db.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, sessionId)).get()?.t; return at ? new Date(at.getTime() - 0) : undefined; })(), cancelUntilAt: (() => { const at = db.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, sessionId)).get()?.t; return at ? new Date(at.getTime() - 0) : undefined; })() };
   },
 
-  /** The viewer's own booking for a session, if they have one. */
-  mine(viewer: Viewer, sessionId: number): number | undefined {
-    return db.select({ id: schema.bookings.id }).from(schema.bookings).where(and(eq(schema.bookings.sessionId, sessionId), eq(schema.bookings.attendeeId, viewer.id))).get()?.id;
+  /** The viewer's own bookings for a session, the first made first, each with what tells it from the others. */
+  async ownFor(viewer: Viewer, sessionId: number): Promise<{ id: number; name: string }[]> {
+    const rows = await db.query.bookings.findMany({ where: and(eq(schema.bookings.sessionId, sessionId), eq(schema.bookings.attendeeId, viewer.id)), with: { session: { columns: { id: true, startsAt: true }, with: { classType: { columns: { id: true, name: true } } } }, attendee: { columns: { id: true, name: true } } } });
+    return bookingData.shownRefs(viewer, rows).sort((a, b) => a.id - b.id).map((row) => ({ id: row.id, name: bookingName(row) }));
   },
 
   async get(viewer: Viewer | null, id: number) {
@@ -28405,6 +28406,7 @@ export const bookingPlaces = createServerFn()
   .handler(async ({ data: id }) => {
     const viewer = await currentViewer();
     if (!sessionData.canRead(viewer, id)) return null;
+    const own = viewer ? await bookingData.ownFor(viewer, id) : [];
     const { taken, max, closesAt, cancelUntilAt } = bookingData.places(id);
     return {
       left: Math.max(0, max - taken),
@@ -28412,7 +28414,9 @@ export const bookingPlaces = createServerFn()
       // The deadlines (docs/design/booking.md §6), for the block's words; null without one.
       closesAt: closesAt?.toISOString() ?? null,
       cancelUntilAt: cancelUntilAt?.toISOString() ?? null,
-      mine: viewer ? bookingData.mine(viewer, id) : undefined,
+      own,
+      // The first of them, for an app's own copy of the block from before it had them all.
+      mine: own[0]?.id,
       canBook: allows(bookingAccess.create, viewer),
       signedIn: viewer !== null,
     };
@@ -41479,8 +41483,8 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/booking.import.ts": "14147db7 generated",
   "src/generated/booking.name.ts": "aba5786c generated",
   "src/generated/booking.schema.ts": "de61c042 generated",
-  "src/generated/booking.server.ts": "bed7c9a6 generated",
-  "src/generated/booking.ts": "e2b54907 generated",
+  "src/generated/booking.server.ts": "91256d20 generated",
+  "src/generated/booking.ts": "03f23317 generated",
   "src/generated/class-type.import.server.ts": "009fb685 generated",
   "src/generated/class-type.import.ts": "8b49796f generated",
   "src/generated/class-type.schema.ts": "c737b98d generated",
@@ -41565,7 +41569,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/PictureInput.tsx": "258cb2d8 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
-  "src/kit/Reserve.tsx": "44b1a379 kit",
+  "src/kit/Reserve.tsx": "666c8d4a kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
   "src/kit/SelectionBar.tsx": "f266e367 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
@@ -41637,7 +41641,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "240df0aa kit",
+  "src/kit/words/en.ts": "6bbf1b4a kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "72496fa8 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -51152,7 +51156,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "240df0aa kit",
+  "src/kit/words/en.ts": "6bbf1b4a kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f5223564 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -57725,7 +57729,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "240df0aa kit",
+  "src/kit/words/en.ts": "6bbf1b4a kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "c893d5b5 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -68781,7 +68785,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "240df0aa kit",
+  "src/kit/words/en.ts": "6bbf1b4a kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "a5f24452 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -80363,7 +80367,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "240df0aa kit",
+  "src/kit/words/en.ts": "6bbf1b4a kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "b135197f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -93426,7 +93430,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "240df0aa kit",
+  "src/kit/words/en.ts": "6bbf1b4a kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "75666ed2 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -99518,7 +99522,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "240df0aa kit",
+  "src/kit/words/en.ts": "6bbf1b4a kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f87d436f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -107864,7 +107868,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "240df0aa kit",
+  "src/kit/words/en.ts": "6bbf1b4a kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "99098064 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -109280,7 +109284,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "240df0aa kit",
+  "src/kit/words/en.ts": "6bbf1b4a kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "481d8250 generated",
@@ -114070,7 +114074,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "240df0aa kit",
+  "src/kit/words/en.ts": "6bbf1b4a kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "851ce62b generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -122570,7 +122574,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "240df0aa kit",
+  "src/kit/words/en.ts": "6bbf1b4a kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "617e4fd1 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -138499,7 +138503,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "240df0aa kit",
+  "src/kit/words/en.ts": "6bbf1b4a kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "944abfcc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -147623,7 +147627,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "240df0aa kit",
+  "src/kit/words/en.ts": "6bbf1b4a kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "eb1c3b3c generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -159561,9 +159565,10 @@ export const bookingData = {
     return { taken, max: (db.select({ n: schema.sessions.seats }).from(schema.sessions).where(eq(schema.sessions.id, sessionId)).get()?.n ?? 0), closesAt: (() => { const at = db.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, sessionId)).get()?.t; return at ? new Date(at.getTime() - 7200000) : undefined; })(), cancelUntilAt: (() => { const at = db.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, sessionId)).get()?.t; return at ? new Date(at.getTime() - 86400000) : undefined; })() };
   },
 
-  /** The viewer's own booking for a session, if they have one. */
-  mine(viewer: Viewer, sessionId: number): number | undefined {
-    return db.select({ id: schema.bookings.id }).from(schema.bookings).where(and(eq(schema.bookings.sessionId, sessionId), eq(schema.bookings.ownerId, viewer.id))).get()?.id;
+  /** The viewer's own bookings for a session, the first made first, each with what tells it from the others. */
+  async ownFor(viewer: Viewer, sessionId: number): Promise<{ id: number; name: string }[]> {
+    const rows = await db.query.bookings.findMany({ where: and(eq(schema.bookings.sessionId, sessionId), eq(schema.bookings.ownerId, viewer.id)), with: { session: { columns: { id: true, title: true, startsAt: true } } } });
+    return bookingData.shownRefs(viewer, rows).sort((a, b) => a.id - b.id).map((row) => ({ id: row.id, name: bookingName(row) }));
   },
 
   async get(viewer: Viewer | null, id: number) {
@@ -159867,6 +159872,7 @@ export const bookingPlaces = createServerFn()
   .handler(async ({ data: id }) => {
     const viewer = await currentViewer();
     if (!sessionData.canRead(viewer, id)) return null;
+    const own = viewer ? await bookingData.ownFor(viewer, id) : [];
     const { taken, max, closesAt, cancelUntilAt } = bookingData.places(id);
     return {
       left: Math.max(0, max - taken),
@@ -159874,7 +159880,9 @@ export const bookingPlaces = createServerFn()
       // The deadlines (docs/design/booking.md §6), for the block's words; null without one.
       closesAt: closesAt?.toISOString() ?? null,
       cancelUntilAt: cancelUntilAt?.toISOString() ?? null,
-      mine: viewer ? bookingData.mine(viewer, id) : undefined,
+      own,
+      // The first of them, for an app's own copy of the block from before it had them all.
+      mine: own[0]?.id,
       canBook: allows(bookingAccess.create, viewer),
       signedIn: viewer !== null,
     };
@@ -189000,8 +189008,8 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/booking.import.ts": "14147db7 generated",
   "src/generated/booking.name.ts": "aba5786c generated",
   "src/generated/booking.schema.ts": "0560a9bc generated",
-  "src/generated/booking.server.ts": "cc9ae3cf generated",
-  "src/generated/booking.ts": "6b4e427c generated",
+  "src/generated/booking.server.ts": "a2c86e5b generated",
+  "src/generated/booking.ts": "b5141cac generated",
   "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "aecb18cf generated",
   "src/generated/employee.import.server.ts": "c62aa810 generated",
@@ -189140,7 +189148,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/PictureInput.tsx": "258cb2d8 kit",
   "src/kit/RecordPayments.tsx": "b27fea95 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
-  "src/kit/Reserve.tsx": "44b1a379 kit",
+  "src/kit/Reserve.tsx": "666c8d4a kit",
   "src/kit/Review.tsx": "3dc198b3 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
   "src/kit/SelectionBar.tsx": "f266e367 kit",
@@ -189226,7 +189234,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "240df0aa kit",
+  "src/kit/words/en.ts": "6bbf1b4a kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "cca83dfb generated",
   "src/lib/app-card.ts": "93f0b476 generated",
