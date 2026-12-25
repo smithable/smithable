@@ -96,6 +96,12 @@ export function FieldInput({
     );
   }
   const text = typeof value === "string" ? value : "";
+  // A value the record holds that is no choice now (one renamed in the spec by hand) is shown as it
+  // is stored: a list without it would show its first choice as the record's.
+  const choices =
+    !text || field.choices?.some((c) => c.value === text)
+      ? field.choices
+      : [{ value: text, label: text }, ...(field.choices ?? [])];
   if (field.input) {
     const Control = field.input;
     return (
@@ -183,12 +189,12 @@ export function FieldInput({
       </div>
     );
   }
-  if (field.control === "radio" && field.choices) {
+  if (field.control === "radio" && choices) {
     return (
       <Radios
         {...common}
         value={text}
-        choices={field.choices}
+        choices={choices}
         required={field.required}
         onChange={onChange}
       />
@@ -224,7 +230,7 @@ export function FieldInput({
     return (
       <NativeSelect {...common} value={text} onChange={(e) => onChange(e.target.value)}>
         {!field.required && <option value="">—</option>}
-        {field.choices?.map((choice) => (
+        {choices?.map((choice) => (
           <option key={choice.value} value={choice.value}>
             {choice.label}
           </option>

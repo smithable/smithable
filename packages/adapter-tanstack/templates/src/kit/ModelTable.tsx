@@ -33,6 +33,7 @@ import { type AppUi, editorMarker, type RecordFieldUi, type RecordUi, type Row }
 import { PictureDialog } from "./PictureDialog";
 import { refusalText } from "./refusal";
 import { windowMark } from "./show-window";
+import { useTextApp } from "./text-zone";
 import { w } from "./words";
 
 interface ModelTableProps<R extends Row> {
@@ -209,7 +210,7 @@ export function PicturePlaceholder({
 
 export function ModelTable<R extends Row>({
   ui,
-  app,
+  app: given,
   rows,
   onOpen,
   href,
@@ -238,6 +239,7 @@ export function ModelTable<R extends Row>({
 }: ModelTableProps<R>) {
   // The row a shift-click selects from: a range, as in a file list or a spreadsheet.
   const anchor = useRef<number | null>(null);
+  const app = useTextApp(given);
   // A card's picture shown whole: the dialog, and the record whose picture it shows (by id, so a
   // refresh of the rows never turns it into another record's).
   const dialog = useRef<HTMLDialogElement>(null);

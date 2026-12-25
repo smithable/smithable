@@ -27,6 +27,7 @@ import { PictureDialog } from "./PictureDialog";
 import { refusalText } from "./refusal";
 import { WINDOW_FIELDS, windowLine } from "./show-window";
 import { type InUse, inUseFacts, TogetherDialog } from "./Together";
+import { useTextApp } from "./text-zone";
 import { w } from "./words";
 
 interface ModelFormProps<S extends z.ZodType> {
@@ -96,6 +97,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
     tells,
     pictures: picturesLook,
   } = props;
+  const textApp = useTextApp(app);
   const all = presented(props.ui, props);
   // A field the app fills is never in the form, only on the record's page (record-rules.md §1);
   // nor one the viewer may not fill (whose record it is, for someone who can only make their own).
@@ -380,14 +382,14 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
           </Label>
         )}
         {settled && initial ? (
-          <div id={id}>{shown(ui, field, { ...initial, ...computed }, app)}</div>
+          <div id={id}>{shown(ui, field, { ...initial, ...computed }, textApp)}</div>
         ) : field.computed ? (
           <p
             id={id}
             className="flex min-h-control items-center gap-2 rounded-md bg-muted px-3 text-sm font-semibold tabular-nums"
           >
             <Calculator aria-hidden className="size-5 text-muted-foreground" />
-            {formatValue(field, computed[field.name], app)}
+            {formatValue(field, computed[field.name], textApp)}
             <span className="sr-only">{w.calculated}</span>
           </p>
         ) : fixed?.includes(field.name) || locked(field) ? (
@@ -524,7 +526,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
                           field.kind === "money" && "text-xl font-semibold tabular-nums",
                         )}
                       >
-                        {shown(ui, field, record, app)}
+                        {shown(ui, field, record, textApp)}
                       </dd>
                     </div>
                   ))}
@@ -624,7 +626,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
                         ? (fromInput(field, inputs[name] ?? "", app.timeZone) as Date | null)
                         : null;
                     }) as [Date | null, Date | null]),
-                    app.timeZone,
+                    textApp.timeZone,
                   )}
                 </p>
               )}
@@ -635,7 +637,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
               <p className="text-sm font-medium" data-part="label">
                 {field.label}
               </p>
-              <div>{shown(all, field, { ...initial, ...computed }, app)}</div>
+              <div>{shown(all, field, { ...initial, ...computed }, textApp)}</div>
             </div>
           ))}
         </fieldset>

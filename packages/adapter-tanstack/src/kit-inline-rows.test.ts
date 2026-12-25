@@ -22,6 +22,7 @@ vi.mock("react", () => {
   return {
     useState,
     useRef: (initial: unknown) => useState(() => ({ current: initial }))[0],
+    useSyncExternalStore: (_: unknown, now: () => unknown) => now(),
     useId: () => `${hooks.at}#${hooks.cursor++}`,
     // Only a search on the server has an effect here, and these lists have none.
     useEffect() {},

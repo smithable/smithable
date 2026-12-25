@@ -9,11 +9,12 @@ import { cn } from "#/lib/utils";
 import { displayValue, formatValue, instantText } from "./format";
 import type { AppUi, RecordUi, Row } from "./model";
 import { refusalText } from "./refusal";
+import { useTextApp } from "./text-zone";
 import { w } from "./words";
 
 export function Thread<R extends Row>({
   ui,
-  app,
+  app: given,
   rows,
   text,
   writer,
@@ -41,6 +42,7 @@ export function Thread<R extends Row>({
   /** Sends a reply with the text; none for whoever may not add one. */
   reply?: (text: string) => Promise<unknown>;
 }) {
+  const app = useTextApp(given);
   const field = (name: string) => ui.fields.find((f) => f.name === name);
   const shown = [...rows].sort(
     (a, b) =>
