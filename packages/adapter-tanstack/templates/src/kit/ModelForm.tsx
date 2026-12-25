@@ -117,11 +117,11 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
     typeof initial?.id === "number" &&
     field.locked !== undefined &&
     (field.locked === true || fits(field.locked, initial));
-  // A record with no field left to change (each locked, worked out or filled by the app) is read,
-  // the app's own fields with it, and has nothing to save.
+  // A record with no field left to change (each locked, worked out, filled by the app or not this
+  // person's to fill) is read, the app's own fields with it, and has nothing to save.
   const settled =
     typeof initial?.id === "number" &&
-    all.fields.every((f) => f.computed || f.byApp || fixed?.includes(f.name) || locked(f));
+    all.fields.every((f) => f.computed || !left(f) || fixed?.includes(f.name) || locked(f));
   const ui =
     readOnly || settled || all.fields.every(left)
       ? all
@@ -199,7 +199,16 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
 
   /** What is wrong with the values, by field, in words a non-developer understands. */
   function problems(values: Record<string, unknown>) {
-    const result = schema.safeParse(values);
+    let result = schema.safeParse(values);
+    // A required field this person may not fill is not in the form: a saved record keeps its own.
+    const refused = result.error?.issues.map((issue) => issue.path[0]);
+    const unfilled = all.fields.filter((f) => !ui.fields.includes(f) && refused?.includes(f.name));
+    const own = unfilled.filter((f) => typeof initial?.id === "number" && initial[f.name] != null);
+    if (own.length)
+      result = schema.safeParse({
+        ...values,
+        ...Object.fromEntries(own.map((f) => [f.name, initial?.[f.name]])),
+      });
     const messages: Record<string, string> = {};
     if (!result.success)
       for (const issue of result.error.issues) {
@@ -221,14 +230,21 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
       )
         messages[field.name] = w.requiredNow(field.label);
     }
-    return { result, messages, ok: result.success && Object.keys(messages).length === 0 };
+    return {
+      result,
+      messages,
+      ok: result.success && Object.keys(messages).length === 0,
+      // What only someone else can fill, which no field of the form can say.
+      missing: unfilled.find((f) => !own.includes(f)),
+    };
   }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (hold || working) return;
-    const { result, messages, ok } = problems(storedValues(ui, inputs, app.timeZone));
+    const { result, messages, ok, missing } = problems(storedValues(ui, inputs, app.timeZone));
     setErrors(messages);
+    setFailure(missing && w.notYoursToFill(missing.label));
     const wrong = ui.fields.filter((f) => messages[f.name]).map((f) => f.name);
     setSummary(wrong);
     if (ok && result.success) {

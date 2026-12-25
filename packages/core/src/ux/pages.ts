@@ -481,6 +481,7 @@ function readIcon(read: PageRead, part: Entry): void {
 function readTable(read: PageRead, part: Entry): void {
   const { ctx, spec, model, owner, fields, where, result, cardOnly, names } = read;
   const partWhere = `the table of ${where}`;
+  let totalsAt: ParsedNode | null = null;
   for (const option of checkKeys(ctx, mapEntries(ctx, part.value, partWhere) ?? [], partWhere, {
     allowed: [
       "columns",
@@ -640,6 +641,7 @@ function readTable(read: PageRead, part: Entry): void {
         else if (!totals.includes(name)) totals.push(name);
       }
       if (totals.length) result.totals = totals;
+      totalsAt = option.value;
     } else if (option.key === "below") {
       result.below = {};
       for (const pair of mapEntries(ctx, option.value, `"below" of ${where}`) ?? []) {
@@ -662,6 +664,15 @@ function readTable(read: PageRead, part: Entry): void {
       }
     }
   }
+  // A total stands under its column, and in the line under cards with the columns' names.
+  const apart = result.totals?.filter((name) => result.columns && !result.columns.includes(name));
+  if (totalsAt && apart?.length)
+    ctx.warning(
+      totalsAt,
+      "total-without-column",
+      `${where} totals ${apart.join(" and ")}, which ${apart.length > 1 ? "are no columns" : "is no column"} of it, so the total is not shown.`,
+      `Add ${apart.join(" and ")} to "columns", or take ${apart.length > 1 ? "them" : "it"} out of "totals".`,
+    );
 }
 
 function readForm(read: PageRead, part: Entry): void {

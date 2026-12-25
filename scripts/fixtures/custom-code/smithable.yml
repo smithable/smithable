@@ -16,6 +16,35 @@ models:
   # A model whose file name is one the folder of use modules has for its own.
   Caller:
     fields: { phone: phone! }
+  # A visit is its technician's, who may not read the site; a rental is its renter's, one step away.
+  Site: { fields: { name: string! } }
+  Visit:
+    ownedBy: technician
+    fields: { title: string!, site: Site!, technician: User!, checker: User!, report: text }
+  Renter:
+    ownedBy: email
+    fields: { name: string!, email: email! }
+  Rental:
+    ownedBy: renter
+    fields: { title: string!, renter: Renter! }
+  # Seats of one course for several guests of the same person, and a stay known by an address.
+  Course: { fields: { title: string!, seats: int! = 5 } }
+  Seat:
+    ownedBy: guest
+    fields: { course: Course!, guest: Renter! }
+    capacity: { per: course, max: course.seats }
+  Room:
+    fields: { name: string! }
+    schedule: { hours: { mon-sun: "00:00-24:00" } }
+  Stay:
+    ownedBy: contact
+    fields:
+      room: Room!
+      startsAt: datetime!
+      minutes: { type: int!, default: 30 }
+      contact: email!
+      status: { type: booked | cancelled, default: booked }
+    occupies: { resource: room, starts: startsAt, duration: minutes, while: { status: booked }, cancelUntil: 1h }
 actions:
   closeOrder:
     custom: true
@@ -67,5 +96,13 @@ pages:
   customers: { crud: Customer }
   orders: { crud: Order, actions: [closeOrder] }
   callers: { crud: Caller }
+  visits: { crud: Visit, filters: [technician] }
+  rentals: { crud: Rental, filters: [owner] }
+  renters: { crud: Renter, filters: [owner] }
+  myRentals: { crud: Rental, mine: true }
+  courses: { crud: Course }
+  seats: { crud: Seat }
+  rooms: { crud: Room }
+  stays: { crud: Stay }
   people: { users: manage }
 ledger: { on: Order }
