@@ -27,7 +27,6 @@ import {
   type SpecIR,
   type UxIR,
   validateAuth,
-  validateSpec,
   visitorWarnings,
 } from "@smithable/core";
 import { noSignIn, summarize } from "@smithable/index";
@@ -42,6 +41,7 @@ import { privacyStates } from "./privacy-review.js";
 import { projectRevision } from "./project-revision.js";
 import { treeText } from "./secrets.js";
 import type { Level, Result } from "./security.js";
+import { specOf } from "./spec-of.js";
 import { changeTree } from "./tree-files.js";
 import { loadSpec } from "./validate.js";
 import { assetReview } from "./website-assets.js";
@@ -479,7 +479,7 @@ export function releaseReview(dir: string, options: { hosted?: boolean } = {}) {
   const plugins = loadPlugins(dir);
   const before =
     baseline?.revision && plugins.length === 0
-      ? validateSpec({ path: "previous smithable.yml", text: baseline.files.spec }, { plugins }).ir
+      ? specOf({ spec: baseline.files.spec, auth: baseline.files.auth, plugins })
       : undefined;
   const beforeAuth =
     before && baseline
