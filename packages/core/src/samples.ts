@@ -77,9 +77,13 @@ export function validateSamples(
   const parsed: { model: ModelIR; ctx: ParseContext; items: ParsedNode[] }[] = [];
   for (const file of files) {
     const counter = new LineCounter();
-    const doc = parseDocument(file.text, { lineCounter: counter, keepSourceTokens: true });
+    const doc = parseDocument(file.text, {
+      lineCounter: counter,
+      keepSourceTokens: true,
+      prettyErrors: false,
+    });
     const ctx = new ParseContext(file.path, counter);
-    for (const error of doc.errors) ctx.error(null, "yaml", error.message);
+    ctx.yamlErrors(doc);
     const name = file.path.replace(/^.*[\\/]/, "").replace(/\.ya?ml$/, "");
     // samples/people.yml is the sample users and samples/ask.yml the Ask check's questions
     // (validatePeople, validateAsk), not records of a model.

@@ -1,4 +1,13 @@
-import { isMap, isScalar, isSeq, type LineCounter, type ParsedNode, type Scalar } from "yaml";
+import {
+  type Document,
+  isMap,
+  isScalar,
+  isSeq,
+  type LineCounter,
+  type ParsedNode,
+  Scalar,
+  visit,
+} from "yaml";
 import type { Diagnostic, Fix, Severity } from "./diagnostics.js";
 import { didYouMean } from "./suggest.js";
 
@@ -84,6 +93,30 @@ export class ParseContext {
       line: pos.line,
       column: pos.col,
     });
+  }
+
+  /**
+   * Reports what YAML could not read in the file, each error at its own place and in one line.
+   * The parser notices a quote left open only where it stops reading, often the end of the file:
+   * that one is reported where the quote opens. Parse with `prettyErrors: false`.
+   */
+  yamlErrors(doc: Pick<Document.Parsed, "errors" | "contents">): void {
+    for (const error of doc.errors) {
+      const message = error.message.split("\n")[0] ?? "";
+      let offset = error.pos[0];
+      if (/^Missing closing ["']/.test(message))
+        visit(doc.contents, {
+          Scalar: (_key, node) => {
+            const quoted = node.type === Scalar.QUOTE_DOUBLE || node.type === Scalar.QUOTE_SINGLE;
+            if (!quoted || !node.range) return;
+            const [start, end] = node.range;
+            if (start >= error.pos[0] || end < error.pos[0]) return;
+            offset = start;
+            return visit.BREAK;
+          },
+        });
+      this.errorAtOffset(offset, "yaml", message);
+    }
   }
 
   /** Records that a model, page, … with this name exists. */
