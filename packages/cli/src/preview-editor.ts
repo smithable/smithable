@@ -120,10 +120,15 @@ export function smithableEditor(
     id.split("?")[0]?.endsWith("/src/styles.css") === true && !id.includes("?url");
   // In Studio: each source file the server loaded, with its stamp taken before the read, kept
   // from the first load until the file is dropped (a later variant's load never hides an older
-  // one). A write the watcher reports drops the file (Vite takes it in); one still here with
-  // another stamp at settled is a write the watcher missed or has not reached yet (T2369).
+  // one). A write is taken in, and the file dropped, only when Vite has dropped its own copies
+  // (`hotUpdate`): after the watcher's word it first waits for every plugin, the router's look at
+  // the routes among them, and on a busy machine a page loaded meanwhile got the new HTML with
+  // the old script, which drew the state before the change (T5297). One still here with another
+  // stamp at settled is a write the watcher missed or Vite has not reached yet (T2369).
   // Paths with forward slashes, as Vite's module ids are.
   const compiled = new Map<string, string>();
+  // Those of them the watcher has reported and Vite is still taking in.
+  const taking = new Set<string>();
   const slashes = (path: string) => path.replaceAll("\\", "/");
   const source = `${slashes(join(dir, "src"))}/`;
   return {
@@ -147,7 +152,13 @@ export function smithableEditor(
       const environment = (
         this as { environment?: Parameters<typeof browser>[1] & { name: string } } | undefined
       )?.environment;
-      if (environment && !browser(environment.name, environment)) return undefined;
+      if (environment && !browser(environment.name, environment)) {
+        // The browser's turn is before the server's: every copy is dropped now.
+        const file = slashes(update.file);
+        compiled.delete(file);
+        taking.delete(file);
+        return undefined;
+      }
       return options.holdUpdates &&
         !/\/src\/custom\//.test(update.file) &&
         !WORDS_MODULE.test(update.file)
@@ -156,7 +167,8 @@ export function smithableEditor(
     },
     /**
      * /__smithable/settled answers once the dev server has taken in the latest file changes:
-     * its watcher saw them and has been quiet for 300 ms (at most 3 s). Studio waits for it
+     * its watcher saw them and has been quiet for 300 ms, and Vite has dropped its copies of
+     * them (at most 3 s; then they are dropped here). Studio waits for it
      * before reloading the preview; reloading while changed files are still being picked up
      * can leave the request hanging. In Studio, when the route tree is not the file it was at
      * the last settled, the server then starts again from the files (`reloadServer`), so what
@@ -227,7 +239,8 @@ export function smithableEditor(
       for (const event of ["add", "change", "unlink"])
         server.watcher.on(event, (file) => {
           changed = Date.now();
-          compiled.delete(slashes(resolve(dir, file)));
+          const path = slashes(resolve(dir, file));
+          if (compiled.has(path)) taking.add(path);
           if (
             options.holdUpdates &&
             settling === 0 &&
@@ -246,11 +259,13 @@ export function smithableEditor(
         try {
           // The change may still be on its way to the watcher.
           while (changed < start - 1000 && Date.now() - start < 1000) await pause(25);
-          while (Date.now() - changed < 300 && Date.now() - start < 3000) await pause(25);
+          while ((Date.now() - changed < 300 || taking.size) && Date.now() - start < 3000)
+            await pause(25);
           await routesListed();
           if (options.holdUpdates) {
             fresh();
             unseen(server, compiled);
+            taking.clear();
           }
         } finally {
           settling--;
