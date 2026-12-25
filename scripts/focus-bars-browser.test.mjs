@@ -246,6 +246,21 @@ test("A bar that stays on the screen never covers what has the focus", {
     await told.waitForTimeout(200);
     assert.deepEqual((await focused(told)).under, []);
     await told.close();
+    // Nor out of the window's foot, when the notice pushes the page down.
+    const pushed = await open("app", 375);
+    await pushed.evaluate(() => {
+      const low = [...document.querySelectorAll("main a")].findLast(
+        (a) => a.getBoundingClientRect().bottom <= innerHeight,
+      );
+      low.focus({ preventScroll: true });
+    });
+    assert.deepEqual((await focused(pushed)).under, []);
+    await pushed.locator('[data-kit="live-notice"]').evaluate((el) => {
+      el.append(" And more has come in since, from the other rooms of the workshop.".repeat(3));
+    });
+    await pushed.waitForTimeout(200);
+    assert.deepEqual((await focused(pushed)).under, []);
+    await pushed.close();
     // A list that scrolls by itself keeps its marked row in view.
     const page = await open("order", 375);
     await page.locator("#choice").focus();
