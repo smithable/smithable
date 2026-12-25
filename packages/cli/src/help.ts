@@ -1,7 +1,7 @@
 // The CLI's commands, in one table: the global help, each command's own help (`smithable
 // <command> --help`), an operation's help (`smithable op <name> --help`) and the shell
 // completion (completion.ts) are all rendered from it, so they cannot drift apart.
-import type { AnyOperation, JsonSchema } from "@smithable/core";
+import { type AnyOperation, didYouMean, type JsonSchema } from "@smithable/core";
 
 export interface Command {
   name: string;
@@ -57,7 +57,7 @@ export const COMMANDS: Command[] = [
     text: [
       "Show the current image review as JSON; --approve records your review of that exact digest.",
     ],
-    options: ["approve", "json"],
+    options: ["approve"],
   },
   {
     name: "content",
@@ -214,7 +214,7 @@ export const COMMANDS: Command[] = [
       "Save adds a new theme without selecting it; setTheme selects it. Low contrast warns; invalid data blocks saving.",
       "theme revision --dir <app> prints the working-source revision for an atomic applyTheme request.",
     ],
-    options: ["from", "name", "use", "app", "project", "port", "starter"],
+    options: ["from", "name", "use", "app", "project", "port", "starter", "dir"],
   },
   {
     name: "themes",
@@ -222,6 +222,7 @@ export const COMMANDS: Command[] = [
     text: [
       "List the themes the ux file may name: the built-in ones and the project's themes/*.yml",
     ],
+    options: ["dir"],
   },
   {
     name: "static",
@@ -234,7 +235,7 @@ export const COMMANDS: Command[] = [
       "dialog; --out names the folder (data/static): a new or an empty one, or an earlier export,",
       "which is replaced. Needs Playwright, as the app's smoke test does.",
     ],
-    options: ["out", "as", "states"],
+    options: ["out", "as", "states", "dir"],
   },
   { name: "build", usage: "build [dir]", text: ["Build the app's container image with Docker"] },
   {
@@ -245,7 +246,7 @@ export const COMMANDS: Command[] = [
       "secrets, code; the default) or release (+ the image and the running app).",
       "Uses installed scanners, or their pinned images in Docker",
     ],
-    options: ["level"],
+    options: ["level", "dir"],
   },
   {
     name: "deploy",
@@ -254,7 +255,7 @@ export const COMMANDS: Command[] = [
       "Release checks, then run the app: --target docker (default), ssh://user@host",
       "(a remote Docker host) or compose (writes compose.yaml); --port, --url",
     ],
-    options: ["target", "port", "url"],
+    options: ["target", "port", "url", "dir"],
   },
   {
     name: "android",
@@ -264,7 +265,7 @@ export const COMMANDS: Command[] = [
       "phone's browser; --package <id> names it (else from the address). Then --fingerprint",
       "<SHA-256>[,…] writes the proof that the app and the site belong together",
     ],
-    options: ["url", "package", "fingerprint"],
+    options: ["url", "package", "fingerprint", "dir"],
   },
   {
     name: "backup",
@@ -276,7 +277,7 @@ export const COMMANDS: Command[] = [
       "--continuous streams every change with Litestream (installed separately),",
       "so restore --at can reach any second of the last 30 days",
     ],
-    options: ["to", "container", "continuous", "data"],
+    options: ["to", "container", "continuous", "data", "dir"],
   },
   {
     name: "restore",
@@ -289,7 +290,17 @@ export const COMMANDS: Command[] = [
       "--undo-changes <Model,…> --yes write those records alone back (stop the app",
       "first), into the project's data or --data <dir>",
     ],
-    options: ["from", "backup", "container", "at", "data", "bring-back", "undo-changes", "yes"],
+    options: [
+      "from",
+      "backup",
+      "container",
+      "at",
+      "data",
+      "bring-back",
+      "undo-changes",
+      "yes",
+      "dir",
+    ],
   },
   {
     name: "upgrade",
@@ -298,6 +309,7 @@ export const COMMANDS: Command[] = [
       "Move the app to this Smithable's spec version and stack profile; kept only",
       "when the type check and tests pass, and reported where custom code breaks",
     ],
+    options: ["dir"],
   },
   {
     name: "update",
@@ -306,7 +318,7 @@ export const COMMANDS: Command[] = [
       "Bring in this Smithable's security fixes; kept only when the tests pass",
       "and the scans find nothing that was not there before",
     ],
-    options: ["security"],
+    options: ["security", "dir"],
   },
   {
     name: "ask",
@@ -356,6 +368,7 @@ export const COMMANDS: Command[] = [
       "to fields by name or label; --dry-run shows what would go in and every problem first",
       '(the importRecords operation; "smithable op importRecords --help" for --map).',
     ],
+    options: ["dry-run", "map", "yes", "dir"],
   },
   {
     name: "op",
@@ -420,6 +433,7 @@ export const COMMANDS: Command[] = [
     name: "test",
     usage: "test [dir]",
     text: ["Run the app's tests and remember the results for rule status"],
+    options: ["dir"],
   },
   {
     name: "verify",
@@ -430,9 +444,10 @@ export const COMMANDS: Command[] = [
       "with --depth tests, the app's type check and tests; --record takes a sampleusers report",
       "for this revision as the browser check; --kept tries the rules in smithable.kept.yml now,",
       "as every change does by itself; nothing is verified with uncommitted edits;",
-      "--out writes the result and the test report to another folder",
+      "--out writes the result and the test report to another folder;",
+      "--where and --revision are how Smithable itself runs --kept after a change",
     ],
-    options: ["depth", "json", "record", "kept", "out", "dir"],
+    options: ["depth", "json", "record", "kept", "where", "revision", "out", "dir"],
   },
   {
     name: "timers",
@@ -514,17 +529,28 @@ export const COMMANDS: Command[] = [
       "--replaceable: the project may be replaced by another app, once (a hosted",
       "workspace that waits for whoever claims it); never for your own project",
     ],
-    options: ["port", "host", "preview-url", "home", "insecure", "replaceable"],
+    options: [
+      "port",
+      "host",
+      "preview-url",
+      "home",
+      "insecure",
+      "secrets-stdin",
+      "replaceable",
+      "dir",
+    ],
   },
   {
     name: "mcp",
     usage: "mcp [dir]",
     text: ["Serve the project to AI agents (Claude Code, Cursor, …) over MCP on stdin/stdout"],
+    options: ["dir"],
   },
   {
     name: "detach",
     usage: "detach [dir]",
     text: ["Turn the project into an ordinary one that no longer uses Smithable"],
+    options: ["dir"],
   },
   {
     name: "completion",
@@ -537,10 +563,103 @@ export const COMMANDS: Command[] = [
   },
 ];
 
+/** Every option the command line parses, and whether it takes a value; each command's own are in its list above. */
+export const OPTIONS = {
+  help: { type: "boolean", short: "h" },
+  version: { type: "boolean", short: "v" },
+  force: { type: "boolean" },
+  "sample-data": { type: "boolean" },
+  name: { type: "string" },
+  admin: { type: "string" },
+  timezone: { type: "string" },
+  use: { type: "boolean" },
+  "with-pictures": { type: "boolean" },
+  pictures: { type: "boolean" },
+  plugins: { type: "boolean" },
+  own: { type: "boolean" },
+  back: { type: "boolean" },
+  "from-draft": { type: "boolean" },
+  restyle: { type: "string" },
+  style: { type: "string" },
+  open: { type: "boolean" },
+  starter: { type: "string" },
+  area: { type: "string" },
+  seed: { type: "string" },
+  describe: { type: "string" },
+  answers: { type: "string" },
+  plugin: { type: "string" },
+  level: { type: "string" },
+  security: { type: "boolean" },
+  target: { type: "string" },
+  to: { type: "string" },
+  from: { type: "string" },
+  content: { type: "string" },
+  "max-calls": { type: "string" },
+  "max-tokens": { type: "string" },
+  backup: { type: "string" },
+  continuous: { type: "boolean" },
+  at: { type: "string" },
+  data: { type: "string" },
+  "bring-back": { type: "string" },
+  "undo-changes": { type: "string" },
+  container: { type: "string" },
+  url: { type: "string" },
+  package: { type: "string" },
+  fingerprint: { type: "string" },
+  yes: { type: "boolean" },
+  part: { type: "boolean" },
+  build: { type: "boolean" },
+  setup: { type: "boolean" },
+  change: { type: "string" },
+  plan: { type: "string" },
+  check: { type: "boolean" },
+  dir: { type: "string" },
+  json: { type: "boolean" },
+  facts: { type: "boolean" },
+  bundle: { type: "boolean" },
+  generation: { type: "string" },
+  sha256: { type: "string" },
+  approve: { type: "string" },
+  "interpret-site-images": { type: "boolean" },
+  explain: { type: "boolean" },
+  write: { type: "boolean" },
+  implementation: { type: "boolean" },
+  port: { type: "string" },
+  project: { type: "string" },
+  out: { type: "string" },
+  format: { type: "string" },
+  language: { type: "string" },
+  as: { type: "string" },
+  states: { type: "boolean" },
+  /** The app the theme lab shows instead of making its own (the tests' app). */
+  app: { type: "string" },
+  host: { type: "string" },
+  "preview-url": { type: "string" },
+  insecure: { type: "boolean" },
+  replaceable: { type: "boolean" },
+  home: { type: "string" },
+  send: { type: "boolean" },
+  never: { type: "boolean" },
+  ask: { type: "boolean" },
+  live: { type: "boolean" },
+  fast: { type: "boolean" },
+  everything: { type: "boolean" },
+  for: { type: "string" },
+  verify: { type: "string" },
+  depth: { type: "string" },
+  kept: { type: "boolean" },
+  where: { type: "string" },
+  record: { type: "string" },
+  hash: { type: "string" },
+  revision: { type: "string" },
+  words: { type: "string" },
+  ai: { type: "string" },
+} as const;
+
 export const GLOBAL_OPTIONS = [
   "-h, --help       Show this help (after a command: that command's help)",
   "-v, --version    Show the Smithable version",
-  "--dir <path>     Project directory for op, undo, redo, report, inspect and test (default: current)",
+  "--dir <path>     The project's folder, for a command with --dir among its options (default: current)",
 ];
 
 /** The global help: every command in the table. */
@@ -560,6 +679,42 @@ export function commandHelp(name: string): string | undefined {
   const options = (command.options ?? []).map((o) => `--${o}`).join(", ");
   return `Usage: smithable ${command.usage}\n\n${command.text.join("\n")}\n${options ? `\nOptions: ${options}, --help\n` : ""}`;
 }
+
+/** Where the help is, for whoever wrote something wrong: the command's own, or the list of them. */
+export const seeHelp = (command?: string) =>
+  command === undefined
+    ? 'Run "smithable --help" for the commands.\n'
+    : `Run "smithable ${command} --help" for its use and options.\n`;
+
+/** What was wrong, the nearest name, and where the names are: never the whole list. */
+const wrong = (what: string, name: string, names: string[], where: string) =>
+  `${[what, didYouMean(name, names)].filter(Boolean).join(" ")}\n${where}`;
+
+export const unknownCommand = (name: string) =>
+  wrong(
+    `Unknown command: ${name}.`,
+    name,
+    COMMANDS.map((c) => c.name),
+    seeHelp(),
+  );
+
+export function unknownOption(option: string, command?: string): string {
+  const own = COMMANDS.find((c) => c.name === command)?.options ?? ["version", "dir"];
+  return wrong(
+    `Unknown option${command ? ` for ${command}` : ""}: ${option}.`,
+    option,
+    ["help", ...own].map((o) => `--${o}`),
+    seeHelp(command),
+  );
+}
+
+export const unknownOperation = (name: string, operations: AnyOperation[]) =>
+  wrong(
+    `Unknown operation "${name}".`,
+    name,
+    operations.map((o) => o.name),
+    'Run "smithable op" for the list.\n',
+  );
 
 /** An operation's arguments, from its schema: name, whether required, type and what it names. */
 export function operationHelp(op: AnyOperation): string {
