@@ -1,11 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import {
   changeDetail,
   closeStudioServer,
+  listenAlsoOn,
   pictureRefusal,
   refusal,
   studio,
@@ -116,6 +118,46 @@ test("on the network, Studio does not start without a token unless told to run o
     expect(io.stderr).toMatch(/without a token.*--insecure/s);
   } finally {
     if (saved !== undefined) process.env.SMITHABLE_STUDIO_TOKEN = saved;
+  }
+});
+
+test("Studio answers on another address too, and passes over one it cannot have", async () => {
+  const server = createServer((_, res) => res.end("Studio"));
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const { port } = server.address() as AddressInfo;
+  const at = (host: string) => fetch(`http://${host}:${port}/`).then((res) => res.text());
+  // The first is its own already, the third is no address of this machine, and the last cannot be
+  // listened on without the interface it belongs to.
+  const without = await listenAlsoOn(server, port, [
+    ...["127.0.0.1", "127.0.0.2", "192.0.2.1", "fe80::1"],
+  ]);
+  expect(without).toEqual(["fe80::1 (EINVAL)"]);
+  expect([await at("127.0.0.1"), await at("127.0.0.2")]).toEqual(["Studio", "Studio"]);
+  await closeStudioServer(server, new Set());
+  await expect(at("127.0.0.2")).rejects.toThrow();
+});
+
+test("where its port is taken, Studio ends with nothing of the app's started", async () => {
+  const dir = tempDir("smithable-studio-port-");
+  mkdirSync(join(dir, "node_modules", ".bin"), { recursive: true });
+  writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1\napp: { name: Port }\n");
+  writeFileSync(join(dir, "smithable.auth.yml"), "smithableAuth: 0.1\nsignIn: none\n");
+  // The app's dev server, which says that it was started.
+  const started = join(dir, "started");
+  const vite = join(dir, "node_modules", ".bin", "vite");
+  writeFileSync(vite, `#!/bin/sh\n: > "${started}"\n`, { mode: 0o755 });
+  const other = createServer();
+  await new Promise<void>((done) => other.listen(0, "127.0.0.1", done));
+  try {
+    const { port } = other.address() as AddressInfo;
+    const options = { host: "127.0.0.1", insecure: true };
+    const io = captureIo();
+    expect(await studio(dir, io, port, options)).toBe(1);
+    expect(io.stderr).toContain(`Port ${port} is taken by another program.`);
+    await new Promise((done) => setTimeout(done, 1000));
+    expect(existsSync(started)).toBe(false);
+  } finally {
+    other.close();
   }
 });
 
