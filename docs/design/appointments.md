@@ -197,6 +197,8 @@ time, the visit becomes an `occupies` record of the carpenter's schedule.
   form asks the server how many lie in it (`asks` in the model's description, which any form of it
   follows) and says so before it saves; only who may enter time away is told. Its end must come
   after its start. The API and the assistant save it without the question.
+- **A merge that would lay bookings over each other** is refused, and its form says how many before
+  it is pressed.
 - **Not yet:** refusing a scheduled model's change that leaves bookings outside its hours waits
   for per-person hours (§6): until then the hours are the spec's, not a record's. The tier-0
   phrases ("barbers have opening hours …") come with the starter.

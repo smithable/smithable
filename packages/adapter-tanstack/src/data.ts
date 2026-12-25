@@ -48,7 +48,14 @@ import {
   withFormulasName,
 } from "./formulas.js";
 import { hasKeys } from "./keys.js";
-import { comesBack, mergesOf, placedBack, unmergeCode, unmergeImports } from "./merge.js";
+import {
+  comesBack,
+  mergesOf,
+  movedByMerge,
+  placedBack,
+  unmergeCode,
+  unmergeImports,
+} from "./merge.js";
 import { linesFunction, linesParts, nameColumns, nameFunction, saidFields } from "./names.js";
 import {
   byRole,
@@ -64,6 +71,7 @@ import {
   occupiesHelpers,
   occupiesImports,
   occupying,
+  overlappingMember,
   placeKeys,
   timeAway,
 } from "./occupies.js";
@@ -3700,7 +3708,7 @@ ${
         : ""
     }${occ ? "\n    checkTime(tx, values, id, true);" : ""}
   },
-`
+${occ?.resource.schedule && movedByMerge(ir, occ.resource.name, model.name) ? overlappingMember(occ, n.table, Boolean(model.trash)) : ""}`
     : ""
 }${
   keeps

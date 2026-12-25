@@ -252,6 +252,22 @@ ${
 `;
 }
 
+/** The data module's member a merge's preview asks: how many of the records it moves find their time taken. */
+export const overlappingMember = (o: Occupying, table: string, trash: boolean): string => `
+  /** How many of these find their time taken once a merge makes these ${o.occupies.resource} records one: those checkPlace refuses. */
+  overlapping(resources: number[], ids: number[], tx: Tx | typeof db = db): number {
+    return ids.filter((id) => {
+      const row = tx.select().from(${table}).where(eq(${table}.id, id)).get();
+      if (!row${trash ? " || row.deletedAt" : ""} || !holdsTime(row)) return false;
+      const starts = row.${o.startsKey};
+      const minutes = ${o.lengthOf("row")} as number | null;
+      if (!starts || minutes == null || starts.getTime() + minutes * 60_000 <= now().getTime()) return false;
+      const [from, until] = around(wallTime(starts, app.timeZone).slice(0, 10), app.timeZone);
+      return !fitsTime(ANY_TIME, starts, minutes, resources.flatMap((r) => takenOf(tx, r, from, until, id)), app.timeZone);
+    }).length;
+  },
+`;
+
 /** "12h" in minutes (validated by core), or 0 without a window. */
 const windowMinutes = (text?: string) =>
   text ? Number(text.slice(0, -1)) * ({ m: 1, h: 60, d: 1440 }[text.slice(-1)] ?? 0) : 0;

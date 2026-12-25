@@ -1128,6 +1128,8 @@ export const w = {
     `Fler än en av dem har en egen post av typen ${label.toLowerCase()}, och det får bara finnas en: behåll en först.`,
   mergeMayNotChange: (plural: string) =>
     `Några poster av typen ${plural.toLowerCase()} som hänvisar till den får du inte ändra, så inget slogs ihop.`,
+  mergeOverlaps: (n: number) =>
+    `${n} ${n === 1 ? "bokning" : "bokningar"} skulle hamna på tid som redan är upptagen där. Flytta ${n === 1 ? "den" : "dem"} först.`,
   mergeSentence: (
     kept: string,
     moves: string[],

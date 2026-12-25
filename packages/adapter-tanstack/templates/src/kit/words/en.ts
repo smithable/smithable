@@ -1184,6 +1184,8 @@ export const w = {
     `More than one of them has its own ${label.toLowerCase()}, and there can be only one: keep one first.`,
   mergeMayNotChange: (plural: string) =>
     `Some ${plural.toLowerCase()} that refer to it are not yours to change, so nothing was merged.`,
+  mergeOverlaps: (n: number) =>
+    `${n} ${n === 1 ? "booking" : "bookings"} would lie over time that is already taken there. Move ${n === 1 ? "it" : "them"} first.`,
   /** "Arctic Outdoor Co keeps its values; 3 orders move to it, and Arctic Outdoor goes to the trash." */
   mergeSentence: (
     kept: string,

@@ -293,6 +293,14 @@ test("an appointment that comes back or moves with a merge finds its time free, 
   expect(appointment("src/generated/actions/join-barbers.server.ts")).toContain(
     'if (m.model === "Appointment" && m.key === "barberId") appointmentData.checkPlace(tx, m.id);',
   );
+  // Its form says how many before it is pressed, counted as the check counts.
+  expect(appointment("src/generated/actions/join-barbers.server.ts")).toContain(
+    'const overlaps = appointmentData.overlapping(raw.map((r) => r.id), plan.moved.filter((m) => m.model === "Appointment" && m.key === "barberId").map((m) => m.id));',
+  );
+  expect(appointment("src/generated/actions/join-barbers.server.ts")).toContain(
+    "refused: overlaps ? w.mergeOverlaps(overlaps) : null,",
+  );
+  expect(data).toContain("resources.flatMap((r) => takenOf(tx, r, from, until, id))");
   // The undo of a merge too, on the other module, imported once.
   const barber = appointment("src/generated/barber.server.ts") as string;
   expect(barber).toContain('if (d.model === "Appointment") appointmentData.checkPlace(tx, d.id);');
@@ -301,5 +309,7 @@ test("an appointment that comes back or moves with a merge finds its time free, 
     'expect(() => appointmentData.restore(signedIn("admin"), [trashed.id])).toThrow(/^not-free:/);',
   );
   // Without either, the check is as it was.
-  expect(file("src/generated/appointment.server.ts")).not.toMatch(/checkPlace|ANY_TIME/);
+  expect(file("src/generated/appointment.server.ts")).not.toMatch(
+    /checkPlace|ANY_TIME|overlapping/,
+  );
 });
