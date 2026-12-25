@@ -88,7 +88,14 @@ import {
   studioToken,
 } from "./secrets.js";
 import type { StudioContext } from "./studio-context.js";
-import { closeStudioServer, readJson, studioRequestUrl, TooLarge } from "./studio-http.js";
+import {
+  closeStudioServer,
+  eachAddress,
+  listenAlsoOn,
+  readJson,
+  studioRequestUrl,
+  TooLarge,
+} from "./studio-http.js";
 import { StudioInkWash } from "./studio-ink-wash.js";
 import { oldAppEcho } from "./studio-preview-log.js";
 import { askRoutes } from "./studio-routes-ask.js";
@@ -112,6 +119,7 @@ import { warmPreview } from "./warm.js";
 export {
   BODY_MAX,
   closeStudioServer,
+  listenAlsoOn,
   readJson,
   studioRequestUrl,
   TooLarge,
@@ -1333,6 +1341,7 @@ export async function studio(
   // The app's own code runs once Studio has its port: where the port is taken, Studio ends here
   // and has started nothing.
   await once(server, "listening");
+  if (options.host === "0.0.0.0") await listenAlsoOn(server, port, eachAddress());
   startApp();
   // The first operation then finds its tools loaded.
   void warmTools(dir);

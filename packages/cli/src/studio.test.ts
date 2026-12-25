@@ -7,6 +7,7 @@ import { expect, test, vi } from "vitest";
 import {
   changeDetail,
   closeStudioServer,
+  listenAlsoOn,
   pictureRefusal,
   refusal,
   studio,
@@ -118,6 +119,18 @@ test("on the network, Studio does not start without a token unless told to run o
   } finally {
     if (saved !== undefined) process.env.SMITHABLE_STUDIO_TOKEN = saved;
   }
+});
+
+test("Studio answers on another address too, and passes over one it cannot have", async () => {
+  const server = createServer((_, res) => res.end("Studio"));
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const { port } = server.address() as AddressInfo;
+  const at = (host: string) => fetch(`http://${host}:${port}/`).then((res) => res.text());
+  // The first is its own already, and the last is no address of this machine.
+  await listenAlsoOn(server, port, ["127.0.0.1", "127.0.0.2", "192.0.2.1"]);
+  expect([await at("127.0.0.1"), await at("127.0.0.2")]).toEqual(["Studio", "Studio"]);
+  await closeStudioServer(server, new Set());
+  await expect(at("127.0.0.2")).rejects.toThrow();
 });
 
 test("where its port is taken, Studio ends with nothing of the app's started", async () => {
