@@ -251,9 +251,9 @@ export function Preview({
   const errors = useRef(0);
   // The page's editor spoke, if only to say that the app failed: then its script did start.
   const spoke = useRef(false);
-  // A page whose script never starts (its route file answered 500 for longer than the tries,
-  // T5409) has the preview started again once for each change, then is tried now and then.
-  const revived = useRef<number>(undefined);
+  // A page whose script has not started after the tries (its route file answered 500 for longer,
+  // T5409) is said, and loaded again after longer and longer: on a busy machine it may only be slow,
+  // and starting the preview again would throw away what it has compiled.
   const [silent, setSilent] = useState(false);
   // A page without its stylesheet is loaded again first: one asked for while the server was
   // still rebuilding the theme's CSS has it the second time (T1164: restarting at once took the
@@ -306,12 +306,7 @@ export function Preview({
       // The app's own failure is on the page, which tries again by itself.
       if (spoke.current) return;
       setSilent(true);
-      if (revived.current !== version) {
-        revived.current = version;
-        await api.previewRestart("silent").catch(() => undefined);
-        return again();
-      }
-      setTimeout(() => still() && again(), 22_000);
+      setTimeout(() => still() && again(), Math.min(15_000 * 2 ** (errors.current - 3), 240_000));
     }, 8000);
   };
   useEffect(() => {
@@ -790,7 +785,7 @@ export function Preview({
                   className="absolute inset-x-0 bottom-0 grid place-items-center border-t border-line bg-panel p-4 text-sm"
                 >
                   <Stuck
-                    said="The preview's page has not started. Studio keeps trying."
+                    said="The preview's page has not started yet. Studio keeps trying."
                     retry={() => {
                       errors.current = 0;
                       setAttempt((n) => n + 1);
