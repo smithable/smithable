@@ -827,8 +827,8 @@ export function Trace({
   entries: TraceEntry[];
   /** A change to open and show (Smith's Show all or one of his lines, ask-flows.md §8). */
   openAt?: { id: string; at: number };
-  /** Builder's wording of an operation: given, an opened change says what changed in the summary's words; not, it shows the files' patch. */
-  words?: (op: string, args: Record<string, unknown>, proposed?: boolean) => string | undefined;
+  /** An operation in plain words. */
+  words: (op: string, args: Record<string, unknown>, proposed?: boolean) => string | undefined;
   plugins?: SpecPlugin[];
   /** Undoes a change by its id (studio-v3.md §3): the X on each entry still in place. */
   onUndo?: (ids: string[]) => void;
@@ -936,14 +936,9 @@ export function Trace({
                   </span>
                 )}
                 <span className="mt-0.5 block text-xs text-quiet">
-                  {/* Both say who made it and what it cost (T721, Johan 2026-11-12); Studio adds how
-                    long it took and the files. */}
+                  {/* Who made it and what it cost (T721, Johan 2026-11-12). */}
                   <span data-receipt>{receipt(group)}</span> ·{" "}
-                  {!words ? (
-                    <>{e.ms !== undefined ? `${(e.ms / 1000).toFixed(1)} s · ` : ""}</>
-                  ) : null}
                   {new Date(e.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                  {!words && e.files.length > 0 && ` · ${e.files.join(", ")}`}
                 </span>
               </button>
               {verified[e.id] && (
@@ -982,19 +977,11 @@ export function Trace({
                       ))}
                     </ul>
                   )}
-                  {words ? (
-                    <>
-                      <PlainChange newest={e} oldest={group.at(-1) ?? e} plugins={plugins} />
-                      <details>
-                        <summary className="cursor-pointer text-xs text-accent">
-                          Show the files
-                        </summary>
-                        <FilesChange entry={e} />
-                      </details>
-                    </>
-                  ) : (
+                  <PlainChange newest={e} oldest={group.at(-1) ?? e} plugins={plugins} />
+                  <details>
+                    <summary className="cursor-pointer text-xs text-accent">Show the files</summary>
                     <FilesChange entry={e} />
-                  )}
+                  </details>
                 </div>
               )}
             </li>

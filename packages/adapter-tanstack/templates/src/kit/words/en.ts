@@ -1014,6 +1014,8 @@ export const w = {
   },
   combineRemove:
     "Put them in the trash: they are the same apart from what is added up, and nothing refers to them",
+  paidWhenMade: (label: string) =>
+    `${label}: it is paid for when it is made, so make it on its own page.`,
   combineNotRemovable:
     "They can go to the trash only when they are the same apart from what is added up, nothing refers to them, and you may delete them.",
   /** "Combined A, B and C into a new customer; they stay as they were." */

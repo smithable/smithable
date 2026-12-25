@@ -135,8 +135,12 @@ export interface ColumnConversion {
   table: string;
   column: string;
   value: string;
-  /** No two records may share a value: `value` then looks at the whole table (a window function). */
+  /**
+   * No two records may share a value: `value` looks at the whole table (a window function), which only
+   * the copy into a rebuilt table can (rebuiltFor).
+   */
   unique?: true;
+  required?: boolean;
 }
 
 /**
@@ -151,7 +155,7 @@ export function convertColumns(
 ): string[] {
   let out = statements;
   const own: string[] = [];
-  for (const { table, column, value, unique } of conversions) {
+  for (const { table, column, value } of conversions) {
     const copy = new RegExp(
       `(INSERT INTO \`__new_${table}\`\\([^)]*\\) SELECT )([^;]*?)( FROM \`${table}\`;)`,
     );
@@ -163,21 +167,7 @@ export function convertColumns(
             `${into}${select.replace(`"${column}"`, () => value)}${from}`,
         ),
       );
-    else if (unique) {
-      // Worked out for the whole table first, and each record given a value of its own in between:
-      // one record's new value may be what another still has.
-      const all = (sql: string) => own.push(`${sql};\n`);
-      all(
-        `CREATE TABLE \`__converted\` AS SELECT "id", "${column}" AS "was", ${value} AS "now" FROM \`${table}\` WHERE "${column}" IS NOT NULL`,
-      );
-      all(`CREATE UNIQUE INDEX \`__converted_id\` ON \`__converted\` (\`id\`)`);
-      all(`UPDATE \`${table}\` SET \`${column}\` = '~' || \`id\` WHERE \`${column}\` IS NOT NULL`);
-      const required = fills.some((f) => f.table === table && f.column === column);
-      all(
-        `UPDATE \`${table}\` SET \`${column}\` = (SELECT ${required ? "coalesce(`now`, `was`)" : "`now`"} FROM \`__converted\` WHERE \`__converted\`.\`id\` = \`${table}\`.\`id\`) WHERE \`${column}\` IS NOT NULL`,
-      );
-      all("DROP TABLE `__converted`");
-    } else {
+    else {
       const fill = fills.find((f) => f.table === table && f.column === column);
       const set = fill?.value === undefined ? value : `coalesce(${value}, ${fill.value})`;
       // A required column with nothing to put in it keeps what it has: the app must start.
@@ -188,6 +178,23 @@ export function convertColumns(
     }
   }
   return [...out, ...own];
+}
+
+/**
+ * The schema snapshot to compare with when a unique field is converted and its column's type stays
+ * the same: the column required where it was not, or the other way, so that drizzle-kit rebuilds the
+ * table. One record's new value may be what another still has, and one that fits nothing is without,
+ * neither of which an UPDATE in place can do.
+ */
+export function rebuiltFor(snapshotJson: string, conversions: ColumnConversion[] = []): string {
+  const unique = conversions.filter((c) => c.unique);
+  if (!unique.length) return snapshotJson;
+  const snapshot = JSON.parse(snapshotJson) as Snapshot;
+  for (const { table, column, required } of unique) {
+    const was = snapshot.tables[table]?.columns[column];
+    if (was) was.notNull = !required;
+  }
+  return JSON.stringify(snapshot);
 }
 
 /**
@@ -386,7 +393,7 @@ type Snapshot = {
   tables: Record<
     string,
     {
-      columns: Record<string, { name: string }>;
+      columns: Record<string, { name: string; notNull?: boolean }>;
       indexes?: Record<string, { columns: string[] }>;
       uniqueConstraints?: Record<string, { columns: string[] }>;
       compositePrimaryKeys?: Record<string, { columns: string[] }>;

@@ -10,6 +10,7 @@ import "./brand.js";
 import { checkKeys, mapEntries, type ParseContext, readBoolean, readString } from "./context.js";
 import { UxDefaultContext } from "./default-context.js";
 import { type Diagnostic, hasErrors } from "./diagnostics.js";
+import { reportOtherVersion } from "./format-version.js";
 import type { NamePartIR, PageIR, SpecIR } from "./ir.js";
 import { finishUxDefaults, prepareUxDefaults, type UxInherited } from "./look-defaults.js";
 import { pageModel } from "./patterns.js";
@@ -465,11 +466,9 @@ export function validateUx(
     ? (version.value.source ?? String(version.value.value))
     : undefined;
   if (versionText !== UX_VERSION) {
-    ctx.error(
-      version?.value ?? root,
-      "invalid-version",
-      `The ux file must start with "smithableUx: ${UX_VERSION}".`,
-    );
+    const at = version?.value ?? root;
+    if (!reportOtherVersion(ctx, at, "ux file", versionText, UX_VERSION))
+      ctx.error(at, "invalid-version", `The ux file must start with "smithableUx: ${UX_VERSION}".`);
     return done();
   }
   ctx.prepared = prepareUxDefaults(doc, ir, themes);

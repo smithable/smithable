@@ -11,11 +11,13 @@ import {
   copyKeptColumns,
   dropTakenColumn,
   dropTakenTables,
+  emptyTrashSql,
   fillColumns,
   goneFirst,
   inSnapshot,
   inTurn,
   quoteReferences,
+  rebuiltFor,
   renameColumnSql,
   renameInSnapshot,
   renameModelInSnapshot,
@@ -185,13 +187,19 @@ export async function createMigration(
       base = renameInSnapshot(base, r.model, r.from, r.to, r.reference);
     }
     // What goes before what comes, when drizzle-kit would otherwise ask if they are one renamed.
+    // A trash that goes is emptied while its columns still say what is in it.
+    statements.push(...emptyTrashSql(base, current, migration.kinds ?? {}));
     const settled = goneFirst(base, current as unknown as Parameters<typeof goneFirst>[1]);
     if (settled) {
       statements.push(...(await diff(base, JSON.parse(settled) as Snapshot)));
       base = settled;
     }
     statements.push(
-      ...convertColumns(await diff(base, current), migration.converts, migration.fill),
+      ...convertColumns(
+        await diff(rebuiltFor(base, migration.converts), current),
+        migration.converts,
+        migration.fill,
+      ),
       ...valueSql(migration),
     );
     if (statements.length === 0) return true;

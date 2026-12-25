@@ -17,7 +17,7 @@ import {
   type SpecIR,
   USER_MODEL,
 } from "../ir.js";
-import { capitalize, kebab } from "../naming.js";
+import { article, capitalize, kebab } from "../naming.js";
 import { checkButtonSections, checkForms } from "../patterns/sections.js";
 import { PAGE_PATTERNS, PATTERN_KINDS, patternInfo, readSections } from "../patterns.js";
 import type { SpecSection } from "../section.js";
@@ -354,10 +354,18 @@ function readPage(
     } else if (key === "actions") {
       const listed = readNameList(ctx, value, `the actions of ${where}`);
       for (const { name, at } of listed) {
+        if (actionNodes.has(name)) {
+          ctx.error(
+            at,
+            "duplicate-action",
+            `"${name}" is listed twice in the actions of ${where}.`,
+          );
+          continue;
+        }
         ctx.reference("action", name, at);
         actionNodes.set(name, at);
       }
-      actions = listed.map(({ name }) => name);
+      actions = [...actionNodes.keys()];
     } else if (key === "search") {
       search = readNameList(ctx, value, `the search of ${where}`);
     } else if (key === "filters") {
@@ -539,7 +547,7 @@ function readPage(
       ctx.error(
         at,
         "invalid-action",
-        `The action "${action.name}" changes a ${action.on}, so it belongs on a crud page of ${action.on}, not on ${where}.`,
+        `The action "${action.name}" changes ${article(action.on)}, so it belongs on a crud page of ${action.on}, not on ${where}.`,
       );
   }
   if (!known.some((e) => e.key === "route") && RESERVED_ROUTES.some((r) => r.test(route))) {

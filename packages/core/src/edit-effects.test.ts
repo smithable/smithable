@@ -60,6 +60,14 @@ test("a trash turned off by an edit asks, as setTrash does; turned on it does no
   expect(edit(spec, { ...files, spec: off })).toMatchObject({ destructive: false, effects: [] });
 });
 
+test.each(["trash", "window"])("%s turned on where the file says false is said once", (key) => {
+  const off = spec.replace("    trash: true\n", `    ${key}: false\n`);
+  const name = key === "trash" ? "setTrash" : "setWindow";
+  const on = applyOperation({ ...files, spec: off }, name, { model: "Customer", [key]: true });
+  expect(on).toMatchObject({ ok: true });
+  expect(on.ok && on.files.spec).toBe(off.replace(`${key}: false`, `${key}: true`));
+});
+
 test("texts and tones follow a value an edit takes away; what the same edit mended stays", () => {
   const narrowed = spec.replace("low | mid | high", "low | mid");
   // The page's filter still names it: the spec's own check says so.

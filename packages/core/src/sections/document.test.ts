@@ -52,7 +52,7 @@ test("a document refuses files, lists, unknown fields and wrong blocks", () => {
     "Invoice.lines lists other records, so it cannot be on a document.",
   );
   expect(messages("    document: { show: [numbr] }\n")[0]).toMatch(
-    /^"show" of "document" of page "invoices" names "numbr", which is no field of Invoice\./,
+    /^"show" of "document" of page "invoices": Invoice has no field named "numbr"\./,
   );
   expect(
     messages("    document: { show: [number], to: { ref: status, show: [name] } }\n"),
@@ -101,7 +101,7 @@ test("from needs a settings page, a document belongs to a crud page, and a model
     `"from" of page "invoices"'s document names fields of the app's settings, and the app has no settings page.`,
   );
   expect(messages("    document: { show: [number], from: [nope] }\n")[0]).toMatch(
-    /names "nope", which is no field of BusinessProfile/,
+    /: BusinessProfile has no field named "nope"\./,
   );
   const twice = withDocument("    document: { show: [number] }\n")
     .split("  clients:\n")

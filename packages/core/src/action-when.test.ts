@@ -84,12 +84,12 @@ test("an action cannot ask for a sequence value", () => {
 test("a reference wants only those forms, and ME() needs a field that refers to User", () => {
   expect(errors(spec("{ assignee: bob }"))).toEqual([
     expect.stringContaining(
-      '"assignee" in "when" of action "assignToMe" is a reference: it is none (empty), any (set), ME() (the person signed in) or not ME().',
+      '"assignee" in "when" of action "assignToMe" is a reference: it is none (empty), any (set), ME() (the person signed in) or not ME(). It says "bob".',
     ),
   ]);
   expect(errors(spec("{ team: ME() }"))).toEqual([
     expect.stringContaining(
-      '"team" in "when" of action "assignToMe" is a reference to Team, not to User: it is none (empty) or any (set); ME() names nobody there.',
+      '"team" in "when" of action "assignToMe" is a reference to Team, not to User: it is none (empty) or any (set); ME() names nobody there. It says "ME()".',
     ),
   ]);
 });

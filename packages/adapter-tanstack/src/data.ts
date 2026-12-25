@@ -1310,7 +1310,7 @@ ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n,
 ${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, args: listArguments(model, ir), ownedAuto, listWith, asListed })}${looks(ir) ? previewFunctions({ model, n, ownedAuto, veils }) : ""}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, hasOwner: signedIn, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
 ${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
 ${counts ? countFunction({ n }) : ""}${tallied ? tallyFunction({ n }) : ""}${capacity && signedIn ? placesFunctions({ model, n, capacity, capacityCounted, capacityMax, deadlineOf }) : ""}${occ ? freeTimesMember(occ, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, owner, closes) : ""}${getFunctions({ model, n, signedIn, ir, t, auth, getWith, ownedAuto, shownOne, liveList, compute, veils })}
-${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, payEntry, insertAudited, pointers })}${updateFunction({ closes, keeps, model, n, signedIn, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ closes, model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures, needed })}${
+${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, orderLine: isOrderLine(ir, model), payEntry, insertAudited, pointers })}${updateFunction({ closes, keeps, model, n, signedIn, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ closes, model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures, needed })}${
   trashing
     ? trashFunctions({
         closes,
@@ -2941,8 +2941,20 @@ ${member}
 `;
 }
 
+/** Code: whether the viewer may make a pay-to-create record unheld and unpaid (payments.md §4.7). */
+const makesUnpaid = (n: { access: string }) =>
+  `(viewer?.system || (viewer && ${n.access}.write.roles.includes(viewer.role)))`;
+
+/**
+ * A line an order page writes (orders.md §3): its order and item are checked by the order itself
+ * (the order is not yet there to read outside its transaction), the rest as any new one.
+ */
+const isOrderLine = (ir: SpecIR, model: ModelIR) =>
+  ir.pages.some((p) => p.pattern.kind === "order" && p.pattern.line === model.name);
+
 /** What a model's create reads of it. */
 interface CreateBlock extends DataBlock {
+  orderLine: boolean;
   access: ReturnType<typeof modelAccess>;
   owner: string;
   capacity: ModelIR["capacity"];
@@ -2977,6 +2989,7 @@ function createFunctions(c: CreateBlock): string {
     capacity,
     occ,
     orderPage,
+    orderLine,
     payEntry,
     insertAudited: { insert, filledIn },
     pointers,
@@ -2991,7 +3004,7 @@ function createFunctions(c: CreateBlock): string {
 
   /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
   createNow(viewer: Viewer | null, values: ${n.settableValues}${orderPage ? ", lines?: { id: number; quantity: number }[]" : ""}${payEntry ? ", pay = false" : ""}, guard?: (tx: Tx) => void) {
-    check(${n.access}.create, viewer);${payEntry ? "\n    // A visitor makes one only by paying: no other way in skips it (payments.md §4.7).\n    if (viewer === null && !pay) throw new AccessDenied(false);\n    // Unheld and unpaid only for the app itself and the roles that change everyone's (staff\n    // entering one by hand); anyone else's, by whichever function, is held until it is paid.\n    if (!(viewer?.system || (viewer && " + n.access + ".write.roles.includes(viewer.role)))) pay = true;" : ""}
+    check(${n.access}.create, viewer);${payEntry ? "\n    // A visitor makes one only by paying: no other way in skips it (payments.md §4.7).\n    if (viewer === null && !pay) throw new AccessDenied(false);\n    // Unheld and unpaid only for the app itself and the roles that change everyone's (staff\n    // entering one by hand); anyone else's, by whichever function, is held until it is paid.\n    if (!" + makesUnpaid(n) + ") pay = true;" : ""}
 ${
   access.create.public
     ? `    // Visitors add these without an account: at most ${VISITOR_ROWS.toLocaleString("en")} of theirs, so a flood stops here.
@@ -3005,7 +3018,7 @@ ${
       // The checks and the insert in one transaction${capacity ? ": two people cannot both take the last place" : occ ? ": two people cannot both take the same time" : ""}.
       row = db.transaction((tx) => {
         guard?.(tx);
-        values = ${self}.checkCreate(tx, viewer, ${filledIn.length ? `{ ...values, ${filledIn.join(", ")} } as typeof values` : "values"});${
+        values = ${self}.checkCreate(tx, viewer, ${filledIn.length ? `{ ...values, ${filledIn.join(", ")} } as typeof values` : "values"}${payEntry ? `${orderLine ? ", undefined" : ""}, true` : ""});${
           model.window
             ? `
         // A show window ends after it starts (show-window.md §3).
@@ -3485,18 +3498,20 @@ function writeChecksFunction(c: WriteChecksBlock): string {
   // their transaction, and so do the actions that write in one of their own.
   const indent = (code: string) =>
     code.replace(/\n {6,8}/g, (m) => `\n${" ".repeat(m.length - 3)}`);
-  // A line an order page writes (orders.md §3): its order and item are checked by the order
-  // itself (the order is not yet there to read outside its transaction), the rest as any new one.
-  const orderLine = ir.pages.some(
-    (p) => p.pattern.kind === "order" && p.pattern.line === model.name,
-  );
-  const createBody = `${uploadFields.length ? "    values = checkFiles(viewer, values);\n" : ""}${refs.length ? (orderLine ? "    checkReferences(viewer, Object.fromEntries(Object.entries(values).filter(([k]) => !known.includes(k))) as typeof values);\n" : "    checkReferences(viewer, values);\n") : ""}${sideRule("values")}${createRules}${indent(`${capacityCheck()}${closedCheck}`)}${occ ? `\n    checkTime(tx, ${filled});` : ""}`;
+  const orderLine = isOrderLine(ir, model);
+  // An action has no pay step to send its runner to, and an unpaid record goes after a while with
+  // what was moved to it: whoever has to pay makes one on its own page (payments.md §4.7).
+  const paidFirst = model.heldByPayment
+    ? `    if (!holds && !${makesUnpaid(n)}) throw new AccessDenied(viewer !== null, w.paidWhenMade(${JSON.stringify(n.label)}));\n`
+    : "";
+  const createBody = `${paidFirst}${uploadFields.length ? "    values = checkFiles(viewer, values);\n" : ""}${refs.length ? (orderLine ? "    checkReferences(viewer, Object.fromEntries(Object.entries(values).filter(([k]) => !known.includes(k))) as typeof values);\n" : "    checkReferences(viewer, values);\n") : ""}${sideRule("values")}${createRules}${indent(`${capacityCheck()}${closedCheck}`)}${occ ? `\n    checkTime(tx, ${filled});` : ""}`;
   // A person's default ME(): who makes the record, however it is made. The owner is the insert's.
   const mines = model.fields
     .filter((f) => f.defaultMe && !(c.signedIn && model.ownedBy === f.name))
     .map(dataKey);
   const createViewer =
     mines.length > 0 ||
+    paidFirst !== "" ||
     uploadFields.length > 0 ||
     refs.length > 0 ||
     closedCheck !== "" ||
@@ -3517,9 +3532,9 @@ function writeChecksFunction(c: WriteChecksBlock): string {
   return `
   /**
    * What a new ${inert(n.label.toLowerCase())} must pass, in the transaction that adds it (A 153): its files and
-   * references, its rules, its capacity and time. create() and an action that adds one call it.
+   * references, its rules, its capacity and time. create() and an action that adds one call it.${paidFirst ? "\n   * `holds`: the caller keeps it held until it is paid, or saw that it need not be." : ""}
    */
-  checkCreate(${capacity || occ ? "tx" : "_tx"}: Tx, ${createViewer ? "viewer" : "_viewer"}: Viewer | null, given: ${n.settableValues}${orderLine ? `, ${refs.length ? "known" : "_known"}: readonly string[] = []` : ""}): ${n.settableValues} {
+  checkCreate(${capacity || occ ? "tx" : "_tx"}: Tx, ${createViewer ? "viewer" : "_viewer"}: Viewer | null, given: ${n.settableValues}${orderLine ? `, ${refs.length ? "known" : "_known"}: readonly string[] = []` : ""}${paidFirst ? ", holds = false" : ""}): ${n.settableValues} {
     ${uploadFields.length || sideRule("values") ? "let" : "const"} values = ${mines.length ? `{ ...${given} }` : given};
 ${mines.map((k) => `    if (values.${k} === undefined) values.${k} = personOf(viewer);\n`).join("")}${createBody}
     return values;

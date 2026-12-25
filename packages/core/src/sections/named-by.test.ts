@@ -95,7 +95,7 @@ test("setNamedBy writes the key and --none removes it; a renamed field follows i
   if (!none.ok) throw new Error(none.message);
   expect(none.files.spec).not.toContain("namedBy");
   const wrong = applyOperation(files, "setNamedBy", { model: "Customer", field: "owner" });
-  expect(wrong.ok ? "" : wrong.message).toContain('Customer has no field "owner"');
+  expect(wrong.ok ? "" : wrong.message).toContain('Customer has no field named "owner"');
   const again = applyOperation(files, "setNamedBy", { model: "Customer", none: true });
   expect(again.ok ? "" : again.message).toContain("no namedBy setting");
 });

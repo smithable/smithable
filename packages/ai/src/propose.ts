@@ -148,7 +148,7 @@ An instruction stays an instruction even when politely phrased as a question: "C
 If the app already does what is asked, answer {"kind":"none","reason":"Already done: …"}. Never change or remove an existing field, page, menu entry or rule unless the request asks for exactly that; a changed menu lists every page that stays in it.
 A record belongs to whoever created it. When the request says it belongs to, is handled by or is the responsibility of a person named in the record, that is setOwner with the record's User field (add the field first when there is none); access for "owner" then means that person.
 Use the exact names of models, fields and pages from the app. New names are camelCase (fields) or PascalCase (models).
-Field types (shorthand): string, text, email, phone, url, int, decimal, money, bool, date, datetime; choices as "a | b | c"; a reference to another model as "Customer"; a list of related records as "Order[]". A year on its own is a string, not an int, which is shown as 2,026. Append ! for required, add "unique", and "= value" for a default: "email! unique", "int = 60".`;
+Field types (shorthand): string, text, email, phone, url, int, decimal, money, bool, date, datetime; choices as "a | b | c"; a reference to another model as "Customer"; a list of related records as "Order[]". A year on its own is a string, not an int, which is shown as 2,026, unless a formula calculates with it or it is held within bounds as a number: then it is an int, and shown with that comma. Append ! for required, add "unique", and "= value" for a default: "email! unique", "int = 60".`;
 
 /** Said only where a coder can write the code: where each piece of it goes (honest-plan.md §4). */
 const BUILDS = `Each "work" also says where its code goes, so that it can be built: "at", the name of the query, action or page as "query:<name>", "action:<name>" or "page:<name>", or "hooks" for hooks; and, when the app has no such part yet, "steps": the operations that add it and show it, in the form of "operations", only addQuery (with an addTile of measure "query" that shows it), addAction without "on", "merge" or "split" (with the input it needs), and addCustomPage. "steps" are never part of "operations".`;
@@ -645,9 +645,9 @@ export async function proposeChange(options: {
       named = namedAfter(named, answer, []);
       if (named.gaps.length) claim = `\n\n${gapClaim(named)}`;
     };
-    const again = (answer: Answer) => {
+    const again = (answer: Answer, why = problem) => {
       user = asked();
-      prompt = `${user}\n\nYour previous answer was:\n${JSON.stringify(answer)}\nIt cannot be applied: ${problem}\nAnswer again.${now}`;
+      prompt = `${user}\n\nYour previous answer was:\n${JSON.stringify(answer)}\nIt cannot be applied: ${why}\nAnswer again.${now}`;
     };
     for (let attempt = 0; attempt < 1 + REPAIRS; attempt++) {
       let answer: Answer;
@@ -889,7 +889,7 @@ export async function proposeChange(options: {
         ? ((refused ?? shut ?? (lost.length ? lossProblem(lost) : astray?.problem)) as string)
         : checked.message;
       hear(answer);
-      again(answer);
+      again(answer, checked.ok ? undefined : checked.hinted);
     }
   }
   const message = `No model found a change that applies. ${problem}`;
@@ -1166,13 +1166,16 @@ export function buildOf(
   };
 }
 
-/** Applies the operations one after the other to copies of the files. */
+/**
+ * Applies the operations one after the other to copies of the files. A refusal's `hinted` is for
+ * the model that answers again: its message with each error's hint.
+ */
 function dryRun(
   files: ProjectFiles,
   operations: { op?: string; args?: OperationArgs }[],
 ):
   | { ok: true; operations: ProposedOperation[]; files: ProjectFiles; effects: Effect[] }
-  | { ok: false; message: string } {
+  | { ok: false; message: string; hinted?: string } {
   if (operations.length === 0) return { ok: false, message: "The answer has no operations." };
   let current = files;
   const proposed: ProposedOperation[] = [];
@@ -1180,8 +1183,14 @@ function dryRun(
   for (const { op = "", args = {} } of operations) {
     const result = applyOperation(current, op, args);
     if (!result.ok) {
-      const detail = result.diagnostics.map((d) => d.message).join(" ");
-      return { ok: false, message: `${op}: ${result.message}${detail ? ` ${detail}` : ""}` };
+      // The errors only: a warning or a note on the side is not the reason.
+      const errors = result.diagnostics.filter((d) => d.severity === "error");
+      const said = (hints: boolean) =>
+        [
+          `${op}: ${result.message}`,
+          ...errors.map((d) => (hints && d.hint ? `${d.message} ${d.hint}` : d.message)),
+        ].join(" ");
+      return { ok: false, message: said(false), hinted: said(true) };
     }
     // A step that leaves every file as it was is no change (T4660): a model repeating what is
     // done already, like a title set to the text it has, would otherwise be applied and traced.

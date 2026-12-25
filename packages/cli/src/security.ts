@@ -830,6 +830,9 @@ export async function checks(
   return results;
 }
 
+/** Names each check as it starts. */
+const saying = (io: Io) => (what: string) => io.out(`  ${what}…\n`);
+
 export function report(io: Io, level: Level, results: Result[]): number {
   io.out(`Security check (${level}):\n`);
   for (const r of results) {
@@ -859,7 +862,7 @@ export async function security(dir: string, io: Io, level: Level): Promise<numbe
   const revision = releaseRevision(dir);
   const run = beginChecks(dir, level, revision);
   if (level !== "release") {
-    const results = await checks(dir, level);
+    const results = await checks(dir, level, undefined, saying(io));
     recordChecks(dir, level, results, revision, run);
     return report(io, level, results);
   }
@@ -908,9 +911,7 @@ export async function security(dir: string, io: Io, level: Level): Promise<numbe
       } catch {}
       await new Promise((r) => setTimeout(r, 500));
     }
-    const results = await checks(dir, level, { image: name, url }, (what) =>
-      io.out(`  ${what}…\n`),
-    );
+    const results = await checks(dir, level, { image: name, url }, saying(io));
     recordChecks(dir, level, results, revision, run);
     return report(io, level, results);
   } finally {
@@ -938,7 +939,8 @@ async function updateSecurityLocked(dir: string, io: Io): Promise<number> {
     return 1;
   }
   return withProjectWrites(dir, io, async (writes) => {
-    const before = await scans(dir);
+    io.out("Checking the app as it is, to compare with:\n");
+    const before = await scans(dir, saying(io));
     // The hosted service tells the two refusals apart by their first sentence.
     const mayInstall = () => {
       const packages = maliciousPackages(dir);
@@ -952,7 +954,8 @@ async function updateSecurityLocked(dir: string, io: Io): Promise<number> {
     };
     if ((await generate(dir, io, { tools: true, force: false, writes, mayInstall })) !== 0)
       return 1;
-    const after = await checks(dir, "normal");
+    io.out("Checking the app with the update:\n");
+    const after = await checks(dir, "normal", undefined, saying(io));
     report(io, "normal", after);
     const { refused, carried } = worsened(before, after);
     if (refused.length) {

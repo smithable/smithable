@@ -3,9 +3,10 @@
 import { defaultColumns } from "../../columns.js";
 import { LANGUAGES } from "../../content.js";
 import { type FieldValue, storageOf, typeKey } from "../../ir.js";
+import { article } from "../../naming.js";
 import { type Editors, type Operation, OperationError, refTo } from "../../operation.js";
 import { pageModel } from "../../patterns.js";
-import { parseFieldShorthand } from "../field-type.js";
+import { needsType, parseFieldShorthand } from "../field-type.js";
 import { isOwnColumn, MODEL_NAME_PATTERN, nameRule } from "../names.js";
 import { renameInCalculator } from "./formulas.js";
 import {
@@ -76,7 +77,12 @@ export const FIELD_ARG = {
 /** Checks a field given to an operation; a computed one's formula is checked with the spec. */
 export function checkFieldArg(name: string, value: FieldArg): void {
   checkFieldName(name);
-  checkType(typeof value === "string" ? value : value.type);
+  const type = typeof value === "string" ? value : value.type;
+  if (type.trim() === "")
+    throw new OperationError(
+      `${needsType(`Field "${name}"`)} On the command line: ${name}=string.`,
+    );
+  checkType(type);
   if (typeof value === "string") return;
   const ruled =
     value.by !== undefined || value.locked !== undefined || value.required !== undefined;
@@ -262,7 +268,7 @@ const changeField: Operation<{ model: string; field: string; type: string; renam
       const t = parsed.value.type;
       if (!(t.kind === "scalar" && ["string", "text", "markdown"].includes(t.name)))
         throw new OperationError(
-          `${m}.${f} names a ${m.toLowerCase()} (namedBy), so it stays a string, text or markdown field; name another field first (setNamedBy).`,
+          `${m}.${f} names ${article(m.toLowerCase())} (namedBy), so it stays a string, text or markdown field; name another field first (setNamedBy).`,
         );
     }
     const choices =

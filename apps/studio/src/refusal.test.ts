@@ -31,6 +31,18 @@ test("a refusal loses the files' language in Builder", () => {
   );
 });
 
+test("a line of the changed text is no part of the reason", () => {
+  expect(
+    plainRefusal(
+      [
+        "addField would make smithable.yml invalid.",
+        'smithable.yml:9:14 (in the changed text)  error  There is no model named "Projct".',
+        '    hint: Did you mean "Project"?',
+      ].join("\n"),
+    ),
+  ).toBe('There is no model named "Projct".\nDid you mean "Project"?');
+});
+
 test("a mistake from before the change is not said to be the change's", () => {
   const problem = 'smithable.content.yml:3:5  error  Unknown key "titel".';
   expect(
@@ -88,4 +100,23 @@ test("Smith's failed request says in the owner's words what to ask instead", () 
   expect(plainFailure(two)).toBe(two);
   // A reason not known here is left as it is.
   expect(plainFailure("No model answered.")).toBe("No model answered.");
+});
+
+test("a text missing at a nested content path names the whole path, not its last part as a section", () => {
+  const nested =
+    "“Hero › Settings” has no “accent color” text. Quote the words you want changed, or change them under Content.";
+  expect(
+    plainRefusal(
+      'smithable.content.yml:6:7  error  Unknown key "accentColor" in "hero.settings".\n    hint: Did you mean "accent"?',
+    ),
+  ).toBe(nested);
+  expect(
+    plainFailure(
+      'No model found a change that applies. setText: setText would make smithable.content.yml invalid. Unknown key "accentColor" in "hero.settings".',
+    ),
+  ).toBe(`I could not make that change, so nothing was changed. ${nested}`);
+  // A section alone is still called one.
+  expect(
+    plainRefusal('smithable.content.yml:5:5  error  Unknown key "paragraph" in "hero".'),
+  ).toContain("The “Hero” section has no “paragraph” text.");
 });

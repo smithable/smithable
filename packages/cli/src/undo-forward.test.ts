@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { validateSpec } from "@smithable/core";
 import { afterEach, expect, test } from "vitest";
-import { conversionFills, conversions } from "./convert-fields.js";
+import { conversionFills, conversions, requiredFills } from "./convert-fields.js";
 import { databasePath, snapshotDatabase } from "./database.js";
 import { runTools } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
@@ -159,7 +159,10 @@ async function project(start = START): Promise<string> {
     "drizzle/0000_start.sql": `CREATE TABLE \`dishes\` (\`id\` integer PRIMARY KEY, ${Object.entries(
       start,
     )
-      .map(([name, type]) => `\`${name}\` text${type.endsWith("!") ? " NOT NULL" : ""}`)
+      .map(
+        ([name, type]) =>
+          `\`${name}\` ${STORED[type.replace(/!.*/, "")] ?? "text"}${type.includes("!") ? " NOT NULL" : ""}`,
+      )
       .join(", ")});`,
     "drizzle/meta/_journal.json": JSON.stringify({
       version: "7",
@@ -202,7 +205,11 @@ async function change(
   write(dir, app(fields));
   const next = validateSpec({ path: "smithable.yml", text: app(fields)["smithable.yml"] }).ir;
   const converts = today && next ? conversions(today, next, { renames }) : [];
-  const fill = today && next ? conversionFills(today, next, { renames }) : [];
+  const names = { renames };
+  const fill =
+    today && next
+      ? [...conversionFills(today, next, names), ...requiredFills(today, next, names)]
+      : [];
   const io = captureIo();
   const plan = { name: recorded.op, renames, converts, fill, apply: true };
   // As an operation says it: the files that changed.
@@ -403,6 +410,36 @@ test.each([
     expect(due()).toEqual([is, other]);
   },
 );
+
+test("a field made required lets a published app with empty values start (T5415)", async () => {
+  const dir = await project({ name: "string!", due: "date" });
+  sql(databasePath(dir), "UPDATE dishes SET due = '2026-12-25'");
+  cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+  sql(join(dir, "live/db/app.db"), "INSERT INTO dishes VALUES (2, 'Bread', NULL)");
+  const op = { op: "changeField", args: { model: "Dish", field: "due", type: "date!" } };
+  await change(dir, { name: "string!", due: "date!" }, op);
+  expect(publish(dir)).toBe("");
+  const due = () => live(dir).map((r) => (r as { due?: unknown }).due);
+  expect(due()).toEqual(["2026-12-25", null]);
+  // And at the next change, which builds the table again.
+  const free = { op: "changeField", args: { model: "Dish", field: "name", type: "string" } };
+  await change(dir, { name: "string", due: "date!" }, free);
+  expect(publish(dir)).toBe("");
+  expect(due()).toEqual(["2026-12-25", null]);
+});
+
+test("a unique required amount made a whole number lets a published app start (T5415)", async () => {
+  const dir = await project({ name: "string!", price: "money! unique" });
+  sql(databasePath(dir), "UPDATE dishes SET price = 200");
+  cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+  // 0.01 is stored as 1 and is no whole number; 1.00 becomes 1.
+  const other = "INSERT INTO dishes VALUES (2, 'Salt', 1), (3, 'Bread', 100)";
+  sql(join(dir, "live/db/app.db"), other);
+  const op = { op: "changeField", args: { model: "Dish", field: "price", type: "int! unique" } };
+  await change(dir, { name: "string!", price: "int! unique" }, op);
+  expect(publish(dir)).toBe("");
+  expect(live(dir).map((r) => (r as { price?: unknown }).price)).toEqual([2, null, 1]);
+});
 
 test("changes undone one after the other each follow in a published app", async () => {
   const dir = await project();
