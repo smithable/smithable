@@ -31,7 +31,7 @@ import {
 import { humanize } from "./naming.js";
 import type { PersonIR } from "./people.js";
 import { didYouMean } from "./suggest.js";
-import { convertValue } from "./values.js";
+import { convertValue, valueFault } from "./values.js";
 
 /** A sample picture: a file under public/images/samples/ and its description. */
 export interface SamplePicture {
@@ -454,8 +454,18 @@ function sampleValue(
     return pictures as SamplePicture[];
   }
   const converted = convertValue(model, field, value, content);
-  return "value" in converted ? converted.value : wrong(converted.expected);
+  if (!("value" in converted)) return wrong(converted.expected);
+  // What the app's own form would refuse is said, and stays: sample data that was taken before is.
+  const fault = valueFault(field, converted.value);
+  if (fault)
+    ctx.warning(
+      node,
+      "invalid-value",
+      `${record}: "${field.name}" ${fault}. It is seeded, but the app's form will not save it like that.`,
+    );
+  return converted.value;
 }
+
 /** A sample picture: a file under public/images/samples/, with a description (or the title). */
 function samplePicture(
   node: ParsedNode,

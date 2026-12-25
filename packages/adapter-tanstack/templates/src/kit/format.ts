@@ -31,11 +31,53 @@ export function titleOf(value: unknown): string {
  */
 export function didText(action: string, labels: Record<string, string> = {}): string {
   const label = labels[action];
-  // Inside a sentence: a label starts small, unless its first word is written in capitals.
-  if (label) return label.replace(/^\p{Lu}(?!\p{Lu})/u, (c) => c.toLowerCase());
-  return (
-    (w.did as Record<string, string>)[action] ??
-    action.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase()
+  if (label) return small(label);
+  return (w.did as Record<string, string>)[action] ?? inWords(action);
+}
+
+/** A label inside a sentence starts small, unless its first word is written in capitals. */
+const small = (label: string) => label.replace(/^\p{Lu}(?!\p{Lu})/u, (c) => c.toLowerCase());
+
+/** A name from the spec in words: markSent → mark sent. */
+const inWords = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
+
+/** The fields a line of the log says were changed, by their labels; one since gone, by its name in words. */
+export const fieldTexts = (
+  names: string[] | null,
+  fields: readonly { name: string; label: string }[] = [],
+): string[] | null =>
+  names?.map((name) => {
+    const label = fields.find((f) => f.name === name)?.label;
+    return label ? small(label) : inWords(name);
+  }) ?? null;
+
+/** What a line keeps for an undo or a restore (ids, values as they were) is not for reading. */
+const FOR_UNDO = new Set(["ids", "trashedAt", "with"]);
+const forUndo = (value: unknown): boolean =>
+  value == null ||
+  (Array.isArray(value) ? !value.length || value.some(forUndo) : typeof value === "object");
+
+/**
+ * What a line of the log says besides, each value as text: an action by what `did` calls it, the
+ * app's own sentences in its language. The names get their words where the line is drawn.
+ */
+export function detailTexts(
+  details: Record<string, unknown> | null,
+  did: (action: string) => string,
+): Record<string, string> | null {
+  if (!details) return null;
+  const said = w.detailSaid as Record<string, Record<string, string>>;
+  return Object.fromEntries(
+    Object.entries(details)
+      .filter(([name, value]) => !FOR_UNDO.has(name) && !forUndo(value))
+      .map(([name, value]) => [
+        name,
+        name === "by" || name === "action"
+          ? did(String(value))
+          : typeof value === "boolean"
+            ? small(value ? w.yes : w.no)
+            : (said[name]?.[String(value)] ?? String(value)),
+      ]),
   );
 }
 

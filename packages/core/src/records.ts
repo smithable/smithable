@@ -5,10 +5,10 @@
 
 import type { ContentIR } from "./content.js";
 import { parseCsv, unguard } from "./csv.js";
-import type { FieldIR, ModelIR } from "./ir.js";
+import type { Condition, FieldIR, ModelIR } from "./ir.js";
 import { isUpload } from "./ir.js";
 import { humanize } from "./naming.js";
-import { convertValue } from "./values.js";
+import { convertValue, valueFault } from "./values.js";
 
 export { parseCsv };
 
@@ -36,6 +36,24 @@ export interface ImportRecords {
 
 /** A name compared loosely: "Credit limit", "credit_limit" and "creditLimit" are one. */
 const loose = (s: string) => s.toLowerCase().replace(/[\s_-]/g, "");
+
+/** A cell as a refusal quotes it. */
+const short = (cell: string) => (cell.length > 60 ? `${cell.slice(0, 60)}…` : cell);
+
+/**
+ * Whether a row fits a condition, as the app reads it once the row is a record: what the file
+ * leaves out has its default. One about what the app works out or fills in itself is left to it.
+ */
+function fits(model: ModelIR, condition: Condition, row: Record<string, ImportValue>): boolean {
+  return Object.entries(condition).every(([name, wanted]) => {
+    const field = model.fields.find((f) => f.name === name);
+    if (!field || field.formula || field.type.kind === "relation") return false;
+    const value = row[name] ?? field.default;
+    return typeof wanted === "boolean"
+      ? Boolean(value) === wanted
+      : [wanted].flat().includes(String(value ?? ""));
+  });
+}
 
 /**
  * The records a CSV file holds for `model`, converted, with every value that does not fit and
@@ -147,9 +165,27 @@ export function readRecords(
       }
       // A text keeps what followed the apostrophe; every other kind trims in convertValue.
       const converted = convertValue(model, field, raw === given ? cell : raw, content);
-      if ("value" in converted) row[name] = converted.value;
-      else refusals.push({ line, column, message: `"${cell}" is not ${converted.expected}.` });
+      if (!("value" in converted)) {
+        refusals.push({ line, column, message: `"${short(cell)}" is not ${converted.expected}.` });
+        continue;
+      }
+      row[name] = converted.value;
+      // And what the app's own form would refuse.
+      const fault = valueFault(field, converted.value);
+      if (fault) refusals.push({ line, column, message: `"${short(cell)}" ${fault}.` });
     }
+    // A field needed only while the record fits a condition (docs/design/record-rules.md §3).
+    for (const field of fields)
+      if (
+        field.requiredWhen &&
+        (row[field.name] ?? "") === "" &&
+        fits(model, field.requiredWhen, row)
+      )
+        refusals.push({
+          line,
+          column: columns.find((c) => c.field === field.name)?.column,
+          message: `"${field.name}" is required here.`,
+        });
     return row;
   });
   return {
