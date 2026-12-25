@@ -194,3 +194,26 @@ test("an earlier change of type undone asks as any change of type, and its migra
   const { migration } = vi.mocked(generate).mock.lastCall?.[2] ?? {};
   expect(migration?.converts?.map((c) => [c.table, c.column])).toEqual([[table, "score"]]);
 });
+
+test("a field new and required, or made required, gives its default to the records without a value (T5414)", async () => {
+  const dir = project();
+  const fill = async (name: string, args: Record<string, unknown>) => {
+    const io = captureIo();
+    const given = { model: "Customer", ...args };
+    expect(await runOperation(dir, io, name, given, { yes: true }), io.stderr).toBe(0);
+    return vi.mocked(generate).mock.lastCall?.[2]?.migration?.fill;
+  };
+  const at = "2027-05-04T10:00Z";
+  const seen = { field: "seenAt", type: `datetime! = ${at}` };
+  // The database's own default is not there for a moment: the app's code gives it.
+  expect(await fill("addField", seen)).toEqual([
+    { table, column: "seen_at", value: String(Date.parse(at)) },
+  ]);
+  records(dir, `ALTER TABLE "${table}" ADD seen_at INTEGER`);
+  expect(await fill("changeField", { field: "score", type: "int! = 7" })).toEqual([
+    { table, column: "score", value: "7" },
+  ]);
+  // One that has values already, or may be left out, gets nothing.
+  expect(await fill("changeField", { field: "score", type: "int! = 8" })).toEqual([]);
+  expect(await fill("addField", { field: "until", type: `datetime = ${at}` })).toEqual([]);
+});
