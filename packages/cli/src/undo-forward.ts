@@ -14,28 +14,19 @@ import {
   YamlEditor,
 } from "@smithable/core";
 import { conversionFills, conversions, misfits, saysMisfits } from "./convert-fields.js";
-import { countValue, countValues } from "./database.js";
+import { countInSnapshot, countValue, countValues } from "./database.js";
 import type { MigrationPlan } from "./generate.js";
 import { git, history } from "./git.js";
 import { SPEC_FILES, showAt } from "./managed.js";
 import { namesIn } from "./op-data.js";
 import { loadPlugins } from "./plugins.js";
 import { type RecordedStep, renamesOf, stepsDone, undoneNames } from "./recorded-steps.js";
+import { migrationsOf, named, projectMigrations, tablesAt } from "./taken-back.js";
 import { trashGoes, trashImpact } from "./trash-off.js";
 
 /** Whether a commit wrote a migration. */
 export function carriesMigration(dir: string, sha: string): boolean {
-  return git(dir, [
-    "diff-tree",
-    "--no-commit-id",
-    "-r",
-    "--root",
-    "--name-only",
-    "--diff-filter=A",
-    sha,
-  ])
-    .out.split("\n")
-    .some((path) => /^drizzle\/[^/]+\.sql$/.test(path));
+  return migrationsOf(dir, sha).length > 0;
 }
 
 /** The app a commit's spec describes; undefined when it has none that can be read. */
@@ -273,6 +264,49 @@ export function heldBeyond(
 }
 
 /**
+ * What the records do not get back when the newest change is undone and other migrations were
+ * written after its own: the database then runs them all, in order, the change's too. In words, with
+ * the number of records in the copy from before the change; undefined when nothing goes.
+ */
+export function goesBetween(dir: string, sha: string, copy: string): string | undefined {
+  const tags = migrationsOf(dir, sha);
+  const files = projectMigrations(dir);
+  const first = files.findIndex((f) => f.tag === tags[0]);
+  if (!tags.length || first < 1 || named(files, tags)) return undefined;
+  const [before, after] = [tablesAt(dir, first - 1), tablesAt(dir, first + tags.length - 1)];
+  if (!before || !after) return undefined;
+  // What the change only gave another name goes back as a rename.
+  const plan = undoMigration(dir, sha, "", false);
+  const tableOf = (model: string) => columnOf(model, "id").table;
+  const renamed = new Set([
+    ...(plan.models ?? []).map((m) => tableOf(m.to)),
+    ...plan.renames.map((r) => {
+      const { table, column } = columnOf(r.model, r.to, r.reference);
+      return `${table}.${column}`;
+    }),
+  ]);
+  const gone = Object.values(before).flatMap(({ name: table, columns }) => {
+    const now = Object.values(after).find((t) => t.name === table);
+    if (!now) return renamed.has(table) ? [] : [{ table }];
+    const kept = new Set(Object.values(now.columns).map((c) => c.name));
+    return Object.values(columns)
+      .filter((c) => !kept.has(c.name) && !renamed.has(`${table}.${c.name}`))
+      .map((c) => ({ table, column: c.name }));
+  });
+  const counts = countInSnapshot(dir, copy, gone);
+  const says = gone.flatMap(({ table, column }: { table: string; column?: string }, i) => {
+    const n = counts[i] ?? 0;
+    if (!n) return [];
+    const records = n === 1 ? "1 record" : `${n} records`;
+    if (column === "deleted_at") return [`the trash of ${table} (${records})`];
+    return [column ? `the values of ${table}.${column} (${records})` : `${table} (${records})`];
+  });
+  return says.length
+    ? `Another migration was written after this change, so what the change removed comes back empty: ${says.join(", ")}.`
+    : undefined;
+}
+
+/**
  * The migration that takes the newest change back. A required field that comes back has no value
  * in a published app's records (it went when the change was published), and the database refuses
  * a required column without one: `fill` says what they hold, or that they may hold nothing.
@@ -284,7 +318,7 @@ export function undoMigration(
   apply: boolean,
 ): MigrationPlan {
   const [today, after] = [specAt(dir, sha), specAt(dir, `${sha}^`)];
-  const plan: MigrationPlan = { name, renames: [], apply };
+  const plan: MigrationPlan = { name, renames: [], apply, takesBack: migrationsOf(dir, sha) };
   if (!today || !after) return plan;
   const { effects } = takenBack(dir, sha, today, after);
   plan.models = effects.flatMap((e) =>

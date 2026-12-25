@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { moneyText } from "./format";
+import { refusalText } from "./refusal";
 import { clockText, whenAt } from "./time-text";
 import { w } from "./words";
 
@@ -70,7 +71,7 @@ export function PaymentBack({
                 try {
                   window.location.assign(await payAgain());
                 } catch (error) {
-                  setProblem((error as Error).message);
+                  setProblem(refusalText(error, w.tryAgain));
                 }
               }}
             >

@@ -1,7 +1,7 @@
 // The check that the app kit writes out no word of its own (scripts/kit-words.mjs).
 import assert from "node:assert/strict";
 import test from "node:test";
-import { writtenOut } from "./kit-words.mjs";
+import { readsErrors, writtenOut } from "./kit-words.mjs";
 
 const inside = (jsx) => writtenOut(`const A = () => ${jsx};`);
 
@@ -34,4 +34,18 @@ test("what no one reads is not: a key pressed, a module, a type, a name", () => 
     ),
     [],
   );
+});
+
+test("a component that reads what an error says is found, however it is written", () => {
+  const caught = (expression) => readsErrors(`try {} catch (e) { say(${expression}); }`);
+  assert.deepEqual(caught("e.message"), [1]);
+  assert.deepEqual(caught("(e as Error).message"), [1]);
+  assert.deepEqual(caught("e instanceof Error ? e.message : w.no"), [1]);
+  assert.deepEqual(caught("String(e)"), [1]);
+  assert.deepEqual(readsErrors("load().catch((error) => say(error?.message));"), [1]);
+});
+
+test("a message that is not an error's is not", () => {
+  assert.deepEqual(readsErrors("try {} catch (error) { say(refusalText(error, w.no)); }"), []);
+  assert.deepEqual(readsErrors("say(values.message, issue.message, w.message);"), []);
 });

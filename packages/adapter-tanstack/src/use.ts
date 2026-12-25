@@ -30,6 +30,9 @@ const TAKEN = ["caller", "together"];
 export const useModule = (model: ModelIR) =>
   `#/generated/use/${kebab(model.name)}${TAKEN.includes(kebab(model.name)) ? "-records" : ""}.server`;
 
+/** Where that module is. */
+export const useFile = (model: ModelIR) => `${useModule(model).replace("#/", "src/")}.ts`;
+
 /** src/generated/use/caller.server.ts: who is asking, for a page or section of your own. */
 export function callerModule(): string {
   return `${HEADER}// Who is asking, for your own code (src/custom/).
