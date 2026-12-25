@@ -284,9 +284,9 @@ timers:
   expect(file("src/generated/actions/again.server.ts")).toContain(
     'dueOn: asked ? asked["dueOn"] : row.dueOn,',
   );
-  // One that only asks has the record's own value to save: an update of nothing is an error.
+  // One that only asks gives nothing: only the time of change moves.
   expect(file("src/generated/actions/review.server.ts")).toContain(
-    'dueOn: asked ? asked["dueOn"] : row.dueOn,',
+    '...(asked && { dueOn: asked["dueOn"] }),',
   );
   // The timers load the dialog before the models' own modules are ready.
   const fields = (name: string) =>

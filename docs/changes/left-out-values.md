@@ -1,3 +1,0 @@
-### Fixes
-
-- A new or changed record is checked as it will be stored. A field required while a choice or a yes/no has some value could be missing on a record that got that value by default, and two bookings could take the same time when the length was left out, or when the app set the stage back that a visitor had sent. A default worked out from another field now reads that field's default, and a locked field given as nothing is no longer refused as a change. A record that an action adds or copies now gets who made it in a field with `default: ME()`, as one from a form does. This held for actions, the API and an app's own code (fix `left-out-values`).
