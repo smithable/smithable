@@ -85,7 +85,7 @@ const look = Object.fromEntries(
                           : kind === "faq" && option === "columns"
                             ? `One of ${values.join(", ")}, for the list layout. ${UNSAID} 1.`
                             : kind === "hero" && option === "overlay"
-                              ? "A cover or photo hero's wash: brand or dark; unsaid, the layout's own."
+                              ? "A cover or photo hero's wash: brand, dark or paper (the page's own background under its own text color); unsaid, the layout's own."
                               : kind === "hero" && option === "height"
                                 ? "auto: only as tall as its content; full: the window's height under the header; unsaid, the layout's own."
                                 : kind === "hero" && option === "phoneFocal"

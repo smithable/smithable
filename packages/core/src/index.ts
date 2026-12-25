@@ -482,6 +482,7 @@ export {
   hardToRead,
   lowContrast,
   oppositeMode,
+  paperWashStrength,
   parseTheme,
   primaryText,
   SHADOWS,

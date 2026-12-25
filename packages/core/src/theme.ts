@@ -794,6 +794,22 @@ export function brandWashStrength(tokens: Tokens, mode: "light" | "dark"): numbe
 }
 
 /**
+ * How strong a hero's paper wash (the kit's styles.css, [data-wash="paper"]) must be: the page's
+ * background under the page's text, which reads at 4.5:1, with a little to spare, over a white and
+ * a black picture. Never under 0.92: weaker, the picture shows as a ghost behind the words.
+ */
+export function paperWashStrength(tokens: Tokens): number {
+  const [wash, text] = [hexOf(tokens.background), hexOf(tokens.foreground)];
+  const reads = (strength: number) =>
+    ["#ffffff", "#000000"].every(
+      (picture) => contrast(text, over(wash, picture, strength)) >= 4.55,
+    );
+  for (let strength = 0.92; strength < 1; strength += 0.02)
+    if (reads(strength)) return Math.round(strength * 100) / 100;
+  return 1;
+}
+
+/**
  * Text on a glass card that would not read (under 4.5:1): the card's tint at the look's least
  * opacity over the worst surface behind it. On no band or a muted one, the page, the muted surface
  * and, in a theme of strong bands, a step further; on an inverse or primary band, its surface, with
