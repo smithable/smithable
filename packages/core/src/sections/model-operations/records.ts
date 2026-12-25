@@ -195,7 +195,7 @@ export const setTrash: Operation<{ model: string; trash: boolean }> = {
       throw new OperationError(trash ? `${model} has a trash already.` : `${model} has no trash.`);
     const path = ["models", model, "trash"];
     if (trash) {
-      spec.add(["models", model], "trash", true);
+      spec.put(path, true);
       return [];
     }
     spec.remove(path);
@@ -245,7 +245,7 @@ export const setWindow: Operation<{ model: string; window: boolean }> = {
           ? `${model} records have a time to appear and go already.`
           : `${model} records have no time to appear and go.`,
       );
-    if (window) spec.add(["models", model], WINDOW_KEY, true);
+    if (window) spec.put(["models", model, WINDOW_KEY], true);
     else spec.remove(["models", model, WINDOW_KEY]);
     windowWords(editors, model, window);
     return [];
