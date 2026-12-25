@@ -1043,7 +1043,8 @@ async function bookingFlow(dir, base) {
     await page
       .getByRole("cell", { name: booker.name, exact: true })
       .waitFor({ timeout: 10000 * P });
-    await page.getByLabel("Capacity").fill("0");
+    // The stepper's − and + are named with the field too ("Less Capacity").
+    await page.getByRole("spinbutton", { name: "Capacity" }).fill("0");
     await page.getByRole("button", { name: "Save changes" }).click();
     await page
       .getByText("1 is already taken; the number cannot go below that.")
