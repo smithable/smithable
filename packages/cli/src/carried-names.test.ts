@@ -5,11 +5,11 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { NAMING_TABLES, renameColumnSql, renameModelSql } from "@smithable/adapter-tanstack";
 import { type SpecIR, validateSpec } from "@smithable/core";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { leftBehind, leftNames, namesRecord } from "./carried-names.js";
 import { migrationKind } from "./fixes.js";
 import { ensureRepository, git } from "./git.js";
-import { releaseReview } from "./release-review.js";
+import { recordDeployment, releaseReview } from "./release-review.js";
 import { tempDir } from "./test-dir.js";
 
 const KIT = `
@@ -366,6 +366,57 @@ test("the names an upgrade left are told to the owner afterwards, by later upgra
   // The next one no longer looks at them: what the last one left still is.
   upgraded(namesRecord({ names: [], unsure: [] }));
   expect(leftNames(dir)).toEqual(["Lot (once Item)"]);
+});
+
+test("the names an upgrade left are told until the app is published after it, hosted or not", () => {
+  const app = () => {
+    const dir = project([START, KIND]);
+    // What a publish records of the app: its spec.
+    writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1\napp:\n  name: Lots\n");
+    ensureRepository(dir);
+    return dir;
+  };
+  const commit = (dir: string, message: string) => {
+    expect(git(dir, ["commit", "--allow-empty", "-m", message]).ok).toBe(true);
+    return git(dir, ["rev-parse", "HEAD"]).out.trim();
+  };
+  const upgrade = `smithable: Upgrade\n\nSmithable-Upgrade: ${JSON.stringify({ left: ["Lot (once Item)"] })}`;
+  const told = (dir: string, hosted = false) => releaseReview(dir, { hosted }).leftNames;
+  // Published from here: the record says when.
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() - 60_000 });
+  try {
+    const dir = app();
+    recordDeployment(dir);
+    vi.useRealTimers();
+    commit(dir, upgrade);
+    expect(told(dir)).toEqual(["Lot (once Item)"]);
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 60_000 });
+    recordDeployment(dir);
+    expect(told(dir)).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+  // Hosted: the service says which version was reviewed and whether that one is live.
+  const dir = app();
+  const before = git(dir, ["rev-parse", "HEAD"]).out.trim();
+  const upgraded = commit(dir, upgrade);
+  const says = (reviewed: string | null, production: string) => {
+    mkdirSync(join(dir, "data/.smithable"), { recursive: true });
+    const release = {
+      url: "https://smithable.example/release",
+      reviewed,
+      staging: "confirmed",
+      production,
+    };
+    writeFileSync(join(dir, "data/.smithable/beta.json"), JSON.stringify({ release }));
+    return told(dir, true);
+  };
+  expect(told(dir, true)).toEqual(["Lot (once Item)"]);
+  expect(says(before, "live")).toEqual(["Lot (once Item)"]);
+  expect(says(upgraded, "todo")).toEqual(["Lot (once Item)"]);
+  expect(says(upgraded, "live")).toEqual([]);
+  commit(dir, "Another change");
+  expect(says(upgraded, "live")).toEqual([]);
 });
 
 test("an app with no migrations yet has nothing to carry", () => {

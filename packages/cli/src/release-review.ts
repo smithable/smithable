@@ -31,6 +31,7 @@ import {
   visitorWarnings,
 } from "@smithable/core";
 import { noSignIn, summarize } from "@smithable/index";
+import { readBeta } from "./beta.js";
 import { leftNames } from "./carried-names.js";
 import { customNew, outsideLines, ownFiles } from "./custom-code.js";
 import { gitRead } from "./git.js";
@@ -474,6 +475,7 @@ export function releaseReview(dir: string, options: { hosted?: boolean } = {}) {
   const found: Diagnostic[] = [];
   const current = loadSpec(dir, { out: () => {}, err: () => {} }, [], found);
   const baseline = recorded.deployment;
+  const release = readBeta(dir)?.release;
   const plugins = loadPlugins(dir);
   const before =
     baseline?.revision && plugins.length === 0
@@ -624,8 +626,12 @@ export function releaseReview(dir: string, options: { hosted?: boolean } = {}) {
         : [],
     // The files the owner has taken as their own (smithable own): told, and no reason to stop.
     ownFiles: ownFiles(dir),
-    // What an upgrade could not carry to a new name: told, and nothing to do about it.
-    leftNames: leftNames(dir),
+    // What an upgrade could not carry to a new name: told until the next publish, and nothing to do
+    // about it. A hosted app's publish leaves no record here: the service says which version is live.
+    leftNames: leftNames(dir, {
+      at: baseline?.at,
+      commit: release?.production === "live" ? (release.reviewed ?? undefined) : undefined,
+    }),
     assets: assetReview(dir),
     // Generated pictures that would present the owner's work, each with a choice (§6 of picture-kinds.md).
     pictures: current.ir ? picturesToReview(current.ir, current.content, current.ux) : [],
