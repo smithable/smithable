@@ -258,10 +258,11 @@ const AUDIENCE = {
   question: "Who will sign in to it?",
   options: { "Only me": "me", "People I invite": "team", "Anyone who signs up": "members" },
 } as const;
+const THEY_SEND = "Yes, and they can send a form";
 const VISITORS: Question = {
   about: "visitors",
   question: "Should people see anything without signing in?",
-  options: ["No, nothing", "Yes, they can look", "Yes, and they can send a form"],
+  options: ["No, nothing", "Yes, they can look", THEY_SEND],
 };
 
 /** A description as `describedWith` folds it: the person's own words, and each answer with its question. */
@@ -294,7 +295,8 @@ function yesChosen(answer: string): boolean {
 /**
  * What the answers settle, and the words left to read for the rest: a question's words count only
  * with a yes. What visitors see is never read from the words of a question or an answer (T4951): it
- * is `open` by one thing alone, our own question answered with one of its own yes choices.
+ * is `open` by one thing alone, our own question answered with one of its own yes choices; what
+ * they may `send`, by the one that says so.
  */
 function heard(given: string): {
   own: string;
@@ -302,6 +304,7 @@ function heard(given: string): {
   audience?: Reading["audience"];
   answered: boolean;
   open: boolean;
+  send: boolean;
 } {
   const { own, answers } = answersIn(given);
   const said = [own];
@@ -309,6 +312,8 @@ function heard(given: string): {
   // Answered more than once, every answer has to be a yes: any other closes, in either order.
   const ours = answers.filter(({ question }) => same(question, VISITORS.question));
   const open = ours.length > 0 && ours.every(({ answer }) => yesChosen(answer));
+  const send =
+    open && ours.every(({ answer }) => answer.toLowerCase().includes(THEY_SEND.toLowerCase()));
   for (const { question, answer } of answers) {
     if (same(question, VISITORS.question)) continue;
     const numbered = /^\(\d+\)$/.test(question);
@@ -318,7 +323,7 @@ function heard(given: string): {
     else said.push(answer.replace(NO, ""));
   }
   const answered = answers.length > 0;
-  return { own, said: said.join("\n"), ...(audience ? { audience } : {}), answered, open };
+  return { own, said: said.join("\n"), ...(audience ? { audience } : {}), answered, open, send };
 }
 
 /** The person's own words: the description and what they answered, without what they were asked. */
@@ -336,6 +341,12 @@ export const visitorsQuestion = (): Question => ({ ...VISITORS, options: [...VIS
  * access goes by this, never by `visitors`, which is a reading.
  */
 export const visitorsMayLook = (given: string): boolean => heard(given).open;
+
+/**
+ * Whether visitors may send a form without signing in (T5410): only where that same question was
+ * answered with the choice that says so. A description that asks for a form is no permission.
+ */
+export const visitorsMaySend = (given: string): boolean => heard(given).send;
 
 /** How the description itself sounds on what visitors see, its answers apart: a reading, to say. */
 export const visitorsReading = (given: string): Reading["visitors"] =>
