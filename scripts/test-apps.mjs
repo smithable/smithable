@@ -4970,6 +4970,19 @@ async function marketplaceFlow(dir, base) {
       .getByText("City bike, seven gears")
       .first()
       .waitFor({ timeout: 10000 * P });
+    // A number is searched for as it was typed, from the landing page's plain form too.
+    for (const typed of ["1984", "1e3"]) {
+      await open(page, `${base}/welcome`);
+      await page.getByRole("searchbox", { name: "Search items" }).fill(typed);
+      await page.getByRole("button", { name: "Search", exact: true }).click();
+      await page.waitForURL(/\/\?q=/);
+      await page
+        .locator('[data-part="empty"]')
+        .first()
+        .waitFor({ timeout: 10000 * P });
+      const kept = await page.getByRole("searchbox").first().inputValue();
+      if (kept !== typed) throw new Error(`the search for ${typed} shows "${kept}" in its box`);
+    }
     await open(page, `${base}/?category=bikes&price=100..400&sort=-price`);
     const shown = await titles();
     if (shown.join() !== "Road bike, 56 cm frame,City bike, seven gears")
