@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { applyOperation } from "./apply.js";
 import { validateAuth } from "./auth.js";
 import type { SpecIR } from "./ir.js";
 import { validateSpec } from "./spec.js";
@@ -160,4 +161,49 @@ test("restoring many is the app's own only for a model with a trash", () => {
 test("what an app does is an ordinary name", () => {
   for (const name of "approve archive close edit open pay restore send submit".split(" "))
     expect(door(name, true)).toEqual([]);
+});
+
+const AUTH = "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: private\n";
+const app = (models: string, rest = "") =>
+  `smithable: 0.1\napp: { name: Tools }\nmodels:\n${models}pages:\n  items: { crud: Item }\n${rest}`;
+
+test.each([
+  ["ownerId", "itemOwnerId", ""],
+  ["deletedAt", "itemDeletedAt", "trash: true, "],
+  ["windowFrom", "itemWindowFrom", "window: true, "],
+])(
+  "a field %s is renamed in the file as advised, and the app keeps its column",
+  (from, to, flags) => {
+    const spec = app(item(from, flags));
+    const result = applyOperation({ spec, auth: AUTH }, "editSpec", {
+      text: spec.replace(`${from}: string`, `${to}: string`),
+    });
+    // Taken as the rename it is, so what names the field follows; its column is not the field's.
+    expect(result).toMatchObject({
+      ok: true,
+      destructive: false,
+      effects: [{ kind: "rename-field", from, to, storage: "none" }],
+    });
+    expect(result.ok && result.description).toContain(`${to} starts empty`);
+  },
+);
+
+test("a field of such a name keeps its values in an app that has no such column", () => {
+  const spec = app(item("ownerId"));
+  const args = { model: "Item", from: "ownerId", to: "code" };
+  const auth = "smithableAuth: 0.1\nsignIn: none\n";
+  expect(applyOperation({ spec, auth }, "renameField", args)).toMatchObject({
+    ok: true,
+    effects: [{ kind: "rename-field", storage: "value" }],
+  });
+});
+
+test("a model of a refused name is renamed in the file, and keeps its records", () => {
+  const spec = app(item("note") + model("Hooks"));
+  const text = spec.replace("Hooks:", "Hook:");
+  expect(applyOperation({ spec, auth: AUTH }, "editSpec", { text })).toMatchObject({
+    ok: true,
+    destructive: false,
+    effects: [{ kind: "rename-model", from: "Hooks", to: "Hook" }],
+  });
 });

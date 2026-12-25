@@ -90,6 +90,10 @@ function ownColumns(model: OwnColumnFlags, signIn: boolean): Record<string, stri
 }
 type OwnColumnFlags = Pick<ModelIR, "ownedBy" | "ownerKind" | "trash" | "window" | "heldByPayment">;
 
+/** Whether the model's column of this name is the app's own, whatever field is named so. */
+export const isOwnColumn = (name: string, model: OwnColumnFlags, signIn: boolean): boolean =>
+  Object.hasOwn(ownColumns(model, signIn), name);
+
 /** Why the app cannot hold a field of this name on the model, with a name to use instead. */
 export function ownFieldProblem(
   name: string,

@@ -9,7 +9,7 @@ import {
   BATCH_STEPS,
   broughtMedia,
   checkOf,
-  editAsRename,
+  editRename,
   findOperation,
   formatDiagnostic,
   KEPT_PATH,
@@ -23,6 +23,7 @@ import {
   sectionImages,
   setCheck,
   slotName,
+  specBefore,
   translationPath,
   validateAuth,
   validateContent,
@@ -68,7 +69,15 @@ import {
   outsideBounds,
   requiredButEmpty,
 } from "./op-data.js";
-import { AUTH, CONTENT, projectFiles, queryRemovalArgs, SPEC, UX } from "./op-files.js";
+import {
+  AUTH,
+  CONTENT,
+  lastValidSpec,
+  projectFiles,
+  queryRemovalArgs,
+  SPEC,
+  UX,
+} from "./op-files.js";
 import type { OpFlags } from "./op-flags.js";
 import { type FilesPlan, type PlanBuilder, planResult } from "./op-plan.js";
 import { beginOp, endOp, keepFailed, recoverCutOff } from "./op-recovery.js";
@@ -298,11 +307,13 @@ export async function applyAndCheckpoint(
   const contextPath = join(dir, "smithable.context.yml");
   const peoplePath = join(dir, PEOPLE_PATH);
   const keptPath = join(dir, KEPT_PATH);
-  const files = projectFiles(dir, plugins);
+  const read = projectFiles(dir, plugins);
+  const files = { ...read, ...(name === "editSpec" ? lastValidSpec(dir, read) : {}) };
   // An edit of the whole spec that only renames a key is the rename operation (core does the
   // same inside applyOperation); recorded as that, so the history says what happened.
+  const asked = { name: operation?.name ?? name, args };
   if (operation?.name === "editSpec" && typeof args.text === "string" && !args.file) {
-    const rename = editAsRename(files.spec, args.text);
+    const rename = editRename(files, args.text);
     const renamer = rename && findOperation(rename.op, plugins);
     if (rename && renamer) {
       operation = renamer;
@@ -313,7 +324,7 @@ export async function applyAndCheckpoint(
     ? planResult(files, plan)
     : batch
       ? applyOperations(files, batch)
-      : applyOperation(files, operation?.name ?? name, args);
+      : applyOperation(files, asked.name, asked.args);
   // The group's one line in the history (and the undo's), not one per step.
   if (result.ok && label) result.description = label;
   const depth = flags.verify ?? "change";
@@ -368,10 +379,10 @@ export async function applyAndCheckpoint(
       return 1;
     }
   }
-  const before = validateSpec({ path: SPEC, text: files.spec }, { plugins: files.plugins })
-    .ir as SpecIR;
   const after = validateSpec({ path: SPEC, text: result.files.spec }, { plugins: files.plugins })
     .ir as SpecIR;
+  // A mended file with nothing to compare with: core asks first, and nothing here is counted.
+  const before = specBefore(files, { plugins: files.plugins })?.ir ?? after;
   const v = verifyBefore();
   result.verification = v;
   // The written code of an action or a query goes or moves with it.

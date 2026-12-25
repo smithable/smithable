@@ -7,6 +7,7 @@ import {
   type ParseContext,
   readBoolean,
   readString,
+  TAKEN_NAME,
 } from "../context.js";
 import "../formula.js";
 import { type ModelIR, SCALAR_TYPES, USER_MODEL } from "../ir.js";
@@ -450,7 +451,7 @@ export const modelsSection: SpecSection<"models"> = {
         "every",
         entries.map((e) => e.key),
       );
-      if (problem) ctx.error(keyNode, "reserved-name", problem);
+      if (problem) ctx.error(keyNode, TAKEN_NAME, problem);
       ctx.define("model", key);
       models.push(readModel(ctx, key, keyNode, value, relationNodes, namedByEntries));
     }
@@ -563,7 +564,7 @@ function readModel(
       model,
       fieldEntries.map((e) => e.key),
     );
-    if (problem) ctx.error(entry.keyNode, "reserved-name", problem);
+    if (problem) ctx.error(entry.keyNode, TAKEN_NAME, problem);
     // A name that looks like data an app should not hold, or hold with great care.
     const sensitive = sensitiveKind(field);
     if (sensitive)

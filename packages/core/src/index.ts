@@ -16,6 +16,7 @@ export {
   applyOperation,
   applyOperations,
   BATCH_STEPS,
+  editRename,
   findOperation,
   OPERATIONS,
   operationsFor,
@@ -23,6 +24,7 @@ export {
   type ParseWordsOptions,
   parseOperationArgs,
   setsKey,
+  specBefore,
   translationPath,
 } from "./apply.js";
 export { namesFor } from "./arguments.js";

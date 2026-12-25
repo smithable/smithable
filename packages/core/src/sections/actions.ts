@@ -1,7 +1,7 @@
 import "yaml";
 import type { ParsedNode } from "yaml";
 import { followRenamed, lostValues } from "../condition.js";
-import { checkKeys, mapEntries, type ParseContext, readBoolean } from "../context.js";
+import { checkKeys, mapEntries, type ParseContext, readBoolean, TAKEN_NAME } from "../context.js";
 import { fieldsUsed, renameInFormula, renameTextInFormula } from "../formula.js";
 import "../ir.js";
 import type { ActionIR, ModelIR, SpecIR, StandardActionIR } from "../ir.js";
@@ -446,7 +446,7 @@ export function checkActionNames(ctx: ParseContext, parsed: Partial<SpecIR>): vo
       !actions.some((a) => a.name === better);
     ctx.error(
       ctx.at(`action:${action.name}`),
-      "invalid-name",
+      TAKEN_NAME,
       `Action name "${action.name}" ${why}: ${fits ? `name the action "${better}"` : "choose another name"}.`,
     );
   }

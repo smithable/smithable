@@ -11,6 +11,7 @@ import {
   readBoolean,
   readNameList,
   readString,
+  TAKEN_NAME,
 } from "./context.js";
 import { type Diagnostic, hasErrors } from "./diagnostics.js";
 import {
@@ -461,7 +462,7 @@ export function validateAuth(
           .map((f) => ownFieldProblem(f, model, fields, true))
           .map((p) => p && `${model.name}: ${p}`),
       ])
-        if (problem) ctx.error(signIn?.keyNode ?? root, "reserved-name", problem);
+        if (problem) ctx.error(signIn?.keyNode ?? root, TAKEN_NAME, problem);
     }
     // Invited people and administrators only, and no administrator: nobody could ever sign in.
     if (!auth.signIn.selfSignUp && auth.admins.length === 0)

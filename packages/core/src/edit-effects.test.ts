@@ -95,3 +95,37 @@ test("a project with a plugin's section gets the effects too", () => {
     effects: [{ kind: "change-field", model: "Customer", field: "notes" }],
   });
 });
+
+test("a field goes with the action, the rule and the page part that named it, in one edit", () => {
+  const using = unfiltered
+    .replace("notes: text", "notes: { type: text, required: { level: high } }")
+    .replace(
+      "pages:",
+      "actions:\n  raise: { on: Customer, when: { level: low }, set: { level: high } }\npages:",
+    );
+  const label = "  Customer:\n    label: Client\n";
+  const content = files.content?.replace("  Customer:\n", label) as string;
+  const given = { ...files, spec: using, content };
+  const without = spec
+    .replace("      level: low | mid | high\n", "")
+    .replace("    filters: [level]\n    defaultFilter: { level: high }\n", "");
+  const done = edit(without, given);
+  if (!done.ok) throw new Error(done.message);
+  expect(done.files.spec).toBe(without);
+  expect(done).toMatchObject({
+    destructive: true,
+    effects: [{ kind: "remove-field", model: "Customer", field: "level" }],
+  });
+  // Its texts and tones go with it; the operation of its own still says what is in the way.
+  expect(done.files.content).not.toContain("level");
+  expect(done.files.ux).not.toContain("level");
+  expect(applyOperation(given, "removeField", { model: "Customer", field: "level" })).toMatchObject(
+    {
+      ok: false,
+    },
+  );
+  // Left behind, the action is named by the spec's own check.
+  expect(edit(using.replace("      level: low | mid | high\n", ""), given)).toMatchObject({
+    ok: false,
+  });
+});
