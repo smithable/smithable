@@ -20,7 +20,9 @@ test("`op` alone lists the operations and succeeds; an unknown name is a usage e
     expect(listed.stdout).toContain("  addField ");
     const unknown = captureIo();
     expect(await op(dir, unknown, "frobnicate", [], { yes: false })).toBe(2);
-    expect(unknown.stderr).toContain('Unknown operation "frobnicate". Available operations:');
+    expect(unknown.stderr).toBe(
+      'Unknown operation "frobnicate".\nRun "smithable op" for the list.\n',
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -163,6 +163,11 @@ export async function undoNumbers(
   numbers: string,
   flags: UndoFlags = {},
 ): Promise<number> {
+  // An id may be all digits, and no change's number is that long (findVersion in restore.ts).
+  if (/^[0-9a-f]{7,40}$/.test(numbers)) {
+    io.err(`"${numbers}" is a change's id, not its number: smithable undo --change ${numbers}\n`);
+    return 2;
+  }
   const range = /^#?(\d+)(?:\.\.#?(\d+))?$/.exec(numbers);
   if (!range) {
     io.err(`"${numbers}" is not a change number: say 12, or 12..14 for a range.\n`);
