@@ -29,7 +29,7 @@ import {
   sealScratch,
   treeText,
 } from "./secrets.js";
-import { changeTree, copyCoderPackages, removeTree } from "./tree-files.js";
+import { changeTree, copyCoderPackages, removeTree, writeTreeFile } from "./tree-files.js";
 import { loadSpec } from "./validate.js";
 import { environment, RULES_MOST, readRules, type Where, writeRules } from "./verify.js";
 
@@ -73,9 +73,91 @@ export function keptAtFirst(dir: string, v: Verification): void {
   );
 }
 
+/** A commit whose rules are to be checked. `run` names the run in the file of its result. */
+interface Asked {
+  run: string;
+  revision: string;
+  where: Where;
+}
+
+/** Whose turn it is to check a change of this project, and the newest one that waits. */
+interface Turn {
+  /** The newest commit asked for: an older one whose process came later is passed over. */
+  newest: string;
+  /** The process that checks, and since when. One that is gone, or has hung, has lost the turn. */
+  by?: { pid: number; since: number };
+  next?: Asked;
+}
+const TURN = "data/.smithable/kept-turn.json";
+
+function readTurn(root: string): Turn | undefined {
+  try {
+    return JSON.parse(treeText(join(root, TURN))) as Turn;
+  } catch {
+    return undefined;
+  }
+}
+
+function checking({ pid, since }: { pid: number; since: number }): boolean {
+  if (Date.now() - since >= 2 * RULES_MOST) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    // Another user's process is there too.
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/**
+ * Takes the turn for a commit, or leaves the commit to the process that has it. Only the newest
+ * waits; of those between, each says that it was passed over. The caller holds the results' lock.
+ */
+function takeTurn(root: string, asked: Asked, engine: string): boolean {
+  const say = (one: Asked, says: string, ended: boolean) => {
+    const there = readRules(root, one.revision, one.where);
+    // A run somebody asked for meanwhile has the word.
+    if (ended && there && there.run !== one.run) return;
+    const file = { run: one.run, started: Date.now(), engine, ended, check: running(says) };
+    writeRules(root, one.revision, one.where, file);
+  };
+  const passed = (one: Asked) => say(one, "Not checked: a newer change came right after.", true);
+  const turn = readTurn(root);
+  const { revision } = asked;
+  if (
+    turn &&
+    turn.newest !== revision &&
+    git(root, ["merge-base", "--is-ancestor", revision, turn.newest]).ok
+  ) {
+    passed(asked);
+    return false;
+  }
+  if (turn?.next) passed(turn.next);
+  const busy = turn?.by && checking(turn.by) ? turn.by : undefined;
+  if (busy) say(asked, "Waits for the check of an earlier change.", false);
+  const now: Turn = busy
+    ? { newest: revision, by: busy, next: asked }
+    : { newest: revision, by: { pid: process.pid, since: Date.now() } };
+  writeTreeFile(join(root, TURN), JSON.stringify(now));
+  return !busy;
+}
+
+/** The commit that waited, for the process that has the turn to go on with; without one it ends. */
+function nextTurn(root: string): Asked | undefined {
+  const turn = readTurn(root);
+  // Another process took it over.
+  if (turn?.by?.pid !== process.pid) return undefined;
+  const { newest, next } = turn;
+  const now: Turn = next ? { newest, by: { pid: process.pid, since: Date.now() } } : { newest };
+  writeTreeFile(join(root, TURN), JSON.stringify(now));
+  return next;
+}
+
 /**
  * Runs the kept rules of a committed revision (the current one when unsaid) and keeps their
- * result, in a file of its own under a lock of its own: no change waits for it. `run` is the run
+ * result, in a file of its own under a lock of its own: no change waits for it. With a `revision`
+ * it is the check after a change, one at a time for a project: while another process has the turn
+ * this one ends at once, and that one goes on with the newest commit that waits. `run` is the run
  * itself, for tests. Gives back the milliseconds it took, or undefined when nothing ran.
  */
 export async function checkKept(
@@ -87,15 +169,40 @@ export async function checkKept(
   if (env.where === "hosted") return undefined;
   const root = realpathSync(dir);
   const at = git(root, ["rev-parse", "--verify", `${revision ?? "HEAD"}^{commit}`]).out.trim();
-  // The rules of that revision, never of the folder: a later change has its own run.
+  // The rules of that revision, never of the folder: a later change is asked for by itself.
   if (!at || !git(root, ["cat-file", "-e", `${at}:${KEPT_PATH}`]).ok) return undefined;
   const folder = join(root, "data/.smithable/verified");
   changeTree([{ path: folder, folder: true }]);
-  const mine = { run: randomUUID(), started: Date.now(), engine: env.engine };
+  const began = Date.now();
+  const asked: Asked = { run: randomUUID(), revision: at, where: env.where };
+  // Asked for by a person, who waits for the answer: at once.
+  if (!revision) {
+    await checkOne(root, folder, asked, env.engine, run);
+    return Date.now() - began;
+  }
+  const mine = await withProjectMutation(folder, async () => takeTurn(root, asked, env.engine));
+  if (!mine) return undefined;
+  let next: Asked | undefined = asked;
+  while (next) {
+    await checkOne(root, folder, next, env.engine, run);
+    next = await withProjectMutation(folder, async () => nextTurn(root));
+  }
+  return Date.now() - began;
+}
+
+/** One run and its result, in the file of its revision and place. */
+async function checkOne(
+  root: string,
+  folder: string,
+  { run: id, revision, where }: Asked,
+  engine: string,
+  run: typeof runCopy,
+): Promise<void> {
+  const mine = { run: id, started: Date.now(), engine };
   await withProjectMutation(folder, async () =>
-    writeRules(root, at, env.where, { ...mine, check: running("Being checked now.") }),
+    writeRules(root, revision, where, { ...mine, check: running("Being checked now.") }),
   );
-  const { read, found, why } = await run(root, at);
+  const { read, found, why } = await run(root, revision);
   // A run that ended without telling anything is inconclusive, never "not run".
   const none = { state: "inconclusive" as const, says: why ?? "The check could not be run." };
   const check: Check = {
@@ -108,10 +215,9 @@ export async function checkKept(
   };
   await withProjectMutation(folder, async () => {
     // A run started later for the same revision has the word, also when this one ends last.
-    if (readRules(root, at, env.where)?.run !== mine.run) return;
-    writeRules(root, at, env.where, { ...mine, ended: true, check });
+    if (readRules(root, revision, where)?.run !== id) return;
+    writeRules(root, revision, where, { ...mine, ended: true, check });
   });
-  return Date.now() - mine.started;
 }
 
 export interface Ran {
@@ -278,6 +384,7 @@ function vitest(copy: string, report: string, most: number): Promise<number | un
 /**
  * From now on each change this process commits has its kept rules checked in the background, by a
  * process of its own: the change is answered at once, and the check goes on when this one ends.
+ * After changes in quick succession only the first and the newest run (`checkKept`).
  */
 export function checkKeptAfterChanges(where?: Where): void {
   afterProjectChange((root, revision) => {
