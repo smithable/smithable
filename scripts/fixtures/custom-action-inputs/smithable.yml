@@ -1,5 +1,5 @@
 smithable: 0.1
-app: { name: Import Desk }
+app: { name: Import Desk, currency: EUR }
 models:
   Customer:
     fields: { name: string! }
@@ -20,6 +20,14 @@ models:
   Notice:
     trash: true
     fields: { title: string!, email: email!, status: draft | sent }
+  Gift:
+    namedBy: [parcel, day]
+    fields: { parcel: Parcel!, day: date!, amount: { type: money!, min: 1, max: 10000 } }
+  Fee: { fields: { name: string!, amount: { type: money!, min: 1, max: 10000 } } }
+# What the payer reads: a name of parts, a reference's reference, a text with no placeholder.
+payments:
+  giftPaid: { on: Gift, when: created, amount: amount, description: "{title}: {parcel.contact}, {parcel}" }
+  feePaid: { on: Fee, when: created, amount: amount, description: One fee }
 actions:
   sendOrder: { on: Order, when: { status: open }, set: { status: sent }, confirm: true }
   mergeContacts: { merge: Contact }
@@ -52,3 +60,5 @@ pages:
   # Its records have no page of their own, and are named by one with a name of parts.
   calendar: { calendar: { model: Delivery, starts: startsAt, ends: endsAt, title: parcel } }
   notices: { crud: Notice, actions: [sendNotice] }
+  gifts: { crud: Gift }
+  fees: { crud: Fee }

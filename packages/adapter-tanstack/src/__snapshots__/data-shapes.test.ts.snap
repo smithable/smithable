@@ -502,6 +502,7 @@ import { refusal } from "#/kit/log.server";
 import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { askPayment } from "#/kit/payments.server";
+import { describePayment } from "./payments.text.server";
 import { afterChange, afterDelete } from "./hooks";
 import { sessionData } from "./session.server";
 import { type BookingSettable } from "./booking";
@@ -746,7 +747,7 @@ export const bookingData = {
           const priced = made;
           const amount = Math.round(Number(priced.price ?? 0));
           // Nothing to pay only at exactly zero; a negative or unreadable amount is refused there.
-          if (amount !== 0) askPayment(tx, "bookingPayment", made.id, amount, "EUR", String(priced.id));
+          if (amount !== 0) askPayment(tx, "bookingPayment", made.id, amount, "EUR", describePayment.bookingPayment?.(priced, tx) ?? "");
           else made.payHeldAt = tx.update(schema.bookings).set({ payHeldAt: null }).where(eq(schema.bookings.id, made.id)).returning().get().payHeldAt;
         }
         return made;
@@ -8142,6 +8143,7 @@ import { refusal } from "#/kit/log.server";
 import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { askPayment } from "#/kit/payments.server";
+import { describePayment } from "./payments.text.server";
 import { afterChange, afterDelete } from "./hooks";
 import { type OrderSettable } from "./order";
 
@@ -8327,7 +8329,7 @@ export const orderData = {
           const priced = made;
           const amount = Math.round(Number(priced.total ?? 0));
           // Nothing to pay only at exactly zero; a negative or unreadable amount is refused there.
-          if (amount !== 0) askPayment(tx, "orderPayment", made.id, amount, "EUR", String(priced.name ?? ""));
+          if (amount !== 0) askPayment(tx, "orderPayment", made.id, amount, "EUR", describePayment.orderPayment?.(priced, tx) ?? "");
           else made.payHeldAt = tx.update(schema.orders).set({ payHeldAt: null }).where(eq(schema.orders.id, made.id)).returning().get().payHeldAt;
         }
         return made;
