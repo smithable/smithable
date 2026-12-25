@@ -377,6 +377,17 @@ export function readSectionLooks(
         "invalid-value",
         `"columns" of ${at} is for cards and a grid; a list, a ledger or a week is one row per record.`,
       );
+    if (
+      section.kind === "records" &&
+      look.heading === "aside" &&
+      (look.columns ?? 0) > 3 &&
+      (look.layout === undefined || look.layout === "cards" || look.layout === "grid")
+    )
+      ctx.warning(
+        options.find((option) => option.key === "columns")?.value ?? entry.value,
+        "invalid-value",
+        `"columns" of ${at} is 3 at most beside its heading, which leaves two thirds of the width.`,
+      );
     // A week places each record by a date: the one `by` names, else the model's first.
     if (section.kind === "records") {
       const model = ir.models.find((m) => m.name === section.model);

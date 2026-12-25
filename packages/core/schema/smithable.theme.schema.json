@@ -1070,6 +1070,12 @@
                     "primary"
                   ]
                 },
+                "heading": {
+                  "enum": [
+                    "above",
+                    "aside"
+                  ]
+                },
                 "cards": {
                   "enum": [
                     "none",
@@ -1163,6 +1169,12 @@
                   "enum": [
                     1,
                     2
+                  ]
+                },
+                "heading": {
+                  "enum": [
+                    "above",
+                    "aside"
                   ]
                 },
                 "band": {
