@@ -1,7 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, rmSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
-import { keptAfterUndo, validateAuth, validateKept, YamlEditor } from "@smithable/core";
+import { SIGN_IN_ROWS } from "@smithable/adapter-tanstack";
+import {
+  keptAfterUndo,
+  signInsGoneText,
+  validateAuth,
+  validateKept,
+  YamlEditor,
+} from "@smithable/core";
 import {
   databasePath,
   hasSnapshot,
@@ -9,6 +16,7 @@ import {
   importedThere,
   restoreDatabase,
   type SnapshotRows,
+  signInsGone,
   snapshotDatabase,
   snapshotRows,
 } from "./database.js";
@@ -633,7 +641,9 @@ async function undoLocked(
   }
   let preview: UndoPreview | undefined;
   try {
-    const rows = target.snapshot ? snapshotRows(dir, target.snapshot, target.imported) : undefined;
+    const rows = target.snapshot
+      ? snapshotRows(dir, target.snapshot, target.imported, SIGN_IN_ROWS)
+      : undefined;
     // A table whose columns changed asks nothing by itself (adding a field does that): it is
     // only named beside records that are counted.
     const gone =
@@ -710,19 +720,26 @@ async function undoLocked(
   const touched = git(dir, ["show", "--name-only", "--format=", target.sha]).out.split("\n");
   const forward = !target.runtime && carriesMigration(dir, target.sha);
   const packages = touched.includes("package.json") || touched.includes("pnpm-lock.yaml");
+  let gone = 0;
   if (target.runtime && (packages || touched.includes("pnpm-workspace.yaml"))) {
     if (!undoRuntimePackages(dir, io, target)) return 1;
   } else {
-    if (!(await revertNewest(dir, io, target, touched.filter(Boolean), forward))) return 1;
+    const reverted = await revertNewest(dir, io, target, touched.filter(Boolean), forward);
+    if (!reverted) return 1;
+    gone = reverted.signInsGone;
     // A change that swapped packages (e.g. a theme's font) removed some from node_modules.
     if (!forward && packages && installing(dir, () => exec("pnpm", ["install", "--silent"], dir)))
       io.err("Reinstalling the packages failed: run pnpm install.\n");
   }
   const restored = target.snapshot !== undefined && hasSnapshot(dir, target.snapshot);
   if (restored) flags.onRestored?.();
-  if (flags.outcome) flags.outcome.summary = `Undid: ${target.subject}.`;
+  if (flags.outcome)
+    Object.assign(flags.outcome, {
+      summary: `Undid: ${target.subject}.`,
+      ...(gone ? { signInsGone: gone } : {}),
+    });
   io.out(
-    `Undid: ${target.subject}.${restored ? " The dev database is back as it was before." : ""}\n` +
+    `Undid: ${target.subject}.${restored ? " The dev database is back as it was before." : ""}${signInsGoneText(gone)}\n` +
       (restored ? "Restart the dev server if it is running.\n" : ""),
   );
   return 0;
@@ -743,8 +760,10 @@ const notReverted = (dir: string, said: string) =>
  * new one takes it back, and says so. In development it runs on the copy from before the change,
  * after the change's own, so it has run on real records before anyone publishes it; then the copy is
  * put back once more and gets what it has yet to run, as a published app does at its start: not the
- * change and its undo, which leave the values alone (taken-back.ts). All of it or nothing: a marker
- * is there from the first write to the commit, and stays while the way back is not whole.
+ * change and its undo, which leave the values alone (taken-back.ts). Each time, a session that ended
+ * since goes out of the copy first; the answer is how many sign-ins since are gone with it. All of it
+ * or nothing: a marker is there from the first write to the commit, and stays while the way back is
+ * not whole.
  */
 async function revertNewest(
   dir: string,
@@ -752,11 +771,12 @@ async function revertNewest(
   target: Change,
   touched: string[],
   forward: boolean,
-): Promise<boolean> {
+): Promise<{ signInsGone: number } | undefined> {
   const id = randomUUID();
   const database = existsSync(databasePath(dir));
   const copy = target.snapshot && hasSnapshot(dir, target.snapshot) ? target.snapshot : undefined;
   const snapshot = database && (forward || copy !== undefined) && snapshotDatabase(dir, id);
+  const today = { ...(snapshot ? { snapshot: id } : {}), signIn: SIGN_IN_ROWS };
   let ended = true;
   const fail = (why: string) => {
     git(dir, ["revert", "--quit"]);
@@ -768,16 +788,16 @@ async function revertNewest(
       io.err(
         `${why} The development database could not be put back (${error instanceof Error ? error.message : String(error)}). The next change tries again.\n`,
       );
-      return false;
+      return undefined;
     }
     io.err(
       `${why} ${back ? "Nothing was undone." : "Its files could not all be put back: look at git status, then commit or discard them."}\n`,
     );
-    return false;
+    return undefined;
   };
   if (!beginOp(dir, { id, snapshot, importing: false })) {
     io.err("The undo could not start: the project changed. Nothing was undone.\n");
-    return false;
+    return undefined;
   }
   try {
     // The migrations stay as they are now. The revert clashes there with any written since (an
@@ -790,16 +810,17 @@ async function revertNewest(
     if ((forward || !copy) && git(dir, ["diff", "--quiet", "HEAD"]).ok)
       return fail(`Cannot undo "${target.subject}": nothing of it is left to take back.`);
     git(dir, ["revert", "--quit"]);
-    if (copy) restoreDatabase(dir, copy);
+    if (copy) restoreDatabase(dir, copy, today);
     if (forward) {
       const name = `undo_${target.sha.slice(0, 7)}`;
       const plan = { ...undoMigration(dir, target.sha, name, database), trial: true };
       if ((await runTools(dir, io, plan, [...touched, "src/db/schema.ts"])) !== 0)
         return fail("The migration that takes the change back failed.");
-      if (copy && database && !(restoreDatabase(dir, copy) && (await applyPending(dir, io))))
+      if (copy && database && !(restoreDatabase(dir, copy, today) && (await applyPending(dir, io))))
         return fail("The development database could not be put back.");
       git(dir, ["add", "-A"]);
     }
+    const gone = copy && snapshot ? signInsGone(dir, id, SIGN_IN_ROWS) : 0;
     const commit = git(dir, [
       "commit",
       "-q",
@@ -807,7 +828,8 @@ async function revertNewest(
       "-m",
       `Revert "smithable: ${target.subject}"\n\nThis reverts commit ${target.sha}.\n`,
     ]);
-    return commit.ok || fail(`Could not commit the undo: ${commit.out}`);
+    if (!commit.ok) return fail(`Could not commit the undo: ${commit.out}`);
+    return { signInsGone: gone };
   } catch (error) {
     return fail(`The undo stopped (${error instanceof Error ? error.message : String(error)}).`);
   } finally {

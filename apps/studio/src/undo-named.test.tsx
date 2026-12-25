@@ -153,6 +153,31 @@ test("several undone, and one refused or asked about: both are said", async () =
   expect(s.messages.at(-1)).toEqual({ ok: true, text: "Undid: Added invoices; Added customers" });
 });
 
+test("a sign-in to the preview that an undo takes along is said, and added up over several", async () => {
+  const s = studio(project(B, A));
+  const gone = (n: number) => ({ ...done, summary: "Undid: add Invoice.", signInsGone: n });
+  const one = "1 sign-in since the change is gone. Sign in to the preview again.";
+  vi.mocked(api.undo).mockResolvedValue(gone(1));
+  await s.changes.undo();
+  expect(s.messages.at(-1)?.text).toBe(`Undid: Added invoices. ${one}`);
+  await s.changes.undo("z");
+  expect(s.messages.at(-1)?.text).toBe(`Undid: add Invoice. ${one}`);
+  vi.mocked(api.undoChange).mockResolvedValue(gone(1));
+  await s.changes.undoChanges(["b", "a"]);
+  expect(s.messages.at(-1)?.text).toBe(
+    "Undid: Added invoices; Added customers. 2 sign-ins since the change are gone. Sign in to the preview again.",
+  );
+  vi.mocked(api.undoChange).mockResolvedValueOnce(gone(1));
+  vi.mocked(api.undoChange).mockResolvedValueOnce({
+    ok: false,
+    output: "A later change needs it.",
+  });
+  await s.changes.undoChanges(["b", "a"]);
+  expect(s.messages.at(-1)?.text).toBe(
+    `Undid: Added invoices. ${one} Not undone: A later change needs it.`,
+  );
+});
+
 test("redo reads the project before Studio is free again", async () => {
   const s = studio(project(A));
   vi.mocked(api.redo).mockResolvedValue({ ...done, summary: "Added invoices" });

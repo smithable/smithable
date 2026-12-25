@@ -8,8 +8,8 @@ pages:
   home:
     sections:
       hero: { layout: inset, facts: [Instructor, ClassType], eyebrow: address }   # the picture as a tall card, the teachers and classes counted, the city over the title
-      classes: { layout: list }        # the classes as ruled rows, one under the other
-      faq: { layout: accordion }
+      classes: { layout: list, heading: aside }   # the classes as ruled rows, the heading beside them
+      faq: { layout: accordion, heading: aside }
       callToAction: { band: primary }
   # The members' pages in the site frame, for staff too (page-sections.md §4).
   schedule:

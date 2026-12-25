@@ -150,7 +150,7 @@ export class YamlEditor {
     }
   }
 
-  /** Removes the entry at `path`, including its whole lines in block style. */
+  /** Removes the entry at `path`, including its whole lines in block style and a blank line it leaves over. */
   remove(path: Path): void {
     const pair = this.pair(path);
     const key = pair.key as ParsedNode;
@@ -180,7 +180,14 @@ export class YamlEditor {
       this.splice(at, next + (/^\s*/.exec(this.source.slice(next))?.[0].length ?? 0), "");
       return;
     }
-    const [start, stop] = this.blockEntry(pair);
+    let [start, stop] = this.blockEntry(pair);
+    // Blank lines around the entry parted it from two neighbours: one of them goes with it, or at
+    // the end of the file the one above. A text that keeps its last line breaks (|+) owns those.
+    const above = /\n([ \t]*\r?\n)$/.exec(this.source.slice(0, start));
+    const below = /^[ \t]*\r?\n/.exec(this.source.slice(stop));
+    if (above && below) stop += below[0].length;
+    else if (above && stop === this.source.length && !/[|>]\d?\+/.test(this.source))
+      start -= (above[1] as string).length;
     this.splice(start, stop, "");
   }
 
