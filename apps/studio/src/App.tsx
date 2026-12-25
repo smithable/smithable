@@ -130,6 +130,7 @@ import { keptPage, Preview, Trace } from "./shared";
 import { area, windowsIn } from "./slots";
 import { guideIsDone, smithHintEligible } from "./smith-hint";
 import { useSpeech } from "./speech/useSpeech";
+import { streamOpened } from "./stream-opened";
 import { useStudioQuestion } from "./studio-questions";
 import { Toolbar, ToolbarButton } from "./Toolbar";
 import { TroubleshootDialog } from "./Troubleshoot";
@@ -929,9 +930,15 @@ export function App() {
   );
 
   useEffect(() => {
-    refresh();
-    api.logs().then(logStore.set, () => {});
-    return api.events((event, data) => {
+    const catchUp = () => {
+      const asked = betaEvents.current;
+      readProject().then(
+        (next) => setProject(sinceAsked(asked)(noticed(next))),
+        () => {},
+      );
+    };
+    const opened = streamOpened(catchUp);
+    const stop = api.events((event, data) => {
       if (event === "changed") {
         const { change } = (data ?? {}) as { change?: string };
         if (!firstLookReload.current?.changed(change)) void refresh(false, change);
@@ -964,16 +971,15 @@ export function App() {
         setProject((p) => p && { ...p, beta: (data as Project["beta"] | null) ?? undefined });
       }
       // After a reconnect: the project as it is now, without reloading the preview.
-      else if (event === "open") {
-        const asked = betaEvents.current;
-        readProject().then(
-          (next) => setProject(sinceAsked(asked)(noticed(next))),
-          () => {},
-        );
-      } else if (event === "people") setPeople(data as PeopleState);
+      else if (event === "open") opened.open();
+      else if (event === "at") opened.at(String(data));
+      else if (event === "people") setPeople(data as PeopleState);
       else if (event === "closer") closerStore.set(String(data));
       else logStore.push(String(data));
     });
+    void refresh().then(() => opened.read(lastRead.current?.at));
+    api.logs().then(logStore.set, () => {});
+    return stop;
   }, [refresh, noticed, readProject, sinceAsked]);
 
   const spec = useSpec(project);
