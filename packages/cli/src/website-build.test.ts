@@ -24,7 +24,7 @@ import { readDraft, writeDraft } from "./content-draft.js";
 import { generationReceipt, startGeneration } from "./generation-job.js";
 import { buildDraft, create } from "./new.js";
 import { replaceProject, sync } from "./replace.js";
-import { extractSiteFacts } from "./site-facts.js";
+import { extractSiteFacts, sampleSiteFocus } from "./site-facts.js";
 import { readSite } from "./site-fetch.js";
 import { projectSitePersonal } from "./site-personal.js";
 import { STARTERS } from "./starters.gen.js";
@@ -35,6 +35,8 @@ import { digest, installWebsiteInputCommand, parseWebsiteInput } from "./website
 const state = vi.hoisted(() => ({
   descriptions: [] as string[],
   sampleRequests: [] as string[],
+  /** The starter the model answers. */
+  picks: "barbers",
   artifact: "",
   personalEmail: "",
   draftLanguage: undefined as string | undefined,
@@ -61,7 +63,7 @@ vi.mock("@smithable/ai", async (original) => ({
   },
   clarifyProject: async (options: { description: string }) => {
     state.descriptions.push(options.description);
-    return { starter: "barbers", questions: [], usage: [] };
+    return { starter: state.picks, questions: [], usage: [] };
   },
   draftProject: async (options: {
     description: string;
@@ -439,6 +441,52 @@ test("only a name typed on this machine is the owner's: a hosted project's, or n
     expect(await make({ name: long, nameTyped: true })).toBe(long);
     expect(await make({ name: long })).not.toContain("cuts hair beside the old harbour");
   } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test("a site whose purpose nobody can read keeps the starter the model picked", async () => {
+  const url = "https://business.example/";
+  const business = {
+    "@type": "LocalBusiness",
+    name: "Harbour",
+    url,
+    telephone: "+3581812345",
+    email: "hello@business.example",
+    openingHours: "Mo-Fr 08:00-17:00",
+    address: { streetAddress: "Storgatan 1", addressLocality: "Harbour" },
+  };
+  const html = `<html lang="en"><meta property="og:site_name" content="Harbour"><script type="application/ld+json">${JSON.stringify(business)}</script><h1>Harbour</h1><nav><a href="/cakes">Cakes</a><a href="/about">About</a></nav></html>`;
+  const text = "Cakes and bread by the harbour.";
+  const facts = extractSiteFacts(html, url);
+  expect(sampleSiteFocus(facts)).toBeUndefined();
+  state.artifact = "/this-fixture-does-not-exist";
+  state.picks = "business";
+  vi.stubEnv("SMITHABLE_DRAFT", "files");
+  try {
+    const dir = join(tempDir("website-no-purpose-"), "app");
+    const made = await create(dir, quiet, undefined, {
+      websiteInput: parseWebsiteInput({
+        version: 1,
+        facts,
+        images: [],
+        sourceCorpus: { version: 1, pages: [{ id: "p1", text, sha256: digest(text) }] },
+        originals: [],
+        authorization: { id: "auth", site: url, images: false },
+      }),
+      yes: true,
+      unattended: true,
+      admin: "owner@example.test",
+      pictureData: false,
+      stopAt: "content",
+    });
+    expect(made).toBe(0);
+    const kinds = (spec = "") => Object.keys(new YamlEditor(spec).get(["models"]) as object);
+    expect(kinds(readFileSync(join(dir, "smithable.yml"), "utf8"))).toEqual(
+      kinds(STARTERS.business?.["smithable.yml"]),
+    );
+  } finally {
+    state.picks = "barbers";
     vi.unstubAllEnvs();
   }
 });
