@@ -453,6 +453,14 @@ function sampleValue(
       return wrong(`at most ${field.max ?? PICTURES_MAX} pictures`);
     return pictures as SamplePicture[];
   }
+  // YAML reads +46701234501 as a number and drops its plus, or the zero a number starts with.
+  if (field.type.kind === "scalar" && field.type.name === "phone" && typeof value === "number")
+    ctx.warning(
+      node,
+      "phone-as-number",
+      `${record}: "${field.name}" is written as a number, so it is kept as ${value}, without a plus or a zero at its start.`,
+      `Put it in quotes: ${field.name}: ${JSON.stringify((isScalar(node) && node.source) || String(value))}.`,
+    );
   const converted = convertValue(model, field, value, content);
   if (!("value" in converted)) return wrong(converted.expected);
   // What the app's own form would refuse is said, and stays: sample data that was taken before is.

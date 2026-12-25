@@ -311,6 +311,8 @@ export interface SectionLook {
   image?: "left" | "right";
   columns?: number;
   highlight?: string;
+  /** Records' and an FAQ's heading on a wide screen: over the content, or beside it at the start. */
+  heading?: "above" | "aside";
   band?: Band;
   /** A field behind the text, a field look by name (look-plugins.ts) or none: a plain hero, an
    * inverse mediaText, a call to action. */

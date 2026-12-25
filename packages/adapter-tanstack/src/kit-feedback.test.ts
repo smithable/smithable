@@ -27,8 +27,11 @@ vi.mock("react", () => {
     ];
   }
   return {
+    createContext: (value: unknown) => ({ value }),
+    useContext: (context: { value: unknown }) => context.value,
     useState,
     useRef: (initial: unknown) => useState(() => ({ current: initial }))[0],
+    useSyncExternalStore: (_: unknown, now: () => unknown) => now(),
     useId: () => "kit-test-list",
     useEffect(effect: () => (() => void) | undefined, deps: unknown[]) {
       const at = hooks.cursor++;

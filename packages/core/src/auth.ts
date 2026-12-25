@@ -1,5 +1,11 @@
 import { isMap, isScalar, isSeq, LineCounter, type ParsedNode, parseDocument } from "yaml";
-import { adminOnly, listReaderProblem, modelAccess, uniqueScope } from "./access.js";
+import {
+  adminOnly,
+  formForVisitors,
+  listReaderProblem,
+  modelAccess,
+  uniqueScope,
+} from "./access.js";
 import { readCondition } from "./condition.js";
 import {
   type At,
@@ -38,6 +44,7 @@ import {
 } from "./sections/names.js";
 import { didYouMean } from "./suggest.js";
 import { visitorChoiceReads } from "./visitor-choices.js";
+import { missedRecords } from "./visitor-warnings.js";
 
 /**
  * Who signs in, the roles, the default access and everything public, from
@@ -1358,13 +1365,11 @@ function checkAgainstSpec(
   // A public page shows a visitor only what visitors may read: records of a model that is not
   // under public.read are simply missing there (an empty catalogue, a landing section with no
   // cards), which looks broken rather than closed.
+  const missed = missedRecords(ir, auth);
   for (const { name, at } of publicNodes.pages ?? []) {
     const page = ir.pages.find((p) => p.id === name);
-    if (!page || page.mine) continue;
-    const closed = [...new Set(patternInfo(page).reads())].filter(
-      (m) => m !== USER_MODEL && !auth.public.read.includes(m),
-    );
-    if (closed.length)
+    const closed = missed.find((m) => m.page === name)?.models ?? [];
+    if (page && closed.length)
       ctx.warning(
         at,
         "public-page-closed-records",
@@ -1373,7 +1378,8 @@ function checkAgainstSpec(
   }
   // A page of the viewer's own records has nothing to show a visitor, who owns nothing.
   for (const { name, at } of publicNodes.pages ?? []) {
-    if (ir.pages.find((p) => p.id === name)?.mine)
+    const page = ir.pages.find((p) => p.id === name);
+    if (page?.mine && !formForVisitors(page, auth))
       ctx.warning(
         at,
         "mine-public",
