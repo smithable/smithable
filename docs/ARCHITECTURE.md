@@ -25,6 +25,19 @@ Every change, whether it comes from the CLI, Studio, AI or a plugin, goes throug
 
 **The engine runs anywhere.** The parser, validator, IR, operations, generator and index work on an in-memory set of files and never touch the disk, network or processes directly. Hosts supply that I/O: the CLI and daemon in Node (disk, Git, processes), and the browser in the hosted product (the project's files in the tab, synced with its Git repository and the preview VM). The same engine therefore powers the CLI, the local Studio and the hosted Builder. Engine packages must not import Node built-ins, and lint enforces this.
 
+**What a host supplies and carries out.** There is no one host interface, and none is made while one host writes projects (the CLI, which Studio runs too). In its place are six shapes:
+
+| Shape | Where | What the host does |
+| --- | --- | --- |
+| `ProjectFiles` | `core/src/apply.ts` | Supplies the project to an operation: the files' texts, and what only it can find out (the loaded plugins, the parsed themes and their paths, which files hold written code, the newest version without errors). |
+| `OperationResult` | `core/src/apply.ts` | Carries out the answer: asks first when it is `destructive`, writes `files` and `added`, deletes `removed`, follows `effects`, and fills in `verification`. |
+| `Effect` | `core/src/operation.ts` | Follows each kind that concerns more than the files core gives back: the samples, the migration, written code, a rule's baseline. Only a host can carry out `import-records` and `place-pictures`, and only it can make the check that `ai-badge-off` asks for. |
+| `GenerateOptions` | `adapter-tanstack/src/shared.ts` | Supplies the generator with the parsed companions, themes, samples and plugins, and what is in the project's folder; writes the files it returns by their zone (§6.4). |
+| `IndexInput` | `index/src/project-index.ts` | Supplies the index with the custom files, the rules' baselines and the last test results. |
+| `CardInput`, `CardProject` | `core/src/card.ts` | Supplies the app card with the spec files' texts, and with what Git and the disk know. |
+
+What a host leaves out is not noticed: a part that is not supplied reads as one the project does not have, and an effect that is not followed is lost. So a host supplies every part the project has. A caller that applies operations to a draft and reads only the texts has to know that the effects it drops need nothing there. For the host that writes, the compiler sees to it: `followLast` in `packages/cli/src/op-apply.ts` names every kind of effect, and a new kind does not compile until it is followed there or listed as needing nothing.
+
 ## 2. The manifest: `smithable.yml`
 
 ### 2.1 Content
@@ -420,7 +433,7 @@ What the owner expects, whatever the app does: a sentence, the rule in `smithabl
 The **only** way to change application semantics programmatically.
 
 - Each operation (`addModel`, `addField`, `changeField`, `renameField`, `renameModel`, `renamePage`, `removeField`, `addRelation`, `addPage`, `grant`, `addAction`, `renameAction`, `removeQuery`, `addExample`, …) has a JSON Schema for its arguments. A list of operations is applied as one change (`applyOperations` in core; the daemon's `/api/op` with `name: "batch"` and `args.operations`, for the wizard's edited proposal, studio-v3.md §4): each checked in turn, the first refusal failing the whole, one checkpoint. The same schema is used for CLI parsing, Studio forms and constrained AI output.
-- Code written for an action or a query follows an operation on it (2026-12-23). The compiler never touches it (§6.4), so the person's own act does: `removeAction` and `removeQuery` ask for confirmation while there is written code and then take it away, and `renameAction` and `renameQuery` move it, in the one change that undo takes back. Core knows only which files are written (`ProjectFiles.written`, from the host) and says in its effects which go or move; the host (`packages/cli/src/written-code.ts`) does it, renaming by the file's syntax tree.
+- Code written for an action or a query follows an operation on it (2026-12-23). The compiler never touches it (§6.4), so the person's own act does: `removeAction` and `removeQuery` ask for confirmation while there is written code and then take it away, and `renameAction` and `renameQuery` move it, in the one change that undo takes back. Core knows only which files are written (`ProjectFiles.written`, from the host) and says in its effects which go or move; the host (`packages/cli/src/written-code.ts`) does it, renaming by the file's syntax tree. The names of these files are the adapter's choice, which core repeats to find them: a test in the adapter (`written-code-paths.test.ts`) holds core's to the ones the generator writes.
 - An operation's `apply(editors, args, ir)` changes the file editors it is given and returns effects and notes; `applyOperation` wraps it in a pure function, from the project's files to the edited texts or a refusal, with validation. Side effects (regeneration, migration) follow from the changed manifest, not from the operation itself.
 - Applied operations are appended to an **operation log** (`.smithable/oplog.jsonl`, committed). Operations also report **effects**, such as a rename, so the migration step can rename a column instead of dropping and re-adding it.
 - **Edits preserve formatting.** Operations never re-serialize a file: a source editor splices text at the positions the YAML parser reports, so comments, alignment, flow style and blank lines outside the edited entry stay byte-for-byte identical. After every edit the result is re-parsed, and the operation is refused if the spec or content file would become invalid.

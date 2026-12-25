@@ -9,6 +9,7 @@ import {
   BATCH_STEPS,
   broughtMedia,
   checkOf,
+  type Effect,
   editRename,
   findOperation,
   formatDiagnostic,
@@ -915,9 +916,7 @@ export async function applyAndCheckpoint(
     lap("data and type check");
 
     const finishRules = writes?.watch(() => [join(dir, RULE_BASELINE)]);
-    for (const effect of result.effects) {
-      if (effect.kind === "rule-identified") recordRule(dir, effect.rule, effect.text);
-    }
+    for (const effect of result.effects) followLast(dir, effect);
     finishRules?.();
     // A sample user who is gone is signed out of the preview with the change that removed them.
     if (auth && files.people !== result.files.people) {
@@ -1020,6 +1019,46 @@ export async function applyAndCheckpoint(
     );
   } finally {
     if (began && !leftAsIs) endOp(dir);
+  }
+}
+
+/**
+ * The last of what a change's effects ask of this host, and the one place that names every kind:
+ * a new one does not compile until it is here, followed or among those that need nothing.
+ */
+function followLast(dir: string, effect: Effect): void {
+  switch (effect.kind) {
+    case "rule-identified":
+      recordRule(dir, effect.rule, effect.text);
+      return;
+    // Followed by name in applyAndCheckpoint, which refuses or prepares them before the first write.
+    case "import-records":
+    case "place-pictures":
+    case "ai-badge-off":
+      return;
+    // The code written for it went or moved with the change's files (moveCode).
+    case "remove-action":
+    case "remove-query":
+    case "rename-action":
+    case "rename-query":
+      return;
+    // The samples (followInSamples), the migration and the data check took these from the effects.
+    case "rename-model":
+    case "rename-field":
+    case "remove-field":
+    case "change-field":
+    case "remove-trash":
+      return;
+    // Nothing for the host: the files core gave say it all, and generate goes by them.
+    case "remove-model":
+    case "rename-page":
+    case "move-page":
+    case "remove-page":
+    case "remove-section":
+    case "remove-outgoing":
+      return;
+    default:
+      effect satisfies never;
   }
 }
 
