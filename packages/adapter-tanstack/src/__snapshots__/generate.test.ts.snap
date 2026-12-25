@@ -70602,7 +70602,6 @@ import { app } from "#/generated/app";
 import { formatValue } from "#/kit/format";
 import type { RecordFieldUi } from "#/kit/model";
 import { invoiceUi } from "#/generated/invoice";
-import { clientUi } from "#/generated/client";
 import { clientData } from "#/generated/client.server";
 
 type Row = NonNullable<Awaited<ReturnType<typeof invoiceData.get>>>;
@@ -74190,9 +74189,6 @@ type Found = { id: number } & Record<string, unknown>;
 type Value = string | number | boolean | null | Date | Value[] | { [key: string]: Value };
 type Picked = { id: number } & { [key: string]: Value };
 
-const READ = { refused: "read" as const };
-const SETTINGS = { refused: "settings" as const };
-
 /** The named fields of a part, and nothing else. */
 function pick(row: Found, keys: string[]): Picked {
   return { id: row.id, ...Object.fromEntries(keys.map((k) => [k, (row[k] ?? null) as Value])) };
@@ -74211,7 +74207,7 @@ export function readInvoiceDocument(q: Pick<typeof db, "query">, viewer: Viewer 
   // Who it is for, by their own read rule.
   const toId = record.clientId;
   const to: Found | null = toId == null ? null : clientData.getIn(q, viewer, Number(toId));
-  if (toId != null && !to) return READ;
+  if (toId != null && !to) return { refused: "read" as const };
   // Each live line by its own read rule: one the person may not read refuses the document.
   const listed = q.query.invoices
     .findFirst({
@@ -74223,7 +74219,7 @@ export function readInvoiceDocument(q: Pick<typeof db, "query">, viewer: Viewer 
   const lines: Found[] = [];
   for (const line of listed?.lines ?? []) {
     const read = invoiceLineData.getIn(q, viewer, line.id);
-    if (!read) return READ;
+    if (!read) return { refused: "read" as const };
     lines.push(read);
   }
   // Who it is from: the business details on the settings page.
@@ -74244,17 +74240,17 @@ export function readInvoiceDocument(q: Pick<typeof db, "query">, viewer: Viewer 
               orderBy: (t, { asc }) => [asc(t.id)],
             })
             .sync();
-    if (!theirs) return SETTINGS;
+    if (!theirs) return { refused: "settings" as const };
     from = businessProfileData.getIn(q, viewer, theirs.id);
-    if (!from) return READ;
+    if (!from) return { refused: "read" as const };
   } else {
     try {
       from = businessProfileData.firstIn(q, viewer);
     } catch (error) {
-      if (error instanceof AccessDenied) return READ;
+      if (error instanceof AccessDenied) return { refused: "read" as const };
       throw error;
     }
-    if (!from) return SETTINGS;
+    if (!from) return { refused: "settings" as const };
   }
   const label = missing(record, [["netTotal", "Net total"], ["vatTotal", "Vat total"], ["total", "Total"]]) ?? lines.map((line) => missing(line, [["amount", "Amount"], ["vatAmount", "Vat amount"]])).find(Boolean);
   if (label) return { refused: "missing" as const, label };
@@ -80255,7 +80251,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/actions/mark-paid.ts": "9047ea54 generated",
   "src/generated/actions/mark-sent.server.ts": "f650d11f generated",
   "src/generated/actions/mark-sent.ts": "ca912866 generated",
-  "src/generated/actions/send-invoice.server.ts": "584dd369 generated",
+  "src/generated/actions/send-invoice.server.ts": "d5dcab9b generated",
   "src/generated/actions/send-invoice.ts": "2efd6b21 generated",
   "src/generated/activity.server.ts": "22c86b16 generated",
   "src/generated/app.ts": "74f19a10 generated",
@@ -80277,7 +80273,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/invoice-line.schema.ts": "a1a621b7 generated",
   "src/generated/invoice-line.server.ts": "7c779e94 generated",
   "src/generated/invoice-line.ts": "0a5d8b73 generated",
-  "src/generated/invoice.document.server.ts": "8b530637 generated",
+  "src/generated/invoice.document.server.ts": "20f0578f generated",
   "src/generated/invoice.formulas.ts": "ac175676 generated",
   "src/generated/invoice.import.server.ts": "6b9f8ed3 generated",
   "src/generated/invoice.import.ts": "972b2177 generated",
@@ -165261,8 +165257,6 @@ type Found = { id: number } & Record<string, unknown>;
 type Value = string | number | boolean | null | Date | Value[] | { [key: string]: Value };
 type Picked = { id: number } & { [key: string]: Value };
 
-const READ = { refused: "read" as const };
-
 /** The named fields of a part, and nothing else. */
 function pick(row: Found, keys: string[]): Picked {
   return { id: row.id, ...Object.fromEntries(keys.map((k) => [k, (row[k] ?? null) as Value])) };
@@ -165289,7 +165283,7 @@ export function readKitOrderDocument(q: Pick<typeof db, "query">, viewer: Viewer
   const lines: Found[] = [];
   for (const line of listed?.lines ?? []) {
     const read = kitLineData.getIn(q, viewer, line.id);
-    if (!read) return READ;
+    if (!read) return { refused: "read" as const };
     lines.push(read);
   }
   const label = missing(record, [["total", "Total"]]) ?? lines.map((line) => missing(line, [["total", "Total"]])).find(Boolean);
@@ -169330,7 +169324,6 @@ type Found = { id: number } & Record<string, unknown>;
 /** A value as the reader gives it: what a field holds, a referenced record, a list. */
 type Value = string | number | boolean | null | Date | Value[] | { [key: string]: Value };
 type Picked = { id: number } & { [key: string]: Value };
-
 
 /** The named fields of a part, and nothing else. */
 function pick(row: Found, keys: string[]): Picked {
@@ -189178,7 +189171,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/kit-line.schema.ts": "16bd5dd1 generated",
   "src/generated/kit-line.server.ts": "627b2b19 generated",
   "src/generated/kit-line.ts": "7844359e generated",
-  "src/generated/kit-order.document.server.ts": "78223889 generated",
+  "src/generated/kit-order.document.server.ts": "9db54b3a generated",
   "src/generated/kit-order.formulas.ts": "faad7a2a generated",
   "src/generated/kit-order.import.server.ts": "7938bd37 generated",
   "src/generated/kit-order.import.ts": "e4ef0d37 generated",
@@ -189211,7 +189204,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/repair-update.schema.ts": "187a6312 generated",
   "src/generated/repair-update.server.ts": "922982f1 generated",
   "src/generated/repair-update.ts": "c8f6663e generated",
-  "src/generated/repair.document.server.ts": "0586d523 generated",
+  "src/generated/repair.document.server.ts": "ee21183b generated",
   "src/generated/repair.formulas.ts": "49bbd193 generated",
   "src/generated/repair.import.server.ts": "ea5dbcc4 generated",
   "src/generated/repair.import.ts": "919aeb91 generated",
