@@ -89,6 +89,7 @@ import {
   lists,
   literal,
   longTitle,
+  mineCondition,
   modelNamed,
   names,
   ownCondition,
@@ -1453,7 +1454,7 @@ function ownersAndReferences(c: OwnersBlock): string {
     c;
   const referenceChecks = refs.map(
     (ref) =>
-      `  if (values.${ref.name}Id != null && !${names(modelNamed(ir, ref.type.model), t).data}.canRead(viewer, values.${ref.name}Id))
+      `  if (values.${ref.name}Id != null && values.${ref.name}Id !== before?.${ref.name}Id && !${names(modelNamed(ir, ref.type.model), t).data}.canRead(viewer, values.${ref.name}Id))
     throw new AccessDenied(viewer !== null);`,
   );
   return `${
@@ -1547,8 +1548,8 @@ ${uploadFields.map((f) => `    ...("${dataKey(f)}" in values ? { ${dataKey(f)}: 
   }${
     refs.length
       ? `
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<${n.settableValues}>): void {
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<${n.settableValues}>, before?: typeof ${n.table}.$inferSelect): void {
 ${referenceChecks.join("\n")}
 }
 `
@@ -1941,7 +1942,7 @@ ${
   fitting(viewer: Viewer | null, where?: unknown, search?: string) {
     return and(
       ${self}.readable(viewer),
-      whereOf(FILTERABLE, where, ${signedIn ? `viewer ? ${ownCondition(model, n)} : undefined, viewer?.id` : "undefined, undefined"}, {${namedRefs.join(", ")}}),
+      whereOf(FILTERABLE, where, ${signedIn ? `viewer ? ${mineCondition(model, n)} : undefined, viewer?.id` : "undefined, undefined"}, {${namedRefs.join(", ")}}),
       // Every word somewhere in the texts ("ship lamp" finds "ship's lamp").
       ...wordsOf(search).map(${wordCode}),
     );
@@ -2260,12 +2261,12 @@ interface OptionsBlock {
   lined: boolean;
 }
 
-/** The people its User fields can hold, besides its owner (T3261). */
+/** The people its User fields can hold (T3261): the forms ask for an assignee, a filter for the owner too. */
 function peopleFunction(model: ModelIR, n: ReturnType<typeof names>): string {
-  return userFields(model).some((f) => f.name !== model.ownedBy)
+  return userFields(model).length
     ? `
   /**
-   * The people its User fields can hold (an assignee), for a viewer who may change everyone's
+   * The people its User fields can hold, for a viewer who may change everyone's
    * ${inert(n.pluralLabel.toLowerCase())} and whose address is proven; null for anyone else, who gets no names (T3261).
    */
   people(viewer: Viewer | null) {
@@ -2549,7 +2550,7 @@ function readFunctions(c: ReadBlock): string {
         .join(", ")})`
     : undefined;
   // What the viewer reads as their own: through the record one step away for a through owner
-  // (support-portal-path.md §2); "mine", a capacity's own and the rest stay the creator's.
+  // (support-portal-path.md §2); a capacity's own and the rest stay the creator's.
   const readOwn = model.ownerKind === "through" ? `${n.data}.own(viewer)` : ownCondition(model, n);
   const ownOrPublic = !signedIn
     ? "sql`false`"
@@ -3306,6 +3307,11 @@ function ownFunctions(c: OwnBlock): string {
   own(viewer: Viewer): SQL {
     return or(eq(${n.table}.ownerId, viewer.id), inArray(${n.table}.${throughField.name}Id, db.select({ id: ${tableRef(parent)}.id }).from(${tableRef(parent)}).where(${names(parent, t).data}.readable(viewer)))) as SQL;
   },
+
+  /** The ${inert(n.pluralLabel.toLowerCase())} that belong to the viewer: those of the ${inert(names(parent, t).pluralLabel.toLowerCase())} that are their own, whoever made them. */
+  belongTo(viewer: Viewer): SQL {
+    return inArray(${n.table}.${throughField.name}Id, db.select({ id: ${tableRef(parent)}.id }).from(${tableRef(parent)}).where(${ownCondition(parent, names(parent, t))}));
+  },
 `
       : "";
 }
@@ -3601,7 +3607,7 @@ function writeChecksFunction(c: WriteChecksBlock): string {
     refs.length > 0 ||
     closedCheck !== "" ||
     sideRule("values") !== "";
-  const updateBody = `${closes ? closedChange(closes) : ""}${refs.length ? "    checkReferences(viewer, updated);\n" : ""}${sideRule("updated")}${holdChecks.length || capacity ? "    const values = updated;" : ""}${indent(holdChecks.join(""))}${indent(updateChecks)}${indent(updateRules)}${
+  const updateBody = `${closes ? closedChange(closes) : ""}${refs.length ? "    checkReferences(viewer, updated, before);\n" : ""}${sideRule("updated")}${holdChecks.length || capacity ? "    const values = updated;" : ""}${indent(holdChecks.join(""))}${indent(updateChecks)}${indent(updateRules)}${
     occ
       ? `
     // A change that moves the time it takes (or takes time again) is checked like a new one.
@@ -4132,7 +4138,7 @@ ${traceImports(model, ir)}${((composedName(model) || lined) && referenced) || by
     "",
   )}${longTitle(model) ? 'import { titleOf } from "#/kit/format";\n' : ""}${mails ? `${OUTGOING_IMPORT}\n` : ""}${filteredBy || ((referenced || paged) && titleColumn !== "id") || (paged && (searched.length || nameSearch.some((c) => c.includes("contains(")))) ? `import { contains } from "#/kit/search";\n` : ""}import { ${mustGive(model).length ? "BadInput, valueGiven" : "BadInput"} } from "#/kit/refusal";
 ${fitting ? 'import { fits } from "#/kit/model";\n' : ""}${paged ? 'import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";\n' : ""}import { w } from "#/kit/words";
-${pictures.length ? `import { ${[...(singles.length || pictureLists.length ? ["deletePicture", "dropCopies"] : []), ...(docSingles.length || docLists.length ? ["deleteFile"] : [])].join(", ")} } from "#/kit/uploads";\n` : ""}${model.fields.some(isUpload) ? 'import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";\n' : ""}${model.review && signedIn ? 'import { tellReviewers } from "#/kit/review-mail.server";\n' : ""}${capacity?.closes || capacity?.cancelUntil || (occ && comesBack(ir, model)) ? 'import { now } from "#/kit/now";\n' : ""}${payEntry ? 'import { askPayment } from "#/kit/payments.server";\n' : ""}${sends ? `import { ${trashing ? "endLinks, " : ""}removeCopies } from "#/kit/view.server";\n` : ""}${userFields(model).some((f) => f.name !== model.ownedBy) ? 'import { userChoices } from "./user-choices.server";\n' : ""}import { afterChange, afterDelete } from "./hooks";
+${pictures.length ? `import { ${[...(singles.length || pictureLists.length ? ["deletePicture", "dropCopies"] : []), ...(docSingles.length || docLists.length ? ["deleteFile"] : [])].join(", ")} } from "#/kit/uploads";\n` : ""}${model.fields.some(isUpload) ? 'import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";\n' : ""}${model.review && signedIn ? 'import { tellReviewers } from "#/kit/review-mail.server";\n' : ""}${capacity?.closes || capacity?.cancelUntil || (occ && comesBack(ir, model)) ? 'import { now } from "#/kit/now";\n' : ""}${payEntry ? 'import { askPayment } from "#/kit/payments.server";\n' : ""}${sends ? `import { ${trashing ? "endLinks, " : ""}removeCopies } from "#/kit/view.server";\n` : ""}${userFields(model).length ? 'import { userChoices } from "./user-choices.server";\n' : ""}import { afterChange, afterDelete } from "./hooks";
 ${occ ? occupiesImports() : ""}${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model.name)}.closes";\n` : ""}${unmerge ? unmergeImports(ir, model, t, sending) : ""}${[
   ...others,
 ]

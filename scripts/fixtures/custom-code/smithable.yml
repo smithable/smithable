@@ -16,6 +16,17 @@ models:
   # A model whose file name is one the folder of use modules has for its own.
   Caller:
     fields: { phone: phone! }
+  # A visit is its technician's, who may not read the site; a rental is its renter's, one step away.
+  Site: { fields: { name: string! } }
+  Visit:
+    ownedBy: technician
+    fields: { title: string!, site: Site!, technician: User!, report: text }
+  Renter:
+    ownedBy: email
+    fields: { name: string!, email: email! }
+  Rental:
+    ownedBy: renter
+    fields: { title: string!, renter: Renter! }
 actions:
   closeOrder:
     custom: true
@@ -67,5 +78,9 @@ pages:
   customers: { crud: Customer }
   orders: { crud: Order, actions: [closeOrder] }
   callers: { crud: Caller }
+  visits: { crud: Visit, filters: [technician] }
+  rentals: { crud: Rental, filters: [owner] }
+  renters: { crud: Renter, filters: [owner] }
+  myRentals: { crud: Rental, mine: true }
   people: { users: manage }
 ledger: { on: Order }

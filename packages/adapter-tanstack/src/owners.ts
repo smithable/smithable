@@ -56,6 +56,17 @@ export function ownCondition(model: ModelIR, n: Names, viewer = "viewer"): strin
 }
 
 /**
+ * The condition for the records that belong to the viewer, as "mine" means them: ownCondition, and
+ * for a record owned through a reference those of the records that are the viewer's own. Who made
+ * it says who may change it, not whose it is.
+ */
+export function mineCondition(model: ModelIR, n: Names, viewer = "viewer"): string {
+  return model.ownerKind === "through"
+    ? `${n.data}.belongTo(${viewer})`
+    : ownCondition(model, n, viewer);
+}
+
+/**
  * The owner a record written beside a form's create gets (an action's add or copy, a split, a
  * merge into a new record), as create() gives it: the creator, or the model's ownerFor (a chooser's
  * choice kept, anyone else their own, a refusal where create() refuses).

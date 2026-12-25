@@ -35,6 +35,7 @@ export {
   closedToVisitors,
   creatorOwned,
   guard,
+  mineCondition,
   ownCondition,
   ownerArg,
   ownerExpr,

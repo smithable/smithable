@@ -588,6 +588,44 @@ ${expectedRows}
     expect((await ${data}.get(viewer, row.id))?.${key}).toBe(first.id);
   });`);
     }
+    // A person's own record may refer to one they may not read: a change that keeps the reference
+    // is theirs to make, one that names another such record is refused.
+    const hidden = references(model).flatMap((field) => {
+      const target = modelNamed(ir, field.type.model);
+      const kept =
+        lockOf(model, field) ||
+        field.unique ||
+        field.byApp ||
+        field.formula ||
+        model.capacity?.per === field.name ||
+        model.occupies?.resource === field.name ||
+        target === model ||
+        heldOnce(target).length > 0;
+      const role =
+        !kept &&
+        roles.find(
+          (r) =>
+            r !== null &&
+            expected(access, r).changeOwn &&
+            !expected(modelAccess(target, auth), r).readOthers,
+        );
+      return role ? [{ field, target, role }] : [];
+    })[0];
+    if (hidden) {
+      const key = dataKey(hidden.field);
+      const held = JSON.stringify({ ...where, ...ownSide(model, ir, auth, ux, hidden.role) }).slice(
+        1,
+        -1,
+      );
+      tests.push(`  test("a ${humanize(model.name).toLowerCase()} keeps a ${humanize(hidden.field.name).toLowerCase()} its owner may not read, and is not given another", async () => {
+    const viewer = signedIn(${JSON.stringify(hidden.role)});
+    const kept = insert${hidden.target.name}(stranger.id);
+    const other = insert${hidden.target.name}(stranger.id);
+    const row = insert${model.name}(viewer.id, { ${key}: kept.id${held ? `, ${held}` : ""} });
+    expect((await ${used}.update(viewer, row.id, { ${key}: kept.id })).${key}).toBe(kept.id);
+    await expect(${used}.update(viewer, row.id, { ${key}: other.id })).rejects.toThrow(AccessDenied);
+  });`);
+    }
     // A list is for the records themselves: related records it adds up stay out of it, since
     // some may not be the viewer's to read.
     const lists = aggregatedLists(model);
@@ -647,7 +685,7 @@ ${added && childBack ? `    insert${added.name}(stranger.id, { ${dataKey(childBa
     }
     // The people a User field can hold (an assignee): their names only for a role that may change
     // everyone's records, with a proven address; nobody else gets a name from the server (T3261).
-    if (signedIn && userFields(model).some((f) => f.name !== model.ownedBy)) {
+    if (signedIn && userFields(model).length) {
       const checks = roles.map((role) => {
         if (role === null) return `    expect(${data}.people(null)).toBeNull();`;
         const named = access.write.roles.includes(role);

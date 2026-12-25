@@ -977,6 +977,8 @@ export const w = {
   filters: "Filters",
   inUse: (n: number) => `${n} in use`,
   reset: "Reset",
+  /** A reference field whose record the person may not read. */
+  setNotShown: "Set, not shown to you",
   apply: "Apply",
   anyDate: "Any date",
   dateRange: "Date range",

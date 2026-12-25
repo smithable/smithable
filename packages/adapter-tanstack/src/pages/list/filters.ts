@@ -24,9 +24,9 @@ import {
   inert,
   literal,
   longTitle,
+  mineCondition,
   modelNamed,
   names,
-  ownCondition,
   ownerKey,
   relatedTitle,
   scalarField,
@@ -136,6 +136,8 @@ export function filterCode(
   let blanks = false;
   let own = false;
   let mine = false;
+  // Whose a record is stands in a column of its own: else the model's data says it.
+  const ownColumn = !addressOwned(model) && model.ownerKind !== "through";
   // The viewer's saved records (marketplace.md §2.3): always (only), or in the Saved view.
   if (favorites) {
     lists = true;
@@ -146,10 +148,10 @@ export function filterCode(
   }
   // A page of only the viewer's own records (mine: true): always, so no Mine toggle there.
   if (ownOnly) {
-    // An address owner, and records read through another: the model's own condition.
-    if (addressOwned(model)) {
+    // An address owner, and records owned through another: the model's own condition.
+    if (!ownColumn) {
       own = true;
-      conditions.push(`viewer ? ${ownCondition(model, n)} : sql\`false\``);
+      conditions.push(`viewer ? ${mineCondition(model, n)} : sql\`false\``);
     } else {
       toggles = true;
       conditions.push(`eq(${n.table}.${ownerKey(model)}, viewer?.id ?? "")`);
@@ -264,7 +266,10 @@ export function filterCode(
     // The owner: a "Mine" toggle for those signed in, never a list of people.
     if (name === "owner") {
       mine = true;
-      conditions.push(`data.f?.owner === "mine" && viewer ? ${ownCondition(model, n)} : undefined`);
+      if (ownColumn) toggles = true;
+      conditions.push(
+        `data.f?.owner === "mine" && viewer ? ${mineCondition(model, n)} : undefined`,
+      );
       controls.push({ name, label: code("w.mine"), kind: "mine", ...fold(name) });
       continue;
     }
@@ -485,7 +490,7 @@ const ${v} = createServerFn()
       liveThrough,
       titles,
       people,
-      toggles: toggles || mine,
+      toggles,
       blanks,
       own,
     },

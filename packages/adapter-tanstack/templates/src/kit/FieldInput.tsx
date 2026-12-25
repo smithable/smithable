@@ -194,11 +194,17 @@ export function FieldInput({
       />
     );
   }
+  const offered = options?.[field.name] ?? [];
+  // A record chosen before may be one this person may not read: the field says it is set, not empty.
+  const choices =
+    text && options?.[field.name] && !offered.some((o) => String(o.value) === text)
+      ? [{ value: text, label: w.setNotShown }, ...offered]
+      : offered;
   if ((field.kind === "relation" || field.kind === "user") && field.control === "select") {
     return (
       <NativeSelect {...common} value={text} onChange={(e) => onChange(e.target.value)}>
         {!field.required && <option value="">—</option>}
-        {(options?.[field.name] ?? []).map((option) => (
+        {choices.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}
           </option>
@@ -211,7 +217,7 @@ export function FieldInput({
       <Combobox
         id={id}
         value={text}
-        options={options?.[field.name] ?? []}
+        options={choices}
         required={field.required}
         invalid={invalid}
         aria-required={common["aria-required"]}

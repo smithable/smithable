@@ -324,6 +324,32 @@ test.each([
   expect(control(false).props["aria-required"]).toBeUndefined();
 });
 
+test("a reference to a record the person may not read says it is set, never empty", async () => {
+  const { FieldInput } = await kit("FieldInput");
+  const drawn = (value: string, options: object, control?: string) =>
+    render(FieldInput as Component, {
+      field: { name: "site", label: "Site", kind: "relation", required: true, control },
+      id: "site",
+      value,
+      invalid: false,
+      options,
+      onChange: vi.fn(),
+    });
+  const north = { value: 1, label: "North" };
+  const hidden = { value: "7", label: "Set, not shown to you" };
+  expect(drawn("7", { site: [north] }).props.options).toEqual([hidden, north]);
+  expect(drawn("1", { site: [north] }).props.options).toEqual([north]);
+  expect(drawn("", { site: [north] }).props.options).toEqual([north]);
+  // Not told what can be chosen, it claims nothing.
+  expect(drawn("7", {}).props.options).toEqual([]);
+  const select = drawn("7", { site: [north] }, "select");
+  expect(
+    all(select)
+      .filter((e) => e.type === "option")
+      .map((e) => e.props.children),
+  ).toEqual(["Set, not shown to you", "North"]);
+});
+
 test("the payments page says which filter is chosen", async () => {
   const { PaymentsPage } = await kit("PaymentsPage");
   const pressed = (status?: string) =>

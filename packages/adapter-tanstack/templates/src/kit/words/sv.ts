@@ -927,6 +927,7 @@ export const w = {
   filters: "Filter",
   inUse: (n: number) => `${n} används`,
   reset: "Återställ",
+  setNotShown: "Ifyllt, visas inte för dig",
   apply: "Använd",
   anyDate: "Alla datum",
   dateRange: "Datumintervall",

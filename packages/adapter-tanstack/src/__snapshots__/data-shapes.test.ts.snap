@@ -531,9 +531,9 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<BookingSettable>): void {
-  if (values.sessionId != null && !sessionData.canRead(viewer, values.sessionId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<BookingSettable>, before?: typeof schema.bookings.$inferSelect): void {
+  if (values.sessionId != null && values.sessionId !== before?.sessionId && !sessionData.canRead(viewer, values.sessionId))
     throw new AccessDenied(viewer !== null);
 }
 
@@ -589,7 +589,7 @@ export const bookingData = {
    */
   checkUpdate(tx: Tx, viewer: Viewer | null, id: number, given: Partial<BookingSettable>, before: typeof schema.bookings.$inferSelect): Partial<BookingSettable> {
     const updated = (Object.fromEntries(Object.entries(given).filter(([key]) => !["payHeldAt"].includes(key))) as typeof given);
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
     const values = updated;
       {
         const counted = (r: Record<string, unknown>) => r.status === "confirmed";
@@ -2058,9 +2058,9 @@ function checkFiles<V extends Partial<MessageSettable>>(viewer: Viewer | null, v
   };
 }
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<MessageSettable>): void {
-  if (values.supportCaseId != null && !supportCaseData.canRead(viewer, values.supportCaseId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<MessageSettable>, before?: typeof schema.messages.$inferSelect): void {
+  if (values.supportCaseId != null && values.supportCaseId !== before?.supportCaseId && !supportCaseData.canRead(viewer, values.supportCaseId))
     throw new AccessDenied(viewer !== null);
 }
 
@@ -2118,7 +2118,7 @@ export const messageData = {
    */
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<MessageSettable>, before: typeof schema.messages.$inferSelect, what = "changed", frees: readonly string[] = []): Partial<MessageSettable> {
     const updated = checkFiles(viewer, given, before);
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
     // The side of the thread (conversation.md §2): anyone else writes on the other side, and never over ours.
     if (!ours(viewer)) {
       if (before.sender === "agent") throw new AccessDenied(viewer !== null);
@@ -2145,6 +2145,11 @@ export const messageData = {
   /** The messages the viewer reads as their own: those they made, and those of the support cases they may read (support-portal-path.md §2: owning through a reference is reading). */
   own(viewer: Viewer): SQL {
     return or(eq(schema.messages.ownerId, viewer.id), inArray(schema.messages.supportCaseId, db.select({ id: schema.supportCases.id }).from(schema.supportCases).where(supportCaseData.readable(viewer)))) as SQL;
+  },
+
+  /** The messages that belong to the viewer: those of the support cases that are their own, whoever made them. */
+  belongTo(viewer: Viewer): SQL {
+    return inArray(schema.messages.supportCaseId, db.select({ id: schema.supportCases.id }).from(schema.supportCases).where(supportCaseData.own(viewer)));
   },
 
   canRead(viewer: Viewer | null, id: number): boolean {
@@ -2384,7 +2389,7 @@ export const messageData = {
   },
 
   /**
-   * The people its User fields can hold (an assignee), for a viewer who may change everyone's
+   * The people its User fields can hold, for a viewer who may change everyone's
    * messages and whose address is proven; null for anyone else, who gets no names (T3261).
    */
   people(viewer: Viewer | null) {
@@ -5302,9 +5307,9 @@ function checkFiles<V extends Partial<InvoiceSettable>>(viewer: Viewer | null, v
   };
 }
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<InvoiceSettable>): void {
-  if (values.clientId != null && !clientData.canRead(viewer, values.clientId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<InvoiceSettable>, before?: typeof schema.invoices.$inferSelect): void {
+  if (values.clientId != null && values.clientId !== before?.clientId && !clientData.canRead(viewer, values.clientId))
     throw new AccessDenied(viewer !== null);
 }
 
@@ -5362,7 +5367,7 @@ export const invoiceData = {
    */
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<InvoiceSettable>, before: typeof schema.invoices.$inferSelect, what = "changed", frees: readonly string[] = []): Partial<InvoiceSettable> {
     const updated = checkFiles(viewer, (Object.fromEntries(Object.entries(given).filter(([key]) => !["deletedAt","deletedBy","deletedWith"].includes(key))) as typeof given), before);
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
 
       if (before) {
         const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
@@ -6372,9 +6377,9 @@ function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown
 const BY: string[] = ["invoice"];
 
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<InvoiceLineSettable>): void {
-  if (values.invoiceId != null && !invoiceData.canRead(viewer, values.invoiceId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<InvoiceLineSettable>, before?: typeof schema.invoiceLines.$inferSelect): void {
+  if (values.invoiceId != null && values.invoiceId !== before?.invoiceId && !invoiceData.canRead(viewer, values.invoiceId))
     throw new AccessDenied(viewer !== null);
 }
 
@@ -6423,7 +6428,7 @@ export const invoiceLineData = {
    */
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<InvoiceLineSettable>, before: typeof schema.invoiceLines.$inferSelect): Partial<InvoiceLineSettable> {
     const updated = given;
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
 
     valueGiven(updated, REQUIRED, before);
     return updated;
@@ -7535,9 +7540,9 @@ export const bookAccess: ModelAccess = {
 
 
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<BookSettable>): void {
-  if (values.authorId != null && !authorData.canRead(viewer, values.authorId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<BookSettable>, before?: typeof schema.books.$inferSelect): void {
+  if (values.authorId != null && values.authorId !== before?.authorId && !authorData.canRead(viewer, values.authorId))
     throw new AccessDenied(viewer !== null);
 }
 
@@ -7588,7 +7593,7 @@ export const bookData = {
    */
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<BookSettable>, before: typeof schema.books.$inferSelect): Partial<BookSettable> {
     const updated = (Object.fromEntries(Object.entries(given).filter(([key]) => !["deletedAt","deletedBy","deletedWith"].includes(key))) as typeof given);
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
 
     valueGiven(updated, REQUIRED, before);
     return updated;
@@ -8948,7 +8953,7 @@ export const requestData = {
   },
 
   /**
-   * The people its User fields can hold (an assignee), for a viewer who may change everyone's
+   * The people its User fields can hold, for a viewer who may change everyone's
    * requests and whose address is proven; null for anyone else, who gets no names (T3261).
    */
   people(viewer: Viewer | null) {
@@ -9097,6 +9102,7 @@ import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
+import { userChoices } from "./user-choices.server";
 import { afterChange, afterDelete } from "./hooks";
 import { type TaskSettable } from "./task";
 
@@ -9422,6 +9428,14 @@ export const taskData = {
       await afterDelete("Task", row.id, viewer);
     }
     return { deleted: rows.length, skipped: new Set(ids).size - rows.length };
+  },
+
+  /**
+   * The people its User fields can hold, for a viewer who may change everyone's
+   * tasks and whose address is proven; null for anyone else, who gets no names (T3261).
+   */
+  people(viewer: Viewer | null) {
+    return allows(taskAccess.write, viewer) && !!(viewer?.system || viewer?.proven) ? userChoices() : null;
   },
 };
 "
@@ -10732,9 +10746,9 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<MessageSettable>): void {
-  if (values.supportCaseId != null && !supportCaseData.canRead(viewer, values.supportCaseId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<MessageSettable>, before?: typeof schema.messages.$inferSelect): void {
+  if (values.supportCaseId != null && values.supportCaseId !== before?.supportCaseId && !supportCaseData.canRead(viewer, values.supportCaseId))
     throw new AccessDenied(viewer !== null);
 }
 
@@ -10785,7 +10799,7 @@ export const messageData = {
    */
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<MessageSettable>, before: typeof schema.messages.$inferSelect): Partial<MessageSettable> {
     const updated = given;
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
     // The side of the thread (conversation.md §2): anyone else writes on the other side, and never over ours.
     if (!ours(viewer)) {
       if (before.direction === "out") throw new AccessDenied(viewer !== null);
@@ -11033,7 +11047,7 @@ export const messageData = {
   },
 
   /**
-   * The people its User fields can hold (an assignee), for a viewer who may change everyone's
+   * The people its User fields can hold, for a viewer who may change everyone's
    * messages and whose address is proven; null for anyone else, who gets no names (T3261).
    */
   people(viewer: Viewer | null) {
