@@ -17,6 +17,8 @@ export interface FilesPlan {
   effects?: Effect[];
   /** The stored fields (Model.field) and models the change empties, when the plan worked them out. */
   lost?: string[];
+  /** What else the change does to values the records hold (Model.field), each asked for in words. */
+  asks?: { key: string; says: string }[];
   /** The commit's subject (the trace reads it) and the lines of its body before the trailers. */
   subject: string;
   body: string;

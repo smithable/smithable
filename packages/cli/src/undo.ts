@@ -51,7 +51,7 @@ import { projectRevision } from "./project-revision.js";
 import { mayBeAnother, undoneNames } from "./recorded-steps.js";
 import { reopenScratchForCleanup, scratchDir, sealScratch, treeText } from "./secrets.js";
 import { changeTree, copyCoderPackages, removeTree } from "./tree-files.js";
-import { carriesMigration, takenBack, undoMigration } from "./undo-forward.js";
+import { carriesMigration, heldBeyond, takenBack, undoMigration } from "./undo-forward.js";
 import { undoLookFields } from "./undo-look-fields.js";
 import { installing } from "./vite-cache.js";
 
@@ -333,10 +333,10 @@ async function undoChangeLocked(
   const kept = keptAfter(dir, files, target.sha);
   if (kept !== undefined) files[SPEC_FILES.kept] = kept;
   const spec = files["smithable.yml"];
-  const { effects, lost } = recordsAfter(dir, target.sha, spec);
+  const { effects, lost, asks } = recordsAfter(dir, target.sha, spec);
   if (flags.check) {
     io.out(
-      `Safe to undo "${target.subject}".${lost.length ? ` It deletes the ${lost.join(", ")} ${lost.length === 1 ? "column" : "columns"} and the values in ${lost.length === 1 ? "it" : "them"}, so it asks first.` : ""}\n`,
+      `Safe to undo "${target.subject}".${lost.length ? ` It deletes the ${lost.join(", ")} ${lost.length === 1 ? "column" : "columns"} and the values in ${lost.length === 1 ? "it" : "them"}, so it asks first.` : ""}${asks.length ? ` It asks first: ${asks.map((a) => a.says).join(" Also ")}` : ""}\n`,
     );
     return 0;
   }
@@ -347,6 +347,7 @@ async function undoChangeLocked(
       files,
       effects,
       lost,
+      asks,
       subject: `Revert "smithable: ${target.subject}"`,
       body: `This reverts commit ${target.sha}.`,
       description: `Undid: ${target.subject}`,
@@ -453,8 +454,8 @@ function recordsAfter(
   dir: string,
   sha: string,
   text: string | null | undefined,
-): ReturnType<typeof takenBack> {
-  const none = { effects: [], lost: [] };
+): ReturnType<typeof takenBack> & Pick<ReturnType<typeof heldBeyond>, "asks"> {
+  const none = { effects: [], lost: [], asks: [] };
   if (text === undefined || text === null) return none;
   const plugins = loadPlugins(dir);
   const now = validateSpec(
@@ -462,7 +463,10 @@ function recordsAfter(
     { plugins },
   ).ir;
   const then = validateSpec({ path: "smithable.yml", text }, { plugins }).ir;
-  return now && then ? takenBack(dir, sha, now, then) : none;
+  if (!now || !then) return none;
+  const taken = takenBack(dir, sha, now, then);
+  const held = heldBeyond(dir, now, then, taken.effects);
+  return { effects: [...taken.effects, ...held.effects], lost: taken.lost, asks: held.asks };
 }
 
 /**

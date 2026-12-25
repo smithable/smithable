@@ -1,15 +1,19 @@
 // What an undo does to the database when the change it takes back wrote a migration. A migration
 // may have run where this project cannot see (a published app keeps the list of those it applied,
 // in order), so one that is written is never taken away: a new one takes the change back.
-import { columnOf, emptyValue } from "@smithable/adapter-tanstack";
+import { columnOf, emptyValue, plural } from "@smithable/adapter-tanstack";
 import {
   type Effect,
   type FieldIR,
+  isOwnColumn,
   namesAfter,
   type SpecIR,
   storageOf,
+  typeKey,
   validateSpec,
+  YamlEditor,
 } from "@smithable/core";
+import { countValue, countValues } from "./database.js";
 import type { MigrationPlan } from "./generate.js";
 import { git } from "./git.js";
 import { SPEC_FILES, showAt } from "./managed.js";
@@ -80,6 +84,9 @@ export function takenBack(
         : [],
     ),
   );
+  // A field that goes back to the name of one of the app's own columns (refused today, core's
+  // names.ts) never had the column: that one stayed, and its own is dropped with what it holds.
+  const ownThen = ownColumnsAt(dir, `${sha}^`);
   const effects: Effect[] = [];
   // Each model and field as the change left it: by its name now, and the one it goes back to.
   const models = new Map<string, string>();
@@ -101,6 +108,7 @@ export function takenBack(
       if (removed.has(`${now}.${nowField}`)) continue;
       const [is, then] = [stored(fieldOf(today, now, nowField)), fieldOf(after, back, wasField)];
       if (!is || !then || storageOf(is) !== storageOf(then)) continue;
+      if (storageOf(then) === "value" && ownThen(after, back, wasField)) continue;
       fields.set(`${now}.${nowField}`, wasField);
       effects.push({
         kind: "rename-field",
@@ -148,6 +156,89 @@ export function takenBack(
       });
   }
   return { effects, lost };
+}
+
+/** Whether a model's column of a name was the app's own, by the app a commit left. */
+function ownColumnsAt(dir: string, rev: string) {
+  const text = showAt(dir, rev, SPEC_FILES.auth);
+  const signIn = text !== null && new YamlEditor(text).get(["signIn"]) !== "none";
+  return (ir: SpecIR, model: string, field: string): boolean => {
+    const on = ir.models.find((m) => m.name === model);
+    return on !== undefined && isOwnColumn(field, on, signIn);
+  };
+}
+
+/** Stored alike, so a change between them loses nothing: a document and a sound (changeField). */
+const storedAs = (key: string) => (key === "sound" ? "file" : key);
+
+/**
+ * What the records hold that the app without the change cannot: values of a field whose type goes
+ * back, and choice values that go. Each is asked for with its count, in words; the records of a
+ * choice that goes are left empty, or get the field's default (else its first choice) where it may
+ * not be empty. `taken` is what the names and the change's own values do (takenBack).
+ */
+export function heldBeyond(
+  dir: string,
+  today: SpecIR,
+  after: SpecIR,
+  taken: Effect[],
+): { effects: Effect[]; asks: { key: string; says: string }[] } {
+  const effects: Effect[] = [];
+  const asks: { key: string; says: string }[] = [];
+  const modelNow = new Map(
+    taken.flatMap((e) => (e.kind === "rename-model" ? [[e.from, e.to] as const] : [])),
+  );
+  for (const model of today.models) {
+    const back = modelNow.get(model.name) ?? model.name;
+    for (const field of model.fields.filter(stored)) {
+      const name =
+        taken.flatMap((e) =>
+          e.kind === "rename-field" && e.model === back && e.from === field.name ? [e.to] : [],
+        )[0] ?? field.name;
+      const then = stored(fieldOf(after, back, name));
+      if (!then) continue;
+      const key = `${model.name}.${field.name}`;
+      const { table, column } = columnOf(model.name, field.name, storageOf(field) === "reference");
+      const was = storedAs(typeKey(field.type)).replace(/^\w+/, (t) => modelNow.get(t) ?? t);
+      if (was !== storedAs(typeKey(then.type))) {
+        const held = countValues(dir, table, column);
+        if (held?.filled)
+          asks.push({
+            key,
+            says: `this converts ${key} to a different type; values that do not fit are lost (${held.filled} of ${held.total} ${plural(model.name).toLowerCase()} have a value for it).`,
+          });
+        continue;
+      }
+      if (field.type.kind !== "choice" || then.type.kind !== "choice") continue;
+      const { values } = then.type;
+      const replaced = taken.flatMap((e) =>
+        e.kind === "change-field" && e.model === back && e.field === name
+          ? Object.keys(e.renamed ?? {})
+          : [],
+      );
+      const instead = then.required ? String(then.default ?? values[0]) : "";
+      const gone = field.type.values.filter((v) => !values.includes(v) && !replaced.includes(v));
+      const inUse = gone.flatMap((value) => {
+        const n = countValue(dir, table, column, value);
+        return n ? [{ value, n }] : [];
+      });
+      for (const { value, n } of inUse)
+        asks.push({
+          key,
+          says: `this takes the choice "${value}" out of ${key}; ${n === 1 ? "1 record holds it and" : `${n} records hold it and`} ${instead ? `${n === 1 ? "gets" : "get"} "${instead}"` : `${n === 1 ? "is" : "are"} left empty`}.`,
+        });
+      if (inUse.length)
+        effects.push({
+          kind: "change-field",
+          model: back,
+          field: name,
+          choices: values,
+          renamed: Object.fromEntries(gone.map((value) => [value, instead])),
+          picture: false,
+        });
+    }
+  }
+  return { effects, asks };
 }
 
 /**
