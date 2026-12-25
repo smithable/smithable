@@ -35,6 +35,7 @@ import {
   sequenceEntries,
   shownTitleKey,
   type Texts,
+  withOwner,
 } from "./shared.js";
 
 /** A reference to the merged model from any model (itself too): what moves to the kept record. */
@@ -692,7 +693,8 @@ ${model.trash ? "  const when = new Date();\n" : ""}  let made: Raw;
           audit(tx, viewer, { action: ${model.trash ? '"trashed"' : '"deleted"'}, model: ${JSON.stringify(model.name)}, record: record.id, title: record.${title}, details: { by: ${JSON.stringify(action.name)} } });${links(model, "record.id").replace("\n", "\n          ")}
         }
       // Made as any new record is (A 153): its rules, its numbers counting up; theirs who ran it.
-      const values = ${n.data}.checkCreate(tx, viewer, valuesOf(raw, chosen, remove) as never);
+      const combined = valuesOf(raw, chosen, remove) as Partial<Raw>;
+      const values = ${n.data}.checkCreate(tx, viewer, ${withOwner(signedIn, model, n, "combined", addressFrom(model, "raw[0]"))} as never);
       const created = tx.insert(${n.table}).values({ ...values${ownerInsert(signedIn, model, n, "values", addressFrom(model, "raw[0]"))}${numbered} } as never).returning().get() as Raw;
       audit(tx, viewer, { action: ${JSON.stringify(action.name)}, model: ${JSON.stringify(model.name)}, record: created.id, details: { from: raw.map((r) => r.id), removed: remove } });
       return created;

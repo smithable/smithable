@@ -8747,7 +8747,7 @@ export const noteData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = noteData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.notes).set(checked).where(eq(schema.notes.id, id)).returning().get();
+        const after = tx.update(schema.notes).set({ updatedAt: new Date(), ...checked }).where(eq(schema.notes.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Note", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -9580,7 +9580,7 @@ export const projectData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = projectData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.projects).set(checked).where(eq(schema.projects.id, id)).returning().get();
+        const after = tx.update(schema.projects).set({ updatedAt: new Date(), ...checked }).where(eq(schema.projects.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Project", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -10428,7 +10428,7 @@ export const taskData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = taskData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.tasks).set(checked).where(eq(schema.tasks.id, id)).returning().get();
+        const after = tx.update(schema.tasks).set({ updatedAt: new Date(), ...checked }).where(eq(schema.tasks.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Task", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -15109,19 +15109,19 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/note.import.server.ts": "5540e4c1 generated",
   "src/generated/note.import.ts": "3e2b3aba generated",
   "src/generated/note.schema.ts": "258a040e generated",
-  "src/generated/note.server.ts": "03bcbd98 generated",
+  "src/generated/note.server.ts": "e9540e27 generated",
   "src/generated/note.ts": "ddbffce8 generated",
   "src/generated/pages.ts": "3984a4bc generated",
   "src/generated/project.import.server.ts": "50723178 generated",
   "src/generated/project.import.ts": "11d441f5 generated",
   "src/generated/project.schema.ts": "b7c6c8ff generated",
-  "src/generated/project.server.ts": "e02dd9b8 generated",
+  "src/generated/project.server.ts": "e4c195ad generated",
   "src/generated/project.ts": "e4720b35 generated",
   "src/generated/roles.ts": "03e26a94 generated",
   "src/generated/task.import.server.ts": "bb24e601 generated",
   "src/generated/task.import.ts": "ddfa3fd1 generated",
   "src/generated/task.schema.ts": "777642e1 generated",
-  "src/generated/task.server.ts": "37a870af generated",
+  "src/generated/task.server.ts": "2eec9a4a generated",
   "src/generated/task.ts": "591e4cb3 generated",
   "src/generated/uploads.ts": "359ac00d generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
@@ -17271,7 +17271,7 @@ export const appointmentData = {
     const values = given;
     checkReferences(viewer, values);
 
-    checkTime(tx, { status: "requested", ...values });
+    checkTime(tx, { status: "requested", ...Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined)) });
     return values;
   },
 
@@ -17296,9 +17296,9 @@ export const appointmentData = {
     checkReferences(viewer, updated);
 
     // A change that moves the time it takes (or takes time again) is checked like a new one.
-    const moving: Record<string, unknown> = updated;
+    const moving: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
     if (!holdsTime(before) || ["barberId", "startsAt", "serviceId", "status"].some((k) => k in moving && JSON.stringify(moving[k]) !== JSON.stringify(before[k as keyof typeof before])))
-      checkTime(tx, { ...before, ...updated }, id);
+      checkTime(tx, { ...before, ...moving }, id);
     return updated;
   },
 
@@ -17513,7 +17513,7 @@ export const appointmentData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = appointmentData.checkUpdate(tx, viewer, id, updated, before, byGrant || appointmentGranted(appointmentAccess.write, viewer));
-        const after = tx.update(schema.appointments).set(checked).where(eq(schema.appointments.id, id)).returning().get();
+        const after = tx.update(schema.appointments).set({ updatedAt: new Date(), ...checked }).where(eq(schema.appointments.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Appointment", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         outgoing(tx, viewer, "Appointment", what, after, before);
         return after;
@@ -18165,7 +18165,7 @@ export const barberData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = barberData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.barbers).set(checked).where(eq(schema.barbers.id, id)).returning().get();
+        const after = tx.update(schema.barbers).set({ updatedAt: new Date(), ...checked }).where(eq(schema.barbers.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Barber", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -19672,7 +19672,7 @@ export const serviceData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = serviceData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.services).set(checked).where(eq(schema.services.id, id)).returning().get();
+        const after = tx.update(schema.services).set({ updatedAt: new Date(), ...checked }).where(eq(schema.services.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Service", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -20319,7 +20319,7 @@ export const timeOffData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = timeOffData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.timeOffs).set(checked).where(eq(schema.timeOffs.id, id)).returning().get();
+        const after = tx.update(schema.timeOffs).set({ updatedAt: new Date(), ...checked }).where(eq(schema.timeOffs.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "TimeOff", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -24163,12 +24163,12 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/appointment.import.server.ts": "1abcc278 generated",
   "src/generated/appointment.import.ts": "f0eeac85 generated",
   "src/generated/appointment.schema.ts": "bf958be1 generated",
-  "src/generated/appointment.server.ts": "9d894f08 generated",
+  "src/generated/appointment.server.ts": "cff8c0bc generated",
   "src/generated/appointment.ts": "caad1682 generated",
   "src/generated/barber.import.server.ts": "81979e64 generated",
   "src/generated/barber.import.ts": "01285ddc generated",
   "src/generated/barber.schema.ts": "4548571f generated",
-  "src/generated/barber.server.ts": "6d034cb9 generated",
+  "src/generated/barber.server.ts": "0a0bdc46 generated",
   "src/generated/barber.ts": "c7b37c1d generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "168d49fb generated",
@@ -24181,13 +24181,13 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/service.import.server.ts": "4db7b00c generated",
   "src/generated/service.import.ts": "a3c0ed9f generated",
   "src/generated/service.schema.ts": "9c839b79 generated",
-  "src/generated/service.server.ts": "278296be generated",
+  "src/generated/service.server.ts": "7fb61703 generated",
   "src/generated/service.ts": "3c9c6d1d generated",
   "src/generated/site.ts": "97fb8041 generated",
   "src/generated/time-off.import.server.ts": "c86689c0 generated",
   "src/generated/time-off.import.ts": "48ac1dd9 generated",
   "src/generated/time-off.schema.ts": "3c90c7ca generated",
-  "src/generated/time-off.server.ts": "217a6915 generated",
+  "src/generated/time-off.server.ts": "a4929382 generated",
   "src/generated/time-off.ts": "8160ce81 generated",
   "src/generated/uploads.ts": "c804f71f generated",
   "src/generated/use/appointment.server.ts": "856f8a55 generated",
@@ -28905,7 +28905,7 @@ export const classTypeData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = classTypeData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.classTypes).set(checked).where(eq(schema.classTypes.id, id)).returning().get();
+        const after = tx.update(schema.classTypes).set({ updatedAt: new Date(), ...checked }).where(eq(schema.classTypes.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "ClassType", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -30684,7 +30684,7 @@ export const instructorData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = instructorData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.instructors).set(checked).where(eq(schema.instructors.id, id)).returning().get();
+        const after = tx.update(schema.instructors).set({ updatedAt: new Date(), ...checked }).where(eq(schema.instructors.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Instructor", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -31517,7 +31517,7 @@ export const messageData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = messageData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.messages).set(checked).where(eq(schema.messages.id, id)).returning().get();
+        const after = tx.update(schema.messages).set({ updatedAt: new Date(), ...checked }).where(eq(schema.messages.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Message", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -32672,7 +32672,7 @@ export const postData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = postData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.posts).set(checked).where(eq(schema.posts.id, id)).returning().get();
+        const after = tx.update(schema.posts).set({ updatedAt: new Date(), ...checked }).where(eq(schema.posts.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Post", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -33635,7 +33635,7 @@ export const sessionData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = sessionData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.sessions).set(checked).where(eq(schema.sessions.id, id)).returning().get();
+        const after = tx.update(schema.sessions).set({ updatedAt: new Date(), ...checked }).where(eq(schema.sessions.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Session", record: id, fields: before && changedFields(before, after, Object.keys(updated).filter((k) => !["placesLeft"].includes(k))) });
         outgoing(tx, viewer, "Session", what, after, before);
         return after;
@@ -41244,7 +41244,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/class-type.import.server.ts": "009fb685 generated",
   "src/generated/class-type.import.ts": "8b49796f generated",
   "src/generated/class-type.schema.ts": "c737b98d generated",
-  "src/generated/class-type.server.ts": "f7eecd95 generated",
+  "src/generated/class-type.server.ts": "c6c321e8 generated",
   "src/generated/class-type.ts": "bcd0e6ac generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "1afdb5ab generated",
@@ -41256,12 +41256,12 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/instructor.import.server.ts": "6844b9d4 generated",
   "src/generated/instructor.import.ts": "127741af generated",
   "src/generated/instructor.schema.ts": "8a3547d1 generated",
-  "src/generated/instructor.server.ts": "9a015e5f generated",
+  "src/generated/instructor.server.ts": "f7f4adb0 generated",
   "src/generated/instructor.ts": "0f2b6dce generated",
   "src/generated/message.import.server.ts": "0f94b4e0 generated",
   "src/generated/message.import.ts": "ed18e31f generated",
   "src/generated/message.schema.ts": "3ae9ea6f generated",
-  "src/generated/message.server.ts": "35f98ea1 generated",
+  "src/generated/message.server.ts": "fc9cb7c0 generated",
   "src/generated/message.ts": "acdd8577 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "6101b636 generated",
@@ -41269,7 +41269,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/post.import.server.ts": "ed0b4560 generated",
   "src/generated/post.import.ts": "ecea506c generated",
   "src/generated/post.schema.ts": "ee860383 generated",
-  "src/generated/post.server.ts": "94586c4b generated",
+  "src/generated/post.server.ts": "b1394b7e generated",
   "src/generated/post.ts": "66309712 generated",
   "src/generated/roles.ts": "12ea3da4 generated",
   "src/generated/session.formulas.ts": "26cfcc26 generated",
@@ -41277,7 +41277,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/session.import.ts": "32d6ec90 generated",
   "src/generated/session.name.ts": "81a9b22f generated",
   "src/generated/session.schema.ts": "ea859e10 generated",
-  "src/generated/session.server.ts": "ce1ef638 generated",
+  "src/generated/session.server.ts": "5f17889d generated",
   "src/generated/session.ts": "0993355d generated",
   "src/generated/site.ts": "8c9e5581 generated",
   "src/generated/timers.server.ts": "c76e457a generated",
@@ -44571,7 +44571,7 @@ export const enquiryData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = enquiryData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, id)).returning().get();
+        const after = tx.update(schema.enquiries).set({ updatedAt: new Date(), ...checked }).where(eq(schema.enquiries.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Enquiry", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -45572,7 +45572,7 @@ export const projectData = {
         const shownFrom = checked.windowFrom !== undefined ? checked.windowFrom : before.windowFrom;
         const shownUntil = checked.windowUntil !== undefined ? checked.windowUntil : before.windowUntil;
         if (shownFrom && shownUntil && shownFrom.getTime() >= shownUntil.getTime()) throw new BadInput(w.windowOrder);
-        const after = tx.update(schema.projects).set(checked).where(eq(schema.projects.id, id)).returning().get();
+        const after = tx.update(schema.projects).set({ updatedAt: new Date(), ...checked }).where(eq(schema.projects.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Project", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -46305,7 +46305,7 @@ export const serviceData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = serviceData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.services).set(checked).where(eq(schema.services.id, id)).returning().get();
+        const after = tx.update(schema.services).set({ updatedAt: new Date(), ...checked }).where(eq(schema.services.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Service", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -50717,7 +50717,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/enquiry.import.server.ts": "f4ca0948 generated",
   "src/generated/enquiry.import.ts": "f07dd5b3 generated",
   "src/generated/enquiry.schema.ts": "0fcaedbc generated",
-  "src/generated/enquiry.server.ts": "5eba9db6 generated",
+  "src/generated/enquiry.server.ts": "5b0eb9f1 generated",
   "src/generated/enquiry.ts": "508bf81f generated",
   "src/generated/hooks.ts": "26144930 generated",
   "src/generated/icons.png.ts": "2649cb6c generated",
@@ -50726,14 +50726,14 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/project.import.server.ts": "8b54e651 generated",
   "src/generated/project.import.ts": "11d441f5 generated",
   "src/generated/project.schema.ts": "8d736d38 generated",
-  "src/generated/project.server.ts": "1bc3c271 generated",
+  "src/generated/project.server.ts": "3e2081f2 generated",
   "src/generated/project.ts": "656fda7b generated",
   "src/generated/roles.ts": "2040923c generated",
   "src/generated/sees-all.ts": "c557e7dd generated",
   "src/generated/service.import.server.ts": "4db7b00c generated",
   "src/generated/service.import.ts": "a3c0ed9f generated",
   "src/generated/service.schema.ts": "73f0d11e generated",
-  "src/generated/service.server.ts": "1d3c0aa8 generated",
+  "src/generated/service.server.ts": "c22a9af9 generated",
   "src/generated/service.ts": "f33d5daa generated",
   "src/generated/site.ts": "6c048661 generated",
   "src/generated/uploads.ts": "2c8f4f4e generated",
@@ -52804,7 +52804,7 @@ export const employeeData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = employeeData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.employees).set(checked).where(eq(schema.employees.id, id)).returning().get();
+        const after = tx.update(schema.employees).set({ updatedAt: new Date(), ...checked }).where(eq(schema.employees.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Employee", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -53355,7 +53355,7 @@ export const messageData = {
     const updated = given;
 
       if (before) {
-        const given: Record<string, unknown> = updated;
+        const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
         if ((what === "changed" || !frees.includes("name")) && "name" in given && JSON.stringify(given.name ?? null) !== JSON.stringify(before.name ?? null)) throw new BadInput(w.cannotChangeNow("Name"));
         if ((what === "changed" || !frees.includes("email")) && "email" in given && JSON.stringify(given.email ?? null) !== JSON.stringify(before.email ?? null)) throw new BadInput(w.cannotChangeNow("Email"));
         if ((what === "changed" || !frees.includes("phone")) && "phone" in given && JSON.stringify(given.phone ?? null) !== JSON.stringify(before.phone ?? null)) throw new BadInput(w.cannotChangeNow("Phone"));
@@ -53533,7 +53533,7 @@ export const messageData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = messageData.checkUpdate(tx, viewer, id, updated, before, what, frees);
-        const after = tx.update(schema.messages).set(checked).where(eq(schema.messages.id, id)).returning().get();
+        const after = tx.update(schema.messages).set({ updatedAt: new Date(), ...checked }).where(eq(schema.messages.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Message", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -57273,14 +57273,14 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/employee.import.server.ts": "c62aa810 generated",
   "src/generated/employee.import.ts": "ed2d2356 generated",
   "src/generated/employee.schema.ts": "5b8c9b58 generated",
-  "src/generated/employee.server.ts": "e3bea6b8 generated",
+  "src/generated/employee.server.ts": "aa56e6e9 generated",
   "src/generated/employee.ts": "b9cc42eb generated",
   "src/generated/hooks.ts": "af6a6f55 generated",
   "src/generated/icons.png.ts": "1f9ef62c generated",
   "src/generated/message.import.server.ts": "0f94b4e0 generated",
   "src/generated/message.import.ts": "ed18e31f generated",
   "src/generated/message.schema.ts": "7cfa9968 generated",
-  "src/generated/message.server.ts": "9fd08454 generated",
+  "src/generated/message.server.ts": "39690d69 generated",
   "src/generated/message.ts": "1e5ba764 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/pages.ts": "913c179a generated",
@@ -62116,7 +62116,7 @@ export const followUpData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = followUpData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.followUps).set(checked).where(eq(schema.followUps.id, id)).returning().get();
+        const after = tx.update(schema.followUps).set({ updatedAt: new Date(), ...checked }).where(eq(schema.followUps.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "FollowUp", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -63396,7 +63396,7 @@ export const orderData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = orderData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.orders).set(checked).where(eq(schema.orders.id, id)).returning().get();
+        const after = tx.update(schema.orders).set({ updatedAt: new Date(), ...checked }).where(eq(schema.orders.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Order", record: id, fields: before && changedFields(before, after, Object.keys(updated).filter((k) => !["shippingCost"].includes(k))) });
         return after;
       });
@@ -68190,7 +68190,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/follow-up.import.server.ts": "2733d3b3 generated",
   "src/generated/follow-up.import.ts": "4e37c3a3 generated",
   "src/generated/follow-up.schema.ts": "a4599e2b generated",
-  "src/generated/follow-up.server.ts": "abfbea49 generated",
+  "src/generated/follow-up.server.ts": "3b571bd6 generated",
   "src/generated/follow-up.ts": "5c86f158 generated",
   "src/generated/hooks.ts": "9838f33f generated",
   "src/generated/icons.png.ts": "862ea077 generated",
@@ -68200,7 +68200,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/order.import.server.ts": "b4f64f0e generated",
   "src/generated/order.import.ts": "3cda78a8 generated",
   "src/generated/order.schema.ts": "0a39b791 generated",
-  "src/generated/order.server.ts": "71bc44d3 generated",
+  "src/generated/order.server.ts": "847cb46e generated",
   "src/generated/order.ts": "4899c177 generated",
   "src/generated/pages.ts": "93284445 generated",
   "src/generated/roles.ts": "1cc6979a generated",
@@ -71764,7 +71764,7 @@ export const businessProfileData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = businessProfileData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.businessProfiles).set(checked).where(eq(schema.businessProfiles.id, id)).returning().get();
+        const after = tx.update(schema.businessProfiles).set({ updatedAt: new Date(), ...checked }).where(eq(schema.businessProfiles.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "BusinessProfile", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -72628,7 +72628,7 @@ export const clientData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = clientData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.clients).set(checked).where(eq(schema.clients.id, id)).returning().get();
+        const after = tx.update(schema.clients).set({ updatedAt: new Date(), ...checked }).where(eq(schema.clients.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Client", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -74081,7 +74081,7 @@ export const invoiceData = {
     checkReferences(viewer, updated);
 
       if (before) {
-        const given: Record<string, unknown> = updated;
+        const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
         const was: Record<string, unknown> = before;
         if ((what === "changed" || !frees.includes("number")) && "number" in given && JSON.stringify(given.number ?? null) !== JSON.stringify(before.number ?? null) && fits({ status: ["sent", "paid", "overdue"] }, was)) throw new BadInput(w.cannotChangeNow("Number"));
         if ((what === "changed" || !frees.includes("clientId")) && "clientId" in given && JSON.stringify(given.clientId ?? null) !== JSON.stringify(before.clientId ?? null) && fits({ status: ["sent", "paid", "overdue"] }, was)) throw new BadInput(w.cannotChangeNow("Client"));
@@ -74480,7 +74480,7 @@ export const invoiceData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = invoiceData.checkUpdate(tx, viewer, id, updated, before, what, frees);
-        const after = tx.update(schema.invoices).set(checked).where(eq(schema.invoices.id, id)).returning().get();
+        const after = tx.update(schema.invoices).set({ updatedAt: new Date(), ...checked }).where(eq(schema.invoices.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Invoice", record: id, fields: before && changedFields(before, after, Object.keys(updated).filter((k) => !["total", "netTotal", "vatTotal"].includes(k))) });
         outgoing(tx, viewer, "Invoice", what, after, before);
         return after;
@@ -75341,7 +75341,7 @@ export const invoiceLineData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = invoiceLineData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.invoiceLines).set(checked).where(eq(schema.invoiceLines.id, id)).returning().get();
+        const after = tx.update(schema.invoiceLines).set({ updatedAt: new Date(), ...checked }).where(eq(schema.invoiceLines.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "InvoiceLine", record: id, fields: before && changedFields(before, after, Object.keys(updated).filter((k) => !["amount", "vatAmount"].includes(k))) });
         return after;
       });
@@ -79671,12 +79671,12 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/app.ts": "74f19a10 generated",
   "src/generated/ask.server.ts": "43991024 generated",
   "src/generated/business-profile.schema.ts": "7037e2dd generated",
-  "src/generated/business-profile.server.ts": "5c09a00e generated",
+  "src/generated/business-profile.server.ts": "168b6c63 generated",
   "src/generated/business-profile.ts": "a519ad5a generated",
   "src/generated/client.import.server.ts": "88c127e4 generated",
   "src/generated/client.import.ts": "a34abacb generated",
   "src/generated/client.schema.ts": "45fa8d56 generated",
-  "src/generated/client.server.ts": "6015f86d generated",
+  "src/generated/client.server.ts": "4caa088a generated",
   "src/generated/client.ts": "06c9c07c generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "a2aa07de generated",
@@ -79685,14 +79685,14 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/invoice-line.formulas.test.ts": "f67cb44c generated",
   "src/generated/invoice-line.formulas.ts": "9a593ba5 generated",
   "src/generated/invoice-line.schema.ts": "a1a621b7 generated",
-  "src/generated/invoice-line.server.ts": "dd69e283 generated",
+  "src/generated/invoice-line.server.ts": "e46650dc generated",
   "src/generated/invoice-line.ts": "35aa4522 generated",
   "src/generated/invoice.document.server.ts": "8b530637 generated",
   "src/generated/invoice.formulas.ts": "ac175676 generated",
   "src/generated/invoice.import.server.ts": "6b9f8ed3 generated",
   "src/generated/invoice.import.ts": "972b2177 generated",
   "src/generated/invoice.schema.ts": "cccbda8a generated",
-  "src/generated/invoice.server.ts": "2dae43f5 generated",
+  "src/generated/invoice.server.ts": "71084caa generated",
   "src/generated/invoice.ts": "cf661d8c generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "8a4f3007 generated",
@@ -83420,7 +83420,7 @@ export const cateringEnquiryData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = cateringEnquiryData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.cateringEnquiries).set(checked).where(eq(schema.cateringEnquiries.id, id)).returning().get();
+        const after = tx.update(schema.cateringEnquiries).set({ updatedAt: new Date(), ...checked }).where(eq(schema.cateringEnquiries.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "CateringEnquiry", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -84982,7 +84982,7 @@ export const dishData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = dishData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.dishes).set(checked).where(eq(schema.dishes.id, id)).returning().get();
+        const after = tx.update(schema.dishes).set({ updatedAt: new Date(), ...checked }).where(eq(schema.dishes.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Dish", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -85889,7 +85889,7 @@ export const orderData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = orderData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.orders).set(checked).where(eq(schema.orders.id, id)).returning().get();
+        const after = tx.update(schema.orders).set({ updatedAt: new Date(), ...checked }).where(eq(schema.orders.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Order", record: id, fields: before && changedFields(before, after, Object.keys(updated).filter((k) => !["total"].includes(k))) });
         outgoing(tx, viewer, "Order", what, after, before);
         return after;
@@ -86454,7 +86454,7 @@ export const orderLineData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = orderLineData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.orderLines).set(checked).where(eq(schema.orderLines.id, id)).returning().get();
+        const after = tx.update(schema.orderLines).set({ updatedAt: new Date(), ...checked }).where(eq(schema.orderLines.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "OrderLine", record: id, fields: before && changedFields(before, after, Object.keys(updated).filter((k) => !["amount"].includes(k))) });
         return after;
       });
@@ -87373,7 +87373,7 @@ export const stopData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = stopData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.stops).set(checked).where(eq(schema.stops.id, id)).returning().get();
+        const after = tx.update(schema.stops).set({ updatedAt: new Date(), ...checked }).where(eq(schema.stops.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Stop", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -92672,27 +92672,27 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/catering-enquiry.import.server.ts": "faa6ebb8 generated",
   "src/generated/catering-enquiry.import.ts": "3d02cd81 generated",
   "src/generated/catering-enquiry.schema.ts": "e10bf0d6 generated",
-  "src/generated/catering-enquiry.server.ts": "eb1f14f0 generated",
+  "src/generated/catering-enquiry.server.ts": "e9776b8d generated",
   "src/generated/catering-enquiry.ts": "6e190749 generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "a88b402e generated",
   "src/generated/dish.import.server.ts": "ed0608e1 generated",
   "src/generated/dish.import.ts": "d6c594d4 generated",
   "src/generated/dish.schema.ts": "95d2ee27 generated",
-  "src/generated/dish.server.ts": "f7e53e02 generated",
+  "src/generated/dish.server.ts": "5267b0f9 generated",
   "src/generated/dish.ts": "6f9b13cd generated",
   "src/generated/hooks.ts": "64144585 generated",
   "src/generated/icons.png.ts": "207e0c09 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/order-line.formulas.ts": "4cf8a58f generated",
   "src/generated/order-line.schema.ts": "2cf71e78 generated",
-  "src/generated/order-line.server.ts": "75635978 generated",
+  "src/generated/order-line.server.ts": "915a1b11 generated",
   "src/generated/order-line.ts": "a13eae70 generated",
   "src/generated/order.formulas.ts": "53904802 generated",
   "src/generated/order.import.server.ts": "aaf4e686 generated",
   "src/generated/order.import.ts": "3cda78a8 generated",
   "src/generated/order.schema.ts": "cf6bfc1f generated",
-  "src/generated/order.server.ts": "e0cbedbb generated",
+  "src/generated/order.server.ts": "fb9d79ce generated",
   "src/generated/order.ts": "1ffdc1e8 generated",
   "src/generated/outgoing.server.ts": "4d99b377 generated",
   "src/generated/pages.ts": "77feee0c generated",
@@ -92702,7 +92702,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/stop.import.server.ts": "0e88e6d0 generated",
   "src/generated/stop.import.ts": "4062b642 generated",
   "src/generated/stop.schema.ts": "5a7ccc63 generated",
-  "src/generated/stop.server.ts": "42dea017 generated",
+  "src/generated/stop.server.ts": "3bfca946 generated",
   "src/generated/stop.ts": "ce16e66c generated",
   "src/generated/uploads.ts": "35415118 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
@@ -95334,7 +95334,7 @@ export const itemData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = itemData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.items).set(checked).where(eq(schema.items.id, id)).returning().get();
+        const after = tx.update(schema.items).set({ updatedAt: new Date(), ...checked }).where(eq(schema.items.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Item", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         queueReviews(tx, viewer, id, before, after);
         return after;
@@ -98750,7 +98750,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/generated/item.import.server.ts": "7ff35424 generated",
   "src/generated/item.import.ts": "d70a4c2b generated",
   "src/generated/item.schema.ts": "b554672d generated",
-  "src/generated/item.server.ts": "861c8837 generated",
+  "src/generated/item.server.ts": "2e91cde8 generated",
   "src/generated/item.ts": "cb9fe869 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/pages.ts": "85e88911 generated",
@@ -101750,7 +101750,7 @@ export const enquiryData = {
     checkReferences(viewer, updated);
 
       if (before) {
-        const given: Record<string, unknown> = updated;
+        const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
         if ((what === "changed" || !frees.includes("jobId")) && "jobId" in given && JSON.stringify(given.jobId ?? null) !== JSON.stringify(before.jobId ?? null)) throw new BadInput(w.cannotChangeNow("Job"));
         if ((what === "changed" || !frees.includes("name")) && "name" in given && JSON.stringify(given.name ?? null) !== JSON.stringify(before.name ?? null)) throw new BadInput(w.cannotChangeNow("Name"));
         if ((what === "changed" || !frees.includes("email")) && "email" in given && JSON.stringify(given.email ?? null) !== JSON.stringify(before.email ?? null)) throw new BadInput(w.cannotChangeNow("Email"));
@@ -101934,7 +101934,7 @@ export const enquiryData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = enquiryData.checkUpdate(tx, viewer, id, updated, before, what, frees);
-        const after = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, id)).returning().get();
+        const after = tx.update(schema.enquiries).set({ updatedAt: new Date(), ...checked }).where(eq(schema.enquiries.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Enquiry", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         outgoing(tx, viewer, "Enquiry", what, after, before);
         return after;
@@ -102707,7 +102707,7 @@ export const jobData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = jobData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.jobs).set(checked).where(eq(schema.jobs.id, id)).returning().get();
+        const after = tx.update(schema.jobs).set({ updatedAt: new Date(), ...checked }).where(eq(schema.jobs.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Job", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -107028,14 +107028,14 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/enquiry.import.server.ts": "d8694334 generated",
   "src/generated/enquiry.import.ts": "f07dd5b3 generated",
   "src/generated/enquiry.schema.ts": "6f9d158b generated",
-  "src/generated/enquiry.server.ts": "a7984817 generated",
+  "src/generated/enquiry.server.ts": "1c320078 generated",
   "src/generated/enquiry.ts": "2206cd79 generated",
   "src/generated/hooks.ts": "bc42fa22 generated",
   "src/generated/icons.png.ts": "bffd6657 generated",
   "src/generated/job.import.server.ts": "29c50380 generated",
   "src/generated/job.import.ts": "ac8b8693 generated",
   "src/generated/job.schema.ts": "4fde69c0 generated",
-  "src/generated/job.server.ts": "9ef02bd3 generated",
+  "src/generated/job.server.ts": "834261bc generated",
   "src/generated/job.ts": "ad3ec017 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "5ef77bcf generated",
@@ -110879,7 +110879,7 @@ export const itemData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = itemData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.items).set(checked).where(eq(schema.items.id, id)).returning().get();
+        const after = tx.update(schema.items).set({ updatedAt: new Date(), ...checked }).where(eq(schema.items.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Item", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -113200,7 +113200,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/generated/item.import.server.ts": "7ff35424 generated",
   "src/generated/item.import.ts": "d70a4c2b generated",
   "src/generated/item.schema.ts": "e9020acc generated",
-  "src/generated/item.server.ts": "d45a40af generated",
+  "src/generated/item.server.ts": "15196d36 generated",
   "src/generated/item.ts": "5239285b generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/pages.ts": "e4262913 generated",
@@ -115534,7 +115534,7 @@ export const dishData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = dishData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.dishes).set(checked).where(eq(schema.dishes.id, id)).returning().get();
+        const after = tx.update(schema.dishes).set({ updatedAt: new Date(), ...checked }).where(eq(schema.dishes.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Dish", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -116110,7 +116110,7 @@ export const menuData = {
    */
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: MenuSettable): MenuSettable {
     const values = given;
-    const next: Record<string, unknown> = { kind: "regular", status: "draft", ...values };
+    const next: Record<string, unknown> = { kind: "regular", status: "draft", ...Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined)) };
     if (fits({ kind: "seasonal" }, next) && (next.startsOn ?? "") === "") throw new BadInput(w.requiredNow("Starts on"));
     if (fits({ kind: "seasonal" }, next) && (next.endsOn ?? "") === "") throw new BadInput(w.requiredNow("Ends on"));
 
@@ -116126,7 +116126,7 @@ export const menuData = {
     const updated = given;
 
       if (before) {
-        const given: Record<string, unknown> = updated;
+        const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
         const was: Record<string, unknown> = before;
         const next: Record<string, unknown> = { ...was, ...given };
         if (fits({ kind: "seasonal" }, next) && (next.startsOn ?? "") === "") throw new BadInput(w.requiredNow("Starts on"));
@@ -116325,7 +116325,7 @@ export const menuData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = menuData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.menus).set(checked).where(eq(schema.menus.id, id)).returning().get();
+        const after = tx.update(schema.menus).set({ updatedAt: new Date(), ...checked }).where(eq(schema.menus.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Menu", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -117047,7 +117047,7 @@ export const serviceHourData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = serviceHourData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.serviceHours).set(checked).where(eq(schema.serviceHours.id, id)).returning().get();
+        const after = tx.update(schema.serviceHours).set({ updatedAt: new Date(), ...checked }).where(eq(schema.serviceHours.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "ServiceHour", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -118417,7 +118417,7 @@ export const venueData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = venueData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.venues).set(checked).where(eq(schema.venues.id, id)).returning().get();
+        const after = tx.update(schema.venues).set({ updatedAt: new Date(), ...checked }).where(eq(schema.venues.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Venue", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -121634,14 +121634,14 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/dish.import.server.ts": "5f15766a generated",
   "src/generated/dish.import.ts": "d6c594d4 generated",
   "src/generated/dish.schema.ts": "bbb03cb1 generated",
-  "src/generated/dish.server.ts": "43d92ebb generated",
+  "src/generated/dish.server.ts": "6cd951a2 generated",
   "src/generated/dish.ts": "7ab17148 generated",
   "src/generated/hooks.ts": "5b6ec26a generated",
   "src/generated/icons.png.ts": "d6f42d2a generated",
   "src/generated/menu.import.server.ts": "73d38a4c generated",
   "src/generated/menu.import.ts": "dee34d2f generated",
   "src/generated/menu.schema.ts": "018a735f generated",
-  "src/generated/menu.server.ts": "d9785e80 generated",
+  "src/generated/menu.server.ts": "32308885 generated",
   "src/generated/menu.ts": "55e3c9ac generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/pages.ts": "b1c929dd generated",
@@ -121650,7 +121650,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/service-hour.import.ts": "80216648 generated",
   "src/generated/service-hour.name.ts": "9493f747 generated",
   "src/generated/service-hour.schema.ts": "e504a4c4 generated",
-  "src/generated/service-hour.server.ts": "35843c2c generated",
+  "src/generated/service-hour.server.ts": "d9f87e9d generated",
   "src/generated/service-hour.ts": "f4a13a77 generated",
   "src/generated/site.ts": "997347ac generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
@@ -121662,7 +121662,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/users.server.ts": "2576458a generated",
   "src/generated/users.test.ts": "991a5259 generated",
   "src/generated/venue.schema.ts": "14b2684a generated",
-  "src/generated/venue.server.ts": "3af27508 generated",
+  "src/generated/venue.server.ts": "5c2d0fa1 generated",
   "src/generated/venue.ts": "e846e54f generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "c35240f4 kit",
@@ -127332,7 +127332,7 @@ export const componentData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = componentData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.components).set(checked).where(eq(schema.components.id, id)).returning().get();
+        const after = tx.update(schema.components).set({ updatedAt: new Date(), ...checked }).where(eq(schema.components.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Component", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -129010,7 +129010,7 @@ export const incidentData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = incidentData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.incidents).set(checked).where(eq(schema.incidents.id, id)).returning().get();
+        const after = tx.update(schema.incidents).set({ updatedAt: new Date(), ...checked }).where(eq(schema.incidents.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Incident", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -129904,7 +129904,7 @@ export const incidentUpdateData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = incidentUpdateData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.incidentUpdates).set(checked).where(eq(schema.incidentUpdates.id, id)).returning().get();
+        const after = tx.update(schema.incidentUpdates).set({ updatedAt: new Date(), ...checked }).where(eq(schema.incidentUpdates.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "IncidentUpdate", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -130924,7 +130924,7 @@ export const maintenanceData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = maintenanceData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.maintenances).set(checked).where(eq(schema.maintenances.id, id)).returning().get();
+        const after = tx.update(schema.maintenances).set({ updatedAt: new Date(), ...checked }).where(eq(schema.maintenances.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Maintenance", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -137399,7 +137399,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/component.import.server.ts": "ed7a7b38 generated",
   "src/generated/component.import.ts": "b12379cf generated",
   "src/generated/component.schema.ts": "8a49641f generated",
-  "src/generated/component.server.ts": "17b72243 generated",
+  "src/generated/component.server.ts": "90f425ce generated",
   "src/generated/component.ts": "0a27ff9c generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "62de424a generated",
@@ -137408,19 +137408,19 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/incident-update.import.server.ts": "15fefd94 generated",
   "src/generated/incident-update.import.ts": "536b0158 generated",
   "src/generated/incident-update.schema.ts": "cc47d218 generated",
-  "src/generated/incident-update.server.ts": "734a6373 generated",
+  "src/generated/incident-update.server.ts": "ca62ca1e generated",
   "src/generated/incident-update.ts": "d3184748 generated",
   "src/generated/incident.import.server.ts": "ff19c0ad generated",
   "src/generated/incident.import.ts": "ee487d68 generated",
   "src/generated/incident.schema.ts": "45d7d984 generated",
-  "src/generated/incident.server.ts": "f02eb944 generated",
+  "src/generated/incident.server.ts": "fc42ddb5 generated",
   "src/generated/incident.ts": "6092aa90 generated",
   "src/generated/keys.server.ts": "1ace9914 generated",
   "src/generated/keys.test.ts": "238ec175 generated",
   "src/generated/maintenance.import.server.ts": "75685111 generated",
   "src/generated/maintenance.import.ts": "ee42e48b generated",
   "src/generated/maintenance.schema.ts": "80ec6842 generated",
-  "src/generated/maintenance.server.ts": "32b6c1df generated",
+  "src/generated/maintenance.server.ts": "b408f4f4 generated",
   "src/generated/maintenance.ts": "d30ee97f generated",
   "src/generated/mcp.server.ts": "f9a1b714 generated",
   "src/generated/my-time.ts": "c315432b generated",
@@ -140999,7 +140999,8 @@ export const messageData = {
    * references, its rules, its capacity and time. create() and an action that adds one call it.
    */
   checkCreate(_tx: Tx, viewer: Viewer | null, given: MessageSettable): MessageSettable {
-    let values = given;
+    let values = { ...given };
+    if (values.agentId === undefined) values.agentId = personOf(viewer);
     values = checkFiles(viewer, values);
     checkReferences(viewer, values);
     // The side of the thread (conversation.md §2): anyone else writes on the other side.
@@ -141373,7 +141374,7 @@ export const messageData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = messageData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.messages).set(checked).where(eq(schema.messages.id, id)).returning().get();
+        const after = tx.update(schema.messages).set({ updatedAt: new Date(), ...checked }).where(eq(schema.messages.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Message", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         outgoing(tx, viewer, "Message", what, after, before);
         return after;
@@ -142158,7 +142159,7 @@ export const supportCaseData = {
   checkCreate(_tx: Tx, viewer: Viewer | null, given: SupportCaseSettable): SupportCaseSettable {
     let values = given;
     values = checkFiles(viewer, values);
-    const next: Record<string, unknown> = { status: "open", ...values };
+    const next: Record<string, unknown> = { status: "open", ...Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined)) };
     if (fits({ status: ["inProgress", "closed"] }, next) && (next.assigneeId ?? "") === "") throw new BadInput(w.requiredNow("Assignee"));
 
     return values;
@@ -142173,7 +142174,7 @@ export const supportCaseData = {
     const updated = checkFiles(viewer, given, before);
 
       if (before) {
-        const given: Record<string, unknown> = updated;
+        const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
         const was: Record<string, unknown> = before;
         if ((what === "changed" || !frees.includes("customerEmail")) && "customerEmail" in given && JSON.stringify(given.customerEmail ?? null) !== JSON.stringify(before.customerEmail ?? null)) throw new BadInput(w.cannotChangeNow("Customer email"));
         const next: Record<string, unknown> = { ...was, ...given };
@@ -142550,7 +142551,7 @@ export const supportCaseData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = supportCaseData.checkUpdate(tx, viewer, id, updated, before, what, frees);
-        const after = tx.update(schema.supportCases).set(checked).where(eq(schema.supportCases.id, id)).returning().get();
+        const after = tx.update(schema.supportCases).set({ updatedAt: new Date(), ...checked }).where(eq(schema.supportCases.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "SupportCase", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         outgoing(tx, viewer, "SupportCase", what, after, before);
         return after;
@@ -146476,7 +146477,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/hooks.ts": "aa34203b generated",
   "src/generated/icons.png.ts": "b2347c4b generated",
   "src/generated/message.schema.ts": "4261619c generated",
-  "src/generated/message.server.ts": "4ac6e870 generated",
+  "src/generated/message.server.ts": "0c49cbaf generated",
   "src/generated/message.ts": "c911af8e generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "c2c3f44b generated",
@@ -146485,7 +146486,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/support-case.import.server.ts": "bdc78941 generated",
   "src/generated/support-case.import.ts": "739c0ebe generated",
   "src/generated/support-case.schema.ts": "da32d7c9 generated",
-  "src/generated/support-case.server.ts": "b798e94d generated",
+  "src/generated/support-case.server.ts": "4b8b1f84 generated",
   "src/generated/support-case.ts": "76ebb21d generated",
   "src/generated/uploads.ts": "6450cbe6 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
@@ -153535,10 +153536,10 @@ export const appointmentData = {
   checkCreate(tx: Tx, viewer: Viewer | null, given: AppointmentSettable): AppointmentSettable {
     const values = given;
     checkReferences(viewer, values);
-    const next: Record<string, unknown> = { status: "booked", ...values };
+    const next: Record<string, unknown> = { minutes: 60, status: "booked", ...Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined)) };
     if (fits({ status: "booked" }, next) && (next.project ?? "") === "") throw new BadInput(w.requiredNow("Project"));
 
-    checkTime(tx, { status: "booked", ...values });
+    checkTime(tx, { minutes: 60, status: "booked", ...Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined)) });
     return values;
   },
 
@@ -153552,16 +153553,16 @@ export const appointmentData = {
     checkReferences(viewer, updated);
 
       if (before) {
-        const given: Record<string, unknown> = updated;
+        const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
         const was: Record<string, unknown> = before;
         if ((what === "changed" || !frees.includes("benchId")) && "benchId" in given && JSON.stringify(given.benchId ?? null) !== JSON.stringify(before.benchId ?? null)) throw new BadInput(w.cannotChangeNow("Bench"));
         const next: Record<string, unknown> = { ...was, ...given };
         if (fits({ status: "booked" }, next) && (next.project ?? "") === "") throw new BadInput(w.requiredNow("Project"));
       }
     // A change that moves the time it takes (or takes time again) is checked like a new one.
-    const moving: Record<string, unknown> = updated;
+    const moving: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
     if (!holdsTime(before) || ["benchId", "startsAt", "minutes", "status"].some((k) => k in moving && JSON.stringify(moving[k]) !== JSON.stringify(before[k as keyof typeof before])))
-      checkTime(tx, { ...before, ...updated }, id);
+      checkTime(tx, { ...before, ...moving }, id);
     return updated;
   },
 
@@ -153977,7 +153978,7 @@ export const appointmentData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = appointmentData.checkUpdate(tx, viewer, id, updated, before, what, frees);
-        const after = tx.update(schema.appointments).set(checked).where(eq(schema.appointments.id, id)).returning().get();
+        const after = tx.update(schema.appointments).set({ updatedAt: new Date(), ...checked }).where(eq(schema.appointments.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Appointment", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -156813,7 +156814,7 @@ export const benchData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = benchData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.benches).set(checked).where(eq(schema.benches.id, id)).returning().get();
+        const after = tx.update(schema.benches).set({ updatedAt: new Date(), ...checked }).where(eq(schema.benches.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Bench", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -157674,7 +157675,7 @@ export const benchMaintenanceData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = benchMaintenanceData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.benchMaintenances).set(checked).where(eq(schema.benchMaintenances.id, id)).returning().get();
+        const after = tx.update(schema.benchMaintenances).set({ updatedAt: new Date(), ...checked }).where(eq(schema.benchMaintenances.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "BenchMaintenance", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -158187,7 +158188,7 @@ export const bookingData = {
         }
       }
       if (before) {
-        const given: Record<string, unknown> = updated;
+        const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
         if ((what === "changed" || !frees.includes("sessionId")) && "sessionId" in given && JSON.stringify(given.sessionId ?? null) !== JSON.stringify(before.sessionId ?? null)) throw new BadInput(w.cannotChangeNow("Session"));
       }
     return updated;
@@ -158555,7 +158556,7 @@ export const bookingData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = bookingData.checkUpdate(tx, viewer, id, updated, before, what, frees);
-        const after = tx.update(schema.bookings).set(checked).where(eq(schema.bookings.id, id)).returning().get();
+        const after = tx.update(schema.bookings).set({ updatedAt: new Date(), ...checked }).where(eq(schema.bookings.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Booking", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -161483,7 +161484,7 @@ export const employeeData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = employeeData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.employees).set(checked).where(eq(schema.employees.id, id)).returning().get();
+        const after = tx.update(schema.employees).set({ updatedAt: new Date(), ...checked }).where(eq(schema.employees.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Employee", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -162499,7 +162500,7 @@ export const guideData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = guideData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.guides).set(checked).where(eq(schema.guides.id, id)).returning().get();
+        const after = tx.update(schema.guides).set({ updatedAt: new Date(), ...checked }).where(eq(schema.guides.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Guide", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         queueReviews(tx, viewer, id, before, after);
         return after;
@@ -163770,7 +163771,7 @@ export const kitLineData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = kitLineData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.kitLines).set(checked).where(eq(schema.kitLines.id, id)).returning().get();
+        const after = tx.update(schema.kitLines).set({ updatedAt: new Date(), ...checked }).where(eq(schema.kitLines.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "KitLine", record: id, fields: before && changedFields(before, after, Object.keys(updated).filter((k) => !["total"].includes(k))) });
         return after;
       });
@@ -164745,7 +164746,7 @@ export const kitOrderData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = kitOrderData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.kitOrders).set(checked).where(eq(schema.kitOrders.id, id)).returning().get();
+        const after = tx.update(schema.kitOrders).set({ updatedAt: new Date(), ...checked }).where(eq(schema.kitOrders.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "KitOrder", record: id, fields: before && changedFields(before, after, Object.keys(updated).filter((k) => !["total"].includes(k))) });
         return after;
       });
@@ -166605,7 +166606,7 @@ export const memberProfileData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = memberProfileData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.memberProfiles).set(checked).where(eq(schema.memberProfiles.id, id)).returning().get();
+        const after = tx.update(schema.memberProfiles).set({ updatedAt: new Date(), ...checked }).where(eq(schema.memberProfiles.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "MemberProfile", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -167404,7 +167405,7 @@ export const messageData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = messageData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.messages).set(checked).where(eq(schema.messages.id, id)).returning().get();
+        const after = tx.update(schema.messages).set({ updatedAt: new Date(), ...checked }).where(eq(schema.messages.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Message", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -168512,9 +168513,10 @@ export const repairData = {
    * references, its rules, its capacity and time. create() and an action that adds one call it.
    */
   checkCreate(_tx: Tx, viewer: Viewer | null, given: RepairSettable): RepairSettable {
-    let values = withFormulaDefaults(given);
+    let values = { ...withFormulaDefaults(given) };
+    if (values.assigneeId === undefined) values.assigneeId = personOf(viewer);
     values = checkFiles(viewer, values);
-    const next: Record<string, unknown> = { status: "received", ...values };
+    const next: Record<string, unknown> = { status: "received", ...Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined)) };
     if (fits({ status: "ready" }, next) && (next.estimate ?? "") === "") throw new BadInput(w.requiredNow("Estimate"));
 
     return values;
@@ -168529,7 +168531,7 @@ export const repairData = {
     const updated = checkFiles(viewer, given, before);
 
       if (before) {
-        const given: Record<string, unknown> = updated;
+        const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
         const was: Record<string, unknown> = before;
         if ((what === "changed" || !frees.includes("condition")) && "condition" in given && JSON.stringify(given.condition ?? null) !== JSON.stringify(before.condition ?? null) && fits({ status: "collected" }, was)) throw new BadInput(w.cannotChangeNow("Condition"));
         const next: Record<string, unknown> = { ...was, ...given };
@@ -170007,7 +170009,7 @@ export const repairKitData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = repairKitData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.repairKits).set(checked).where(eq(schema.repairKits.id, id)).returning().get();
+        const after = tx.update(schema.repairKits).set({ updatedAt: new Date(), ...checked }).where(eq(schema.repairKits.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "RepairKit", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -170420,7 +170422,7 @@ export const repairUpdateData = {
     checkReferences(viewer, updated);
 
       if (before) {
-        const given: Record<string, unknown> = updated;
+        const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
         if ((what === "changed" || !frees.includes("repairId")) && "repairId" in given && JSON.stringify(given.repairId ?? null) !== JSON.stringify(before.repairId ?? null)) throw new BadInput(w.cannotChangeNow("Repair"));
       }
     return updated;
@@ -170784,7 +170786,7 @@ export const repairUpdateData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = repairUpdateData.checkUpdate(tx, viewer, id, updated, before, what, frees);
-        const after = tx.update(schema.repairUpdates).set(checked).where(eq(schema.repairUpdates.id, id)).returning().get();
+        const after = tx.update(schema.repairUpdates).set({ updatedAt: new Date(), ...checked }).where(eq(schema.repairUpdates.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "RepairUpdate", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -172010,7 +172012,7 @@ export const sessionData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = sessionData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.sessions).set(checked).where(eq(schema.sessions.id, id)).returning().get();
+        const after = tx.update(schema.sessions).set({ updatedAt: new Date(), ...checked }).where(eq(schema.sessions.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Session", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -187750,36 +187752,36 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/appointment.import.ts": "f0eeac85 generated",
   "src/generated/appointment.name.ts": "c4618f7a generated",
   "src/generated/appointment.schema.ts": "8064c91e generated",
-  "src/generated/appointment.server.ts": "f83de87f generated",
+  "src/generated/appointment.server.ts": "301b7399 generated",
   "src/generated/appointment.ts": "24448fe6 generated",
   "src/generated/ask.server.ts": "b5854abc generated",
   "src/generated/bench-maintenance.import.server.ts": "45142018 generated",
   "src/generated/bench-maintenance.import.ts": "50d7fa84 generated",
   "src/generated/bench-maintenance.schema.ts": "a44415b1 generated",
-  "src/generated/bench-maintenance.server.ts": "c0c2e6fc generated",
+  "src/generated/bench-maintenance.server.ts": "e9904325 generated",
   "src/generated/bench-maintenance.ts": "29f6834b generated",
   "src/generated/bench.import.server.ts": "9b4f9da3 generated",
   "src/generated/bench.import.ts": "d8e94cd2 generated",
   "src/generated/bench.schema.ts": "11632ca7 generated",
-  "src/generated/bench.server.ts": "44514d2e generated",
+  "src/generated/bench.server.ts": "629663e7 generated",
   "src/generated/bench.ts": "8bc1d6ba generated",
   "src/generated/booking.import.server.ts": "470b652d generated",
   "src/generated/booking.import.ts": "14147db7 generated",
   "src/generated/booking.name.ts": "aba5786c generated",
   "src/generated/booking.schema.ts": "0560a9bc generated",
-  "src/generated/booking.server.ts": "37d31b02 generated",
+  "src/generated/booking.server.ts": "12dc9537 generated",
   "src/generated/booking.ts": "eb65b6e9 generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "aecb18cf generated",
   "src/generated/employee.import.server.ts": "c62aa810 generated",
   "src/generated/employee.import.ts": "ed2d2356 generated",
   "src/generated/employee.schema.ts": "5b8c9b58 generated",
-  "src/generated/employee.server.ts": "1102ab34 generated",
+  "src/generated/employee.server.ts": "fa92a705 generated",
   "src/generated/employee.ts": "e8c4871a generated",
   "src/generated/guide.import.server.ts": "13cccaa7 generated",
   "src/generated/guide.import.ts": "8a3c3d34 generated",
   "src/generated/guide.schema.ts": "c89a58fa generated",
-  "src/generated/guide.server.ts": "0a0c72bf generated",
+  "src/generated/guide.server.ts": "b5a05bdc generated",
   "src/generated/guide.ts": "8a7d0f89 generated",
   "src/generated/hooks.ts": "2240eab8 generated",
   "src/generated/icons.png.ts": "a385cb28 generated",
@@ -187789,7 +187791,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/kit-line.formulas.ts": "652cdb0f generated",
   "src/generated/kit-line.name.ts": "238ba9f3 generated",
   "src/generated/kit-line.schema.ts": "16bd5dd1 generated",
-  "src/generated/kit-line.server.ts": "104d2896 generated",
+  "src/generated/kit-line.server.ts": "0391a565 generated",
   "src/generated/kit-line.ts": "4c5ad6cb generated",
   "src/generated/kit-order.document.server.ts": "78223889 generated",
   "src/generated/kit-order.formulas.ts": "faad7a2a generated",
@@ -187797,16 +187799,16 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/kit-order.import.ts": "e4ef0d37 generated",
   "src/generated/kit-order.name.ts": "d45391fb generated",
   "src/generated/kit-order.schema.ts": "ecc421eb generated",
-  "src/generated/kit-order.server.ts": "45ea06bc generated",
+  "src/generated/kit-order.server.ts": "35ee1101 generated",
   "src/generated/kit-order.ts": "fc014def generated",
   "src/generated/mcp.server.ts": "f593c242 generated",
   "src/generated/member-profile.schema.ts": "38da26ba generated",
-  "src/generated/member-profile.server.ts": "9777e984 generated",
+  "src/generated/member-profile.server.ts": "523198b9 generated",
   "src/generated/member-profile.ts": "08c18b5a generated",
   "src/generated/message.import.server.ts": "0f94b4e0 generated",
   "src/generated/message.import.ts": "ed18e31f generated",
   "src/generated/message.schema.ts": "18dbd80b generated",
-  "src/generated/message.server.ts": "dc496531 generated",
+  "src/generated/message.server.ts": "a36c7f70 generated",
   "src/generated/message.ts": "3c91061e generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "f8c39f42 generated",
@@ -187819,10 +187821,10 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/repair-kit.import.server.ts": "c298f587 generated",
   "src/generated/repair-kit.import.ts": "9f7c34d8 generated",
   "src/generated/repair-kit.schema.ts": "30ae4452 generated",
-  "src/generated/repair-kit.server.ts": "e33a62d5 generated",
+  "src/generated/repair-kit.server.ts": "eb6e392c generated",
   "src/generated/repair-kit.ts": "a5d477bd generated",
   "src/generated/repair-update.schema.ts": "187a6312 generated",
-  "src/generated/repair-update.server.ts": "790cec5f generated",
+  "src/generated/repair-update.server.ts": "1d958234 generated",
   "src/generated/repair-update.ts": "cd264125 generated",
   "src/generated/repair.document.server.ts": "0586d523 generated",
   "src/generated/repair.formulas.ts": "49bbd193 generated",
@@ -187830,7 +187832,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/repair.import.ts": "919aeb91 generated",
   "src/generated/repair.name.ts": "ef1376a9 generated",
   "src/generated/repair.schema.ts": "9dc40a82 generated",
-  "src/generated/repair.server.ts": "75a42539 generated",
+  "src/generated/repair.server.ts": "1ae03aa5 generated",
   "src/generated/repair.ts": "af5d5b81 generated",
   "src/generated/review.server.ts": "0b14deb2 generated",
   "src/generated/review.ts": "52d4fb9b generated",
@@ -187839,7 +187841,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/session.import.ts": "32d6ec90 generated",
   "src/generated/session.name.ts": "c02548a0 generated",
   "src/generated/session.schema.ts": "c5ae6d8a generated",
-  "src/generated/session.server.ts": "f8b0ac92 generated",
+  "src/generated/session.server.ts": "54f6a48f generated",
   "src/generated/session.ts": "f31462ee generated",
   "src/generated/site.ts": "e02a0cbe generated",
   "src/generated/timers.server.ts": "87549336 generated",
