@@ -1,8 +1,6 @@
 // One condition (`where`, `when`, `while`, `locked`, `required`) is evaluated by several
 // hand-written checks. Here one table of cases runs through each of them, the generated ones taken
-// from a generated app's own code, so that a case is answered alike or its difference is written
-// down. A row's `differs` names the checks that answer the opposite of `fits` today: the test holds
-// them to that answer, so whoever mends one also takes its name out.
+// from a generated app's own code, so that each answers a case alike (T5079).
 import { stripTypeScriptTypes } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import { generateApp } from "@smithable/adapter-tanstack";
@@ -69,13 +67,15 @@ function kitFits(file: (path: string) => string) {
 function sql(code: string, anchor: string, field: string, value: Value): boolean {
   const line = code.split("\n").find((l) => l.includes(anchor)) ?? "";
   const call = new RegExp(
-    `(eq|inArray)\\(schema\\.\\w+\\.${field}, (true|false|"[^"]*"|\\[[^\\]]*\\])\\)`,
+    `(eq|inArray)\\((schema\\.\\w+\\.${field}), (true|false|"[^"]*"|\\[[^\\]]*\\])\\)`,
   ).exec(line);
   if (!call) throw new Error(`No condition on ${field} in the line with ${anchor}.`);
+  const orEmpty = line.includes(`or(${call[0]}, isNull(${call[2]}))`);
   // As Drizzle writes them: eq is `=`, inArray is `in`, a yes/no is stored as 1 or 0.
   const stored = (v: Value) => (typeof v === "boolean" ? Number(v) : v);
-  const wanted = [JSON.parse(call[2] as string)].flat().map(stored);
-  const test = call[1] === "eq" ? "v = ?" : `v IN (${wanted.map(() => "?").join(", ")})`;
+  const wanted = [JSON.parse(call[3] as string)].flat().map(stored);
+  const is = call[1] === "eq" ? "v = ?" : `v IN (${wanted.map(() => "?").join(", ")})`;
+  const test = orEmpty ? `(${is} OR v IS NULL)` : is;
   const db = new DatabaseSync(":memory:");
   db.exec("CREATE TABLE t (v)");
   db.prepare("INSERT INTO t VALUES (?)").run(stored(value));
@@ -207,14 +207,16 @@ function storedChecks(
   };
 }
 
-type StoredCheck = keyof ReturnType<typeof storedChecks>;
 interface Stored {
   field: "status" | "flag";
   want: Want;
   value: Value;
   fits: boolean;
-  differs?: StoredCheck[];
 }
+
+/** Every check's answer the same. */
+const all = (answers: object, fits: boolean) =>
+  Object.fromEntries(Object.keys(answers).map((check) => [check, fits]));
 
 const list = ["draft", "open"];
 const STORED: Stored[] = [
@@ -235,44 +237,18 @@ const STORED: Stored[] = [
   { field: "flag", want: true, value: null, fits: false },
   { field: "flag", want: false, value: false, fits: true },
   { field: "flag", want: false, value: true, fits: false },
-  {
-    // Known difference, empty yes/no where the condition wants false. Yes (empty is no): the
-    // action's when, the capacity's change check, holds-its-time, the kit, access explained.
-    // No (empty is neither): the checks named here.
-    field: "flag",
-    want: false,
-    value: null,
-    fits: true,
-    differs: [
-      "public read (SQL)",
-      "capacity count (SQL)",
-      "lowering a capacity (SQL)",
-      "timer's due records (SQL)",
-      "time taken (SQL)",
-      "timer's record again",
-      "outgoing",
-      "landing section's filter",
-      "dashboard's filter",
-      "sample data's count",
-    ],
-  },
+  // Left empty is no.
+  { field: "flag", want: false, value: null, fits: true },
 ];
 
 describe("a condition on stored fields answers alike everywhere", () => {
   const apps = new Map<string, ReturnType<typeof build>>();
-  test.each(STORED)("$field wants $want, holds $value", ({ field, want, value, fits, differs }) => {
+  test.each(STORED)("$field wants $want, holds $value", ({ field, want, value, fits }) => {
     const where = `{ ${field}: ${JSON.stringify(want)} }`;
     const app = apps.get(where) ?? storedApp(where);
     apps.set(where, app);
     const answers = storedChecks(app, field, want, value);
-    expect(answers).toEqual(
-      Object.fromEntries(
-        Object.keys(answers).map((check) => [
-          check,
-          differs?.includes(check as StoredCheck) ? !fits : fits,
-        ]),
-      ),
-    );
+    expect(answers).toEqual(all(answers, fits));
   });
 });
 
@@ -295,7 +271,7 @@ models:
 actions:
   touch: { on: Item, when: ${where}, set: { note: x } }
 payments:
-  pay: { on: Item, amount: price, when: ${where}, paid: { set: { note: paid } } }
+  pay: { on: Item, amount: price, when: ${where}, paid: { set: { note: paid } }, refund: { by: [admin], when: ${where} } }
 pages:
   items: { crud: Item }
 `,
@@ -317,21 +293,39 @@ function loadedChecks(
   const loaded: Record<string, Value> = reference ? stored : { [field]: value };
   const payments = file("src/generated/payments.server.ts");
   const condition = JSON.parse(taken(payments, /^ {4}when: (\{.*\}),$/m)) as Record<string, Want>;
+  const refund = JSON.parse(taken(payments, /^ {4}refund: (\{.*\}),$/m)).when as typeof condition;
   const fits = kitFits(file);
+  // The record a part of the payment's entry checks: the one its formulas are worked out on, or the stored row.
+  const checked = (part: "paid" | "due" | "read") => {
+    const body = taken(
+      payments,
+      new RegExp(`^ {4}${part}\\(tx, record[^)]*\\) \\{\\n([\\s\\S]*?)^ {4}\\},$`, "m"),
+    );
+    const name = part === "read" ? "row" : taken(body, /if \(!fits\(\{.*\}, (\w+)\)\)/);
+    return (part === "read"
+      ? /return row && withItemFormulas\(row\);/
+      : new RegExp(`const ${name} = withItemFormulas\\(`)
+    ).test(body)
+      ? loaded
+      : stored;
+  };
   return {
     "action's when": run(
       taken(file("src/generated/actions/touch.ts"), /function touchFits[\s\S]*?return (.*);$/m),
       "row",
       loaded,
     ),
-    "payment offered (kit, loaded record)": fits(condition, loaded),
-    "payment booked (kit, stored record)": fits(condition, stored),
+    "payment offered": fits(condition, loaded),
+    "payment booked": fits(condition, checked("paid")),
+    "pay link": fits(condition, checked("due")),
+    "refund offered": fits(refund, loaded),
+    "refund asked": fits(refund, checked("read")),
     ...(reference ? {} : { "record rules (kit)": fits({ [field]: want }, loaded) }),
     "access explained":
       explainAccess(
         ir,
         auth,
-        { as: "admin", values: { [field]: value } },
+        { as: "admin", values: { [field]: reference && value === ME ? "ME()" : value } },
         { kind: "action", action: "touch" },
         "run",
       ).verdict === "allowed",
@@ -343,55 +337,38 @@ interface Loaded {
   want: Want;
   value: Value;
   fits: boolean;
-  differs?: string[];
 }
 
-const BOOKED = "payment booked (kit, stored record)";
-const OFFERED = "payment offered (kit, loaded record)";
-const EXPLAINED = "access explained";
-const ACTION = "action's when";
-
 const LOADED: Loaded[] = [
-  // Computed text. Known difference wherever a record fits: a payment is booked against the
-  // stored record, which has no computed field, so it says no; every other check says yes.
-  { field: "title", want: "x", value: "x", fits: true, differs: [BOOKED] },
+  // Computed text.
+  { field: "title", want: "x", value: "x", fits: true },
   { field: "title", want: "x", value: "z", fits: false },
   { field: "title", want: "x", value: "", fits: false },
   { field: "title", want: "x", value: null, fits: false },
-  { field: "title", want: ["x", "y"], value: "y", fits: true, differs: [BOOKED] },
+  { field: "title", want: ["x", "y"], value: "y", fits: true },
   { field: "title", want: ["x", "y"], value: null, fits: false },
-  // Empty text where the condition wants it.
+  // Empty text where the condition wants it, and no value, which is the same.
   { field: "title", want: "", value: "", fits: true },
-  // Known difference: no value where the condition wants empty text. Yes: the kit. No: the
-  // action's when and access explained.
-  { field: "title", want: "", value: null, fits: true, differs: [ACTION, EXPLAINED] },
+  { field: "title", want: "", value: null, fits: true },
+  { field: "title", want: "", value: "x", fits: false },
+  { field: "title", want: ["", "x"], value: null, fits: true },
   // Computed yes/no.
-  { field: "big", want: true, value: true, fits: true, differs: [BOOKED] },
+  { field: "big", want: true, value: true, fits: true },
   { field: "big", want: true, value: null, fits: false },
-  // Known difference: the stored record reads as no, whatever the computed value is. The loaded
-  // one says no here, the stored one yes.
-  { field: "big", want: false, value: true, fits: false, differs: [BOOKED] },
+  { field: "big", want: false, value: true, fits: false },
   { field: "big", want: false, value: false, fits: true },
   { field: "big", want: false, value: null, fits: true },
-  // A reference. Known differences: the kit compares the field's name and the word ("none",
-  // "any", "ME()") with a record that holds `assigneeId`, so a payment's condition on a reference
-  // never fits; access explained compares the value with the word too.
-  {
-    field: "assignee",
-    want: "none",
-    value: null,
-    fits: true,
-    differs: [OFFERED, BOOKED, EXPLAINED],
-  },
+  // A reference.
+  { field: "assignee", want: "none", value: null, fits: true },
   { field: "assignee", want: "none", value: ME, fits: false },
-  { field: "assignee", want: "any", value: ME, fits: true, differs: [OFFERED, BOOKED, EXPLAINED] },
+  { field: "assignee", want: "any", value: ME, fits: true },
   { field: "assignee", want: "any", value: null, fits: false },
   // A payment may not name the person signed in: see below.
-  { field: "assignee", want: "ME()", value: ME, fits: true, differs: [EXPLAINED] },
+  { field: "assignee", want: "ME()", value: ME, fits: true },
   { field: "assignee", want: "ME()", value: "u2", fits: false },
   { field: "assignee", want: "ME()", value: null, fits: false },
-  { field: "assignee", want: "not ME()", value: "u2", fits: true, differs: [EXPLAINED] },
-  { field: "assignee", want: "not ME()", value: null, fits: true, differs: [EXPLAINED] },
+  { field: "assignee", want: "not ME()", value: "u2", fits: true },
+  { field: "assignee", want: "not ME()", value: null, fits: true },
   { field: "assignee", want: "not ME()", value: ME, fits: false },
 ];
 
@@ -420,7 +397,7 @@ pages:
       explainAccess(
         ir,
         auth,
-        { as: "admin", values: { assignee: value } },
+        { as: "admin", values: { assignee: value === ME ? "ME()" : value } },
         { kind: "action", action: "touch" },
         "run",
       ).verdict === "allowed",
@@ -428,7 +405,7 @@ pages:
 }
 
 describe("a condition on computed fields and references answers alike everywhere", () => {
-  test.each(LOADED)("$field wants $want, holds $value", ({ field, want, value, fits, differs }) => {
+  test.each(LOADED)("$field wants $want, holds $value", ({ field, want, value, fits }) => {
     const me = typeof want === "string" && want.includes("ME()");
     const answers = me
       ? meChecks(want, value)
@@ -438,11 +415,7 @@ describe("a condition on computed fields and references answers alike everywhere
           want,
           value,
         );
-    expect(answers).toEqual(
-      Object.fromEntries(
-        Object.keys(answers).map((check) => [check, differs?.includes(check) ? !fits : fits]),
-      ),
-    );
+    expect(answers).toEqual(all(answers, fits));
   });
 });
 
@@ -467,4 +440,41 @@ pages:
 `,
   });
   expect(diagnostics.filter((d) => d.severity === "error")).not.toEqual([]);
+});
+
+test("the No of a list's yes/no filter finds the records left empty too", () => {
+  const { file } = build(
+    `smithable: 0.1
+app: { name: Cases }
+models:
+  Item: { fields: { name: string!, flag: bool, sure: bool! } }
+pages:
+  items: { crud: Item, filters: [flag, sure] }
+`,
+    "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: shared\n",
+  );
+  const page = file("src/routes/items/index.tsx");
+  type Test = (value: Value) => boolean;
+  /** The records of a yes, a no and an empty one that the page's own line for the filter keeps. */
+  const found = (field: string, asked?: string) => {
+    const line = taken(page, new RegExp(`^ *(data\\.f\\?\\.${field} === .*),$`, "m"));
+    const test = new Function("data", "schema", "eq", "or", "isNull", `return ${line};`)(
+      { f: { [field]: asked } },
+      { items: {} },
+      // As SQL answers: an empty value equals nothing.
+      (_: unknown, wanted: Value): Test =>
+        (value) =>
+          value !== null && value === wanted,
+      (...tests: Test[]): Test =>
+        (value) =>
+          tests.some((one) => one(value)),
+      (): Test => (value) => value === null,
+    ) as Test | undefined;
+    return [true, false, null].filter((value) => !test || test(value));
+  };
+  expect(found("flag", "true")).toEqual([true]);
+  expect(found("flag", "false")).toEqual([false, null]);
+  expect(found("flag")).toEqual([true, false, null]);
+  // A required one is never empty, and asks as before.
+  expect(found("sure", "false")).toEqual([false]);
 });

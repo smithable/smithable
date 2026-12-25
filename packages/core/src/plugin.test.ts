@@ -310,7 +310,7 @@ test("a version that is not a whole number from 1 up is refused", () => {
 test("a plugin's function that throws is refused with the version this Smithable has", () => {
   const factory = (api: PluginApi) => (api as unknown as { gone(): SpecPlugin }).gone();
   expect(() => resolvePlugin(factory, "x.mjs")).toThrow(
-    /^x\.mjs: the plugin's function failed: .*gone is not a function.*version 1 of the plugin interface/,
+    /^x\.mjs: the plugin's function failed: .*gone is not a function.*version 2 of the plugin interface/,
   );
 });
 

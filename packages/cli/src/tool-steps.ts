@@ -10,6 +10,7 @@ import {
   copyKeptColumns,
   dropTakenColumn,
   dropTakenTables,
+  fillColumns,
   goneFirst,
   inSnapshot,
   inTurn,
@@ -20,6 +21,7 @@ import {
   renameModelSql,
 } from "@smithable/adapter-tanstack";
 import type { MigrationPlan } from "./generate.js";
+import { looseColumnsHere } from "./loose-columns.js";
 import { REPEATED_MIGRATIONS, repeatedEnd } from "./repeated-migrations.js";
 
 /** Where a step says why it failed. */
@@ -150,10 +152,14 @@ export async function createMigration(
     // taken (an older version applied) drops that column first.
     const statements: string[] = [];
     let base = JSON.stringify(prev);
-    const diff = async (from: string, to: Snapshot) =>
-      (await api.generateSQLiteMigration(JSON.parse(from) as Snapshot, to)).map((s) =>
-        copyKeptColumns(quoteReferences(s), from),
-      );
+    const tags = journal.entries.map((e) => e.tag);
+    const diff = async (from: string, to: Snapshot) => {
+      const sql = await api.generateSQLiteMigration(JSON.parse(from) as Snapshot, to);
+      const fills = [...(migration.fill ?? [])];
+      if (sql.some((s) => s.includes("`__new_")))
+        fills.push(...looseColumnsHere(root, tags, from, statements));
+      return sql.map((s) => fillColumns(copyKeptColumns(quoteReferences(s), from), fills));
+    };
     const first = base;
     for (const m of inTurn(migration.models ?? [], undefined, (name) => inSnapshot(first, name))) {
       // A newer model on the name goes first (an older version applied).
@@ -174,7 +180,7 @@ export async function createMigration(
         statements.push(...(await diff(base, JSON.parse(taken.snapshot) as Snapshot)));
         base = taken.snapshot;
       }
-      statements.push(renameColumnSql(r.model, r.from, r.to, r.reference));
+      statements.push(...renameColumnSql(base, r.model, r.from, r.to, r.reference));
       base = renameInSnapshot(base, r.model, r.from, r.to, r.reference);
     }
     // What goes before what comes, when drizzle-kit would otherwise ask if they are one renamed.

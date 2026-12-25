@@ -345,7 +345,7 @@ export type {
   OperationArgs,
   Refusal,
 } from "./operation.js";
-export { forModels, OperationError, refHint, refusedArgs } from "./operation.js";
+export { convertsField, forModels, OperationError, refHint, refusedArgs } from "./operation.js";
 export type { PagePattern } from "./patterns.js";
 export {
   LANDING_SECTIONS,
@@ -365,7 +365,14 @@ export {
   type PersonIR,
   validatePeople,
 } from "./people.js";
-export type { Patch, PluginApi, PluginModule, SpecPlugin } from "./plugin.js";
+export type {
+  Patch,
+  PluginApi,
+  PluginEffect,
+  PluginFollowed,
+  PluginModule,
+  SpecPlugin,
+} from "./plugin.js";
 export { checkJson, PLUGIN_API, PLUGIN_INTERFACE, PLUGIN_INTERFACE_OLDEST } from "./plugin.js";
 export { PLUGIN_IMPORTS, pluginImports } from "./plugin-imports.js";
 export { builtInKey, resolvePlugin } from "./plugin-load.js";
@@ -490,6 +497,7 @@ export type {
   Control,
   HeaderLook,
   Icon,
+  ListReadIR,
   PageUx,
   ReadIR,
   ThemePreset,
@@ -513,6 +521,7 @@ export {
   inlineFields,
   LANDING_WIDTHS,
   type LandingWidth,
+  LIST_READ_KEYS,
   orderOnly,
   pageIcon,
   pageTokens,
@@ -528,6 +537,7 @@ export {
   SECTION_LOOKS,
   SITE_HEADER_PARTS,
   type SiteHeaderPart,
+  screenFields,
   sectionImages,
   stagePage,
   THEME_AREAS,

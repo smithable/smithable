@@ -1,4 +1,4 @@
-// Injected only into an owned generated fixture by benchmark-expensive-paths.mjs.
+// Run by hand: benchmark-expensive-paths.mjs puts it in an app it generates, as it only measures.
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";

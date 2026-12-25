@@ -36,6 +36,7 @@ import {
 } from "./auth.js";
 import { calculatorFiles } from "./calculators.js";
 import { cardModule, cardRoute, cardServerFnModule } from "./card.js";
+import { neededModels, neededModule } from "./data/needed.js";
 import { dataModule, isMarkdown, modelModule, modelSchemaModule, trashModule } from "./data.js";
 import { doorModule, doorRoutes, peopleModule, samplePeople } from "./dev-door.js";
 import { examplesTest } from "./examples.js";
@@ -74,7 +75,7 @@ import {
   paymentsFunctions,
   paymentsServerModule,
 } from "./payments.js";
-import { manifest, pushModule, SERVICE_WORKER, smsModule } from "./push.js";
+import { pushModule, SERVICE_WORKER, smsModule } from "./push.js";
 import { reviewed, reviewRolesModule, reviewServerModule } from "./review.js";
 import { schemaModule, seedModule } from "./schema.js";
 import {
@@ -110,7 +111,15 @@ export { starterSources } from "./generate/starters.js";
 
 // The parts load after the modules above, which load in the order they always have: the adapter's
 // modules import one another, and a part loaded first would reach them in another order.
-import { appIcons, appModule, favicon, packageJson, smithableLock } from "./generate/app-files.js";
+import {
+  appIcons,
+  appModule,
+  favicon,
+  manifest,
+  packageJson,
+  smithableLock,
+} from "./generate/app-files.js";
+import { edit } from "./generate/edit.js";
 import { importsTx, pagesImported, wordsIfUsed } from "./generate/imports.js";
 import { FORMATS_FILE, formatsFile, WORDS_DIR, WORDS_FILE, wordsFiles } from "./generate/kit.js";
 import { readme } from "./generate/readme.js";
@@ -215,7 +224,9 @@ export function generateApp(spec: SpecIR, given: GenerateOptions): GeneratedFile
   ) {
     for (const file of files) {
       if (file.path === "src/kit/Landing.tsx" || file.path === "src/styles.css") {
-        file.content = file.content.replace(
+        file.content = edit(
+          file.path,
+          file.content,
           /^ *\/\* inverse-header \*\/[\s\S]*?\/\* end-inverse-header \*\/\n/m,
           "",
         );
@@ -375,14 +386,17 @@ const personTime = createMiddleware().server(({ request, next }) =>
 
 /**
  * Server functions are what`;
-  start.content = start.content
-    .split("/**\n * Server functions are what")
-    .join(middleware)
-    .split("requestMiddleware: [trace,")
-    .join("requestMiddleware: [trace, personTime,")
-    .split('import { traced } from "#/kit/trace.server";')
-    .join(`import { inPersonTime } from "#/kit/person-time.server";
-${start.content.includes('from "#/lib/auth"') ? "" : 'import { auth } from "#/lib/auth";\n'}import { traced } from "#/kit/trace.server";`);
+  const signsIn = start.content.includes('from "#/lib/auth"');
+  for (const [from, to] of [
+    ["/**\n * Server functions are what", middleware],
+    ["requestMiddleware: [trace,", "requestMiddleware: [trace, personTime,"],
+    [
+      'import { traced } from "#/kit/trace.server";',
+      `import { inPersonTime } from "#/kit/person-time.server";
+${signsIn ? "" : 'import { auth } from "#/lib/auth";\n'}import { traced } from "#/kit/trace.server";`,
+    ],
+  ] as const)
+    start.content = edit(start.path, start.content, from, to);
 }
 
 /**
@@ -512,6 +526,10 @@ if (typeof document !== "undefined") languageFrom(() => shown);`,
     ],
     // The recipients are the group's (above), never none; the mail and the push are sent inside
     // its language. A `continue` would now be inside the callback.
+    [
+      /( {4}for \(const \[spoken, to\] of groups\)\n[\s\S]*?) {4}\/\/ Whom it goes to, first: .*\n {4}const to = .*\n {4}if \(!to\.length && (.*\n) {4}if \(!to\.length\) continue;\n/,
+      "    if (!groups.size && $2$1",
+    ],
     [
       "    // Whom it goes to, first: with nobody to send to, a value that cannot be worked out refuses nothing.\n    const to = entry.to(tx, record);\n    if (!to.length) continue;\n",
       "",
@@ -676,17 +694,18 @@ const SECTION_GENERATORS: SectionGenerator[] = [
       generated("smithable.lock", smithableLock(ir, options)),
       generated("README.md", readme(ir, false, auth, Object.keys(options.packages ?? {}))),
       generated("public/favicon.svg", favicon(ir, options)),
-      // Browser push (notifications.md §4): the worker, the manifest and the server functions.
+      // Added to a home screen, the app opens as one of its own.
+      generated("public/manifest.webmanifest", manifest(ir, options)),
+      // ".png.ts": no model's module is named so (a model Icons has icons.ts).
+      generated("src/generated/icons.png.ts", appIcons(ir, options)),
+      ...Object.keys(ICON_SIZES).map((path) =>
+        generated(`src/routes${path.replace(".png", "[.]png")}.ts`, iconRoute(path)),
+      ),
+      // Browser push (notifications.md §4): the worker and the server functions.
       ...(pushEntries(ir, auth).length
         ? [
             generated("public/sw.js", SERVICE_WORKER),
-            generated("public/manifest.webmanifest", manifest(ir, options.content)),
             generated("src/generated/push.ts", pushModule(ir, auth)),
-            // ".png.ts": no model's module is named so (a model Icons has icons.ts).
-            generated("src/generated/icons.png.ts", appIcons(ir, options)),
-            ...Object.keys(ICON_SIZES).map((path) =>
-              generated(`src/routes${path.replace(".png", "[.]png")}.ts`, iconRoute(path)),
-            ),
           ]
         : []),
       // Texts (notifications.md §5): the server functions of the person's number and choices.
@@ -742,7 +761,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
           ]
         : []),
       ...(liveModels(ir, auth).length
-        ? [generated("src/routes/events.ts", liveRoute(ir, t, liveModels(ir, auth)))]
+        ? [generated("src/routes/api/live.ts", liveRoute(ir, t, liveModels(ir, auth)))]
         : []),
       generated(
         "src/routes/__root.tsx",
@@ -980,9 +999,9 @@ const SECTION_GENERATORS: SectionGenerator[] = [
           Object.values(ux.pages).some((p) => Object.values(p.lists ?? {}).includes("thread")),
       },
       {
-        // A record's parts read one at a time (docs/design/reading-view.md).
+        // A record's parts, or a list's records, read one at a time (docs/design/reading-view.md).
         files: ["src/kit/Reading.tsx", "src/kit/turning.ts"],
-        used: ({ ux }) => Object.values(ux.pages).some((p) => p.recordRead),
+        used: ({ ux }) => Object.values(ux.pages).some((p) => p.recordRead || p.listRead),
       },
       {
         // One person's time (appointments.md §4): the free-time arithmetic and the form's picker.
@@ -1115,6 +1134,9 @@ const SECTION_GENERATORS: SectionGenerator[] = [
       // The daily emptying of the trash, in the order the models point to each other.
       ...(ir.models.some((m) => m.trash)
         ? [generated("src/generated/trash.server.ts", trashModule(ir, t))]
+        : []),
+      ...(neededModels(ir).length
+        ? [generated("src/generated/needed.server.ts", neededModule(ir, t))]
         : []),
       ...(ir.models.length
         ? [

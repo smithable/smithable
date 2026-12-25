@@ -16,6 +16,7 @@ import {
   TableHeader,
   TableRow,
 } from "#/components/ui/table";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { instantText } from "./format";
 import { w } from "./words";
 
@@ -406,15 +407,16 @@ export function Users({
           </Table>
         </Card>
       )}
-      {/* Opening it focuses Cancel, the first button; Escape closes it. */}
-      <dialog
-        ref={confirmRemove}
-        aria-labelledby="remove-title"
-        className="m-auto w-[calc(100%-2.5rem)] max-w-md rounded-xl border bg-card p-card text-card-foreground backdrop:bg-black/50"
+      <ConfirmDialog
+        dialog={confirmRemove}
+        title={w.removeWho(removing?.name ?? w.thisUser)}
+        action={w.removeUser}
+        waits={removeWaits}
+        onConfirm={() => {
+          confirmRemove.current?.close();
+          if (removing) run(() => onRemove(removing.id, heir || undefined));
+        }}
       >
-        <h2 id="remove-title" className="text-lg font-semibold">
-          {w.removeWho(removing?.name ?? w.thisUser)}
-        </h2>
         <p className="mt-2 text-muted-foreground">{w.removedUserNote}</p>
         {removing && Array.isArray(uses) && uses.length > 0 && (
           <div data-part="uses" className="mt-4 space-y-3">
@@ -452,29 +454,7 @@ export function Users({
             )}
           </div>
         )}
-        {removeWaits && (
-          <p id="remove-why" className="mt-4 text-sm text-muted-foreground">
-            {removeWaits}
-          </p>
-        )}
-        <div className="mt-6 flex flex-wrap justify-end gap-3">
-          <Button type="button" variant="outline" onClick={() => confirmRemove.current?.close()}>
-            {w.cancel}
-          </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            disabled={Boolean(removeWaits)}
-            aria-describedby={removeWaits ? "remove-why" : undefined}
-            onClick={() => {
-              confirmRemove.current?.close();
-              if (removing) run(() => onRemove(removing.id, heir || undefined));
-            }}
-          >
-            {w.removeUser}
-          </Button>
-        </div>
-      </dialog>
+      </ConfirmDialog>
     </div>
   );
 }

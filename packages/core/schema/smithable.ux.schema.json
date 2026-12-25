@@ -194,6 +194,76 @@
                 ],
                 "description": "A round mark before each record's title: its initials on a colour of their own, or the model's first picture."
               },
+              "read": {
+                "description": "The list's records read one after another, a picture, a text or both filling the window, in the list's own order and filters: true, or { picture: picture, text: caption, turn: timed }.",
+                "anyOf": [
+                  {
+                    "enum": [
+                      true
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "text": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "enum": [
+                              false
+                            ]
+                          }
+                        ],
+                        "description": "The records' text field, or false for no text; unsaid, their one text or markdown field."
+                      },
+                      "picture": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "enum": [
+                              false
+                            ]
+                          }
+                        ],
+                        "description": "The records' picture field, or false for no picture; unsaid, their one picture field."
+                      },
+                      "turn": {
+                        "enum": [
+                          "hand",
+                          "timed"
+                        ],
+                        "description": "hand (the default), or timed: the view also offers Play, and the records then turn by themselves."
+                      },
+                      "seconds": {
+                        "type": "integer",
+                        "minimum": 5,
+                        "maximum": 120,
+                        "description": "How long a record stays with turn: timed, until the reader picks another pace; 20 unsaid."
+                      },
+                      "opens": {
+                        "enum": [
+                          "button",
+                          "page"
+                        ],
+                        "description": "button (the default): a Read button in the list's head; page: the page opens in the view for whoever may not add to the list."
+                      },
+                      "fade": {
+                        "type": "boolean",
+                        "description": "Whether the view offers to go dark when nobody has touched it for a while; false unsaid."
+                      },
+                      "awake": {
+                        "type": "boolean",
+                        "description": "Whether the screen is kept on while someone reads; true unsaid."
+                      }
+                    }
+                  }
+                ]
+              },
               "actions": {
                 "enum": [
                   "below",

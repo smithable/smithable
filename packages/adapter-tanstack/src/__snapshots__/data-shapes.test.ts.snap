@@ -530,12 +530,17 @@ function checkReferences(viewer: Viewer | null, values: Partial<BookingSettable>
     throw new AccessDenied(viewer !== null);
 }
 
+/** What \`read\` gives for all of \`ids\`, asked five hundred at a time: a query takes only so many values. */
+function byParts<T>(ids: number[], read: (ids: number[]) => T[]): T[] {
+  return Array.from({ length: Math.ceil(ids.length / 500) }, (_, i) => read(ids.slice(i * 500, (i + 1) * 500))).flat() as T[];
+}
+
 /** \`rows\` with each \`field\` reference \`readable\` leaves out set to nothing (only its id stays). */
 function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, readable: (ids: number[]) => number[]): R[] {
   const idOf = (row: R) => (row[field] as { id?: unknown } | null | undefined)?.id;
   const ids = [...new Set(rows.map(idOf).filter((id): id is number => typeof id === "number"))];
   if (!ids.length) return rows;
-  const shown = new Set(readable(ids));
+  const shown = new Set(byParts(ids, readable));
   return rows.map((row) => {
     const id = idOf(row);
     return typeof id === "number" && !shown.has(id) ? { ...row, [field]: null } : row;
@@ -2018,12 +2023,17 @@ function checkReferences(viewer: Viewer | null, values: Partial<MessageSettable>
     throw new AccessDenied(viewer !== null);
 }
 
+/** What \`read\` gives for all of \`ids\`, asked five hundred at a time: a query takes only so many values. */
+function byParts<T>(ids: number[], read: (ids: number[]) => T[]): T[] {
+  return Array.from({ length: Math.ceil(ids.length / 500) }, (_, i) => read(ids.slice(i * 500, (i + 1) * 500))).flat() as T[];
+}
+
 /** \`rows\` with each \`field\` reference \`readable\` leaves out set to nothing (only its id stays). */
 function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, readable: (ids: number[]) => number[]): R[] {
   const idOf = (row: R) => (row[field] as { id?: unknown } | null | undefined)?.id;
   const ids = [...new Set(rows.map(idOf).filter((id): id is number => typeof id === "number"))];
   if (!ids.length) return rows;
-  const shown = new Set(readable(ids));
+  const shown = new Set(byParts(ids, readable));
   return rows.map((row) => {
     const id = idOf(row);
     return typeof id === "number" && !shown.has(id) ? { ...row, [field]: null } : row;
@@ -5218,12 +5228,17 @@ function checkReferences(viewer: Viewer | null, values: Partial<InvoiceSettable>
 /** How long a record stays in the trash, and the most a trash view shows. */
 const TRASH_DAYS = 30;
 const DAY = 24 * 60 * 60 * 1000;
+/** What \`read\` gives for all of \`ids\`, asked five hundred at a time: a query takes only so many values. */
+function byParts<T>(ids: number[], read: (ids: number[]) => T[]): T[] {
+  return Array.from({ length: Math.ceil(ids.length / 500) }, (_, i) => read(ids.slice(i * 500, (i + 1) * 500))).flat() as T[];
+}
+
 /** \`rows\` with each \`field\` reference \`readable\` leaves out set to nothing (only its id stays). */
 function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, readable: (ids: number[]) => number[]): R[] {
   const idOf = (row: R) => (row[field] as { id?: unknown } | null | undefined)?.id;
   const ids = [...new Set(rows.map(idOf).filter((id): id is number => typeof id === "number"))];
   if (!ids.length) return rows;
-  const shown = new Set(readable(ids));
+  const shown = new Set(byParts(ids, readable));
   return rows.map((row) => {
     const id = idOf(row);
     return typeof id === "number" && !shown.has(id) ? { ...row, [field]: null } : row;
@@ -6255,12 +6270,17 @@ function checkReferences(viewer: Viewer | null, values: Partial<InvoiceLineSetta
     throw new AccessDenied(viewer !== null);
 }
 
+/** What \`read\` gives for all of \`ids\`, asked five hundred at a time: a query takes only so many values. */
+function byParts<T>(ids: number[], read: (ids: number[]) => T[]): T[] {
+  return Array.from({ length: Math.ceil(ids.length / 500) }, (_, i) => read(ids.slice(i * 500, (i + 1) * 500))).flat() as T[];
+}
+
 /** \`rows\` with each \`field\` reference \`readable\` leaves out set to nothing (only its id stays). */
 function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, readable: (ids: number[]) => number[]): R[] {
   const idOf = (row: R) => (row[field] as { id?: unknown } | null | undefined)?.id;
   const ids = [...new Set(rows.map(idOf).filter((id): id is number => typeof id === "number"))];
   if (!ids.length) return rows;
-  const shown = new Set(readable(ids));
+  const shown = new Set(byParts(ids, readable));
   return rows.map((row) => {
     const id = idOf(row);
     return typeof id === "number" && !shown.has(id) ? { ...row, [field]: null } : row;
@@ -7400,12 +7420,17 @@ function checkReferences(viewer: Viewer | null, values: Partial<BookSettable>): 
 /** How long a record stays in the trash, and the most a trash view shows. */
 const TRASH_DAYS = 30;
 const DAY = 24 * 60 * 60 * 1000;
+/** What \`read\` gives for all of \`ids\`, asked five hundred at a time: a query takes only so many values. */
+function byParts<T>(ids: number[], read: (ids: number[]) => T[]): T[] {
+  return Array.from({ length: Math.ceil(ids.length / 500) }, (_, i) => read(ids.slice(i * 500, (i + 1) * 500))).flat() as T[];
+}
+
 /** \`rows\` with each \`field\` reference \`readable\` leaves out set to nothing (only its id stays). */
 function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, readable: (ids: number[]) => number[]): R[] {
   const idOf = (row: R) => (row[field] as { id?: unknown } | null | undefined)?.id;
   const ids = [...new Set(rows.map(idOf).filter((id): id is number => typeof id === "number"))];
   if (!ids.length) return rows;
-  const shown = new Set(readable(ids));
+  const shown = new Set(byParts(ids, readable));
   return rows.map((row) => {
     const id = idOf(row);
     return typeof id === "number" && !shown.has(id) ? { ...row, [field]: null } : row;
@@ -9982,19 +10007,25 @@ function queueReviews(
  */
 function veiled<R extends { id: number }>(viewer: Viewer | null, rows: R[]): R[] {
   if (!rows.length || (viewer && REVIEWERS.includes(viewer.role))) return rows;
-  const waiting = db
+  const waiting = byParts(rows.map((r) => r.id), (ids) => db
     .select({ recordId: schema.fileReviews.recordId, field: schema.fileReviews.field, file: schema.fileReviews.file })
     .from(schema.fileReviews)
-    .where(and(eq(schema.fileReviews.model, "Tenant"), inArray(schema.fileReviews.recordId, rows.map((r) => r.id)), inArray(schema.fileReviews.state, ["pending", "rejected"]), inArray(schema.fileReviews.field, ["contract"])))
-    .all();
+    .where(and(eq(schema.fileReviews.model, "Tenant"), inArray(schema.fileReviews.recordId, ids), inArray(schema.fileReviews.state, ["pending", "rejected"]), inArray(schema.fileReviews.field, ["contract"])))
+    .all());
   if (!waiting.length) return rows;
+  const byRecord = new Map<number, typeof waiting>();
+  for (const w of waiting) {
+    const mine = byRecord.get(w.recordId);
+    if (mine) mine.push(w);
+    else byRecord.set(w.recordId, [w]);
+  }
   const owners = new Map(
-    db.select({ id: schema.tenants.id, owner: schema.tenants.ownerId }).from(schema.tenants).where(inArray(schema.tenants.id, waiting.map((w) => w.recordId))).all().map((o) => [o.id, o.owner]),
+    byParts([...byRecord.keys()], (ids) => db.select({ id: schema.tenants.id, owner: schema.tenants.ownerId }).from(schema.tenants).where(inArray(schema.tenants.id, ids)).all()).map((o) => [o.id, o.owner]),
   );
   const keys: Record<string, string> = {"contract":"contract"};
   return rows.map((row) => {
-    const mine = waiting.filter((w) => w.recordId === row.id);
-    if (!mine.length || (viewer && owners.get(row.id) === viewer.id)) return row;
+    const mine = byRecord.get(row.id);
+    if (!mine || (viewer && owners.get(row.id) === viewer.id)) return row;
     const shown: Record<string, unknown> = { ...row };
     for (const w of mine) {
       const key = keys[w.field] as string;
@@ -10033,6 +10064,11 @@ function checkFiles<V extends Partial<TenantSettable>>(viewer: Viewer | null, va
     ...values,
     ...("contract" in values ? { contract: acceptFiles(viewer, "tenant", "contract", values.contract, before?.contract, false) } : {}),
   };
+}
+
+/** What \`read\` gives for all of \`ids\`, asked five hundred at a time: a query takes only so many values. */
+function byParts<T>(ids: number[], read: (ids: number[]) => T[]): T[] {
+  return Array.from({ length: Math.ceil(ids.length / 500) }, (_, i) => read(ids.slice(i * 500, (i + 1) * 500))).flat() as T[];
 }
 
 export const tenantData = {
@@ -10519,12 +10555,17 @@ function checkReferences(viewer: Viewer | null, values: Partial<MessageSettable>
     throw new AccessDenied(viewer !== null);
 }
 
+/** What \`read\` gives for all of \`ids\`, asked five hundred at a time: a query takes only so many values. */
+function byParts<T>(ids: number[], read: (ids: number[]) => T[]): T[] {
+  return Array.from({ length: Math.ceil(ids.length / 500) }, (_, i) => read(ids.slice(i * 500, (i + 1) * 500))).flat() as T[];
+}
+
 /** \`rows\` with each \`field\` reference \`readable\` leaves out set to nothing (only its id stays). */
 function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, readable: (ids: number[]) => number[]): R[] {
   const idOf = (row: R) => (row[field] as { id?: unknown } | null | undefined)?.id;
   const ids = [...new Set(rows.map(idOf).filter((id): id is number => typeof id === "number"))];
   if (!ids.length) return rows;
-  const shown = new Set(readable(ids));
+  const shown = new Set(byParts(ids, readable));
   return rows.map((row) => {
     const id = idOf(row);
     return typeof id === "number" && !shown.has(id) ? { ...row, [field]: null } : row;

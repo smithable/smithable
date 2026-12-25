@@ -5,6 +5,7 @@ import {
   dropTakenColumn,
   dropTakenTables,
   dropTakenTablesSql,
+  fillColumns,
   goneFirst,
   inSnapshot,
   inTurn,
@@ -20,9 +21,9 @@ test("columns follow the generated schema's naming", () => {
     table: "class_types",
     column: "duration_minutes",
   });
-  expect(renameColumnSql("Customer", "creditLimit", "maxCredit")).toBe(
-    "ALTER TABLE `customers` RENAME COLUMN `credit_limit` TO `max_credit`;\n",
-  );
+  expect(renameColumnSql('{"tables":{}}', "Customer", "creditLimit", "maxCredit")).toEqual([
+    "ALTER TABLE `customers` RENAME COLUMN `credit_limit` TO `max_credit`;",
+  ]);
 });
 
 test("a rename moves the column and its indexes in the snapshot, keeping order", () => {
@@ -313,6 +314,7 @@ test("a model's rename renames its tables and their indexes, and the audit log's
     "DROP INDEX IF EXISTS `customers_live`;",
     "CREATE INDEX `clients_live` ON `clients` (`owner_id`);",
     "ALTER TABLE `customers_favorites` RENAME TO `clients_favorites`;",
+    "-- The rows the app keeps about it follow.\nUPDATE `audit_log` SET `model` = 'Client (removed)' WHERE `model` = 'Client';",
     "UPDATE `audit_log` SET `model` = 'Client' WHERE `model` = 'Customer';",
   ]);
 });
@@ -381,4 +383,26 @@ test("a model's rename moves its tables in the snapshot and every foreign key fo
   );
   expect(Object.keys(other.tables)).toEqual(["deals", "reorders"]);
   expect(Object.keys(other.tables.reorders.indexes)).toEqual(["reorders_live"]);
+});
+
+test("an undo's required columns are filled, or let records be without, in an added column and a rebuilt table", () => {
+  const added = "ALTER TABLE `dishes` ADD `code` text NOT NULL;";
+  const fill = { table: "dishes", column: "code" };
+  expect(fillColumns(added, [{ ...fill, value: "''" }])).toBe(
+    "ALTER TABLE `dishes` ADD `code` text DEFAULT '' NOT NULL;",
+  );
+  expect(
+    fillColumns("ALTER TABLE `dishes` ADD `code` integer NOT NULL REFERENCES `codes`(`id`);", [
+      fill,
+    ]),
+  ).toBe("ALTER TABLE `dishes` ADD `code` integer REFERENCES `codes`(`id`);");
+  const rebuilt =
+    'CREATE TABLE `__new_dishes` (\n\t`id` integer PRIMARY KEY NOT NULL,\n\t`code` text NOT NULL,\n\t`name` text NOT NULL\n);\nINSERT INTO `__new_dishes`("id", "code", "name") SELECT "id", "code", "name" FROM `dishes`;';
+  expect(fillColumns(rebuilt, [{ ...fill, value: "0" }])).toBe(
+    rebuilt.replace('SELECT "id", "code"', 'SELECT "id", coalesce("code", 0)'),
+  );
+  expect(fillColumns(rebuilt, [fill])).toBe(rebuilt.replace("`code` text NOT NULL", "`code` text"));
+  // Another table's column of the same name is left alone.
+  expect(fillColumns(rebuilt, [{ table: "orders", column: "code", value: "0" }])).toBe(rebuilt);
+  expect(fillColumns(added)).toBe(added);
 });

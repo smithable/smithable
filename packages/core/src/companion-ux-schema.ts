@@ -99,6 +99,41 @@ const look = Object.fromEntries(
   ]),
 );
 
+/** What `record.read` and `table.read` say alike, for one screen named `one`. */
+const readingView = (one: string, stays: string, button: string) => ({
+  text: {
+    anyOf: [{ type: "string" }, { enum: [false] }],
+    description: `The ${one}s' text field, or false for no text; unsaid, their one text or markdown field.`,
+  },
+  picture: {
+    anyOf: [{ type: "string" }, { enum: [false] }],
+    description: `The ${one}s' picture field, or false for no picture; unsaid, their one picture field.`,
+  },
+  turn: {
+    enum: [...READ_TURNS],
+    description: `hand (the default), or timed: the view also offers Play, and the ${one}s then turn by themselves.`,
+  },
+  seconds: {
+    type: "integer",
+    minimum: READ_SECONDS.min,
+    maximum: READ_SECONDS.max,
+    description: `How long a ${one} stays with turn: timed, until the reader picks another pace; 20 unsaid.`,
+  },
+  opens: {
+    enum: [...READ_OPENS],
+    description: `button (the default): a Read button in the ${button}; page: the page opens in the view for whoever may not ${stays}.`,
+  },
+  fade: {
+    type: "boolean",
+    description:
+      "Whether the view offers to go dark when nobody has touched it for a while; false unsaid.",
+  },
+  awake: {
+    type: "boolean",
+    description: "Whether the screen is kept on while someone reads; true unsaid.",
+  },
+});
+
 export const UX_SCHEMA: JsonSchema = {
   $schema: "http://json-schema.org/draft-07/schema#",
   $id: `https://docs.smithable.ai/schema/smithable-ux-${UX_VERSION}.json`,
@@ -191,6 +226,18 @@ export const UX_SCHEMA: JsonSchema = {
                 enum: UX_CAPABILITIES.mark.values,
                 description:
                   "A round mark before each record's title: its initials on a colour of their own, or the model's first picture.",
+              },
+              read: {
+                description:
+                  "The list's records read one after another, a picture, a text or both filling the window, in the list's own order and filters: true, or { picture: picture, text: caption, turn: timed }.",
+                anyOf: [
+                  { enum: [true] },
+                  {
+                    type: "object",
+                    additionalProperties: false,
+                    properties: readingView("record", "add to the list", "list's head"),
+                  },
+                ],
               },
               actions: {
                 enum: ["below", "menu"],
@@ -300,43 +347,7 @@ export const UX_SCHEMA: JsonSchema = {
                         description:
                           "The parts' number, date or date-time field that orders them, - before it for the largest or latest first; unsaid, the order they were added in.",
                       },
-                      text: {
-                        anyOf: [{ type: "string" }, { enum: [false] }],
-                        description:
-                          "The parts' text field, or false for no text; unsaid, their one text or markdown field.",
-                      },
-                      picture: {
-                        anyOf: [{ type: "string" }, { enum: [false] }],
-                        description:
-                          "The parts' picture field, or false for no picture; unsaid, their one picture field.",
-                      },
-                      turn: {
-                        enum: [...READ_TURNS],
-                        description:
-                          "hand (the default), or timed: the view also offers Play, and the parts then turn by themselves.",
-                      },
-                      seconds: {
-                        type: "integer",
-                        minimum: READ_SECONDS.min,
-                        maximum: READ_SECONDS.max,
-                        description:
-                          "How long a part stays with turn: timed, until the reader picks another pace; 20 unsaid.",
-                      },
-                      opens: {
-                        enum: [...READ_OPENS],
-                        description:
-                          "button (the default): a Read button in the title row; page: the page opens in the view for whoever may not change the record.",
-                      },
-                      fade: {
-                        type: "boolean",
-                        description:
-                          "Whether the view offers to go dark when nobody has touched it for a while; false unsaid.",
-                      },
-                      awake: {
-                        type: "boolean",
-                        description:
-                          "Whether the screen is kept on while someone reads; true unsaid.",
-                      },
+                      ...readingView("part", "change the record", "title row"),
                     },
                   },
                 ],

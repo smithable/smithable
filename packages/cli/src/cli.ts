@@ -10,8 +10,10 @@ import {
   THEME_AREAS,
   type ThemeArea,
 } from "@smithable/core";
+import { android } from "./android.js";
 import { ask } from "./ask.js";
 import { backup, restore } from "./backup.js";
+import { backupMisuse, namesIn, restoreMisuse } from "./backup-options.js";
 import { build } from "./build.js";
 import { card } from "./card.js";
 import { writeCode } from "./code.js";
@@ -164,20 +166,17 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
   }
   // Records from a CSV file (A 238): the importRecords operation, as one would say it.
   if (command === "import") {
-    if (!args[0] || !args[1]) {
+    const { model, file, rest } = importWords(argv);
+    if (!model || !file) {
       io.err(
         "import takes the kind of record and the file: smithable import Customer customers.csv\n",
       );
       return 2;
     }
-    return op(
-      values.dir ?? ".",
-      io,
-      "importRecords",
-      // After "import <model> <file>", wherever --dir and the like stand.
-      [args[0], "--from", args[1], ...operationWords(argv.slice(argv.indexOf(args[1]) + 1))],
-      { yes: values.yes === true, verify: "change" },
-    );
+    return op(values.dir ?? ".", io, "importRecords", [model, "--from", file, ...rest], {
+      yes: values.yes === true,
+      verify: "change",
+    });
   }
   if (command === "op") {
     const depth = values.verify ?? "change";
@@ -611,7 +610,14 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         port: Number(values.port ?? 3000),
         ...(values.url ? { url: values.url } : {}),
       });
+    case "android":
+      return android(values.dir ?? dir, io, {
+        ...(values.url ? { url: values.url } : {}),
+        ...(values.package ? { id: values.package } : {}),
+        ...(values.fingerprint ? { fingerprints: values.fingerprint } : {}),
+      });
     case "backup":
+      if (refused(backupMisuse(values), io)) return 2;
       if (values.continuous && values.to)
         return backupContinuous(values.dir ?? dir, io, {
           to: values.to,
@@ -624,22 +630,17 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
       return backup(values.dir ?? dir, io, {
         to: values.to,
         ...(values.container ? { container: values.container } : {}),
+        ...(values.data ? { data: values.data } : {}),
       });
     case "restore":
+      if (refused(restoreMisuse(values), io)) return 2;
       if (!values.from) {
         io.err("restore needs --from <folder or s3://bucket/prefix>\n");
         return 2;
       }
       if (values.at) {
-        const list = (v?: string) =>
-          v
-            ? v
-                .split(",")
-                .map((m) => m.trim())
-                .filter(Boolean)
-            : undefined;
-        const bringBack = list(values["bring-back"]);
-        const undoChanges = list(values["undo-changes"]);
+        const bringBack = namesIn(values["bring-back"]);
+        const undoChanges = namesIn(values["undo-changes"]);
         return restoreAt(values.dir ?? dir, io, {
           at: values.at,
           from: values.from,
@@ -735,6 +736,8 @@ const CONFIG = {
     "undo-changes": { type: "string" },
     container: { type: "string" },
     url: { type: "string" },
+    package: { type: "string" },
+    fingerprint: { type: "string" },
     yes: { type: "boolean" },
     part: { type: "boolean" },
     build: { type: "boolean" },
@@ -786,6 +789,12 @@ const CONFIG = {
   },
 } as const;
 
+/** Says why a command is not run as written, if it is not. */
+function refused(why: string | undefined, io: Io): boolean {
+  if (why) io.err(`${why}\n`);
+  return why !== undefined;
+}
+
 function parse(argv: string[]) {
   // An operation's own arguments may be given by name (--output, --intent): `op` (and `import`,
   // importRecords said shortly) takes them as words, so its options are not refused here
@@ -798,10 +807,51 @@ function parse(argv: string[]) {
   ) as ReturnType<typeof parseArgs<typeof CONFIG>>;
 }
 
-/** The words after `op`, without the options every command has (--yes, --setup, --dir, --help). */
+/** The words after `op`, without the options every command has. */
 function operationWords(argv: string[]): string[] {
+  return withoutCommon(argv.slice(argv.indexOf("op") + 1));
+}
+
+/**
+ * What `import` was given: the kind of record, the file, and everything else as the operation
+ * takes it. Its options may stand anywhere, also before the names (`import --dry-run Customer
+ * c.csv`), so they are told from the names here, and none is dropped: the operation refuses one it
+ * does not know. They go last, where one without a value cannot take a name for its value.
+ */
+function importWords(argv: string[]): { model?: string; file?: string; rest: string[] } {
+  const words = withoutCommon(argv);
+  const names: string[] = [];
+  const options: string[] = [];
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i] as string;
+    if (word === "--") {
+      names.push(...words.slice(i + 1));
+      break;
+    }
+    if (!word.startsWith("--")) {
+      names.push(word);
+      continue;
+    }
+    options.push(word);
+    const next = words[i + 1];
+    if (next === undefined || next.startsWith("--")) continue;
+    if (
+      ["--map", "--from", "--text"].includes(word) ||
+      (word === "--dry-run" && ["true", "false"].includes(next))
+    ) {
+      options.push(next);
+      i++;
+    }
+  }
+  // The first name is the command itself.
+  const [, model, file, ...more] = names;
+  return { model, file, rest: [...more, ...options] };
+}
+
+/** Words without the options every command has (--yes, --setup, --dir, --help). */
+function withoutCommon(argv: string[]): string[] {
   const words: string[] = [];
-  for (let i = argv.indexOf("op") + 1; i < argv.length; i++) {
+  for (let i = 0; i < argv.length; i++) {
     const word = argv[i] as string;
     if (word === "--dir" || word === "--verify") i++;
     else if (!/^(--yes|--setup|--json|--help|-h|--dir=.*|--verify=.*)$/.test(word))

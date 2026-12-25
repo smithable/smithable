@@ -15,6 +15,7 @@ import {
   USER_MODEL,
 } from "@smithable/core";
 import { hasSignIn } from "../../auth.js";
+import { wantedSql } from "../../data/helpers.js";
 import {
   addressOwned,
   closedToVisitors,
@@ -131,6 +132,8 @@ export function filterCode(
   let subSelects = false;
   let liveThrough = false;
   let toggles = false;
+  // A yes/no that may be left empty: No finds those too (wantedSql).
+  let blanks = false;
   let own = false;
   let mine = false;
   // The viewer's saved records (marketplace.md §2.3): always (only), or in the Saved view.
@@ -230,9 +233,10 @@ export function filterCode(
         });
       } else if (type.kind === "scalar" && type.name === "bool") {
         toggles = true;
+        if (!away.field.required) blanks = true;
         conditions.push(
           through(
-            `eq(${far}, ${value} === "true")`,
+            `${value} === "true" ? ${wantedSql(far, true)} : ${wantedSql(far, false, away.field)}`,
             `(${value} === "true" || ${value} === "false")`,
           ),
         );
@@ -416,8 +420,10 @@ const ${v} = createServerFn()
         });
       } else if (kind === "bool") {
         toggles = true;
+        if (!field.required) blanks = true;
+        const column = `${n.table}.${dataKey(field)}`;
         conditions.push(
-          `${value} === "true" || ${value} === "false" ? eq(${n.table}.${dataKey(field)}, ${value} === "true") : undefined`,
+          `${value} === "true" ? ${wantedSql(column, true)} : ${value} === "false" ? ${wantedSql(column, false, field)} : undefined`,
         );
         controls.push({ name, label, kind: "toggle", ...fold(name) });
       }
@@ -482,6 +488,7 @@ const ${v} = createServerFn()
       titles,
       people,
       toggles: toggles || mine,
+      blanks,
       own,
     },
   };

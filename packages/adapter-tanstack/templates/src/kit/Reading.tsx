@@ -1,7 +1,7 @@
-// Smithable app kit: a record's parts read one at a time (docs/design/reading-view.md). A picture, a
-// text or both fill the window, with nothing of the app around them. The Read button of the record's
-// title row, and the view it opens. When what happens is decided in turning.ts.
-import { useLocation } from "@tanstack/react-router";
+// Smithable app kit: a record's parts, or a list's records, read one at a time
+// (docs/design/reading-view.md). A picture, a text or both fill the window, with nothing of the app
+// around them. The Read button, and the view it opens. When what happens is decided in turning.ts.
+import { Link, type LinkProps, useLocation } from "@tanstack/react-router";
 import {
   BookOpen,
   ChevronLeft,
@@ -29,11 +29,20 @@ import { cn } from "#/lib/utils";
 import { AiMarked, type PictureKind } from "./AiMark";
 import { pictureSet, versioned } from "./file-address";
 import type { FieldUi, ModelUi, Row } from "./model";
-import { inOrder, type Lock, paces, partAt, TIMES, type Turned, turning } from "./turning";
+import {
+  inOrder,
+  type Lock,
+  lastAsked,
+  paces,
+  partAt,
+  TIMES,
+  type Turned,
+  turning,
+} from "./turning";
 import { w } from "./words";
 
-/** The address's key: no field's name begins with an underscore, so no filter can have it. */
-const KEY = "_part";
+/** The address's keys: no field's name begins with an underscore, so no filter can have them. */
+type Key = "_part" | "_read";
 /** Where the browser keeps the pace this reader chose. */
 const PACE = "reading:seconds";
 /** How far a finger goes, in pixels, before it is a swipe; and how far it may and still be a tap. */
@@ -55,6 +64,8 @@ interface Picture {
 }
 interface Part {
   id: number;
+  /** The record's name, over its text. */
+  name?: string;
   text?: string;
   picture?: Picture;
 }
@@ -80,12 +91,19 @@ function pictureOf(address: string, stored: unknown): Picture | undefined {
  * Writes the part into the address past the router: a turn neither loads the page again nor runs
  * its cross-fade, and goes on without a network.
  */
-function address(part: number | undefined, how: "pushState" | "replaceState" = "replaceState") {
+function address(
+  key: Key,
+  value: number | undefined,
+  how: "pushState" | "replaceState" = "replaceState",
+) {
   const url = new URL(location.href);
-  if (part === undefined) url.searchParams.delete(KEY);
-  else url.searchParams.set(KEY, String(part + 1));
+  if (value === undefined) url.searchParams.delete(key);
+  else url.searchParams.set(key, String(value));
   History.prototype[how].call(history, history.state, "", url);
 }
+
+/** The page's address without its search; a slash at its end makes it no other page. */
+const pathname = () => location.pathname.replace(/\/$/, "");
 
 export function Reading({
   title,
@@ -147,7 +165,7 @@ export function Reading({
   const count = parts.length;
 
   const follow = useEffectEvent(() => {
-    const named = new URLSearchParams(location.search).get(KEY);
+    const named = new URLSearchParams(location.search).get("_part");
     if (named === null) own.current = false;
     if (named !== null) setAsked({ at: partAt(named, count) });
     else setAsked(atOnce && !left.current ? { at: 0 } : undefined);
@@ -171,7 +189,7 @@ export function Reading({
         type="button"
         className={buttonVariants({ variant: "outline" })}
         onClick={() => {
-          address(0, "pushState");
+          address("_part", 1, "pushState");
           own.current = true;
           setAsked({ at: 0 });
         }}
@@ -186,9 +204,10 @@ export function Reading({
           parts={parts}
           shown={ui.fields.find((f) => f.name === text)?.view}
           asked={asked}
+          onShown={(at) => address("_part", at + 1)}
           onClose={() => {
             if (own.current) history.back();
-            else address(undefined);
+            else address("_part", undefined);
             own.current = false;
             left.current = true;
             setAsked(undefined);
@@ -198,6 +217,222 @@ export function Reading({
         />
       )}
     </>
+  );
+}
+
+/** Some of a list's records, and where the first of them stands in the whole of it, from 0. */
+interface Window<R> {
+  rows: R[];
+  from: number;
+  total: number;
+}
+/** The part to stand on, from 0, and whether they turn by themselves from there. */
+interface Asked {
+  at: number;
+  play?: boolean;
+}
+/** How near the end of what is loaded the reader comes before more is asked for. */
+const NEAR = 5;
+
+/**
+ * A list's records read one after another, in the list's own order, filters and search. They come
+ * some at a time, around the one shown.
+ */
+export function ListReading<R extends Row>({
+  title,
+  ui,
+  load,
+  name,
+  text,
+  picture,
+  files,
+  atOnce = false,
+  ...view
+}: {
+  title: string;
+  ui: ModelUi;
+  /** The records around one of the list, or around its first; nothing when the list has none such. */
+  load: (id?: number) => Promise<Window<R> | undefined>;
+  /** The key of the record's name, when its model has one of its own. */
+  name?: string;
+  text?: string;
+  picture?: string;
+  files?: string;
+  /** The page opens in the view: for whoever may not add to the list. */
+  atOnce?: boolean;
+  timed?: boolean;
+  seconds?: number;
+  fade?: boolean;
+  awake?: boolean;
+}) {
+  const [open, setOpen] = useState<{ list: Window<R>; asked: Asked }>();
+  const [ready, setReady] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const own = useRef(false);
+  const left = useRef(false);
+  /** The list's own address: while another page is on its way, this one is still shown. */
+  const page = useRef<string>(undefined);
+  /** Openings and closings: an answer to an earlier one, or to one from a page left since, is too late. */
+  const [asks] = useState(() => lastAsked(() => pathname() === page.current));
+  const list = open?.list;
+
+  const show = async (id: number | undefined, how: "pushState" | "replaceState") => {
+    const counts = asks.ask();
+    const found = await load(id).catch(() => undefined);
+    if (!counts()) return;
+    const at = found?.rows.findIndex((row) => id === undefined || row.id === id) ?? -1;
+    const row = found?.rows[at];
+    // Not in this list, or not for this reader: the list, whatever the reason.
+    if (!found || !row) {
+      address("_read", undefined);
+      setOpen(undefined);
+      return;
+    }
+    address("_read", row.id, how);
+    if (how === "pushState") own.current = true;
+    place.current = found.from + at;
+    setOpen({ list: found, asked: { at: found.from + at } });
+  };
+  const follow = useEffectEvent(() => {
+    page.current ??= pathname();
+    // Back or a link to another page: what its address says is not for this one.
+    if (pathname() !== page.current) return asks.drop();
+    const named = new URLSearchParams(location.search).get("_read");
+    if (named === null) own.current = false;
+    if (named !== null) void show(/^\d+$/.test(named) ? Number(named) : 0, "replaceState");
+    else if (atOnce && !left.current) void show(undefined, "replaceState");
+    else {
+      asks.drop();
+      setOpen(undefined);
+    }
+  });
+  useEffect(() => () => asks.drop(), [asks]);
+  const search = useLocation({ select: (l) => l.searchStr });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new address is why it looks again
+  useEffect(() => {
+    follow();
+    setReady(true);
+    const moved = () => follow();
+    window.addEventListener("popstate", moved);
+    return () => window.removeEventListener("popstate", moved);
+  }, [search]);
+
+  const parts = useMemo(
+    () =>
+      (list?.rows ?? []).map(
+        (row): Part => ({
+          id: row.id,
+          name: name && String(row[name] ?? ""),
+          text: text ? String(row[text] ?? "") : "",
+          picture: picture ? pictureOf(`${files}/${row.id}/${picture}`, row[picture]) : undefined,
+        }),
+      ),
+    [list, files, name, text, picture],
+  );
+
+  const asking = useRef(false);
+  const place = useRef(0);
+  /** More of the list, when the reader comes near the end of what is here. */
+  const more = useEffectEvent(async () => {
+    const at = place.current;
+    if (!list || asking.current) return;
+    const end = list.from + list.rows.length;
+    const near =
+      (at - list.from < NEAR && list.from > 0) || (end - 1 - at < NEAR && end < list.total);
+    if (!near) return;
+    const counts = asks.beside();
+    asking.current = true;
+    try {
+      // The record shown may be gone meanwhile: then around the nearest that is still there.
+      const nearest = list.rows
+        .map((row, i) => ({ id: row.id, far: Math.abs(list.from + i - at) }))
+        .sort((a, b) => a.far - b.far)
+        .slice(0, 4);
+      for (const { id } of nearest) {
+        const found = await load(id);
+        if (!counts()) return;
+        if (!found?.rows.some((row) => row.id === id)) continue;
+        setOpen((now) => now && { ...now, list: found });
+        return;
+      }
+    } catch {
+      // No network: what is loaded can still be read, and the next turn asks again.
+    } finally {
+      asking.current = false;
+    }
+  });
+  // The reader may have gone on while it came.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: more of the list is why it looks again
+  useEffect(() => void more(), [list]);
+
+  if (!ready) return null;
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        className={buttonVariants({ variant: "outline" })}
+        onClick={() => void show(undefined, "pushState")}
+      >
+        <BookOpen aria-hidden />
+        {w.read}
+      </button>
+      {open && (
+        <View
+          {...view}
+          title={title}
+          parts={parts}
+          from={open.list.from}
+          total={open.list.total}
+          shown={ui.fields.find((f) => f.name === text)?.view}
+          asked={open.asked}
+          onShown={(at, id) => {
+            place.current = at;
+            if (pathname() === page.current) address("_read", id);
+            void more();
+          }}
+          onAgain={async () => {
+            const counts = asks.ask();
+            const found = await load().catch(() => undefined);
+            if (!counts() || !found?.rows.length) return;
+            place.current = 0;
+            setOpen({ list: found, asked: { at: 0, play: true } });
+          }}
+          onClose={() => {
+            if (own.current) history.back();
+            else address("_read", undefined);
+            own.current = false;
+            left.current = true;
+            asks.drop();
+            setOpen(undefined);
+            requestAnimationFrame(() => button.current?.focus());
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+/** From a record's own page into its list's view, where the record stands in the unfiltered list. */
+export function ReadFrom({
+  to,
+  id,
+  all = [],
+}: {
+  to: LinkProps["to"];
+  id: number;
+  /** The filters the list sets by itself: turned off here, for the record may be outside them. */
+  all?: string[];
+}) {
+  return (
+    <Link
+      to={to}
+      search={{ ...Object.fromEntries(all.map((name) => [name, "all"])), _read: id } as never}
+      className={buttonVariants({ variant: "outline" })}
+    >
+      <BookOpen aria-hidden />
+      {w.read}
+    </Link>
   );
 }
 
@@ -221,27 +456,39 @@ function keptPace(own: number): number {
 function View({
   title,
   parts,
+  from: start = 0,
+  total = parts.length,
   shown,
   asked,
   timed = false,
   seconds = 20,
   fade = false,
   awake = true,
+  onShown,
+  onAgain,
   onClose,
 }: {
   title: string;
+  /** The parts that are here: all of them, or some of a long list's. */
   parts: Part[];
+  /** Where the first of them stands among them all, from 0; and how many there are in all. */
+  from?: number;
+  total?: number;
   /** How the text's own field is shown, when plain text does not do (Markdown). */
   shown: FieldUi["view"];
-  asked: { at: number };
+  asked: Asked;
   timed?: boolean;
   seconds?: number;
   fade?: boolean;
   awake?: boolean;
+  /** Another part is shown: where it stands, and its number. */
+  onShown: (at: number, id: number) => void;
+  /** Play from the first again, where the first is no longer here. */
+  onAgain?: () => void;
   onClose: () => void;
 }) {
   const [now, setNow] = useState<Turned>({
-    at: Math.min(asked.at, parts.length - 1),
+    at: Math.min(asked.at, total - 1),
     playing: false,
     over: false,
     fade: false,
@@ -254,6 +501,8 @@ function View({
   const words = useRef<HTMLDivElement>(null);
   const first = useRef<HTMLButtonElement>(null);
   const teller = useRef<ReturnType<typeof turning>>(null);
+  /** Where the teller is, a drawing ahead of `now`. */
+  const place = useRef(now.at);
   /**
    * The finger or key whose own click is not meant: it lit the page, or has done its part. Any other
    * click counts, such as a screen reader's, which comes with neither finger nor key.
@@ -262,17 +511,28 @@ function View({
   const from = useRef<{ x: number; y: number; at: number } | null>(null);
   const owed = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  const part = parts[now.at] ?? parts[parts.length - 1];
-  const last = now.at >= parts.length - 1;
-  const following = parts[now.at + 1]?.picture;
+  const part = parts[now.at - start] ?? parts[parts.length - 1];
+  const last = now.at >= total - 1;
+  const following = parts[now.at - start + 1]?.picture;
+  const has = useEffectEvent((at: number) => {
+    const there = parts[at - start] !== undefined;
+    // Held up by one that has not come: it is asked for again.
+    const here = parts[place.current - start];
+    if (!there && here) onShown(place.current, here.id);
+    return there;
+  });
 
   const begin = useEffectEvent(() =>
     turning({
-      count: parts.length,
+      count: total,
       at: now.at,
+      has: (at) => has(at),
       seconds: pace,
       askForScreen: awake && "wakeLock" in navigator ? askForScreen : null,
-      changed: setNow,
+      changed: (next) => {
+        place.current = next.at;
+        setNow(next);
+      },
     }),
   );
   useEffect(() => {
@@ -307,28 +567,41 @@ function View({
     };
   }, []);
 
-  // The address names another part: Back, Forward or a link.
-  useEffect(() => teller.current?.show(asked.at), [asked]);
-
   // The parts may be read again meanwhile: the view stays on the one shown, wherever it stands now.
-  const held = useRef(parts.map((p) => p.id));
+  // Unless another is asked for: by the address (Back, Forward or a link), or from the first again.
+  const held = useRef({ ids: parts.map((p) => p.id), start });
+  const answered = useRef(asked);
   const recount = useEffectEvent(() => {
-    const id = held.current[now.at];
-    held.current = parts.map((p) => p.id);
-    const at = held.current.findIndex((p) => p === id);
-    teller.current?.recount(parts.length, at < 0 ? Math.min(now.at, parts.length - 1) : at);
+    const id = held.current.ids[place.current - held.current.start];
+    held.current = { ids: parts.map((p) => p.id), start };
+    if (answered.current !== asked) {
+      answered.current = asked;
+      teller.current?.recount(total, place.current);
+      teller.current?.show(asked.at);
+      if (asked.play) teller.current?.play();
+      return;
+    }
+    const at = held.current.ids.findIndex((p) => p === id);
+    const nearest = Math.max(start, Math.min(place.current, start + parts.length - 1));
+    teller.current?.recount(total, at < 0 ? nearest : start + at);
   });
+  // Before anything is drawn: other parts at the old place would be another part.
   // biome-ignore lint/correctness/useExhaustiveDependencies: other parts are why it counts again
-  useEffect(() => recount(), [parts]);
+  useLayoutEffect(() => recount(), [parts, asked]);
 
-  const before = useRef(now.at);
+  const id = part?.id;
+  const before = useRef({ id, at: now.at });
+  const tell = useEffectEvent(() => id !== undefined && onShown(now.at, id));
   // A text starts at its top, however far the one before was scrolled.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the part's place, or another part
   useLayoutEffect(() => {
-    if (now.at === before.current) return;
-    before.current = now.at;
-    words.current?.scrollTo(0, 0);
-    address(now.at);
-  }, [now.at]);
+    const { current } = before;
+    if (now.at !== place.current) return;
+    if (id === current.id && now.at === current.at) return;
+    if (id !== current.id) words.current?.scrollTo(0, 0);
+    before.current = { id, at: now.at };
+    tell();
+  }, [id, now.at, parts]);
 
   // The next picture, so that it is there at the turn.
   useEffect(() => {
@@ -347,7 +620,11 @@ function View({
   const goFull = () => {
     if (full === "off") screen.current?.requestFullscreen().catch(() => {});
   };
-  const playOrPause = () => (now.playing ? teller.current?.pause() : teller.current?.play());
+  const playOrPause = () => {
+    if (now.playing) teller.current?.pause();
+    else if (now.over && start > 0) onAgain?.();
+    else teller.current?.play();
+  };
   /** Forward is to the left where the text is written from right to left. */
   const mirrored = () =>
     dialog.current !== null && getComputedStyle(dialog.current).direction === "rtl";
@@ -433,7 +710,8 @@ function View({
   };
 
   if (!part) return null;
-  const { picture, text } = part;
+  const { name, picture, text } = part;
+  const worded = Boolean(name || text);
   const icon = "rtl:-scale-x-100";
   return (
     <dialog
@@ -489,12 +767,12 @@ function View({
             key={part.id}
             className={cn(
               "flex h-full flex-col items-center justify-center gap-4 transition-opacity duration-(--motion-slow) starting:opacity-0",
-              picture && text && "lg:flex-row lg:gap-10",
+              picture && worded && "lg:flex-row lg:gap-10",
             )}
           >
-            <p className="sr-only">{w.partOf(now.at + 1, parts.length)}</p>
+            <p className="sr-only">{w.partOf(now.at + 1, total)}</p>
             {picture && (
-              <div className={cn("flex justify-center", text && "lg:flex-3")}>
+              <div className={cn("flex justify-center", worded && "lg:flex-3")}>
                 <AiMarked generated={picture.generated} kind={picture.kind} full className="w-fit">
                   <img
                     src={picture.src}
@@ -503,13 +781,13 @@ function View({
                     alt={picture.alt}
                     className={cn(
                       "max-w-full rounded-md object-contain lg:max-h-[calc(100dvh-10rem)]",
-                      text ? "max-h-[45dvh]" : "max-h-[calc(100dvh-12rem)]",
+                      worded ? "max-h-[45dvh]" : "max-h-[calc(100dvh-12rem)]",
                     )}
                   />
                 </AiMarked>
               </div>
             )}
-            {text && (
+            {worded && (
               <div
                 ref={words}
                 data-part="words"
@@ -518,7 +796,8 @@ function View({
                   picture && "lg:flex-2",
                 )}
               >
-                {shown ? shown({ text }) : <p className="whitespace-pre-wrap">{text}</p>}
+                {name && <h2 className={cn("font-semibold", text && "mb-3")}>{name}</h2>}
+                {text && (shown ? shown({ text }) : <p className="whitespace-pre-wrap">{text}</p>)}
               </div>
             )}
           </div>
@@ -536,7 +815,7 @@ function View({
               <ChevronLeft aria-hidden className={icon} />
             </button>
             <span aria-hidden className="min-w-16 text-center text-sm text-muted-foreground">
-              {w.partOf(now.at + 1, parts.length)}
+              {w.partOf(now.at + 1, total)}
             </span>
             <button
               ref={timed ? undefined : first}

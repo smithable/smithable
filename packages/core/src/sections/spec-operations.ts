@@ -2,34 +2,57 @@ import { parseDocument } from "yaml";
 import { COMPANIONS } from "../companion.js";
 import type { YamlValue } from "../edit.js";
 import { type SpecIR, storageOf } from "../ir.js";
-import { type AnyOperation, type Effect, type Operation, OperationError } from "../operation.js";
+import {
+  type AnyOperation,
+  convertsField,
+  type Effect,
+  type Operation,
+  OperationError,
+} from "../operation.js";
+import type { SpecPlugin } from "../plugin.js";
 import { validateSpec } from "../spec.js";
 
+/** The spec a text holds, or nothing when it has errors (which the operation's checks then say). */
+const readSpec = (text: string, plugins?: SpecPlugin[]): SpecIR | undefined =>
+  validateSpec({ path: "smithable.yml", text }, plugins ? { plugins } : {}).ir;
+
 /**
- * Stored fields the edited text no longer has: their data would be lost. `validated` is the
- * edited spec as read with the project's plugins, when the caller has it.
+ * What the edited spec does to the records, as the effects its own operations would give: a stored
+ * field gone (removeField), a field of another type or with other choices (changeField), a trash
+ * turned off (setTrash). So the same questions and refusals follow, and the same files.
  */
-function removedFields(before: SpecIR, text: string, validated?: SpecIR): Effect[] {
-  const after = validated ?? validateSpec({ path: "smithable.yml", text }).ir;
+function editEffects(before: SpecIR, after: SpecIR | undefined): Effect[] {
   if (!after) return [];
-  return before.models.flatMap((model) =>
-    model.fields
+  return before.models.flatMap((model): Effect[] => {
+    const now = after.models.find((m) => m.name === model.name);
+    const fields = model.fields
       .filter((f) => storageOf(f) !== "none")
-      .filter(
-        (f) =>
-          !after.models.find((m) => m.name === model.name)?.fields.some((g) => g.name === f.name),
-      )
-      .map(
-        (f) =>
-          ({
-            kind: "remove-field",
-            model: model.name,
-            field: f.name,
-            storage: storageOf(f),
-          }) as const,
-      ),
-  );
+      .flatMap((f): Effect[] => {
+        const names = { model: model.name, field: f.name };
+        const type = now?.fields.find((g) => g.name === f.name)?.type;
+        if (!type) return [{ kind: "remove-field", ...names, storage: storageOf(f) }];
+        if (JSON.stringify(type) === JSON.stringify(f.type)) return [];
+        return [
+          {
+            kind: "change-field",
+            ...names,
+            choices: type.kind === "choice" ? type.values : [],
+            picture:
+              type.kind === "scalar" && (type.name === "picture" || type.name === "pictures"),
+          },
+        ];
+      });
+    return now && model.trash && !now.trash
+      ? [...fields, { kind: "remove-trash", model: model.name }]
+      : fields;
+  });
 }
+
+/** Whether an edit loses data: any of those effects, but a change of choices within the type. */
+const losesData = (before: SpecIR, after: SpecIR | undefined): boolean =>
+  editEffects(before, after).some(
+    (e) => e.kind !== "change-field" || convertsField(e, before, after),
+  );
 
 /** The files an edited text may replace, by the editor that holds each. */
 export const EDITABLE_FILES = {
@@ -89,13 +112,12 @@ const editSpec: Operation<{
       : `Edit ${file ?? "smithable.yml"}`,
   destructive: ({ text, file, path, value }, ir, after) =>
     (file ?? "smithable.yml") === "smithable.yml" &&
-    // A stored field lost either way, the whole text or one part (a model's fields set anew),
-    // asks for confirmation.
+    // Data lost either way, the whole text or one part (a model's fields set anew), asks.
     (path
       ? after
-        ? removedFields(ir, "", after).length > 0
+        ? losesData(ir, after)
         : path[0] === "models" && value === null
-      : text !== undefined && removedFields(ir, text, after).length > 0),
+      : text !== undefined && losesData(ir, after ?? readSpec(text))),
   apply(editors, { text, file = "smithable.yml", path, value }, ir) {
     if (path) {
       // A form that forgot the value must not delete: null says so.
@@ -129,8 +151,9 @@ const editSpec: Operation<{
           throw new OperationError(`${parent.join(".")} is a value, not a part with keys.`);
         editor.add(parent, key, value as YamlValue);
       }
-      // A stored field lost with the part is a migration's, as with the whole text.
-      return file === "smithable.yml" ? removedFields(ir, editors.spec.text) : [];
+      return file === "smithable.yml"
+        ? editEffects(ir, readSpec(editors.spec.text, editors.plugins))
+        : [];
     }
     if (text === undefined)
       throw new OperationError("editSpec needs the file's text, or a path and its value.");
@@ -139,7 +162,7 @@ const editSpec: Operation<{
       throw new OperationError(`The YAML is not valid: ${doc.errors[0]?.message.split("\n")[0]}`);
     if (file === "smithable.yml") {
       editors.spec.replaceAll(text);
-      return removedFields(ir, text);
+      return editEffects(ir, readSpec(text, editors.plugins));
     }
     const editor = editors[EDITABLE_FILES[file]];
     if (!editor)

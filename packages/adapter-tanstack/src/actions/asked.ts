@@ -1,6 +1,7 @@
 // A standard action's condition, and the values it asks for: their keys and their choices.
 
 import { type FieldIR, type SpecIR, type StandardActionIR, USER_MODEL } from "@smithable/core";
+import { wantedCode } from "../data/helpers.js";
 import { dataKey, modelNamed, names, type Texts } from "../shared.js";
 
 /** The stored keys an action's condition reads (a reference by its key, assigneeId). */
@@ -29,14 +30,9 @@ export function fitsCode(action: StandardActionIR, ir: SpecIR): string {
       if (wanted === "ME()") return `viewer != null && row.${key} === viewer.id`;
       return `(viewer == null || row.${key} !== viewer.id)`;
     }
-    return typeof wanted === "boolean"
-      ? // A boolean either way: true only when it is yes; no (or empty) when it is not.
-        wanted
-        ? `row.${field} === true`
-        : `!row.${field}`
-      : Array.isArray(wanted)
-        ? `${JSON.stringify(wanted)}.includes(String(row.${field}))`
-        : `row.${field} === ${JSON.stringify(wanted)}`;
+    return Array.isArray(wanted)
+      ? `${JSON.stringify(wanted)}.includes(String(row.${field}${wanted.includes("") ? ' ?? ""' : ""}))`
+      : wantedCode(`row.${field}`, wanted);
   });
   return tests.length ? tests.join(" && ") : "true";
 }
@@ -63,6 +59,10 @@ export function askedFields(
     ),
   ];
 }
+
+/** Whether a timer runs the action, which then has nobody to ask: it is given null for the asked values. */
+export const timed = (action: StandardActionIR, ir: SpecIR) =>
+  ir.timers.some((timer) => timer.run === action.name);
 
 /**
  * The asked values under the keys their forms and schemas use: a reference's is its stored key

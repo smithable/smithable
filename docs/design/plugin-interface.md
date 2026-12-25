@@ -1,6 +1,6 @@
 # The plugin and companion interface (design)
 
-Status: 2026-12-23, checked against the code. There are **two tiers** with different interfaces: built-in sections register `SpecSection` objects (`SECTIONS` in `packages/core/src/spec.ts`), project plugins are `SpecPlugin` objects (`packages/core/src/plugin.ts`). One interface for both is **not built**. Of §4, parts of steps 1–5 and 7 and step 6 are built, mostly in other shapes than first designed; each part below says what is there and what is not built. The decision this design prepares: how built-in features, companion files, page patterns and project plugins register through one interface, so that the public plugin API is "publish what we already use" (ARCHITECTURE §5.1) and a new page pattern or section kind touches one module in core and one in the adapter instead of about eight places.
+Status: 2026-12-24, checked against the code. There are **two tiers** with different interfaces: built-in sections register `SpecSection` objects (`SECTIONS` in `packages/core/src/spec.ts`), project plugins are `SpecPlugin` objects (`packages/core/src/plugin.ts`). One interface for both is **not built**. Of §4, parts of steps 1–5 and 7 and step 6 are built, mostly in other shapes than first designed; each part below says what is there and what is not built. The decision this design prepares: how built-in features, companion files, page patterns and project plugins register through one interface, so that the public plugin API is "publish what we already use" (ARCHITECTURE §5.1) and a new page pattern or section kind touches one module in core and one in the adapter instead of about eight places.
 
 A host never injects a plugin: the CLI and Studio load what the project declares (`smithable validate` also what it is asked to), and hosted workspaces load none.
 
@@ -88,6 +88,7 @@ export interface SpecPlugin {
   patch?(value): Patch[];                                        // additions to existing entries
   generate?(value, ir): { path: string; content: string }[];
   operations?: AnyOperation[];
+  follow?(value, effect: PluginEffect): { value; note?: string } | { refusal: string } | undefined;
   summarize?(value): string[];
 }
 export type Patch =
@@ -99,6 +100,8 @@ export type Patch =
 Not built: the patch kinds `public` and `text`; keys on models and pages (a plugin has one top-level key); a `hooks` member (§3.6 uses a generated file instead).
 
 Each plugin's patches are applied to the document after its `expand`: a missing target or a clash is an error at the plugin's section, and a patch only adds. That is what makes a taught plugin safe to regenerate without AI.
+
+`follow` keeps the section in step with a rename or a removal elsewhere, as a built-in section's does, but it is given its own value and a list of effects of its own (`PluginEffect`), not an editor or the IR. `runOperation` calls it after the built-in sections and before the companions. What it is held to is in [plugin-version-and-follow.md](plugin-version-and-follow.md) §3.
 
 The module imports nothing, so it exports either the plugin or a factory that receives a small API (`PluginApi`: `OperationError`, `didYouMean`, `identifier`, `kebab`, `refTo`):
 
@@ -141,6 +144,6 @@ Each step is one change with a guard that must be green before and after. The gu
 
 ## 6. Open questions
 
-- Plugin versioning: the version of the interface a plugin is made for, and a `follow` for plugins, are designed in [plugin-version-and-follow.md](plugin-version-and-follow.md). The version (`for`) is built, `follow` is not. The version of the plugin itself: a taught plugin is pinned by its file in the project; an npm plugin would need `smithable.lock` to record its version. Later.
+- Plugin versioning: the version of the interface a plugin is made for, and a `follow` for plugins, are built as designed in [plugin-version-and-follow.md](plugin-version-and-follow.md). The version of the plugin itself: a taught plugin is pinned by its file in the project; an npm plugin would need `smithable.lock` to record its version. Later.
 - Should `PageIR.pattern` become `{ kind: string; [key: string]: unknown }` for plugin patterns, or stay a closed union with a registry for behaviour? Leaning: closed union until a plugin pattern exists.
 - Hooks in the preview: `daily` needs a scheduler in the dev server. A "run now" button in Studio may be enough; not built.

@@ -9,13 +9,13 @@ import { createDecipheriv, createECDH, createHash, createHmac, hkdfSync } from "
 import {
   appendFileSync,
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
-  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -47,6 +47,7 @@ import { APP_OFFSETS, APP_PORT, checkPorts, claimPort, devServerArgs } from "./p
 import { checkSignInButtons } from "./sign-in-checks.mjs";
 import { commitIn } from "./test-apps-commit.mjs";
 import { networkOnly, RETRIED, retriedNote } from "./test-apps-first-load.mjs";
+import { sweepKeptApps } from "./test-apps-sweep.mjs";
 import { upgradeFlow } from "./upgrade-flow.mjs";
 import { walkRecord } from "./walk-record.mjs";
 import { focusOn, wholeInWindow } from "./whole-in-window.mjs";
@@ -74,14 +75,7 @@ process.env.INCOMING_THREADS_SECRET = "threads-secret";
 process.env.INCOMING_THREADS_ADDRESS = "help@studio.example";
 /** Apps under test; removed at the end, kept for inspection only with SMITHABLE_KEEP_FAILED=1. */
 const dirs = [];
-// Apps kept by failed runs, once a day old: each failure keeps its app to look at, and they add up.
-for (const entry of readdirSync(tmpdir()).filter((e) => /^smithable-/.test(e))) {
-  const path = join(tmpdir(), entry);
-  try {
-    if (Date.now() - statSync(path).mtimeMs > 86400_000)
-      rmSync(path, { recursive: true, force: true });
-  } catch {}
-}
+sweepKeptApps();
 
 function step(name, fn) {
   try {
@@ -2521,7 +2515,7 @@ async function barbersFlow(dir, base) {
       throw new Error("the shop's map should show the area without publishing a street address");
     const shopPage = await shop.newPage();
     await signInAs(shopPage, base, "admin");
-    const streaming = shopPage.waitForResponse((r) => new URL(r.url()).pathname === "/events", {
+    const streaming = shopPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/live", {
       timeout: 20000 * P,
     });
     await open(shopPage, `${base}/appointments`);
@@ -2818,6 +2812,49 @@ async function supportFlow(dir, base) {
     await works.first().waitFor({ timeout: 10000 * P });
     if ((await works.count()) !== 1)
       throw new Error(`the reply is in the conversation ${await works.count()} times`);
+    // Removing an agent: an open case may lose its assignee, a closed one needs somebody.
+    await signInAs(page, base, "agent");
+    await signInAs(page, base, "admin");
+    const [agent] = query(dir, "select id from user where name = 'Dev agent'");
+    const removing = page.getByRole("dialog");
+    const removeUser = removing.getByRole("button", { name: "Remove user" });
+    const assigned = async (status) => {
+      write(dir, `update support_cases set assignee_id = null where assignee_id = '${agent.id}'`);
+      write(
+        dir,
+        `update support_cases set status = '${status}', assignee_id = '${agent.id}' where id = ${id}`,
+      );
+      await open(page, `${base}/team`);
+      await page
+        .locator("tr", { hasText: "Dev agent" })
+        .getByRole("button", { name: "Remove" })
+        .filter({ visible: true })
+        .click();
+      await removing.getByText("1 case has Dev agent as assignee.").waitFor();
+    };
+    const waits = removing.getByText("Choose who takes these over, then remove.");
+    await assigned("open");
+    if ((await removeUser.isDisabled()) || (await waits.isVisible()))
+      throw new Error("removing an agent waits for someone to take an open case");
+    await assigned("closed");
+    if (!(await removeUser.isDisabled()) || !(await waits.isVisible()))
+      throw new Error("removing an agent does not wait for someone to take a closed case");
+    await removing
+      .getByRole("combobox", { name: "Give them to" })
+      .selectOption({ label: "Dev admin" });
+    await removeUser.click();
+    await page
+      .locator("tr", { hasText: "Dev agent" })
+      .waitFor({ state: "detached", timeout: 10000 * P });
+    const [taken] = query(
+      dir,
+      `select c.status, u.name from support_cases c left join user u on u.id = c.assignee_id where c.id = ${id}`,
+    );
+    if (taken.status !== "closed" || taken.name !== "Dev admin")
+      throw new Error(`the closed case after its agent was removed: ${JSON.stringify(taken)}`);
+    console.log(
+      "  ✓ support: removing an agent waits for someone to take their closed case, not an open one, and the case is theirs",
+    );
     console.log(
       "  ✓ support: a mail becomes a case and is acknowledged with its number, its attachment read by an agent alone; a delivery again, or two at once, makes one case; an agent's reply from the conversation, which the case page leads with, reaches the customer alone, in the thread; the customer's answer joins the case, once",
     );
@@ -4493,6 +4530,33 @@ async function productionRefusalFlow(dir, port) {
 }
 
 /**
+ * The browser asks for the web app manifest as the visitor it is on. Without their cookie each page
+ * load would be a new visitor, and the address (an office's, a school's) refused after twenty.
+ */
+async function manifestAsVisitor(page, base) {
+  await open(page, base);
+  const cdp = await page.context().newCDPSession(page);
+  const manifests = new Set();
+  const cookies = new Map();
+  cdp.on("Network.requestWillBeSent", ({ requestId, request }) => {
+    if (request.url === `${base}/manifest.webmanifest`) manifests.add(requestId);
+  });
+  cdp.on("Network.requestWillBeSentExtraInfo", ({ requestId, headers }) =>
+    cookies.set(requestId, headers.Cookie ?? headers.cookie ?? ""),
+  );
+  await cdp.send("Network.enable");
+  const { url, data } = await cdp.send("Page.getAppManifest");
+  if (!url.endsWith("/manifest.webmanifest") || !JSON.parse(data || "{}").start_url)
+    throw new Error(`the manifest: ${url} ${data}`);
+  const sent = [...manifests].map((id) => cookies.get(id) ?? "");
+  if (!sent.length || !sent.every((cookie) => cookie.includes("demo_visitor=")))
+    throw new Error(
+      `the manifest is asked for without the visitor's cookie (${sent.length} asked)`,
+    );
+  await cdp.detach();
+}
+
+/**
  * A demo (DEMO_VISITORS=1) gives each visitor a copy of the app's data of their own
  * (src/kit/visitor.ts): what one visitor adds, another never sees, and the app's own data is left
  * as the seed made it.
@@ -4526,9 +4590,16 @@ async function demoVisitorsFlow(dir, port) {
     }
     if (!statuses.every((status) => status === 404))
       throw new Error(`the development door in a demo: ${statuses.join(", ")}`);
+    // The proof a phone reads for the app's Android project: JSON, at its address, no redirect.
+    const proof = await fetch(`${base}/.well-known/assetlinks.json`, { redirect: "manual" });
+    const type = proof.headers.get("content-type") ?? "";
+    const [said] = proof.status === 200 ? await proof.json() : [];
+    if (!type.startsWith("application/json") || said?.target.package_name !== "com.example.crm")
+      throw new Error(`assetlinks.json: ${proof.status} ${type}`);
     const visitor = async () =>
       (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
     const [a, b] = [await visitor(), await visitor()];
+    await manifestAsVisitor(a, base);
     await signInAs(a, base, "admin");
     await open(a, `${base}/customers/new`);
     await a.getByRole("textbox", { name: "Name *" }).fill("Visitor A Ltd");
@@ -4774,6 +4845,106 @@ async function reviewFlow(dir, base) {
   }
 }
 
+/**
+ * What the kit keeps about a record goes by its kind's and its field's name, so a rename carries it
+ * along: an item's photo that waits for its review still waits, and is in the queue, once the item
+ * is a lot and its photos are pictures. An app renamed before renames did that gets the same from
+ * its next upgrade.
+ */
+async function renamedFlow(dir, port) {
+  const id = query(dir, "select id from items where title = 'Reviewed lamp'")[0].id;
+  const reviews = () =>
+    query(
+      dir,
+      `select model, field, state from file_reviews where record_id = ${id} and state = 'pending'`,
+    );
+  /** Asked of the app itself: the photo's answer to a visitor, waiting and then approved. */
+  const waits = async () => {
+    const stop = await serve(dir, port + APP_PORT.dev, "dev", { DEV_DOOR_SECRET: DOOR_SECRET });
+    const browser = await chromium.launch();
+    try {
+      const base = `http://localhost:${port + APP_PORT.dev}`;
+      const photo = async () => (await fetch(`${base}/files/lot/${id}/pictures/0`)).status;
+      const held = reviews();
+      if (JSON.stringify(held) !== '[{"model":"Lot","field":"pictures","state":"pending"}]')
+        throw new Error(`the kit's rows: ${JSON.stringify(held)}`);
+      if ((await photo()) !== 404) throw new Error(`a visitor's answer is ${await photo()}`);
+      const admin = await browser.newPage();
+      await signInAs(admin, base, "admin");
+      await open(admin, `${base}/review`);
+      await admin
+        .locator('[data-part="waiting"]', { hasText: "Reviewed lamp" })
+        .getByRole("button", { name: "Approve" })
+        .click();
+      await admin
+        .locator('[data-part="waiting"]', { hasText: "Reviewed lamp" })
+        .waitFor({ state: "detached", timeout: 10000 * P });
+      if ((await photo()) !== 200)
+        throw new Error(`once approved a visitor's answer is ${await photo()}`);
+    } finally {
+      await browser.close();
+      stop();
+    }
+  };
+  const wait = "state = 'pending', decided_at = null, decided_by = null";
+  const last = `id = (select max(id) from file_reviews where record_id = ${id})`;
+  await asyncStep(
+    "a renamed model's photo, its field renamed too, still waits for its review and is in the queue",
+    async () => {
+      write(dir, `update file_reviews set ${wait} where ${last}`);
+      for (const op of [
+        ["renameField", "Item", "photos", "pictures"],
+        ["renameModel", "Item", "Lot"],
+      ]) {
+        const done = smithable(dir, "op", ...op);
+        if (done.code !== 0) throw new Error(done.out);
+      }
+      await waits();
+    },
+  );
+  await asyncStep(
+    "an app renamed before renames carried the kit's rows gets them carried by its upgrade, once",
+    async () => {
+      // As those renames were written: the tables' own statements and the audit log's model.
+      const folder = join(dir, "drizzle");
+      const files = readdirSync(folder).filter((f) => f.endsWith(".sql"));
+      for (const file of files.slice(-2)) {
+        const sql = readFileSync(join(folder, file), "utf8");
+        const older = sql
+          .replace(/^-- The rows the app keeps about it follow\.\n/m, "")
+          .split("--> statement-breakpoint")
+          .filter(
+            (part) =>
+              !/^\s*(?:UPDATE|INSERT|DELETE)/.test(part) ||
+              (/SET `model` = 'Lot' WHERE `model` = 'Item'/.test(part) &&
+                part.includes("`audit_log`")),
+          )
+          .join("--> statement-breakpoint");
+        if (older === sql) throw new Error(`${file} carries nothing:\n${sql}`);
+        writeFileSync(join(folder, file), older);
+        const hash = (text) => createHash("sha256").update(text).digest("hex");
+        write(
+          dir,
+          `update __drizzle_migrations set hash = '${hash(older)}' where hash = '${hash(sql)}'`,
+        );
+      }
+      write(
+        dir,
+        `update file_reviews set ${wait} where ${last}; update file_reviews set model = 'Item', field = 'photos' where model = 'Lot'`,
+      );
+      ownEdits(dir);
+      const upgraded = smithable(dir, "upgrade");
+      if (upgraded.code !== 0 || !upgraded.out.includes("only adds")) throw new Error(upgraded.out);
+      const added = readdirSync(folder).filter((f) => f.endsWith(".sql") && !files.includes(f));
+      if (added.length !== 1) throw new Error(`the upgrade added ${added.join() || "nothing"}`);
+      // The app applies it as it starts.
+      await waits();
+      const again = smithable(dir, "upgrade");
+      if (again.code !== 0 || !again.out.includes("Already up to date")) throw new Error(again.out);
+    },
+  );
+}
+
 async function marketplaceFlow(dir, base) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
@@ -4931,7 +5102,7 @@ async function marketplaceFlow(dir, base) {
 
     await signInAs(page, base, "admin");
     await open(page, `${base}/?q=Test%20lamp`);
-    await page.getByRole("button", { name: "Test lamp" }).filter({ visible: true }).first().click();
+    await page.getByRole("link", { name: "Test lamp" }).filter({ visible: true }).first().click();
     await page.waitForURL(/\/\d+$/);
     const before = existsSync(outbox)
       ? readdirSync(outbox).filter((f) => !f.startsWith(".")).length
@@ -5122,6 +5293,31 @@ async function painterFlow(dir, base) {
         .first(),
     );
     await page.getByRole("button", { name: "Send enquiry", exact: true }).waitFor();
+
+    // Each job in the page as the server sends it is a link to its own, for whoever follows links
+    // (a search engine), and a click on one opens it without a new document (T5330).
+    const served = await (await fetch(`${base}/jobs`)).text();
+    const linked = (served.match(/<a\b[^>]*>/g) ?? [])
+      .filter((tag) => tag.includes('data-part="record-open"'))
+      .map((tag) => [
+        tag.match(/\bdata-record-id="(\d+)"/)?.[1],
+        tag.match(/\bhref="\/jobs\/(\d+)"/)?.[1],
+      ]);
+    const jobs = query(dir, "SELECT id FROM jobs ORDER BY id").map((job) => String(job.id));
+    const reached = [...new Set(linked.map(([, to]) => to))].sort((a, b) => a - b);
+    if (linked.some(([id, to]) => id !== to) || reached.join() !== jobs.join())
+      throw new Error(`/jobs is served with links to ${reached} for the jobs ${jobs}`);
+    await open(page, `${base}/jobs`);
+    await page.evaluate(() => {
+      window.sameDocument = true;
+    });
+    const job = page.locator('a[data-part="record-open"]:visible').first();
+    const [jobId, jobName] = [await job.getAttribute("data-record-id"), await job.innerText()];
+    await job.click();
+    await page.waitForURL(`${base}/jobs/${jobId}`);
+    await page.getByRole("heading", { name: jobName, exact: true }).first().waitFor();
+    if (!(await page.evaluate(() => window.sameDocument)))
+      throw new Error("a job's link loads a new document");
 
     // open: picture: a card's picture opens whole, steps to the next record's, and closes.
     await open(page, `${base}/jobs`);
@@ -10992,11 +11188,23 @@ function operationsFlow(dir) {
     const asked = smithable(dir, "undo");
     if (asked.code === 0 || !asked.out.includes("drops 1 record added")) throw new Error(asked.out);
     expectOk(smithable(dir, "undo", "--yes"));
-    if (JSON.stringify([list(), customers()]) !== JSON.stringify([listed, records]))
+    // The records as before the change; the list as before it, then the change's migration and the
+    // undo's, each once (a published app may have run the first).
+    const undone = list();
+    if (
+      JSON.stringify([undone.slice(0, listed.length), customers()]) !==
+      JSON.stringify([listed, records])
+    )
       throw new Error("Undo did not put the database back as it was before the change");
+    if (
+      undone.length !== listed.length + 2 ||
+      undone[listed.length].hash !== last ||
+      new Set(undone.map((m) => m.created_at)).size !== undone.length
+    )
+      throw new Error(`the migrations listed after the undo: ${JSON.stringify(undone)}`);
     // The change can be made again.
     expectOk(smithable(dir, "op", "addField", "Customer", "fax", "phone"));
-    if (list().length !== listed.length + 1) throw new Error(JSON.stringify(list()));
+    if (list().length !== undone.length + 1) throw new Error(JSON.stringify(list()));
     expectOk(smithable(dir, "undo", "--yes"));
   });
   step("op addField keeps existing rows and adds the column", () => {
@@ -11840,6 +12048,17 @@ for (const [index, example] of examples.entries()) {
             throw new Error("the undo left the Swedish words");
         },
       );
+    if (example === "crm")
+      step("smithable android writes its project, and the site's half of the proof", () => {
+        for (const [option, value] of [
+          ["--url", "https://crm.example.com"],
+          ["--fingerprint", Array(32).fill("AB").join(":")],
+        ]) {
+          const { code, out } = smithable(dir, "android", option, value);
+          if (code !== 0) throw new Error(out);
+        }
+        rmSync(join(dir, "android"), { recursive: true });
+      });
     step("builds, and the production build contains no preview-editor markers", () => {
       run("pnpm", ["build"], dir);
       const found = spawnSync("grep", ["-rl", "data-sm-\\|smithable-editor", "dist"], {
@@ -11865,6 +12084,25 @@ for (const [index, example] of examples.entries()) {
         if (found.length) throw new Error(`a font as data in ${found.join(", ")}`);
       },
     );
+    step("the production build carries the validation library's messages in English only", () => {
+      // Each other language is known by its longest quoted text, as the library's own file has it.
+      const locales = join(dir, "node_modules/zod/v4/locales");
+      const texts = readdirSync(locales)
+        .filter((file) => /^[\w-]+\.js$/.test(file) && !/^(en|index)\.js$/.test(file))
+        .map((file) => {
+          const quoted = readFileSync(join(locales, file), "utf8").match(/"[^"\\\n]+"/g) ?? [];
+          const text = quoted.sort((a, b) => b.length - a.length)[0]?.slice(1, -1) ?? "";
+          return { file, text };
+        })
+        .filter(({ text }) => text.length > 11);
+      if (texts.length < 20) throw new Error(`only ${texts.length} languages to look for`);
+      const assets = join(dir, "dist/client/assets");
+      for (const asset of readdirSync(assets).filter((file) => file.endsWith(".js"))) {
+        const built = readFileSync(join(assets, asset), "utf8");
+        const found = texts.filter(({ text }) => built.includes(text)).map(({ file }) => file);
+        if (found.length) throw new Error(`${asset} has ${found.join(", ")}`);
+      }
+    });
     step("the production build carries no recorded sample picture that nothing in it names", () => {
       // Only pictures.json's samples may go; an app without that record keeps them all. The
       // examples have none, so the kiosk (whose /where page names one sample) gets the record
@@ -11966,7 +12204,7 @@ for (const [index, example] of examples.entries()) {
 
     if (example === "crm")
       await asyncStep(
-        "a demo (DEMO_VISITORS=1) gives each visitor a copy of the data of their own: one visitor's new customer, another never sees; its development door is shut (every /_dev/ path a 404)",
+        "a demo (DEMO_VISITORS=1) gives each visitor a copy of the data of their own: one visitor's new customer, another never sees; its development door is shut (every /_dev/ path a 404), the manifest is asked for as the visitor, and the Android proof is served as JSON",
         () => demoVisitorsFlow(dir, port + APP_PORT.demoVisitors),
       );
 
@@ -13105,6 +13343,42 @@ test("a key adding a posting names its poster, or is told to", async () => {
           }
         },
       );
+    // In a copy, which shares the packages: the app itself stays as the flows below expect it.
+    if (example === "support")
+      step(
+        "removing a member and merging records keep what a record requires as it is, in an app with a few kinds more",
+        () => {
+          const more = `${dir}-members`;
+          const own = join(repo, "scripts/fixtures/members-and-merge");
+          try {
+            cpSync(dir, more, {
+              recursive: true,
+              filter: (path) =>
+                !["node_modules", "data", ".git"].some((n) => path === join(dir, n)),
+            });
+            symlinkSync(join(dir, "node_modules"), join(more, "node_modules"));
+            const spec = join(more, "smithable.yml");
+            const kinds = readFileSync(join(own, "models.yml"), "utf8");
+            const asked = readFileSync(spec, "utf8")
+              .replace(/^models:\n/m, () => `models:\n${kinds}`)
+              .replace(
+                /^pages:\n/m,
+                "pages:\n  folders: { crud: Folder }\n  desks: { crud: Desk }\n  bills: { crud: Bill }\n",
+              )
+              .replace(/^actions:\n/m, "actions:\n  join: { merge: Folder }\n");
+            writeFileSync(spec, asked);
+            run("node", [cli, "generate", more], repo);
+            cpSync(
+              join(own, "members-and-merge.app-test.ts"),
+              join(more, "src/generated/members-and-merge.test.ts"),
+            );
+            run("pnpm", ["typecheck"], more);
+            run("pnpm", ["exec", "vitest", "run", "src/generated/members-and-merge.test.ts"], more);
+          } finally {
+            rmSync(more, { recursive: true, force: true });
+          }
+        },
+      );
     if (example === "records")
       step("an API in an app without a users page type-checks", () => {
         const done = smithable(dir, "op", "setApi", "all");
@@ -13349,6 +13623,7 @@ test("the session cookie's name and attributes", async () => {
       const out = run("node", [cli, "generate", dir], repo);
       if (!out.includes("(0 changed, 0 removed)")) throw new Error(out);
     });
+    if (example === "marketplace") await renamedFlow(dir, port);
     if (example === "booking") await teachFlow(dir);
     if (example === "crm") {
       await mcpFlow(dir);
@@ -13492,7 +13767,7 @@ async function teachFlow(dir) {
   const specPath = join(dir, "smithable.yml");
   writeFileSync(
     specPath,
-    `${readFileSync(specPath, "utf8")}\nnewsletter:\n  from: hello@stillwater.ax\n  lists: [classes, offers]\n`,
+    `${readFileSync(specPath, "utf8")}\nnewsletter:\n  from: hello@stillwater.ax\n  lists: [classes, offers]\n  sends: Post # what goes out\n`,
   );
   // A person edits the spec and commits, as in any project under Git.
   if (spawnSync("git", ["rev-parse"], { cwd: dir }).status !== 0) run("git", ["init", "-q"], dir);

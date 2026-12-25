@@ -230,8 +230,20 @@ export const w = {
   showHidden: "Show me what is not on show",
   showHiddenHint:
     "Pages also show the records you may change that are waiting or ended, each marked.",
-  inTrash: (at: string, by: string | null, until: string) =>
-    `In the trash since ${at}${by ? `, deleted by ${by}` : ""}. It is removed for good on ${until}.`,
+  inTrash: (
+    at: string,
+    by: string | null,
+    until: string,
+    heldBy?: string | null,
+    withTitle?: string | null,
+  ) =>
+    `In the trash since ${at}${by ? `, deleted by ${by}` : ""}. ${
+      withTitle
+        ? `It is removed for good together with “${withTitle}”.`
+        : heldBy
+          ? `It stays here for as long as it is needed by ${heldBy}.`
+          : `It is removed for good on ${until}.`
+    }`,
   invitationExpired: "Invitation expired",
   invitationLinkCopied: "Invitation link copied.",
   invitations: "invitations",
@@ -318,6 +330,8 @@ export const w = {
   /** A root with members in the trash: "and 15 records". */
   andRecords: (n: number) => `and ${n} ${n === 1 ? "record" : "records"}`,
   togetherColumn: "Together",
+  heldByColumn: "Needed by",
+  trashHeld: "A record that another one needs stays here longer, until that changes.",
   restoreRootFirst: (label: string, title: string) =>
     `Restore the ${label.toLowerCase()} “${title}” first: this record went to the trash with it.`,
   noRightToDelete: (label: string) =>
@@ -476,6 +490,8 @@ export const w = {
   noCallsYet: "No calls yet.",
   /** A target of outgoing calls with no address or secret set: its line, and how many wait. */
   callsWaitForAddress: "has calls waiting: no address and secret are set for them",
+  /** A mail for a role no user has yet: its line in the activity log. */
+  mailToNobody: "mail not sent: nobody has the role it is for",
   callsWaiting: (n: number) =>
     `${n} ${n === 1 ? "call waits" : "calls wait"} for an address and secret to be set.`,
   sentTo: "Sent to",

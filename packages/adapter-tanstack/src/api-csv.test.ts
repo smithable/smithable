@@ -5,8 +5,11 @@ import {
   validateAuth,
   validateSpec,
 } from "@smithable/core";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { generateApp } from "./generate.js";
+
+// csv-read.ts is core's csv.ts, copied into each app (scripts/embed.mjs).
+vi.mock("./csv-read", () => import("../../core/src/csv.js"));
 
 // A list as CSV through the API stops at 10,000 records, and says so (T5004).
 const ir = validateSpec({

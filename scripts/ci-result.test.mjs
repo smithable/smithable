@@ -1,3 +1,4 @@
+// Run by hand: pnpm test:ci-result, as no workflow uses scripts/ci-result.sh yet (docs/ci.md).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";

@@ -176,7 +176,7 @@ export const setAssistantTexts: Operation<{
 export const setBusiness: Operation<BusinessTexts> = {
   name: "setBusiness",
   summary:
-    "Set the firm's own details in one place: name, address, phone, email, hours. Contact sections, a footer's line and the privacy page show them where they say none of their own; \"\" takes one away. It never changes who gets the app's mail.",
+    "Set the firm's own details in one place: name, address, phone, email, hours. Contact sections, a footer's line and the privacy page show them where they say none of their own (a section's own text, e.g. pages.home.contact.phone, wins: setText \"\" on it shows the firm's); \"\" takes one away. It never changes who gets the app's mail.",
   schema: {
     type: "object",
     additionalProperties: false,
@@ -194,7 +194,7 @@ export const setBusiness: Operation<BusinessTexts> = {
       .map((k) => (args[k]?.trim() ? `${k} "${args[k]?.trim()}"` : `no ${k}`))
       .join(", ")}`,
   destructive: () => false,
-  apply({ content }, args) {
+  apply({ content }, args, ir) {
     const given = BUSINESS_TEXTS.filter((k) => args[k] !== undefined);
     if (!given.length)
       throw new OperationError("Give one of name, address, phone, email or hours.");
@@ -203,7 +203,23 @@ export const setBusiness: Operation<BusinessTexts> = {
       if (text) put(content, ["business", key], text);
       else if (content.has(["business", key])) content.removeAndPrune(["business", key], 0);
     }
-    return [];
+    // A contact section's own text wins, so the new one is not shown there. Said, never cleared
+    // here: it may be another office's.
+    const kept = ir.pages.flatMap((page) =>
+      page.sections
+        .filter((section) => section.kind === "contact")
+        .flatMap(({ name }) =>
+          given.flatMap((key) => {
+            const path = ["pages", page.id, name, key];
+            const own = content.get(path);
+            const text = (args[key] as string).trim();
+            return typeof own === "string" && own.trim() && text && own.trim() !== text
+              ? [`${path.join(".")} keeps its own "${own.trim()}"`]
+              : [];
+          }),
+        ),
+    );
+    return kept.length ? [{ note: `not shown everywhere: ${kept.join(", ")}` }] : [];
   },
 };
 

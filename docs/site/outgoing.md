@@ -17,7 +17,7 @@ outgoing:
 - **`fields`** (optional, for `<Model> changed`): only a change of one of these fields counts. `fields: [startsAt]` tells people when a class moves, not when its description is edited.
 - **`recipient`** can be:
   - `owner`;
-  - a role (every user who has it);
+  - a role (every user who has it; while nobody has it, as before the first sign-in, the mail is not sent, now or later, and Activity has a line that says so);
   - an `email` field of the record, or one a reference away (`customer.email`);
   - a field that refers to a user;
   - a list field of the record, followed by the owner or an email field of each record in it: `bookings.owner` mails everyone who booked the class, each person once.

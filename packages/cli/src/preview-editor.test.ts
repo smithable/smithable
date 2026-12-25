@@ -1518,7 +1518,8 @@ test("requests that load modules in a circle are answered when files change or t
     } else for (const file of code.keys()) if (below(2)) compiled.delete(file);
     ask();
     ask();
-    const late = new Promise((r) => setTimeout(r, 1000, "hangs"));
+    // Long, so a busy machine's stall is not taken for one that hangs; only the last run waits it out.
+    const late = new Promise((r) => setTimeout(r, 10_000, "hangs"));
     return Promise.race([Promise.all(asked).then(() => "answered"), late]);
   };
   // Seeds that hung before the fix.

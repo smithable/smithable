@@ -64,6 +64,7 @@ import {
 } from "./occupies.js";
 import { OUTGOING_IMPORT, toldAbout } from "./outgoing.js";
 import { documentReads } from "./pages/document.js";
+import { sortedByName } from "./pages/reading.js";
 import { describeCode, payToCreate } from "./payments.js";
 import {
   addable,
@@ -113,9 +114,15 @@ export { trashModule } from "./data/trash-module.js";
 
 // The parts load after the modules above, which load in the order they always have: the adapter's
 // modules import one another, and a part loaded first would reach them in another order.
-import { rootInTrashFunction, TRASH_CONSTANTS, usedByFunction } from "./data/delete-together.js";
+import {
+  rootInTrashFunction,
+  TRASH_CONSTANTS,
+  trashRoots,
+  usedByFunction,
+} from "./data/delete-together.js";
 import { fieldUi, isMarkdown, refinement } from "./data/fields.js";
-import { firstPart, fits, namedThrough, withClause, wordFits } from "./data/helpers.js";
+import { firstPart, fits, namedThrough, wantedCode, withClause, wordFits } from "./data/helpers.js";
+import { neededWith, needsOf } from "./data/needed.js";
 import { lockOf, systemKeys, withoutSystem } from "./data/record-rules.js";
 import {
   cancelNames,
@@ -525,7 +532,7 @@ export const ${n.get} = createServerFn()
     // In the trash: its page shows it read-only, with when, by whom and Restore.
     if (!row) {
       const gone = await ${n.data}.trashed(viewer, id);
-      return gone && { row: gone.row, ${hasFavorites(model, ir, auth) ? "saved: false, " : ""}${model.review ? "review: [], " : ""}canWrite: false, canDelete: false,${closes || keeps ? " closed: false," : ""}${keeps ? " closedAt: null," : ""}${adds.length ? ` canAdd: { ${adds.map((a) => `${a.list.name}: false`).join(", ")} },` : ""} trashed: { at: gone.deletedAt, by: gone.by, until: gone.until } };
+      return gone && { row: gone.row, ${hasFavorites(model, ir, auth) ? "saved: false, " : ""}${model.review ? "review: [], " : ""}canWrite: false, canDelete: false,${closes || keeps ? " closed: false," : ""}${keeps ? " closedAt: null," : ""}${adds.length ? ` canAdd: { ${adds.map((a) => `${a.list.name}: false`).join(", ")} },` : ""} trashed: { at: gone.deletedAt, by: gone.by, until: gone.until${neededWith(ir, model).some((m) => m.trash) ? ", heldBy: gone.heldBy" : ""}${trashRoots(ir, model).some((r) => neededWith(ir, r).length > 0) ? ", withTitle: gone.withTitle" : ""} } };
     }`
         : ""
     }
@@ -815,6 +822,9 @@ export function dataModule(
   const articleDates = ir.pages.flatMap((p) =>
     p.pattern.kind === "articles" && p.pattern.model === model.name ? [p.pattern.date ?? ""] : [],
   );
+  const addressed = ir.pages.some(
+    (p) => p.pattern.kind === "articles" && p.pattern.model === model.name && p.pattern.address,
+  );
   // A settings or onboarding page shows the viewer's one record: it reads only that row.
   const single = ir.pages.some(
     (p) =>
@@ -968,11 +978,12 @@ export function dataModule(
     ...(model.trash ? ["desc", "isNotNull", "isNull"] : []),
     ...(model.window ? ["and", "gt", "isNull", "lte", "or", "sql"] : []),
     ...(holds.some((m) => m.trash) ? ["isNull"] : []),
+    ...(readsList(model, ir, ux) ? ["desc", "eq", "sql"] : []),
   ];
   const capacityCounted = capacity
     ? [
         `eq(${n.table}.${capacity.per}Id, values.${capacity.per}Id)`,
-        ...Object.entries(capacity.where ?? {}).map((entry) => fits(n.table, entry)),
+        ...Object.entries(capacity.where ?? {}).map((entry) => fits(n.table, entry, model)),
         // What is in the trash holds no place.
         ...(model.trash ? [`isNull(${n.table}.deletedAt)`] : []),
       ]
@@ -1124,17 +1135,7 @@ export function dataModule(
     labelledKinds.add(m);
     return names(m, t).ui;
   };
-  // The roots whose group this model is in: a member comes back with its root, not alone.
-  const roots = trashing
-    ? ir.models.filter((r) => {
-        const edges = trashGroup(ir, r.name);
-        return (
-          r.trash &&
-          edges.some((e) => e.model === model.name) &&
-          edges.every((e) => modelNamed(ir, e.model).trash)
-        );
-      })
-    : [];
+  const roots = trashRoots(ir, model);
   // The member modules this one calls: trashWith and restoreWith when the group goes together,
   // erase for the trashed members of a root removed for good. A root's module is never needed:
   // rootInTrash reads its table.
@@ -1155,6 +1156,9 @@ export function dataModule(
   const usedBy = group.length
     ? usedByFunction({ model, n, ir, group, members, loose, together, trashing, uiOf, anyOf })
     : "";
+  // What a record requires as it is now refuses the delete, of the record and of what goes with it.
+  const needed = neededWith(ir, model).filter((m) => m === model || (trashing && m.trash));
+  const rootNeeded = roots.some((r) => neededWith(ir, r).length > 0);
   // The records in the trash that point to the roots, through the group's chain of references.
   const pointsAt = (m: string, path: string[]): string =>
     anyOf(
@@ -1184,7 +1188,19 @@ export function dataModule(
   if (sequencePerOwner(model, auth)) drizzle.push("eq", "isNull");
   if (threadTarget?.trash) drizzle.push("isNull");
   if (reads) drizzle.push("count", "gt", "inArray", "isNotNull", "isNull", "ne", "or");
-  if (articleDates.length) drizzle.push("and", "eq", "gt", "isNotNull", "isNull", "lt", "or");
+  // A condition that wants no takes an empty yes/no too (wantedSql).
+  const wanted = [
+    ...Object.entries(access.read.where ?? {}).map((entry) => fits(n.table, entry, model)),
+    ...Object.entries(occ?.occupies.while ?? {}).map((entry) => fits(n.table, entry, model)),
+    ...[...(capacity ? [model] : []), ...holds].flatMap((m) =>
+      Object.entries(m.capacity?.where ?? {}).map((entry) => fits(tableRef(m), entry, m)),
+    ),
+  ];
+  if (wanted.some((c) => c.startsWith("or("))) drizzle.push("isNull", "or");
+  // What articleFunctions() reads: by number alone, or also by an address or a date.
+  if (articleDates.length) drizzle.push("eq", "gt");
+  if (addressed || articleDates.some(Boolean)) drizzle.push("isNull", "or");
+  if (articleDates.some(Boolean)) drizzle.push("isNotNull");
   if (group.length) drizzle.push("count");
   if ((group.length && [...members, ...loose].some((m) => m.trash)) || roots.length)
     drizzle.push("isNull");
@@ -1235,7 +1251,7 @@ export function dataModule(
   // A model a document reads is read at once on a connection given as well, so a sent copy is
   // read in its action's transaction with the same rules (record-documents.md §5).
   const read = documentReads(ir).has(model.name);
-  return `${HEADER}${importsFunction({ closes, model, n, signedIn, ir, t, sending, paged, drizzle, lined, referenced, composedRefs, mails, filteredBy, titleColumn, searched, nameSearch, pictures, singles, pictureLists, docSingles, docLists, capacity, payEntry, sends, trashing, occ, unmerge, others, labelledKinds, formulas, formulaDefaults, counted, sided: Boolean(sided) })}
+  return `${HEADER}${importsFunction({ closes, model, n, signedIn, ir, t, sending, paged, drizzle, lined, referenced, composedRefs, mails, filteredBy, titleColumn, searched, nameSearch, pictures, singles, pictureLists, docSingles, docLists, capacity, payEntry, sends, trashing, occ, unmerge, others, labelledKinds, formulas, formulaDefaults, counted, sided: Boolean(sided), needed, together, byName: hasListPage && listsByName(model, ir, ux) })}
 /** A transaction, as the write checks and the group's functions are called inside one. */
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 ${formulaDefaults.length ? formulaDefaultsFunction({ formulaDefaults }) : ""}${usedBy}${pointers.length ? missingReferenceFunction({ ir, pointers, label }) : ""}${roots.length ? rootInTrashFunction({ roots, t }) : ""}${unmerge}${occ ? occupiesHelpers(model, ir, occ) : ""}
@@ -1243,12 +1259,12 @@ ${reviewFunctions({ model, n, signedIn, appName: ir.app.name, veils, owner })}${
 ${ownedAuto ? shownToFunction({ n }) : ""}
 ${paged ? pagedConstants({ model, n, ir, t, stored }) : ""}
 ${ownersAndReferences({ model, n, signedIn, ir, t, ownerField, ownerRequired, ownerLabel, uploadFields, refs })}
-${trashing ? TRASH_CONSTANTS : ""}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined, signedIn })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ closes, keeps, model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, choiceDefaults, needs, namesComputed, ruled, holds, closedCheck, capacityCheck, deadlineOf, sided })}
+${trashing ? TRASH_CONSTANTS : ""}${refs.length || veils.length ? BY_PARTS : ""}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined, signedIn })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ closes, keeps, model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, choiceDefaults, needs, namesComputed, ruled, holds, closedCheck, capacityCheck, deadlineOf, sided })}
 ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
 ${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, args: listArguments(model, ir), ownedAuto, listWith, asListed })}${looks(ir) ? previewFunctions({ model, n, ownedAuto, veils }) : ""}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, hasOwner: signedIn, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
 ${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
 ${capped ? countFunction({ n }) : ""}${capacity && signedIn ? placesFunctions({ model, n, capacity, capacityCounted, capacityMax, deadlineOf }) : ""}${occ ? freeTimesMember(occ, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, owner, closes) : ""}${getFunctions({ model, n, signedIn, ir, t, auth, getWith, ownedAuto, shownOne, liveList, compute, veils })}
-${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, payEntry, insertAudited, pointers })}${updateFunction({ closes, keeps, model, n, signedIn, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ closes, model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures })}${
+${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, payEntry, insertAudited, pointers })}${updateFunction({ closes, keeps, model, n, signedIn, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ closes, model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures, needed })}${
   trashing
     ? trashFunctions({
         closes,
@@ -1271,6 +1287,9 @@ ${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedI
         group,
         members,
         eraseMembers,
+        needed,
+        rootNeeded,
+        pointsAt,
         pictures,
         asListed,
         shownOne,
@@ -1285,13 +1304,21 @@ ${referenced ? optionsFunctions({ model, n, ir, ux, titleColumn, lined }) : ""}$
 `;
 }
 
+/** byParts, for what a whole list is asked by id. */
+const BY_PARTS = `/** What \`read\` gives for all of \`ids\`, asked five hundred at a time: a query takes only so many values. */
+function byParts<T>(ids: number[], read: (ids: number[]) => T[]): T[] {
+  return Array.from({ length: Math.ceil(ids.length / 500) }, (_, i) => read(ids.slice(i * 500, (i + 1) * 500))).flat() as T[];
+}
+
+`;
+
 /** hideRefs, for a model with references: it reads nothing of the model. */
 const HIDE_REFS = `/** \`rows\` with each \`field\` reference \`readable\` leaves out set to nothing (only its id stays). */
 function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, readable: (ids: number[]) => number[]): R[] {
   const idOf = (row: R) => (row[field] as { id?: unknown } | null | undefined)?.id;
   const ids = [...new Set(rows.map(idOf).filter((id): id is number => typeof id === "number"))];
   if (!ids.length) return rows;
-  const shown = new Set(readable(ids));
+  const shown = new Set(byParts(ids, readable));
   return rows.map((row) => {
     const id = idOf(row);
     return typeof id === "number" && !shown.has(id) ? { ...row, [field]: null } : row;
@@ -1497,23 +1524,29 @@ ${
  */
 function veiled<R extends { id: number }>(viewer: Viewer | null, rows: R[]): R[] {
   if (!rows.length || (viewer && REVIEWERS.includes(viewer.role))) return rows;
-  const waiting = db
+  const waiting = byParts(rows.map((r) => r.id), (ids) => db
     .select({ recordId: schema.fileReviews.recordId, field: schema.fileReviews.field, file: schema.fileReviews.file })
     .from(schema.fileReviews)
-    .where(and(eq(schema.fileReviews.model, ${JSON.stringify(model.name)}), inArray(schema.fileReviews.recordId, rows.map((r) => r.id)), inArray(schema.fileReviews.state, ["pending", "rejected"]), inArray(schema.fileReviews.field, ${JSON.stringify(veils)})))
-    .all();
-  if (!waiting.length) return rows;${
+    .where(and(eq(schema.fileReviews.model, ${JSON.stringify(model.name)}), inArray(schema.fileReviews.recordId, ids), inArray(schema.fileReviews.state, ["pending", "rejected"]), inArray(schema.fileReviews.field, ${JSON.stringify(veils)})))
+    .all());
+  if (!waiting.length) return rows;
+  const byRecord = new Map<number, typeof waiting>();
+  for (const w of waiting) {
+    const mine = byRecord.get(w.recordId);
+    if (mine) mine.push(w);
+    else byRecord.set(w.recordId, [w]);
+  }${
     signedIn
       ? `
   const owners = new Map(
-    db.select({ id: ${n.table}.id, ${addressOwned(model) ? owner : "owner"}: ${n.table}.${owner} }).from(${n.table}).where(inArray(${n.table}.id, waiting.map((w) => w.recordId))).all().map((o) => [o.id, ${addressOwned(model) ? ownerOf(model, n, "o") : "o.owner"}]),
+    byParts([...byRecord.keys()], (ids) => db.select({ id: ${n.table}.id, ${addressOwned(model) ? owner : "owner"}: ${n.table}.${owner} }).from(${n.table}).where(inArray(${n.table}.id, ids)).all()).map((o) => [o.id, ${addressOwned(model) ? ownerOf(model, n, "o") : "o.owner"}]),
   );`
       : ""
   }
   const keys: Record<string, string> = ${JSON.stringify(Object.fromEntries(veils.map((f) => [f, dataKey(model.fields.find((x) => x.name === f) as FieldIR)])))};
   return rows.map((row) => {
-    const mine = waiting.filter((w) => w.recordId === row.id);
-    if (!mine.length${signedIn ? " || (viewer && owners.get(row.id) === viewer.id)" : ""}) return row;
+    const mine = byRecord.get(row.id);
+    if (!mine${signedIn ? " || (viewer && owners.get(row.id) === viewer.id)" : ""}) return row;
     const shown: Record<string, unknown> = { ...row };
     for (const w of mine) {
       const key = keys[w.field] as string;
@@ -2216,12 +2249,13 @@ interface DeleteBlock extends DataBlock {
   tell: (what: string, record: string, before?: string) => string;
   sends: boolean;
   dropPictures: (after: (key: string) => string, afterList: (key: string) => string) => string;
+  needed: ModelIR[];
 }
 
 /** remove and removeMany: a record, or the chosen ones, to the trash or gone, with what goes with them. */
 function deleteFunctions(c: DeleteBlock): string {
   const { model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing } = c;
-  const { selectOwner, rowOwner, titleKey, tell, sends, dropPictures, closes } = c;
+  const { selectOwner, rowOwner, titleKey, tell, sends, dropPictures, closes, needed } = c;
   const self = n.data;
   const titleOf = (row: string, id: string) =>
     titleField(model) === "id" ? `\`#\${${id}}\`` : `String(${row}.${titleField(model)} ?? ${id})`;
@@ -2261,6 +2295,36 @@ ${indent}}`
           })
           .join("")}${indent}}`
       : "";
+  // What requires a record as it is now (needed.server.ts). For good, it is looked at again once
+  // they are gone. Into the trash, a kind that cannot go along refuses first, the others once all is there.
+  const kinds = [...new Set(needsOf(ir, model.name).map((x) => x.model))];
+  const along = kinds.filter((m) => m === model || group.some((e) => e.model === m.name));
+  const stay = kinds.filter((m) => !along.includes(m)).map((m) => m.name);
+  const keepBefore = (ids: string) =>
+    !needed.length
+      ? ""
+      : !trashing
+        ? `\n      const needs = whatNeeds(tx, [[${JSON.stringify(model.name)}, ${ids}]]);`
+        : stay.length
+          ? `\n      keepNeeded(tx, ${JSON.stringify(model.name)}, ${ids}${along.length ? `, ${literal(stay)}` : ""});`
+          : "";
+  const keepAfter = (ids: string, tagged: (column: string) => string) =>
+    !needed.length
+      ? ""
+      : !trashing
+        ? "\n      keepFilled(tx, needs);"
+        : needed
+            .map((m) => {
+              const tm = tableRef(m);
+              if (m === model)
+                return along.length
+                  ? `\n      keepNeeded(tx, ${JSON.stringify(m.name)}, ${ids});`
+                  : "";
+              return together
+                ? `\n      keepNeeded(tx, ${JSON.stringify(m.name)}, tx.select({ id: ${tm}.id }).from(${tm}).where(${tagged(`${tm}.deletedWith`)}));`
+                : "";
+            })
+            .join("");
   const goneBy = (id: string) =>
     trashing
       ? `tx.update(${n.table}).set({ deletedAt: when, deletedBy: personOf(viewer) }).where(and(eq(${n.table}.id, ${id}), isNull(${n.table}.deletedAt))).returning().get()`
@@ -2300,10 +2364,10 @@ ${indent}}`
         if (!current) throw new AccessDenied(viewer !== null);
         // A delete from the record's page, refused when the record changed since the page showed it.
         if (seen !== undefined && current.updatedAt.getTime() !== seen) throw new BadInput(w.changedSinceShown);${signedIn ? `\n        check(${n.access}.delete, viewer, ${ownerOf(model, n, "current")});` : ""}${closedCheck("        ", "!byGrant && ")}${cancelCheck("id", "        ")}
-${groupCheck("id", "row", "        ")}${trashing ? "        const when = new Date();\n" : ""}        const gone = ${goneBy("id")};
+${needed.length ? `${keepBefore("[id]").replace("\n      ", "        ")}${keepBefore("[id]") ? "\n" : ""}` : ""}${groupCheck("id", "row", "        ")}${trashing ? "        const when = new Date();\n" : ""}        const gone = ${goneBy("id")};
         if (gone) {
           audit(tx, viewer, { action: "${goneAction}", model: "${model.name}", record: id, title: ${longTitle(model) ? `titleOf(gone.${titleKey})` : `gone.${titleKey}`} });${tell('"deleted"', "gone").replace("\n        ", "\n          ")}${sends ? `\n          ${trashing ? `endLinks(tx, viewer, "${model.name}", id, "trashed");` : `removeCopies(tx, "${model.name}", id);`}` : ""}${groupTrash("id", "          ")}
-        }
+        }${keepAfter("[id]", (c) => `eq(${c}, \`${model.name}:\${id}\`)`).replaceAll("\n      ", "\n        ")}
       });
     } catch (error) {
       throw refusal(error);
@@ -2341,7 +2405,7 @@ ${
     if (found.length && !rows.length) throw new Conflict("change-closed");`
           : ""
       }
-    db.transaction((tx) => {${trashing ? "\n      const when = new Date();" : ""}
+    db.transaction((tx) => {${trashing ? "\n      const when = new Date();" : ""}${keepBefore("rows.map((row) => row.id)")}
       for (const row of rows)
         try {
           // Read again in the change itself, as one record's delete is: one that left the
@@ -2355,7 +2419,7 @@ ${groupCheck("row.id", "row", "          ")}          const gone = ${goneBy("row
         } catch (error) {
           const refused = refusal(error);
           throw refused instanceof Conflict && refused.message === "in-use" ? new Conflict(\`in-use:\${row.id}\`) : refused;
-        }
+        }${keepAfter("rows.map((row) => row.id)", (c) => `inArray(${c}, rows.map((row) => \`${model.name}:\${row.id}\`))`)}
     });
     for (const row of rows) {
 ${
@@ -2385,7 +2449,7 @@ function readFunctions(c: ReadBlock): string {
   // condition fits; an owner reads their own too.
   const publicWhere = access.read.where
     ? `and(${Object.entries(access.read.where)
-        .map((entry) => fits(n.table, entry))
+        .map((entry) => fits(n.table, entry, model))
         .join(", ")})`
     : undefined;
   // What the viewer reads as their own: through the record one step away for a through owner
@@ -2529,6 +2593,7 @@ interface PageBlock {
 function pageFunction(c: PageBlock): string {
   const { model, n, ir, ux, ownedAuto, listWith, asListed } = c;
   const self = n.data;
+  const byName = listsByName(model, ir, ux);
   // The numbers its list pages total (docs/design/intents.md §5), each page's own or any of them.
   const totals = [
     ...new Set(
@@ -2542,7 +2607,7 @@ function pageFunction(c: PageBlock): string {
    * A page of the ${inert(n.pluralLabel.toLowerCase())} the viewer may read that fit \`where\`, newest first (or in
    * \`order\`), and how many fit in all: for a list page. A page past the end is the last one.
    */
-  async page(viewer: Viewer | null, where?: SQL, order?: SQL, page = 1, size = 50) {
+  async page(viewer: Viewer | null, where?: SQL, order?: ${orderType(byName)}, page = 1, size = 50) {
     if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const condition = and(${self}.readable(viewer), where);
     const total = db.select({ n: count() }).from(${n.table}).where(condition).get()?.n ?? 0;${
@@ -2552,7 +2617,12 @@ function pageFunction(c: PageBlock): string {
     const sums = db.select({ ${totals.map((k) => `${k}: sql<number>\`coalesce(sum(\${${n.table}.${k}}), 0)\``).join(", ")} }).from(${n.table}).where(condition).get() ?? { ${totals.map((k) => `${k}: 0`).join(", ")} };`
         : ""
     }
-    const at = Math.min(Math.max(1, Math.trunc(page)), Math.max(1, Math.ceil(total / size)));
+    const at = Math.min(Math.max(1, Math.trunc(page)), Math.max(1, Math.ceil(total / size)));${
+      byName
+        ? `
+    if (order && "by" in order) return { rows: (await ${self}.sorted(viewer, where, order)).slice((at - 1) * size, at * size), total, page: at, size${totals.length ? ", totals: { count: total, sums }" : ""} };`
+        : ""
+    }
     const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
       where: condition,${withClause(listWith, "      ")}
       orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
@@ -2560,6 +2630,85 @@ function pageFunction(c: PageBlock): string {
       offset: (at - 1) * size,
     }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
     ${asListed("rows", "return { rows: ", `, total, page: at, size${totals.length ? ", totals: { count: total, sums }" : ""} }`)}
+  },
+${byName ? sortedFunction(c) : ""}${readsList(model, ir, ux) ? aroundFunction(c, byName) : ""}`;
+}
+
+/** Whether one of the model's lists needs `sorted`. */
+const listsByName = (model: ModelIR, ir: SpecIR, ux: UxIR) =>
+  ir.pages.some(
+    (p) =>
+      p.pattern.kind === "crud" &&
+      p.pattern.model === model.name &&
+      sortedByName(model, ux.pages[p.id]),
+  );
+
+/** Whether a page lets the model's list be read one record after another (`table.read`). */
+const readsList = (model: ModelIR, ir: SpecIR, ux: UxIR) =>
+  ir.pages.some(
+    (p) => p.pattern.kind === "crud" && p.pattern.model === model.name && ux.pages[p.id]?.listRead,
+  );
+
+/** A list's order: the query's, or for a list read one record after another also a field's own. */
+const orderType = (byName: boolean) =>
+  byName ? "SQL | { by: string; descending?: boolean }" : "SQL";
+
+/** sorted: the whole list in an order no query can give (`sortedByName`). */
+function sortedFunction(c: PageBlock): string {
+  const { n, ownedAuto, listWith, asListed } = c;
+  const self = n.data;
+  return `
+  /**
+   * All the ${inert(n.pluralLabel.toLowerCase())} the viewer may read that fit \`where\`, by a field as the viewer sees it:
+   * texts as people sort them, equal ones the newest first, those without a value last.
+   */
+  async sorted(viewer: Viewer | null, where: SQL | undefined, { by, descending }: { by: string; descending?: boolean }) {
+    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
+    const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
+      where: and(${self}.readable(viewer), where),${withClause(listWith, "      ")}
+      orderBy: (t, { desc }) => desc(t.id),
+    }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
+    ${asListed("rows", "return sortRows(", ", by, descending)")}
+  },
+`;
+}
+
+/** around: a list's records before and after one, for its reading view (docs/design/reading-view.md §5). */
+function aroundFunction(c: PageBlock, byName: boolean): string {
+  const { n, ownedAuto, listWith, asListed } = c;
+  const self = n.data;
+  return `
+  /**
+   * The ${inert(n.pluralLabel.toLowerCase())} around one of them in the list \`page\` gives for the same \`where\` and
+   * \`order\`, and the place of the first, from 0; around the list's first when none is named. Nothing when
+   * that list has no such record for the viewer, whatever the reason.
+   */
+  async around(viewer: Viewer | null, id: number | undefined, where?: SQL, order?: ${orderType(byName)}, size = 20) {
+    if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);${
+      byName
+        ? `
+    if (order && "by" in order) {
+      const all = await ${self}.sorted(viewer, where, order);
+      const at = id === undefined ? 0 : all.findIndex((row) => row.id === id);
+      if (!all[at]) return undefined;
+      const from = Math.max(0, at - Math.floor(size / 2));
+      return { rows: all.slice(from, from + size + 1), total: all.length, from };
+    }`
+        : ""
+    }
+    const condition = and(${self}.readable(viewer), where);
+    const by = order ? sql\`\${order}, \${desc(${n.table}.id)}\` : desc(${n.table}.id);
+    const listed = db.select({ id: ${n.table}.id, place: sql<number>\`row_number() over (order by \${by})\`.as("place"), total: sql<number>\`count(*) over ()\`.as("total") }).from(${n.table}).where(condition).as("listed");
+    const named = db.select().from(listed).where(id === undefined ? eq(listed.place, 1) : eq(listed.id, id)).get();
+    if (!named) return undefined;
+    const from = Math.max(0, named.place - 1 - Math.floor(size / 2));
+    const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
+      where: condition,${withClause(listWith, "      ")}
+      orderBy: (t, { desc }) => [...(order ? [order] : []), desc(t.id)],
+      limit: size + 1,
+      offset: from,
+    }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
+    ${asListed("rows", "return { rows: ", ", total: named.total, from }")}
   },
 `;
 }
@@ -3198,7 +3347,7 @@ function writeChecksFunction(c: WriteChecksBlock): string {
     const field = c.max.split(".")[1];
     const conditions = [
       `eq(${tn.table}.${c.per}Id, id)`,
-      ...Object.entries(c.where ?? {}).map((entry) => fits(tn.table, entry)),
+      ...Object.entries(c.where ?? {}).map((entry) => fits(tn.table, entry, m)),
       ...(m.trash ? [`isNull(${tn.table}.deletedAt)`] : []),
     ];
     return `
@@ -3228,13 +3377,9 @@ function writeChecksFunction(c: WriteChecksBlock): string {
   const countedJs = capacity?.where
     ? Object.entries(capacity.where)
         .map(([field, wanted]) =>
-          typeof wanted === "boolean"
-            ? wanted
-              ? `r.${field} === true`
-              : `!r.${field}`
-            : Array.isArray(wanted)
-              ? `${JSON.stringify(wanted)}.includes(String(r.${field}))`
-              : `r.${field} === ${JSON.stringify(wanted)}`,
+          Array.isArray(wanted)
+            ? `${JSON.stringify(wanted)}.includes(String(r.${field}))`
+            : wantedCode(`r.${field}`, wanted),
         )
         .join(" && ")
     : "true";
@@ -3642,6 +3787,8 @@ interface ImportsBlock extends DataBlock {
   drizzle: string[];
   lined: boolean;
   referenced: boolean;
+  /** One of its lists is sorted whole (`sortedByName`). */
+  byName: boolean;
   composedRefs: ReturnType<typeof references>;
   mails: boolean;
   filteredBy: boolean;
@@ -3665,6 +3812,8 @@ interface ImportsBlock extends DataBlock {
   formulas: boolean;
   formulaDefaults: string[];
   counted: string[];
+  needed: ModelIR[];
+  together: boolean;
 }
 
 /**
@@ -3738,12 +3887,13 @@ function importsFunction(c: ImportsBlock): string {
     drizzle,
     lined,
     referenced,
+    byName,
     composedRefs,
     mails,
   } = c;
   const { filteredBy, titleColumn, searched, nameSearch, pictures, singles, pictureLists } = c;
   const { docSingles, docLists, capacity, payEntry, sends, trashing, occ, unmerge, others } = c;
-  const { labelledKinds, sided, formulas, formulaDefaults, counted } = c;
+  const { labelledKinds, sided, formulas, formulaDefaults, counted, needed, together } = c;
   // A condition is read with fits(): a field locked whatever the record says has none.
   const fitting = model.fields.some((f) => f.requiredWhen || typeof lockOf(model, f) === "object");
   // The related records whose totals its page is sent (summed).
@@ -3754,7 +3904,7 @@ ${SCHEMA_IMPORT}
 import { AccessDenied, addressOf, addressOwner, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-${traceImports(model, ir)}${(composedName(model) || lined) && referenced ? 'import { sortRows } from "#/kit/model";\n' : ""}${[
+${traceImports(model, ir)}${((composedName(model) || lined) && referenced) || byName ? 'import { sortRows } from "#/kit/model";\n' : ""}${[
   ...new Set([
     ...(composedName(model) || lined ? [model] : []),
     // A referenced record is named by its own model's shownRefs; its name function is called
@@ -3791,7 +3941,7 @@ ${formulas ? `import { ${[...(formulaDefaults.length ? [defaultsName(model)] : [
   .map((m) => `import { ${formulasName(m)} } from "${formulasModule(m)}";\n`)
   .join(
     "",
-  )}${counted.length ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${trashing ? 'import "./trash.server";\n' : ""}${ir.timers.length ? 'import "./timers.server";\n' : ""}`;
+  )}${counted.length ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${needed.length ? `import { ${trashing ? `holders, keepFilled, ${needed.includes(model) || together ? "keepNeeded, " : ""}StillNeeded, whatHolds, whatNeeds` : "keepFilled, whatNeeds"} } from "./needed.server";\n` : ""}${trashing ? 'import "./trash.server";\n' : ""}${ir.timers.length ? 'import "./timers.server";\n' : ""}`;
 }
 
 /** count: how many records the viewer may read, for a data page's overview. */
@@ -3836,6 +3986,10 @@ interface TrashBlock extends DataBlock {
   group: GroupEdge[];
   members: ModelIR[];
   eraseMembers: string;
+  needed: ModelIR[];
+  /** Whether a record it went to the trash with may be held there (needed.server.ts). */
+  rootNeeded: boolean;
+  pointsAt: (m: string, path: string[]) => string;
   pictures: string[];
   asListed: (given: string, lead: string, tail?: string) => string;
   shownOne: (v: string) => string;
@@ -3850,6 +4004,7 @@ function trashFunctions(c: TrashBlock): string {
   const { model, n, signedIn, ownedAuto, sends, held, veils, rowOwner, selectOwner, titleKey } = c;
   const { listWith, getWith, unmerge, roots, together, group, members, eraseMembers, pictures } = c;
   const { asListed, shownOne, compute, dataOf, tell, dropPictures, closes, keeps } = c;
+  const { needed, rootNeeded, pointsAt } = c;
   const self = n.data;
   // In the trash view: the record a member went with, by name, and how many went with a root.
   const groupShown = `${
@@ -3879,6 +4034,9 @@ ${members
   .join("\n")}`
       : ""
   }`;
+  // A kind's records in the trash, as needed.server.ts is asked about them.
+  const inTrash = (m: ModelIR) =>
+    `[${JSON.stringify(m.name)}, tx.select({ id: ${tableRef(m)}.id }).from(${tableRef(m)}).where(isNotNull(${tableRef(m)}.deletedAt))]`;
   const trashedRows = `and(isNotNull(${n.table}.deletedAt), ${held.length ? `${self}.unheld(viewer), ` : ""}${self}.scoped(viewer))`;
   // Without sign-in no record has an owner, so nothing of the row is read; its id is already selected.
   const each = signedIn ? "(row)" : "()";
@@ -3906,8 +4064,8 @@ ${members
         orderBy: (t) => [desc(t.deletedAt)],
         limit: ${TRASH_SHOWN},
       }),
-    )${allowed};${named}${groupShown}${unmerge ? "\n    // What each was merged into (intents.md §3).\n    const merged = mergedIntoTitles(viewer, rows as { id: number; deletedAt?: Date | null }[]);" : ""}
-    ${asListed(`rows.map((row) => ({ ...${ownedAuto ? "shownTo(viewer, row)" : "row"}, deletedByName: ${byName}${roots.length ? ", withTitle: (row.deletedWith && withTitle.get(row.deletedWith)) ?? null" : ""}${together && group.length ? `, withCount: withCount.get(\`${model.name}:\${row.id}\`) ?? 0` : ""}${unmerge ? ", mergedInto: merged.get(row.id) ?? null" : ""} }))`, "return ")}
+    )${allowed};${named}${groupShown}${unmerge ? "\n    // What each was merged into (intents.md §3).\n    const merged = mergedIntoTitles(viewer, rows as { id: number; deletedAt?: Date | null }[]);" : ""}${needed.length ? `\n    const heldBy = ${self}.heldBy(rows.map((row) => row.id));` : ""}
+    ${asListed(`rows.map((row) => ({ ...${ownedAuto ? "shownTo(viewer, row)" : "row"}, deletedByName: ${byName}${roots.length ? ", withTitle: (row.deletedWith && withTitle.get(row.deletedWith)) ?? null" : ""}${together && group.length ? `, withCount: withCount.get(\`${model.name}:\${row.id}\`) ?? 0` : ""}${unmerge ? ", mergedInto: merged.get(row.id) ?? null" : ""}${needed.length ? `, trashHeldBy: ${roots.length ? "row.deletedWith && withTitle.has(row.deletedWith) ? null : " : ""}heldBy.get(row.id) ?? null` : ""} }))`, "return ")}
   },
 
   /** A ${inert(n.label.toLowerCase())} in the trash, as its page shows it read-only, with when and by whom; else nothing. */
@@ -3922,10 +4080,37 @@ ${members
       row: ${compute(veils.length ? "veiled(viewer, [shown])[0]" : "shown")},
       deletedAt: row.deletedAt as Date,
       by: ${byName},
-      until: new Date((row.deletedAt as Date).getTime() + TRASH_DAYS * DAY),
+      until: new Date((row.deletedAt as Date).getTime() + TRASH_DAYS * DAY),${needed.length ? `\n      heldBy: ${self}.heldBy([id]).get(id) ?? null,` : ""}${rootNeeded ? '\n      // "Customer:Acme" is the record it went with, while that is still there.\n      withTitle: (row.deletedWith && rootInTrash(row.deletedWith)?.replace(/^[^:]*:/, "")) || null,' : ""}
     };
   },
+${
+  needed.length
+    ? `
+  /** What is removed for good when this is, itself among them ("${model.name}:12"): it holds nothing. */
+  goesWith(id: number): Set<string> {${members.some((m) => m.trash) ? "\n    const ids = [id];" : ""}
+    return new Set([\`${model.name}:\${id}\`${members
+      .filter((m) => m.trash)
+      .map((m) => {
+        const tm = tableRef(m);
+        return `, ...db.select({ id: ${tm}.id }).from(${tm}).where(and(isNotNull(${tm}.deletedAt), ${pointsAt(m.name, [m.name])})).all().map((r) => \`${m.name}:\${r.id}\`)`;
+      })
+      .join("")}]);
+  },
 
+  /** What requires each of these in the trash, or what would go with it, as it is now ("2 invoices"): it stays past its thirty days. */
+  heldBy(shown: number[]): Map<number, string> {
+    const holding = db.transaction((tx) => whatHolds(tx, [${needed.map((m) => (m === model ? `[${JSON.stringify(m.name)}, shown]` : inTrash(m))).join(", ")}]));
+    const held = new Map<number, string>();
+    for (const id of holding.length ? shown : []) {
+      const goes = ${self}.goesWith(id);
+      const its = holding.filter((x) => goes.has(\`\${x.need.model}:\${x.id}\`) && !goes.has(\`\${x.need.by}:\${x.record}\`));
+      if (its.length) held.set(id, holders(its));
+    }
+    return held;
+  },
+`
+    : ""
+}
   /** Takes the chosen ${inert(n.pluralLabel.toLowerCase())} out of the trash, those the viewer may delete. */
   restore(viewer: Viewer | null, ids: number[]): { restored: number; skipped: number${unmerge ? "; stayed: number" : ""} } {
     const rows = db
@@ -3975,16 +4160,41 @@ ${members.map((m) => `          ${dataOf(m)}.restoreWith(tx, viewer, \`${model.n
       .from(${n.table})
       .where(and(inArray(${n.table}.id, ids), ${trashedRows}))
       .all()${allowed};
-    ${self}.erase(viewer, rows.map((row) => row.id));
-    return { deleted: rows.length, skipped: new Set(ids).size - rows.length };
+${
+  needed.length
+    ? `    const deleted = ${self}.eraseFree(viewer, rows.map((row) => row.id));
+    return { deleted, skipped: new Set(ids).size - deleted };`
+    : `    ${self}.erase(viewer, rows.map((row) => row.id));
+    return { deleted: rows.length, skipped: new Set(ids).size - rows.length };`
+}
   },
-
+${
+  needed.length
+    ? `
+  /** erase, without those a record still requires, which stay: how many went; refused when none can. */
+  eraseFree(viewer: Viewer | null, ids: number[], app = false): number {
+    let left = ids;
+    for (;;)
+      try {
+        ${self}.erase(viewer, left, app);
+        return left.length;
+      } catch (error) {
+        // All that is held at once: what holds it stays, whatever else goes.
+        const held = error instanceof StillNeeded ? error.records : new Set<string>();
+        const free = held.size ? left.filter((id) => ![...${self}.goesWith(id)].some((record) => held.has(record))) : left;
+        if (!free.length || free.length === left.length) throw error;
+        left = free;
+      }
+  },
+`
+    : ""
+}
   /** Deletes trashed records for good (Delete permanently, Empty trash, the daily job). */
   erase(viewer: Viewer | null, ids: number[], app = false): void {
     let after: (() => void)[] = [];
     try {
       db.transaction((tx) => {
-        after = ${self}.eraseIn(tx, viewer, app, ids);
+${needed.length ? `        const needs = whatNeeds(tx, [${needed.map(inTrash).join(", ")}]);\n` : ""}        after = ${self}.eraseIn(tx, viewer, app, ids);${needed.length ? "\n        keepFilled(tx, needs);" : ""}
       });
     } catch (error) {
       throw refusal(error);
@@ -4034,13 +4244,22 @@ ${dropPictures(
   /** What has been in the trash for thirty days goes for good (once a day, see trash.server.ts). */
   purge(now = Date.now()): number {
     const old = db
-      .select({ id: ${n.table}.id })
+      .select({ id: ${n.table}.id${rootNeeded ? `, deletedWith: ${n.table}.deletedWith` : ""} })
       .from(${n.table})
       .where(lt(${n.table}.deletedAt, new Date(now - TRASH_DAYS * DAY)))
-      .all()
+      .all()${rootNeeded ? "\n      // What went with a record that is still there goes when it does.\n      .filter((row) => !(row.deletedWith && rootInTrash(row.deletedWith)))" : ""}
       .map((row) => row.id);
-    ${self}.erase(null, old, true);
-    return old.length;
+${
+  needed.length
+    ? `    try {
+      return ${self}.eraseFree(null, old, true);
+    } catch (error) {
+      if (!(error instanceof StillNeeded)) throw error;
+      return 0;
+    }`
+    : `    ${self}.erase(null, old, true);
+    return old.length;`
+}
   },${
     roots.length
       ? `

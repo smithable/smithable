@@ -12,7 +12,9 @@ import {
   type SpecIR,
   type TimerIR,
 } from "@smithable/core";
+import { askedFields } from "./actions/asked.js";
 import { actionNames } from "./actions.js";
+import { wantedCode, wantedSql } from "./data/helpers.js";
 import {
   dataKey,
   HEADER,
@@ -275,7 +277,7 @@ const ${camel(timer.name)}Timer: ClockTimer = {
   return `${HEADER}import { ${[...drizzle].sort().join(", ")} } from "drizzle-orm";${aliased ? '\nimport { alias } from "drizzle-orm/sqlite-core";' : ""}
 import { db } from "#/db";
 ${SCHEMA_IMPORT}
-import type { Viewer } from "#/kit/access";
+import { Conflict, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
 import { log } from "#/kit/log.server";
 import { now as clockNow } from "#/kit/now";
@@ -333,8 +335,8 @@ function take(run: Due, model: string | undefined): Date | undefined {
     : undefined;
 }
 
-/** Thrown inside a timer's write when its run is no longer its own (T2245). Exported for the app's own tests. */
-export class NotOurs extends Error {}
+/** Thrown inside a timer's write when its run is no longer its own (T2245); a Conflict, which the write passes on as it is. Exported for the app's own tests. */
+export class NotOurs extends Conflict {}
 /** The check a timer's write makes first, inside its own transaction. */
 type Owned = (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void;
 
@@ -511,12 +513,11 @@ function conditionCode(
   drizzle: Set<string>,
 ): string[] {
   return Object.entries(where ?? {}).map(([key, value]) => {
-    const column = `${table}.${dataKey(model.fields.find((f) => f.name === key) as FieldIR)}`;
-    if (Array.isArray(value)) {
-      drizzle.add("inArray");
-      return `inArray(${column}, ${JSON.stringify(value)})`;
-    }
-    return `eq(${column}, ${JSON.stringify(value)})`;
+    const field = model.fields.find((f) => f.name === key) as FieldIR;
+    const code = wantedSql(`${table}.${dataKey(field)}`, value, field);
+    for (const name of ["inArray", "isNull", "or"])
+      if (code.includes(`${name}(`)) drizzle.add(name);
+    return code;
   });
 }
 
@@ -526,7 +527,7 @@ function fitsCode(where: Condition, row: string): string {
     .map(([key, value]) =>
       Array.isArray(value)
         ? `${JSON.stringify(value)}.includes(String(${row}.${key}))`
-        : `${row}.${key} === ${JSON.stringify(value)}`,
+        : wantedCode(`${row}.${key}`, value),
     )
     .join(" && ");
 }
@@ -559,7 +560,7 @@ function recordRun(
     return "skipped";
   }
   // The claim and the due time checked again inside the action's own write (T2245).
-  await ${a.run}(${actor}, id, owned);`);
+  await ${a.run}(${actor}, id, ${!run.custom && askedFields(run).length ? "null, " : ""}owned);`);
   }
   if (told)
     steps.push(`  db.transaction((tx) => {

@@ -72,6 +72,8 @@ outgoing:
   expect(timers).toContain(
     'const dueOf = (at: NonNullable<ReturnType<typeof rows>[number]["at"]>) => {\n    const row = { at };\n    return row.at.getTime() - 86400000;\n  };',
   );
+  // Of a kind that an action's write passes on, so the run is told apart from one that failed.
+  expect(timers).toContain("export class NotOurs extends Conflict {}");
   // Read again at the claimed run, after earlier runs were awaited: moved or no longer fitting is skipped (T2187).
   expect(timers).toContain(
     "const again = rows(row.id, q)[0];\n        return again?.at != null && dueOf(again.at) === due;",
@@ -223,4 +225,78 @@ outgoing:
     'await attempt({ timer: "quiet", record: 0, due }, undefined, async () => {\n      return "done";',
   );
   expect(timers).toContain('clock: {"every":"day","at":"06:30"}');
+});
+
+// A timer has nobody to ask, so its action is told so instead of being given the timer's claim as the values.
+test("a timer runs actions that ask for something", () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Billing }
+models:
+  Client:
+    fields: { name: string! }
+  Note:
+    fields: { text: text, invoice: Invoice! }
+  Invoice:
+    fields:
+      name: string!
+      dueOn: date
+      status: sent | overdue
+      client: { type: Client, required: { status: overdue } }
+actions:
+  markOverdue:
+    on: Invoice
+    when: { status: sent }
+    set: { status: overdue }
+    add: { Note: { text: } }
+  again:
+    on: Invoice
+    copy: { dueOn: }
+  remindLater:
+    on: Invoice
+    set: { dueOn: }
+  review:
+    on: Invoice
+    set: { dueOn: }
+timers:
+  overdue: { on: Invoice, at: 7 days after dueOn, run: markOverdue }
+  monthly: { on: Invoice, cron: "0 8 1 * *", run: again }
+  yearly: { on: Invoice, cron: "0 8 1 1 *", run: review }
+`,
+  }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  const files = generateApp(ir, { smithableVersion: "0.0.0", auth });
+  const file = (path: string) => files.find((f) => f.path === path)?.content ?? "";
+  const timers = file("src/generated/timers.server.ts");
+  expect(timers).toMatch(/await runMarkOverdue\(as\("overdue"\), id, null, owned\);/);
+  expect(timers).toMatch(/await runAgain\(as\("monthly"\), id, null, owned\);/);
+  const overdue = file("src/generated/actions/mark-overdue.server.ts");
+  expect(overdue).toContain("asked: z.output<typeof markOverdueAsks> | null");
+  expect(overdue).toContain('...(asked && { clientId: asked["clientId"] }),');
+  expect(overdue).toContain('...(asked && { text: asked["Note.text"] }),');
+  expect(file("src/generated/actions/again.server.ts")).toContain(
+    'dueOn: asked ? asked["dueOn"] : row.dueOn,',
+  );
+  // One that only asks has the record's own value to save: an update of nothing is an error.
+  expect(file("src/generated/actions/review.server.ts")).toContain(
+    'dueOn: asked ? asked["dueOn"] : row.dueOn,',
+  );
+  // The timers load the dialog before the models' own modules are ready.
+  const fields = (name: string) =>
+    /AskUi: ModelUi = \{[\s\S]*?columns: \[\],\n {2}(.*)/.exec(
+      file(`src/generated/actions/${name}.ts`),
+    )?.[1];
+  expect(fields("mark-overdue")).toBe("get fields() { return [");
+  expect(fields("remind-later")).toBe("fields: [");
+  // An action no timer runs is always given what was asked.
+  const later = file("src/generated/actions/remind-later.server.ts");
+  expect(later).toContain('dueOn: asked["dueOn"],');
+  expect(later).not.toContain("remindLaterAsks> | null");
 });

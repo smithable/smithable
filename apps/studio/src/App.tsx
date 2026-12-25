@@ -2373,6 +2373,7 @@ export function App() {
           {validationErrors.length > 0 && (
             <ValidationNotice
               diagnostics={validationErrors}
+              refused={messageErrors.length > 0}
               code={manual === "code"}
               onDismiss={messageErrors.length ? () => setMessage(undefined) : undefined}
               onOpen={(diagnostic) => {

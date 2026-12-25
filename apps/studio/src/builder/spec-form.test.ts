@@ -233,6 +233,7 @@ test("every operation a control writes through is one core lists for its key", (
     ["smithable.yml", ["models", "Order", "schedule"], undefined],
     ["smithable.yml", ["models", "Order", "occupies"], undefined],
     ["smithable.yml", ["models", "Order", "unique"], [["customer", "number"]]],
+    ["smithable.yml", ["pages", "orders", "route"], "/sales"],
     ["smithable.yml", ["pages", "orders", "search"], ["name"]],
     ["smithable.yml", ["pages", "orders", "filters"], ["status"]],
     ["smithable.yml", ["pages", "orders", "export"], false],

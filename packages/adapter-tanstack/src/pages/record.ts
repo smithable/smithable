@@ -51,6 +51,7 @@ import {
   mergeActions,
   modelNamed,
   names,
+  opensAt,
   optionsFor,
   ownerArg,
   ownerKey,
@@ -65,6 +66,7 @@ import {
   type Within,
 } from "../shared.js";
 import { splitList } from "../split.js";
+import { readingProps } from "./reading.js";
 import "./calendar.js";
 
 export { actionButton } from "./record/action-button.js";
@@ -391,9 +393,13 @@ export function detailRoute(
               key={row.id}
               title={String(${heading})}
               ui={${read.model ? names(modelNamed(ir, read.model), t).ui : n.ui}}
-              ${read.model ? `rows={row.${read.parts}}` : `rows={[row]}\n              pictures="${read.parts}"`}${read.order ? `\n              order="${read.order.field}"${read.order.descending ? "\n              descending" : ""}` : ""}${read.text ? `\n              text="${read.text}"` : ""}${read.picture ? `\n              picture="${read.picture}"` : ""}${read.picture || !read.model ? `\n              files="/files/${kebab(read.model ?? model.name)}"` : ""}${read.opens === "page" ? "\n              atOnce={!canWrite}" : ""}${read.turn === "timed" ? `\n              timed\n              seconds={${read.seconds}}` : ""}${read.fade ? "\n              fade" : ""}${read.awake ? "" : "\n              awake={false}"}
+              ${read.model ? `rows={row.${read.parts}}` : `rows={[row]}\n              pictures="${read.parts}"`}${read.order ? `\n              order="${read.order.field}"${read.order.descending ? "\n              descending" : ""}` : ""}${readingProps(read, read.model ? read.picture && read.model : model.name, "canWrite", 14)}
             />`
-    : undefined;
+    : !within && ux.pages[page.id]?.listRead
+      ? // From one record of a list into the list's own view, unfiltered, where this one stands.
+        `<ReadFrom to=${JSON.stringify(page.route)} id={row.id}${page.defaultFilter ? ` all={${literal(Object.keys(page.defaultFilter))}}` : ""} />`
+      : undefined;
+  if (!read && reading) imports.set("#/kit/Reading", ["ReadFrom"]);
   const contact =
     page.contact && auth && hasSignIn(auth) && !within
       ? contactParts(page, model, t, ir)
@@ -441,13 +447,14 @@ export function detailRoute(
       .filter((f) => f.type.model === model.name)
       .map(dataKey);
     // A related record opens on its own page; inside a data page, in the data page.
-    const targetRoute = within
-      ? within.models.includes(target.name)
-        ? dataRoute(within, target.name)
-        : undefined
-      : ir.pages.find((p) => pageModel(p) === target.name)?.route;
+    const targetPage = within ? undefined : ir.pages.find((p) => pageModel(p) === target.name);
+    const targetRoute = within?.models.includes(target.name)
+      ? dataRoute(within, target.name)
+      : targetPage?.route;
     const open = targetRoute
-      ? `\n          onOpen={(item) => navigate({ to: ${JSON.stringify(join(targetRoute, "$id"))}, params: { id: String(item.id) } })}`
+      ? opensAt(targetRoute, "item", target, auth, targetPage && [page, targetPage])
+          .map((line) => `\n          ${line}`)
+          .join("")
       : "";
     const label = t.field(model, field).label ?? humanize(field.name);
     // "Add line" on an invoice, for whoever may create one: the new form with this record filled
@@ -718,6 +725,11 @@ export function detailRoute(
         ]
       : []),
   ];
+  // The form's choices bring their own imports: a name they bring is not taken twice.
+  const importLines = [...imports].flatMap(([module, fns]) => {
+    const taken = [...new Set(fns)].filter((name) => !options?.names.includes(name)).sort();
+    return taken.length ? [`import { ${taken.join(", ")} } from "${module}";`] : [];
+  });
   return `${HEADER}import { createFileRoute, ${links || document ? "Link, " : ""}notFound, useNavigate${router ? ", useRouter" : ""}, useRouterState } from "@tanstack/react-router";
 ${
   // The contact block imports some of the same: each name once.
@@ -733,7 +745,7 @@ ${
     : ""
 }import { app } from "#/generated/app";
 import { pageAccess } from "#/generated/pages";
-${[...imports].map(([module, fns]) => `import { ${[...new Set(fns)].sort().join(", ")} } from "${module}";`).join("\n")}
+${importLines.join("\n")}
 ${options ? `${options.imports.join("\n")}\n` : ""}${offered.length || merges.length || splits.length || gated ? `import { ${[...(offered.length && model.ownerKind === "address" ? ["addressOwner"] : []), "allows"].join(", ")} } from "#/kit/access";\n` : ""}import { guardPage } from "#/kit/page-guard";${offered.length ? '\nimport { ActionButton } from "#/kit/ActionButton";' : ""}
 ${history ? 'import { ActivityLog } from "#/kit/ActivityLog";\n' : ""}import { ${within ? "" : "BackTo, "}LastChange, PageHeader } from "#/kit/AppShell";
 import { ModelForm } from "#/kit/ModelForm";

@@ -138,7 +138,10 @@ pages:
   expect(route).toContain(
     'data.f?.price ? inRange(schema.items.price, data.f?.price, "number", 100) : undefined',
   );
-  expect(route).toContain('eq(schema.items.available, data.f?.available === "true")');
+  // No finds the records left empty too.
+  expect(route).toContain(
+    'data.f?.available === "true" ? eq(schema.items.available, true) : data.f?.available === "false" ? or(eq(schema.items.available, false), isNull(schema.items.available)) : undefined',
+  );
   expect(route).toContain(
     'data.f?.owner === "mine" && viewer ? eq(schema.items.ownerId, viewer.id)',
   );

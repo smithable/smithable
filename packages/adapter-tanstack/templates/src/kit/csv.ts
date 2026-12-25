@@ -1,6 +1,7 @@
 // Smithable app kit: a list as a CSV file (Export CSV): the model's fields by their labels,
 // values as a spreadsheet reads them (amounts as decimals, dates and times as ISO in the app's time zone, a reference
 // by its record's title, a choice by its label), nothing a picture or document field holds.
+import { guarded } from "./csv-read";
 import type { RecordUi, Row } from "./model";
 import { w } from "./words";
 import { isoIn, wallTime } from "./zoned";
@@ -10,9 +11,7 @@ const SKIPPED = new Set(["picture", "pictures", "file", "files"]);
 /** One cell: quoted when it must be, and never read as a formula by a spreadsheet. */
 export function cell(value: unknown): string {
   let text = value == null ? "" : String(value);
-  // A number stays a number (-12.50); anything else that starts like a formula, even after
-  // spaces, is written as text.
-  if (!/^-?\d+(\.\d+)?$/.test(text) && /^[=+\-@\t\r]/.test(text.trimStart())) text = `'${text}`;
+  if (guarded(text)) text = `'${text}`;
   return /[",\r\n;]/.test(text) || text !== text.trim() ? `"${text.replace(/"/g, '""')}"` : text;
 }
 

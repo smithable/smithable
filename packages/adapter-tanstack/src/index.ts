@@ -1,6 +1,7 @@
 export { humanize, kebab, plural } from "@smithable/core";
 export { type SampleUser, samplePeople } from "./dev-door.js";
 export { FONT_ASSET_VERSION, FONT_ASSETS, fontImportRuntime, fontImportUrls } from "./fonts.js";
+export { appMark } from "./generate/app-files.js";
 export type { GeneratedFile, GenerateOptions, Zone } from "./generate.js";
 export {
   customPageFromEdit,
@@ -17,22 +18,30 @@ export { fieldColumn, insertRecord, recordTable, type StoredValue } from "./impo
 export { KEPT_CONFIG, KEPT_REACHED, KEPT_REPORT, keptRunFiles } from "./kept-test.js";
 export { kitSummary } from "./kit-summary.js";
 export {
+  CARRIED,
+  type ColumnFill,
+  carryFieldSql,
+  carryModelSql,
   choiceValueSql,
   columnOf,
   copyKeptColumns,
   dropTakenColumn,
   dropTakenTables,
   dropTakenTablesSql,
+  emptyValue,
+  endLeftLinksSql,
+  fillColumns,
   goneFirst,
   inSnapshot,
   inTurn,
+  NAMING_TABLES,
   quoteReferences,
   renameColumnSql,
   renameInSnapshot,
   renameModelInSnapshot,
   renameModelSql,
 } from "./migrations.js";
-export { marksExplained, payLinksExplained } from "./outgoing.js";
+export { marksExplained, payLinksExplained, pushEntries } from "./outgoing.js";
 export type { PrivacyFactKey } from "./pages/legal.js";
 export { dataKey, pageTitle, tableNames, titleField } from "./shared.js";
 export {
