@@ -1043,7 +1043,8 @@ async function bookingFlow(dir, base) {
     await page
       .getByRole("cell", { name: booker.name, exact: true })
       .waitFor({ timeout: 10000 * P });
-    await page.getByLabel("Capacity").fill("0");
+    // The stepper's − and + are named with the field too ("Less Capacity").
+    await page.getByRole("spinbutton", { name: "Capacity" }).fill("0");
     await page.getByRole("button", { name: "Save changes" }).click();
     await page
       .getByText("1 is already taken; the number cannot go below that.")
@@ -11125,7 +11126,9 @@ async function mcpFlow(dir) {
           field: "linkedin",
           type: "url",
         });
-        if (!added.includes("No custom code is affected.")) throw new Error(added);
+        // Nothing is looked up for an added field, so nothing is said about custom code.
+        if (!added.includes("Undo with: smithable_undo") || /custom code/i.test(added))
+          throw new Error(added);
         if (!readFileSync(join(dir, "smithable.yml"), "utf8").includes("      linkedin: url\n"))
           throw new Error("not in the spec");
         run("pnpm", ["typecheck"], dir);

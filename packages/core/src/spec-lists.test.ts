@@ -4,7 +4,9 @@ import { UX_SCHEMA } from "./companion-ux-schema.js";
 import { SECTION_KINDS } from "./ir.js";
 import { PATTERN_KINDS } from "./patterns.js";
 import { buildJsonSchema } from "./schema.js";
-import { THEME_PRESETS } from "./ux.js";
+import { validateSpec } from "./spec.js";
+import { DISPLAY_FONTS, FONTS } from "./theme-style.js";
+import { THEME_PRESETS, validateUx } from "./ux.js";
 
 // The reference's lists are where a reader looks: a new key, kind or preset goes into its own.
 
@@ -40,6 +42,24 @@ test("the reference's lists name every top-level key, page kind, section kind an
 
   expect(missing(SECTION_KINDS, line("### Sections", "- The section kinds"))).toEqual([]);
   expect(missing(THEME_PRESETS, rows("### Themes"))).toEqual([]);
+});
+
+test("the reference lists the hosted fonts and the display faces, and brand.font takes them all", () => {
+  const fonts = line("### Themes", "- The **hosted fonts**");
+  const names = (list: RegExp) => list.exec(fonts)?.[1]?.split(", ");
+  expect(names(/ is called\): ([^.]+)\./)).toEqual([...FONTS]);
+  expect(names(/The display faces \(([^)]+)\)/)).toEqual([...DISPLAY_FONTS]);
+
+  const { ir } = validateSpec({
+    path: "smithable.yml",
+    text: "smithable: 0.1\napp: { name: Fonts }\nmodels: { Note: { fields: { title: string! } } }\npages: { notes: { crud: Note } }\n",
+  });
+  const refused = FONTS.filter((font) => {
+    const text = `smithableUx: 0.1\ntheme: { brand: { font: ${font} } }\n`;
+    const read = validateUx({ path: "smithable.ux.yml", text }, ir as NonNullable<typeof ir>);
+    return read.diagnostics.length > 0 || read.ux?.theme.font !== font;
+  });
+  expect(refused).toEqual([]);
 });
 
 test("no ux description says the first value is the default, which a theme may change", () => {

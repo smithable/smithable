@@ -88,3 +88,14 @@ test("where the service pays for the model, the line names who made it and no am
     showCosts(true);
   }
 });
+
+test("a model whose price is not known has no cost said as 0", () => {
+  const { cost: _, ...first } = entry({ engine: "Smithable model", model: "own", currency: "EUR" });
+  const rest = entry({ engine: "Smithable model", model: "own", cost: 0, currency: "EUR" });
+  expect(receipt([first, rest])).toBe("Done by own, cost not reported");
+  const line = "Smithable model (own) · 20 tokens (20 in, 0 out) · ";
+  expect(usageReceipt(`${line}unknown cost`, "done")).toBe("Done by own, cost not reported");
+  expect(usageReceipt(`${line}$0.0030 + unknown cost`, "done")).toBe(
+    "Done by own, cost $0.0030 and more not reported",
+  );
+});

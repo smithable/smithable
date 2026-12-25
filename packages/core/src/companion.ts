@@ -588,6 +588,29 @@ const ux: Companion = {
   },
 };
 
+/**
+ * Takes a removed page or action out of the roles that name it, and says which. A list left empty
+ * stays, as []: it grants nothing, as the name that went no longer did.
+ */
+function dropGrant(editor: YamlEditor, key: "pages" | "actions", name: string): string[] {
+  const { auth } = validateAuth({ path: "smithable.auth.yml", text: editor.text });
+  const lost: string[] = [];
+  const bare: string[] = [];
+  for (const { name: role, grants } of auth?.roles ?? []) {
+    const listed = grants === "all" ? undefined : grants[key];
+    if (!Array.isArray(listed) || !listed.includes(name)) continue;
+    const rest = listed.filter((x) => x !== name);
+    editor.set(["roles", role, key], rest);
+    lost.push(role);
+    if (key === "pages" && !rest.length) bare.push(role);
+  }
+  const roles = (names: string[]) => `the role${names.length > 1 ? "s" : ""} ${names.join(", ")}`;
+  return [
+    ...(lost.length ? [`${roles(lost)} no longer ${lost.length > 1 ? "have" : "has"} it`] : []),
+    ...(bare.length ? [`${roles(bare)} can open no page now`] : []),
+  ];
+}
+
 const auth: Companion = {
   key: "auth",
   file: "smithable.auth.yml",
@@ -619,25 +642,31 @@ const auth: Companion = {
         refusal: `smithable.auth.yml names the action "${from}" under ${by.join(" and ")}, and a rename does not change who may run what. Take it out there first, rename it, then name "${to}" there.`,
       };
     }
-    // A removed page is no longer one visitors may open.
+    // A removed page is no longer one a role or a visitor may open.
     if (effect.kind === "remove-page") {
+      const notes = dropGrant(editor, "pages", effect.page);
       const pages = ["public", "pages"];
       const listed = editor.has(pages) ? (editor.get(pages) as string[]) : [];
-      if (!listed.includes(effect.page)) return undefined;
-      const rest = listed.filter((p) => p !== effect.page);
-      if (rest.length) editor.set(pages, rest);
-      else editor.removeAndPrune(pages, 0);
-      return { note: "it is no longer public" };
+      if (listed.includes(effect.page)) {
+        const rest = listed.filter((p) => p !== effect.page);
+        if (rest.length) editor.set(pages, rest);
+        else editor.removeAndPrune(pages, 0);
+        notes.push("it is no longer public");
+      }
+      return notes.length ? { note: notes.join("; ") } : undefined;
     }
-    // A removed action is no longer one programs are offered by name.
+    // A removed action is no longer one a role may run, or programs are offered by name.
     if (effect.kind === "remove-action") {
+      const notes = dropGrant(editor, "actions", effect.action);
       const actions = ["api", "actions"];
       const listed = editor.has(actions) ? editor.get(actions) : undefined;
-      if (!Array.isArray(listed) || !listed.includes(effect.action)) return undefined;
-      const rest = (listed as string[]).filter((a) => a !== effect.action);
-      if (rest.length) editor.set(actions, rest);
-      else editor.remove(actions);
-      return { note: "programs are no longer offered it" };
+      if (Array.isArray(listed) && listed.includes(effect.action)) {
+        const rest = (listed as string[]).filter((a) => a !== effect.action);
+        if (rest.length) editor.set(actions, rest);
+        else editor.remove(actions);
+        notes.push("programs are no longer offered it");
+      }
+      return notes.length ? { note: notes.join("; ") } : undefined;
     }
     // What visitors may read (`Post: { where: { status: published } }`) follows the field it
     // names, and refuses to lose it: reading would otherwise widen silently.

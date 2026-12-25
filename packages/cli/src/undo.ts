@@ -89,6 +89,8 @@ const ANOTHER_CAME = "Another change came between. Review the newest change befo
 interface UndoFlags {
   check?: boolean;
   yes?: boolean;
+  /** Asked over MCP: a question names `confirm`, which an agent can answer, not --yes. */
+  mcp?: boolean;
   requirePreview?: boolean;
   confirmation?: string;
   onPreview?: (preview: UndoPreview) => void;
@@ -390,6 +392,7 @@ async function undoChangeLocked(
     },
     {
       yes: flags.yes === true,
+      ...(flags.mcp ? { mcp: true } : {}),
       files: pictures.files.flatMap(({ path, bytes }) => (bytes ? [{ path, bytes }] : [])),
       ...(flags.outcome ? { outcome: flags.outcome } : {}),
     },
@@ -673,7 +676,9 @@ async function undoLocked(
   ) {
     if (flags.outcome)
       Object.assign(flags.outcome, { needsConfirm: true, summary: preview.warning });
-    io.err(`${preview.warning}\nRun again with --yes to undo anyway.\n`);
+    io.err(
+      `${preview.warning}\nRun again with ${flags.mcp ? "confirm: true" : "--yes"} to undo anyway.\n`,
+    );
     return 1;
   }
   const touched = git(dir, ["show", "--name-only", "--format=", target.sha]).out.split("\n");

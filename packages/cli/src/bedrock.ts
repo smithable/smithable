@@ -32,7 +32,7 @@ export function bedrock(model: string, region: string, usageLog?: string): Provi
     tier: "frontier",
     location: model.startsWith("eu.") ? "eu" : "elsewhere",
     model,
-    price: price ? { input: price.input, output: price.output } : { input: 0, output: 0 },
+    ...(price ? { price: { input: price.input, output: price.output } } : {}),
     currency: "USD",
     async complete({ system, user, schema, maxOutputTokens, beforeRetry }) {
       const dir = scratchDir("smithable-bedrock-");

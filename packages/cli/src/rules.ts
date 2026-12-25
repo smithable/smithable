@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { implementationIndex } from "@smithable/adapter-tanstack";
-import type { AuthIR, SpecIR } from "@smithable/core";
+import { type AuthIR, conceptsWithRules, type Effect, ruleId, type SpecIR } from "@smithable/core";
 import { buildIndex, hashRule, type ProjectIndex, type RuleStatus } from "@smithable/index";
 import { treeText } from "./secrets.js";
 import { writeTreeFile } from "./tree-files.js";
@@ -20,10 +20,27 @@ export const STATUS_TEXT: Record<RuleStatus, string> = {
   changed: "Changed since it was implemented: review the code",
 };
 
-/** Records a rule's text when it gets an id, so later edits show as "changed". */
-export function recordRule(dir: string, id: string, text: string): void {
-  const baseline = readJson<Record<string, string>>(join(dir, RULE_BASELINE)) ?? {};
-  baseline[id] = hashRule(text);
+/**
+ * Keeps the recorded texts with a change, so later edits show as "changed": a rule that gets an id
+ * is recorded, and the rules of what is renamed go to their new ids. `after` is the spec it leaves.
+ */
+export function recordRules(dir: string, effects: readonly Effect[], after: SpecIR): void {
+  const was = readJson<Record<string, string>>(join(dir, RULE_BASELINE)) ?? {};
+  const baseline = { ...was };
+  // A page and a query of one name share their rules' ids: the one not renamed keeps its record.
+  const still = new Set(conceptsWithRules(after).flatMap((c) => c.rules.map((r) => ruleId(c, r))));
+  for (const effect of effects) {
+    if (effect.kind === "rule-identified") baseline[effect.rule] = hashRule(effect.text);
+    if (!("from" in effect && "to" in effect)) continue;
+    const model = effect.kind === "rename-field" ? `${effect.model}.` : "";
+    const from = `${model}${effect.from}.`;
+    for (const [id, hash] of Object.entries(baseline)) {
+      if (!id.startsWith(from)) continue;
+      baseline[`${model}${effect.to}.${id.slice(from.length)}`] = hash;
+      if (!still.has(id)) delete baseline[id];
+    }
+  }
+  if (JSON.stringify(baseline) === JSON.stringify(was)) return;
   const sorted = Object.fromEntries(Object.entries(baseline).sort(([a], [b]) => (a < b ? -1 : 1)));
   writeTreeFile(join(dir, RULE_BASELINE), `${JSON.stringify(sorted, null, 2)}\n`);
 }
