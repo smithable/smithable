@@ -22879,7 +22879,7 @@ const facts: LegalFacts = {
   records: [
     {
       label: appointmentUi.pluralLabel,
-      fields: ["phone"],
+      fields: ["service", "barber", "starts at", "name", "phone", "note", "status"],
       readers: ["admin", "staff"],
     },
   ],
@@ -24340,7 +24340,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
   "src/routes/index.tsx": "9e06548d generated",
-  "src/routes/privacy/index.tsx": "40726b4d generated",
+  "src/routes/privacy/index.tsx": "1f872ae9 generated",
   "src/routes/robots[.]txt.ts": "0270636b generated",
   "src/routes/services/$id.tsx": "8993990d generated",
   "src/routes/services/index.tsx": "88c4917f generated",
@@ -39872,10 +39872,14 @@ const facts: LegalFacts = {
   records: [
     {
       label: bookingUi.pluralLabel,
-      fields: ["attendee"],
+      fields: ["session", "attendee"],
       readers: ["admin", "staff"],
     },
-    { label: messageUi.pluralLabel, fields: ["email"], readers: ["admin", "staff"] },
+    {
+      label: messageUi.pluralLabel,
+      fields: ["name", "email", "message"],
+      readers: ["admin", "staff"],
+    },
   ],
   forms: [{ label: messageUi.pluralLabel, fields: ["name", "email", "message"] }],
   uploads: true,
@@ -41523,7 +41527,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/posts/$id.tsx": "f5f9d77c generated",
   "src/routes/posts/index.tsx": "2a4bead4 generated",
   "src/routes/posts/new.tsx": "7be9f470 generated",
-  "src/routes/privacy/index.tsx": "354ad8dc generated",
+  "src/routes/privacy/index.tsx": "4c2e0c32 generated",
   "src/routes/robots[.]txt.ts": "cdc68cb7 generated",
   "src/routes/schedule/index.tsx": "c66b40c7 generated",
   "src/routes/sessions/$id.tsx": "dd007889 generated",
@@ -49014,7 +49018,11 @@ const facts: LegalFacts = {
   purpose: "A small builder's site and enquiry book. Visitors see the services and past projects and ask for an estimate. The builder follows each enquiry up.",
   signIn: { email: true, google: false, invitedOnly: true },
   records: [
-    { label: enquiryUi.pluralLabel, fields: ["email", "phone"], readers: "members" },
+    {
+      label: enquiryUi.pluralLabel,
+      fields: ["project", "name", "email", "phone", "message", "status", "follow up on"],
+      readers: "members",
+    },
   ],
   forms: [
     {
@@ -50962,7 +50970,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
   "src/routes/index.tsx": "059ed289 generated",
-  "src/routes/privacy/index.tsx": "6d5d532b generated",
+  "src/routes/privacy/index.tsx": "f43a7eb7 generated",
   "src/routes/projects/$id.tsx": "409a2524 generated",
   "src/routes/projects/index.tsx": "6f0bd5e9 generated",
   "src/routes/projects/new.tsx": "3bbf2923 generated",
@@ -56317,7 +56325,11 @@ const facts: LegalFacts = {
   purpose: "An office-based firm's own site, what it does for its clients, its pictures and how to reach it, a page of its people, and the messages visitors send.",
   signIn: { email: true, google: false, invitedOnly: true },
   records: [
-    { label: messageUi.pluralLabel, fields: ["email", "phone"], readers: "members" },
+    {
+      label: messageUi.pluralLabel,
+      fields: ["name", "email", "phone", "message", "status", "note"],
+      readers: "members",
+    },
   ],
   forms: [
     { label: messageUi.pluralLabel, fields: ["name", "email", "phone", "message"] },
@@ -57517,7 +57529,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/people/$id.tsx": "0785fbb6 generated",
   "src/routes/people/index.tsx": "3c6e9178 generated",
   "src/routes/people/new.tsx": "9be71cdd generated",
-  "src/routes/privacy/index.tsx": "6fe857b5 generated",
+  "src/routes/privacy/index.tsx": "fa1868e9 generated",
   "src/routes/robots[.]txt.ts": "a8709303 generated",
   "src/routes/services/index.tsx": "865cf84b generated",
   "src/routes/sign-in.tsx": "11f3b277 generated",
@@ -78900,7 +78912,13 @@ const facts: LegalFacts = {
   purpose: "Simple invoicing for freelancers. Each user manages their own clients and invoices.",
   signIn: { email: true, google: false, invitedOnly: false },
   assistant: { for: "members", changes: false },
-  records: [{ label: clientUi.pluralLabel, fields: ["email"], readers: ["admin"] }],
+  records: [
+    {
+      label: clientUi.pluralLabel,
+      fields: ["name", "email", "address", "vat number"],
+      readers: ["admin"],
+    },
+  ],
   uploads: true,
   mailAbout: ["invoices"],
 };
@@ -80067,7 +80085,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/invoices/index.tsx": "1e52667f generated",
   "src/routes/invoices/new.tsx": "8fcd2b9f generated",
   "src/routes/overview/index.tsx": "35894b43 generated",
-  "src/routes/privacy/index.tsx": "5f7e8ff4 generated",
+  "src/routes/privacy/index.tsx": "96f36609 generated",
   "src/routes/robots[.]txt.ts": "0270636b generated",
   "src/routes/settings/index.tsx": "af7393f3 generated",
   "src/routes/sign-in.tsx": "f931fe7c generated",
@@ -106197,7 +106215,11 @@ const facts: LegalFacts = {
   purpose: "A painter's jobs by surface, and the enquiries followed up.",
   signIn: { email: true, google: false, invitedOnly: true },
   records: [
-    { label: enquiryUi.pluralLabel, fields: ["email", "phone"], readers: "members" },
+    {
+      label: enquiryUi.pluralLabel,
+      fields: ["job", "name", "email", "phone", "message", "status", "follow up on", "note"],
+      readers: "members",
+    },
   ],
   forms: [
     {
@@ -107471,7 +107493,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/jobs/$id.tsx": "006445e7 generated",
   "src/routes/jobs/index.tsx": "920f1df2 generated",
   "src/routes/jobs/new.tsx": "2bba833f generated",
-  "src/routes/privacy/index.tsx": "a6f55d13 generated",
+  "src/routes/privacy/index.tsx": "fb614639 generated",
   "src/routes/robots[.]txt.ts": "d304a0a1 generated",
   "src/routes/sign-in.tsx": "fc26205e generated",
   "src/routes/sitemap[.]xml.ts": "57c0d780 generated",
@@ -181635,17 +181657,30 @@ const facts: LegalFacts = {
   records: [
     {
       label: messageUi.pluralLabel,
-      fields: ["email", "phone"],
+      fields: ["name", "email", "phone", "message", "status"],
       readers: ["admin", "staff"],
     },
     {
       label: repairUi.pluralLabel,
-      fields: ["member email", "assignee"],
+      fields: [
+        "number",
+        "item",
+        "member email",
+        "condition",
+        "status",
+        "estimate",
+        "paid",
+        "hours",
+        "received on",
+        "assignee",
+        "assessment",
+        "attachments",
+      ],
       readers: ["admin", "staff"],
     },
     {
       label: kitOrderUi.pluralLabel,
-      fields: ["email"],
+      fields: ["number", "name", "email", "notes", "status"],
       readers: ["admin", "staff"],
     },
   ],
@@ -188540,7 +188575,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/people/$id.tsx": "10064e64 generated",
   "src/routes/people/index.tsx": "3c6e9178 generated",
   "src/routes/people/new.tsx": "9be71cdd generated",
-  "src/routes/privacy/index.tsx": "8a2f1408 generated",
+  "src/routes/privacy/index.tsx": "69eeae7f generated",
   "src/routes/profile/index.tsx": "4e2668cb generated",
   "src/routes/repair-desk/index.tsx": "fdff62aa generated",
   "src/routes/repair-estimate/index.tsx": "4ca14f01 generated",

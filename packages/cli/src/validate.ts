@@ -22,6 +22,7 @@ import {
   type ListReadIR,
   modelAccess,
   orderOnly,
+  ownedThrough,
   type PersonIR,
   pageModel,
   parseTheme,
@@ -512,6 +513,11 @@ export function explainSpec(
     if (model.window)
       lines.push(
         `${model.name}: ${windowWords(humanize(model.name), humanize(plural(model.name)))} (${WINDOW_KEY})`,
+      );
+    const above = auth.signIn === "none" ? undefined : ownedThrough(model, ir.models);
+    if (above)
+      lines.push(
+        `  read by everyone signed in who reads its ${above.name} (ownedBy: ${model.ownedBy})`,
       );
     const uniques = [
       ...model.fields

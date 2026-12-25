@@ -392,3 +392,70 @@ test("only a known mail service's server is told, when mail leaves through it, a
   expect(told({ SMTP_URL: "smtp://[fd00::1]:25" })).toBeNull();
   vi.unstubAllEnvs();
 });
+
+/** The privacy page's route in an app of these models, pages and access rules. */
+function privacyRoute(models: string, pages: string, rules: string, content?: string): string {
+  const roles = validateAuth({ path: "smithable.auth.yml", text: rules }).auth?.roles;
+  const ir = validateSpec(
+    {
+      path: "smithable.yml",
+      text: `smithable: 0.1\napp: { name: X }\nmodels:\n${models}pages:\n${pages}  privacy: { route: /privacy, legal: privacy }\n`,
+    },
+    { roles: roles?.map((r) => r.name) },
+  ).ir as SpecIR;
+  const auth = validateAuth({ path: "smithable.auth.yml", text: rules }, ir).auth as AuthIR;
+  const texts = content
+    ? validateContent({ path: "smithable.content.yml", text: content }, ir).content
+    : emptyContent();
+  const files = generateApp(ir, {
+    smithableVersion: "0.0.0",
+    auth,
+    content: texts as ReturnType<typeof emptyContent>,
+  });
+  return files.find((f) => f.path === "src/routes/privacy/index.tsx")?.content ?? "";
+}
+
+test("a public form for a kind of record without personal data: the page takes its name too (T5492)", () => {
+  const route = privacyRoute(
+    "  Idea: { fields: { title: string! } }\n",
+    "  ideas: { crud: Idea }\n",
+    "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\nroles: { admin: all, member: { pages: all } }\npublic: { pages: [ideas, privacy], read: [Idea], create: [Idea] }\n",
+  );
+  expect(route).toContain("records: []");
+  expect(route).toContain("label: ideaUi.pluralLabel");
+  expect(route).toMatch(/import \{ ideaUi \} from "#\/generated\/\w+"/);
+});
+
+test("a kind of record with personal data is listed with every field it holds, named by the maker or not (T5492)", () => {
+  const models =
+    '  Donor:\n    fields: { name: string!, email: email, address: string, note: text, gifts: "Gift[]", given: { type: money, formula: "SUM(gifts.amount)" } }\n  Gift: { fields: { amount: money!, donor: Donor } }\n';
+  const rules =
+    "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\nroles: { admin: all, member: { pages: all } }\npublic: { pages: [privacy] }\n";
+  const all = 'fields: ["name", "email", "address", "note"]';
+  const pages = "  donors: { crud: Donor }\n";
+  expect(privacyRoute(models, pages, rules)).toContain(all);
+  const named = privacyRoute(
+    models,
+    pages,
+    rules,
+    "smithableContent: 0.1\npages:\n  privacy:\n    keeps: { Donor: Seven years., Gift: Seven years. }\n",
+  );
+  expect(named).toContain(all);
+  expect(named).toContain('fields: ["amount", "donor"]');
+});
+
+test("who reads what belongs to a record is named: whoever reads the record (T5492)", () => {
+  const models =
+    '  Fault: { ownedBy: resident, fields: { title: string!, resident: User, updates: "FaultUpdate[]" } }\n  FaultUpdate: { ownedBy: fault, fields: { message: text!, author: User, fault: Fault! } }\n';
+  const route = (more = "") =>
+    privacyRoute(
+      models,
+      "  faults: { crud: Fault }\n",
+      `smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\nroles: { admin: all, board: { pages: [faults], read: [Fault] }, resident: { pages: [faults], create: all } }\ndefaultRole: resident\npublic: { pages: [privacy]${more} }\n`,
+    );
+  const updates = (text: string) =>
+    text.split("label: faultUpdateUi.pluralLabel")[1]?.slice(0, 120);
+  expect(updates(route())).toContain('readers: ["admin", "board"]');
+  // Faults open to anyone: what belongs to them is read by those who sign in, not by visitors.
+  expect(updates(route(", read: [Fault]"))).toContain('readers: "members"');
+});

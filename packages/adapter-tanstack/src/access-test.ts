@@ -14,8 +14,10 @@ import {
   type ModelIR,
   mergeAsked,
   modelAccess,
+  ownedThrough,
   pascal,
   plural,
+  readingRoles,
   type SpecIR,
   type StandardActionIR,
   threadBindings,
@@ -446,6 +448,31 @@ function ${make}(owner: string | null, values: Record<string, unknown> = {}${gro
       : `String(${row}.id)`;
     return `${by}${at}${address}`;
   };
+  // Who reads a model's records, those who read them with the record they belong to included.
+  const readWith = (model: ModelIR): ModelAllowed => {
+    const access = modelAccess(model, auth);
+    return { ...access, read: { ...access.read, roles: readingRoles(model, ir.models, auth) } };
+  };
+  /**
+   * The record another person's belongs to, as an entry of its test values: one its readers read,
+   * where the values alone leave it out or may give one that is not public. Someone else's, since
+   * a person may be let to have one only.
+   */
+  const heldUnder = (model: ModelIR): string => {
+    const above = ownedThrough(model, ir.models);
+    const field = model.fields.find((f) => f.name === model.ownedBy);
+    if (!above || !field) return "";
+    const open = modelAccess(above, auth).read.where;
+    const more = readWith(model).read.roles.length > modelAccess(model, auth).read.roles.length;
+    if (!more || (field.required && !open)) return "";
+    const shown = Object.entries(open ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]);
+    return `${dataKey(field)}: insert${above.name}(signedIn(${JSON.stringify(auth.defaultRole)}).id${shown.length ? `, ${JSON.stringify(Object.fromEntries(shown))}` : ""}).id`;
+  };
+  /** Values as a literal, with the entry above. */
+  const heldValues = (model: ModelIR, values: string): string => {
+    const under = heldUnder(model);
+    return under ? `{ ...${values}, ${under} }` : values;
+  };
   let updates = false;
   // Whether an administrator can take somebody else's record out of the trash and is told of its place or
   // time (`held`, the fields that name it), not first that a value only one record may have is taken.
@@ -476,6 +503,10 @@ function ${make}(owner: string | null, values: Record<string, unknown> = {}${gro
         )
       : undefined;
     const fits = where ? `, ${JSON.stringify(where)}` : "";
+    const under = heldUnder(model);
+    const othersFit = under
+      ? `, { ${where ? `...${JSON.stringify(where)}, ` : ""}${under} }`
+      : fits;
     const ownFits = (role: string | null) => {
       const held = { ...where, ...(role === null ? {} : ownSide(model, ir, auth, ux, role)) };
       return Object.keys(held).length ? `, ${JSON.stringify(held)}` : "";
@@ -485,13 +516,13 @@ function ${make}(owner: string | null, values: Record<string, unknown> = {}${gro
       const title = role === null ? "a visitor who has not signed in" : role;
       const own = role !== null;
       const by = sendsFiles(model) ? `, ${role === null ? "null" : "viewer.id"}` : "";
-      const expectedRows = Object.entries(expected(access, role))
+      const expectedRows = Object.entries(expected(readWith(model), role))
         .map(([k, v]) => `      ${k}: ${v},`)
         .join("\n");
       if (heldOnce(model).length) {
         // Only one record may fit a compound key. Test the owners and creation on separate rows.
         const check = (owner: string, mine = false) => `await isolatedFixture(async () => {
-      const row = insert${model.name}(${owner}${mine ? ownFits(role) : fits});
+      const row = insert${model.name}(${owner}${mine ? ownFits(role) : othersFit});
       return {
         read: await reads(${used}, viewer, row.id),
         change: await can(() => ${used}.update(viewer, row.id, ${mine ? keepLocked(model, `${values}(${owner}${by})`, "row") : othersChange(model, ir, auth, role, `${values}(${owner}${by})`, "row")})),
@@ -518,7 +549,7 @@ ${expectedRows}
       // (ownedBy), setting it to the viewer would make "delete others" a delete of their own.
       return `  test(${JSON.stringify(title)}, async () => {
     const viewer = ${viewer};
-    const others = insert${model.name}(${signedIn ? "stranger.id" : "null"}${fits});
+    const others = insert${model.name}(${signedIn ? "stranger.id" : "null"}${othersFit});
 ${own ? `    const own = insert${model.name}(viewer.id${ownFits(role)});\n` : ""}    expect({
       readOthers: await reads(${used}, viewer, others.id),
       readOwn: ${own ? `await reads(${used}, viewer, own.id)` : "false"},
@@ -738,8 +769,11 @@ ${checks.join("\n")}
       const hiddenFrom = (r: string | null) =>
         !expected(targetAccess, r).readOthers ||
         (tOther !== undefined && !(r !== null && targetAccess.read.roles.includes(r)));
+      // Nor one they read with the record it belongs to.
+      const neverShown = (r: string | null) =>
+        hiddenFrom(r) && !(r !== null && readingRoles(target, ir.models, auth).includes(r));
       const role = [...roles.filter((r) => r !== null), null].find(
-        (r) => expected(access, r).readOthers && hiddenFrom(r),
+        (r) => expected(access, r).readOthers && neverShown(r),
       );
       if (role !== undefined)
         tests.push(`  test("${role === null ? "a visitor" : role} reading a ${model.name.toLowerCase()} is not shown the ${ref.name} it may not read", async () => {
@@ -1267,7 +1301,7 @@ ${cases.join("\n")}
       );
       if (!child || !back || !creatorOwned(child)) continue;
       const parentAccess = modelAccess(model, auth);
-      const childAccess = modelAccess(child, auth);
+      const childAccess = readWith(child);
       const role = roles.find((r) => {
         if (r === null) return false;
         const parent = expected(parentAccess, r);
@@ -1423,7 +1457,7 @@ ${pairOf(role === null ? (signedIn ? "stranger.id" : "null") : "viewer.id")}${on
     const tests = roles.map((role) => {
       const { asked, counter } = askedFor(role);
       const viewer = role === null ? "null" : `signedIn(${JSON.stringify(role)})`;
-      const can = expected(access, role);
+      const can = expected(readWith(model), role);
       const listed = role !== null && allowed.roles.includes(role);
       // A role whose block writes `actions: none` is left out of `among`: not even as owner.
       const asOwner =
@@ -1435,7 +1469,7 @@ ${pairOf(role === null ? (signedIn ? "stranger.id" : "null") : "viewer.id")}${on
       const ownOk = can.readOwn && (listed || asOwner) && mayMake(role);
       return `  test(${JSON.stringify(role === null ? "a visitor who has not signed in" : role)}, async () => {
     const viewer = ${viewer};
-${counter}    const others = insert${model.name}(${signedIn ? "stranger.id" : "null"}, ${values});
+${counter}    const others = insert${model.name}(${signedIn ? "stranger.id" : "null"}, ${heldValues(model, values)});
 ${othersOk ? "" : before("others")}${
   role !== null
     ? `    const own = insert${model.name}(viewer.id, ${values});
@@ -1489,7 +1523,7 @@ ${counter}    const viewer = signedIn(${JSON.stringify(runner)});
     // and a visitor's run changes nothing.
     if (field !== undefined && other !== undefined && runner && !action.copy) {
       overMany.add(action.name);
-      const strangers = signedIn && !expected(access, runner).readOthers;
+      const strangers = signedIn && !expected(readWith(model), runner).readOthers;
       // A visitor's own values where they differ, a file's receipt for one.
       const none = askedFor(null);
       const visitor =
