@@ -17,7 +17,7 @@ import {
 import { actionNames } from "./actions.js";
 import { hasSignIn } from "./auth.js";
 import { checksLoaded, hasLocks } from "./data.js";
-import { asksGrant } from "./occupies.js";
+import { asksGrant, movingKeys, occupying, placeKeys } from "./occupies.js";
 import {
   addressFrom,
   addressOwned,
@@ -76,6 +76,29 @@ export function referrersOf(ir: SpecIR, model: string): Referrer[] {
 export const mergesOf = (ir: SpecIR, model: string): StandardActionIR[] =>
   ir.actions.filter(
     (a): a is StandardActionIR => !a.custom && a.merge !== undefined && a.on === model,
+  );
+
+/** The references to a merged model that say where the record that moves takes its place or its time. */
+const placesOf = (ir: SpecIR, model: string) =>
+  referrersOf(ir, model).filter((r) => placeKeys(r.model, ir).includes(r.key));
+
+/**
+ * Whether a record that holds a place or a time can come back from the trash or be moved by a merge,
+ * so its data module has checkPlace.
+ */
+export const comesBack = (ir: SpecIR, model: ModelIR): boolean =>
+  placeKeys(model, ir).length > 0 &&
+  (Boolean(model.trash) ||
+    ir.models.some(
+      (m) =>
+        mergesOf(ir, m.name).some((a) => a.merge?.into !== "new") &&
+        placesOf(ir, m.name).some((r) => r.model.name === model.name),
+    ));
+
+/** The models whose records the undo of a merge of this one takes out of the trash to a place or a time. */
+export const placedBack = (ir: SpecIR, model: ModelIR): ModelIR[] =>
+  [...new Set(referrersOf(ir, model.name).map((r) => r.model))].filter(
+    (m) => m.trash && placeKeys(m, ir).length > 0,
   );
 
 /** The merge's module: who may run it, what it would do (the form's sentence), and the run. */
@@ -431,6 +454,12 @@ ${
         tables,
         asksGrant(model, ir, auth),
         needed,
+        placesOf(ir, model.name)
+          .map(
+            (r) =>
+              `      // It takes its place there, or the merge is refused.\n      for (const m of plan.moved) if (m.model === ${JSON.stringify(r.model.name)} && m.key === ${JSON.stringify(r.key)}) ${names(r.model, t).data}.checkPlace(tx, m.id);\n`,
+          )
+          .join(""),
       )
 }`;
 }
@@ -454,6 +483,8 @@ function chosenCode(
   /** The change's check asks whether the record's time is closed to its owner (appointments.md §10). */
   closes: boolean,
   needed: { key: string; when: FieldIR["requiredWhen"]; label: string }[],
+  /** What moved takes its place and its time at the kept record, as code. */
+  places: string,
 ): string {
   const a = actionNames(action);
   return `
@@ -595,7 +626,7 @@ ${
       }`,
         )
         .join("")}
-      audit(tx, viewer, { action: ${JSON.stringify(action.name)}, model: ${JSON.stringify(model.name)}, record: kept.id, fields: changed, details: { merged: others.map((o) => o.id) } });
+${places}      audit(tx, viewer, { action: ${JSON.stringify(action.name)}, model: ${JSON.stringify(model.name)}, record: kept.id, fields: changed, details: { merged: others.map((o) => o.id) } });
     });
   } catch (error) {
     throw refusal(error);
@@ -726,6 +757,13 @@ export function unmergeCode(
     ...new Map(referrersOf(ir, model.name).map((r) => [r.model.name, r.model])).values(),
   ];
   const links = linked(tables, sending);
+  // The keys that say whether and where a record of the model takes a place or a time.
+  const occ = occupying(model, ir);
+  const placed = [
+    ...placeKeys(model, ir),
+    ...Object.keys(model.capacity?.where ?? {}),
+    ...(occ ? movingKeys(occ) : []),
+  ];
   return `
 /** The tables a merge of ${inert(n.pluralLabel.toLowerCase())} moves records in, by model. */
 const MERGED_TABLES = { ${tables.map((m) => `${JSON.stringify(m.name)}: ${names(m, t).table}`).join(", ")} } as const;
@@ -790,7 +828,12 @@ function unmerge(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], viewer
     }
     tx.update(table).set({ deletedAt: null, deletedBy: null } as never).where(eq(table.id, d.id)).run();
   }
-  // A value the merge gave the kept one, still as it left it, goes back to what it was.
+${placedBack(ir, model)
+  .map(
+    (m) =>
+      `  for (const d of merged.trashed) if (d.model === ${JSON.stringify(m.name)}) ${names(m, t).data}.checkPlace(tx, d.id);\n`,
+  )
+  .join("")}  // A value the merge gave the kept one, still as it left it, goes back to what it was.
   const kept = tx.select().from(${n.table}).where(eq(${n.table}.id, merged.into)).get();
   // Only by one who may change the kept record.
   if (kept && !allows(${n.access}.write, viewer${ownerArg(signedIn, model, n, "kept")})) stayed += Object.keys(merged.after ?? {}).length;
@@ -811,6 +854,11 @@ function unmerge(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], viewer
       queueReviews(tx, viewer, merged.into, kept, after);
     }`
         : `if (untouched.length) tx.update(${n.table}).set(Object.fromEntries(untouched.map((key) => [key, revived(kept[key as keyof typeof kept], merged.before[key])]))).where(eq(${n.table}.id, merged.into)).run();`
+    }${
+      placed.length
+        ? `
+    if (untouched.some((key) => ${literal(placed)}.includes(key))) ${n.data}.checkPlace(tx, merged.into);`
+        : ""
     }
   }
   return stayed;
