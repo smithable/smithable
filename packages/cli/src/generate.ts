@@ -68,6 +68,8 @@ export interface GenerateFlags {
   force: boolean;
   /** Hand-edited files that may be overwritten anyway, because their edit moved elsewhere. */
   overwrite?: string[];
+  /** Hand-edited files left as they are, and still recorded as edited: their edit moves next. */
+  keep?: string[];
   /** How to create the migration; operations know about renames and apply it right away. */
   migration?: MigrationPlan;
   /**
@@ -196,7 +198,7 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
       return text !== writing.get(path) && !(path === OLD_CARD_PATH && text === OLD_CARD);
     })
     .map(([path]) => path)
-    .filter((path) => !flags.overwrite?.includes(path));
+    .filter((path) => !flags.overwrite?.includes(path) && !flags.keep?.includes(path));
   if (edited.length > 0 && !flags.force) {
     io.err(
       `These files are owned by Smithable but were edited by hand:\n${edited.map((p) => `  ${p}\n`).join("")}` +
@@ -251,7 +253,9 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
       changed.push(file.path);
       continue;
     }
-    next.files[file.path] = hash(file.content);
+    const recorded = flags.keep?.includes(file.path) ? previous.files[file.path] : undefined;
+    next.files[file.path] = recorded ?? hash(file.content);
+    if (recorded) continue;
     if (existsSync(path) && readFileSync(path, "utf8") === file.content) continue;
     changes.push({ path, data: file.content });
     written++;

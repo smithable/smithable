@@ -8,7 +8,7 @@ import { generate, readRecord } from "./generate.js";
 import { git, gitRead, ownRepository, trailer } from "./git.js";
 import type { Io } from "./io.js";
 import { runtimeDrift, runtimeUpgradeInstruction } from "./maintenance.js";
-import type { RuntimeStage } from "./op-flags.js";
+import type { OpFlags, RuntimeStage } from "./op-flags.js";
 import {
   beginOp,
   endOp,
@@ -70,6 +70,51 @@ export function runtimeMatches(dir: string, revision: string): boolean {
   return trailer(head.out, "Smithable-Runtime") === revision;
 }
 
+/** What the update does otherwise for a command whose app it could not generate as it stands. */
+interface Candidate {
+  /** Changes the checked copy before it is generated; what it writes there is not committed. */
+  prepare?: (app: string) => void;
+  /** Hand-edited files of Smithable's that the update leaves alone: the command moves their edit. */
+  keep?: string[];
+}
+
+/** How a command that is no operation updates first, and what its host is told of it. */
+export type UpdateFirst = Candidate &
+  Pick<OpFlags, "outcome" | "runtimeChecking" | "runtimeProgress">;
+
+/**
+ * The silent update an edit makes first, for the other commands that regenerate the app: in a commit
+ * of its own, so theirs holds their own change. Called with the project's lock held, once the command
+ * has nothing left to refuse and before it writes. False when the command must stop, as said.
+ */
+export async function updateFirst(
+  dir: string,
+  io: Io,
+  { outcome, runtimeChecking, runtimeProgress, ...candidate }: UpdateFirst = {},
+): Promise<boolean> {
+  try {
+    const { ok, update } = await runtimePreflight(
+      dir,
+      io,
+      false,
+      runtimeChecking,
+      runtimeProgress,
+      candidate,
+    );
+    if (update && outcome)
+      outcome.runtime = { commit: update.commit, revision: projectRevision(dir) };
+    if (!ok) {
+      if (outcome) outcome.runtimeFailed = true;
+      return false;
+    }
+    if (!update || runtimeContinues(dir, update.base)) return true;
+    io.err("The app changed during the runtime update. Look at it as it is now, then try again.\n");
+    return false;
+  } finally {
+    runtimeProgress?.(null);
+  }
+}
+
 type Preflight = { ok: boolean; update?: { commit: string; base: string } };
 
 /** The operation owns the project mutation lock for both commits. */
@@ -79,6 +124,7 @@ export async function runtimePreflight(
   setup?: boolean,
   onChecking?: (checking: boolean) => void,
   onStage?: (stage: RuntimeStage) => void,
+  { prepare, keep }: Candidate = {},
 ): Promise<Preflight> {
   const { compatible, differences } = runtimeDrift(dir);
   if (!differences.length) return { ok: true };
@@ -116,9 +162,10 @@ export async function runtimePreflight(
     if (!listing.ok) throw new Error(listing.err);
     const tracked = listing.out.split("\0").filter(Boolean);
 
+    prepare?.(app);
     const previous = readRecord(app).files;
     const staged = new ProjectWrites(app);
-    if (await generate(app, io, { tools: false, force: false, writes: staged }))
+    if (await generate(app, io, { tools: false, force: false, keep, writes: staged }))
       throw new Error("generation failed.");
     const allowed = new Set([
       ...Object.keys(previous ?? {}),

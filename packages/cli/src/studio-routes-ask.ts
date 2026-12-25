@@ -222,6 +222,9 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
     // It takes minutes, longer than some browsers wait for a silent answer: a space now and then,
     // which JSON lets stand before the answer, keeps it coming.
     x.res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+    const packages = ctx.installed();
+    const outcome: Outcome = {};
+    const { runtimeChecking, runtimeProgress } = ctx;
     const alive = setInterval(() => x.res.write(" "), 20_000);
     let ok = false;
     // What it took, or why it was not made: not the lines about files a terminal wants.
@@ -235,7 +238,10 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
         const onBuilt = (took: string) => {
           output = took;
         };
-        return buildRest(dir, { ...io, err }, current.request, plan.work, base, { onBuilt });
+        return buildRest(dir, { ...io, err }, current.request, plan.work, base, {
+          onBuilt,
+          update: { outcome, runtimeChecking, runtimeProgress },
+        });
       });
       ok = built.ok;
       output = output.trim() || built.output;
@@ -245,7 +251,9 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
       clearInterval(alive);
     }
     proposalOutcome(dir, current.id, ok ? "applied" : "failed");
-    if (ok) changed({ description: output });
+    // An update made first is there also when the build itself stopped.
+    if (outcome.runtime) ctx.restored(packages);
+    else if (ok) changed({ description: output });
     const failed: Proposal = {
       kind: "failed",
       message: output,

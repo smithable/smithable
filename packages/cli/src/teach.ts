@@ -9,6 +9,7 @@ import { declaredPlugins, NO_PLUGINS_HERE, PLUGIN_NAME, pluginPath } from "./plu
 import { projectCommand } from "./project-command.js";
 import type { ProjectWrites } from "./project-writes.js";
 import { loadsNoProjectCode } from "./secrets.js";
+import { changeTree } from "./tree-files.js";
 
 /**
  * `smithable teach <section>` (ARCHITECTURE §5.1): for a section of smithable.yml that no
@@ -131,6 +132,14 @@ async function teachLocked(
     area,
     request: `Teach Smithable "${key}"`,
     subject: `Teach Smithable the ${key} section`,
+    // The app as it runs now is without the section, which nothing can generate yet.
+    update: {
+      prepare: (app) => {
+        const without = new YamlEditor(specText);
+        without.removeAndPrune([key], 0);
+        changeTree([{ path: join(app, "smithable.yml"), data: without.text }]);
+      },
+    },
     // Smithable's own part: declare the plugin, then check and regenerate the app with it.
     // In the app alone, as the type check: regenerating runs the plugin, which is so run once.
     appOnly: true,
