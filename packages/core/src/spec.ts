@@ -1,6 +1,6 @@
 import { isScalar, LineCounter, type ParsedNode, parseDocument, visit } from "yaml";
 import { advise } from "./advice.js";
-import { checkKeys, mapEntries, type NameReference, ParseContext } from "./context.js";
+import { checkKeys, mapEntries, type NameReference, ParseContext, TAKEN_NAME } from "./context.js";
 import { type Diagnostic, hasErrors } from "./diagnostics.js";
 import type { SpecIR } from "./ir.js";
 import { applyPlugins, type PluginAdditions, type SpecPlugin } from "./plugin.js";
@@ -44,6 +44,8 @@ export interface SpecFile {
 export interface ValidateResult {
   /** Present only when there are no errors. */
   ir?: SpecIR;
+  /** The same when its only errors are names the app cannot take (TAKEN_NAME): it has all it says. */
+  readable?: SpecIR;
   diagnostics: Diagnostic[];
   /** Where the spec names its models and pages, for a rename to follow (also with errors). */
   references: NameReference[];
@@ -144,8 +146,10 @@ export function validateSpec(file: SpecFile, options: ValidateOptions = {}): Val
   withPayments(ctx, parsed);
   ctx.checkReferences(options.roles ? [] : ["role"]);
 
-  if (hasErrors(ctx.diagnostics)) return done();
   const ir = { specVersion: SPEC_VERSION, ...parsed, extensions } as SpecIR;
+  const errors = ctx.diagnostics.filter((d) => d.severity === "error");
+  if (errors.length)
+    return { ...(errors.every((d) => d.code === TAKEN_NAME) ? { readable: ir } : {}), ...done() };
   advise(ctx, ir);
   return { ir, ...done() };
 }

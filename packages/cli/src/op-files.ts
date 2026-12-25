@@ -5,8 +5,12 @@ import {
   nameProblem,
   type OperationArgs,
   PEOPLE_PATH,
+  type ProjectFiles,
   parseTheme,
+  specBefore,
+  validateSpec,
 } from "@smithable/core";
+import { git } from "./git.js";
 import type { loadPlugins } from "./plugins.js";
 import { treeText } from "./secrets.js";
 import { projectThemeFiles, projectThemes, projectTranslations } from "./validate.js";
@@ -32,6 +36,22 @@ export function queryRemovalArgs(args: OperationArgs | undefined): OperationArgs
   if (args.path.length === 2 && typeof query === "string" && !nameProblem("query", query))
     return { path: ["queries", query], value: null };
   return undefined;
+}
+
+/**
+ * The newest smithable.yml in the project's history without errors, when the one it has now has
+ * some no reading gets past: what a mend of it is compared with (core's specBefore). Only the
+ * newest versions are looked through; none found, the mend asks first.
+ */
+export function lastValidSpec(dir: string, files: ProjectFiles): { lastValid?: string } {
+  const options = files.plugins ? { plugins: files.plugins } : {};
+  if (specBefore(files, options)) return {};
+  const versions = git(dir, ["log", "--format=%H", "-n", "50", "--", SPEC]);
+  for (const commit of versions.ok ? versions.out.split("\n").filter(Boolean) : []) {
+    const { ok, out } = git(dir, ["show", `${commit}:./${SPEC}`]);
+    if (ok && validateSpec({ path: SPEC, text: out }, options).ir) return { lastValid: out };
+  }
+  return {};
 }
 
 /** The project's files as the operation layer reads them: the spec files, plugins and themes. */

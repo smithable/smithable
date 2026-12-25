@@ -1,7 +1,7 @@
 import "yaml";
 import type { ParsedNode } from "yaml";
 import { followRenamed, lostValues } from "../condition.js";
-import { checkKeys, mapEntries, type ParseContext, readBoolean } from "../context.js";
+import { checkKeys, mapEntries, type ParseContext, readBoolean, TAKEN_NAME } from "../context.js";
 import { fieldsUsed, renameInFormula, renameTextInFormula } from "../formula.js";
 import "../ir.js";
 import type { ActionIR, ModelIR, StandardActionIR } from "../ir.js";
@@ -419,7 +419,7 @@ export const actionsSection: SpecSection<"actions"> = {
           : "is a word the code reserves";
         ctx.error(
           keyNode,
-          "invalid-name",
+          TAKEN_NAME,
           `Action name "${key}" ${why}: ${fits ? `name the action "${better}"` : "choose another name"}.`,
         );
       }
