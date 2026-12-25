@@ -1,6 +1,6 @@
 # Why Smithable
 
-You tell Smith, Smithable's assistant, what app you want, in your own words or by voice, or give it a website to start from, and you get a working app. You keep changing it the same way. The people who use the finished app ask it about their records in their own words, and AI assistants can work with it through MCP. Routine changes use no model and cost nothing, because the app is described in a short file and changed by operations that are checked, migrated and tested before they apply. And what you get is ordinary code that is yours. Who builds it: [About Smithable](https://smithable.ai/about).
+You tell Smith, Smithable's assistant, what app you want, in your own words or by voice, or give it a website to start from, and you get a working app. You keep changing it the same way. The people who use the finished app ask it about their records in their own words, and AI assistants can work with it through MCP. Routine changes use no model and cost nothing, because the app is described in a short file and changed by operations that are checked before they apply and can be undone. And what you get is ordinary code that is yours. Who builds it: [About Smithable](https://smithable.ai/about).
 
 ## Smith, Ask and assistants
 
@@ -15,10 +15,10 @@ Adding a field, a page, a role or a rule is an operation, not a conversation wit
 - **Validated.** The change is checked against the whole spec before anything is written. If it does not fit, nothing is applied, and the error says why.
 - **Regenerated the same way.** The same spec always gives exactly the same code, so nothing drifts or is left half-updated.
 - **Migrated with the records kept.** The database is migrated so existing records survive. A change that would lose data, such as removing a field, says what it loses and asks first.
-- **Tested.** The app's generated tests run before the change is committed as a checkpoint.
+- **Checked, and it says what was not.** Each change counts the values of every stored column it touches, before and after; one lost that the change did not set out to remove rolls it back. Every app carries generated tests, but a change does not run them, nor the type check, unless you ask: `--verify tests` on the change, or `smithable verify --depth tests` (**Test it** in Studio) on the version you have ([what was checked](change.md#6-what-was-checked)).
 - **Reversible, within limits.** `smithable undo` takes the last change back, the development database included, and can be run again to go further back. That undo is for building. A live app's records come back from its backups (`smithable restore`), not from undo.
 
-Your own code is a boundary. Code in `src/custom/` is never overwritten, and when a change no longer fits it, the type check says so; Smithable reports the mismatch and leaves your code as it is. These protections cover the changes Smithable supports. What you write yourself is yours to keep working, with the type check and tests to tell you when it no longer fits.
+Your own code is a boundary. Code in `src/custom/` is never overwritten, and when a change no longer fits it, the type check says so when it is run; Smithable leaves your code as it is. These protections cover the changes Smithable supports. What you write yourself is yours to keep working, with the type check and tests to tell you when it no longer fits.
 
 ## Most changes cost nothing
 
@@ -54,7 +54,7 @@ Checked against the code on 2026-12-10. Where something is not built yet, this p
 
 ### How is this different from Lovable, Bolt, v0 or Replit?
 
-Those tools have a model write and rewrite the application's code from your prompts. Smithable keeps a short description of the application, `smithable.yml`, and generates the code from it. Routine changes are operations that need no model and are checked, migrated, tested and can be undone; a model is used only to turn a request in your own words into operations, and it proposes, you confirm. The result is an ordinary application a developer can read, and changes that are cheap, tested and can be undone. The reasoning and the measurements are on [Why Smithable](why.md).
+Those tools have a model write and rewrite the application's code from your prompts. Smithable keeps a short description of the application, `smithable.yml`, and generates the code from it. Routine changes are operations that need no model, are checked, migrate the records and can be undone; a model is used only to turn a request in your own words into operations, and it proposes, you confirm. The result is an ordinary application a developer can read, and changes that are cheap, checked and can be undone. The reasoning and the measurements are on [Why Smithable](why.md).
 
 ### Does my app depend on Smithable?
 
