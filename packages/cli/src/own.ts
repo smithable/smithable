@@ -22,6 +22,15 @@ import { loadSpec } from "./validate.js";
 const MEANS =
   "This file may use the database directly. Its access rules are then yours to keep, and an update of Smithable may break it. Smith does not write in it, nor start to use it from another file.\n";
 
+/** False too where it cannot be looked at, as under a file: that path is refused as any other. */
+function nothingAt(path: string): boolean {
+  try {
+    return !lstatSync(path, { throwIfNoEntry: false });
+  } catch {
+    return false;
+  }
+}
+
 export async function own(
   dir: string,
   io: Io,
@@ -42,7 +51,7 @@ export async function own(
     }
     if (back || mayBeOwn(at, path)) return undefined;
     // Only where there is nothing at all: a dangling link is told what a file of yours is.
-    if (path.startsWith("src/custom/") && !lstatSync(join(at, path), { throwIfNoEntry: false })) {
+    if (path.startsWith("src/custom/") && nothingAt(join(at, path))) {
       io.err(`There is no file ${path}.\n`);
       return 1;
     }

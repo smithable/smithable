@@ -221,6 +221,7 @@ test("only a file of code that is held to the surface can be the owner's own", a
     "src/custom/auth.ts",
     "src/custom/note.md",
     "src/custom/linked.ts",
+    "src/custom/auth.ts/child.ts",
     "src/custom",
     "src/db/index.ts",
     "src/custom/../db/index.ts",
