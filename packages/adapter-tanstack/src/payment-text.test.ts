@@ -54,12 +54,12 @@ const FEE = "  Fee: { fields: { name: string!, amount: { type: money!, min: 1, m
 const pay = (on: string, description?: string) =>
   `  one: { on: ${on}, when: created, amount: amount${description === undefined ? "" : `, description: ${JSON.stringify(description)}`} }\n`;
 
-test("a reference shows its record's title, and a field one hop away its value", () => {
+test("a reference shows its record's title, and what names it one by one", () => {
   const { describe, asked, query } = texts(
-    `${FEE}  Fund: { trash: true, fields: { title: string!, goal: money, lead: Fee } }
+    `${FEE}  Fund: { trash: true, namedBy: [title, goal, lead], fields: { title: string!, goal: money, lead: Fee } }
   Gift: { fields: { fund: Fund!, amount: { type: money!, min: 1, max: 10000 } } }
 `,
-    pay("Gift", "{fund} ({fund.goal}, {fund.lead}): {amount}"),
+    pay("Gift", "{fund.title} ({fund.goal}, {fund.lead}): {amount}"),
     {
       gifts: [
         { id: 1, fund: { id: 5, title: "Roof", deletedAt: null } },
@@ -73,7 +73,7 @@ test("a reference shows its record's title, and a field one hop away its value",
   );
   expect(describe.one?.({ id: 1, fundId: 5, amount: 2500 })).toBe("Roof (2500.00, Ann): 25.00");
   // One in the trash tells the payer nothing.
-  expect(describe.one?.({ id: 2, fundId: 6, amount: 100 })).toBe(" (0.00, ): 1.00");
+  expect(describe.one?.({ id: 2, fundId: 6, amount: 100 })).toBe(" (, ): 1.00");
   // Read in the transaction it is given, and each record once.
   asked.length = 0;
   expect(describe.one?.({ id: 1, fundId: 5, amount: 1 }, { query })).toContain("Roof");

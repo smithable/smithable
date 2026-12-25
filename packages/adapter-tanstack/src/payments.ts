@@ -544,9 +544,9 @@ export function paymentTextModule(ir: SpecIR, t: Texts): string {
     const ref = `${row}?.${field.name}`;
     return `${ref}${target.trash ? ` && !${ref}.deletedAt` : ""} ? ${title(target, `${row}.${field.name}`)} : ""`;
   };
-  const scalar = (field: FieldIR, at: string) =>
+  const scalar = (field: FieldIR, at: string, own = true) =>
     field.type.kind === "scalar" && field.type.name === "money"
-      ? `(Number(${at} ?? 0) / 100).toFixed(2)`
+      ? `${own ? "" : `${at} == null ? "" : `}(Number(${at} ?? 0) / 100).toFixed(2)`
       : `String(${at} ?? "")`;
   const entries = ir.payments.map((p) => {
     const model = modelNamed(ir, p.on);
@@ -580,7 +580,7 @@ export function paymentTextModule(ir: SpecIR, t: Texts): string {
       own({ field: first });
       const at = `${first}Record`;
       lines.set(at, `const ${at} = ${rowOf(target, `own?.${first}?.id`, { field: second })};`);
-      return f.type.kind === "relation" ? refTitle(f, at) : scalar(f, `${at}?.${second}`);
+      return f.type.kind === "relation" ? refTitle(f, at) : scalar(f, `${at}?.${second}`, false);
     };
     const text = p.description
       ? `\`${p.description

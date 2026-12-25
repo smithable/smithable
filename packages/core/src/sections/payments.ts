@@ -29,6 +29,7 @@ import {
   type ScalarType,
   type SpecIR,
   type TimerIR,
+  titleField,
   USER_MODEL,
 } from "../ir.js";
 import { article, capitalize, humanize, plural } from "../naming.js";
@@ -155,7 +156,15 @@ function readRecordCondition(
   return condition;
 }
 
-/** The placeholders a description may hold: the record's fields as outgoing mail has them, one reference away. */
+/** The fields that name a model's records, by which anyone who sees a reference knows them. */
+const namedByOf = (model: ModelIR): string[] =>
+  model.nameParts?.flatMap((p) => (p.through ? [] : [p.field])) ?? [titleField(model)];
+
+/**
+ * The placeholders a description may hold: the record's fields as outgoing mail has them, and of a
+ * record one reference away what names it. Whoever pays reads it, with no role in the app, so
+ * nothing else of another record is told.
+ */
 export function descriptionProblem(
   text: string,
   name: string,
@@ -163,7 +172,7 @@ export function descriptionProblem(
   models: ModelIR[],
 ): string | undefined {
   for (const path of new Set(placeholdersOf(text))) {
-    const [first] = path.split(".");
+    const [first, second] = path.split(".");
     if (first === "link" || first === "by" || first === "pay" || first === "before")
       return `"{${path}}" means nothing on the provider's page; a description names fields of the ${model.name}, like {number}, or {title}.`;
     // placeholderProblem reads only the models (and, for {pay}, refused above, the payments).
@@ -174,6 +183,11 @@ export function descriptionProblem(
     );
     if (problem && !problem.warning)
       return `${problem.message}${problem.hint ? ` ${problem.hint}` : ""}`;
+    const type = second && model.fields.find((f) => f.name === first)?.type;
+    if (!type || type.kind !== "relation") continue;
+    const other = models.find((m) => m.name === type.model);
+    if (!(other ? namedByOf(other) : ["name"]).includes(second))
+      return `"{${path}}" would tell whoever pays what ${type.model}.${second} holds; of another record a description shows only its name. Write {${first}}.`;
   }
   return undefined;
 }
