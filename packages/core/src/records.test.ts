@@ -167,3 +167,78 @@ test.each(["+Phone", "@Handle"])(
     expect(read.rows).toEqual([{ name: "+358" }]);
   },
 );
+
+test("a value the app's own form would refuse is refused with its line and column", () => {
+  const { ir: rules, diagnostics } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: CRM }
+models:
+  Customer:
+    fields:
+      name: { type: string!, min: 2 }
+      kind: { type: company | person, default: person }
+      businessId: { type: string, required: { kind: company } }
+      discount: { type: decimal, min: 0, max: 100 }
+      credit: { type: money, max: 500 }
+      since: date
+      called: datetime
+      mail: email
+      site: url
+      phone: phone
+      note: { type: text, max: 20 }
+`,
+  });
+  expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const model = rules?.models[0] as NonNullable<typeof customer>;
+  const refused = (columns: string, cells: string) =>
+    readRecords(`name;${columns}\nAnna;${cells}\n`, model).refusals.map(
+      (r) => `${r.line} ${r.column}: ${r.message}`,
+    );
+  for (const [column, cell, said] of [
+    ["since", "2026-13-01", '"2026-13-01" is not a date, like 2026-10-05.'],
+    ["since", "2026-02-30", '"2026-02-30" is not a date, like 2026-10-05.'],
+    [
+      "called",
+      "2026-02-30 08:00",
+      '"2026-02-30 08:00" is not a date and time, like 2026-10-05 08:00.',
+    ],
+    [
+      "called",
+      "2026-02-20 24:00",
+      '"2026-02-20 24:00" is not a date and time, like 2026-10-05 08:00.',
+    ],
+    ["discount", "150", '"150" must be at most 100.'],
+    ["discount", "-5", '"-5" must be at least 0.'],
+    ["credit", "500.01", '"500.01" must be at most 500.'],
+    ["mail", "not a mail", '"not a mail" is not an email address.'],
+    [
+      "site",
+      "javascript:alert(1)",
+      '"javascript:alert(1)" is not a web address, like https://example.com.',
+    ],
+    ["phone", "abc", '"abc" is not a phone number.'],
+    ["note", "x".repeat(70), `"${"x".repeat(60)}…" must have at most 20 characters.`],
+  ] as const)
+    expect(refused(column, cell)).toEqual([`2 ${column}: ${said}`]);
+  expect(
+    readRecords(`name\nA\n${"y".repeat(201)}\n`, model).refusals.map((r) => r.message),
+  ).toEqual([
+    '"A" must have at least 2 characters.',
+    `"${"y".repeat(60)}…" must have at most 200 characters.`,
+  ]);
+  // Needed only while the record fits the condition, whether the file has the column or not.
+  expect(refused("kind;businessId", "company;")).toEqual([
+    '2 businessId: "businessId" is required here.',
+  ]);
+  expect(refused("kind", "company")).toEqual(['2 undefined: "businessId" is required here.']);
+  expect(refused("kind;businessId", "person;")).toEqual([]);
+  expect(refused("since", "2028-02-29")).toEqual([]);
+  // What fits is taken as it was.
+  expect(
+    refused(
+      "kind;businessId;discount;credit;since;called;mail;site;phone;note",
+      "company;1234567-8;100;500;2026-02-28;2026-02-28 23:59;anna@example.com;https://example.com/a b;+358 40 123;Hello",
+    ),
+  ).toEqual([]);
+});

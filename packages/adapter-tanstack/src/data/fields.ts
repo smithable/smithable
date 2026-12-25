@@ -6,8 +6,10 @@ import {
   humanize,
   kebab,
   type ModelIR,
+  PHONE,
   PICTURES_MAX,
   type SpecIR,
+  textLimits,
   USER_MODEL,
   type UxIR,
 } from "@smithable/core";
@@ -109,23 +111,9 @@ export function fieldUi(model: ModelIR, field: FieldIR, t: Texts, ir: SpecIR, ux
   };
 }
 
-/**
- * Longest texts by default, unless the spec gives a `max`: a line, and a longer text; shorter
- * where visitors write it (a contact form's message).
- */
-export const TEXT_MAX = { string: 200, text: 10_000, markdown: 50_000, publicText: 2_000 };
-
 /** A text's length rules: required (not only spaces), `min` and `max` characters. */
 export function textBounds(field: FieldIR, visitors = false): string {
-  const long = (max: number) => (visitors ? TEXT_MAX.publicText : max);
-  const max =
-    field.max ??
-    (field.type.kind === "scalar" && field.type.name === "text"
-      ? long(TEXT_MAX.text)
-      : field.type.kind === "scalar" && field.type.name === "markdown"
-        ? long(TEXT_MAX.markdown)
-        : TEXT_MAX.string);
-  const min = field.min ?? (field.required ? 1 : 0);
+  const { min, max } = textLimits(field, visitors);
   return `${field.required ? ".trim()" : ""}${min > 0 ? `.min(${min}, ${min === 1 ? "w.required" : `w.atLeastCharacters(${min})`})` : ""}.max(${max}, w.atMostCharacters(${max}))`;
 }
 
@@ -147,7 +135,7 @@ export function refinement(field: FieldIR, visitors = false, folder = ""): strin
       // A web address only: never javascript:, data: or a scheme of an app (T819).
       return `z.url({ protocol: /^https?$/, error: w.enterValidUrl })${optional}`;
     case "phone":
-      return `(s) => s.regex(/^\\+?[0-9 ()-]{5,20}$/, w.enterValidPhone)`;
+      return `(s) => s.regex(/${PHONE.source}/, w.enterValidPhone)`;
     case "date":
       return `(s) => s.regex(/^\\d{4}-\\d{2}-\\d{2}$/, w.enterValidDate)`;
     case "string":
