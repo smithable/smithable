@@ -281,7 +281,7 @@ function blocks(facts: CardFacts, project?: CardProject): Block[] {
   ];
   for (const a of does.actions.filter((x) => x.kind === "custom"))
     parts.push(
-      `Custom action ${a.label}: ${a.touches === "anything" ? "no contract, so it may reach anything the person running it may" : `a contract the type check holds it to (read ${list(a.touches?.reads ?? []) || "nothing"}, write ${list(a.touches?.writes ?? []) || "nothing"}), not a proof of what it does`}; ${a.examples ? `${a.examples === 1 ? "one example tests" : `${a.examples} examples test`} it` : "no example tests it"}.${a.rules ? ` Rules, in the maker's words: ${a.rules.map(quoted).join(" ")}` : ""}`,
+      `Custom action ${a.label}: ${a.touches === "anything" ? "no contract, so it may reach anything the person running it may" : `a contract (read ${list(a.touches?.reads ?? []) || "nothing"}, write ${list(a.touches?.writes ?? []) || "nothing"}): the type check holds the code to it, and a change to anything else is refused when it runs; not a proof of what it does`}; ${a.examples ? `${a.examples === 1 ? "one example tests" : `${a.examples} examples test`} it` : "no example tests it"}.${a.rules ? ` Rules, in the maker's words: ${a.rules.map(quoted).join(" ")}` : ""}`,
     );
   for (const p of built.customPages) parts.push(`Custom page ${page(p.id)} (${p.component}).`);
   for (const s of built.customSections)

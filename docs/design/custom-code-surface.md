@@ -93,6 +93,8 @@ It has no Drizzle type in it. That is what lets the database under it change wit
 
 `src/custom/auth.ts` and a plugin's folder have contracts of their own and are not held to this one.
 
+**A custom action with a contract** (`touches`, [intents.md](intents.md) §6) is held to its `writes` here as well: `asCaller` keeps the contract for the whole run of the action, and each `create`, `update` and `remove` of a use module, in `together` too, refuses what it does not name. The modules of an app without a contract are as they were.
+
 ## 3. What has to be made first
 
 Without these, refusing `#/db` would only refuse useful code.

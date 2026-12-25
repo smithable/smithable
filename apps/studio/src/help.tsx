@@ -33,7 +33,7 @@ export const HELP = {
   },
   contract: {
     title: "What the code may touch",
-    text: "A custom action's contract names the kinds of record its code reads and writes, and the mail or calls its work may set off. The code is handed only those, so code that reaches further fails its type check: a fence, not a wall. Without one the code may reach anything the person may.",
+    text: "A custom action's contract names the kinds of record its code reads and writes, and the mail or calls its work may set off. The code is handed only those, so code that reaches further fails its type check, and a change to anything else is refused when it runs. Without one the code may reach anything the person may.",
     links: [["Custom actions", `${DOCS}/spec.html#actions`]],
   },
   aiPolicy: {
