@@ -18,6 +18,7 @@ vi.mock("react", () => ({
   useRef: (current: unknown) => ({ current }),
   useEffect: () => {},
   useId: () => "id",
+  useSyncExternalStore: (_: unknown, now: () => unknown) => now(),
 }));
 const element = (type: unknown, props: Props) => ({ type, props });
 vi.mock("react/jsx-runtime", () => ({ jsx: element, jsxs: element, Fragment: "fragment" }));
