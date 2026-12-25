@@ -2,6 +2,7 @@
 // rule (history.ts), answered with the Changes window's own lines, and an undo run only after one
 // confirmation Studio writes from the undo check, never a model's words. The undo itself goes
 // through the X's route (/api/undo), the newest first, stopping at the first refusal.
+import { signInsGoneText } from "@smithable/core";
 import { type ReactNode, useState } from "react";
 import { api, type TraceEntry } from "../api";
 import {
@@ -390,6 +391,7 @@ export function useHistoryFlow({
     }
     const undid: string[] = [];
     let refused = "";
+    let gone = 0;
     for (const [at, id] of c.ids.entries()) {
       const result = await api
         .undoChange(id, true, at === 0 ? c.undoConfirmation : undefined)
@@ -398,6 +400,7 @@ export function useHistoryFlow({
           output: e.message,
           needsConfirm: false,
           undoPreview: undefined,
+          signInsGone: undefined,
         }));
       if (result.needsConfirm && result.undoPreview) {
         setConfirm({
@@ -417,13 +420,14 @@ export function useHistoryFlow({
       }
       const e = entries.find((x) => x.id === id);
       if (e) undid.push(label([e]));
+      gone += result.signInsGone ?? 0;
     }
     setBusy(false);
     onDone?.();
     reply(
       c.request,
       {
-        text: `${undid.length ? `Undid: ${undid.join("; ")}.` : ""}${refused ? ` Not undone: ${refused}` : ""}`.trim(),
+        text: `${undid.length ? `Undid: ${undid.join("; ")}.` : ""}${signInsGoneText(gone)}${refused ? ` Not undone: ${refused}` : ""}`.trim(),
       },
       c.after,
     );
