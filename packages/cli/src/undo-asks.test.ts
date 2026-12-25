@@ -63,6 +63,20 @@ const later = (dir: string) => op(dir, "editSpec", { path: ["app", "name"], valu
 const migrated = () => vi.mocked(generate).mock.calls.at(-1)?.[2]?.migration?.values;
 const type = (field: string, to: string) => ({ model: "Customer", field, type: to });
 
+test("a change says which one it made, for its Undo; one that changes nothing says none", async () => {
+  const dir = project();
+  const made = async (same = false) => {
+    const outcome: { change?: string } = {};
+    const args = { path: ["app", "name"], value: "Store" };
+    // As Studio's route does for an edit that leaves the files as they are.
+    const flags = { yes: true, outcome, skipUnchanged: () => same };
+    expect(await runOperation(dir, captureIo(), "editSpec", args, flags)).toBe(0);
+    return outcome.change;
+  };
+  expect(await made()).toBe(git(dir, ["rev-parse", "HEAD"]).out);
+  expect(await made(true)).toBeUndefined();
+});
+
 test.each([
   ["may be empty", "default: none", "is left empty", ""],
   ["has a default", "default: mid", 'gets "mid"', "mid"],
