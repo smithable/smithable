@@ -56,7 +56,8 @@ const linksIn = (schema: Schema): Link[] =>
 function losesTrash(beforeJson: string, after: { tables: unknown }): string[] {
   const before = JSON.parse(beforeJson) as Schema;
   const now = after.tables as Schema["tables"];
-  return Object.keys(before.tables).filter(
+  // A snapshot may name no tables, as goneFirst has it.
+  return Object.keys(before.tables ?? {}).filter(
     (name) => hasTrash(before.tables[name]) && now[name] && !hasTrash(now[name]),
   );
 }

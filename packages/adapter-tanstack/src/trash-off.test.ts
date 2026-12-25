@@ -163,3 +163,7 @@ test("the question counts with the same query", () => {
   ]);
   expect(all(db, `${query} select t, id from held`)).toEqual(["customers|1"]);
 });
+
+test("a snapshot from before that names no tables has no trash to empty", () => {
+  expect(emptyTrashSql('{"id":"a"}', { tables: {} }, {})).toEqual([]);
+});
