@@ -28,6 +28,7 @@ Each is deterministic, read on the whole spec once the sections parse without er
 | `filters-possible` | a crud page of a model with a choice field has no `filters`, and no other list of that model has them (a `mine` or favorites page is passed over) | `setFilters <page> <choices>` |
 | `trash-together` | a model with a trash is required by one without, so the first cannot go to the trash | `setTrash <Other> true` |
 | `lock-not-lines` | a model with a field `locked` by a condition sums (`SUM`) a list whose records may still be added, changed or deleted; not when the list's model locks what is summed and its `capacity` closes adding, moving and deleting | nothing: no operation locks a record's lines, so it only says what the lock does not reach |
+| `recipient-field-not-role` | an `outgoing` entry's `recipient` is the name of a field of the record and of a role: the field is meant. A list mail has no record, so there it is the role | nothing: the hint says to give one of them another name |
 | `unique-per-owner` | a short `unique` is per owner, since some role reads only its own records, while a role besides admin reads them all; not on the reference a `capacity` counts by. Read with the auth file (`validateAuth`), since the access decides it | nothing: the hint names both `setFieldRules --unique app` and `owner` (`setUnique --scope` for fields together), since only the builder knows which was meant |
 
 Candidates for the next round, when a tester's app shows the need: a model with personal data

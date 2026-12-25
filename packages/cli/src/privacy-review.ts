@@ -15,11 +15,11 @@ import {
   type UxIR,
   validateAuth,
   validateContent,
-  validateSpec,
   validateUx,
 } from "@smithable/core";
 import { git as run } from "./git.js";
 import { treeText } from "./secrets.js";
+import { specOf } from "./spec-of.js";
 import { loadSpec } from "./validate.js";
 
 /** Each of the page's parts, by the facts it says, in the page's own headings. */
@@ -56,7 +56,7 @@ type Files = { spec?: string; auth?: string; content?: string; ux?: string; cont
 /** The reviews' facts and states of the project's files, as given. */
 function reviewsOf(files: Files) {
   if (!files.spec || !files.auth) return [];
-  const ir = validateSpec({ path: "smithable.yml", text: files.spec }).ir as SpecIR | undefined;
+  const ir = specOf({ spec: files.spec, auth: files.auth });
   if (!ir) return [];
   const auth = validateAuth({ path: "smithable.auth.yml", text: files.auth }, ir).auth as
     | AuthIR
