@@ -12,6 +12,7 @@ import {
 import { misfits, saysMisfits } from "./convert-fields.js";
 import { countOutside, countValue, countValues, roleHolders } from "./database.js";
 import { treeText } from "./secrets.js";
+import { trashImpact } from "./trash-off.js";
 
 /** The stored fields `before` has and `after` has not: columns a change from files drops. */
 export function lostFields(before: SpecIR, after: SpecIR): string[] {
@@ -234,15 +235,10 @@ export function dataImpact(
     }
     if (e.kind === "change-field")
       return convertsField(e, before, after) ? [converts(e.model, e.field)] : [];
-    if (e.kind === "remove-trash") {
-      const n = countValues(dir, columnOf(e.model, "id").table, "deleted_at")?.filled ?? 0;
-      const noun = plural(e.model).toLowerCase();
-      return [
-        `this removes the ${n} ${n === 1 ? noun.replace(/s$/, "") : noun} in the trash for good.`,
-      ];
-    }
     return [];
   });
+  const trash = trashImpact(dir, before, effects);
+  if (trash) says.push(trash);
   const code = effects.flatMap((e) =>
     e.kind === "remove-action" || e.kind === "remove-query" ? (e.code ?? []) : [],
   );

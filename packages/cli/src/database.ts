@@ -333,6 +333,24 @@ function countValuesHere(
   }
 }
 
+/** The counts of a trashQuery: the records that would go for good (held 0) and those that cannot. */
+function countTrashHere(
+  dir: string,
+  query: string,
+  select = "SELECT `t`, 0 AS `held`, count(*) AS `n` FROM `gone` GROUP BY `t` UNION ALL SELECT `t`, 1, count(*) FROM `held` GROUP BY `t`",
+): { t: string; held: number; n: number }[] | undefined {
+  if (!existsSync(databasePath(dir))) return undefined;
+  const db = new DatabaseSync(databasePath(dir), { readOnly: true, timeout: BUSY_MS });
+  try {
+    const rows = db.prepare(`${query} ${select}`).all() as { t: string; held: number; n: number }[];
+    return rows.map(({ t, held, n }) => ({ t, held: Number(held), n: Number(n) }));
+  } catch {
+    return undefined;
+  } finally {
+    db.close();
+  }
+}
+
 /**
  * How many rows of a table have a column outside bounds, as a number or as a text's length;
  * undefined without a database. Bounds are given in the column's own units.
@@ -392,3 +410,4 @@ export const pruneSnapshots = asProject("pruneSnapshots", pruneSnapshotsHere);
 export const countValue = asProject("countValue", countValueHere);
 export const countValues = asProject("countValues", countValuesHere);
 export const countOutside = asProject("countOutside", countOutsideHere);
+export const countTrash = asProject("countTrash", countTrashHere);

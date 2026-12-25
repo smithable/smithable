@@ -31,8 +31,12 @@ export function ownerReason(message: string, file: string): string | undefined {
     return `The contact form cannot use “${humanize(model)}”: its field ${fields} links to another record, which a visitor would have to choose. Give the form its own kind of record, such as “Message” with a name, an email and a message.`;
   }
   const key = /^Unknown key "([^"]+)" in "([^"]+)"\.$/.exec(message);
-  if (key && /smithable\.content/.test(file))
-    return `The “${humanize(key[2]?.split(".").at(-1) ?? "")}” section has no “${humanize(key[1] ?? "").toLowerCase()}” text. Quote the words you want changed, or change them under Content.`;
+  if (key && /smithable\.content/.test(file)) {
+    // A nested path ("hero.settings") is said whole: its last part is no section.
+    const path = (key[2] ?? "").split(".").map(humanize);
+    const place = path.length > 1 ? `“${path.join(" › ")}”` : `The “${path[0]}” section`;
+    return `${place} has no “${humanize(key[1] ?? "").toLowerCase()}” text. Quote the words you want changed, or change them under Content.`;
+  }
   if (
     message ===
     "A section shows records, or is text, a calculator or custom, or of a kind: one of them."
@@ -57,6 +61,10 @@ export function plainFailure(message: string): string {
   return reason ? `I could not make that change, so nothing was changed. ${reason}` : message;
 }
 
+/** Where a problem is, as formatDiagnostic writes it: the file, its line, and in which text. */
+const PLACE = String.raw`(\S+):\d+:\d+(?: \([^)]*\))?\s+`;
+const PROBLEM = new RegExp(`^${PLACE}(error|warning|note)\\s+(.*)$`);
+
 /** One line of a refusal, in plain words; empty when it says nothing for the person. */
 function line(text: string, asWritten: boolean): string {
   // "removeField would make smithable.yml invalid.": the problems that follow say why.
@@ -65,8 +73,8 @@ function line(text: string, asWritten: boolean): string {
   if (/^\S+ had errors before this change; fix them first\.$/.test(text))
     return "The app's files had a mistake before this change. Mend it under Code first:";
   // "smithable.yml:39:18  error  …" and its hint: the message alone.
-  const diagnostic = /^\S+:\d+:\d+\s+(error|warning|note)\s+(.*)$/.exec(text);
-  if (diagnostic) return diagnostic[1] === "error" ? (diagnostic[2] ?? "") : "";
+  const problem = PROBLEM.exec(text);
+  if (problem) return problem[2] === "error" ? (problem[3] ?? "") : "";
   const hint = /^\s+hint: (.*)$/.exec(text);
   if (hint) return hint[1] ?? "";
   // "addField: …": the operation's name.
@@ -103,11 +111,12 @@ export function plainRefusal(output: string, asWritten = false): string {
     .split("\n")
     .map((text) => {
       if (/^\s+do: smithable /.test(text) || (dropped && /^\s+hint: /.test(text))) return "";
-      const found = /^(\S+):\d+:\d+\s+error\s+(.*)$/.exec(text);
-      const reason = found
-        ? ownerReason(found[2] ?? "", found[1] ?? "")
-        : ownerReason(text.replace(/^\w+: /, ""), "");
-      dropped = Boolean(reason) || /^\S+:\d+:\d+\s+(warning|note)\s/.test(text);
+      const [, file = "", severity, message = ""] = PROBLEM.exec(text) ?? [];
+      const reason =
+        severity === "error"
+          ? ownerReason(message, file)
+          : ownerReason(text.replace(/^\w+: /, ""), "");
+      dropped = Boolean(reason) || severity === "warning" || severity === "note";
       return reason ?? line(text, asWritten);
     })
     .filter((l) => l.trim());

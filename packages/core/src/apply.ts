@@ -21,6 +21,7 @@ import {
 } from "./operation.js";
 import { checkJson, type SpecPlugin, writtenSpec } from "./plugin.js";
 import { followWithPlugin, pluginStorageRefusal } from "./plugin-follow.js";
+import { onDisk, type Texts, withoutUndoing } from "./refused-change.js";
 import { renameReferences } from "./rename.js";
 import type { JsonSchema } from "./section.js";
 import { accessOperations } from "./sections/access-operations.js";
@@ -229,12 +230,13 @@ export function applyOperations(
   for (const [index, step] of steps.entries()) {
     // An action removed and added again in one change keeps its code, as it keeps its name.
     const kept = keptCode(current.written, step, steps.slice(index + 1));
-    const result = applyOperation(
+    const result = applyStep(
       kept.length
         ? { ...current, written: current.written?.filter((p) => !kept.includes(p)) ?? [] }
         : current,
       step.op,
       step.args,
+      files,
     );
     // Nothing of the list is applied; with more than one step, the one that failed is named.
     if (!result.ok) {
@@ -277,6 +279,16 @@ export function applyOperation(
   name: string,
   args: OperationArgs,
 ): OperationResult {
+  return applyStep(files, name, args, files);
+}
+
+/** One operation on the files as they are; `disk` is what they were before the whole change. */
+function applyStep(
+  files: ProjectFiles,
+  name: string,
+  args: OperationArgs,
+  disk: ProjectFiles,
+): OperationResult {
   const asked = requestedOperation(files, name, args);
   if ("ok" in asked) return asked;
   // The text as it was asked, also when the edit turned out to be a rename.
@@ -288,21 +300,39 @@ export function applyOperation(
   const opened = openEditors(files, before.text, replaced as string | undefined);
   const run = runOperation(asked.op, asked.args, files, opened, before);
   if ("ok" in run) return run;
-  const after = checkSpec(asked.name, files, opened.editors, before, run);
-  // Refused as it is, an edit that took out a kind of record is told what still uses it.
+  // Refused for what it would make: the errors alone, on the lines of the files as they are.
+  const placed = (refused: Refusal): Refusal => ({
+    ...refused,
+    diagnostics: onDisk(
+      refused.diagnostics.filter((d) => d.severity === "error"),
+      editedTexts(opened),
+      textsOf(disk),
+      asked.op.name === "editSpec" && !asked.args.path
+        ? ((asked.args.file as string | undefined) ?? "smithable.yml")
+        : undefined,
+    ),
+  });
+  // An edit that took out a kind of record is told what still uses it, and no hint asks for what
+  // a change took away again; what was wrong before the change keeps its hints.
   const explained = (refused: Refusal): Refusal => {
     const { spec, auth } = opened.editors;
     const edited = { spec: spec.text, ...(auth ? { auth: auth.text } : {}) };
     const used = kindsStillUsed({ text: before.text, ir: before.ir }, edited, before.options);
-    return used ? { ...refused, diagnostics: used } : refused;
+    const problems = used ?? refused.diagnostics;
+    const own = "broken" in before || problems.some((d) => refused.message === hadErrors(d.file));
+    return placed({
+      ...refused,
+      diagnostics: own ? problems : withoutUndoing(problems, editedTexts(opened), textsOf(files)),
+    });
   };
+  const after = checkSpec(asked.name, files, opened.editors, before, run);
   if ("ok" in after) return explained(after);
   const checked = checkCompanions(asked.name, files, opened, before.ir, after.ir);
   if ("ok" in checked) return explained(checked);
   const misplaced = checkCutouts(asked.name, opened.editors, after.ir, checked.known);
-  if (misplaced) return misplaced;
+  if (misplaced) return placed(misplaced);
   const translations = checkTranslations(asked.name, files, opened, before.ir, after.ir);
-  if ("ok" in translations) return translations;
+  if ("ok" in translations) return explained(translations);
   return changeResult(asked, files, opened, before, after.ir, run, checked, translations.texts);
 }
 
@@ -312,6 +342,26 @@ const fail = (message: string, diagnostics: Diagnostic[] = []): Refusal => ({
   ok: false,
   message,
   diagnostics,
+});
+
+/** What a file with errors of its own refuses a change with. */
+const hadErrors = (file: string) => `${file} had errors before this change; fix them first.`;
+
+const languageTexts = (texts: Iterable<[string, string]>): Texts =>
+  Object.fromEntries([...texts].map(([language, text]) => [translationPath(language), text]));
+
+/** The project's files by name. */
+const textsOf = (files: ProjectFiles): Texts => ({
+  "smithable.yml": files.spec,
+  ...Object.fromEntries(COMPANIONS.map((c) => [c.file, files[c.key]])),
+  ...languageTexts(Object.entries(files.translations ?? {})),
+});
+
+/** The same files as an operation leaves them. */
+const editedTexts = ({ editors, translated }: Opened): Texts => ({
+  "smithable.yml": editors.spec.text,
+  ...Object.fromEntries(COMPANIONS.map((c) => [c.file, editors[c.key]?.text])),
+  ...languageTexts([...translated].map(([language, editor]) => [language, editor.text])),
 });
 
 const roleNames = (text: string) =>
@@ -408,7 +458,12 @@ function readSpec(files: ProjectFiles, mend?: string) {
       };
     return fail(
       "The new smithable.yml still has errors.",
-      validateSpec({ path: "smithable.yml", text: mend }, options).diagnostics,
+      onDisk(
+        validateSpec({ path: "smithable.yml", text: mend }, options).diagnostics,
+        { "smithable.yml": mend },
+        textsOf(files),
+        "smithable.yml",
+      ),
     );
   }
   if (!before.ir)
@@ -500,7 +555,7 @@ function tornFile(files: ProjectFiles, replaced: unknown): Refusal | undefined {
     const at = new LineCounter();
     parseDocument(text as string, { lineCounter: at });
     const { line, col } = at.linePos(error.pos[0]);
-    return fail(`${file} had errors before this change; fix them first.`, [
+    return fail(hadErrors(file), [
       {
         severity: "error",
         code: "yaml-syntax",
@@ -645,7 +700,7 @@ function refuseFile(name: string, file: string, problems: Diagnostic[], was: () 
   if (!old.size) return fail(`${name} would make ${file} invalid.`, problems);
   return fresh.length
     ? fail(`${name} would make ${file} invalid.`, fresh)
-    : fail(`${file} had errors before this change; fix them first.`, errors(problems));
+    : fail(hadErrors(file), errors(problems));
 }
 
 /** Checks the companion files to write; also gives the project's files with the added themes. */

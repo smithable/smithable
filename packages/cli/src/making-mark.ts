@@ -38,6 +38,7 @@ export interface Marked {
   answers?: string;
   instructions?: string;
   starter?: string;
+  teamSendsForm?: boolean;
   name?: string;
   admin?: string;
   timezone?: string;
@@ -74,6 +75,7 @@ function marked(value: unknown): Marked | undefined {
   }
   if (typeof given.usual === "number") to.usual = given.usual;
   if (given.ask === true) to.ask = true;
+  if (given.teamSendsForm === true) to.teamSendsForm = true;
   return typeof to.describe === "string" && to.describe.trim() ? (to as Marked) : undefined;
 }
 
