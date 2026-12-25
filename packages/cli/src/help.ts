@@ -123,7 +123,7 @@ export const COMMANDS: Command[] = [
     usage: 'clarify "<description>"',
     text: [
       "The questions a model would ask about a description before drafting an app, and the",
-      "starter it picks (--json for programs; no model, or a failed answer, means no questions)",
+      "starter it picks (--json for programs; with no model, or a failed answer, only the questions that need none)",
     ],
     options: ["json"],
   },
@@ -698,6 +698,13 @@ export const unknownCommand = (name: string) =>
     COMMANDS.map((c) => c.name),
     seeHelp(),
   );
+
+/** A word after theme that is none of its own (lab, revision), nor an address meant for --from. */
+export const strayThemeWord = (word: string | undefined, from: unknown) =>
+  !from && word !== undefined && word !== "lab" && word !== "revision" && !/[./:]/.test(word);
+
+export const unknownThemeCommand = (word: string) =>
+  wrong(`Unknown theme command: ${word}.`, word, ["lab", "revision"], seeHelp("theme"));
 
 export function unknownOption(option: string, command?: string): string {
   const own = COMMANDS.find((c) => c.name === command)?.options ?? ["version", "dir"];

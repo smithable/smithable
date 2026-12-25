@@ -1,6 +1,7 @@
 // `smithable own`: the owner of a project takes one file of its custom code outside the approved
 // surface, knowingly, and can give it back (docs/design/custom-code-surface.md §5). A command for a
 // person: no operation, no model and no MCP client is offered it.
+import { lstatSync } from "node:fs";
 import { join, posix } from "node:path";
 import { confirm } from "./ask.js";
 import {
@@ -40,6 +41,11 @@ export async function own(
       return 0;
     }
     if (back || mayBeOwn(at, path)) return undefined;
+    // Only where there is nothing at all: a dangling link is told what a file of yours is.
+    if (path.startsWith("src/custom/") && !lstatSync(join(at, path), { throwIfNoEntry: false })) {
+      io.err(`There is no file ${path}.\n`);
+      return 1;
+    }
     io.err(
       `${path} cannot be your own file: that is a file of code in src/custom/, named from the project's folder, not a link, and not src/custom/auth.ts, which is not held to the approved surface.\n`,
     );

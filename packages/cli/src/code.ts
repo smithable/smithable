@@ -632,6 +632,17 @@ export function codePart(
     customOutside(dir, { ir, auth, content, ux }).map((o) => `${o.file} ${o.what}`),
   );
   const file = customFile(concept, ir);
+  if (concept.startsWith("action:")) {
+    const action = ir.actions.find((a) => a.name === concept.slice("action:".length));
+    if (!action?.custom) {
+      io.err(
+        action
+          ? `${concept} is generated from the spec, so it has no code of yours to write. Only an action with custom: true has.\n`
+          : `There is no concept "${concept}". Run smithable inspect for the list.\n`,
+      );
+      return undefined;
+    }
+  }
   if (!file || !existsSync(join(dir, file))) {
     io.err(
       `${concept} has no custom code to write. Queries, actions, customized pages and hooks do.\n`,

@@ -250,6 +250,9 @@ export function validate(
     extraPlugins,
     found,
   );
+  // Studio loads specs too and names its own next step, so this one is the command's alone.
+  if (!ir && !existsSync(path))
+    io.err("Run this in a project's folder, or make a project with smithable new my-app.\n");
   if (!ir) return 1;
   // Warnings after loading, from validate alone: the privacy page's completeness and review.
   for (const d of privacyFindings(path, ir, auth, content, ux)) io.err(`${formatDiagnostic(d)}\n`);

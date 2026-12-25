@@ -1684,7 +1684,7 @@ export async function clarify(io: Io, description: string, json: boolean): Promi
   };
   if (json) io.out(`${JSON.stringify(result)}\n`);
   else {
-    io.out(`Starter: ${asked.starter ?? "(the closest by words)"}\n`);
+    io.out(`Starter: ${asked.starter ?? `${pickedStarter(description)} (the closest by words)`}\n`);
     io.out(
       questions.length
         ? questions

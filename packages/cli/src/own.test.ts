@@ -221,7 +221,6 @@ test("only a file of code that is held to the surface can be the owner's own", a
     "src/custom/auth.ts",
     "src/custom/note.md",
     "src/custom/linked.ts",
-    "src/custom/none.ts",
     "src/custom",
     "src/db/index.ts",
     "src/custom/../db/index.ts",
@@ -231,6 +230,10 @@ test("only a file of code that is held to the surface can be the owner's own", a
       code: 1,
       err: expect.stringContaining("cannot be your own file"),
     });
+  expect(await own(dir, "src/custom/none.ts", "--yes")).toMatchObject({
+    code: 1,
+    err: "There is no file src/custom/none.ts.\n",
+  });
   expect((await own(dir)).code).toBe(2);
   expect(head(dir)).toBe(start);
   // One that became a link, or a list with something else in it, excuses nothing.

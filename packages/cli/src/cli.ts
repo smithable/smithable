@@ -35,9 +35,11 @@ import {
   OPTIONS,
   operationHelp,
   seeHelp,
+  strayThemeWord,
   unknownCommand,
   unknownOperation,
   unknownOption,
+  unknownThemeCommand,
 } from "./help.js";
 import { hostedLevel } from "./hosted-level.js";
 import { inspect, test } from "./inspect.js";
@@ -382,8 +384,14 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
     });
   }
   if (command === "theme") {
+    if (args[0] && strayThemeWord(args[0], values.from)) {
+      io.err(unknownThemeCommand(args[0]));
+      return 2;
+    }
     if (!values.from) {
-      io.err("theme needs a site to read, like: smithable theme --from https://example.com\n");
+      io.err(
+        "theme needs a site to read, like: smithable theme --from https://example.com (or smithable theme lab, to try themes).\n",
+      );
       return 2;
     }
     return (await import("./theme-from.js")).themeFrom(values.dir ?? ".", io, values.from, {
