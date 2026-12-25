@@ -311,6 +311,24 @@ test("preserves local edits and directs standalone writers to a checked upgrade"
   expect(readFileSync(join(dir, "local.txt"), "utf8")).toBe("local edits");
 });
 
+test("an index the last commit left behind is brought along, or its lock named, before a runtime update", async () => {
+  const dir = fixture();
+  const before = head(dir);
+  writeFileSync(join(dir, "generated.txt"), "a later change\n");
+  expect(git(dir, ["commit", "-qam", "a later change"]).ok).toBe(true);
+  expect(git(dir, ["read-tree", before]).ok).toBe(true);
+  const lockFile = join(dir, ".git/index.lock");
+  writeFileSync(lockFile, "");
+  const stopped = captureIo();
+  expect(await runOperation(dir, stopped, "applyTheme", theme, { yes: true })).not.toBe(0);
+  expect(stopped.stderr).toContain(lockFile);
+  expect(stopped.stderr).not.toContain("Commit or set aside");
+  rmSync(lockFile);
+  const io = captureIo();
+  expect(await runOperation(dir, io, "applyTheme", theme, { yes: true }), io.stderr).toBe(0);
+  expect(git(dir, ["status", "--porcelain"]).out).toBe("");
+});
+
 test("distinguishes known runtime differences from an old lock without a pins hash", () => {
   expect(runtimeDrift(fixture(undefined, { stackPinsHash: undefined })).differences).toEqual([]);
   expect(runtimeDrift(fixture(undefined, { smithable: "0.0.1" })).differences).toEqual([

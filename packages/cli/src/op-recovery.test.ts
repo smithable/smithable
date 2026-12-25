@@ -98,6 +98,21 @@ test("a recovery tried again keeps the files as first found", () => {
   expect(run("show", `refs/smithable/cut-off/${id}:smithable.yml`)).toBe("first found");
 });
 
+test("a Git lock in the way of a recovery is named, and once it is gone the next one is whole", () => {
+  const id = begin();
+  writeFileSync(join(dir, "smithable.yml"), "half\n");
+  const lock = join(dir, ".git", "index.lock");
+  writeFileSync(lock, "");
+  const said = recoverCutOff(dir) ?? "";
+  expect(said).toContain(lock);
+  expect(said).not.toContain("Commit or discard");
+  expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toBe("half\n");
+  rmSync(lock);
+  expect(recoverCutOff(dir)).toContain(`refs/smithable/cut-off/${id}`);
+  expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toBe("before\n");
+  expect(run("status", "--porcelain")).toBe("");
+});
+
 test("another branch at the same commit is not the cut-off change's: nothing is put back", () => {
   begin();
   run("checkout", "-qb", "other");

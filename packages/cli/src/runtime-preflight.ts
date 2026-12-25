@@ -5,7 +5,7 @@ import { join, sep } from "node:path";
 import { RELEASE_EXCLUSIONS, RELEASE_POLICY } from "@smithable/adapter-tanstack";
 import { YamlEditor } from "@smithable/core";
 import { generate, readRecord } from "./generate.js";
-import { git, gitRead, ownRepository, trailer } from "./git.js";
+import { git, gitRead, indexRefusal, ownRepository, trailer } from "./git.js";
 import type { Io } from "./io.js";
 import { runtimeDrift, runtimeUpgradeInstruction } from "./maintenance.js";
 import type { RuntimeStage } from "./op-flags.js";
@@ -84,6 +84,11 @@ export async function runtimePreflight(
   if (!differences.length) return { ok: true };
   if (setup || !compatible || !ownRepository(dir)) {
     io.err(`${runtimeUpgradeInstruction(dir)}\n`);
+    return { ok: false };
+  }
+  const behind = clean(dir) ? undefined : indexRefusal(dir);
+  if (behind) {
+    io.err(behind);
     return { ok: false };
   }
   if (!clean(dir)) {

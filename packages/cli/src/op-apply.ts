@@ -992,7 +992,7 @@ export async function applyAndCheckpoint(
     const message = `${plan ? plan.subject : `smithable: ${result.description}`}\n\n${plan ? `${plan.body}\n\n` : ""}Smithable-Op: ${JSON.stringify({ op: recordedName, args: recorded })}\n${applied}Smithable-Snapshot: ${snapshot && !lookOnly ? id : "none"}\n${imported ? `Smithable-Imported: ${JSON.stringify(imported)}\n` : ""}Smithable-Duration: ${Date.now() - started} ms\n${flags.setup ? "Smithable-Setup: yes\n" : ""}${flags.trailer ? `${flags.trailer}\n` : ""}`;
     // The log is only ever added to, and the route tree is Studio's generated file, which the
     // preview may have written first (uncommittedRefusal): both as they are now.
-    const commit = writes
+    const commit: ReturnType<ProjectWrites["commitWritten"]> = writes
       ? writes.commitWritten(message, [OPLOG, ROUTE_TREE])
       : git(dir, ["commit", "-q", "-m", message]);
     if (!commit.ok) return fail(`Could not commit the change: ${commit.out}`);
@@ -1033,6 +1033,10 @@ export async function applyAndCheckpoint(
     const summary = `${result.description}${prepared ? `: ${prepared.rows.length} added` : ""}.`;
     if (flags.outcome) flags.outcome.summary = summary;
     io.out(`${summary} Undo with: ${flags.mcp ? "smithable_undo" : "smithable undo"}\n`);
+    if (commit.behind)
+      io.err(
+        `The change is made, but Git's index does not have it yet, and until it does the next change is refused. ${commit.behind}\n`,
+      );
     if (written.gone.length) {
       const to = [...written.moved].map(([from, path]) => `${from} is now ${path}`);
       const taken = written.gone.filter((path) => !written.moved.has(path));
