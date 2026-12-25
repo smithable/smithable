@@ -21,6 +21,7 @@ import { SPEC_FILES, showAt } from "./managed.js";
 import { namesIn } from "./op-data.js";
 import { loadPlugins } from "./plugins.js";
 import { type RecordedStep, renamesOf, stepsDone, undoneNames } from "./recorded-steps.js";
+import { trashImpact } from "./trash-off.js";
 
 /** Whether a commit wrote a migration. */
 export function carriesMigration(dir: string, sha: string): boolean {
@@ -191,6 +192,18 @@ export function heldBeyond(
     taken.flatMap((e) => (e.kind === "rename-model" ? [[e.from, e.to] as const] : [])),
   );
   const converted = misfits(dir, today, after, namesIn(taken));
+  // A trash the app without the change does not have.
+  const off = today.models.flatMap((m): Effect[] => {
+    const back = modelNow.get(m.name) ?? m.name;
+    const then = after.models.find((x) => x.name === back);
+    return m.trash && then && !then.trash ? [{ kind: "remove-trash", model: back }] : [];
+  });
+  const emptied = trashImpact(dir, today, [...taken, ...off]);
+  if (emptied) {
+    effects.push(...off);
+    // One question for all of them; trashMayLose names what the data check may find fewer of.
+    asks.push({ key: "", says: emptied });
+  }
   for (const model of today.models) {
     const back = modelNow.get(model.name) ?? model.name;
     for (const field of model.fields.filter(stored)) {
