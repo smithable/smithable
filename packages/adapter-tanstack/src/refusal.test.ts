@@ -10,6 +10,7 @@ const kit = (await import(path)) as {
       label?: string;
       fields?: { name: string; label: string }[];
       timeZone?: string;
+      changes?: boolean;
       [more: string]: unknown;
     },
   ): string;
@@ -60,6 +61,10 @@ test("codes a component used to read itself are said here too (T5170)", () => {
 
 test("a dropped connection is said in the app's words, not the browser's (T5170)", () => {
   expect(kit.refusalText(new TypeError("Failed to fetch"), "Try again.")).toBe("Try again.");
+  // What changes something may have been done: the person looks first (T5503).
+  expect(kit.refusalText(new TypeError("Failed to fetch"), "Try again.", { changes: true })).toBe(
+    "No answer came, so it may have gone through. Look before you try again.",
+  );
 });
 
 test("a refused delete offers the trash only where a trash would help", () => {

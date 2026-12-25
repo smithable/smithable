@@ -51,7 +51,7 @@ export function RecordPayments({
     try {
       await work();
     } catch (error) {
-      setProblem(refusalText(error, w.tryAgain));
+      setProblem(refusalText(error, w.tryAgain, { changes: true }));
     } finally {
       setBusy(false);
     }

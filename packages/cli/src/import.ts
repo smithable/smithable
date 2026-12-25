@@ -34,6 +34,7 @@ import {
 import { asProject } from "./as-project.js";
 import { readBeta } from "./beta.js";
 import { BUSY_MS, databasePath } from "./database.js";
+import { placesRefused } from "./import-places.js";
 
 type ImportEffect = Extract<Effect, { kind: "import-records" }>;
 
@@ -139,6 +140,8 @@ function prepareImportHere(
       }
       rows.push(out);
     });
+    // Only once every reference is found: a row's place is told by the records it names.
+    if (db && !refusals.length) refusals.push(...placesRefused(db, ir, model, rows));
   } finally {
     db?.close();
   }

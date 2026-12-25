@@ -97,7 +97,7 @@ export function ActionButton({
       await onRun();
     } catch (error) {
       // A worked-out value the mail names with no value, a booking full, … (refusal.ts).
-      setFailure(refusalText(error, w.somethingWentWrong, { label: ask?.ui.label }));
+      setFailure(refusalText(error, w.somethingWentWrong, { label: ask?.ui.label, changes: true }));
     }
     setBusy(false);
   };

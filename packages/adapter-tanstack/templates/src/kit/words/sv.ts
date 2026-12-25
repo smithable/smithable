@@ -696,6 +696,7 @@ export const w = {
   trashOf: (plural: string) => `${plural} i papperskorgen`,
   trashView: "Papperskorg",
   tryAgain: "Något gick fel. Försök igen.",
+  answerLost: "Inget svar kom, så det kan ha gått igenom. Titta efter innan du försöker igen.",
   tryItAs: "Prova som",
   undoIt: "Ångra",
   useAnotherAddress: "Använd en annan adress",
