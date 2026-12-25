@@ -18,21 +18,45 @@ export type Period = "week" | "month" | "quarter" | "year";
 /** How many bars a period has: eight weeks, six months, four quarters, three years. */
 const SPAN: Record<Period, number> = { week: 8, month: 6, quarter: 4, year: 3 };
 
-/** Says a value's day as "2026-10-29": a date as it is, a date and time in the app's time zone. */
+const DAY = 86_400_000;
+
+/** A function that works out each answer once: many records share few days. */
+function once<K, V>(work: (key: K) => V): (key: K) => V {
+  const known = new Map<K, V>();
+  return (key) => {
+    if (!known.has(key)) known.set(key, work(key));
+    return known.get(key) as V;
+  };
+}
+
+/**
+ * Says a value's day as "2026-10-29": a date as it is, a date and time (a Date, its milliseconds or
+ * its text) in the app's time zone. The zone's distance from UTC is asked for once a day, not for
+ * each value, as asking is slow; only on a day the clocks change is the moment itself asked for.
+ */
 function dayIn(timeZone: string): (value: unknown) => string | undefined {
   const format = new Intl.DateTimeFormat("en-CA", {
     timeZone,
+    hourCycle: "h23",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
   });
+  /** How far the zone is ahead of UTC as a day of UTC begins. */
+  const ahead = once((day: number) => {
+    const wall = format.format(day * DAY);
+    return Date.parse(`${wall.slice(0, 10)}T${wall.slice(-5)}Z`) - day * DAY;
+  });
+  const named = once((day: number) => new Date(day * DAY).toISOString().slice(0, 10));
   return (value) => {
     if (value === null || value === undefined || value === "") return undefined;
-    // A date and time, as a Date, its milliseconds or its text, is the day it is in the app's time zone.
-    if (value instanceof Date || typeof value === "number") return format.format(value);
-    const text = String(value);
-    if (text.includes("T")) return format.format(new Date(text));
-    return text.slice(0, 10);
+    if (typeof value === "string" && !value.includes("T")) return value.slice(0, 10);
+    const at = typeof value === "number" ? value : new Date(value as Date | string).getTime();
+    const day = Math.floor(at / DAY);
+    if (ahead(day) !== ahead(day + 1)) return format.format(at).slice(0, 10);
+    return named(Math.floor((at + ahead(day)) / DAY));
   };
 }
 
@@ -149,12 +173,14 @@ export function chart(
   series?: readonly string[],
 ): Aggregate {
   const day = by.by === "period" ? dayIn(by.timeZone) : undefined;
+  const barOf = once((of: string) => (by.by === "period" ? bucketOf(of, by.period) : of));
   const tallies = new Map<string, Tally>();
   /** Each bucket's tallies by series value. */
   const split = new Map<string, Map<string, Tally>>();
   let records = 0;
   for (const group of groups) {
-    const key = by.by === "period" ? bucketOfDay(day?.(group.key), by.period) : textOf(group.key);
+    const of = day ? day(group.key) : textOf(group.key);
+    const key = of === undefined ? undefined : barOf(of);
     // A series value the choice no longer has counts nowhere, as a missing one: the bar's total
     // stays the sum of its parts.
     const part = series ? textOf(group.part) : undefined;
@@ -228,8 +254,6 @@ export function stack(
 }
 
 const textOf = (v: unknown) => (v === null || v === undefined || v === "" ? undefined : String(v));
-const bucketOfDay = (day: string | undefined, period: Period) =>
-  day === undefined ? undefined : bucketOf(day, period);
 
 /** The newest records first: the highest ids. */
 export function latest<R extends { id: number }>(rows: R[], limit: number): R[] {
@@ -238,19 +262,7 @@ export function latest<R extends { id: number }>(rows: R[], limit: number): R[] 
 
 /** A date `days` after another, both "YYYY-MM-DD". */
 const dayAfter = (day: string, days: number) =>
-  new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
-
-/**
- * The day what is due ends before, in the app's time zone. A query keeps to a date before it; for
- * a date and time `dueInstant` is a moment no zone's day is past, and `due` settles the rest.
- */
-export const dueBefore = (
-  within: { amount: number; unit: "day" | "week" },
-  timeZone: string,
-  now = new Date(),
-) =>
-  dayAfter(wallTime(now, timeZone).slice(0, 10), within.amount * (within.unit === "week" ? 7 : 1));
-export const dueInstant = (day: string) => new Date(Date.parse(`${dayAfter(day, 1)}T00:00:00Z`));
+  new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
 
 /**
  * What is due (look-gap §4): the rows whose date falls before the end of the span from today, in
@@ -265,7 +277,7 @@ export function due<R>(
   now = new Date(),
 ): { row: R; day: string; overdue: boolean }[] {
   const today = wallTime(now, timeZone).slice(0, 10);
-  const end = dueBefore(within, timeZone, now);
+  const end = dayAfter(today, within.amount * (within.unit === "week" ? 7 : 1));
   const dayOf = (value: unknown) =>
     value instanceof Date
       ? wallTime(value, timeZone).slice(0, 10)

@@ -3969,16 +3969,17 @@ function tallyFunction(c: NamesBlock): string {
   return `  /**
    * The ${inert(n.pluralLabel.toLowerCase())} the viewer may read, narrowed by \`where\`, added up in the query: for each
    * \`key\` and \`part\` some of them have (one line of all without them), how many there are, the sum of
-   * \`value\` and how many have one. None to add up: no line.
+   * \`value\` and how many have one.
    */
   async tally(viewer: Viewer | null, by: { key?: SQLWrapper; part?: SQLWrapper; value?: SQLWrapper } = {}, where?: SQL) {
     if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const { key = sql\`null\`, part = sql\`null\`, value = sql\`1\` } = by;
+    const groups = [by.key, by.part].flatMap((group) => (group ? [sql\`\${group}\`] : []));
     return db
       .select({ key: sql<unknown>\`\${key}\`, part: sql<unknown>\`\${part}\`, records: count(), total: sql<number>\`coalesce(sum(\${value}), 0)\`, count: sql<number>\`count(\${value})\` })
       .from(${n.table})
       .where(and(${self}.readable(viewer), where))
-      .groupBy(sql\`\${key}\`, sql\`\${part}\`)
+      .groupBy(...groups)
       .all();
   },
 

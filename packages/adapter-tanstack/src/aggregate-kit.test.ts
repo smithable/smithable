@@ -307,9 +307,44 @@ pages:
     `hours: await invoiceData.tally(viewer, { value: schema.invoices.hours }, ${sent}).then(([all]) => (all?.count ? all.total / all.count : null)),`,
     `sent: invoiceData.count(viewer, ${sent}) ?? 0,`,
     `newest: await invoiceData.list(viewer, ${sent}, 4),`,
-    // By a day the query settles the order too; a moment's day is the app's zone's, settled after.
-    `late: due(await invoiceData.list(viewer, lt(schema.invoices.dueOn, dueBefore(${week})), 3, asc(schema.invoices.dueOn)), (row) => row.dueOn, ${week}).slice(0, 3)`,
-    `sending: due(await invoiceData.list(viewer, lt(schema.invoices.sentAt, dueInstant(dueBefore(${week})))), (row) => row.sentAt, ${week}).slice(0, 5)`,
+    // The query settles the order and the first few; what is after the span is left out here.
+    `late: due(await invoiceData.list(viewer, isNotNull(schema.invoices.dueOn), 3, asc(schema.invoices.dueOn)), (row) => row.dueOn, ${week}).slice(0, 3)`,
+    `sending: due(await invoiceData.list(viewer, isNotNull(schema.invoices.sentAt), 5, asc(schema.invoices.sentAt)), (row) => row.sentAt, ${week}).slice(0, 5)`,
   ])
     expect(route).toContain(tile);
+});
+
+test("a moment counts on the day it is in the app's time zone, the days the clocks change too", () => {
+  // Clocks that change at two, at midnight (Havana), by half an hour (Lord Howe), and never.
+  for (const timeZone of [
+    "Europe/Mariehamn",
+    "America/New_York",
+    "America/Havana",
+    "Australia/Lord_Howe",
+    "Asia/Kolkata",
+  ]) {
+    const calendar = new Intl.DateTimeFormat("en-CA", { timeZone, dateStyle: "short" });
+    const moments = Array.from(
+      { length: 366 * 48 },
+      (_, i) => new Date(Date.UTC(2026, 0, 1) + i * 1_800_000),
+    );
+    const weeks = new Map<string, number>();
+    for (const at of moments) {
+      const day = new Date(`${calendar.format(at)}T00:00:00Z`);
+      day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7));
+      const monday = day.toISOString().slice(0, 10);
+      weeks.set(monday, (weeks.get(monday) ?? 0) + 1);
+    }
+    const { buckets } = aggregate(moments, "count", () => 1, {
+      by: "period",
+      date: (at) => at,
+      period: "week",
+      timeZone,
+      inside: true,
+    });
+    expect(
+      buckets.map((b) => [b.key, b.value]),
+      timeZone,
+    ).toEqual([...weeks]);
+  }
 });

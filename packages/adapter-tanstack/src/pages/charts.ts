@@ -27,7 +27,7 @@ export function whereRows(rows: string, where: DashboardItem["where"]): string {
 /** What the queries in a route's code call of Drizzle, and the tables they name. */
 export function queryImports(route: Imports, code: string): void {
   // Each as it is written in the query: a call, or sql`…` (whose own text may say desc).
-  const drizzle = ["and(", "asc(", "eq(", "inArray(", "isNull(", "lt(", "or(", "sql`"]
+  const drizzle = ["and(", "asc(", "eq(", "inArray(", "isNotNull(", "isNull(", "or(", "sql`"]
     .filter((f) => new RegExp(`(^|[^.\\w])${f.replace("(", "\\(")}`).test(code))
     .map((f) => f.slice(0, -1));
   if (drizzle.length) route.add("drizzle-orm", ...drizzle);

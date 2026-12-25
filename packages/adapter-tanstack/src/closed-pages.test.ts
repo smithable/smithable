@@ -94,7 +94,7 @@ test("a dashboard leaves out what visitors may not read, and never shows it as n
   for (const tile of ["billed", "latestBills", "perMonth"])
     expect(figures).toContain(`{data.${tile} !== undefined && (`);
   expect(figures).not.toContain("data.visits !== undefined");
-  expect(figures).toContain("empty: visits.length === 0 && bills?.length === 0,");
+  expect(figures).toContain("empty: visits[0]?.records === 0 && bills?.[0]?.records === 0,");
 });
 
 test("a query over such records may still give visitors something, and its refusal leaves its tile out", () => {

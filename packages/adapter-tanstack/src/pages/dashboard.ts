@@ -158,18 +158,11 @@ export function dashboardParts(
       view.add("#/kit/Dashboard", "DueList");
       const title = titleField(model);
       const span = `${literal(item.within ?? DUE_WITHIN)}, ${JSON.stringify(ir.app.timezone ?? "UTC")}`;
-      // The query keeps to what may be due; by a day it also settles the order and the first few.
-      const day = kindOfDate(model, item.when) === "date";
+      // The query settles the order and the first few; `due` leaves out what is after the span.
       const column = `${n.table}.${item.when}`;
-      if (!whole) route.add("#/kit/aggregate", "dueBefore", ...(day ? [] : ["dueInstant"]));
-      const before = day ? `dueBefore(${span})` : `dueInstant(dueBefore(${span}))`;
       const found = whole
         ? filtered
-        : first(
-            allOf([where, `lt(${column}, ${before})`]),
-            day ? (item.limit ?? 5) : undefined,
-            day ? `asc(${column})` : undefined,
-          );
+        : first(allOf([where, `isNotNull(${column})`]), item.limit ?? 5, `asc(${column})`);
       if (shownTitle(model, "x").startsWith("titleOf")) route.add("#/kit/format", "titleOf");
       const target = ir.pages.find((p) => pageModel(p) === model.name);
       values.push(
@@ -286,7 +279,7 @@ ${models.map((name) => `  const ${rowsOf(name)} = await ${names(modelNamed(ir, n
   })
   .join("")}
   return {
-${values.map((v) => `    ${v},`).join("\n")}${models.length ? `\n    empty: ${models.map((name) => (refusable(name) ? `${rowsOf(name)}?.length === 0` : `${rowsOf(name)}.length === 0`)).join(" && ")},` : ""}
+${values.map((v) => `    ${v},`).join("\n")}${models.length ? `\n    empty: ${models.map((name) => (listed(name) ? `${rowsOf(name)}${refusable(name) ? "?" : ""}.length === 0` : `${rowsOf(name)}${refusable(name) ? "?." : ""}[0]?.records === 0`)).join(" && ")},` : ""}
   };
 });`;
 
