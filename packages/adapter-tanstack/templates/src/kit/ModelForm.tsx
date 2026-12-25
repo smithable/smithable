@@ -247,7 +247,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
     }
     // The first field to fix gets the focus; the summary over the form is read out.
     const first = wrong[0];
-    if (first) document.getElementById(`${formId}field-${first}`)?.focus();
+    if (first) focusField(`${formId}field-${first}`);
   }
 
   async function save(values: z.output<S>) {
@@ -337,7 +337,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
       const first = Object.keys(wrong)[0];
       if (first) {
         setErrors((before) => ({ ...before, ...wrong }));
-        document.getElementById(`${formId}field-${first}`)?.focus();
+        focusField(`${formId}field-${first}`);
       }
       return false;
     } finally {
@@ -623,7 +623,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
                       className="underline"
                       onClick={(event) => {
                         event.preventDefault();
-                        document.getElementById(`${formId}field-${f.name}`)?.focus();
+                        focusField(`${formId}field-${f.name}`);
                       }}
                     >
                       {f.label}
@@ -815,6 +815,14 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
       </form>
     </Card>
   );
+}
+
+/** Puts the focus on a field: its control, or the first one in a field of several (radio buttons, free times). */
+function focusField(id: string) {
+  const field = document.getElementById(id);
+  const control = "a[href], button, input, select, textarea";
+  const first = field?.matches(control) ? field : field?.querySelector<HTMLElement>(control);
+  (first ?? field)?.focus();
 }
 
 /** Leaving a form with edits not saved: stay (the default, Escape) or leave without them. */
