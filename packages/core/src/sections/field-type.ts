@@ -292,13 +292,15 @@ export function exampleKind(field: FieldIR, value: FieldValue): string | undefin
   }
 }
 
-function isDate(text: string): boolean {
+/** Whether a text is a day of the calendar, as YYYY-MM-DD. */
+export function isDate(text: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
   const date = new Date(`${text}T00:00:00Z`);
   return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(text);
 }
 
-function isDateTime(text: string): boolean {
+/** Whether a text is a time of such a day, with a T between them. */
+export function isDateTime(text: string): boolean {
   const match = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})?$/.exec(text);
   return match?.[1] !== undefined && isDate(match[1]) && !Number.isNaN(new Date(text).getTime());
 }
