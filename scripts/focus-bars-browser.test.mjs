@@ -99,7 +99,7 @@ if (typeof document !== "undefined") {
 `;
 
 const BARS =
-  'header[data-part="header"], [data-kit="selection-bar"], [data-kit="live-notice"], [data-kit="order-total"], [data-part="consent"]';
+  'header[data-part="header"], [data-kit="selection-bar"], [data-kit="live-notice"], [data-kit="order-total"], [data-part="consent"], [data-kit="model-form"] [data-part="actions"]';
 
 /** The focused control, and whether any bar that does not hold it lies over it. */
 function focused(page) {

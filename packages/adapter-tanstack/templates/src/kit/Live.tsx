@@ -6,6 +6,7 @@
 import { useRouter } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { noticeHeight } from "./measure";
 import { w } from "./words";
 
 interface Notice {

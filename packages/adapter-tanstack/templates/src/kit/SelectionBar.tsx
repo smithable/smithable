@@ -6,6 +6,7 @@ import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { ActionButton } from "./ActionButton";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { selectionHeight } from "./measure";
 import type { AppUi, ModelUi, Options } from "./model";
 import { Overflow } from "./Overflow";
 import { refusalText } from "./refusal";
