@@ -367,6 +367,29 @@ export function dropUnused(text: string, names: string[]): string {
   return out;
 }
 
+/**
+ * `text` without any named import its code never names: what a generated file imports for a part the
+ * spec may leave out. A property (`.max`), a key (`max:`) and the string "max" are not the import;
+ * anything else that spells it is taken for a use, so an import in doubt stays.
+ */
+export function dropUnusedImports(text: string): string {
+  const named = /^import (type )?\{([^}]*)\} from ("[^"\n]*");\n/gm;
+  const code = withoutComments(text.replace(named, ""))
+    .replace(/"[\w$]+"/g, "")
+    .replace(/(?<!\.)\.[A-Za-z_$][\w$]*/g, "")
+    .replace(/([{,]\s*)[\w$]+:/g, "$1");
+  const used = new Set(code.match(/[\w$]+/g));
+  return text.replace(named, (line, type: string | undefined, list: string, from: string) => {
+    const names = list
+      .split(",")
+      .map((n) => n.trim())
+      .filter(Boolean);
+    const kept = names.filter((n) => used.has(n.replace(/^type /, "").replace(/^.* as /, "")));
+    if (kept.length === names.length) return line;
+    return kept.length ? `import ${type ?? ""}{ ${kept.join(", ")} } from ${from};\n` : "";
+  });
+}
+
 /** Fields that refer to a user, e.g. an account manager. */
 export function userFields(fields: FieldIR[] | ModelIR): FieldIR[] {
   return (Array.isArray(fields) ? fields : fields.fields).filter(

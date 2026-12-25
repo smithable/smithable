@@ -126,7 +126,9 @@ export function calendarRoute(page: CalendarPage, ctx: GenContext): string {
     if (f.type.kind !== "relation") return `String(row.${f.name} ?? "")`;
     const title = shownTitleKey(ir, f.type.model);
     return f.type.model === USER_MODEL || title !== "id"
-      ? `String(row.${f.name}?.${title} ?? "")`
+      ? title === "$name"
+        ? `String((row.${f.name} as { $name?: string } | null | undefined)?.$name ?? "")`
+        : `String(row.${f.name}?.${title} ?? "")`
       : `\`#\${row.${f.name}Id}\``;
   };
   const own = titleField(model);
@@ -267,10 +269,15 @@ const getRange = createServerFn()
             : ""
         }
       ${eachDone},${lanes}
-${filtering?.options.length ? `      options: { ${filtering.options.join(", ")} },\n` : ""}      // Records are made on their page: the viewer must be able to open it, too.
-      canCreate: ${opens && opensId ? `allows(${n.access}.create, viewer) && allows(pageAccess[${JSON.stringify(opensId)}], viewer)` : "false"},
-      canOpen: ${opensId ? `allows(pageAccess[${JSON.stringify(opensId)}], viewer)` : "false"},
-    };
+${filtering?.options.length ? `      options: { ${filtering.options.join(", ")} },\n` : ""}${
+  // Without a page of their own its records are neither opened nor made from here.
+  opens && opensId
+    ? `      // Records are made on their page: the viewer must be able to open it, too.
+      canCreate: allows(${n.access}.create, viewer) && allows(pageAccess[${JSON.stringify(opensId)}], viewer),
+      canOpen: allows(pageAccess[${JSON.stringify(opensId)}], viewer),
+`
+    : ""
+}    };
   });
 ${filtering ? filtering.picks.join("") : ""}
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
@@ -306,7 +313,7 @@ ${guard(`pageAccess[${JSON.stringify(page.id)}]`, closed)}${ctx.t.head(page)}  v
 });
 
 function ${component}() {
-  const { items, canCreate, canOpen${laneModel ? ", lanes" : ""}${filtering?.options.length ? ", options" : ""} } = Route.useLoaderData();
+  const { items${opens ? ", canCreate, canOpen" : ""}${laneModel ? ", lanes" : ""}${filtering?.options.length ? ", options" : ""} } = Route.useLoaderData();
   const search = Route.useSearch();
   // From this page: a next address built from the one in force is typed by this page's search.
   const navigate = useNavigate({ from: ${JSON.stringify(indexPath(page.route))} });

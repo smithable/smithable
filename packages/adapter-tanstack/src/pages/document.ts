@@ -113,7 +113,7 @@ function documentParts(page: PageIR, model: ModelIR, ir: SpecIR, t: Texts, auth:
     body.push(`  // Who it is for, by their own read rule.
   const toId = record.${doc.to.ref}Id;
   const to: Found | null = toId == null ? null : ${tn.data}.getIn(q, viewer, Number(toId));
-  if (toId != null && !to) return READ;`);
+  if (toId != null && !to) return { refused: "read" as const };`);
     check("to", target, doc.to.show, true);
     result.push(`to: to && pick(to, ${literal(keysOf(target, doc.to.show))})`);
     props.push(
@@ -137,7 +137,7 @@ function documentParts(page: PageIR, model: ModelIR, ir: SpecIR, t: Texts, auth:
   const lines: Found[] = [];
   for (const line of listed?.${doc.lines.list} ?? []) {
     const read = ${ln.data}.getIn(q, viewer, line.id);
-    if (!read) return READ;
+    if (!read) return { refused: "read" as const };
     lines.push(read);
   }`);
     const worked = workedOut(listed, doc.lines.show, t);
@@ -184,9 +184,9 @@ function documentParts(page: PageIR, model: ModelIR, ir: SpecIR, t: Texts, auth:
               orderBy: (t, { asc }) => [asc(t.id)],
             })
             .sync();
-    if (!theirs) return SETTINGS;
+    if (!theirs) return { refused: "settings" as const };
     from = ${sn.data}.getIn(q, viewer, theirs.id);
-    if (!from) return READ;
+    if (!from) return { refused: "read" as const };
   } else {
 `
         : "  {\n";
@@ -195,10 +195,10 @@ function documentParts(page: PageIR, model: ModelIR, ir: SpecIR, t: Texts, auth:
 ${own}    try {
       from = ${sn.data}.firstIn(q, viewer);
     } catch (error) {
-      if (error instanceof AccessDenied) return READ;
+      if (error instanceof AccessDenied) return { refused: "read" as const };
       throw error;
     }
-    if (!from) return SETTINGS;
+    if (!from) return { refused: "settings" as const };
   }`);
     check("from", settings, doc.from);
     result.push(`from: pick(from, ${literal(keysOf(settings, doc.from))})`);
@@ -208,7 +208,7 @@ ${own}    try {
   }
   // Whether a part may be refused (not readable, the settings missing, a value not there yet):
   // a document of the record's own stored fields alone never is.
-  const reads = body.some((line) => line.includes("return READ"));
+  const reads = body.some((line) => line.includes('refused: "read"'));
   const refuses = reads || Boolean(settings) || checks.length > 0;
   return {
     doc,
@@ -256,7 +256,6 @@ type Found = { id: number } & Record<string, unknown>;
 type Value = string | number | boolean | null | Date | Value[] | { [key: string]: Value };
 type Picked = { id: number } & { [key: string]: Value };
 
-${reads ? 'const READ = { refused: "read" as const };\n' : ""}${settings ? 'const SETTINGS = { refused: "settings" as const };\n' : ""}
 /** The named fields of a part, and nothing else. */
 function pick(row: Found, keys: string[]): Picked {
   return { id: row.id, ...Object.fromEntries(keys.map((k) => [k, (row[k] ?? null) as Value])) };
