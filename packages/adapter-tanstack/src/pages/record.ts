@@ -589,6 +589,7 @@ export function detailRoute(
         <InlineRows
           ui={${tn.ui}}
           app={app}
+          beside={beside}
           rows={row.${field.name}}
           fields={${JSON.stringify(shown.map(dataKey))}}${picks.length ? `\n          options={rowOptions.${field.name}}` : ""}
           label=${attr(tn.label.toLowerCase())}
@@ -652,7 +653,7 @@ export function detailRoute(
       : "";
   if (summary) imports.set("#/kit/RecordSummary", ["RecordSummary"]);
   if (threads) imports.set("#/kit/Thread", ["Thread"]);
-  if (inlines) imports.set("#/kit/InlineRows", ["InlineRows"]);
+  if (inlines) imports.set("#/kit/InlineRows", ["InlineRows", "useRows"]);
   if (totals) imports.set("#/kit/format", [...(imports.get("#/kit/format") ?? []), "formatValue"]);
   // A copy opens the new record instead of reloading this one: it needs no router.
   // A record paid for (payments.md §3.3): its payments box, and Pay and Refund.
@@ -810,7 +811,7 @@ ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}  // Never shown from an earli
 
 function ${component}() {
   const { row, canWrite, canDelete${fixed.length ? ", closed" : ""}${keeps ? ", closedAt" : ""}${sections.some((s) => s.includes("canAdd?.")) ? ", canAdd" : ""}${model.review ? ", review" : ""}${trash ? ", trashed" : ""}${options ? ", options" : ""}${favorite ? ", saved" : ""}${history ? ", history" : ""}${rowOptions.length ? ", rowOptions" : ""}${paid ? ", payments" : ""} } = Route.useLoaderData();${viewer ? "\n  const { viewer } = Route.useRouteContext();" : ""}
-  const navigate = useNavigate();${router ? "\n  const router = useRouter();" : ""}
+  const navigate = useNavigate();${router ? "\n  const router = useRouter();" : ""}${inlines ? "\n  // What is written in the lines below, for the form to wait for.\n  const beside = useRows();" : ""}
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
   const back = () => navigate({ to: ${JSON.stringify(page.route)} });${
@@ -948,7 +949,7 @@ ${sections
         schema={${n.schema}}${order}
         initial={row}
         readOnly={!canWrite}${visitors ? "\n        bare={!viewer}" : ""}${fixed.length ? `\n        fixed={closed ? ${literal(fixed)} : undefined}` : ""}
-        hold={fetching}${!within && ux.pages[page.id]?.recordPictures ? `\n        pictures=${JSON.stringify(ux.pages[page.id]?.recordPictures)}` : ""}${tells.length ? `\n        tells={${JSON.stringify(tells)}}` : ""}
+        hold={fetching}${inlines ? "\n        rows={beside}" : ""}${!within && ux.pages[page.id]?.recordPictures ? `\n        pictures=${JSON.stringify(ux.pages[page.id]?.recordPictures)}` : ""}${tells.length ? `\n        tells={${JSON.stringify(tells)}}` : ""}
 ${options ? "        options={options}\n" : ""}        submitLabel={w.saveChanges}
         onSubmit={async (values) => {
           await ${n.update}({ data: { id: row.id, values, seen: new Date(row.updatedAt).getTime() } });

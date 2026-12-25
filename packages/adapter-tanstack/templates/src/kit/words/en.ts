@@ -932,6 +932,8 @@ export const w = {
   cannotChangeNow: (label: string) => `${label} cannot be changed now.`,
   changedSinceShown:
     "Someone changed this record since it was shown to you. Look at it again, then try again.",
+  rowNotSaved:
+    "A line on this page is not saved yet. See what is said under it, mend it and save again.",
   requiredNow: (label: string) => `${label} is required now.`,
   notThere: (label: string) => `${label}: there is no such record. Give the id of one that exists.`,
   someNotThere: "A record it refers to does not exist. Give the ids of ones that do.",
