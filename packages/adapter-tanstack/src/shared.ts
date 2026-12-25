@@ -86,6 +86,8 @@ export interface GenerateOptions {
   auth: AuthIR;
   /** Pages with a custom component in src/custom/pages/ (found by the host). */
   customPages?: string[];
+  /** Sections of the project's own with a load file beside their component (found by the host). */
+  sectionLoads?: string[];
   /**
    * The spec files in their order (smithable.yml, auth, ux, content, context, languages), for the
    * app card's version and AI policy (docs/design/app-card.md); the host reads them.

@@ -202,7 +202,31 @@ $ smithable op addCustomPage planner Planner
 $ smithable op addSection home uptime --custom Uptime
 ```
 
-The stubs are `src/custom/pages/Planner.tsx` and `src/custom/sections/Uptime.tsx`. A page gets `{ page, title, subtitle }` and draws its header with the kit's `PageHeader`; a section gets `{ name, texts, title, text }` and draws itself inside the kit's `Section`, so it looks like the sections around it and its texts are edited in `smithable.content.yml` like theirs. To read records, a component calls a server function that uses the generated data functions with the signed-in person, so access rules hold. The status starter's **Uptime** section, the last 90 days of each service drawn from its incidents, is one: its arithmetic is a plain function in `uptime.ts` with its own tests.
+The stubs are `src/custom/pages/Planner.tsx` and `src/custom/sections/Uptime.tsx`. A page gets `{ page, title, subtitle }` and draws its header with the kit's `PageHeader`; a section gets `{ name, texts, title, text }` and draws itself inside the kit's `Section`, so it looks like the sections around it and its texts are edited in `smithable.content.yml` like theirs. The status starter's **Uptime** section, the last 90 days of each service drawn from its incidents, is one: its arithmetic is a plain function in `uptime.ts` with its own tests.
+
+A section that shows records has them loaded with the page. Beside its component, `src/custom/sections/Uptime.load.server.ts` exports `load`, which is given who is asking:
+
+```ts
+import type { Caller } from "#/generated/use/caller.server";
+import { components } from "#/generated/use/component.server";
+
+export async function load(caller: Caller | null) {
+  return { services: await components.list(caller) };
+}
+```
+
+Run `smithable generate` once after making the file. The page then calls `load` on the server and gives the component what it returns, as `data`:
+
+```tsx
+import type { CustomSectionProps } from "#/generated/custom";
+import type { load } from "./Uptime.load.server";
+
+type Props = CustomSectionProps & { data: Awaited<ReturnType<typeof load>> };
+```
+
+The records are in the page's first HTML, for search engines and for a visitor on a slow phone. A section whose `load` reads what the visitor may not is left out, and the rest of the page shows. Any other error in it is the page's, so catch what may fail in a call to another service. A page of your own, or a section that asks again while it is open, calls a server function (`createServerFn`) that uses the functions in `src/generated/use/` with `await currentCaller()`.
+
+A picture from a record goes inside `AiMarked` from `#/kit/AiMark`, with the picture's own `generated` and `kind`: one an AI made then has the same mark as everywhere else in the app.
 
 `smithable customize page:<page>` takes a different route: it moves a generated list page into `src/custom/pages/` as yours to change.
 

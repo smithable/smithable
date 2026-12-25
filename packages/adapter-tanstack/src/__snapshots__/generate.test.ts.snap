@@ -116,6 +116,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -6268,7 +6269,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -15070,7 +15074,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "7b871a7d generated",
+  "README.md": "cbc521ae generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "4ceefcf1 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -15098,7 +15102,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/api.server.ts": "967a7056 generated",
   "src/generated/app.ts": "547ab03a generated",
   "src/generated/ask.server.ts": "e4ba4dcb generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "4ab97120 generated",
   "src/generated/hooks.ts": "304d6935 generated",
   "src/generated/icons.png.ts": "9e5d0269 generated",
@@ -15397,6 +15401,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -18410,7 +18415,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -24141,7 +24149,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "5ccabba5 generated",
+  "README.md": "e94d8816 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "722f6f94 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -24178,7 +24186,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/barber.schema.ts": "4548571f generated",
   "src/generated/barber.server.ts": "0a0bdc46 generated",
   "src/generated/barber.ts": "c7b37c1d generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "168d49fb generated",
   "src/generated/hooks.ts": "d44f8f4b generated",
   "src/generated/icons.png.ts": "ab63179b generated",
@@ -24450,6 +24458,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -29161,7 +29170,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -41235,7 +41247,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "3857cf41 generated",
+  "README.md": "d4eab772 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "815baa99 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -41271,7 +41283,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/class-type.schema.ts": "c737b98d generated",
   "src/generated/class-type.server.ts": "ce61087f generated",
   "src/generated/class-type.ts": "bcd0e6ac generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "1afdb5ab generated",
   "src/generated/home-estimate-calculator.formulas.test.ts": "485eaa86 generated",
   "src/generated/home-estimate-calculator.formulas.ts": "d1c9ac2f generated",
@@ -41622,6 +41634,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -43638,7 +43651,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -50738,7 +50754,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "796a0516 generated",
+  "README.md": "26c0c04d generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "3ab75498 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -50770,7 +50786,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/actions/won.ts": "27ec39e2 generated",
   "src/generated/activity.server.ts": "a16cd562 generated",
   "src/generated/app.ts": "a910cef8 generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "1fa3e519 generated",
   "src/generated/enquiry.formulas.ts": "247b77b2 generated",
   "src/generated/enquiry.import.server.ts": "f4ca0948 generated",
@@ -51054,6 +51070,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -52181,7 +52198,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -57301,7 +57321,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "3be4f810 generated",
+  "README.md": "a14f7fdf generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "ec1af62c generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -57327,7 +57347,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/actions/write-note.ts": "de92feb4 generated",
   "src/generated/activity.server.ts": "04f365e0 generated",
   "src/generated/app.ts": "c1c059ca generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "923620d4 generated",
   "src/generated/employee.import.server.ts": "c62aa810 generated",
   "src/generated/employee.import.ts": "ed2d2356 generated",
@@ -57592,6 +57612,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -59807,7 +59828,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -68273,7 +68297,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "2be9dd13 generated",
+  "README.md": "2a8c9a24 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "ed3d12c4 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -68302,7 +68326,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/activity.server.ts": "b375128c generated",
   "src/generated/app.ts": "4f89cb6c generated",
   "src/generated/ask.server.ts": "cce708fa generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/customer.import.server.ts": "205e9c05 generated",
   "src/generated/customer.import.ts": "14b32ff6 generated",
   "src/generated/customer.schema.ts": "e6ad7cbe generated",
@@ -68587,6 +68611,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -72991,7 +73016,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -79780,7 +79808,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "ec41c142 generated",
+  "README.md": "929e2229 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "c6fab4bd generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -79819,7 +79847,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/client.schema.ts": "45fa8d56 generated",
   "src/generated/client.server.ts": "4caa088a generated",
   "src/generated/client.ts": "06c9c07c generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "a2aa07de generated",
   "src/generated/hooks.ts": "40fa70dd generated",
   "src/generated/icons.png.ts": "6005d611 generated",
@@ -80118,6 +80146,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -83801,7 +83830,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -92767,7 +92799,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "c97b60b3 generated",
+  "README.md": "ede08604 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "b64f7a75 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -92783,7 +92815,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/components/ui/input.tsx": "bf810eb3 kit",
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
-  "src/custom/sections/UpcomingStops.tsx": "bb6bf194 custom",
+  "src/custom/sections/UpcomingStops.tsx": "e1bcdf06 custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "052155e1 kit",
   "src/db/schema.ts": "0ae89fec generated",
@@ -92815,7 +92847,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/catering-enquiry.schema.ts": "e10bf0d6 generated",
   "src/generated/catering-enquiry.server.ts": "e9776b8d generated",
   "src/generated/catering-enquiry.ts": "6e190749 generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "a88b402e generated",
   "src/generated/dish.import.server.ts": "ed0608e1 generated",
   "src/generated/dish.import.ts": "d6c594d4 generated",
@@ -93108,6 +93140,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -94404,7 +94437,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -98871,7 +98907,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "7fb7f25f generated",
+  "README.md": "796894c0 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "b65acc1c generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -98894,7 +98930,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/generated/activity.server.ts": "c6b9630b generated",
   "src/generated/app.ts": "5c3013b9 generated",
   "src/generated/ask.server.ts": "9f850c69 generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "bf1566a8 generated",
   "src/generated/hooks.ts": "8587e67b generated",
   "src/generated/icons.png.ts": "251ec009 generated",
@@ -99172,6 +99208,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -101145,7 +101182,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -107172,7 +107212,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "17525d5e generated",
+  "README.md": "eff42475 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "ae768a46 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -107206,7 +107246,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/actions/write-note.ts": "d983567c generated",
   "src/generated/activity.server.ts": "73501bf0 generated",
   "src/generated/app.ts": "4ee03e5c generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "58f2c061 generated",
   "src/generated/enquiry.formulas.ts": "247b77b2 generated",
   "src/generated/enquiry.import.server.ts": "d8694334 generated",
@@ -107466,6 +107506,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -107681,7 +107722,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -108639,7 +108683,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "d03b2ead generated",
+  "README.md": "c72abdde generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "088790f5 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -108653,13 +108697,13 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "bf810eb3 kit",
   "src/components/ui/table.tsx": "8fd4f831 kit",
-  "src/custom/sections/ReleasePlan.tsx": "d14eccda custom",
+  "src/custom/sections/ReleasePlan.tsx": "960fdbe5 custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "052155e1 kit",
   "src/db/schema.ts": "a7fcd2b2 generated",
   "src/db/seed.ts": "21502ed9 generated",
   "src/generated/app.ts": "98498b9c generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "58ef487f generated",
   "src/generated/icons.png.ts": "cc1b092e generated",
   "src/generated/pages.ts": "6455d46a generated",
@@ -108866,6 +108910,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -110105,7 +110150,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -113361,7 +113409,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "d6b02695 generated",
+  "README.md": "adefe546 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "b33cb2a6 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -113384,7 +113432,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/generated/activity.server.ts": "4ed2a764 generated",
   "src/generated/app.ts": "2da3a528 generated",
   "src/generated/ask.server.ts": "4851d80e generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "c127dc91 generated",
   "src/generated/hooks.ts": "8587e67b generated",
   "src/generated/icons.png.ts": "48220b58 generated",
@@ -113648,6 +113696,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -114744,7 +114793,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -121796,7 +121848,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "ee47b14e generated",
+  "README.md": "adfc70a5 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "cf3d2ce0 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -121811,9 +121863,9 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/components/ui/input.tsx": "bf810eb3 kit",
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
-  "src/custom/sections/RestaurantHero.tsx": "ff254b7a custom",
-  "src/custom/sections/ServiceMenu.tsx": "00470a46 custom",
-  "src/custom/sections/VisitToday.tsx": "b4b9672e custom",
+  "src/custom/sections/RestaurantHero.tsx": "d3296a2e custom",
+  "src/custom/sections/ServiceMenu.tsx": "4c3329cb custom",
+  "src/custom/sections/VisitToday.tsx": "0e7c5b05 custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "052155e1 kit",
   "src/db/schema.ts": "97d5231d generated",
@@ -121821,7 +121873,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/access.test.ts": "a04af756 generated",
   "src/generated/activity.server.ts": "1c3531e4 generated",
   "src/generated/app.ts": "460919da generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "0c8d62da generated",
   "src/generated/dish.import.server.ts": "5f15766a generated",
   "src/generated/dish.import.ts": "d6c594d4 generated",
@@ -122090,6 +122142,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -127762,7 +127815,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -137595,7 +137651,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "b7a82b24 generated",
+  "README.md": "a0a124d3 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "ba77c7cd generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -137610,7 +137666,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/components/ui/input.tsx": "bf810eb3 kit",
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
-  "src/custom/sections/Uptime.tsx": "b8180e0a custom",
+  "src/custom/sections/Uptime.tsx": "e62956a5 custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "052155e1 kit",
   "src/db/schema.ts": "7e82b7d4 generated",
@@ -137631,7 +137687,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/component.schema.ts": "8a49641f generated",
   "src/generated/component.server.ts": "90f425ce generated",
   "src/generated/component.ts": "0a27ff9c generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "62de424a generated",
   "src/generated/hooks.ts": "eb1876db generated",
   "src/generated/icons.png.ts": "40bc9a24 generated",
@@ -137939,6 +137995,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -140527,7 +140584,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -146699,7 +146759,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "0a428416 generated",
+  "README.md": "d6148f4d generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "79bc246c generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -146732,7 +146792,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/activity.server.ts": "958f7815 generated",
   "src/generated/app.ts": "50242584 generated",
   "src/generated/ask.server.ts": "c5999666 generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "3782a982 generated",
   "src/generated/hooks.ts": "aa34203b generated",
   "src/generated/icons.png.ts": "b2347c4b generated",
@@ -147013,6 +147073,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -159056,7 +159117,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -188000,7 +188064,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "c821a0f5 generated",
+  "README.md": "b168a5e6 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "c146f6ae generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -188058,7 +188122,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/booking.schema.ts": "0560a9bc generated",
   "src/generated/booking.server.ts": "e65daa90 generated",
   "src/generated/booking.ts": "eb65b6e9 generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "aecb18cf generated",
   "src/generated/employee.import.server.ts": "c62aa810 generated",
   "src/generated/employee.import.ts": "ed2d2356 generated",
