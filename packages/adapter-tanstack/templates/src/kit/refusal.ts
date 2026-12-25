@@ -213,11 +213,13 @@ export function refusalText(
     titleOf?: (id: number) => string;
     full?: string;
     timeZone?: string;
+    /** The call changes something: with no answer it may have been done, and the person must look. */
+    changes?: boolean;
   } = {},
 ): string {
   const label = on.label ?? w.record;
   // The connection dropped: the browser's own words ("Failed to fetch") are no one's language.
-  if (error instanceof TypeError) return fallback;
+  if (error instanceof TypeError) return on.changes ? w.answerLost : fallback;
   // A thrown string is a message too (a row's save, a selection's delete).
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
   const taken = /^taken:(\w+)$/.exec(message)?.[1];
@@ -247,6 +249,8 @@ export function refusalText(
   if (message === "document-read") return w.document.sendRefused;
   if (message === "document-settings") return w.document.sendSettings;
   if (message === "closed") return w.bookingClosed;
+  // An action whose condition does not fit: the API knows this sentence too (api.server.ts).
+  if (message === "This cannot be done now.") return w.cannotBeDoneNow;
   if (message === "cancel-closed") return w.cancellingClosed;
   if (message === "change-closed") return w.changingClosed;
   const booked = /^booked:(\d+)$/.exec(message)?.[1];

@@ -19,6 +19,7 @@ import {
   modelNamed,
   names,
   relatedTitle,
+  said,
   type Texts,
   tableRef,
   type Within,
@@ -66,7 +67,7 @@ export function searchCode(
     (name) => model.fields.find((f) => f.name === name) as FieldIR,
   );
   const fn = `search${pascal(plural(model.name))}`;
-  const labels = fields.map((f) => (t.field(model, f).label ?? humanize(f.name)).toLowerCase());
+  const labels = fields.map((f) => said(t, t.field(model, f).label ?? humanize(f.name)));
   // A reference is searched by the related record's name, e.g. an order by its customer.
   const own = fields.filter((f) => f.type.kind !== "relation");
   const terms = [
@@ -99,7 +100,8 @@ export function searchCode(
     .map((f) =>
       f.type.kind === "relation" && f.type.model === USER_MODEL ? "user" : "* as schema",
     );
-  const placeholder = `Search by ${labels.length > 1 ? `${labels.slice(0, -1).join(", ")} or ${labels.at(-1)}` : labels[0]}`;
+  /** An expression: the app's words around the fields' labels. */
+  const placeholder = `w.searchBy([${labels.join(", ")}])`;
   if (filtering) {
     const periods = filtering.dates.filter((name) => !sortedBy || name === sortedBy);
     const ordered = filtering.columns.length > 0 || periods.length > 0;

@@ -55,7 +55,7 @@ export function authModule(auth: AuthIR, ir: SpecIR): string {
   const domainCheck = allowedDomains
     ? `
   if (!ALLOWED_DOMAINS.includes(email.split("@")[1] ?? ""))
-    return \`Only \${ALLOWED_DOMAINS.join(" and ")} accounts can sign in.\`;`
+    return w.notLetIn.otherDomain(ALLOWED_DOMAINS);`
     : "";
   // Who gets in: an invitation gives its role; closed sign-up refuses everyone else but the
   // admins (and, in development, the development users).
@@ -70,8 +70,8 @@ export function authModule(auth: AuthIR, ir: SpecIR): string {
     !(demoSignIn && email.startsWith("demo-"))
   )
     return invited
-      ? "Your invitation has expired. Ask an administrator for a new one."
-      : \`Only invited people can sign in to \${app.name}. Ask an administrator for an invitation.\`;`
+      ? w.notLetIn.expired
+      : w.notLetIn.notInvited(app.name);`
     : "";
   const refuses = Boolean(domainCheck || invitationCheck);
   const role = invitations ? `openInvitation(email)?.role ?? ${defaultRole}` : defaultRole;
@@ -262,7 +262,7 @@ export const auth = betterAuth({
           const proven = !unconfirmed(ctx?.path, newUser.emailVerified);${
             refuses
               ? `
-          const refused = proven ? joinRefusal(email) : "Your sign-in provider has not confirmed this address.";
+          const refused = proven ? joinRefusal(email) : w.notLetIn.unconfirmed;
           if (refused) {
             // The same address refused again and again is slowed down (its mails, its audit lines).
             count(\`refused:\${email}\`, { max: 5, seconds: 300 }, "attempts");

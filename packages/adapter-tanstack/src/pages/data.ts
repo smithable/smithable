@@ -26,6 +26,7 @@ import {
   composedName,
   dataRoute,
   type GenContext,
+  Getter,
   guard,
   HEADER,
   indexPath,
@@ -189,7 +190,7 @@ function askRoute(
   const labels = roleLabels(auth);
   const roles = callers.map((c) => ({
     value: key(c),
-    label: c === "visitor" ? "A visitor, without a key" : (labels[c.role] ?? c.role),
+    label: c === "visitor" ? new Getter("w.visitorNoKey") : (labels[c.role] ?? c.role),
   }));
   return `${HEADER}import { createFileRoute } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
@@ -245,8 +246,7 @@ function AskPage() {
     <>
       <PageHeader page=${attr(page.id)} title={w.askTheApp} />
       <p className="mb-4 max-w-prose text-sm text-muted-foreground">
-        What an assistant gets with a key of each role: ask as that role, and see the answer and every
-        tool it took. Changes are only shown, never made here.
+        {w.askAsRoleLead}
       </p>
       <Inspector roles={ROLES} ask={(question, role) => askAs({ data: { question, role } })} />
     </>
@@ -437,11 +437,14 @@ import { ${["auditLog", "user", ...(keys ? ["apiKey"] : [])].sort().join(", ")} 
 ${plain ? `${SCHEMA_IMPORT}\n` : ""}${models.map(({ n }) => `import { ${n.ui} } from "${n.module}";\n`).join("")}${models
   .filter(({ model }) => composedName(model))
   .map(({ model, n }) => `import { ${nameFunction(model)} } from "${n.module}.name";\n`)
-  .join("")}import { didText } from "#/kit/format";
+  .join("")}import { detailTexts, didText, fieldTexts } from "#/kit/format";
 import { ${t.translated ? "tx, " : ""}w } from "#/kit/words";
 
 /** Each model's label, for the filter and the lines. */
 export const LABELS: Record<string, string> = ${literal(Object.fromEntries(models.map(({ model, n }) => [model.name, code(`${n.ui}.label`)])))};
+
+/** Each model's fields, for the labels of those a line says were changed. */
+const FIELDS: Record<string, { name: string; label: string }[]> = ${literal(Object.fromEntries(models.map(({ model, n }) => [model.name, code(`${n.ui}.fields`)])))};
 
 /** What was done, as people read it: an action by its button's label, an event in the app's words. */
 export const did = (action: string) => didText(action${labels.length ? `, { ${labels.join(", ")} }` : ""});
@@ -519,10 +522,9 @@ ${
             ? w.deletedNamed(label ?? "", r.title)
             : w.aDeletedOne(label ?? "", String(r.recordId))
           : undefined,
-      fields: r.fields,
+      fields: fieldTexts(r.fields, r.model ? FIELDS[r.model] : undefined),
       // As text: what touches security, by name and value.
-      // An import's ids are for its undo, not to read.
-      details: r.details ? Object.fromEntries(Object.entries(r.details).filter(([k]) => !(r.action === "imported" && k === "ids")).map(([k, v]) => [k, String(v)])) : null,
+      details: detailTexts(r.details, did),
       // An import less than a day old (A 238): its importer may take it back from here.
       undo: r.action === "imported" && r.model && Date.now() - r.at.getTime() < 24 * 60 * 60 * 1000 ? { model: r.model, id: r.id, who: r.who } : undefined,
       forget:
