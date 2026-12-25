@@ -37,6 +37,10 @@ export function fitsCode(action: StandardActionIR, ir: SpecIR): string {
   return tests.length ? tests.join(" && ") : "true";
 }
 
+/** Whether running it makes a record: a copy, or what it adds. Sent twice, it would make two. */
+export const makesRecords = (action: StandardActionIR): boolean =>
+  Boolean(action.copy || action.add?.length);
+
 /**
  * A standard action (docs/design/actions.md): it loads the record through the model's data
  * functions (so access and the public condition apply), checks its condition, works out the new

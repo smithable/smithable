@@ -4,6 +4,7 @@
 // decimal comma or point. Pure, so the Import panel's preview and the server read a file alike.
 import { unguard } from "./csv-read";
 import { fromInput, readNumber } from "./format";
+import { FORMATS } from "./formats";
 import type { FieldUi, ModelUi } from "./model";
 import { w } from "./words";
 
@@ -20,12 +21,29 @@ export interface ImportRefusal {
 export interface ImportPlan {
   columns: { column: string; field: FieldUi; at: number }[];
   ignored: string[];
+  /** Columns of fields the app works out itself (an export has them), left out. */
+  workedOut: string[];
   refusals: ImportRefusal[];
   /** The field each column fills, by its place in the file, or null where it is left out. */
   mapping: (string | null)[];
 }
 
 const loose = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+/**
+ * The field a column's header names: by its label, then its name, the same but for case ("VAT" and
+ * "VAT %" are two fields); only then loosely, by letters and digits alone.
+ */
+function fieldNamed(model: ModelUi, header: string): FieldUi | undefined {
+  // The export writes its apostrophe before a label like "+Phone", as before a value.
+  const column = unguard(header).trim().toLowerCase();
+  const same = (name: string) => name.trim().toLowerCase() === column;
+  return (
+    model.fields.find((f) => same(f.label)) ??
+    model.fields.find((f) => same(f.name)) ??
+    model.fields.find((f) => [f.label, f.name].some((n) => loose(n) && loose(n) === loose(column)))
+  );
+}
 
 /** A field a file can fill: a stored value or a reference, not pictures, files, people or sums. */
 export function importable(field: FieldUi): boolean {
@@ -37,7 +55,8 @@ export function importable(field: FieldUi): boolean {
 }
 
 /**
- * Which column fills which field, the columns left out, and what makes the file unusable. Without
+ * Which column fills which field, the columns left out, and what makes the file unusable. A
+ * column of a field the app works out is left out and said, so a list takes its own export. Without
  * a mapping each column fills the field its header names; with one (the person's choice in the
  * Import panel, a field's name or null per column, by place), each column fills the field it
  * names, and the server checks that choice as it checks a header's.
@@ -48,7 +67,7 @@ export function planImport(
   rows: number,
   mapping?: (string | null)[],
 ): ImportPlan {
-  const plan: ImportPlan = { columns: [], ignored: [], refusals: [], mapping: [] };
+  const plan: ImportPlan = { columns: [], ignored: [], workedOut: [], refusals: [], mapping: [] };
   if (mapping && mapping.length !== header.length) {
     plan.refusals.push({ line: 1, message: w.importChooseAgain });
     return plan;
@@ -56,12 +75,15 @@ export function planImport(
   header.forEach((raw, at) => {
     const column = raw.trim();
     const chosen = mapping?.[at];
-    const field = mapping
-      ? model.fields.find((f) => f.name === chosen)
-      : model.fields.find((f) => [f.label, f.name].some((n) => n && loose(n) === loose(column)));
+    const named = fieldNamed(model, raw);
+    const field = mapping ? model.fields.find((f) => f.name === chosen) : named;
     plan.mapping.push(null);
     if (mapping && chosen !== null && !field) {
       plan.refusals.push({ line: 1, column, message: w.importNoSuchField });
+      return;
+    }
+    if (named?.computed && (!mapping || chosen === null)) {
+      plan.workedOut.push(column);
       return;
     }
     if (!field) {
@@ -83,6 +105,7 @@ export function planImport(
     if (
       field.required &&
       field.default === undefined &&
+      !model.defaults?.[field.name] &&
       !field.requiredWhen &&
       !plan.columns.some((c) => c.field.name === field.name)
     )
@@ -100,10 +123,10 @@ const NO = ["no", "false", "0", "nej", "n"];
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
 /**
- * A date written plainly, as "YYYY-MM-DD": 2026-11-09, 9.11.2026, 9/11/2026 (the day first, as
- * most of the world writes it; the month first when the day cannot be, 11/29/2026), 9 Nov 2026.
+ * A date written plainly, as "YYYY-MM-DD": 2026-11-09, 9 Nov 2026, Nov 9, 2026, and in numbers
+ * alone (9.11.2026, 9/11/2026) in the app's own order of day and month, never the other.
  */
-export function plainDate(text: string): string | undefined {
+export function plainDate(text: string, order = FORMATS.date): string | undefined {
   const pad = (n: number) => String(n).padStart(2, "0");
   const valid = (y: number, m: number, d: number) => {
     const date = new Date(Date.UTC(y, m - 1, d));
@@ -116,14 +139,41 @@ export function plainDate(text: string): string | undefined {
   const numeric = /^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/.exec(text);
   if (numeric) {
     const [a, b, y] = [Number(numeric[1]), Number(numeric[2]), Number(numeric[3])];
-    return a > 12 || b <= 12 ? valid(y, b, a) : valid(y, a, b);
+    return order === "month-day" ? valid(y, a, b) : valid(y, b, a);
   }
-  const words = /^(\d{1,2})\.?\s+([\p{L}]+)\.?,?\s+(\d{4})$/u.exec(text);
-  if (words) {
-    const month = MONTHS.indexOf((words[2] ?? "").slice(0, 3).toLowerCase()) + 1;
-    return month ? valid(Number(words[3]), month, Number(words[1])) : undefined;
+  const words =
+    /^(?<day>\d{1,2})\.?\s+(?<month>\p{L}+)\.?,?\s+(?<year>\d{4})$/u.exec(text) ??
+    /^(?<month>\p{L}+)\.?\s+(?<day>\d{1,2}),?\s+(?<year>\d{4})$/u.exec(text);
+  if (words?.groups) {
+    const { day, month = "", year } = words.groups;
+    const at = MONTHS.indexOf(month.slice(0, 3).toLowerCase()) + 1;
+    return at ? valid(Number(year), at, Number(day)) : undefined;
   }
   return undefined;
+}
+
+/** A date and a time as a person writes them: the day, the hour, the minutes and AM or PM. */
+const WHEN = /^(.+?)(?:[ T](\d{1,2})[:.](\d{2})(?:[:.]\d{2})?\s*([ap])?\.?m?\.?)?$/i;
+
+/**
+ * The date columns written in the other order than the app's: one date that fits only that order
+ * settles it for its whole column, so the column is refused and none of its dates are read.
+ */
+export function otherOrder(
+  columns: ImportPlan["columns"],
+  lines: string[][],
+): Required<ImportRefusal>[] {
+  const other = FORMATS.date === "month-day" ? "day-month" : "month-day";
+  return columns.flatMap(({ column, field, at }) => {
+    if (field.kind !== "date" && field.kind !== "datetime") return [];
+    for (const [i, cells] of lines.entries()) {
+      const text = unguard(cells[at] ?? "").trim();
+      const day = field.kind === "date" ? text : (WHEN.exec(text)?.[1] ?? "");
+      const date = plainDate(day) ? undefined : plainDate(day, other);
+      if (date) return [{ line: i + 2, column, message: w.importOtherOrder(day, date, other) }];
+    }
+    return [];
+  });
 }
 
 /** A cell as its field stores it, or why it cannot be. An empty cell is no value. */
@@ -168,8 +218,7 @@ export function convertCell(
         return Number.isNaN(at.getTime()) ? { problem: w.importNotDate } : { value: at };
       }
       // Otherwise a date and a time in the app's zone: 9.11.2026 14:30, 11/9/2026 2:30 PM, seconds left out.
-      const [, day = "", h = "0", m = "0", half] =
-        /^(.+?)(?:[ T](\d{1,2})[:.](\d{2})(?:[:.]\d{2})?\s*([ap])?\.?m?\.?)?$/i.exec(text) ?? [];
+      const [, day = "", h = "0", m = "0", half] = WHEN.exec(text) ?? [];
       const date = plainDate(day);
       let hour = Number(h);
       if (half) hour = (hour % 12) + (half.toLowerCase() === "p" ? 12 : 0);
