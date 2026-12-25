@@ -6,18 +6,33 @@ import { type UndoPreview, undo, undoChange, undoLatest } from "./undo.js";
 
 /** Redo (POST /api/redo): the change undone last, made again. True when it answered. */
 export async function redoRoute(ctx: StudioContext, x: Exchange): Promise<boolean> {
-  const { req, url, json } = x;
+  const { req, url, json, body } = x;
   const { dir, installed, timeChange, capture, restored, mediaSource } = ctx;
   if (req.method === "POST" && url.pathname === "/api/redo") {
     // As an operation: the app regenerates and the preview follows.
     const packages = installed();
     const timing = timeChange("redo");
     const outcome: Outcome = {};
+    const { confirmationDigest } = await body();
+    let confirmation: { digest: string; impact: string } | undefined;
     const result = await during(timing, () =>
-      capture((io) => redo(dir, io, { outcome, ...(mediaSource ? { media: mediaSource } : {}) })),
+      capture((io) =>
+        redo(dir, io, {
+          outcome,
+          confirmation: {
+            project: ctx.lookProject,
+            digest: typeof confirmationDigest === "string" ? confirmationDigest : undefined,
+            mediaChoice: true,
+            offer: (digest, impact) => {
+              confirmation = { digest, impact };
+            },
+          },
+          ...(mediaSource ? { media: mediaSource } : {}),
+        }),
+      ),
     );
     if (result.ok) restored(packages, timing);
-    return json({ ...result, ...outcome });
+    return json({ ...result, ...outcome, ...(confirmation ? { confirmation } : {}) });
   }
   return false;
 }
@@ -32,6 +47,7 @@ export async function undoRoute(ctx: StudioContext, x: Exchange): Promise<boolea
       check,
       confirm,
       undoConfirmation,
+      newest,
       expectedChange,
       expectedRevision,
       keepNewerLook,
@@ -98,6 +114,8 @@ export async function undoRoute(ctx: StudioContext, x: Exchange): Promise<boolea
         });
       return json({ ...result, revision });
     }
+    if (newest !== undefined && (typeof newest !== "string" || !/^[a-f0-9]{40}$/.test(newest)))
+      return json({ ok: false, output: "That is not a change's id." }, 400);
     const packages = installed();
     let undoPreview: UndoPreview | undefined;
     let restoredSnapshot = false;
@@ -123,7 +141,7 @@ export async function undoRoute(ctx: StudioContext, x: Exchange): Promise<boolea
               ...flags,
               yes: confirm === true && !undoConfirmation,
             })
-          : undoLatest(dir, io, flags),
+          : undoLatest(dir, io, { ...flags, ...(newest ? { newest } : {}) }),
       ),
     );
     if (result.ok && !check)

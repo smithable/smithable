@@ -8,6 +8,7 @@ import {
   scopeStyleRule,
   styleContrast,
 } from "@smithable/core";
+import type { Outcome } from "./op-flags.js";
 import { projectRevision } from "./project-revision.js";
 import { treeText } from "./secrets.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
@@ -104,10 +105,12 @@ export async function styleRoutes(ctx: StudioContext, x: Exchange): Promise<bool
     const placed = shown?.placed;
     if (shown) delete shown.placed;
     const args = placed ? ["add", placed.css] : ["remove", String(remove)];
+    const outcome: Outcome = {};
     const result = await capture((io) =>
       styleRules(dir, io, args, {
         ...(placed ? { hash: placed.hash, revision: placed.revision } : {}),
         ...(typeof words === "string" ? { words } : {}),
+        outcome,
       }),
     );
     // Placed again while this wrote: the newer placement is kept, whatever this write did.
@@ -117,7 +120,8 @@ export async function styleRoutes(ctx: StudioContext, x: Exchange): Promise<bool
       if (untouched) delete pending.standard;
       await changed({ description: result.output });
     }
-    return json(result);
+    // The change it made, for the Undo of its notice.
+    return json({ ...result, ...(outcome.change ? { change: outcome.change } : {}) });
   }
   return false;
 }

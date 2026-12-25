@@ -194,7 +194,15 @@ const op = (name, args) => ({
   send: () => api("/api/op", { name, args, confirm: true }),
 });
 const undo = { label: "undo", send: () => api("/api/undo", { confirm: true }) };
-const redo = { label: "redo", send: () => api("/api/redo", { confirm: true }) };
+const redo = {
+  label: "redo",
+  // One that takes values away asks first: the digest of what it showed is the yes.
+  send: async () => {
+    const asked = await api("/api/redo", {});
+    const { digest } = asked.result.confirmation ?? {};
+    return digest ? api("/api/redo", { confirmationDigest: digest }) : asked;
+  },
+};
 
 let added = 0;
 /** One change that fits the spec as it stands, or none when it has nothing to change. */

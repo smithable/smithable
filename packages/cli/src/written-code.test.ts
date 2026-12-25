@@ -148,7 +148,11 @@ test("confirmed, its files go in the same change, which undo and redo take as on
   await app.generates();
 
   io = captureIo();
-  expect(await redo(app.dir, io), io.stderr).toBe(0);
+  // The code may be another since: it asks again.
+  expect(await redo(app.dir, io)).toBe(1);
+  expect(io.stderr).toContain("this deletes the code written for it");
+  io = captureIo();
+  expect(await redo(app.dir, io, { yes: true }), io.stderr).toBe(0);
   expect(app.has(code)).toBe(false);
   await app.generates();
 });

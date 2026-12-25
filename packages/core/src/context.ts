@@ -1,4 +1,13 @@
-import { isMap, isScalar, isSeq, type LineCounter, type ParsedNode, type Scalar } from "yaml";
+import {
+  type Document,
+  isMap,
+  isScalar,
+  isSeq,
+  type LineCounter,
+  type ParsedNode,
+  Scalar,
+  visit,
+} from "yaml";
 import type { Diagnostic, Fix, Severity } from "./diagnostics.js";
 import { didYouMean } from "./suggest.js";
 
@@ -38,6 +47,28 @@ const QUOTE_HINT = `A ", " inside { … } or a ": " inside a text starts a new e
  */
 export const TAKEN_NAME = "taken-name";
 
+/**
+ * What is wrong in the text itself (its shape, its keys, a name that nothing has), so true
+ * whatever a field's type turns out to be (ParseContext.unreadField).
+ */
+const TEXT_CODES: ReadonlySet<string> = new Set([
+  "invalid-key",
+  "expected-mapping",
+  "expected-text",
+  "expected-boolean",
+  "expected-number",
+  "expected-list",
+  "unknown-key",
+  "moved-key",
+  "text-in-spec",
+  "not-yet-supported",
+  "invalid-name",
+  TAKEN_NAME,
+  ...(["model", "page", "action", "query", "role", "incoming", "outgoing"] as const).map(
+    (kind: SymbolKind) => `unknown-${kind}`,
+  ),
+]);
+
 export class ParseContext {
   readonly diagnostics: Diagnostic[] = [];
   private readonly symbols = new Map<SymbolKind, Set<string>>();
@@ -47,6 +78,11 @@ export class ParseContext {
   private readonly pluginKeys = new Set<number>();
   /** A language file's texts may be empty: not translated yet (docs/design/languages.md §2). */
   emptyTexts = false;
+  /**
+   * A field's type cannot be read. That is reported where it is written; what uses the field cannot
+   * be judged before it reads, so while this is set only what is wrong in the text itself is said.
+   */
+  unreadField = false;
 
   constructor(
     readonly file: string,
@@ -84,6 +120,30 @@ export class ParseContext {
       line: pos.line,
       column: pos.col,
     });
+  }
+
+  /**
+   * Reports what YAML could not read in the file, each error at its own place and in one line.
+   * The parser notices a quote left open only where it stops reading, often the end of the file:
+   * that one is reported where the quote opens. Parse with `prettyErrors: false`.
+   */
+  yamlErrors(doc: Pick<Document.Parsed, "errors" | "contents">): void {
+    for (const error of doc.errors) {
+      const message = error.message.split("\n")[0] ?? "";
+      let offset = error.pos[0];
+      if (/^Missing closing ["']/.test(message))
+        visit(doc.contents, {
+          Scalar: (_key, node) => {
+            const quoted = node.type === Scalar.QUOTE_DOUBLE || node.type === Scalar.QUOTE_SINGLE;
+            if (!quoted || !node.range) return;
+            const [start, end] = node.range;
+            if (start >= error.pos[0] || end < error.pos[0]) return;
+            offset = start;
+            return visit.BREAK;
+          },
+        });
+      this.errorAtOffset(offset, "yaml", message);
+    }
   }
 
   /** Records that a model, page, … with this name exists. */
@@ -158,6 +218,7 @@ export class ParseContext {
     hint?: string,
     plain?: Diagnostic["plain"],
   ): void {
+    if (this.unreadField && !TEXT_CODES.has(code)) return;
     const pos = at?.range ? this.lines.linePos(at.range[0]) : { line: 1, col: 1 };
     this.diagnostics.push({
       severity,

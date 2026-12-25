@@ -24,6 +24,8 @@ import {
   discardChanges,
   git,
   gitRead,
+  HistoryError,
+  history,
   ownRepository,
   trailer,
   uncommitted,
@@ -82,6 +84,8 @@ export interface UndoPreview extends SnapshotRows {
   warning: string;
 }
 
+const ANOTHER_CAME = "Another change came between. Review the newest change before undoing it.\n";
+
 interface UndoFlags {
   check?: boolean;
   yes?: boolean;
@@ -89,6 +93,8 @@ interface UndoFlags {
   confirmation?: string;
   onPreview?: (preview: UndoPreview) => void;
   onRestored?: () => void;
+  /** The change shown as the newest: when another one is by now, that one is not undone for it. */
+  newest?: string;
   /** Why the change that would be undone may not be, asked once the project is held. */
   refuses?: (dir: string, change: string) => string | undefined;
   outcome?: Outcome;
@@ -108,9 +114,7 @@ function importedRows(body: string): ImportedRows | undefined {
 
 /** The changes that are a person's own and not undone, newest first. */
 export function undoableChanges(dir: string): Change[] {
-  const log = git(dir, ["log", "--format=%H%x1f%s%x1f%b%x1e"])
-    .out.split("\x1e")
-    .filter((e) => e.trim());
+  const log = history(dir, ["--format=%H%x1f%s%x1f%b%x1e"]);
   const reverted = new Set<string>();
   const changes: Change[] = [];
   for (const entry of log) {
@@ -143,15 +147,13 @@ export function undoableChanges(dir: string): Change[] {
 export function numberedChanges(
   dir: string,
 ): { number: number; sha: string; subject: string; reverts?: string }[] {
-  return git(dir, ["log", "--format=%H%x1f%s%x1f%b%x1e"])
-    .out.split("\x1e")
-    .flatMap((entry) => {
-      const [sha = "", subject = "", body = ""] = entry.trim().split("\x1f");
-      const number = Number(trailer(body, "Smithable-Change"));
-      if (!number) return [];
-      const reverts = /This reverts commit ([0-9a-f]{40})/.exec(body)?.[1];
-      return [{ number, sha, subject, ...(reverts ? { reverts } : {}) }];
-    });
+  return history(dir, ["--format=%H%x1f%s%x1f%b%x1e"]).flatMap((entry) => {
+    const [sha = "", subject = "", body = ""] = entry.trim().split("\x1f");
+    const number = Number(trailer(body, "Smithable-Change"));
+    if (!number) return [];
+    const reverts = /This reverts commit ([0-9a-f]{40})/.exec(body)?.[1];
+    return [{ number, sha, subject, ...(reverts ? { reverts } : {}) }];
+  });
 }
 
 /**
@@ -278,6 +280,10 @@ async function undoChangeLocked(
     return 1;
   }
   const changes = undoableChanges(dir);
+  if (flags.newest !== undefined && changes[0] && changes[0].sha !== flags.newest) {
+    io.err(ANOTHER_CAME);
+    return 1;
+  }
   const target =
     change === undefined
       ? changes[0]
@@ -554,7 +560,14 @@ export async function undo(
       return result;
     });
   } catch (error) {
-    if (!(error instanceof ProjectBusyError || error instanceof ProjectLockError)) throw error;
+    if (
+      !(
+        error instanceof ProjectBusyError ||
+        error instanceof ProjectLockError ||
+        error instanceof HistoryError
+      )
+    )
+      throw error;
     io.err(`${error.message}\n`);
     return 1;
   }
@@ -585,7 +598,7 @@ async function undoLocked(
     return 1;
   }
   if (expectedChange !== undefined && target.sha !== expectedChange) {
-    io.err("Another change came between. Review the newest change before undoing it.\n");
+    io.err(ANOTHER_CAME);
     return 1;
   }
   // An import's records are in no file: without the copy from before it they would only stay.

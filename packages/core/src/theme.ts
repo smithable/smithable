@@ -193,9 +193,13 @@ export function parseTheme(
   diagnostics: Diagnostic[];
 } {
   const counter = new LineCounter();
-  const doc = parseDocument(file.text, { lineCounter: counter, keepSourceTokens: true });
+  const doc = parseDocument(file.text, {
+    lineCounter: counter,
+    keepSourceTokens: true,
+    prettyErrors: false,
+  });
   const ctx = new ParseContext(file.path, counter);
-  for (const error of doc.errors) ctx.error(null, "yaml", error.message);
+  ctx.yamlErrors(doc);
   if (doc.errors.length) return { diagnostics: ctx.diagnostics };
   const root = doc.contents;
   const entries = mapEntries(ctx, root, "the theme") ?? [];

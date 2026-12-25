@@ -3,7 +3,13 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, realpathSync, rmdirSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { surfaceText } from "@smithable/adapter-tanstack";
-import { allowedBy, type Location, parsePolicy, type Usage } from "@smithable/ai";
+import {
+  allowedBy,
+  type Location,
+  parsePolicy,
+  type Usage,
+  withoutOperations,
+} from "@smithable/ai";
 import type { SpecIR } from "@smithable/core";
 import { buildContext } from "@smithable/index";
 import { usageLine } from "./ask.js";
@@ -681,7 +687,7 @@ ${own.length ? `- These files are the owner's own: ${own.join(", ")}. Do not cha
 What custom code may use${concept.startsWith("page:") ? " (this file may also go on using what the generated page it started from imports)" : ""}:
 
 ${surfaceText(typeof packages === "string" ? [] : Object.keys(packages))}
-${context.text}`;
+${withoutOperations(context.text)}`;
   return {
     prompt,
     file,

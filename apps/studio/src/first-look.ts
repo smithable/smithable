@@ -108,11 +108,11 @@ export function draftSettings(draft: LookDraft) {
 
 /**
  * The CSS of a look tried on in the preview (T1164, T4161): the app's look as it is, with the
- * draft's changes (a theme alone, for the first visit's picker). Nothing is written; the adapter
- * is passed in, since Studio loads it lazily.
+ * draft's changes (a theme alone, for the first visit's picker). Nothing is written; the
+ * adapter's themes module is passed in, since Studio loads it lazily.
  */
 export function triedThemeCss(
-  adapter: typeof import("@smithable/adapter-tanstack"),
+  adapter: typeof import("@smithable/adapter-tanstack/themes"),
   spec: Spec,
   project: Project,
   tried: string | LookDraft,

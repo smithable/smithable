@@ -131,7 +131,7 @@ export const pagesSection: SpecSection<"pages"> = {
         route: {
           type: "string",
           pattern: ROUTE_PATTERN.source,
-          description: "Defaults to / plus the page name.",
+          description: "Defaults to / plus the page name in kebab-case.",
         },
         ...Object.fromEntries(PATTERN_KINDS.map((k) => [k, PAGE_PATTERNS[k].schema])),
         actions: {

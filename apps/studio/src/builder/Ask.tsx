@@ -19,7 +19,7 @@ import { type ReportOf, ReportThis } from "../Feedback";
 import type { GuideChip, GuideLine } from "../GuideTour";
 import { lastLine } from "../history";
 import { usageReceipt } from "../receipt";
-import { plainFailure } from "../refusal";
+import { plainFailure, plainRefusal } from "../refusal";
 import { afterEdit, type Heard } from "../speech/heard";
 import {
   afterTypedEdit,
@@ -622,7 +622,9 @@ export function Ask({
               `${usageReceipt(proposal.usage, "done")}.`,
               ...((proposal.kind === "change" && proposal.warnings) || []),
             ].join(" ")
-          : result.output,
+          : result.ok
+            ? result.output
+            : plainRefusal(result.output),
       );
       if (result.retry) return;
       // The part of a plan is in: what is left of it is asked about next, with the request it is of.

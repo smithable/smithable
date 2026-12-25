@@ -5351,7 +5351,7 @@ import { count, LIMITS } from "#/kit/limit";
 import { w } from "#/kit/words";
 import { BadInput, NotFound } from "#/kit/refusal";
 import { NoSuchValue, nearest } from "#/kit/where";
-import type { Offer } from "#/kit/tools";
+import type { Offer, ToolKind } from "#/kit/tools";
 
 import { projectData } from "./project.server";
 import { taskData } from "./task.server";
@@ -5984,16 +5984,17 @@ export function offerFor(viewer: Viewer | null): Offer & { describe: Record<stri
   return Object.hasOwn(OFFERS, caller) ? OFFERS[caller] : { summary: "", tools: [], describe: {} };
 }
 
+type Kind = ToolKind;
+
 /** Each kind's data functions and conversions, its title field, and its references' titles. */
-const KINDS = {
-  Project: { data: projectData, toApi: projectToApi, fromApi: projectFromApi, title: "name", refs: {}, searched: ["name","description"], lists: {"tasks":{"kind":"Task","ref":"project"},"notes":{"kind":"Note","ref":"project"}} as Record<string, { kind: string; ref: string }>, label: "project", named: (viewer: Viewer | null, text: string) => projectData.named(viewer, text) },
-  Task: { data: taskData, toApi: taskToApi, fromApi: taskFromApi, title: "title", refs: {"project":"name","assignee":"name"}, searched: ["title","details"], lists: {} as Record<string, { kind: string; ref: string }>, label: "task", named: (viewer: Viewer | null, text: string) => taskData.named(viewer, text) },
-  Note: { data: noteData, toApi: noteToApi, fromApi: noteFromApi, title: "title", refs: {"project":"name"}, searched: ["title","body"], lists: {} as Record<string, { kind: string; ref: string }>, label: "note", named: (viewer: Viewer | null, text: string) => noteData.named(viewer, text) },
+const KINDS: Record<string, Kind> = {
+  Project: { data: projectData, toApi: projectToApi, fromApi: projectFromApi, title: "name", refs: {}, searched: ["name","description"], lists: {"tasks":{"kind":"Task","ref":"project"},"notes":{"kind":"Note","ref":"project"}}, label: "project", named: (viewer: Viewer | null, text: string) => projectData.named(viewer, text) },
+  Task: { data: taskData, toApi: taskToApi, fromApi: taskFromApi, title: "title", refs: {"project":"name","assignee":"name"}, searched: ["title","details"], lists: {}, label: "task", named: (viewer: Viewer | null, text: string) => taskData.named(viewer, text) },
+  Note: { data: noteData, toApi: noteToApi, fromApi: noteFromApi, title: "title", refs: {"project":"name"}, searched: ["title","body"], lists: {}, label: "note", named: (viewer: Viewer | null, text: string) => noteData.named(viewer, text) },
 };
-type Kind = (typeof KINDS)[keyof typeof KINDS];
 
 const kindOf = (args: Record<string, unknown>): Kind => {
-  const kind = Object.hasOwn(KINDS, String(args.kind)) ? KINDS[args.kind as keyof typeof KINDS] : undefined;
+  const kind = Object.hasOwn(KINDS, String(args.kind)) ? KINDS[String(args.kind)] : undefined;
   if (!kind) throw new BadInput(\`There is no kind "\${String(args.kind)}". Kinds: \${Object.keys(KINDS).join(", ")}.\`);
   return kind;
 };
@@ -6022,7 +6023,7 @@ const titleWord = (kind: Kind) => (kind.title === "$name" ? "name" : kind.title)
 
 /** A field's value in a row: a reference as its id and title, nothing else changed. */
 function shown(kind: Kind, row: Record<string, unknown>, api: Record<string, unknown>, field: string): unknown {
-  const title = (kind.refs as Record<string, string>)[field];
+  const title = kind.refs[field];
   const related = row[field] as Record<string, unknown> | null | undefined;
   // A name of parts, as the data functions set it on the rows they give (record-names.md).
   if (field === "$name") return row.$name ?? null;
@@ -6072,7 +6073,7 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   if (typeof args.search !== "string") return undefined;
   // Nothing found by a search: say where it looked, the nearest titles, and how a reference is matched instead.
   const refs = Object.keys(kind.refs);
-  const near = "titles" in kind.data ? nearest(args.search, kind.data.titles(viewer)) : [];
+  const near = nearest(args.search, kind.data.titles?.(viewer) ?? []);
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
@@ -6135,9 +6136,8 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // With its lists, as its page shows them: an invoice with its lines (twenty of each at most).
       const lists: Record<string, unknown> = {};
       for (const [field, list] of Object.entries(kind.lists)) {
-        const related = KINDS[list.kind as keyof typeof KINDS] as Kind;
-        const find = related.data.find.bind(related.data) as (viewer: Viewer | null, options: { where: unknown; limit: number }) => Promise<{ items: unknown[]; total: number }>;
-        const shown = await find(viewer, { where: { [list.ref]: row.id }, limit: 20 }).catch(() => undefined);
+        const related = KINDS[list.kind];
+        const shown = await related.data.find(viewer, { where: { [list.ref]: row.id }, limit: 20 }).catch(() => undefined);
         if (shown) lists[field] = { rows: shown.items.map((r) => related.toApi(r as Record<string, any>)), total: shown.total };
       }
       return { ...kind.toApi(row as Record<string, any>), ...lists };
@@ -7047,7 +7047,7 @@ import { AccessDenied, type Viewer } from "#/kit/access";
 import { BadInput, NotFound } from "#/kit/refusal";
 import { NoSuchValue, nearest } from "#/kit/where";
 import { peopleNamed } from "./user-choices.server";
-import type { Offer } from "#/kit/tools";
+import type { Offer, ToolKind } from "#/kit/tools";
 import { noteFromApi, noteToApi, projectFromApi, projectToApi, taskFromApi, taskToApi } from "./api.server";
 import { projectData } from "./project.server";
 import { taskData } from "./task.server";
@@ -7868,16 +7868,17 @@ export function offerFor(viewer: Viewer | null): Offer & { describe: Record<stri
   return Object.hasOwn(OFFERS, caller) ? OFFERS[caller] : { summary: "", tools: [], describe: {} };
 }
 
+type Kind = ToolKind;
+
 /** Each kind's data functions and conversions, its title field, and its references' titles. */
-const KINDS = {
-  Project: { data: projectData, toApi: projectToApi, fromApi: projectFromApi, title: "name", refs: {}, searched: ["name","description"], lists: {"tasks":{"kind":"Task","ref":"project"},"notes":{"kind":"Note","ref":"project"}} as Record<string, { kind: string; ref: string }>, label: "project", named: (viewer: Viewer | null, text: string) => projectData.named(viewer, text) },
-  Task: { data: taskData, toApi: taskToApi, fromApi: taskFromApi, title: "title", refs: {"project":"name","assignee":"name"}, searched: ["title","details"], lists: {} as Record<string, { kind: string; ref: string }>, label: "task", named: (viewer: Viewer | null, text: string) => taskData.named(viewer, text) },
-  Note: { data: noteData, toApi: noteToApi, fromApi: noteFromApi, title: "title", refs: {"project":"name"}, searched: ["title","body"], lists: {} as Record<string, { kind: string; ref: string }>, label: "note", named: (viewer: Viewer | null, text: string) => noteData.named(viewer, text) },
+const KINDS: Record<string, Kind> = {
+  Project: { data: projectData, toApi: projectToApi, fromApi: projectFromApi, title: "name", refs: {}, searched: ["name","description"], lists: {"tasks":{"kind":"Task","ref":"project"},"notes":{"kind":"Note","ref":"project"}}, label: "project", named: (viewer: Viewer | null, text: string) => projectData.named(viewer, text) },
+  Task: { data: taskData, toApi: taskToApi, fromApi: taskFromApi, title: "title", refs: {"project":"name","assignee":"name"}, searched: ["title","details"], lists: {}, label: "task", named: (viewer: Viewer | null, text: string) => taskData.named(viewer, text) },
+  Note: { data: noteData, toApi: noteToApi, fromApi: noteFromApi, title: "title", refs: {"project":"name"}, searched: ["title","body"], lists: {}, label: "note", named: (viewer: Viewer | null, text: string) => noteData.named(viewer, text) },
 };
-type Kind = (typeof KINDS)[keyof typeof KINDS];
 
 const kindOf = (args: Record<string, unknown>): Kind => {
-  const kind = Object.hasOwn(KINDS, String(args.kind)) ? KINDS[args.kind as keyof typeof KINDS] : undefined;
+  const kind = Object.hasOwn(KINDS, String(args.kind)) ? KINDS[String(args.kind)] : undefined;
   if (!kind) throw new BadInput(\`There is no kind "\${String(args.kind)}". Kinds: \${Object.keys(KINDS).join(", ")}.\`);
   return kind;
 };
@@ -7906,7 +7907,7 @@ const titleWord = (kind: Kind) => (kind.title === "$name" ? "name" : kind.title)
 
 /** A field's value in a row: a reference as its id and title, nothing else changed. */
 function shown(kind: Kind, row: Record<string, unknown>, api: Record<string, unknown>, field: string): unknown {
-  const title = (kind.refs as Record<string, string>)[field];
+  const title = kind.refs[field];
   const related = row[field] as Record<string, unknown> | null | undefined;
   // A name of parts, as the data functions set it on the rows they give (record-names.md).
   if (field === "$name") return row.$name ?? null;
@@ -7956,7 +7957,7 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   if (typeof args.search !== "string") return undefined;
   // Nothing found by a search: say where it looked, the nearest titles, and how a reference is matched instead.
   const refs = Object.keys(kind.refs);
-  const near = "titles" in kind.data ? nearest(args.search, kind.data.titles(viewer)) : [];
+  const near = nearest(args.search, kind.data.titles?.(viewer) ?? []);
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
@@ -8019,9 +8020,8 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // With its lists, as its page shows them: an invoice with its lines (twenty of each at most).
       const lists: Record<string, unknown> = {};
       for (const [field, list] of Object.entries(kind.lists)) {
-        const related = KINDS[list.kind as keyof typeof KINDS] as Kind;
-        const find = related.data.find.bind(related.data) as (viewer: Viewer | null, options: { where: unknown; limit: number }) => Promise<{ items: unknown[]; total: number }>;
-        const shown = await find(viewer, { where: { [list.ref]: row.id }, limit: 20 }).catch(() => undefined);
+        const related = KINDS[list.kind];
+        const shown = await related.data.find(viewer, { where: { [list.ref]: row.id }, limit: 20 }).catch(() => undefined);
         if (shown) lists[field] = { rows: shown.items.map((r) => related.toApi(r as Record<string, any>)), total: shown.total };
       }
       return { ...kind.toApi(row as Record<string, any>), ...lists };
@@ -15097,14 +15097,14 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/activity.server.ts": "3bfe13cf generated",
   "src/generated/api.server.ts": "967a7056 generated",
   "src/generated/app.ts": "547ab03a generated",
-  "src/generated/ask.server.ts": "e2a697b2 generated",
+  "src/generated/ask.server.ts": "e4ba4dcb generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "4ab97120 generated",
   "src/generated/hooks.ts": "304d6935 generated",
   "src/generated/icons.png.ts": "9e5d0269 generated",
   "src/generated/keys.server.ts": "7482852c generated",
   "src/generated/keys.test.ts": "7ca89ff5 generated",
-  "src/generated/mcp.server.ts": "96926378 generated",
+  "src/generated/mcp.server.ts": "ab3f2169 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/note.import.server.ts": "5540e4c1 generated",
   "src/generated/note.import.ts": "3e2b3aba generated",
@@ -15149,7 +15149,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/InlineRows.tsx": "974ac31d kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Keys.tsx": "ef953ff5 kit",
-  "src/kit/ModelForm.tsx": "94f1263b kit",
+  "src/kit/ModelForm.tsx": "c0bda7cc kit",
   "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -15210,7 +15210,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/together.server.ts": "04a77e00 kit",
-  "src/kit/tools.ts": "7c01e448 kit",
+  "src/kit/tools.ts": "9a203cb8 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "9e4da095 kit",
@@ -24223,7 +24223,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "fc49a177 kit",
-  "src/kit/ModelForm.tsx": "94f1263b kit",
+  "src/kit/ModelForm.tsx": "c0bda7cc kit",
   "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -26237,7 +26237,7 @@ import { count, LIMITS } from "#/kit/limit";
 import { w } from "#/kit/words";
 import { BadInput, NotFound } from "#/kit/refusal";
 import { NoSuchValue, nearest } from "#/kit/where";
-import type { Offer } from "#/kit/tools";
+import type { Offer, ToolKind } from "#/kit/tools";
 
 import { classTypeData } from "./class-type.server";
 import { instructorData } from "./instructor.server";
@@ -27059,19 +27059,20 @@ export function offerFor(viewer: Viewer | null): Offer & { describe: Record<stri
   return Object.hasOwn(OFFERS, caller) ? OFFERS[caller] : { summary: "", tools: [], describe: {} };
 }
 
+type Kind = ToolKind;
+
 /** Each kind's data functions and conversions, its title field, and its references' titles. */
-const KINDS = {
-  ClassType: { data: classTypeData, toApi: classTypeToApi, fromApi: classTypeFromApi, title: "name", refs: {}, searched: ["name","summary"], lists: {"sessions":{"kind":"Session","ref":"classType"}} as Record<string, { kind: string; ref: string }>, label: "class type", named: (viewer: Viewer | null, text: string) => classTypeData.named(viewer, text) },
-  Instructor: { data: instructorData, toApi: instructorToApi, fromApi: instructorFromApi, title: "name", refs: {}, searched: ["name","bio"], lists: {"sessions":{"kind":"Session","ref":"instructor"}} as Record<string, { kind: string; ref: string }>, label: "instructor", named: (viewer: Viewer | null, text: string) => instructorData.named(viewer, text) },
-  Session: { data: sessionData, toApi: sessionToApi, fromApi: sessionFromApi, title: "$name", refs: {"classType":"name","instructor":"name"}, searched: [], lists: {"bookings":{"kind":"Booking","ref":"session"}} as Record<string, { kind: string; ref: string }>, label: "session", named: undefined },
-  Booking: { data: bookingData, toApi: bookingToApi, fromApi: bookingFromApi, title: "$name", refs: {"session":"$name","attendee":"name"}, searched: [], lists: {} as Record<string, { kind: string; ref: string }>, label: "booking", named: undefined },
-  Post: { data: postData, toApi: postToApi, fromApi: postFromApi, title: "title", refs: {}, searched: ["title","address","summary","body"], lists: {} as Record<string, { kind: string; ref: string }>, label: "post", named: (viewer: Viewer | null, text: string) => postData.named(viewer, text) },
-  Message: { data: messageData, toApi: messageToApi, fromApi: messageFromApi, title: "name", refs: {}, searched: ["name","email","message"], lists: {} as Record<string, { kind: string; ref: string }>, label: "message", named: (viewer: Viewer | null, text: string) => messageData.named(viewer, text) },
+const KINDS: Record<string, Kind> = {
+  ClassType: { data: classTypeData, toApi: classTypeToApi, fromApi: classTypeFromApi, title: "name", refs: {}, searched: ["name","summary"], lists: {"sessions":{"kind":"Session","ref":"classType"}}, label: "class type", named: (viewer: Viewer | null, text: string) => classTypeData.named(viewer, text) },
+  Instructor: { data: instructorData, toApi: instructorToApi, fromApi: instructorFromApi, title: "name", refs: {}, searched: ["name","bio"], lists: {"sessions":{"kind":"Session","ref":"instructor"}}, label: "instructor", named: (viewer: Viewer | null, text: string) => instructorData.named(viewer, text) },
+  Session: { data: sessionData, toApi: sessionToApi, fromApi: sessionFromApi, title: "$name", refs: {"classType":"name","instructor":"name"}, searched: [], lists: {"bookings":{"kind":"Booking","ref":"session"}}, label: "session", named: undefined },
+  Booking: { data: bookingData, toApi: bookingToApi, fromApi: bookingFromApi, title: "$name", refs: {"session":"$name","attendee":"name"}, searched: [], lists: {}, label: "booking", named: undefined },
+  Post: { data: postData, toApi: postToApi, fromApi: postFromApi, title: "title", refs: {}, searched: ["title","address","summary","body"], lists: {}, label: "post", named: (viewer: Viewer | null, text: string) => postData.named(viewer, text) },
+  Message: { data: messageData, toApi: messageToApi, fromApi: messageFromApi, title: "name", refs: {}, searched: ["name","email","message"], lists: {}, label: "message", named: (viewer: Viewer | null, text: string) => messageData.named(viewer, text) },
 };
-type Kind = (typeof KINDS)[keyof typeof KINDS];
 
 const kindOf = (args: Record<string, unknown>): Kind => {
-  const kind = Object.hasOwn(KINDS, String(args.kind)) ? KINDS[args.kind as keyof typeof KINDS] : undefined;
+  const kind = Object.hasOwn(KINDS, String(args.kind)) ? KINDS[String(args.kind)] : undefined;
   if (!kind) throw new BadInput(\`There is no kind "\${String(args.kind)}". Kinds: \${Object.keys(KINDS).join(", ")}.\`);
   return kind;
 };
@@ -27100,7 +27101,7 @@ const titleWord = (kind: Kind) => (kind.title === "$name" ? "name" : kind.title)
 
 /** A field's value in a row: a reference as its id and title, nothing else changed. */
 function shown(kind: Kind, row: Record<string, unknown>, api: Record<string, unknown>, field: string): unknown {
-  const title = (kind.refs as Record<string, string>)[field];
+  const title = kind.refs[field];
   const related = row[field] as Record<string, unknown> | null | undefined;
   // A name of parts, as the data functions set it on the rows they give (record-names.md).
   if (field === "$name") return row.$name ?? null;
@@ -27150,7 +27151,7 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   if (typeof args.search !== "string") return undefined;
   // Nothing found by a search: say where it looked, the nearest titles, and how a reference is matched instead.
   const refs = Object.keys(kind.refs);
-  const near = "titles" in kind.data ? nearest(args.search, kind.data.titles(viewer)) : [];
+  const near = nearest(args.search, kind.data.titles?.(viewer) ?? []);
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
@@ -27213,9 +27214,8 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // With its lists, as its page shows them: an invoice with its lines (twenty of each at most).
       const lists: Record<string, unknown> = {};
       for (const [field, list] of Object.entries(kind.lists)) {
-        const related = KINDS[list.kind as keyof typeof KINDS] as Kind;
-        const find = related.data.find.bind(related.data) as (viewer: Viewer | null, options: { where: unknown; limit: number }) => Promise<{ items: unknown[]; total: number }>;
-        const shown = await find(viewer, { where: { [list.ref]: row.id }, limit: 20 }).catch(() => undefined);
+        const related = KINDS[list.kind];
+        const shown = await related.data.find(viewer, { where: { [list.ref]: row.id }, limit: 20 }).catch(() => undefined);
         if (shown) lists[field] = { rows: shown.items.map((r) => related.toApi(r as Record<string, any>)), total: shown.total };
       }
       return { ...kind.toApi(row as Record<string, any>), ...lists };
@@ -41259,7 +41259,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/actions/publish.ts": "21bb5fc0 generated",
   "src/generated/activity.server.ts": "b8ebc789 generated",
   "src/generated/app.ts": "7320a04b generated",
-  "src/generated/ask.server.ts": "56bb561a generated",
+  "src/generated/ask.server.ts": "4aa19127 generated",
   "src/generated/booking.import.server.ts": "470b652d generated",
   "src/generated/booking.import.ts": "14147db7 generated",
   "src/generated/booking.name.ts": "aba5786c generated",
@@ -41343,7 +41343,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/Live.tsx": "fc49a177 kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
-  "src/kit/ModelForm.tsx": "94f1263b kit",
+  "src/kit/ModelForm.tsx": "c0bda7cc kit",
   "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -41411,7 +41411,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/together.server.ts": "04a77e00 kit",
-  "src/kit/tools.ts": "7c01e448 kit",
+  "src/kit/tools.ts": "9a203cb8 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "9e4da095 kit",
@@ -50822,7 +50822,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/InlineRows.tsx": "974ac31d kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
-  "src/kit/ModelForm.tsx": "94f1263b kit",
+  "src/kit/ModelForm.tsx": "c0bda7cc kit",
   "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -57369,7 +57369,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/InlineRows.tsx": "974ac31d kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
-  "src/kit/ModelForm.tsx": "94f1263b kit",
+  "src/kit/ModelForm.tsx": "c0bda7cc kit",
   "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -58986,7 +58986,7 @@ import { count, LIMITS } from "#/kit/limit";
 import { w } from "#/kit/words";
 import { BadInput, NotFound } from "#/kit/refusal";
 import { NoSuchValue, nearest } from "#/kit/where";
-import type { Offer } from "#/kit/tools";
+import type { Offer, ToolKind } from "#/kit/tools";
 
 import { customerData } from "./customer.server";
 import { orderData } from "./order.server";
@@ -59514,16 +59514,17 @@ export function offerFor(viewer: Viewer | null): Offer & { describe: Record<stri
   return Object.hasOwn(OFFERS, caller) ? OFFERS[caller] : { summary: "", tools: [], describe: {} };
 }
 
+type Kind = ToolKind;
+
 /** Each kind's data functions and conversions, its title field, and its references' titles. */
-const KINDS = {
-  Customer: { data: customerData, toApi: customerToApi, fromApi: customerFromApi, title: "name", refs: {"accountManager":"name"}, searched: ["name","email","phone","notes"], lists: {"orders":{"kind":"Order","ref":"customer"},"followUps":{"kind":"FollowUp","ref":"customer"}} as Record<string, { kind: string; ref: string }>, label: "customer", named: (viewer: Viewer | null, text: string) => customerData.named(viewer, text) },
-  Order: { data: orderData, toApi: orderToApi, fromApi: orderFromApi, title: "number", refs: {"customer":"name"}, searched: ["number"], lists: {} as Record<string, { kind: string; ref: string }>, label: "order", named: (viewer: Viewer | null, text: string) => orderData.named(viewer, text) },
-  FollowUp: { data: followUpData, toApi: followUpToApi, fromApi: followUpFromApi, title: "note", refs: {"customer":"name"}, searched: ["note"], lists: {} as Record<string, { kind: string; ref: string }>, label: "follow up", named: (viewer: Viewer | null, text: string) => followUpData.named(viewer, text) },
+const KINDS: Record<string, Kind> = {
+  Customer: { data: customerData, toApi: customerToApi, fromApi: customerFromApi, title: "name", refs: {"accountManager":"name"}, searched: ["name","email","phone","notes"], lists: {"orders":{"kind":"Order","ref":"customer"},"followUps":{"kind":"FollowUp","ref":"customer"}}, label: "customer", named: (viewer: Viewer | null, text: string) => customerData.named(viewer, text) },
+  Order: { data: orderData, toApi: orderToApi, fromApi: orderFromApi, title: "number", refs: {"customer":"name"}, searched: ["number"], lists: {}, label: "order", named: (viewer: Viewer | null, text: string) => orderData.named(viewer, text) },
+  FollowUp: { data: followUpData, toApi: followUpToApi, fromApi: followUpFromApi, title: "note", refs: {"customer":"name"}, searched: ["note"], lists: {}, label: "follow up", named: (viewer: Viewer | null, text: string) => followUpData.named(viewer, text) },
 };
-type Kind = (typeof KINDS)[keyof typeof KINDS];
 
 const kindOf = (args: Record<string, unknown>): Kind => {
-  const kind = Object.hasOwn(KINDS, String(args.kind)) ? KINDS[args.kind as keyof typeof KINDS] : undefined;
+  const kind = Object.hasOwn(KINDS, String(args.kind)) ? KINDS[String(args.kind)] : undefined;
   if (!kind) throw new BadInput(\`There is no kind "\${String(args.kind)}". Kinds: \${Object.keys(KINDS).join(", ")}.\`);
   return kind;
 };
@@ -59552,7 +59553,7 @@ const titleWord = (kind: Kind) => (kind.title === "$name" ? "name" : kind.title)
 
 /** A field's value in a row: a reference as its id and title, nothing else changed. */
 function shown(kind: Kind, row: Record<string, unknown>, api: Record<string, unknown>, field: string): unknown {
-  const title = (kind.refs as Record<string, string>)[field];
+  const title = kind.refs[field];
   const related = row[field] as Record<string, unknown> | null | undefined;
   // A name of parts, as the data functions set it on the rows they give (record-names.md).
   if (field === "$name") return row.$name ?? null;
@@ -59596,7 +59597,7 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   if (typeof args.search !== "string") return undefined;
   // Nothing found by a search: say where it looked, the nearest titles, and how a reference is matched instead.
   const refs = Object.keys(kind.refs);
-  const near = "titles" in kind.data ? nearest(args.search, kind.data.titles(viewer)) : [];
+  const near = nearest(args.search, kind.data.titles?.(viewer) ?? []);
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
@@ -59607,7 +59608,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       const kind = kindOf(args);
       // The trash: what the caller may delete in it, with when it was deleted.
       if (args.trashed === true) {
-        if (!("trash" in kind.data)) throw new BadInput("This kind of record has no trash.");
+        if (!kind.data.trash) throw new BadInput("This kind of record has no trash.");
         const trashed = await kind.data.trash(viewer);
         return {
           columns: ["id", kind.title, "deletedAt"],
@@ -59669,9 +59670,8 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // With its lists, as its page shows them: an invoice with its lines (twenty of each at most).
       const lists: Record<string, unknown> = {};
       for (const [field, list] of Object.entries(kind.lists)) {
-        const related = KINDS[list.kind as keyof typeof KINDS] as Kind;
-        const find = related.data.find.bind(related.data) as (viewer: Viewer | null, options: { where: unknown; limit: number }) => Promise<{ items: unknown[]; total: number }>;
-        const shown = await find(viewer, { where: { [list.ref]: row.id }, limit: 20 }).catch(() => undefined);
+        const related = KINDS[list.kind];
+        const shown = await related.data.find(viewer, { where: { [list.ref]: row.id }, limit: 20 }).catch(() => undefined);
         if (shown) lists[field] = { rows: shown.items.map((r) => related.toApi(r as Record<string, any>)), total: shown.total };
       }
       return { ...kind.toApi(row as Record<string, any>), ...lists };
@@ -68301,7 +68301,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/actions/schedule-follow-ups.ts": "3190ea81 generated",
   "src/generated/activity.server.ts": "b375128c generated",
   "src/generated/app.ts": "4f89cb6c generated",
-  "src/generated/ask.server.ts": "30a4f15b generated",
+  "src/generated/ask.server.ts": "cce708fa generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/customer.import.server.ts": "205e9c05 generated",
   "src/generated/customer.import.ts": "14b32ff6 generated",
@@ -68356,7 +68356,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/MergeDialog.tsx": "9794e745 kit",
-  "src/kit/ModelForm.tsx": "94f1263b kit",
+  "src/kit/ModelForm.tsx": "c0bda7cc kit",
   "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -68418,7 +68418,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/together.server.ts": "04a77e00 kit",
-  "src/kit/tools.ts": "7c01e448 kit",
+  "src/kit/tools.ts": "9a203cb8 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
@@ -70513,7 +70513,7 @@ import { count, LIMITS } from "#/kit/limit";
 import { w } from "#/kit/words";
 import { BadInput, NotFound } from "#/kit/refusal";
 import { NoSuchValue, nearest } from "#/kit/where";
-import type { Offer } from "#/kit/tools";
+import type { Offer, ToolKind } from "#/kit/tools";
 
 import { businessProfileData } from "./business-profile.server";
 import { clientData } from "./client.server";
@@ -71122,17 +71122,18 @@ export function offerFor(viewer: Viewer | null): Offer & { describe: Record<stri
   return Object.hasOwn(OFFERS, caller) ? OFFERS[caller] : { summary: "", tools: [], describe: {} };
 }
 
+type Kind = ToolKind;
+
 /** Each kind's data functions and conversions, its title field, and its references' titles. */
-const KINDS = {
-  BusinessProfile: { data: businessProfileData, toApi: businessProfileToApi, fromApi: businessProfileFromApi, title: "businessName", refs: {}, searched: ["businessName","businessId","registeredOffice","address","vatNumber","iban","invoiceFooter"], lists: {} as Record<string, { kind: string; ref: string }>, label: "business profile", named: (viewer: Viewer | null, text: string) => businessProfileData.named(viewer, text) },
-  Client: { data: clientData, toApi: clientToApi, fromApi: clientFromApi, title: "name", refs: {}, searched: ["name","email","address","vatNumber"], lists: {"invoices":{"kind":"Invoice","ref":"client"}} as Record<string, { kind: string; ref: string }>, label: "client", named: (viewer: Viewer | null, text: string) => clientData.named(viewer, text) },
-  Invoice: { data: invoiceData, toApi: invoiceToApi, fromApi: invoiceFromApi, title: "number", refs: {"client":"name"}, searched: ["number","vatNote"], lists: {"lines":{"kind":"InvoiceLine","ref":"invoice"}} as Record<string, { kind: string; ref: string }>, label: "invoice", named: (viewer: Viewer | null, text: string) => invoiceData.named(viewer, text) },
-  InvoiceLine: { data: invoiceLineData, toApi: invoiceLineToApi, fromApi: invoiceLineFromApi, title: "description", refs: {"invoice":"number"}, searched: ["description"], lists: {} as Record<string, { kind: string; ref: string }>, label: "invoice line", named: (viewer: Viewer | null, text: string) => invoiceLineData.named(viewer, text) },
+const KINDS: Record<string, Kind> = {
+  BusinessProfile: { data: businessProfileData, toApi: businessProfileToApi, fromApi: businessProfileFromApi, title: "businessName", refs: {}, searched: ["businessName","businessId","registeredOffice","address","vatNumber","iban","invoiceFooter"], lists: {}, label: "business profile", named: (viewer: Viewer | null, text: string) => businessProfileData.named(viewer, text) },
+  Client: { data: clientData, toApi: clientToApi, fromApi: clientFromApi, title: "name", refs: {}, searched: ["name","email","address","vatNumber"], lists: {"invoices":{"kind":"Invoice","ref":"client"}}, label: "client", named: (viewer: Viewer | null, text: string) => clientData.named(viewer, text) },
+  Invoice: { data: invoiceData, toApi: invoiceToApi, fromApi: invoiceFromApi, title: "number", refs: {"client":"name"}, searched: ["number","vatNote"], lists: {"lines":{"kind":"InvoiceLine","ref":"invoice"}}, label: "invoice", named: (viewer: Viewer | null, text: string) => invoiceData.named(viewer, text) },
+  InvoiceLine: { data: invoiceLineData, toApi: invoiceLineToApi, fromApi: invoiceLineFromApi, title: "description", refs: {"invoice":"number"}, searched: ["description"], lists: {}, label: "invoice line", named: (viewer: Viewer | null, text: string) => invoiceLineData.named(viewer, text) },
 };
-type Kind = (typeof KINDS)[keyof typeof KINDS];
 
 const kindOf = (args: Record<string, unknown>): Kind => {
-  const kind = Object.hasOwn(KINDS, String(args.kind)) ? KINDS[args.kind as keyof typeof KINDS] : undefined;
+  const kind = Object.hasOwn(KINDS, String(args.kind)) ? KINDS[String(args.kind)] : undefined;
   if (!kind) throw new BadInput(\`There is no kind "\${String(args.kind)}". Kinds: \${Object.keys(KINDS).join(", ")}.\`);
   return kind;
 };
@@ -71161,7 +71162,7 @@ const titleWord = (kind: Kind) => (kind.title === "$name" ? "name" : kind.title)
 
 /** A field's value in a row: a reference as its id and title, nothing else changed. */
 function shown(kind: Kind, row: Record<string, unknown>, api: Record<string, unknown>, field: string): unknown {
-  const title = (kind.refs as Record<string, string>)[field];
+  const title = kind.refs[field];
   const related = row[field] as Record<string, unknown> | null | undefined;
   // A name of parts, as the data functions set it on the rows they give (record-names.md).
   if (field === "$name") return row.$name ?? null;
@@ -71211,7 +71212,7 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   if (typeof args.search !== "string") return undefined;
   // Nothing found by a search: say where it looked, the nearest titles, and how a reference is matched instead.
   const refs = Object.keys(kind.refs);
-  const near = "titles" in kind.data ? nearest(args.search, kind.data.titles(viewer)) : [];
+  const near = nearest(args.search, kind.data.titles?.(viewer) ?? []);
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
@@ -71274,9 +71275,8 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // With its lists, as its page shows them: an invoice with its lines (twenty of each at most).
       const lists: Record<string, unknown> = {};
       for (const [field, list] of Object.entries(kind.lists)) {
-        const related = KINDS[list.kind as keyof typeof KINDS] as Kind;
-        const find = related.data.find.bind(related.data) as (viewer: Viewer | null, options: { where: unknown; limit: number }) => Promise<{ items: unknown[]; total: number }>;
-        const shown = await find(viewer, { where: { [list.ref]: row.id }, limit: 20 }).catch(() => undefined);
+        const related = KINDS[list.kind];
+        const shown = await related.data.find(viewer, { where: { [list.ref]: row.id }, limit: 20 }).catch(() => undefined);
         if (shown) lists[field] = { rows: shown.items.map((r) => related.toApi(r as Record<string, any>)), total: shown.total };
       }
       return { ...kind.toApi(row as Record<string, any>), ...lists };
@@ -79810,7 +79810,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/actions/send-invoice.ts": "2efd6b21 generated",
   "src/generated/activity.server.ts": "2b56b888 generated",
   "src/generated/app.ts": "74f19a10 generated",
-  "src/generated/ask.server.ts": "43991024 generated",
+  "src/generated/ask.server.ts": "b3645185 generated",
   "src/generated/business-profile.schema.ts": "7037e2dd generated",
   "src/generated/business-profile.server.ts": "168b6c63 generated",
   "src/generated/business-profile.ts": "a519ad5a generated",
@@ -79872,7 +79872,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "fc49a177 kit",
-  "src/kit/ModelForm.tsx": "94f1263b kit",
+  "src/kit/ModelForm.tsx": "c0bda7cc kit",
   "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Onboarding.tsx": "b68216f0 kit",
@@ -79941,7 +79941,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/together.server.ts": "04a77e00 kit",
-  "src/kit/tools.ts": "7c01e448 kit",
+  "src/kit/tools.ts": "9a203cb8 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "9e4da095 kit",
@@ -92872,7 +92872,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/InlineRows.tsx": "974ac31d kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/Live.tsx": "fc49a177 kit",
-  "src/kit/ModelForm.tsx": "94f1263b kit",
+  "src/kit/ModelForm.tsx": "c0bda7cc kit",
   "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/OrderPage.tsx": "6b58f0ca kit",
@@ -93770,7 +93770,7 @@ import { count, LIMITS } from "#/kit/limit";
 import { w } from "#/kit/words";
 import { BadInput, NotFound } from "#/kit/refusal";
 import { NoSuchValue, nearest } from "#/kit/where";
-import type { Offer } from "#/kit/tools";
+import type { Offer, ToolKind } from "#/kit/tools";
 
 import { itemData } from "./item.server";
 import { itemUi } from "./item";
@@ -94145,14 +94145,15 @@ export function offerFor(viewer: Viewer | null): Offer & { describe: Record<stri
   return Object.hasOwn(OFFERS, caller) ? OFFERS[caller] : { summary: "", tools: [], describe: {} };
 }
 
+type Kind = ToolKind;
+
 /** Each kind's data functions and conversions, its title field, and its references' titles. */
-const KINDS = {
-  Item: { data: itemData, toApi: itemToApi, fromApi: itemFromApi, title: "title", refs: {}, searched: ["title","description","place"], lists: {} as Record<string, { kind: string; ref: string }>, label: "item", named: (viewer: Viewer | null, text: string) => itemData.named(viewer, text) },
+const KINDS: Record<string, Kind> = {
+  Item: { data: itemData, toApi: itemToApi, fromApi: itemFromApi, title: "title", refs: {}, searched: ["title","description","place"], lists: {}, label: "item", named: (viewer: Viewer | null, text: string) => itemData.named(viewer, text) },
 };
-type Kind = (typeof KINDS)[keyof typeof KINDS];
 
 const kindOf = (args: Record<string, unknown>): Kind => {
-  const kind = Object.hasOwn(KINDS, String(args.kind)) ? KINDS[args.kind as keyof typeof KINDS] : undefined;
+  const kind = Object.hasOwn(KINDS, String(args.kind)) ? KINDS[String(args.kind)] : undefined;
   if (!kind) throw new BadInput(\`There is no kind "\${String(args.kind)}". Kinds: \${Object.keys(KINDS).join(", ")}.\`);
   return kind;
 };
@@ -94181,7 +94182,7 @@ const titleWord = (kind: Kind) => (kind.title === "$name" ? "name" : kind.title)
 
 /** A field's value in a row: a reference as its id and title, nothing else changed. */
 function shown(kind: Kind, row: Record<string, unknown>, api: Record<string, unknown>, field: string): unknown {
-  const title = (kind.refs as Record<string, string>)[field];
+  const title = kind.refs[field];
   const related = row[field] as Record<string, unknown> | null | undefined;
   // A name of parts, as the data functions set it on the rows they give (record-names.md).
   if (field === "$name") return row.$name ?? null;
@@ -94225,7 +94226,7 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   if (typeof args.search !== "string") return undefined;
   // Nothing found by a search: say where it looked, the nearest titles, and how a reference is matched instead.
   const refs = Object.keys(kind.refs);
-  const near = "titles" in kind.data ? nearest(args.search, kind.data.titles(viewer)) : [];
+  const near = nearest(args.search, kind.data.titles?.(viewer) ?? []);
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
@@ -94288,9 +94289,8 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // With its lists, as its page shows them: an invoice with its lines (twenty of each at most).
       const lists: Record<string, unknown> = {};
       for (const [field, list] of Object.entries(kind.lists)) {
-        const related = KINDS[list.kind as keyof typeof KINDS] as Kind;
-        const find = related.data.find.bind(related.data) as (viewer: Viewer | null, options: { where: unknown; limit: number }) => Promise<{ items: unknown[]; total: number }>;
-        const shown = await find(viewer, { where: { [list.ref]: row.id }, limit: 20 }).catch(() => undefined);
+        const related = KINDS[list.kind];
+        const shown = await related.data.find(viewer, { where: { [list.ref]: row.id }, limit: 20 }).catch(() => undefined);
         if (shown) lists[field] = { rows: shown.items.map((r) => related.toApi(r as Record<string, any>)), total: shown.total };
       }
       return { ...kind.toApi(row as Record<string, any>), ...lists };
@@ -98893,7 +98893,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/generated/access.test.ts": "cff2a74e generated",
   "src/generated/activity.server.ts": "c6b9630b generated",
   "src/generated/app.ts": "5c3013b9 generated",
-  "src/generated/ask.server.ts": "e723fe42 generated",
+  "src/generated/ask.server.ts": "9f850c69 generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "bf1566a8 generated",
   "src/generated/hooks.ts": "8587e67b generated",
@@ -98933,7 +98933,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/InlineRows.tsx": "974ac31d kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
-  "src/kit/ModelForm.tsx": "94f1263b kit",
+  "src/kit/ModelForm.tsx": "c0bda7cc kit",
   "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -98998,7 +98998,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/together.server.ts": "04a77e00 kit",
-  "src/kit/tools.ts": "7c01e448 kit",
+  "src/kit/tools.ts": "9a203cb8 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "9e4da095 kit",
@@ -107253,7 +107253,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "fc49a177 kit",
-  "src/kit/ModelForm.tsx": "94f1263b kit",
+  "src/kit/ModelForm.tsx": "c0bda7cc kit",
   "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -108678,7 +108678,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/ImportDialog.tsx": "354b2035 kit",
   "src/kit/InlineRows.tsx": "974ac31d kit",
   "src/kit/Landing.tsx": "82a51194 kit",
-  "src/kit/ModelForm.tsx": "94f1263b kit",
+  "src/kit/ModelForm.tsx": "c0bda7cc kit",
   "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -109475,7 +109475,7 @@ import { count, LIMITS } from "#/kit/limit";
 import { w } from "#/kit/words";
 import { BadInput, NotFound } from "#/kit/refusal";
 import { NoSuchValue, nearest } from "#/kit/where";
-import type { Offer } from "#/kit/tools";
+import type { Offer, ToolKind } from "#/kit/tools";
 
 import { itemData } from "./item.server";
 import { itemUi } from "./item";
@@ -109845,14 +109845,15 @@ export function offerFor(viewer: Viewer | null): Offer & { describe: Record<stri
   return Object.hasOwn(OFFERS, caller) ? OFFERS[caller] : { summary: "", tools: [], describe: {} };
 }
 
+type Kind = ToolKind;
+
 /** Each kind's data functions and conversions, its title field, and its references' titles. */
-const KINDS = {
-  Item: { data: itemData, toApi: itemToApi, fromApi: itemFromApi, title: "name", refs: {}, searched: ["name","summary","link"], lists: {} as Record<string, { kind: string; ref: string }>, label: "item", named: (viewer: Viewer | null, text: string) => itemData.named(viewer, text) },
+const KINDS: Record<string, Kind> = {
+  Item: { data: itemData, toApi: itemToApi, fromApi: itemFromApi, title: "name", refs: {}, searched: ["name","summary","link"], lists: {}, label: "item", named: (viewer: Viewer | null, text: string) => itemData.named(viewer, text) },
 };
-type Kind = (typeof KINDS)[keyof typeof KINDS];
 
 const kindOf = (args: Record<string, unknown>): Kind => {
-  const kind = Object.hasOwn(KINDS, String(args.kind)) ? KINDS[args.kind as keyof typeof KINDS] : undefined;
+  const kind = Object.hasOwn(KINDS, String(args.kind)) ? KINDS[String(args.kind)] : undefined;
   if (!kind) throw new BadInput(\`There is no kind "\${String(args.kind)}". Kinds: \${Object.keys(KINDS).join(", ")}.\`);
   return kind;
 };
@@ -109881,7 +109882,7 @@ const titleWord = (kind: Kind) => (kind.title === "$name" ? "name" : kind.title)
 
 /** A field's value in a row: a reference as its id and title, nothing else changed. */
 function shown(kind: Kind, row: Record<string, unknown>, api: Record<string, unknown>, field: string): unknown {
-  const title = (kind.refs as Record<string, string>)[field];
+  const title = kind.refs[field];
   const related = row[field] as Record<string, unknown> | null | undefined;
   // A name of parts, as the data functions set it on the rows they give (record-names.md).
   if (field === "$name") return row.$name ?? null;
@@ -109925,7 +109926,7 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   if (typeof args.search !== "string") return undefined;
   // Nothing found by a search: say where it looked, the nearest titles, and how a reference is matched instead.
   const refs = Object.keys(kind.refs);
-  const near = "titles" in kind.data ? nearest(args.search, kind.data.titles(viewer)) : [];
+  const near = nearest(args.search, kind.data.titles?.(viewer) ?? []);
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
@@ -109988,9 +109989,8 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // With its lists, as its page shows them: an invoice with its lines (twenty of each at most).
       const lists: Record<string, unknown> = {};
       for (const [field, list] of Object.entries(kind.lists)) {
-        const related = KINDS[list.kind as keyof typeof KINDS] as Kind;
-        const find = related.data.find.bind(related.data) as (viewer: Viewer | null, options: { where: unknown; limit: number }) => Promise<{ items: unknown[]; total: number }>;
-        const shown = await find(viewer, { where: { [list.ref]: row.id }, limit: 20 }).catch(() => undefined);
+        const related = KINDS[list.kind];
+        const shown = await related.data.find(viewer, { where: { [list.ref]: row.id }, limit: 20 }).catch(() => undefined);
         if (shown) lists[field] = { rows: shown.items.map((r) => related.toApi(r as Record<string, any>)), total: shown.total };
       }
       return { ...kind.toApi(row as Record<string, any>), ...lists };
@@ -113383,7 +113383,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/generated/access.test.ts": "e9328548 generated",
   "src/generated/activity.server.ts": "4ed2a764 generated",
   "src/generated/app.ts": "2da3a528 generated",
-  "src/generated/ask.server.ts": "072d1207 generated",
+  "src/generated/ask.server.ts": "4851d80e generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "c127dc91 generated",
   "src/generated/hooks.ts": "8587e67b generated",
@@ -113421,7 +113421,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/InlineRows.tsx": "974ac31d kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
-  "src/kit/ModelForm.tsx": "94f1263b kit",
+  "src/kit/ModelForm.tsx": "c0bda7cc kit",
   "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -113482,7 +113482,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/together.server.ts": "04a77e00 kit",
-  "src/kit/tools.ts": "7c01e448 kit",
+  "src/kit/tools.ts": "9a203cb8 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "9e4da095 kit",
@@ -121871,7 +121871,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/ImportDialog.tsx": "354b2035 kit",
   "src/kit/InlineRows.tsx": "974ac31d kit",
   "src/kit/Landing.tsx": "82a51194 kit",
-  "src/kit/ModelForm.tsx": "94f1263b kit",
+  "src/kit/ModelForm.tsx": "c0bda7cc kit",
   "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -126100,7 +126100,7 @@ import { count, LIMITS } from "#/kit/limit";
 import { w } from "#/kit/words";
 import { BadInput, NotFound } from "#/kit/refusal";
 import { NoSuchValue, nearest } from "#/kit/where";
-import type { Offer } from "#/kit/tools";
+import type { Offer, ToolKind } from "#/kit/tools";
 
 import { componentData } from "./component.server";
 import { incidentData } from "./incident.server";
@@ -126662,17 +126662,18 @@ export function offerFor(viewer: Viewer | null): Offer & { describe: Record<stri
   return Object.hasOwn(OFFERS, caller) ? OFFERS[caller] : { summary: "", tools: [], describe: {} };
 }
 
+type Kind = ToolKind;
+
 /** Each kind's data functions and conversions, its title field, and its references' titles. */
-const KINDS = {
-  Component: { data: componentData, toApi: componentToApi, fromApi: componentFromApi, title: "name", refs: {}, searched: ["name","description"], lists: {"incidents":{"kind":"Incident","ref":"component"},"maintenances":{"kind":"Maintenance","ref":"component"}} as Record<string, { kind: string; ref: string }>, label: "component", named: (viewer: Viewer | null, text: string) => componentData.named(viewer, text) },
-  Incident: { data: incidentData, toApi: incidentToApi, fromApi: incidentFromApi, title: "title", refs: {"component":"name"}, searched: ["title","summary"], lists: {"updates":{"kind":"IncidentUpdate","ref":"incident"}} as Record<string, { kind: string; ref: string }>, label: "incident", named: (viewer: Viewer | null, text: string) => incidentData.named(viewer, text) },
-  IncidentUpdate: { data: incidentUpdateData, toApi: incidentUpdateToApi, fromApi: incidentUpdateFromApi, title: "message", refs: {"incident":"title"}, searched: ["message"], lists: {} as Record<string, { kind: string; ref: string }>, label: "incident update", named: (viewer: Viewer | null, text: string) => incidentUpdateData.named(viewer, text) },
-  Maintenance: { data: maintenanceData, toApi: maintenanceToApi, fromApi: maintenanceFromApi, title: "title", refs: {"component":"name"}, searched: ["title","description"], lists: {} as Record<string, { kind: string; ref: string }>, label: "maintenance", named: (viewer: Viewer | null, text: string) => maintenanceData.named(viewer, text) },
+const KINDS: Record<string, Kind> = {
+  Component: { data: componentData, toApi: componentToApi, fromApi: componentFromApi, title: "name", refs: {}, searched: ["name","description"], lists: {"incidents":{"kind":"Incident","ref":"component"},"maintenances":{"kind":"Maintenance","ref":"component"}}, label: "component", named: (viewer: Viewer | null, text: string) => componentData.named(viewer, text) },
+  Incident: { data: incidentData, toApi: incidentToApi, fromApi: incidentFromApi, title: "title", refs: {"component":"name"}, searched: ["title","summary"], lists: {"updates":{"kind":"IncidentUpdate","ref":"incident"}}, label: "incident", named: (viewer: Viewer | null, text: string) => incidentData.named(viewer, text) },
+  IncidentUpdate: { data: incidentUpdateData, toApi: incidentUpdateToApi, fromApi: incidentUpdateFromApi, title: "message", refs: {"incident":"title"}, searched: ["message"], lists: {}, label: "incident update", named: (viewer: Viewer | null, text: string) => incidentUpdateData.named(viewer, text) },
+  Maintenance: { data: maintenanceData, toApi: maintenanceToApi, fromApi: maintenanceFromApi, title: "title", refs: {"component":"name"}, searched: ["title","description"], lists: {}, label: "maintenance", named: (viewer: Viewer | null, text: string) => maintenanceData.named(viewer, text) },
 };
-type Kind = (typeof KINDS)[keyof typeof KINDS];
 
 const kindOf = (args: Record<string, unknown>): Kind => {
-  const kind = Object.hasOwn(KINDS, String(args.kind)) ? KINDS[args.kind as keyof typeof KINDS] : undefined;
+  const kind = Object.hasOwn(KINDS, String(args.kind)) ? KINDS[String(args.kind)] : undefined;
   if (!kind) throw new BadInput(\`There is no kind "\${String(args.kind)}". Kinds: \${Object.keys(KINDS).join(", ")}.\`);
   return kind;
 };
@@ -126701,7 +126702,7 @@ const titleWord = (kind: Kind) => (kind.title === "$name" ? "name" : kind.title)
 
 /** A field's value in a row: a reference as its id and title, nothing else changed. */
 function shown(kind: Kind, row: Record<string, unknown>, api: Record<string, unknown>, field: string): unknown {
-  const title = (kind.refs as Record<string, string>)[field];
+  const title = kind.refs[field];
   const related = row[field] as Record<string, unknown> | null | undefined;
   // A name of parts, as the data functions set it on the rows they give (record-names.md).
   if (field === "$name") return row.$name ?? null;
@@ -126751,7 +126752,7 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   if (typeof args.search !== "string") return undefined;
   // Nothing found by a search: say where it looked, the nearest titles, and how a reference is matched instead.
   const refs = Object.keys(kind.refs);
-  const near = "titles" in kind.data ? nearest(args.search, kind.data.titles(viewer)) : [];
+  const near = nearest(args.search, kind.data.titles?.(viewer) ?? []);
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
@@ -126814,9 +126815,8 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // With its lists, as its page shows them: an invoice with its lines (twenty of each at most).
       const lists: Record<string, unknown> = {};
       for (const [field, list] of Object.entries(kind.lists)) {
-        const related = KINDS[list.kind as keyof typeof KINDS] as Kind;
-        const find = related.data.find.bind(related.data) as (viewer: Viewer | null, options: { where: unknown; limit: number }) => Promise<{ items: unknown[]; total: number }>;
-        const shown = await find(viewer, { where: { [list.ref]: row.id }, limit: 20 }).catch(() => undefined);
+        const related = KINDS[list.kind];
+        const shown = await related.data.find(viewer, { where: { [list.ref]: row.id }, limit: 20 }).catch(() => undefined);
         if (shown) lists[field] = { rows: shown.items.map((r) => related.toApi(r as Record<string, any>)), total: shown.total };
       }
       return { ...kind.toApi(row as Record<string, any>), ...lists };
@@ -131353,7 +131353,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
 import { AccessDenied, type Viewer } from "#/kit/access";
 import { BadInput, NotFound } from "#/kit/refusal";
 import { NoSuchValue, nearest } from "#/kit/where";
-import type { Offer } from "#/kit/tools";
+import type { Offer, ToolKind } from "#/kit/tools";
 import { componentFromApi, componentToApi, incidentFromApi, incidentToApi } from "./api.server";
 import { componentData } from "./component.server";
 import { incidentData } from "./incident.server";
@@ -131994,15 +131994,16 @@ export function offerFor(viewer: Viewer | null): Offer & { describe: Record<stri
   return Object.hasOwn(OFFERS, caller) ? OFFERS[caller] : { summary: "", tools: [], describe: {} };
 }
 
+type Kind = ToolKind;
+
 /** Each kind's data functions and conversions, its title field, and its references' titles. */
-const KINDS = {
-  Component: { data: componentData, toApi: componentToApi, fromApi: componentFromApi, title: "name", refs: {}, searched: ["name","description"], lists: {"incidents":{"kind":"Incident","ref":"component"}} as Record<string, { kind: string; ref: string }>, label: "component", named: (viewer: Viewer | null, text: string) => componentData.named(viewer, text) },
-  Incident: { data: incidentData, toApi: incidentToApi, fromApi: incidentFromApi, title: "title", refs: {"component":"name"}, searched: ["title","summary"], lists: {} as Record<string, { kind: string; ref: string }>, label: "incident", named: (viewer: Viewer | null, text: string) => incidentData.named(viewer, text) },
+const KINDS: Record<string, Kind> = {
+  Component: { data: componentData, toApi: componentToApi, fromApi: componentFromApi, title: "name", refs: {}, searched: ["name","description"], lists: {"incidents":{"kind":"Incident","ref":"component"}}, label: "component", named: (viewer: Viewer | null, text: string) => componentData.named(viewer, text) },
+  Incident: { data: incidentData, toApi: incidentToApi, fromApi: incidentFromApi, title: "title", refs: {"component":"name"}, searched: ["title","summary"], lists: {}, label: "incident", named: (viewer: Viewer | null, text: string) => incidentData.named(viewer, text) },
 };
-type Kind = (typeof KINDS)[keyof typeof KINDS];
 
 const kindOf = (args: Record<string, unknown>): Kind => {
-  const kind = Object.hasOwn(KINDS, String(args.kind)) ? KINDS[args.kind as keyof typeof KINDS] : undefined;
+  const kind = Object.hasOwn(KINDS, String(args.kind)) ? KINDS[String(args.kind)] : undefined;
   if (!kind) throw new BadInput(\`There is no kind "\${String(args.kind)}". Kinds: \${Object.keys(KINDS).join(", ")}.\`);
   return kind;
 };
@@ -132031,7 +132032,7 @@ const titleWord = (kind: Kind) => (kind.title === "$name" ? "name" : kind.title)
 
 /** A field's value in a row: a reference as its id and title, nothing else changed. */
 function shown(kind: Kind, row: Record<string, unknown>, api: Record<string, unknown>, field: string): unknown {
-  const title = (kind.refs as Record<string, string>)[field];
+  const title = kind.refs[field];
   const related = row[field] as Record<string, unknown> | null | undefined;
   // A name of parts, as the data functions set it on the rows they give (record-names.md).
   if (field === "$name") return row.$name ?? null;
@@ -132081,7 +132082,7 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   if (typeof args.search !== "string") return undefined;
   // Nothing found by a search: say where it looked, the nearest titles, and how a reference is matched instead.
   const refs = Object.keys(kind.refs);
-  const near = "titles" in kind.data ? nearest(args.search, kind.data.titles(viewer)) : [];
+  const near = nearest(args.search, kind.data.titles?.(viewer) ?? []);
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
@@ -132144,9 +132145,8 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // With its lists, as its page shows them: an invoice with its lines (twenty of each at most).
       const lists: Record<string, unknown> = {};
       for (const [field, list] of Object.entries(kind.lists)) {
-        const related = KINDS[list.kind as keyof typeof KINDS] as Kind;
-        const find = related.data.find.bind(related.data) as (viewer: Viewer | null, options: { where: unknown; limit: number }) => Promise<{ items: unknown[]; total: number }>;
-        const shown = await find(viewer, { where: { [list.ref]: row.id }, limit: 20 }).catch(() => undefined);
+        const related = KINDS[list.kind];
+        const shown = await related.data.find(viewer, { where: { [list.ref]: row.id }, limit: 20 }).catch(() => undefined);
         if (shown) lists[field] = { rows: shown.items.map((r) => related.toApi(r as Record<string, any>)), total: shown.total };
       }
       return { ...kind.toApi(row as Record<string, any>), ...lists };
@@ -137625,7 +137625,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/activity.server.ts": "dc01d286 generated",
   "src/generated/api.server.ts": "df1e5a78 generated",
   "src/generated/app.ts": "c7fc730f generated",
-  "src/generated/ask.server.ts": "f0e2653c generated",
+  "src/generated/ask.server.ts": "a20048bb generated",
   "src/generated/component.import.server.ts": "ed7a7b38 generated",
   "src/generated/component.import.ts": "b12379cf generated",
   "src/generated/component.schema.ts": "8a49641f generated",
@@ -137652,7 +137652,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/maintenance.schema.ts": "80ec6842 generated",
   "src/generated/maintenance.server.ts": "b408f4f4 generated",
   "src/generated/maintenance.ts": "d30ee97f generated",
-  "src/generated/mcp.server.ts": "f9a1b714 generated",
+  "src/generated/mcp.server.ts": "2cc736d9 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/pages.ts": "bf2f0857 generated",
   "src/generated/roles.ts": "6b44c69a generated",
@@ -137688,7 +137688,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
-  "src/kit/ModelForm.tsx": "94f1263b kit",
+  "src/kit/ModelForm.tsx": "c0bda7cc kit",
   "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -137751,7 +137751,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/together.server.ts": "04a77e00 kit",
-  "src/kit/tools.ts": "7c01e448 kit",
+  "src/kit/tools.ts": "9a203cb8 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
@@ -139792,7 +139792,7 @@ import { count, LIMITS } from "#/kit/limit";
 import { w } from "#/kit/words";
 import { BadInput, NotFound } from "#/kit/refusal";
 import { NoSuchValue, nearest } from "#/kit/where";
-import type { Offer } from "#/kit/tools";
+import type { Offer, ToolKind } from "#/kit/tools";
 
 import { supportCaseData } from "./support-case.server";
 import { messageData } from "./message.server";
@@ -140239,15 +140239,16 @@ export function offerFor(viewer: Viewer | null): Offer & { describe: Record<stri
   return Object.hasOwn(OFFERS, caller) ? OFFERS[caller] : { summary: "", tools: [], describe: {} };
 }
 
+type Kind = ToolKind;
+
 /** Each kind's data functions and conversions, its title field, and its references' titles. */
-const KINDS = {
-  SupportCase: { data: supportCaseData, toApi: supportCaseToApi, fromApi: supportCaseFromApi, title: "subject", refs: {"assignee":"name"}, searched: ["subject","customerEmail","body"], lists: {"messages":{"kind":"Message","ref":"supportCase"}} as Record<string, { kind: string; ref: string }>, label: "support case", named: (viewer: Viewer | null, text: string) => supportCaseData.named(viewer, text) },
-  Message: { data: messageData, toApi: messageToApi, fromApi: messageFromApi, title: "content", refs: {"agent":"name","supportCase":"subject"}, searched: ["content","fromEmail"], lists: {} as Record<string, { kind: string; ref: string }>, label: "message", named: (viewer: Viewer | null, text: string) => messageData.named(viewer, text) },
+const KINDS: Record<string, Kind> = {
+  SupportCase: { data: supportCaseData, toApi: supportCaseToApi, fromApi: supportCaseFromApi, title: "subject", refs: {"assignee":"name"}, searched: ["subject","customerEmail","body"], lists: {"messages":{"kind":"Message","ref":"supportCase"}}, label: "support case", named: (viewer: Viewer | null, text: string) => supportCaseData.named(viewer, text) },
+  Message: { data: messageData, toApi: messageToApi, fromApi: messageFromApi, title: "content", refs: {"agent":"name","supportCase":"subject"}, searched: ["content","fromEmail"], lists: {}, label: "message", named: (viewer: Viewer | null, text: string) => messageData.named(viewer, text) },
 };
-type Kind = (typeof KINDS)[keyof typeof KINDS];
 
 const kindOf = (args: Record<string, unknown>): Kind => {
-  const kind = Object.hasOwn(KINDS, String(args.kind)) ? KINDS[args.kind as keyof typeof KINDS] : undefined;
+  const kind = Object.hasOwn(KINDS, String(args.kind)) ? KINDS[String(args.kind)] : undefined;
   if (!kind) throw new BadInput(\`There is no kind "\${String(args.kind)}". Kinds: \${Object.keys(KINDS).join(", ")}.\`);
   return kind;
 };
@@ -140276,7 +140277,7 @@ const titleWord = (kind: Kind) => (kind.title === "$name" ? "name" : kind.title)
 
 /** A field's value in a row: a reference as its id and title, nothing else changed. */
 function shown(kind: Kind, row: Record<string, unknown>, api: Record<string, unknown>, field: string): unknown {
-  const title = (kind.refs as Record<string, string>)[field];
+  const title = kind.refs[field];
   const related = row[field] as Record<string, unknown> | null | undefined;
   // A name of parts, as the data functions set it on the rows they give (record-names.md).
   if (field === "$name") return row.$name ?? null;
@@ -140326,7 +140327,7 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   if (typeof args.search !== "string") return undefined;
   // Nothing found by a search: say where it looked, the nearest titles, and how a reference is matched instead.
   const refs = Object.keys(kind.refs);
-  const near = "titles" in kind.data ? nearest(args.search, kind.data.titles(viewer)) : [];
+  const near = nearest(args.search, kind.data.titles?.(viewer) ?? []);
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
@@ -140389,9 +140390,8 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // With its lists, as its page shows them: an invoice with its lines (twenty of each at most).
       const lists: Record<string, unknown> = {};
       for (const [field, list] of Object.entries(kind.lists)) {
-        const related = KINDS[list.kind as keyof typeof KINDS] as Kind;
-        const find = related.data.find.bind(related.data) as (viewer: Viewer | null, options: { where: unknown; limit: number }) => Promise<{ items: unknown[]; total: number }>;
-        const shown = await find(viewer, { where: { [list.ref]: row.id }, limit: 20 }).catch(() => undefined);
+        const related = KINDS[list.kind];
+        const shown = await related.data.find(viewer, { where: { [list.ref]: row.id }, limit: 20 }).catch(() => undefined);
         if (shown) lists[field] = { rows: shown.items.map((r) => related.toApi(r as Record<string, any>)), total: shown.total };
       }
       return { ...kind.toApi(row as Record<string, any>), ...lists };
@@ -146701,7 +146701,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/actions/start-work.ts": "dd76c1d2 generated",
   "src/generated/activity.server.ts": "958f7815 generated",
   "src/generated/app.ts": "50242584 generated",
-  "src/generated/ask.server.ts": "1a8b82e9 generated",
+  "src/generated/ask.server.ts": "c5999666 generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "3782a982 generated",
   "src/generated/hooks.ts": "aa34203b generated",
@@ -146745,7 +146745,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/InlineRows.tsx": "974ac31d kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Live.tsx": "fc49a177 kit",
-  "src/kit/ModelForm.tsx": "94f1263b kit",
+  "src/kit/ModelForm.tsx": "c0bda7cc kit",
   "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -146812,7 +146812,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/together.server.ts": "04a77e00 kit",
-  "src/kit/tools.ts": "7c01e448 kit",
+  "src/kit/tools.ts": "9a203cb8 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "9e4da095 kit",
@@ -154456,7 +154456,7 @@ import { count, LIMITS } from "#/kit/limit";
 import { w } from "#/kit/words";
 import { BadInput, NotFound } from "#/kit/refusal";
 import { NoSuchValue, nearest } from "#/kit/where";
-import type { Offer } from "#/kit/tools";
+import type { Offer, ToolKind } from "#/kit/tools";
 
 import { employeeData } from "./employee.server";
 import { messageData } from "./message.server";
@@ -156043,27 +156043,28 @@ export function offerFor(viewer: Viewer | null): Offer & { describe: Record<stri
   return Object.hasOwn(OFFERS, caller) ? OFFERS[caller] : { summary: "", tools: [], describe: {} };
 }
 
+type Kind = ToolKind;
+
 /** Each kind's data functions and conversions, its title field, and its references' titles. */
-const KINDS = {
-  Employee: { data: employeeData, toApi: employeeToApi, fromApi: employeeFromApi, title: "name", refs: {}, searched: ["name","role","about"], lists: {"sessions":{"kind":"Session","ref":"mentor"}} as Record<string, { kind: string; ref: string }>, label: "employee", named: (viewer: Viewer | null, text: string) => employeeData.named(viewer, text) },
-  Message: { data: messageData, toApi: messageToApi, fromApi: messageFromApi, title: "name", refs: {}, searched: ["name","email","phone","message"], lists: {} as Record<string, { kind: string; ref: string }>, label: "message", named: (viewer: Viewer | null, text: string) => messageData.named(viewer, text) },
-  Session: { data: sessionData, toApi: sessionToApi, fromApi: sessionFromApi, title: "$name", refs: {"mentor":"name"}, searched: ["title","introduction"], lists: {"bookings":{"kind":"Booking","ref":"session"}} as Record<string, { kind: string; ref: string }>, label: "session", named: (viewer: Viewer | null, text: string) => sessionData.named(viewer, text) },
-  Booking: { data: bookingData, toApi: bookingToApi, fromApi: bookingFromApi, title: "$name", refs: {"session":"$name"}, searched: [], lists: {} as Record<string, { kind: string; ref: string }>, label: "booking", named: undefined },
-  Guide: { data: guideData, toApi: guideToApi, fromApi: guideFromApi, title: "title", refs: {}, searched: ["title","address","summary","body","resource"], lists: {} as Record<string, { kind: string; ref: string }>, label: "guide", named: (viewer: Viewer | null, text: string) => guideData.named(viewer, text) },
-  MemberProfile: { data: memberProfileData, toApi: memberProfileToApi, fromApi: memberProfileFromApi, title: "displayName", refs: {}, searched: ["displayName","interests"], lists: {} as Record<string, { kind: string; ref: string }>, label: "member profile", named: (viewer: Viewer | null, text: string) => memberProfileData.named(viewer, text) },
-  Repair: { data: repairData, toApi: repairToApi, fromApi: repairFromApi, title: "$name", refs: {"assignee":"name"}, searched: ["item","memberEmail","condition"], lists: {"updates":{"kind":"RepairUpdate","ref":"repair"}} as Record<string, { kind: string; ref: string }>, label: "repair", named: (viewer: Viewer | null, text: string) => repairData.named(viewer, text) },
-  RepairUpdate: { data: repairUpdateData, toApi: repairUpdateToApi, fromApi: repairUpdateFromApi, title: "note", refs: {"repair":"$name"}, searched: ["note"], lists: {} as Record<string, { kind: string; ref: string }>, label: "repair update", named: (viewer: Viewer | null, text: string) => repairUpdateData.named(viewer, text) },
-  Bench: { data: benchData, toApi: benchToApi, fromApi: benchFromApi, title: "name", refs: {}, searched: ["name","instructions"], lists: {"appointments":{"kind":"Appointment","ref":"bench"}} as Record<string, { kind: string; ref: string }>, label: "bench", named: (viewer: Viewer | null, text: string) => benchData.named(viewer, text) },
-  BenchMaintenance: { data: benchMaintenanceData, toApi: benchMaintenanceToApi, fromApi: benchMaintenanceFromApi, title: "reason", refs: {"bench":"name"}, searched: ["reason"], lists: {} as Record<string, { kind: string; ref: string }>, label: "bench maintenance", named: (viewer: Viewer | null, text: string) => benchMaintenanceData.named(viewer, text) },
-  Appointment: { data: appointmentData, toApi: appointmentToApi, fromApi: appointmentFromApi, title: "$name", refs: {"bench":"name"}, searched: ["project"], lists: {} as Record<string, { kind: string; ref: string }>, label: "appointment", named: (viewer: Viewer | null, text: string) => appointmentData.named(viewer, text) },
-  RepairKit: { data: repairKitData, toApi: repairKitToApi, fromApi: repairKitFromApi, title: "name", refs: {}, searched: ["name","description"], lists: {} as Record<string, { kind: string; ref: string }>, label: "repair kit", named: (viewer: Viewer | null, text: string) => repairKitData.named(viewer, text) },
-  KitOrder: { data: kitOrderData, toApi: kitOrderToApi, fromApi: kitOrderFromApi, title: "$name", refs: {}, searched: ["name","email","notes"], lists: {"lines":{"kind":"KitLine","ref":"order"}} as Record<string, { kind: string; ref: string }>, label: "kit order", named: (viewer: Viewer | null, text: string) => kitOrderData.named(viewer, text) },
-  KitLine: { data: kitLineData, toApi: kitLineToApi, fromApi: kitLineFromApi, title: "$name", refs: {"order":"$name","kit":"name"}, searched: [], lists: {} as Record<string, { kind: string; ref: string }>, label: "kit line", named: undefined },
+const KINDS: Record<string, Kind> = {
+  Employee: { data: employeeData, toApi: employeeToApi, fromApi: employeeFromApi, title: "name", refs: {}, searched: ["name","role","about"], lists: {"sessions":{"kind":"Session","ref":"mentor"}}, label: "employee", named: (viewer: Viewer | null, text: string) => employeeData.named(viewer, text) },
+  Message: { data: messageData, toApi: messageToApi, fromApi: messageFromApi, title: "name", refs: {}, searched: ["name","email","phone","message"], lists: {}, label: "message", named: (viewer: Viewer | null, text: string) => messageData.named(viewer, text) },
+  Session: { data: sessionData, toApi: sessionToApi, fromApi: sessionFromApi, title: "$name", refs: {"mentor":"name"}, searched: ["title","introduction"], lists: {"bookings":{"kind":"Booking","ref":"session"}}, label: "session", named: (viewer: Viewer | null, text: string) => sessionData.named(viewer, text) },
+  Booking: { data: bookingData, toApi: bookingToApi, fromApi: bookingFromApi, title: "$name", refs: {"session":"$name"}, searched: [], lists: {}, label: "booking", named: undefined },
+  Guide: { data: guideData, toApi: guideToApi, fromApi: guideFromApi, title: "title", refs: {}, searched: ["title","address","summary","body","resource"], lists: {}, label: "guide", named: (viewer: Viewer | null, text: string) => guideData.named(viewer, text) },
+  MemberProfile: { data: memberProfileData, toApi: memberProfileToApi, fromApi: memberProfileFromApi, title: "displayName", refs: {}, searched: ["displayName","interests"], lists: {}, label: "member profile", named: (viewer: Viewer | null, text: string) => memberProfileData.named(viewer, text) },
+  Repair: { data: repairData, toApi: repairToApi, fromApi: repairFromApi, title: "$name", refs: {"assignee":"name"}, searched: ["item","memberEmail","condition"], lists: {"updates":{"kind":"RepairUpdate","ref":"repair"}}, label: "repair", named: (viewer: Viewer | null, text: string) => repairData.named(viewer, text) },
+  RepairUpdate: { data: repairUpdateData, toApi: repairUpdateToApi, fromApi: repairUpdateFromApi, title: "note", refs: {"repair":"$name"}, searched: ["note"], lists: {}, label: "repair update", named: (viewer: Viewer | null, text: string) => repairUpdateData.named(viewer, text) },
+  Bench: { data: benchData, toApi: benchToApi, fromApi: benchFromApi, title: "name", refs: {}, searched: ["name","instructions"], lists: {"appointments":{"kind":"Appointment","ref":"bench"}}, label: "bench", named: (viewer: Viewer | null, text: string) => benchData.named(viewer, text) },
+  BenchMaintenance: { data: benchMaintenanceData, toApi: benchMaintenanceToApi, fromApi: benchMaintenanceFromApi, title: "reason", refs: {"bench":"name"}, searched: ["reason"], lists: {}, label: "bench maintenance", named: (viewer: Viewer | null, text: string) => benchMaintenanceData.named(viewer, text) },
+  Appointment: { data: appointmentData, toApi: appointmentToApi, fromApi: appointmentFromApi, title: "$name", refs: {"bench":"name"}, searched: ["project"], lists: {}, label: "appointment", named: (viewer: Viewer | null, text: string) => appointmentData.named(viewer, text) },
+  RepairKit: { data: repairKitData, toApi: repairKitToApi, fromApi: repairKitFromApi, title: "name", refs: {}, searched: ["name","description"], lists: {}, label: "repair kit", named: (viewer: Viewer | null, text: string) => repairKitData.named(viewer, text) },
+  KitOrder: { data: kitOrderData, toApi: kitOrderToApi, fromApi: kitOrderFromApi, title: "$name", refs: {}, searched: ["name","email","notes"], lists: {"lines":{"kind":"KitLine","ref":"order"}}, label: "kit order", named: (viewer: Viewer | null, text: string) => kitOrderData.named(viewer, text) },
+  KitLine: { data: kitLineData, toApi: kitLineToApi, fromApi: kitLineFromApi, title: "$name", refs: {"order":"$name","kit":"name"}, searched: [], lists: {}, label: "kit line", named: undefined },
 };
-type Kind = (typeof KINDS)[keyof typeof KINDS];
 
 const kindOf = (args: Record<string, unknown>): Kind => {
-  const kind = Object.hasOwn(KINDS, String(args.kind)) ? KINDS[args.kind as keyof typeof KINDS] : undefined;
+  const kind = Object.hasOwn(KINDS, String(args.kind)) ? KINDS[String(args.kind)] : undefined;
   if (!kind) throw new BadInput(\`There is no kind "\${String(args.kind)}". Kinds: \${Object.keys(KINDS).join(", ")}.\`);
   return kind;
 };
@@ -156092,7 +156093,7 @@ const titleWord = (kind: Kind) => (kind.title === "$name" ? "name" : kind.title)
 
 /** A field's value in a row: a reference as its id and title, nothing else changed. */
 function shown(kind: Kind, row: Record<string, unknown>, api: Record<string, unknown>, field: string): unknown {
-  const title = (kind.refs as Record<string, string>)[field];
+  const title = kind.refs[field];
   const related = row[field] as Record<string, unknown> | null | undefined;
   // A name of parts, as the data functions set it on the rows they give (record-names.md).
   if (field === "$name") return row.$name ?? null;
@@ -156142,7 +156143,7 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   if (typeof args.search !== "string") return undefined;
   // Nothing found by a search: say where it looked, the nearest titles, and how a reference is matched instead.
   const refs = Object.keys(kind.refs);
-  const near = "titles" in kind.data ? nearest(args.search, kind.data.titles(viewer)) : [];
+  const near = nearest(args.search, kind.data.titles?.(viewer) ?? []);
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
@@ -156153,7 +156154,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       const kind = kindOf(args);
       // The trash: what the caller may delete in it, with when it was deleted.
       if (args.trashed === true) {
-        if (!("trash" in kind.data)) throw new BadInput("This kind of record has no trash.");
+        if (!kind.data.trash) throw new BadInput("This kind of record has no trash.");
         const trashed = await kind.data.trash(viewer);
         return {
           columns: ["id", kind.title, "deletedAt"],
@@ -156215,9 +156216,8 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // With its lists, as its page shows them: an invoice with its lines (twenty of each at most).
       const lists: Record<string, unknown> = {};
       for (const [field, list] of Object.entries(kind.lists)) {
-        const related = KINDS[list.kind as keyof typeof KINDS] as Kind;
-        const find = related.data.find.bind(related.data) as (viewer: Viewer | null, options: { where: unknown; limit: number }) => Promise<{ items: unknown[]; total: number }>;
-        const shown = await find(viewer, { where: { [list.ref]: row.id }, limit: 20 }).catch(() => undefined);
+        const related = KINDS[list.kind];
+        const shown = await related.data.find(viewer, { where: { [list.ref]: row.id }, limit: 20 }).catch(() => undefined);
         if (shown) lists[field] = { rows: shown.items.map((r) => related.toApi(r as Record<string, any>)), total: shown.total };
       }
       return { ...kind.toApi(row as Record<string, any>), ...lists };
@@ -165243,7 +165243,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
 import type { Viewer } from "#/kit/access";
 import { BadInput, NotFound } from "#/kit/refusal";
 import { NoSuchValue, nearest } from "#/kit/where";
-import type { Offer } from "#/kit/tools";
+import type { Offer, ToolKind } from "#/kit/tools";
 import { sessionFromApi, sessionToApi } from "./api.server";
 import { sessionData } from "./session.server";
 
@@ -166180,14 +166180,15 @@ export function offerFor(viewer: Viewer | null): Offer & { describe: Record<stri
   return Object.hasOwn(OFFERS, caller) ? OFFERS[caller] : { summary: "", tools: [], describe: {} };
 }
 
+type Kind = ToolKind;
+
 /** Each kind's data functions and conversions, its title field, and its references' titles. */
-const KINDS = {
-  Session: { data: sessionData, toApi: sessionToApi, fromApi: sessionFromApi, title: "$name", refs: {"mentor":"name"}, searched: ["title","introduction"], lists: {} as Record<string, { kind: string; ref: string }>, label: "session", named: (viewer: Viewer | null, text: string) => sessionData.named(viewer, text) },
+const KINDS: Record<string, Kind> = {
+  Session: { data: sessionData, toApi: sessionToApi, fromApi: sessionFromApi, title: "$name", refs: {"mentor":"name"}, searched: ["title","introduction"], lists: {}, label: "session", named: (viewer: Viewer | null, text: string) => sessionData.named(viewer, text) },
 };
-type Kind = (typeof KINDS)[keyof typeof KINDS];
 
 const kindOf = (args: Record<string, unknown>): Kind => {
-  const kind = Object.hasOwn(KINDS, String(args.kind)) ? KINDS[args.kind as keyof typeof KINDS] : undefined;
+  const kind = Object.hasOwn(KINDS, String(args.kind)) ? KINDS[String(args.kind)] : undefined;
   if (!kind) throw new BadInput(\`There is no kind "\${String(args.kind)}". Kinds: \${Object.keys(KINDS).join(", ")}.\`);
   return kind;
 };
@@ -166216,7 +166217,7 @@ const titleWord = (kind: Kind) => (kind.title === "$name" ? "name" : kind.title)
 
 /** A field's value in a row: a reference as its id and title, nothing else changed. */
 function shown(kind: Kind, row: Record<string, unknown>, api: Record<string, unknown>, field: string): unknown {
-  const title = (kind.refs as Record<string, string>)[field];
+  const title = kind.refs[field];
   const related = row[field] as Record<string, unknown> | null | undefined;
   // A name of parts, as the data functions set it on the rows they give (record-names.md).
   if (field === "$name") return row.$name ?? null;
@@ -166260,7 +166261,7 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   if (typeof args.search !== "string") return undefined;
   // Nothing found by a search: say where it looked, the nearest titles, and how a reference is matched instead.
   const refs = Object.keys(kind.refs);
-  const near = "titles" in kind.data ? nearest(args.search, kind.data.titles(viewer)) : [];
+  const near = nearest(args.search, kind.data.titles?.(viewer) ?? []);
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
@@ -166323,9 +166324,8 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // With its lists, as its page shows them: an invoice with its lines (twenty of each at most).
       const lists: Record<string, unknown> = {};
       for (const [field, list] of Object.entries(kind.lists)) {
-        const related = KINDS[list.kind as keyof typeof KINDS] as Kind;
-        const find = related.data.find.bind(related.data) as (viewer: Viewer | null, options: { where: unknown; limit: number }) => Promise<{ items: unknown[]; total: number }>;
-        const shown = await find(viewer, { where: { [list.ref]: row.id }, limit: 20 }).catch(() => undefined);
+        const related = KINDS[list.kind];
+        const shown = await related.data.find(viewer, { where: { [list.ref]: row.id }, limit: 20 }).catch(() => undefined);
         if (shown) lists[field] = { rows: shown.items.map((r) => related.toApi(r as Record<string, any>)), total: shown.total };
       }
       return { ...kind.toApi(row as Record<string, any>), ...lists };
@@ -188011,7 +188011,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/appointment.schema.ts": "8064c91e generated",
   "src/generated/appointment.server.ts": "053fbe2c generated",
   "src/generated/appointment.ts": "24448fe6 generated",
-  "src/generated/ask.server.ts": "b5854abc generated",
+  "src/generated/ask.server.ts": "7733cb3f generated",
   "src/generated/bench-maintenance.import.server.ts": "45142018 generated",
   "src/generated/bench-maintenance.import.ts": "50d7fa84 generated",
   "src/generated/bench-maintenance.schema.ts": "a44415b1 generated",
@@ -188058,7 +188058,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/kit-order.schema.ts": "ecc421eb generated",
   "src/generated/kit-order.server.ts": "914e494a generated",
   "src/generated/kit-order.ts": "fc014def generated",
-  "src/generated/mcp.server.ts": "f593c242 generated",
+  "src/generated/mcp.server.ts": "1be92f2d generated",
   "src/generated/member-profile.schema.ts": "38da26ba generated",
   "src/generated/member-profile.server.ts": "9e9e6f02 generated",
   "src/generated/member-profile.ts": "08c18b5a generated",
@@ -188154,7 +188154,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/Live.tsx": "fc49a177 kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
-  "src/kit/ModelForm.tsx": "94f1263b kit",
+  "src/kit/ModelForm.tsx": "c0bda7cc kit",
   "src/kit/ModelTable.tsx": "18633c5a kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Onboarding.tsx": "b68216f0 kit",
@@ -188241,7 +188241,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/time-text.ts": "eb8db028 kit",
   "src/kit/together.server.ts": "04a77e00 kit",
-  "src/kit/tools.ts": "7c01e448 kit",
+  "src/kit/tools.ts": "9a203cb8 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "9e4da095 kit",

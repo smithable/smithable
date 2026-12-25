@@ -16,6 +16,9 @@ import {
 } from "./ux.js";
 import { MENU_PLACEMENTS, MENU_TONES, UX_CAPABILITIES } from "./ux-capabilities.js";
 
+/** How an option's description starts what it says of a key left out, when a theme may set it. */
+const UNSAID = "Unsaid, the theme's, else";
+
 /** The menu's placement and background, for the app or a page (T4299). */
 const menuSchema = (where: string): JsonSchema => ({
   type: "object",
@@ -78,9 +81,9 @@ const look = Object.fromEntries(
                       enum: [...values],
                       description:
                         kind === "records" && option === "columns"
-                          ? `One of ${values.join(", ")}, side by side on a wide screen: ${values[0]} for cards and ${RECORD_GRID_COLUMNS} for a grid when not said; a list has none.`
+                          ? `One of ${values.join(", ")}, side by side on a wide screen; a list has none. ${UNSAID} ${values[0]} for cards and ${RECORD_GRID_COLUMNS} for a grid.`
                           : kind === "faq" && option === "columns"
-                            ? `One of ${values.join(", ")}, for the list layout; the first is the default.`
+                            ? `One of ${values.join(", ")}, for the list layout. ${UNSAID} 1.`
                             : kind === "hero" && option === "overlay"
                               ? "A cover or photo hero's wash: brand or dark; unsaid, the layout's own."
                               : kind === "hero" && option === "height"
@@ -90,8 +93,14 @@ const look = Object.fromEntries(
                                   : kind === "hero" && option === "eyebrow"
                                     ? "A line over the title from the page's contact section: address (its city) or hours (the first line of its hours)."
                                     : option === "band"
-                                      ? `The section across the width on a surface of the theme: ${values.join(", ")}; none (the default) is an open section, or the muted band a banded theme gives every second section.`
-                                      : `One of ${values.join(", ")}; the first is the default.`,
+                                      ? `The section across the width on a surface of the theme: ${values.join(", ")}. ${UNSAID} an open section (none), or the muted band a banded theme gives every second section.`
+                                      : option === "measure"
+                                        ? `The width of the body text: reading (66ch) or wide (80ch). ${UNSAID} the section's own width, as before.`
+                                        : option === "field" || option === "cards"
+                                          ? `A ${option} look by name, or none. Unsaid, the page's, the app's or the theme's.`
+                                          : option === "mark" || kind === "footer"
+                                            ? `One of ${values.join(", ")}; unsaid, ${values[0]}.`
+                                            : `One of ${values.join(", ")}. ${UNSAID} the section's own.`,
                     },
         ]),
       ),
@@ -174,7 +183,7 @@ export const UX_SCHEMA: JsonSchema = {
         motion: {
           enum: ["none", "subtle", "lively"],
           description:
-            "How much moves: none, subtle (the default: a field's rays sway, nothing enters on scroll) or lively (which adds the entrances on scroll).",
+            "How much moves: none, subtle (a field's rays sway, nothing enters on scroll) or lively (which adds the entrances on scroll). Unsaid, the preset's own.",
         },
         area: {
           enum: [...THEME_AREAS],
@@ -241,8 +250,7 @@ export const UX_SCHEMA: JsonSchema = {
               },
               actions: {
                 enum: ["below", "menu"],
-                description:
-                  "Each row's actions as buttons (below, the default) or in a … menu at the row's end.",
+                description: `Each row's actions as buttons (below) or in a … menu at the row's end (menu). ${UNSAID} below.`,
               },
             },
           },
@@ -324,8 +332,7 @@ export const UX_SCHEMA: JsonSchema = {
               },
               first: {
                 enum: ["form", "thread"],
-                description:
-                  "What the page shows first: form (the default), or thread, the lists shown as conversations before the form.",
+                description: `What the page shows first: form, or thread, the lists shown as conversations before the form. ${UNSAID} form.`,
               },
               read: {
                 description:
@@ -416,8 +423,7 @@ export const UX_SCHEMA: JsonSchema = {
             properties: {
               view: {
                 enum: ["week", "agenda", "days"],
-                description:
-                  "week (the default): the week's grid, its hours fitted to the records; agenda: the coming four weeks as one list by day; days: the coming seven days side by side, each a list.",
+                description: `week: the week's grid, its hours fitted to the records; agenda: the coming four weeks as one list by day; days: the coming seven days side by side, each a list. ${UNSAID} week.`,
               },
               filters: {
                 type: "array",
@@ -461,8 +467,7 @@ export const UX_SCHEMA: JsonSchema = {
           },
           width: {
             enum: ["contained", "wide", "full"],
-            description:
-              "A landing page's width: contained (72rem, the default), wide (80rem) or full (edge to edge, the page's gutter kept).",
+            description: `A landing page's width: contained (72rem), wide (80rem) or full (edge to edge, the page's gutter kept). ${UNSAID} contained.`,
           },
           field: {
             enum: [...FIELD_LOOKS],
@@ -483,14 +488,19 @@ export const UX_SCHEMA: JsonSchema = {
           header: {
             type: "object",
             description:
-              "A landing page's header's look: its position, sticky (kept at the top as the page scrolls, the default) or scrolling (away with the page); over the hero or not; compact on scroll or not; and its look, its own surface (none) or a bar of glass across the top (translucent, not with position scrolling) or inset from the edges (floating-glass, not with compact scroll).",
+              "A landing page's header's look: its position, sticky (kept at the top as the page scrolls) or scrolling (away with the page); over the hero or not; compact on scroll or not; and its look, its own surface (none) or a bar of glass across the top (translucent, not with position scrolling) or inset from the edges (floating-glass, not with compact scroll).",
             additionalProperties: false,
             properties: Object.fromEntries(
               Object.entries(HEADER_LOOKS).map(([option, values]) => [
                 option,
                 {
                   enum: [...values],
-                  description: `One of ${values.join(", ")}; the first is the default.`,
+                  description:
+                    option === "compact"
+                      ? `One of ${values.join(", ")}; unsaid, none.`
+                      : option === "look"
+                        ? `One of ${values.join(", ")}. Unsaid, the app's or the theme's, else none.`
+                        : `One of ${values.join(", ")}. ${UNSAID} ${values[0]}.`,
                 },
               ]),
             ),
@@ -570,13 +580,11 @@ export const UX_SCHEMA: JsonSchema = {
     },
     navigation: {
       enum: ["sidebar", "topbar", "topbar-centered"],
-      description:
-        "Where the menu sits on a wide screen: sidebar (the default), topbar (a bar across the top, the name at the start) or topbar-centered (the name centred between the links).",
+      description: `Where the menu sits on a wide screen: sidebar, topbar (a bar across the top, the name at the start) or topbar-centered (the name centred between the links). ${UNSAID} sidebar.`,
     },
     menuActive: {
       enum: ["filled", "subtle", "underline"],
-      description:
-        "How the menu marks the open page: filled (the primary behind it), subtle (a tint behind it) or underline; unsaid, filled in the sidebar and underlined in a bar.",
+      description: `How the menu marks the open page: filled (the primary behind it), subtle (a tint behind it) or underline. ${UNSAID} filled in the sidebar and underlined in a bar.`,
     },
     menu: menuSchema("the whole app"),
     chrome: {

@@ -366,8 +366,10 @@ export interface Result {
   failed?: boolean;
   /** A failure whose report can be offered (not when reports are set to never). */
   report?: "offer";
-  /** For an editSpec: the newest change's id after it (grown or new), for the editor to grow. */
+  /** The change it made, by its id; for an editSpec the newest after it, for the editor to grow. */
   change?: string;
+  /** The files were so already: no change was made. */
+  unchanged?: boolean;
   /** Source fingerprint captured under the mutation lock after a picker change. */
   revision?: string;
   /** A proposal whose base moved: not applied, its consequences worked out again (§4.1). */
@@ -739,7 +741,9 @@ export const api = {
     changing(call<Result>("/api/lab/texts", { page, ...(section ? { section } : {}) })),
   /** The language's empty texts drafted by the configured model (smithable translate). */
   translate: (language: string) => changing(call<Result>("/api/translate", { language })),
-  undo: (undoConfirmation?: string) => changing(call<Result>("/api/undo", { undoConfirmation })),
+  /** The newest change undone: `newest` is the one shown as that, and another is refused. */
+  undo: (newest?: string, undoConfirmation?: string) =>
+    changing(call<Result>("/api/undo", { newest, undoConfirmation })),
   /** Opens a held fix's version on its own branch (A 245). */
   openFix: (id: string) =>
     call<{ ok: boolean; branch?: string; newer?: true; replaced?: true; message?: string }>(
@@ -751,7 +755,9 @@ export const api = {
     changing(call<Result>("/api/undo", { change, confirm, undoConfirmation })),
   /** Whether undoing it is safe, in the check's words; nothing is changed (ask-flows.md §8). */
   undoCheck: (change: string) => call<Result>("/api/undo", { change, check: true }),
-  redo: () => changing(call<Result>("/api/redo", {})),
+  /** The change undone last, made again; one that takes values away asks, and its digest is the yes. */
+  redo: (confirmationDigest?: string) =>
+    changing(call<Result>("/api/redo", { confirmationDigest })),
   /** Names a change as a milestone, renames it, or (an empty name) unnames it (A 232). */
   milestone: (change: string, name: string) =>
     call<{ ok: boolean; output: string }>("/api/milestone", { change, name }),

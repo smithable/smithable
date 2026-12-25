@@ -19,6 +19,7 @@ const daemon = vi.hoisted(() => ({
   refusal: "",
   check: vi.fn(),
   undo: vi.fn(),
+  redo: vi.fn(),
 }));
 vi.mock("../api", () => ({
   api: {
@@ -29,6 +30,12 @@ vi.mock("../api", () => ({
     undoCheck: async (id: string) => {
       daemon.check(id);
       return daemon.refusal ? { ok: false, output: daemon.refusal } : { ok: true, output: "" };
+    },
+    redo: async (digest?: string) => {
+      daemon.redo(digest);
+      return digest === "seen"
+        ? { ok: true, output: "" }
+        : { ok: false, output: "", confirmation: { digest: "seen", impact: "this deletes notes" } };
     },
     undoChange: async (id: string) => {
       daemon.undo(id);
@@ -74,6 +81,7 @@ beforeEach(() => {
   Object.assign(daemon, { trace: before, offline: false, refusal: "" });
   daemon.check.mockClear();
   daemon.undo.mockClear();
+  daemon.redo.mockClear();
 });
 
 test("asked again right after its undo, with the old history still shown, a change is undone already", async () => {
@@ -159,4 +167,20 @@ test("a refusal that names a change made after the history was read calls it ano
   await settled();
   expect(said(before)).toContain("Undo another change first.");
   expect(said(before)).not.toContain(id(94));
+});
+
+test("a redo that takes values away is asked first, and yes answers what was shown", async () => {
+  flow(after).take("redo");
+  await settled();
+  expect(said(after)).toContain("Redo? this deletes notes");
+  flow(after).interrupt("no");
+  await settled();
+  expect(said(after)).toContain("Nothing redone.");
+  expect(daemon.redo).toHaveBeenCalledTimes(1);
+  flow(after).take("redo");
+  await settled();
+  flow(after).interrupt("yes");
+  await settled();
+  expect(daemon.redo).toHaveBeenLastCalledWith("seen");
+  expect(said(after)).toContain("Done: the last undo is taken back.");
 });

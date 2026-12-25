@@ -19,13 +19,14 @@ import type { Spec } from "../engine";
 import { Button, cx, Input, Select } from "../ui";
 import { AreaSection } from "./areas";
 import type { Run } from "./ChangeForms";
-import { PendingInput, usePendingEdit } from "./pending-edit";
+import { PendingInput, typed, useBoxText, usePendingEdit } from "./pending-edit";
 import { AREAS } from "./SpecForm";
 import { WhyAccess } from "./WhyAccess";
 import {
   actionsQuestion,
   adminPage,
   cellSentence,
+  domainsIn,
   type GrantEdit,
   type GridWarning,
   grantChoices,
@@ -39,6 +40,7 @@ import {
   roleWarnings,
   roleWords,
   ruleChange,
+  sameDomains,
   ticked,
   visitorSentence,
   warningText,
@@ -259,21 +261,11 @@ function Block({ title, children }: { title: string; children: React.ReactNode }
   );
 }
 
-function SignIn({ auth, run }: { auth: AuthIR; run: Run }) {
+export function SignIn({ auth, run }: { auth: AuthIR; run: Run }) {
   const signIn = auth.signIn;
-  const [domains, setDomains] = useState(
-    signIn === "none" ? "" : (signIn.allowedDomains ?? []).join(", "),
-  );
-  const domainList = [
-    ...new Set(
-      domains
-        .toLowerCase()
-        .split(/[\s,]+/)
-        .filter((domain) => domain && domain !== "none"),
-    ),
-  ];
   const written = signIn === "none" ? "" : (signIn.allowedDomains ?? []).join(", ");
-  usePendingEdit(domainList.join(", ") !== written);
+  // Follows the file, an undo or a change from elsewhere too, until something is typed (T5151).
+  const [domains, setDomains] = useBoxText(written, sameDomains);
   if (signIn === "none")
     return (
       <Block title="Sign-in">
@@ -283,8 +275,9 @@ function SignIn({ auth, run }: { auth: AuthIR; run: Run }) {
       </Block>
     );
   const saveDomains = () => {
-    if (domainList.join(", ") !== written)
-      void run("setDomains", { domains: domainList.length ? domainList : ["none"] });
+    if (!typed(domains, sameDomains)) return;
+    const list = domainsIn(domains.text);
+    void run("setDomains", { domains: list.length ? list : ["none"] });
   };
   return (
     <Block title="Sign-in">
@@ -328,9 +321,12 @@ function SignIn({ auth, run }: { auth: AuthIR; run: Run }) {
         <span>Only these email domains</span>
         <Input
           aria-label="Only these email domains"
-          value={domains}
+          value={domains.text}
           placeholder="Any domain"
-          onChange={(e) => setDomains(e.target.value)}
+          onChange={(e) => {
+            const text = e.target.value;
+            setDomains((box) => ({ ...box, text }));
+          }}
           onBlur={saveDomains}
           onKeyDown={(e) => {
             if (e.key === "Enter") saveDomains();

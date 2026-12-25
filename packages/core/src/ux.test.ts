@@ -34,6 +34,26 @@ describe("smithable.ux.yml", () => {
     expect(codes("smithableUx: 0.1\ntheme: { area: plumbing }\n")).toEqual(["invalid-value"]);
   });
 
+  test("a form's section without a name or fields is reported at the section", () => {
+    const at = (section: string) =>
+      validateUx(
+        {
+          path: "smithable.ux.yml",
+          text: `smithableUx: 0.1\npages:\n  customers:\n    form:\n      sections:\n        - ${section}\n`,
+        },
+        ir,
+      ).diagnostics.map((d) => [d.line, d.column, d.message]);
+    expect(at("fields: [name]")).toEqual([
+      [6, 11, '"name" of a section of page "customers" must be a non-empty text.'],
+    ]);
+    expect(at("name: what")).toEqual([
+      [6, 11, 'the fields of section "what" of page "customers" must be a list, like [a, b].'],
+    ]);
+    expect(at("what")).toEqual([
+      [6, 11, 'a section of page "customers" must be a mapping of keys to values.'],
+    ]);
+  });
+
   test("setTheme sets the area and none removes it", () => {
     const set = applyOperation({ spec: crm, ux: "smithableUx: 0.1\n" }, "setTheme", {
       area: "food",

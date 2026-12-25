@@ -6,7 +6,7 @@ import {
   validateSpec,
 } from "@smithable/core";
 import { describeChange } from "@smithable/index";
-import { git, ownRepository, trailer } from "./git.js";
+import { git, history, ownRepository, trailer } from "./git.js";
 import { milestones } from "./milestones.js";
 
 /** One entry of the change trace (ARCHITECTURE §9.7), from the project's Git history. */
@@ -119,9 +119,7 @@ export function editWords(
 
 function readTrace(dir: string, named: Map<string, string>): TraceEntry[] {
   // Each commit's fields, then (after \x1d) the files it changed, one a line.
-  const log = git(dir, ["log", "--name-only", "--format=%x1e%H%x1f%s%x1f%aI%x1f%b%x1d"]);
-  if (!log.ok) return [];
-  const records = log.out.split("\x1e").filter((e) => e.trim());
+  const records = history(dir, ["--name-only", "--format=%x1e%H%x1f%s%x1f%aI%x1f%b%x1d"]);
   const entries = records.map((r) => r.split("\x1d")[0] ?? "");
   const files = new Map(
     records.map((r) => {

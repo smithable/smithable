@@ -1,5 +1,6 @@
-// What an earlier change wrote beside the managed files (managed.ts), when it is undone: its
-// pictures go back with its words, and a change of which nothing goes back says so.
+// What a change wrote beside the managed files (managed.ts): its pictures go back with its words
+// when it is undone later and come again when it is redone, and a change of which nothing goes back
+// says so.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -37,11 +38,7 @@ export function revertedPictures(
   texts: string[],
 ): { files: { path: string; bytes: Uint8Array | null }[] } | { conflict: string } {
   const files: { path: string; bytes: Uint8Array | null }[] = [];
-  const pictures = writtenBy(dir, sha).filter(
-    ({ path }) => path.startsWith(IMAGES) && path !== RECORDS && path !== CREDITS,
-  );
-  for (const { path, before, after } of pictures) {
-    const now = git(dir, ["rev-parse", "--verify", "-q", `HEAD:${path}`]).out || undefined;
+  for (const { path, now, before, after } of picturesOf(dir, sha)) {
     if (now === before) continue;
     if (now !== after) return { conflict: path };
     if (before) {
@@ -51,31 +48,77 @@ export function revertedPictures(
     } else if (!names(path).some((name) => texts.some((text) => text.includes(name))))
       files.push({ path, bytes: null });
   }
-  const read = (text: string | null): PictureRecords => {
+  if (files.length)
+    files.push(
+      ...recordsMoved(dir, sha, `${sha}^`, (key) => files.some((f) => f.path === IMAGES + key)),
+    );
+  return { files };
+}
+
+/**
+ * The pictures one undone change wrote, to be written again with it: their bytes from its own
+ * commit, and their entries in pictures.json and CREDITS.md. One that is there as the change left it
+ * is passed over; one that is there as something else since is a conflict.
+ */
+export function broughtPictures(
+  dir: string,
+  sha: string,
+): { files: { path: string; bytes: Buffer; fresh?: boolean }[] } | { conflict: string } {
+  const files: { path: string; bytes: Buffer; fresh?: boolean }[] = [];
+  for (const { path, now, before, after } of picturesOf(dir, sha)) {
+    if (!after || now === after) continue;
+    const { ok, bytes } = gitRead(dir, ["cat-file", "blob", after], LARGEST);
+    if (now !== before || !ok) return { conflict: path };
+    files.push({ path, bytes, ...(now ? {} : { fresh: true }) });
+  }
+  for (const { path, bytes } of recordsMoved(dir, `${sha}^`, sha, () => true))
+    if (bytes) files.push({ path, bytes });
+  return { files };
+}
+
+/** The pictures a change wrote, with each one's blob before it, after it and now. */
+const picturesOf = (dir: string, sha: string) =>
+  writtenBy(dir, sha)
+    .filter(({ path }) => path.startsWith(IMAGES) && path !== RECORDS && path !== CREDITS)
+    .map((file) => ({
+      ...file,
+      now: git(dir, ["rev-parse", "--verify", "-q", `HEAD:${file.path}`]).out || undefined,
+    }));
+
+/**
+ * pictures.json and CREDITS.md with the entries that are as they are at `from` made as they are at
+ * `to`; an entry that is another since stays. Nothing when no entry changes.
+ */
+function recordsMoved(
+  dir: string,
+  from: string,
+  to: string,
+  moves: (key: string) => boolean,
+): { path: string; bytes: Buffer | null }[] {
+  const read = (rev: string): PictureRecords => {
     try {
-      return JSON.parse(text ?? "{}");
+      return JSON.parse(showAt(dir, rev, RECORDS) ?? "{}");
     } catch {
       return {};
     }
   };
-  if (!files.length || !existsSync(join(dir, RECORDS))) return { files };
-  const [before, after] = [`${sha}^`, sha].map((rev) => read(showAt(dir, rev, RECORDS)));
+  const [old, next] = [read(from), read(to)];
   const records = readRecords(dir);
   const was = JSON.stringify(records);
-  for (const { path } of files) {
-    const key = path.slice(IMAGES.length);
-    if (!isDeepStrictEqual(records[key], after?.[key])) continue;
-    const old = before?.[key];
-    if (old) records[key] = old;
+  for (const key of Object.keys({ ...old, ...next }).filter(moves)) {
+    if (!isDeepStrictEqual(records[key], old[key])) continue;
+    const entry = next[key];
+    if (entry) records[key] = entry;
     else delete records[key];
   }
-  if (JSON.stringify(records) !== was) {
-    files.push({ path: RECORDS, bytes: Buffer.from(recordsText(records)) });
-    const credits = creditsText(records);
-    if (credits || existsSync(join(dir, CREDITS)))
-      files.push({ path: CREDITS, bytes: credits ? Buffer.from(credits) : null });
-  }
-  return { files };
+  if (JSON.stringify(records) === was) return [];
+  const credits = creditsText(records);
+  return [
+    { path: RECORDS, bytes: Buffer.from(recordsText(records)) },
+    ...(credits || existsSync(join(dir, CREDITS))
+      ? [{ path: CREDITS, bytes: credits ? Buffer.from(credits) : null }]
+      : []),
+  ];
 }
 
 /** The names a text may have a picture by: a smaller copy (hero-640.webp) goes with its whole one. */
