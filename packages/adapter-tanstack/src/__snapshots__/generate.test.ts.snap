@@ -139472,8 +139472,8 @@ describe("Message", () => {
 describe("the assignToMe action", () => {
   test("admin", async () => {
     const viewer = signedIn("admin");
-    const others = insertSupportCase(stranger.id, {"assignee":"not ME()"});
-    const own = insertSupportCase(viewer.id, {"assignee":"not ME()"});
+    const others = insertSupportCase(stranger.id, { "assigneeId": stranger.id });
+    const own = insertSupportCase(viewer.id, { "assigneeId": stranger.id });
     expect({
       others: await can(() => runAssignToMe(viewer, others.id)),
       own: await can(() => runAssignToMe(viewer, own.id)),
@@ -139482,8 +139482,8 @@ describe("the assignToMe action", () => {
 
   test("agent", async () => {
     const viewer = signedIn("agent");
-    const others = insertSupportCase(stranger.id, {"assignee":"not ME()"});
-    const own = insertSupportCase(viewer.id, {"assignee":"not ME()"});
+    const others = insertSupportCase(stranger.id, { "assigneeId": stranger.id });
+    const own = insertSupportCase(viewer.id, { "assigneeId": stranger.id });
     expect({
       others: await can(() => runAssignToMe(viewer, others.id)),
       own: await can(() => runAssignToMe(viewer, own.id)),
@@ -139492,7 +139492,7 @@ describe("the assignToMe action", () => {
 
   test("a visitor who has not signed in", async () => {
     const viewer = null;
-    const others = insertSupportCase(stranger.id, {"assignee":"not ME()"});
+    const others = insertSupportCase(stranger.id, { "assigneeId": stranger.id });
     const othersBefore = JSON.stringify(db.select().from(schema.supportCases).where(eq(schema.supportCases.id, others.id)).get());
     expect({
       others: await can(() => runAssignToMe(viewer, others.id)),
@@ -147572,7 +147572,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/db/index.ts": "5d7dbd46 kit",
   "src/db/schema.ts": "f7e7e706 generated",
   "src/db/seed.ts": "59920618 generated",
-  "src/generated/access.test.ts": "2aada3aa generated",
+  "src/generated/access.test.ts": "c9ec934e generated",
   "src/generated/actions/assign-to-me.server.ts": "53216508 generated",
   "src/generated/actions/assign-to-me.ts": "7f1c30db generated",
   "src/generated/actions/assign-to.server.ts": "8962ad88 generated",
