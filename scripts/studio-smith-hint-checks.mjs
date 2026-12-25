@@ -39,10 +39,17 @@ const hint = (page) => page.getByRole("button", { name: TEXT, exact: true });
 const stored = (page) =>
   page.evaluate((prefix) => Object.keys(localStorage).filter((k) => k.startsWith(prefix)), KEY);
 
+// The title is read again until he is folded: a Smith that opens just after one read is folded too.
 async function fold(page) {
-  if ((await face(page).getAttribute("title")) === "Hide Smith") await face(page).click();
-  await page.waitForFunction(() =>
-    document.querySelector('button.smith-chip[aria-pressed][title="Show Smith"]'),
+  await page.waitForFunction(
+    () => {
+      const chip = document.querySelector("button.smith-chip[aria-pressed]");
+      if (chip?.title === "Hide Smith") chip.click();
+      return chip?.title === "Show Smith";
+    },
+    null,
+    // Apart enough that one click has changed the title before it is read again.
+    { polling: 250 },
   );
 }
 
