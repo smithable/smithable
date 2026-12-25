@@ -59,7 +59,7 @@ export function SplitButton({
       }
       await onDone(id);
     } catch (error) {
-      setFailure(refusalText(error, w.somethingWentWrong));
+      setFailure(refusalText(error, w.somethingWentWrong, { changes: true }));
     }
     setBusy(false);
   };

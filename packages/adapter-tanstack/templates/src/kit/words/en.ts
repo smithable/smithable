@@ -595,6 +595,7 @@ export const w = {
   trashOf: (plural: string) => `${plural} in the trash`,
   trashView: "Trash",
   tryAgain: "Something went wrong. Please try again.",
+  answerLost: "No answer came, so it may have gone through. Look before you try again.",
   tryItAs: "Try it as",
   undoIt: "Undo",
   useAnotherAddress: "Use another address",

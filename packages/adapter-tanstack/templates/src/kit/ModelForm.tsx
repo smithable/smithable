@@ -848,7 +848,12 @@ function LeaveDialog({ onStay, onLeave }: { onStay: () => void; onLeave: () => v
 
 /** Explains server errors (refusal.ts): a unique field taken, a record in use, a booking full. */
 function failureMessage(ui: ModelUi, error: unknown, timeZone?: string): string {
-  return refusalText(error, w.tryAgain, { label: ui.label, fields: ui.fields, timeZone });
+  return refusalText(error, w.tryAgain, {
+    label: ui.label,
+    fields: ui.fields,
+    timeZone,
+    changes: true,
+  });
 }
 
 /** Form inputs for a record being edited, or for a new one: defaults, including formula defaults. */

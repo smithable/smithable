@@ -211,3 +211,33 @@ test("closesChanges: an update by grant is held to the fields its contract names
   expect(server).toContain('id, contracted("Appointment", "update", values), undefined');
   expect(server).toContain('{ action: "tidy", writes: { Appointment: ["barberId"] } }');
 });
+
+test("an appointment that comes back or moves with a merge finds its time free, whatever the hours are now", () => {
+  const appointment = generate(
+    `${SPEC.replace(/ {2}(Appointment|Barber):\n/g, "$&    trash: true\n")}actions:
+  joinBarbers: { merge: Barber }
+`,
+  );
+  const data = appointment("src/generated/appointment.server.ts") as string;
+  expect(data).toContain(
+    "function checkTime(tx: Tx, row: Record<string, unknown>, except?: number, was = false) {",
+  );
+  expect(data).toContain("fitsTime(was ? ANY_TIME : SCHEDULE,");
+  expect(data).toContain("checkTime(tx, values, id, true);");
+  expect(data).toContain("appointmentData.checkPlace(tx, row.id);");
+  expect(data).toContain('import { now } from "#/kit/now";');
+  expect(appointment("src/generated/actions/join-barbers.server.ts")).toContain(
+    'if (m.model === "Appointment" && m.key === "barberId") appointmentData.checkPlace(tx, m.id);',
+  );
+  // The undo of a merge too, on the other module, imported once.
+  const barber = appointment("src/generated/barber.server.ts") as string;
+  expect(barber).toContain('if (d.model === "Appointment") appointmentData.checkPlace(tx, d.id);');
+  expect(barber.match(/^import .*\bappointmentData\b/gm)).toHaveLength(1);
+  expect(appointment("src/generated/access.test.ts")).toContain(
+    'expect(() => appointmentData.restore(signedIn("admin"), [trashed.id])).toThrow(/^not-free:/);',
+  );
+  // At a time that is not over, or it would come back unasked.
+  expect(appointment("src/generated/access.test.ts")).toContain('instantOf("2099-01-');
+  // Without either, the check is as it was.
+  expect(file("src/generated/appointment.server.ts")).not.toMatch(/checkPlace|ANY_TIME/);
+});
