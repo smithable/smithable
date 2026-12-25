@@ -1,5 +1,5 @@
 import { modelAccess, pageAccess } from "./access.js";
-import type { OperationResult, ProjectFiles } from "./apply.js";
+import { type OperationResult, type ProjectFiles, specBefore } from "./apply.js";
 import { type AuthIR, validateAuth } from "./auth.js";
 import { textHash } from "./hash.js";
 import type { SpecIR } from "./ir.js";
@@ -7,7 +7,6 @@ import type { KeptResult } from "./kept-check.js";
 import { keptConsequences, namesAfter } from "./kept-rules.js";
 import { slotName } from "./media.js";
 import type { Effect, OperationArgs } from "./operation.js";
-import { validateSpec } from "./spec.js";
 import { visitorWarnings } from "./visitor-warnings.js";
 
 /**
@@ -357,10 +356,7 @@ interface Read {
 }
 
 function specOf(files: ProjectFiles): Read | undefined {
-  const ir = validateSpec(
-    { path: "smithable.yml", text: files.spec },
-    files.plugins ? { plugins: files.plugins } : {},
-  ).ir;
+  const ir = specBefore(files, files.plugins ? { plugins: files.plugins } : {})?.ir;
   if (!ir) return undefined;
   if (files.auth === undefined) return { ir, visitors: [] };
   const { auth, diagnostics } = validateAuth({ path: "smithable.auth.yml", text: files.auth }, ir);

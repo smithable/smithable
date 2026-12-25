@@ -32,6 +32,12 @@ export interface NameReference {
 /** For text that YAML split: a ", " inside { … } or a ": " anywhere starts a new entry. */
 const QUOTE_HINT = `A ", " inside { … } or a ": " inside a text starts a new entry: put the whole text in quotes.`;
 
+/**
+ * The code of a name that is refused while what it names is still in the parsed spec: with only
+ * these errors the spec reads as a whole (ValidateResult.readable).
+ */
+export const TAKEN_NAME = "taken-name";
+
 export class ParseContext {
   readonly diagnostics: Diagnostic[] = [];
   private readonly symbols = new Map<SymbolKind, Set<string>>();

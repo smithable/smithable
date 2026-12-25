@@ -1,3 +1,4 @@
+import { LineCounter, parseDocument } from "yaml";
 import { validateAuth } from "./auth.js";
 import { COMPANIONS } from "./companion.js";
 import { type Language, validateContent } from "./content.js";
@@ -27,7 +28,7 @@ import { formulaExampleOperations } from "./sections/formula-example-operations.
 import { ruleOperations } from "./sections/rule-operations.js";
 import { specOperations } from "./sections/spec-operations.js";
 import { renamedPath, writtenOf } from "./sections/written-code.js";
-import { SECTIONS, validateSpec } from "./spec.js";
+import { SECTIONS, type ValidateOptions, validateSpec } from "./spec.js";
 import { didYouMean } from "./suggest.js";
 import { type ThemeIR, themeNamed, themeNames } from "./theme.js";
 import { sectionImages, validateUx } from "./ux.js";
@@ -48,6 +49,11 @@ export const OPERATIONS: readonly AnyOperation[] = [
 
 export interface ProjectFiles {
   spec: string;
+  /**
+   * The newest smithable.yml of the project's history without errors, given by the host when the
+   * one it has now has some: what editSpec's mend of it is compared with (specBefore).
+   */
+  lastValid?: string;
   /** smithable.content.yml, when the project has one. */
   content?: string;
   /** smithable.auth.yml; without it, role names in the spec are not checked. */
@@ -251,7 +257,7 @@ export function applyOperations(
     own ||= result.destructive && !result.mediaOnly;
   }
   // Over the whole batch: a file one step takes out and a later one puts back elsewhere lost nothing.
-  const read = (text?: string) => (text ? new YamlEditor(text).get([]) : undefined);
+  const read = (text?: string) => (text && !torn(text) ? new YamlEditor(text).get([]) : undefined);
   const lost = lostMedia(read(files.content), read(current.content));
   const destructive = own || lost.length > 0;
   return {
@@ -273,9 +279,13 @@ export function applyOperation(
 ): OperationResult {
   const asked = requestedOperation(files, name, args);
   if ("ok" in asked) return asked;
-  const before = readSpec(files);
+  // The text as it was asked, also when the edit turned out to be a rename.
+  const before = readSpec(files, replacesSpec(name, args) ? (args.text as string) : undefined);
   if ("ok" in before) return before;
-  const opened = openEditors(files);
+  const replaced = asked.op.name === "editSpec" && !asked.args.path ? asked.args.file : undefined;
+  const unread = tornFile(files, replaced);
+  if (unread) return unread;
+  const opened = openEditors(files, before.text, replaced as string | undefined);
   const run = runOperation(asked.op, asked.args, files, opened, before);
   if ("ok" in run) return run;
   const after = checkSpec(asked.name, files, opened.editors, before, run);
@@ -283,17 +293,17 @@ export function applyOperation(
   const explained = (refused: Refusal): Refusal => {
     const { spec, auth } = opened.editors;
     const edited = { spec: spec.text, ...(auth ? { auth: auth.text } : {}) };
-    const used = kindsStillUsed({ text: files.spec, ir: before.ir }, edited, before.options);
+    const used = kindsStillUsed({ text: before.text, ir: before.ir }, edited, before.options);
     return used ? { ...refused, diagnostics: used } : refused;
   };
   if ("ok" in after) return explained(after);
-  const checked = checkCompanions(asked.name, files, opened, after.ir);
+  const checked = checkCompanions(asked.name, files, opened, before.ir, after.ir);
   if ("ok" in checked) return explained(checked);
   const misplaced = checkCutouts(asked.name, opened.editors, after.ir, checked.known);
   if (misplaced) return misplaced;
-  const translations = checkTranslations(asked.name, opened, after.ir);
+  const translations = checkTranslations(asked.name, files, opened, before.ir, after.ir);
   if ("ok" in translations) return translations;
-  return changeResult(asked, files, opened, before.ir, after.ir, run, checked, translations.texts);
+  return changeResult(asked, files, opened, before, after.ir, run, checked, translations.texts);
 }
 
 type Refusal = Extract<OperationResult, { ok: false }>;
@@ -307,6 +317,20 @@ const fail = (message: string, diagnostics: Diagnostic[] = []): Refusal => ({
 const roleNames = (text: string) =>
   validateAuth({ path: "smithable.auth.yml", text }).auth?.roles.map((r) => r.name);
 
+/**
+ * The rename operation a new text of smithable.yml is, if it is one (edit-rename.ts): only where
+ * the project's own says what it holds, since the rename looks the old name up there.
+ */
+export function editRename(files: ProjectFiles, text: string) {
+  const rename = editAsRename(files.spec, text);
+  if (!rename) return undefined;
+  const { ir, readable } = validateSpec(
+    { path: "smithable.yml", text: files.spec },
+    files.plugins ? { plugins: files.plugins } : {},
+  );
+  return (ir ?? readable) && rename;
+}
+
 /** The operation the name and arguments ask for, its arguments checked. */
 function requestedOperation(files: ProjectFiles, name: string, args: OperationArgs) {
   // A model may send anything as the name: say so, so a retry can mend it.
@@ -319,7 +343,7 @@ function requestedOperation(files: ProjectFiles, name: string, args: OperationAr
     typeof args.text === "string" &&
     (args.file === undefined || args.file === "smithable.yml")
   ) {
-    const rename = editAsRename(files.spec, args.text);
+    const rename = editRename(files, args.text);
     if (rename) {
       name = rename.op;
       args = rename.args;
@@ -337,14 +361,56 @@ function requestedOperation(files: ProjectFiles, name: string, args: OperationAr
   return { op, name, args };
 }
 
-/** The spec as it is before the operation, which must be valid. */
-function readSpec(files: ProjectFiles) {
+/**
+ * The spec a change is compared with. The project's own; when it has errors, what it says all the
+ * same if only names are refused (an app from before the rule), or else the newest one without
+ * errors. Nothing when there is none: what a mend takes away is then not known.
+ */
+export function specBefore(files: ProjectFiles, options: ValidateOptions = {}) {
+  const read = (text: string) => {
+    const { ir, readable, ...rest } = validateSpec({ path: "smithable.yml", text }, options);
+    const found = ir ?? readable;
+    return found && { ...rest, ir: found, text };
+  };
+  return read(files.spec) ?? (files.lastValid === undefined ? undefined : read(files.lastValid));
+}
+
+/** Whether an operation gives smithable.yml anew, as a whole: the one that may mend a broken one. */
+const replacesSpec = (name: string, args: OperationArgs) =>
+  name === "editSpec" &&
+  typeof args.text === "string" &&
+  args.path === undefined &&
+  (args.file === undefined || args.file === "smithable.yml");
+
+/**
+ * The spec as it is before the operation, which must be valid. Only its own replacement may come
+ * over one with errors (`mend`, the new text): the new one is checked whole like any other.
+ */
+function readSpec(files: ProjectFiles, mend?: string) {
   const roles = files.auth === undefined ? undefined : roleNames(files.auth);
   const options = {
     ...(roles ? { roles } : {}),
     ...(files.plugins ? { plugins: files.plugins } : {}),
   };
   const before = validateSpec({ path: "smithable.yml", text: files.spec }, options);
+  if (!before.ir && mend !== undefined) {
+    const known = specBefore(files, options);
+    // With nothing to compare with, the new text stands for both; its errors are said if it has any.
+    const base = known ?? specBefore({ spec: mend }, options);
+    if (base)
+      return {
+        ...base,
+        written: writtenSpec(base.ir, base.added),
+        roles,
+        options,
+        broken: true as const,
+        ...(known ? {} : { unknown: true as const }),
+      };
+    return fail(
+      "The new smithable.yml still has errors.",
+      validateSpec({ path: "smithable.yml", text: mend }, options).diagnostics,
+    );
+  }
   if (!before.ir)
     return fail(
       "smithable.yml has errors; fix them before applying operations.",
@@ -352,6 +418,7 @@ function readSpec(files: ProjectFiles) {
     );
   return {
     ir: before.ir,
+    text: files.spec,
     added: before.added,
     written: writtenSpec(before.ir, before.added),
     references: before.references,
@@ -360,8 +427,11 @@ function readSpec(files: ProjectFiles) {
   };
 }
 
-/** What the operation edits, and what it adds or takes away. */
-function openEditors(files: ProjectFiles) {
+/**
+ * What the operation edits, and what it adds or takes away; `spec` as it is compared with. A file
+ * whose YAML cannot be read has no editor, unless the operation gives it anew (`replaced`).
+ */
+function openEditors(files: ProjectFiles, spec: string, replaced?: string) {
   // Each companion gets an editor: its file, or a new one if it may be created.
   const start = (key: (typeof COMPANIONS)[number]["key"], empty?: string) => files[key] ?? empty;
   const added: { theme: ThemeIR; text: string; path?: string }[] = [];
@@ -398,17 +468,50 @@ function openEditors(files: ProjectFiles) {
   const editors = {
     ...(files.written ? { written: files.written } : {}),
     ...(files.plugins ? { plugins: files.plugins } : {}),
-    spec: new YamlEditor(files.spec),
+    spec: new YamlEditor(spec),
     themes,
     translations,
     ...Object.fromEntries(
       COMPANIONS.flatMap((c) => {
-        const text = start(c.key, c.empty);
+        const text = c.file === replaced && torn(files[c.key]) ? "" : start(c.key, c.empty);
         return text === undefined ? [] : [[c.key, new YamlEditor(text)]];
       }),
     ),
   } as Editors;
   return { editors, added, translated, removedLanguages };
+}
+
+/** What is wrong with a text's YAML, if anything. */
+const torn = (text: string | undefined) =>
+  text === undefined ? undefined : parseDocument(text).errors[0];
+
+/** Refuses a change while the YAML of another of the project's files cannot be read. */
+function tornFile(files: ProjectFiles, replaced: unknown): Refusal | undefined {
+  const others: [string, string | undefined][] = [
+    ...COMPANIONS.map((c): [string, string | undefined] => [c.file, files[c.key]]),
+    ...Object.entries(files.translations ?? {}).map(([l, t]): [string, string] => [
+      translationPath(l),
+      t,
+    ]),
+  ];
+  for (const [file, text] of others) {
+    const error = file === replaced ? undefined : torn(text);
+    if (!error) continue;
+    const at = new LineCounter();
+    parseDocument(text as string, { lineCounter: at });
+    const { line, col } = at.linePos(error.pos[0]);
+    return fail(`${file} had errors before this change; fix them first.`, [
+      {
+        severity: "error",
+        code: "yaml-syntax",
+        message: error.message.split("\n")[0] as string,
+        file,
+        line,
+        column: col,
+      },
+    ]);
+  }
+  return undefined;
 }
 
 type Before = Exclude<ReturnType<typeof readSpec>, Refusal>;
@@ -474,7 +577,7 @@ function runOperation(
     }
     // A kept picture is kept as the picture it was: whatever operation put another file in its
     // place, the owner is asked again (picture-kinds.md §6). Here, so no operation has to remember.
-    if (editors.content && files.content !== undefined) {
+    if (editors.content && files.content !== undefined && !torn(files.content)) {
       const was = new YamlEditor(files.content).get([]);
       forgetKept(was, editors.content);
       lost.push(...lostMedia(was, editors.content.get([])));
@@ -503,7 +606,13 @@ function checkSpec(
     { path: "smithable.yml", text: editors.spec.text },
     { ...before.options, ...(rolesAfter ? { roles: rolesAfter } : {}) },
   );
-  if (!after.ir) return fail(`${name} would make smithable.yml invalid.`, after.diagnostics);
+  if (!after.ir)
+    return fail(
+      "broken" in before
+        ? "The new smithable.yml still has errors."
+        : `${name} would make smithable.yml invalid.`,
+      after.diagnostics,
+    );
   const refusal = pluginStorageRefusal(
     name,
     followedPlugins,
@@ -525,11 +634,26 @@ function checkSpec(
   return { ir: after.ir };
 }
 
+/**
+ * Refuses a file with problems. Those it had before the change are not the change's doing: when it
+ * has no other, that is said; else only the new ones are shown.
+ */
+function refuseFile(name: string, file: string, problems: Diagnostic[], was: () => Diagnostic[]) {
+  const errors = (found: Diagnostic[]) => found.filter((d) => d.severity === "error");
+  const old = new Set(errors(was()).map((d) => d.message));
+  const fresh = errors(problems).filter((d) => !old.has(d.message));
+  if (!old.size) return fail(`${name} would make ${file} invalid.`, problems);
+  return fresh.length
+    ? fail(`${name} would make ${file} invalid.`, fresh)
+    : fail(`${file} had errors before this change; fix them first.`, errors(problems));
+}
+
 /** Checks the companion files to write; also gives the project's files with the added themes. */
 function checkCompanions(
   name: string,
   files: ProjectFiles,
   { editors, added }: Opened,
+  before: Before["ir"],
   ir: Before["ir"],
 ) {
   // A companion file is written (and so checked) if the project has one or the operation
@@ -558,7 +682,11 @@ function checkCompanions(
       ...(editors.auth ? { auth: editors.auth.text } : {}),
       ...written,
     });
-    if (hasErrors(problems)) return fail(`${name} would make ${c.file} invalid.`, problems);
+    if (hasErrors(problems))
+      return refuseFile(name, c.file, problems, () => {
+        const text = files[c.key];
+        return text === undefined ? [] : c.check(text, before, files);
+      });
     written[c.key] = editor.text;
   }
   return { known, written };
@@ -600,7 +728,13 @@ function checkCutouts(
 }
 
 /** Checks the language files and gives their texts. */
-function checkTranslations(name: string, { editors, translated }: Opened, ir: Before["ir"]) {
+function checkTranslations(
+  name: string,
+  files: ProjectFiles,
+  { editors, translated }: Opened,
+  before: Before["ir"],
+  ir: Before["ir"],
+) {
   // Each language file against the content file as it is now: the same keys, texts only.
   const contentNow = translated.size
     ? validateContent({ path: "smithable.content.yml", text: editors.content?.text ?? "" }, ir)
@@ -614,7 +748,19 @@ function checkTranslations(name: string, { editors, translated }: Opened, ir: Be
         language: language as Language,
       }).diagnostics;
       if (hasErrors(problems))
-        return fail(`${name} would make ${translationPath(language)} invalid.`, problems);
+        return refuseFile(name, translationPath(language), problems, () => {
+          const text = files.translations?.[language];
+          const of = validateContent(
+            { path: "smithable.content.yml", text: files.content ?? "" },
+            before,
+          ).content;
+          return text === undefined || !of
+            ? []
+            : validateContent({ path: translationPath(language), text }, before, {
+                of,
+                language: language as Language,
+              }).diagnostics;
+        });
     }
     texts[language] = editor.text;
   }
@@ -626,14 +772,16 @@ function changeResult(
   { op, args }: { op: AnyOperation; args: OperationArgs },
   files: ProjectFiles,
   { editors, added, translated, removedLanguages }: Opened,
-  before: Before["ir"],
+  before: Before,
   after: Before["ir"],
   { effects, notes, lost }: Run,
   { known, written }: Exclude<ReturnType<typeof checkCompanions>, Refusal>,
   translationsNow: Record<string, string>,
 ): OperationResult {
   // The operation's own loss, apart from the stored files: the person is told of both.
-  const own = op.destructive(args, before, after) || losesCode(effects);
+  // Compared with nothing, a mend may lose anything: the person is asked.
+  const unknown = "unknown" in before;
+  const own = unknown || op.destructive(args, before.ir, after) || losesCode(effects);
   return {
     ok: true,
     files: {
@@ -657,7 +805,10 @@ function changeResult(
     added: added.map((a) => ({ path: a.path ?? `themes/${a.theme.name}.yml`, text: a.text })),
     removed: [...removedLanguages].map(translationPath),
     description: [
-      op.describe(args, before),
+      op.describe(args, before.ir),
+      ...(unknown
+        ? ["the smithable.yml before it cannot be read, so what this takes away is not known"]
+        : []),
       ...notes,
       ...lost.map((slot) => `loses the stored file of ${slotName(slot)}`),
     ].join("; "),
