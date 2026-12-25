@@ -9,6 +9,16 @@ export function placeholdersOf(text: string): string[] {
   return [...text.matchAll(/\{([^{}]+)\}/g)].map((m) => (m[1] ?? "").trim());
 }
 
+/** The text with its placeholders renamed, those `rename` answers for; the rest as written. */
+export const renamePlaceholders = (
+  text: string,
+  rename: (path: string) => string | undefined,
+): string =>
+  text.replace(/\{([^{}]+)\}/g, (as, path: string) => {
+    const to = rename(path.trim());
+    return to === undefined ? as : `{${to}}`;
+  });
+
 /**
  * Fills `{path}` placeholders from `values` (a map or a function of the path); a value that is
  * missing renders as nothing. `oneLine` (a mail's subject) turns a newline in a value into a space.

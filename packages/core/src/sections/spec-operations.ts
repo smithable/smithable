@@ -19,12 +19,15 @@ const readSpec = (text: string, plugins?: SpecPlugin[]): SpecIR | undefined =>
 /**
  * What the edited spec does to the records, as the effects its own operations would give: a field
  * gone (removeField), a stored one of another type or with other choices (changeField), a trash
- * turned off (setTrash); and a model gone. So the same questions and refusals follow, and the same
- * files.
+ * turned off (setTrash); a model gone; and an outgoing message gone (removeOutgoing). So the same
+ * questions and refusals follow, and the same files.
  */
 function editEffects(before: SpecIR, after: SpecIR | undefined): Effect[] {
   if (!after) return [];
-  return before.models.flatMap((model): Effect[] => {
+  const messages = before.outgoing
+    .filter((o) => !after.outgoing.some((x) => x.name === o.name))
+    .map((o): Effect => ({ kind: "remove-outgoing", outgoing: o.name }));
+  const records = before.models.flatMap((model): Effect[] => {
     const now = after.models.find((m) => m.name === model.name);
     const fields = model.fields.flatMap((f): Effect[] => {
       const names = { model: model.name, field: f.name };
@@ -45,17 +48,18 @@ function editEffects(before: SpecIR, after: SpecIR | undefined): Effect[] {
       ? [...fields, { kind: "remove-trash", model: model.name }]
       : fields;
   });
+  return [...records, ...messages];
 }
 
 /**
- * Whether an edit loses data: any of those effects, but a change of choices within the type and
- * the end of a field no column holds (a formula, a list of others).
+ * Whether an edit loses data: any of those effects, but a change of choices within the type, the
+ * end of a field no column holds (a formula, a list of others) and the end of a message.
  */
 const losesData = (before: SpecIR, after: SpecIR | undefined): boolean =>
   editEffects(before, after).some((e) =>
     e.kind === "change-field"
       ? convertsField(e, before, after)
-      : !(e.kind === "remove-field" && e.storage === "none"),
+      : e.kind !== "remove-outgoing" && !(e.kind === "remove-field" && e.storage === "none"),
   );
 
 /** The files an edited text may replace, by the editor that holds each. */
