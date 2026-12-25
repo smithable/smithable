@@ -128,9 +128,9 @@ lint() {
   fi
   # T5033: three tests of the scripts and hooks took an hour of a loaded machine, merge-green's alone longer
   # than all the rest of lint. A change that touches nothing they drive leaves them to CI. Deleted files count.
-  # T5676: Studio's walk, the checks the walks import and the fixtures are none of theirs; any other script, a new
-  # one too, runs them.
-  outside='^scripts/(fixtures/.*|test-studio[a-z-]*\.mjs|test-public-look\.mjs|[a-z-]+-checks\.mjs)$'
+  # T5676: Studio's walks with their studio-*-checks.mjs and the fixtures are none of theirs; any other script, a
+  # new one too, runs them.
+  outside='^scripts/(fixtures/.*|test-studio(-look)?\.mjs|test-public-look\.mjs|studio-[a-z-]+-checks\.mjs)$'
   if changed=$(changed_files) &&
     ! grep -vE "$outside" <<<"$changed" |
       grep -E '^(scripts|\.github|\.githooks)/|^(package\.json|pnpm-lock\.yaml|packages/core/src/schema\.test\.ts)$' >/dev/null; then

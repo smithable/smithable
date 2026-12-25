@@ -646,7 +646,7 @@ test("lint runs the slow tests of the scripts only for a change to scripts, work
     assert.equal(r.status, 0, r.err);
     return r.calls.find((c) => c.startsWith("ran "));
   };
-  // Studio's walk, the walks' checks and the fixtures are none of what the three drive (T5676).
+  // Studio's walk, its checks and the fixtures are none of what the three drive (T5676).
   for (const changed of [
     "packages/cli/src/thing.ts",
     "scripts/test-studio.mjs",
@@ -657,6 +657,8 @@ test("lint runs the slow tests of the scripts only for a change to scripts, work
   for (const changed of [
     "scripts/thing.sh",
     "scripts/new-thing.mjs",
+    "scripts/release-checks.mjs",
+    "scripts/test-studio-helper.mjs",
     "scripts/merge-green.sh",
     "scripts/verify.test.mjs",
     ".github/workflows/x.yml",
