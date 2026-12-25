@@ -354,14 +354,15 @@ test("no MCP client takes a file as the owner's own, nor brings one back by an u
   expect(JSON.stringify([tools, mcp.getInstructions()])).not.toMatch(
     /smithable own|custom-code\.json/,
   );
-  const undo = async () => {
-    const result = await mcp.callTool({ name: "smithable_undo", arguments: {} });
+  const undo = async (args = {}) => {
+    const result = await mcp.callTool({ name: "smithable_undo", arguments: args });
     return (result.content as { text: string }[])[0]?.text ?? "";
   };
   expect((await own(dir, MERGE, "--yes")).code).toBe(0);
   expect((await own(dir, MERGE, "--back")).code).toBe(0);
   const start = head(dir);
   expect(await undo()).toContain("only the owner undoes that");
+  expect(await undo({ confirm: true })).toContain("only the owner undoes that");
   expect(head(dir)).toBe(start);
   expect(ownFiles(dir)).toEqual([]);
   // Nor two at once, where the first takes back the change above it.

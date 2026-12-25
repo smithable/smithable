@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import type { OperationArgs } from "@smithable/core";
+import { type OperationArgs, validateAuth, validateSpec } from "@smithable/core";
 import { expect, test, vi } from "vitest";
 import { CUSTOM_CODE } from "./custom-code.js";
 import { generate } from "./generate.js";
@@ -12,6 +12,7 @@ import { mcpServer } from "./mcp.js";
 import { runOperation } from "./op.js";
 import type { OpFlags } from "./op-flags.js";
 import { redo } from "./redo.js";
+import { projectIndex, RULE_BASELINE, recordRules } from "./rules.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 import { undoLatest } from "./undo.js";
@@ -131,6 +132,27 @@ test("an agent and Studio are asked the same, and go on with the confirmation", 
   await app.generates();
 });
 
+test("an agent is told no custom code is affected only where that was looked for", async () => {
+  const app = await project();
+  const [near, far] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "test", version: "0" });
+  await Promise.all([mcpServer(app.dir).connect(far), client.connect(near)]);
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const result = await client.callTool({ name, arguments: args });
+    const says = (result.content as { text: string }[])[0]?.text ?? "";
+    expect(result.isError, says).toBe(false);
+    return says;
+  };
+  const none = "No custom code is affected.";
+  const renamed = { model: "Customer", from: "notes", to: "remarks" };
+  expect(await call("smithable_rename_field", renamed)).toContain(none);
+  // Nothing is looked up for these.
+  const model = { from: "FollowUp", to: "Reminder" };
+  expect(await call("smithable_rename_model", model)).not.toMatch(/custom code/i);
+  const field = { model: "Customer", field: "linkedin", type: "url" };
+  expect(await call("smithable_add_field", field)).not.toMatch(/custom code/i);
+});
+
 test("confirmed, its files go in the same change, which undo and redo take as one", async () => {
   const app = await project();
   const original = app.read(code);
@@ -236,6 +258,93 @@ test("what the code had from outside the surface before moves with it; the owner
   expect(own.said.stderr).toContain(`smithable own --back ${now}`);
   expect(app.has(now)).toBe(true);
   expect(git(app.dir, ["status", "--short"]).out).toBe("");
+});
+
+test("a rule's recorded text follows a rename, so a later change of the rule is noticed", async () => {
+  const app = await project();
+  const done = async (name: string, args: OperationArgs) => {
+    const { code, said } = await app.op(name, args);
+    expect(code, said.stderr).toBe(0);
+  };
+  const recorded = () => Object.keys(JSON.parse(app.read(RULE_BASELINE)));
+  const status = () => {
+    const ir = validateSpec({ path: "smithable.yml", text: app.read("smithable.yml") }).ir;
+    if (!ir) throw new Error("smithable.yml has errors");
+    const text = app.read("smithable.auth.yml");
+    const { auth } = validateAuth({ path: "smithable.auth.yml", text }, ir);
+    if (!auth) throw new Error("smithable.auth.yml has errors");
+    return projectIndex(app.dir, ir, auth)
+      .concepts.find((c) => c.concept === "action:planCalls")
+      ?.rules.find((r) => r.id === "planCalls.spread")?.status;
+  };
+  await done("setRuleId", { concept: "action:scheduleFollowUps", number: "1", id: "spread" });
+  app.write(code, `// implements rule scheduleFollowUps.spread\n${app.read(code)}`);
+  const before = app.read(RULE_BASELINE);
+
+  await done("renameAction", { from: "scheduleFollowUps", to: "planCalls" });
+  expect(recorded()).toEqual(["planCalls.spread"]);
+  expect(status()).toBe("untested");
+  await app.generates();
+  await done("editSpec", {
+    file: "smithable.yml",
+    path: ["actions", "planCalls", "rules", 0, "rule"],
+    value: "The first note is due tomorrow.",
+  });
+  expect(status()).toBe("changed");
+
+  expect(await undoLatest(app.dir, captureIo())).toBe(0);
+  expect(await undoLatest(app.dir, captureIo())).toBe(0);
+  expect(app.read(RULE_BASELINE)).toBe(before);
+});
+
+test("each kind of rename takes its own rules' records, one after the other, and no other's", () => {
+  const dir = tempDir("smithable-rule-records-");
+  const spec = (query: string) => {
+    const text = `smithable: 0.1
+app: { name: Shop }
+models:
+  Client:
+    rules: [{ id: known, rule: A client is known. }]
+    fields:
+      name: string!
+      mobile: { type: string, rules: [{ id: reachable, rule: It is answered. }] }
+queries:
+  ${query}: { custom: true, returns: "Client[]", rules: [{ id: recent, rule: This year only. }] }
+pages:
+  late: { crud: Client, rules: [{ id: recent, rule: Shown first. }] }
+`;
+    const { ir, diagnostics } = validateSpec({ path: "smithable.yml", text });
+    if (!ir) throw new Error(JSON.stringify(diagnostics));
+    return ir;
+  };
+  const recorded = () => JSON.parse(readFileSync(join(dir, RULE_BASELINE), "utf8"));
+  const identified = (rule: string) => ({ kind: "rule-identified", rule, text: rule }) as const;
+  recordRules(
+    dir,
+    ["Customer.known", "Customer.phone.reachable", "CustomerNote.kept", "late.recent"].map(
+      identified,
+    ),
+    spec("late"),
+  );
+  const was = recorded();
+  recordRules(
+    dir,
+    [
+      { kind: "rename-field", model: "Customer", from: "phone", to: "mobile", storage: "value" },
+      { kind: "rename-model", from: "Customer", to: "Client" },
+      { kind: "rename-query", from: "late", to: "slow" },
+      { kind: "rename-query", from: "slow", to: "overdue" },
+    ],
+    spec("overdue"),
+  );
+  expect(recorded()).toEqual({
+    "Client.known": was["Customer.known"],
+    "Client.mobile.reachable": was["Customer.phone.reachable"],
+    "CustomerNote.kept": was["CustomerNote.kept"],
+    // The page of the query's old name has the same id: its record stays.
+    "late.recent": was["late.recent"],
+    "overdue.recent": was["late.recent"],
+  });
 });
 
 test("only the name itself changes in the code: not a member, a key, a word or another module's", () => {

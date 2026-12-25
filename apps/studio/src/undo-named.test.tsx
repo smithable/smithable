@@ -170,3 +170,17 @@ test("a refused redo says its whole reason, in plain words (T5157)", async () =>
     text: "smithable.yml changed outside Studio. This would take those edits along, so it waits until they are saved as a change or put back.",
   });
 });
+
+test("a refused rename of an action or a query says the operation's own text", async () => {
+  const s = studio(project(A));
+  const refusals = [
+    'Query name "at risk" must start with a lowercase letter and use only letters and digits, like "churnRisk".',
+    'smithable.auth.yml names the action "merge" under roles.staff.actions, and a rename does not change who may run what. Take it out there first, rename it, then name "join" there.',
+  ];
+  for (const op of ["renameAction", "renameQuery"])
+    for (const text of refusals) {
+      vi.mocked(api.operation).mockResolvedValue({ ok: false, output: `${text}\n` });
+      expect(await s.changes.run(op, { from: "merge", to: "join" })).toBe(false);
+      expect(s.messages.at(-1)).toMatchObject({ ok: false, text });
+    }
+});

@@ -125,8 +125,8 @@ function tools(dir: string): Tool[] {
             if (r.verification) result.verification = r.verification;
           },
         });
-        // An action or a query removed or renamed says itself what became of its code.
-        if (code === 0 && !/^(?:remove|rename)(?:Action|Query)$/.test(op.name)) {
+        // Said only when it was looked for: silence is not "none".
+        if (code === 0 && users) {
           io.out(
             users.length
               ? `Custom code that uses the changed field may need updating: ${users.join(", ")}. Run smithable_test.\n`
@@ -260,9 +260,21 @@ function tools(dir: string): Tool[] {
     },
     {
       name: "smithable_undo",
-      description: "Undoes the last operation: the spec, the code and the development database.",
-      inputSchema: noInput,
-      run: (_, io) => undoLatest(dir, io, { refuses: refusedForOwn }),
+      description:
+        "Undoes the last operation: the spec, the code and the development database. An undo that would lose records or values is refused until confirmed.",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          confirm: {
+            type: "boolean",
+            description:
+              "Only after the user agreed: confirms an undo that loses records or values, when a first call said so.",
+          },
+        },
+      },
+      run: ({ confirm }, io) =>
+        undoLatest(dir, io, { yes: confirm === true, mcp: true, refuses: refusedForOwn }),
     },
     {
       name: "smithable_apply_version",
@@ -307,16 +319,14 @@ const BREAKING: Record<string, (args: OperationArgs) => string> = {
   changeField: (a) => `field:${a.model}.${a.field}`,
 };
 
-/** Custom files that use what a breaking operation changes; none for other operations. */
-function customUsers(dir: string, operation: string, args: OperationArgs): string[] {
+/** Custom files that use what a breaking operation changes; undefined when it was not looked for. */
+function customUsers(dir: string, operation: string, args: OperationArgs): string[] | undefined {
   const concept = BREAKING[operation]?.(args);
-  if (!concept) return [];
+  if (!concept) return undefined;
   const { ir, auth } = loadSpec(dir, { out: () => {}, err: () => {} });
-  if (!ir || !auth) return [];
+  if (!ir || !auth) return undefined;
   const info = projectIndex(dir, ir, auth).concepts.find((c) => c.concept === concept);
-  return (info?.files ?? [])
-    .filter((f) => f.role === "uses" || f.role === "implements")
-    .map((f) => f.path);
+  return info?.files.filter((f) => f.role === "uses" || f.role === "implements").map((f) => f.path);
 }
 
 /** `smithable mcp`: an MCP server on stdin/stdout for the project in `dir` (ARCHITECTURE §9.6). */

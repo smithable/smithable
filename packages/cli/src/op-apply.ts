@@ -82,7 +82,7 @@ import { currentHashes, placedRealistic, placeStyle, reseedPictures } from "./pi
 import { loadPlugins } from "./plugins.js";
 import { projectRevision, sourceDigests } from "./project-revision.js";
 import { ProjectWrites } from "./project-writes.js";
-import { RULE_BASELINE, recordRule } from "./rules.js";
+import { RULE_BASELINE, recordRules } from "./rules.js";
 import { runtimeContinues, runtimeMatches, runtimePreflight } from "./runtime-preflight.js";
 import { themeTransaction } from "./theme-transaction.js";
 import { changeTree, type TreeChange } from "./tree-files.js";
@@ -921,7 +921,7 @@ export async function applyAndCheckpoint(
     lap("data and type check");
 
     const finishRules = writes?.watch(() => [join(dir, RULE_BASELINE)]);
-    for (const effect of result.effects) followLast(dir, effect);
+    followLast(dir, result.effects, after);
     finishRules?.();
     // A sample user who is gone is signed out of the preview with the change that removed them.
     if (auth && files.people !== result.files.people) {
@@ -1027,14 +1027,20 @@ export async function applyAndCheckpoint(
   }
 }
 
+/** The last of what a change's effects ask of this host. */
+function followLast(dir: string, effects: readonly Effect[], after: SpecIR): void {
+  recordRules(dir, effects, after);
+  for (const effect of effects) accountedFor(effect);
+}
+
 /**
- * The last of what a change's effects ask of this host, and the one place that names every kind:
- * a new one does not compile until it is here, followed or among those that need nothing.
+ * The one place that names every kind of effect: a new one does not compile until it is here,
+ * with where it is followed or among those that need nothing.
  */
-function followLast(dir: string, effect: Effect): void {
+function accountedFor(effect: Effect): void {
   switch (effect.kind) {
+    // The recorded texts (recordRules), once for all of a change's effects.
     case "rule-identified":
-      recordRule(dir, effect.rule, effect.text);
       return;
     // Followed by name in applyAndCheckpoint, which refuses or prepares them before the first write.
     case "import-records":
