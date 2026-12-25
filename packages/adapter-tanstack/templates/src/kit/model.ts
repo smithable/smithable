@@ -46,6 +46,8 @@ export interface FieldUi {
   /** Bounds for numbers (a slider or stepper needs them). */
   min?: number;
   max?: number;
+  /** A date-time's earliest moment (an ISO time), where the browser's picker starts. */
+  earliest?: string;
   /** How the field is entered, when the ux file chose one (docs/design/look.md §1.1). */
   control?: "slider" | "stepper" | "radio" | "select" | "combobox" | "textarea" | "switch";
   /** Filled by the app (its default, an action, code): the form never shows it (record-rules.md §1). */
@@ -122,6 +124,11 @@ export interface ModelUi {
   compute?: (row: Record<string, unknown>) => Record<string, unknown>;
   /** Values suggested for a new record, computed from the values entered so far. */
   defaults?: Record<string, (row: Record<string, unknown>) => unknown>;
+  /** What to ask before these values are saved (over the record as it was), or nothing to ask. */
+  asks?: (
+    values: Record<string, unknown>,
+    before?: Record<string, unknown>,
+  ) => Promise<string | undefined>;
 }
 
 /** A stored field: also how to read it from a record, typed where its model is generated. */

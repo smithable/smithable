@@ -402,12 +402,12 @@ function LandingLayoutView({
   link?: LandingLink;
   /**
    * The header's look: it stays at the top as the page scrolls unless
-   * scrolling; over the hero, on the hero's own wash (dark or brand) or its field until the hero
+   * scrolling; over the hero, on the hero's own wash (dark, brand or paper) or its field until the hero
    * has passed; compact on scroll, drawn in to a smaller card once the page has left its top.
    */
   header?: {
     position?: "sticky" | "scrolling";
-    over?: "dark" | "brand" | "field";
+    over?: "dark" | "brand" | "paper" | "field";
     compact?: "scroll";
     /** Its material, a header look by name (src/looks.css): a bar of glass. */
     look?: string;
@@ -749,7 +749,7 @@ function LandingLayoutView({
                   clear
                     ? over === "dark"
                       ? "border-transparent bg-transparent text-white"
-                      : over === "field"
+                      : over === "field" || over === "paper"
                         ? "border-transparent bg-transparent"
                         : "border-transparent bg-transparent text-primary-foreground dark:text-foreground"
                     : "bg-card",
@@ -766,7 +766,9 @@ function LandingLayoutView({
                 "pointer-events-none absolute inset-0 -z-10 bg-linear-to-b max-lg:-bottom-8 max-lg:via-[3.5rem] transition-opacity duration-(--motion-slow) ease-(--motion-ease)",
                 over === "dark"
                   ? "from-black/60 to-transparent max-lg:from-black/65 max-lg:via-black/65"
-                  : "from-primary to-primary/0 max-lg:via-primary dark:from-(--cover-wash,var(--background)) dark:to-transparent dark:max-lg:via-(--cover-wash,var(--background))",
+                  : over === "paper"
+                    ? "-bottom-8 from-(--paper) via-(--paper) via-[calc(100%_-_2rem)] max-lg:via-[calc(100%_-_2rem)] to-transparent [--paper:color-mix(in_oklab,var(--background)_calc(var(--paper-strength,1)*100%),transparent)]"
+                    : "from-primary to-primary/0 max-lg:via-primary dark:from-(--cover-wash,var(--background)) dark:to-transparent dark:max-lg:via-(--cover-wash,var(--background))",
                 clear ? "opacity-100" : "opacity-0",
               )}
             />
@@ -789,7 +791,7 @@ function LandingLayoutView({
               <SiteMenu
                 menu={barMenu}
                 grouped={grouped}
-                onField={over === "field" && clear}
+                onField={(over === "field" || over === "paper") && clear}
                 onHero={Boolean(over) && clear}
                 tight={tight}
               />
@@ -808,6 +810,7 @@ function LandingLayoutView({
                     // On the hero's wash the button keeps only its outline, in the wash's text color.
                     clear &&
                       over !== "field" &&
+                      over !== "paper" &&
                       (over === "dark"
                         ? "border-white/70 bg-transparent! text-white! hover:bg-white/10!"
                         : "border-primary-foreground/70 bg-transparent! text-primary-foreground! hover:bg-primary-foreground/10! dark:border-foreground/70 dark:text-foreground! dark:hover:bg-foreground/10!"),
@@ -1108,26 +1111,31 @@ type Banded = {
  * pale picture. Its strength under the text is what the text's color needs over a white or a black
  * picture (4.5:1): the dark wash is 72% black; the brand's is the primary moved away from the
  * text's color, as strong as the theme's text needs (--wash-strength in its css, core's
- * brandWashStrength).
+ * brandWashStrength); paper is the page's background, as strong as the page's text needs
+ * (--paper-strength, core's paperWashStrength).
  */
 const HERO_WASH =
   "absolute inset-x-0 bottom-0 -z-10 lg:top-0 [--wash-x0:calc(100%_-_var(--text-top))] lg:[--wash-x0:var(--text-end)] [--text-end:max(45rem,calc(50%_-_var(--landing-width)/2_+_45rem))] [--wash-dir:to_top] lg:[--wash-dir:to_right] lg:rtl:[--wash-dir:to_left]";
 /**
- * Up to lg the brand's wash hides the picture behind the text, so the text leaves it room above:
+ * Up to lg the brand's wash and paper hide the picture behind the text, so it has room above:
  * the wash's side of that room (--text-top) and the text's, the same distance. The picture is
  * drawn in that room and a little more (under the wash's fade), not across the whole hero, so
  * that the room shows the picture scaled to cover it, and not only the top of a taller crop. In a
  * hero as high as the window (height full) the text stands lower than the top, the room above it
  * is larger and the picture stays across the whole hero.
  */
-const BRAND_ROOM = {
+const WASH_ROOM = {
   wash: "top-0 [--text-top:13rem] sm:[--text-top:17rem]",
   text: "max-lg:pt-52 sm:max-lg:pt-68",
   image:
     "[[data-height=auto]_&]:max-lg:bottom-auto [[data-height=auto]_&]:max-lg:h-64 [[data-height=auto]_&]:sm:max-lg:h-84",
 };
+/** Up to lg a picture under paper fades out at its foot; from there on its wash does it (styles.css). */
+const PAPER_FOOT = "max-lg:[mask-image:linear-gradient(to_top,transparent,black_6rem)]";
 const WASH_TEXT = {
   dark: "text-white [&_p]:text-white/90",
+  // The page's own text, buttons and links; the quiet lines take its full color.
+  paper: "text-foreground [&_p]:text-current",
   brand:
     "text-primary-foreground [&_a]:bg-background [&_a]:text-foreground [&_a:hover]:bg-background/90 [&_p]:text-current dark:text-foreground dark:[&_a]:bg-primary dark:[&_a]:text-primary-foreground dark:[&_a:hover]:bg-primary-hover",
 };
@@ -1385,10 +1393,11 @@ function HeroView({
    */
   layout?: "split" | "centered" | "plain" | "cover" | "photo" | "inset" | "stage" | "tiles";
   /**
-   * A cover or photo hero's wash: brand (the primary, the cover's own) or dark (a scrim, the
-   * photo's own); each layout keeps its size and takes the other's wash (look-gap §4).
+   * A cover or photo hero's wash: brand (the primary, the cover's own), dark (a scrim, the
+   * photo's own) or paper (the page's background); each layout keeps its size and takes the wash
+   * it is given (look-gap §4).
    */
-  overlay?: "brand" | "dark";
+  overlay?: "brand" | "dark" | "paper";
   /** A plain hero's field behind the text, a field look by name (src/looks.css), or none. */
   field?: string;
   /** A stage hero's preview card's look, a cards look by name (src/looks.css), or none. */
@@ -1435,6 +1444,8 @@ function HeroView({
   // Over a picture across the width: the brand's wash (the cover's own) or a dark scrim (the
   // photo's own); each layout keeps its size and takes the wash it is given (look-gap §4).
   const wash = overlay ?? (layout === "cover" ? "brand" : "dark");
+  // Up to lg the brand's and paper clear above the text only, and need room there.
+  const roomy = wash !== "dark";
   const crop = [focal && MEDIA_FOCAL[focal], phoneFocal && PHONE_FOCAL[phoneFocal]];
   const after = useId();
   // A link to where the next section starts, so it works by keyboard and without JavaScript.
@@ -1487,8 +1498,8 @@ function HeroView({
   const markGives = film && "not-print:[&:has(video[data-playing])>:last-child]:hidden";
   const across = film?.(false);
   // Where the picture is shown clear, for its mark: past a dark wash something of it is seen at
-  // every width; the brand's is whole, so above the text up to lg and beside it from there.
-  const clear = wash === "brand" && layout !== "tiles" ? "top" : "always";
+  // every width; the others are whole, so above the text up to lg and beside it from there.
+  const clear = roomy && layout !== "tiles" ? "top" : "always";
   // Over the wash; it gives way to the film's own while the film plays.
   const heroMark = image && (
     <HeroMark
@@ -1500,7 +1511,7 @@ function HeroView({
   );
   // On a field or the brand's wash the small text needs all of its colour to read.
   const onBrand = ((shown === "cover" || shown === "photo") && wash === "brand") || washed;
-  const quiet = !onField && !onBrand;
+  const quiet = !onField && !onBrand && !((shown === "cover" || shown === "photo") && roomy);
   // The second button: an outline one, in the hero's own text color on a picture or a wash.
   const second = secondLink && (
     <Link
@@ -1652,7 +1663,8 @@ function HeroView({
             fetchPriority="high"
             className={cn(
               "absolute inset-0 -z-10 size-full object-cover",
-              wash === "brand" && BRAND_ROOM.image,
+              roomy && WASH_ROOM.image,
+              wash === "paper" && PAPER_FOOT,
               ...crop,
             )}
           />
@@ -1665,14 +1677,14 @@ function HeroView({
               data-wash={wash}
               className={cn(
                 "max-lg:-bottom-[100svh]",
-                wash === "brand" ? BRAND_ROOM.wash : "top-0 [--text-top:6rem] sm:[--text-top:8rem]",
+                roomy ? WASH_ROOM.wash : "top-0 [--text-top:6rem] sm:[--text-top:8rem]",
                 HERO_WASH,
               )}
             />
             <div
               className={cn(
                 "mx-auto max-w-(--landing-width) px-5 py-24 sm:py-32 [&>*]:max-w-2xl",
-                wash === "brand" && BRAND_ROOM.text,
+                roomy && WASH_ROOM.text,
                 WASH_TEXT[wash],
                 shortcutList && "pb-28 sm:pb-36",
               )}
@@ -1826,7 +1838,8 @@ function HeroView({
           fetchPriority="high"
           className={cn(
             "absolute inset-0 -z-10 size-full object-cover",
-            wash === "brand" && BRAND_ROOM.image,
+            roomy && WASH_ROOM.image,
+            wash === "paper" && PAPER_FOOT,
             ...crop,
           )}
         />
@@ -1837,22 +1850,29 @@ function HeroView({
             aria-hidden
             data-wash={wash}
             className={cn(
-              wash === "brand"
-                ? BRAND_ROOM.wash
-                : "-top-14 [--text-top:6rem] sm:[--text-top:9.5rem]",
+              roomy ? WASH_ROOM.wash : "-top-14 [--text-top:6rem] sm:[--text-top:9.5rem]",
               HERO_WASH,
             )}
           />
           <div
             className={cn(
               "mx-auto w-full max-w-(--landing-width) px-5 py-10 sm:py-24 [&>*]:max-w-2xl",
-              wash === "brand" && BRAND_ROOM.text,
+              roomy && WASH_ROOM.text,
               WASH_TEXT[wash],
               shortcutList && "pb-28 sm:pb-36",
             )}
           >
             {text}
-            {!shortcutList && cue && <div className="mt-8 text-white/80 sm:mt-12">{cue}</div>}
+            {!shortcutList && cue && (
+              <div
+                className={cn(
+                  "mt-8 sm:mt-12",
+                  wash === "paper" ? "[&_a]:text-foreground" : "text-white/80",
+                )}
+              >
+                {cue}
+              </div>
+            )}
             {!shortcutList && end}
           </div>
         </div>

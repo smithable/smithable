@@ -255,6 +255,7 @@ export const w = {
     times
       ? `That time is not free. Free that day: ${times}.`
       : "That time is not free, and that day has no other.",
+  timePassed: "That time has passed. Choose a later one.",
   notInCalendar:
     "This is not on the calendar shown, or you cannot see it. Close this and choose another.",
   tooLateToCancel: "It is too late to cancel here: contact us to change it.",
@@ -640,6 +641,12 @@ export const w = {
   saveChanges: "Save changes",
   /** The question before saving a change that mails people (a session moved). */
   saveTheChange: "Save the change?",
+  saveAnyway: "Save it anyway?",
+  bookedUnder: (n: number) =>
+    n === 1
+      ? "1 booking lies in this time. It stays as it is until you change it."
+      : `${n} bookings lie in this time. They stay as they are until you change them.`,
+  comesAfter: (later: string, earlier: string) => `${later} must come after ${earlier}.`,
   /** Who a change tells: one mail per record of the list, and how many ("each of its bookings (3)"). */
   eachIsTold: (n: number, label: string) =>
     `The change is mailed to each of its ${label.toLowerCase()} (${n}).`,
@@ -1122,6 +1129,9 @@ export const w = {
   orderPlaced: (number: string) => `Order ${number} is in.`,
   orderClosed: (opens?: string) => (opens ? `Closed, opens ${opens}` : "Closed"),
   orderSoldOut: (label: string) => `Sold out: ${label}`,
+  orderEarliest: (time: string) => `The earliest time is ${time}.`,
+  orderOutsideHours: "We are closed then. Choose a time when we are open.",
+  orderGone: "Something you chose is no longer offered. Look through your order and send it again.",
   orderEmpty: "Nothing chosen yet.",
   /** Payments (payments.md §3.4, §4.2). */
   payAmount: (amount: string) => `Pay ${amount}`,
@@ -1177,6 +1187,8 @@ export const w = {
     `More than one of them has its own ${label.toLowerCase()}, and there can be only one: keep one first.`,
   mergeMayNotChange: (plural: string) =>
     `Some ${plural.toLowerCase()} that refer to it are not yours to change, so nothing was merged.`,
+  mergeOverlaps: (n: number) =>
+    `${n} ${n === 1 ? "booking" : "bookings"} would lie over time that is already taken there. Move ${n === 1 ? "it" : "them"} first.`,
   /** "Arctic Outdoor Co keeps its values; 3 orders move to it, and Arctic Outdoor goes to the trash." */
   mergeSentence: (
     kept: string,

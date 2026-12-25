@@ -5241,6 +5241,7 @@ exports[`valid specs > ../../../examples/kiosk/smithable.yml 1`] = `
         ],
         "available": "available",
         "from": "Dish",
+        "group": "section",
         "hours": {
           "fri": [
             [
@@ -5289,6 +5290,7 @@ exports[`valid specs > ../../../examples/kiosk/smithable.yml 1`] = `
         "price": "price",
         "quantity": "quantity",
         "unitPrice": "unitPrice",
+        "wanted": "wanted",
       },
       "route": "/",
       "sections": [
@@ -10619,7 +10621,6 @@ exports[`valid specs > ../../../examples/ultra/smithable.yml 1`] = `
         "into": "KitOrder",
         "item": "kit",
         "kind": "order",
-        "lead": 30,
         "line": "KitLine",
         "lines": "lines",
         "number": "number",

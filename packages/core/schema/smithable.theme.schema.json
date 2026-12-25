@@ -959,7 +959,8 @@
                 "overlay": {
                   "enum": [
                     "brand",
-                    "dark"
+                    "dark",
+                    "paper"
                   ]
                 },
                 "eyebrow": {

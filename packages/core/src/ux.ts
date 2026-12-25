@@ -319,8 +319,9 @@ export interface SectionLook {
   cards?: string;
   /** A hero shows the app logo in place of its visible title. */
   mark?: "title" | "logo";
-  /** A cover or photo hero's wash over its picture: the brand's, or a dark scrim (look-gap §4). */
-  overlay?: "brand" | "dark";
+  /** A cover or photo hero's wash over its picture: the brand's, a dark scrim (look-gap §4), or
+   * paper, the page's own background. */
+  overlay?: "brand" | "dark" | "paper";
   /** A hero's line over its title from the contact section: its city, or its hours' first line. */
   eyebrow?: "address" | "hours";
   /** A hero's height: only its content's, or the window's under the header (A 215). */
