@@ -134,6 +134,32 @@ test("a renamed model is followed into relations, pages, grants, texts and tones
   expect(items.files.auth).not.toMatch(/\bItem\b/);
 });
 
+test("the privacy page's line of how long a model is kept follows its name, in each language", () => {
+  const files: ProjectFiles = {
+    spec: `smithable: 0.1
+app: { name: Charity }
+models:
+  Donor: { fields: { name: string! } }
+  Gift: { fields: { name: string! } }
+pages:
+  donors: { crud: Donor }
+  privacy: { legal: privacy }
+`,
+    content: `smithableContent: 0.1
+languages: [sv]
+pages:
+  privacy: { keeps: { Donor: Seven years., Gift: One year. } }
+`,
+    translations: {
+      sv: "smithableContent: 0.1\npages:\n  privacy: { keeps: { Donor: Sju år. } }\n",
+    },
+  };
+  const result = applyOperation(files, "renameModel", { from: "Donor", to: "Giver" });
+  if (!result.ok) throw new Error(result.message);
+  expect(result.files.content).toContain("keeps: { Giver: Seven years., Gift: One year. }");
+  expect(result.files.translations?.sv).toContain("keeps: { Giver: Sju år. }");
+});
+
 test("a renamed page keeps its own route and says when its address changes", () => {
   const crm = examples.find((e) => e.name === "crm");
   if (!crm) throw new Error("no crm example");

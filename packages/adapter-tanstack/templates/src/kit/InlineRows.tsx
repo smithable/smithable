@@ -19,6 +19,7 @@ import type { RowsBeside } from "./ModelForm";
 import type { AppUi, FieldUi, Options, RecordUi, Row } from "./model";
 import { newOnce, type Once } from "./once";
 import { refusalText, wrongFields } from "./refusal";
+import { useTextApp } from "./text-zone";
 import { w } from "./words";
 
 type Inputs = Record<string, string | boolean>;
@@ -159,6 +160,7 @@ function InlineRow({
 }) {
   // The row's own: two lists on a page may show the same record, and each has an empty row.
   const id = useId();
+  const textApp = useTextApp(app);
   const start = (): Inputs =>
     Object.fromEntries(
       fields
@@ -273,7 +275,7 @@ function InlineRow({
           >
             {f.computed ? (
               row ? (
-                formatValue(f, row[f.name], app)
+                formatValue(f, row[f.name], textApp)
               ) : (
                 ""
               )
@@ -297,7 +299,7 @@ function InlineRow({
                 />
               </>
             ) : row ? (
-              formatValue(f, displayValue(f as never, row), app)
+              formatValue(f, displayValue(f as never, row), textApp)
             ) : (
               ""
             )}

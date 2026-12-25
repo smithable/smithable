@@ -14,6 +14,7 @@ vi.mock("react", () => ({
   createContext: (value: unknown) => ({ value }),
   useState: (initial?: unknown) => [initial, () => {}],
   useRef: (current: unknown) => ({ current }),
+  useSyncExternalStore: (_: unknown, now: () => unknown) => now(),
   useEffect: () => {},
 }));
 const element = (type: unknown, props: Props) => ({ type, props });

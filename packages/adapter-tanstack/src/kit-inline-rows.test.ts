@@ -28,6 +28,7 @@ vi.mock("react", () => {
   return {
     useState,
     useRef: (initial: unknown) => useState(() => ({ current: initial }))[0],
+    useSyncExternalStore: (_: unknown, now: () => unknown) => now(),
     useId: () => `${hooks.at}#${hooks.cursor++}`,
     // Run once: what a row or a form does when it is first shown.
     useEffect: (effect: () => unknown) => void useState(effect),
