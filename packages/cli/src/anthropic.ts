@@ -1,5 +1,5 @@
 import { appendFileSync } from "node:fs";
-import { CutOffAnswerError, type Provider } from "@smithable/ai";
+import { CutOffAnswerError, DeclinedAnswerError, modelCall, type Provider } from "@smithable/ai";
 
 /**
  * Anthropic's list prices per million tokens for its own API (platform.claude.com, 2026-10-26),
@@ -17,7 +17,8 @@ const PRICES: [RegExp, { input: number; output: number; write: number; read: num
  * first cannot do or whose answer fails the checks goes to the next, as the hosted service does),
  * with the key in ANTHROPIC_API_KEY. The answer's schema is the structured output; the system text
  * is marked for prompt caching, since it is the same in every call. Thinking is the model's own
- * default, as the hosted service sends it.
+ * default, as the hosted service sends it. Time limits and second tries are every provider's
+ * (`modelCall`).
  */
 export function anthropic(
   model: string,
@@ -33,89 +34,96 @@ export function anthropic(
     model,
     price: price ? { input: price.input, output: price.output } : { input: 0, output: 0 },
     currency: "USD",
-    async complete({ system, user, schema, maxOutputTokens }) {
-      const post = (format: boolean) =>
-        fetch(url, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "x-api-key": key,
-            "anthropic-version": "2023-06-01",
-          },
-          body: JSON.stringify({
-            model,
-            max_tokens: maxOutputTokens ?? 16000,
-            system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
-            messages: [{ role: "user", content: user }],
-            ...(format
-              ? { output_config: { format: { type: "json_schema", schema: closed(schema) } } }
-              : {}),
-          }),
-        });
-      // A schema structured output cannot hold (a map of any keys) is not sent: the JSON the prompt
-      // asks for, without a request the API is known to refuse first (T1597). Any other refusal
-      // of the schema still has the request sent again without it.
-      const format = takesSchema(schema);
-      let response = await post(format);
-      if (
-        format &&
-        response.status === 400 &&
-        /output_config|json_schema|additionalProperties/.test(await response.clone().text())
-      )
-        response = await post(false);
-      const body = (await response.json().catch(() => ({}))) as {
-        content?: { type?: string; text?: string }[];
-        stop_reason?: string;
-        error?: { message?: string };
-        usage?: {
-          input_tokens?: number;
-          output_tokens?: number;
-          cache_read_input_tokens?: number;
-          cache_creation_input_tokens?: number;
+    complete: ({ system, user, schema, maxOutputTokens, beforeRetry }) =>
+      modelCall({ name: "Anthropic's API", tier: "frontier", model, beforeRetry }, async (call) => {
+        const post = (format: boolean) =>
+          call.fetch(url, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "x-api-key": key,
+              "anthropic-version": "2023-06-01",
+            },
+            body: JSON.stringify({
+              model,
+              max_tokens: maxOutputTokens ?? 16000,
+              system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
+              messages: [{ role: "user", content: user }],
+              ...(format
+                ? { output_config: { format: { type: "json_schema", schema: closed(schema) } } }
+                : {}),
+            }),
+          });
+        // A schema structured output cannot hold (a map of any keys) is not sent: the JSON the prompt
+        // asks for, without a request the API is known to refuse first (T1597). Any other refusal
+        // of the schema still has the request sent again without it.
+        const format = takesSchema(schema);
+        let response = await post(format);
+        if (
+          format &&
+          response.status === 400 &&
+          /output_config|json_schema|additionalProperties/.test(await response.clone().text())
+        ) {
+          await response.body?.cancel().catch(() => {});
+          response = await post(false);
+        }
+        // Read before it is parsed: an answer stopped on its clock is a timeout, never an empty one.
+        const body = parsed(await response.text()) as {
+          content?: { type?: string; text?: string }[];
+          stop_reason?: string;
+          error?: { message?: string };
+          usage?: {
+            input_tokens?: number;
+            output_tokens?: number;
+            cache_read_input_tokens?: number;
+            cache_creation_input_tokens?: number;
+          };
         };
-      };
-      if (!response.ok)
-        throw new Error(
-          `Anthropic's API answered ${response.status}: ${body.error?.message ?? ""}`,
-        );
-      if (body.stop_reason === "refusal") throw new Error("The model declined the request.");
-      const u = body.usage ?? {};
-      const fresh = u.input_tokens ?? 0;
-      const read = u.cache_read_input_tokens ?? 0;
-      const write = u.cache_creation_input_tokens ?? 0;
-      const output = u.output_tokens ?? 0;
-      // The bench's record of each call's tokens by kind (SMITHABLE_USAGE_LOG=<file>).
-      if (usageLog)
-        appendFileSync(usageLog, `${JSON.stringify({ model, fresh, read, write, output })}\n`);
-      const completion = {
-        // Without structured output a model may still fence its JSON (```json … ```): the JSON alone.
-        text: unfenced(
-          (body.content ?? [])
-            .filter((c) => c.type === "text")
-            .map((c) => c.text ?? "")
-            .join(""),
-        ),
-        model,
-        inputTokens: fresh + read + write,
-        outputTokens: output,
-        ...(price
-          ? {
-              cost: {
-                amount:
-                  (fresh * price.input +
-                    write * price.write +
-                    read * price.read +
-                    output * price.output) /
-                  1_000_000,
-                currency: "USD" as const,
-              },
-            }
-          : {}),
-      };
-      if (body.stop_reason === "max_tokens" || body.stop_reason === "model_context_window_exceeded")
-        throw new CutOffAnswerError(completion);
-      return completion;
-    },
+        if (!response.ok)
+          throw new Error(
+            `Anthropic's API answered ${response.status}: ${body.error?.message ?? ""}`,
+          );
+        const u = body.usage ?? {};
+        const fresh = u.input_tokens ?? 0;
+        const read = u.cache_read_input_tokens ?? 0;
+        const write = u.cache_creation_input_tokens ?? 0;
+        const output = u.output_tokens ?? 0;
+        // The bench's record of each call's tokens by kind (SMITHABLE_USAGE_LOG=<file>).
+        if (usageLog)
+          appendFileSync(usageLog, `${JSON.stringify({ model, fresh, read, write, output })}\n`);
+        const completion = {
+          // Without structured output a model may still fence its JSON (```json … ```): the JSON alone.
+          text: unfenced(
+            (body.content ?? [])
+              .filter((c) => c.type === "text")
+              .map((c) => c.text ?? "")
+              .join(""),
+          ),
+          model,
+          inputTokens: fresh + read + write,
+          outputTokens: output,
+          ...(price
+            ? {
+                cost: {
+                  amount:
+                    (fresh * price.input +
+                      write * price.write +
+                      read * price.read +
+                      output * price.output) /
+                    1_000_000,
+                  currency: "USD" as const,
+                },
+              }
+            : {}),
+        };
+        if (body.stop_reason === "refusal") throw new DeclinedAnswerError(completion);
+        if (
+          body.stop_reason === "max_tokens" ||
+          body.stop_reason === "model_context_window_exceeded"
+        )
+          throw new CutOffAnswerError(completion);
+        return completion;
+      }),
   };
 }
 
@@ -209,6 +217,15 @@ const SCHEMAS = new Set([
   "oneOf",
   "allOf",
 ]);
+
+/** A response's JSON, or nothing of it when it is not JSON (a proxy's error page). */
+function parsed(text: string): object {
+  try {
+    return JSON.parse(text) ?? {};
+  } catch {
+    return {};
+  }
+}
 
 /** A JSON answer without the Markdown fence a model may put around it. */
 export const unfenced = (text: string): string =>

@@ -11,6 +11,7 @@ import {
   readBoolean,
   readNameList,
   readString,
+  TAKEN_NAME,
 } from "./context.js";
 import { type Diagnostic, hasErrors } from "./diagnostics.js";
 import {
@@ -28,7 +29,13 @@ export type { Condition } from "./ir.js";
 
 import { article, capitalize, plural } from "./naming.js";
 import { pageModel, patternInfo } from "./patterns.js";
-import { FIELD_NAME_PATTERN, nameRule } from "./sections/names.js";
+import {
+  FIELD_NAME_PATTERN,
+  nameRule,
+  OWN_COLUMNS,
+  ownFieldProblem,
+  ownModelProblem,
+} from "./sections/names.js";
 import { didYouMean } from "./suggest.js";
 import { visitorChoiceReads } from "./visitor-choices.js";
 
@@ -443,6 +450,20 @@ export function validateAuth(
     );
   }
   if (auth.signIn !== "none") {
+    // What the app has only with sign-in, or with the assistant, takes a few names of its own.
+    const names = (ir?.models ?? []).map((m) => m.name);
+    for (const model of ir?.models ?? []) {
+      const fields = model.fields.map((f) => f.name);
+      for (const problem of [
+        ownModelProblem(model.name, "signIn", names),
+        ...(auth.assistant ? [ownModelProblem(model.name, "assistant", names)] : []),
+        ...Object.keys(OWN_COLUMNS.owner)
+          .filter((f) => fields.includes(f))
+          .map((f) => ownFieldProblem(f, model, fields, true))
+          .map((p) => p && `${model.name}: ${p}`),
+      ])
+        if (problem) ctx.error(signIn?.keyNode ?? root, TAKEN_NAME, problem);
+    }
     // Invited people and administrators only, and no administrator: nobody could ever sign in.
     if (!auth.signIn.selfSignUp && auth.admins.length === 0)
       ctx.warning(

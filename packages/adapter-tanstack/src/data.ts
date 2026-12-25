@@ -9,6 +9,7 @@ import {
   defaultColumns,
   emptyUx,
   type FieldIR,
+  fieldsUsed,
   type GroupEdge,
   humanize,
   isFile,
@@ -99,6 +100,7 @@ import {
   shownTitleKey,
   sqlText,
   storedFields,
+  storedLiteral,
   type Texts,
   tableRef,
   templateText,
@@ -722,14 +724,26 @@ export function dataModule(
   const formulas = hasFormulas(model);
   // Each field with a formula default, filled by checkCreate when the values leave it out, one
   // after another so a default that reads another (dueOn from issuedOn) sees it filled.
-  const formulaDefaults = defaultOrder(
-    model.fields.filter((f) => f.defaultFormula && !f.formula),
-  ).map((f) => {
+  const defaulted = model.fields.filter((f) => f.defaultFormula && !f.formula);
+  const worked = defaultOrder(defaulted).map((f) => {
     // NOW() is an ISO text; a datetime column is written from a Date, as a form or an import gives it.
     const value = `${defaultsName(model)}.${f.name}(values)`;
     const instant = f.type.kind === "scalar" && f.type.name === "datetime";
     return `  if (values.${dataKey(f)} === undefined) values.${dataKey(f)} = ${instant ? `new Date(${value})` : value};`;
   });
+  // Before them, the plain defaults that they read.
+  const theyRead = new Set(
+    defaulted.flatMap((f) => (f.defaultFormula ? fieldsUsed(f.defaultFormula) : [])),
+  );
+  const formulaDefaults = [
+    ...model.fields
+      .filter((f) => f.default !== undefined && theyRead.has(f.name))
+      .map(
+        (f) =>
+          `  if (values.${dataKey(f)} === undefined) values.${dataKey(f)} = ${storedLiteral(f, f.default)};`,
+      ),
+    ...worked,
+  ];
   const signedIn = hasSignIn(auth);
   const owner = ownerKey(model);
   // A data page lists the model's newest records only: its list takes a limit.
@@ -1055,11 +1069,6 @@ export function dataModule(
           ]
         : [],
     );
-  // A choice the request leaves out has its default, as the database gives it.
-  const choiceDefaults = model.fields
-    .filter((f) => f.type.kind === "choice" && typeof f.default === "string")
-    .map((f) => `${f.name}: ${JSON.stringify(f.default)}, `)
-    .join("");
   const ruled = locks.length > 0 || needs("next").length > 0;
   // A condition naming a computed field (record-rules.md §5) reads the record as the page loads
   // it, its formulas worked out: the stored row has none.
@@ -1069,6 +1078,22 @@ export function dataModule(
       (c) => c && Object.keys(c).some((k) => formulaNames.has(k)),
     ),
   );
+  // A value the request leaves out has its default, as the database gives it: each choice's, and
+  // what the rules and the time it takes read.
+  const readsDefault = new Set([
+    ...model.fields.flatMap((f) =>
+      f.requiredWhen ? [f.name, ...Object.keys(f.requiredWhen)] : [],
+    ),
+    ...(occ ? movingKeys(occ) : []),
+  ]);
+  const defaults = model.fields
+    .filter(
+      (f) =>
+        f.default !== undefined &&
+        (f.type.kind === "choice" || namesComputed || readsDefault.has(f.name)),
+    )
+    .map((f) => `${f.name}: ${storedLiteral(f, f.default)}, `)
+    .join("");
   const loadComputed =
     ruled && namesComputed
       ? `    const loaded: Record<string, unknown> = ${n.data}.getIn(db, viewer, id) ?? {};\n`
@@ -1112,6 +1137,7 @@ export function dataModule(
     tell,
     compute,
     liveList,
+    ruled: (f) => namesComputed || readsDefault.has(f.name),
   });
   const favorites = hasFavorites(model, ir, auth) ? `${n.table}Favorites` : undefined;
   // Read marks for a record whose page shows a conversation (conversation.md §2): when each person
@@ -1265,7 +1291,7 @@ ${reviewFunctions({ model, n, signedIn, appName: ir.app.name, veils, owner })}${
 ${ownedAuto ? shownToFunction({ n }) : ""}
 ${paged ? pagedConstants({ model, n, ir, t, stored }) : ""}
 ${ownersAndReferences({ model, n, signedIn, ir, t, ownerField, ownerRequired, ownerLabel, uploadFields, refs })}
-${trashing ? TRASH_CONSTANTS : ""}${refs.length || veils.length || trashing ? BY_PARTS : ""}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined, signedIn })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ closes, keeps, model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, choiceDefaults, needs, namesComputed, ruled, holds, closedCheck, capacityCheck, deadlineOf, sided })}
+${trashing ? TRASH_CONSTANTS : ""}${refs.length || veils.length || trashing ? BY_PARTS : ""}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined, signedIn })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ closes, keeps, model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, defaults, needs, namesComputed, ruled, signedIn, holds, closedCheck, capacityCheck, deadlineOf, sided })}
 ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
 ${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, args: listArguments(model, ir), ownedAuto, listWith, asListed })}${looks(ir) ? previewFunctions({ model, n, ownedAuto, veils }) : ""}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, hasOwner: signedIn, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
 ${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
@@ -2909,7 +2935,8 @@ interface CreateBlock extends DataBlock {
   occ: ReturnType<typeof occupying>;
   orderPage: PatternOf<"order"> | undefined;
   payEntry: ReturnType<typeof payToCreate>;
-  insertAudited: string;
+  /** The insert, and what it fills in itself of what the rules read, as entries of an object. */
+  insertAudited: { insert: string; filledIn: string[] };
   pointers: FieldIR[];
 }
 
@@ -2937,7 +2964,7 @@ function createFunctions(c: CreateBlock): string {
     occ,
     orderPage,
     payEntry,
-    insertAudited,
+    insertAudited: { insert, filledIn },
     pointers,
   } = c;
   const self = n.data;
@@ -2964,14 +2991,14 @@ ${
       // The checks and the insert in one transaction${capacity ? ": two people cannot both take the last place" : occ ? ": two people cannot both take the same time" : ""}.
       row = db.transaction((tx) => {
         guard?.(tx);
-        values = ${self}.checkCreate(tx, viewer, values);${
+        values = ${self}.checkCreate(tx, viewer, ${filledIn.length ? `{ ...values, ${filledIn.join(", ")} } as typeof values` : "values"});${
           model.window
             ? `
         // A show window ends after it starts (show-window.md §3).
         if (values.windowFrom && values.windowUntil && values.windowFrom.getTime() >= values.windowUntil.getTime()) throw new BadInput(w.windowOrder);`
             : ""
         }
-        ${model.window ? windowChecked(insertAudited, c) : insertAudited}
+        ${model.window ? windowChecked(insert, c) : insert}
       });
     } catch (error) {
       throw ${capacity || occ ? "error instanceof Conflict ? error : " : ""}refusal(error${pointers.length ? ", () => missingReference(values)" : ""});
@@ -3101,7 +3128,7 @@ ${loadComputed}    let changed: typeof ${n.table}.$inferSelect;
         if (shownFrom && shownUntil && shownFrom.getTime() >= shownUntil.getTime()) throw new BadInput(w.windowOrder);`
             : ""
         }
-        const after = tx.update(${n.table}).set(checked).where(eq(${n.table}.id, id)).returning().get();
+        const after = tx.update(${n.table}).set(${owned ? "checked" : "{ updatedAt: new Date(), ...checked }"}).where(eq(${n.table}.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "${model.name}", record: id, fields: before && changedFields(before, after, Object.keys(updated)${computedKeys.length ? `.filter((k) => !${literal(computedKeys)}.includes(k))` : ""}) });${queue("id", "before", "after")}${tell("what", "after", "before")}
         return after;
       });
@@ -3300,10 +3327,11 @@ interface WriteChecksBlock {
   formulaDefaults: string[];
   loadComputed: string;
   locks: string[];
-  choiceDefaults: string;
+  defaults: string;
   needs: (record: string) => string[];
   namesComputed: boolean;
   ruled: boolean;
+  signedIn: boolean;
   holds: ModelIR[];
   closedCheck: string;
   capacityCheck: (except?: string) => string;
@@ -3313,11 +3341,15 @@ interface WriteChecksBlock {
   keeps?: CapacityIR;
 }
 
+/** Values without those given as undefined: the write skips them, so the checks must too. */
+const withoutNothing = (values: string) =>
+  `Object.fromEntries(Object.entries(${values}).filter(([, v]) => v !== undefined))`;
+
 /** checkCreate and checkUpdate: what a new record and a change must pass, in their transaction. */
 function writeChecksFunction(c: WriteChecksBlock): string {
   const { model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks } =
     c;
-  const { choiceDefaults, needs, namesComputed, ruled, holds, closedCheck } = c;
+  const { defaults, needs, namesComputed, ruled, holds, closedCheck } = c;
   const { capacityCheck, deadlineOf, sided, closes, keeps } = c;
   // `was` and `next` only where a line reads them: a lock that always holds reads neither, and a
   // lock alone never reads `next` (a required field's rule does).
@@ -3326,7 +3358,7 @@ function writeChecksFunction(c: WriteChecksBlock): string {
   const updateRules = ruled
     ? `
         if (before) {
-          const given: Record<string, unknown> = updated;${readsWas ? `\n          const was: Record<string, unknown> = ${loadComputed ? "{ ...before, ...loaded }" : "before"};` : ""}${locks.length ? `\n${locks.join("\n")}` : ""}${
+          const given: Record<string, unknown> = ${withoutNothing("updated")};${readsWas ? `\n          const was: Record<string, unknown> = ${loadComputed ? "{ ...before, ...loaded }" : "before"};` : ""}${locks.length ? `\n${locks.join("\n")}` : ""}${
             needs("next").length
               ? `\n          const next: Record<string, unknown> = { ...was, ...given };${needs(
                   "next",
@@ -3338,8 +3370,9 @@ function writeChecksFunction(c: WriteChecksBlock): string {
         }`
     : "";
   // On a create the record is not stored yet: its formulas are worked out on the values given.
+  const filled = defaults ? `{ ${defaults}...${withoutNothing("values")} }` : "{ ...values }";
   const createRules = needs("next").length
-    ? `    const next: Record<string, unknown> = ${namesComputed ? `${withFormulasName(model)}({ ${choiceDefaults}...values })` : `{ ${choiceDefaults}...values }`};\n${needs(
+    ? `    const next: Record<string, unknown> = ${namesComputed ? `${withFormulasName(model)}(${filled})` : filled};\n${needs(
         "next",
       )
         .map((l) => `    ${l}\n`)
@@ -3443,18 +3476,29 @@ function writeChecksFunction(c: WriteChecksBlock): string {
   const orderLine = ir.pages.some(
     (p) => p.pattern.kind === "order" && p.pattern.line === model.name,
   );
-  const createBody = `${uploadFields.length ? "    values = checkFiles(viewer, values);\n" : ""}${refs.length ? (orderLine ? "    checkReferences(viewer, Object.fromEntries(Object.entries(values).filter(([k]) => !known.includes(k))) as typeof values);\n" : "    checkReferences(viewer, values);\n") : ""}${sideRule("values")}${createRules}${indent(`${capacityCheck()}${closedCheck}`)}${occ ? `\n    checkTime(tx, { ${choiceDefaults}...values });` : ""}`;
+  const createBody = `${uploadFields.length ? "    values = checkFiles(viewer, values);\n" : ""}${refs.length ? (orderLine ? "    checkReferences(viewer, Object.fromEntries(Object.entries(values).filter(([k]) => !known.includes(k))) as typeof values);\n" : "    checkReferences(viewer, values);\n") : ""}${sideRule("values")}${createRules}${indent(`${capacityCheck()}${closedCheck}`)}${occ ? `\n    checkTime(tx, ${filled});` : ""}`;
+  // A person's default ME(): who makes the record, however it is made. The owner is the insert's.
+  const mines = model.fields
+    .filter((f) => f.defaultMe && !(c.signedIn && model.ownedBy === f.name))
+    .map(dataKey);
   const createViewer =
-    uploadFields.length > 0 || refs.length > 0 || closedCheck !== "" || sideRule("values") !== "";
+    mines.length > 0 ||
+    uploadFields.length > 0 ||
+    refs.length > 0 ||
+    closedCheck !== "" ||
+    sideRule("values") !== "";
   const updateBody = `${closes ? closedChange(closes) : ""}${refs.length ? "    checkReferences(viewer, updated);\n" : ""}${sideRule("updated")}${holdChecks.length || capacity ? "    const values = updated;" : ""}${indent(holdChecks.join(""))}${indent(updateChecks)}${indent(updateRules)}${
     occ
       ? `
     // A change that moves the time it takes (or takes time again) is checked like a new one.
-    const moving: Record<string, unknown> = updated;
+    const moving: Record<string, unknown> = ${withoutNothing("updated")};
     if (!holdsTime(before) || ${literal(movingKeys(occ))}.some((k) => k in moving && JSON.stringify(moving[k]) !== JSON.stringify(before[k as keyof typeof before])))
-      checkTime(tx, { ...before, ...updated }, id);`
+      checkTime(tx, { ...before, ...moving }, id);`
       : ""
   }`;
+  const given = formulaDefaults.length
+    ? `withFormulaDefaults(${withoutSystem(model, "given")})`
+    : withoutSystem(model, "given");
   const updateUses = (name: string) => new RegExp(`\\b${name}\\b`).test(updateBody);
   return `
   /**
@@ -3462,8 +3506,8 @@ function writeChecksFunction(c: WriteChecksBlock): string {
    * references, its rules, its capacity and time. create() and an action that adds one call it.
    */
   checkCreate(${capacity || occ ? "tx" : "_tx"}: Tx, ${createViewer ? "viewer" : "_viewer"}: Viewer | null, given: ${n.settableValues}${orderLine ? `, ${refs.length ? "known" : "_known"}: readonly string[] = []` : ""}): ${n.settableValues} {
-    ${uploadFields.length || sideRule("values") ? "let" : "const"} values = ${formulaDefaults.length ? `withFormulaDefaults(${withoutSystem(model, "given")})` : withoutSystem(model, "given")};
-${createBody}
+    ${uploadFields.length || sideRule("values") ? "let" : "const"} values = ${mines.length ? `{ ...${given} }` : given};
+${mines.map((k) => `    if (values.${k} === undefined) values.${k} = personOf(viewer);\n`).join("")}${createBody}
     return values;
   },
 
@@ -3640,10 +3684,12 @@ interface InsertBlock extends DataBlock {
   tell: (what: string, record: string, before?: string) => string;
   compute: (expr: string) => string;
   liveList: (list: string) => string;
+  /** Whether a rule on the record, or the time it takes, reads the field. */
+  ruled: (field: FieldIR) => boolean;
 }
 
 /** The insert in create's transaction: the record, its order's lines, its audit line, its payment and who is told. */
-function insertFunction(c: InsertBlock): string {
+function insertFunction(c: InsertBlock): { insert: string; filledIn: string[] } {
   const { model, n, signedIn, ir, t, auth, orderPage, payEntry, titleKey, owner, counted } = c;
   const { mails, queue, tell, compute, liveList } = c;
   // A person's default ME(): who makes the record; a field the form shows keeps what was chosen.
@@ -3684,7 +3730,7 @@ function insertFunction(c: InsertBlock): string {
   // a choice an action sets (the record's stage) takes its default, else its first value, and a
   // person the record names (an assignee) is left empty, whatever the request sent. The owner is
   // ownerFor's, as above.
-  const visitorFixed: string[] = [];
+  const visitorFixed: { field: FieldIR; entry: string }[] = [];
   // A person the record must name cannot be left empty, and a visitor may not choose one: a
   // visitor's create of such a record is refused as not allowed, never failed by the database.
   let visitorRefused = false;
@@ -3700,10 +3746,10 @@ function insertFunction(c: InsertBlock): string {
     for (const f of storedFields(model)) {
       if (f.byApp || f.sequence || f.formula || (signedIn && model.ownedBy === f.name)) continue;
       if (stagedBy(f).length && f.type.kind === "choice")
-        visitorFixed.push(`${dataKey(f)}: ${startValue(f)}`);
+        visitorFixed.push({ field: f, entry: `${dataKey(f)}: ${startValue(f)}` });
       else if (f.type.kind === "relation" && f.type.model === USER_MODEL) {
         if (f.required) visitorRefused = true;
-        else visitorFixed.push(`${dataKey(f)}: null`);
+        else visitorFixed.push({ field: f, entry: `${dataKey(f)}: null` });
       }
     }
   // The same for a person signed in (T2470): a role that may add the record but runs none of the
@@ -3745,13 +3791,33 @@ function insertFunction(c: InsertBlock): string {
               ? ` && !(${exempt.join(" || ")})`
               : "";
         return [
-          `...(viewer && !viewer.system${exempted} ? { ${dataKey(f)}: ${startValue(f)} } : {})`,
+          {
+            field: f,
+            entry: `...(viewer && !viewer.system${exempted} ? { ${dataKey(f)}: ${startValue(f)} } : {})`,
+          },
         ];
       })
     : [];
-  const fixed = [
-    ...(visitorFixed.length ? [`...(viewer ? {} : { ${visitorFixed.join(", ")} })`] : []),
-    ...roleFixed,
+  const fixedOf = (reads: (f: FieldIR) => boolean) => {
+    const visitors = visitorFixed.filter((x) => reads(x.field)).map((x) => x.entry);
+    return [
+      ...(visitors.length ? [`...(viewer ? {} : { ${visitors.join(", ")} })`] : []),
+      ...roleFixed.filter((x) => reads(x.field)).map((x) => x.entry),
+    ];
+  };
+  const fixed = fixedOf(() => true);
+  // The same for the checks before it, of what they read.
+  const ownerField = creatorOwned(model)
+    ? undefined
+    : model.fields.find((f) => f.name === model.ownedBy);
+  const filledIn = [
+    ...model.fields
+      .filter((f) => f.defaultMe && !f.byApp && model.ownedBy !== f.name && c.ruled(f))
+      .map((f) => `${dataKey(f)}: values.${dataKey(f)} ?? personOf(viewer)`),
+    ...(signedIn && ownerField && c.ruled(ownerField)
+      ? [`${owner}: ownerFor(viewer, values.${owner})`]
+      : []),
+    ...fixedOf(c.ruled),
   ];
   const createValues = fixed.length ? `{ ...${filled}, ${fixed.join(", ")} }` : filled;
   // What the payer sees at the provider: the entry's text with the record's fields, or its title.
@@ -3773,13 +3839,14 @@ function insertFunction(c: InsertBlock): string {
           ${orderPage ? "// An order with no lines is no order: it stays held, never released at a total of zero.\n          else if (lines?.length) made.payHeldAt" : "else made.payHeldAt"} = tx.update(${n.table}).set({ payHeldAt: null }).where(eq(${n.table}.id, made.id)).returning().get().payHeldAt;
         }`
       : "";
-  return `${visitorRefused ? "if (!viewer) throw new AccessDenied(false);\n        " : ""}const made = tx.insert(${n.table}).values(${payEntry ? `{ ...${createValues}, payHeldAt: pay ? new Date() : null }` : createValues}).returning().get();${orderLines({ model, signedIn, ir, t, auth, orderPage })}
+  const insert = `${visitorRefused ? "if (!viewer) throw new AccessDenied(false);\n        " : ""}const made = tx.insert(${n.table}).values(${payEntry ? `{ ...${createValues}, payHeldAt: pay ? new Date() : null }` : createValues}).returning().get();${orderLines({ model, signedIn, ir, t, auth, orderPage })}
         audit(tx, viewer, { action: "created", model: "${model.name}", record: made.id });${queue("made.id", "undefined", "made")}${paying}${
           payEntry && mails
             ? `\n        if (!made.payHeldAt)${tell('"created"', "made").replace("\n        ", " ")}`
             : tell('"created"', "made")
         }
         return made;`;
+  return { insert, filledIn };
 }
 
 /** What the data module's imports read of the model: what the rest of the module uses. */

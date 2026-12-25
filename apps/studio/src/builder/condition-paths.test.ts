@@ -17,12 +17,12 @@ models:
       derived: { type: string, formula: name }
       derivedText: { type: text, formula: name }
       derivedBool: { type: bool, formula: active }
-      other: Other!
+      other: Another!
       starts: datetime
       minutes: int
     capacity: { per: other, max: 3 }
     occupies: { resource: other, starts: starts, duration: minutes }
-  Other:
+  Another:
     fields: { title: string, stage: new | old }
     schedule: { hours: { "mon-fri": "09:00-17:00" } }
 actions:
@@ -36,7 +36,7 @@ outgoing:
   notice: { when: Work created, to: mail, recipient: admin }
   digest: { when: clock, to: mail, recipient: admin, list: { model: Work, columns: [name] } }
 queries:
-  selected: { custom: true, returns: "Other[]" }
+  selected: { custom: true, returns: "Another[]" }
 pages:
   home: { landing: { work: { records: Work } } }
   stats: { dashboard: { work: { count: Work } } }
@@ -67,11 +67,11 @@ test("only validated condition positions use record rows, including both kinds o
   ])
     expect(conditionContext(path, document, ir)?.model?.name).toBe("Work");
   const sections = referenceWith(document, ["pages", "home", "sections", "work"], {
-    records: "Other",
+    records: "Another",
   });
   expect(
     conditionContext(["pages", "home", "sections", "work", "where"], sections, ir)?.model?.name,
-  ).toBe("Other");
+  ).toBe("Another");
   for (const path of [
     ["models", "Work", "fields", "where"],
     ["pages", "home", "defaultFilter"],
@@ -83,19 +83,19 @@ test("only validated condition positions use record rows, including both kinds o
 
 test("conditions follow the parent's current local model, event and query", () => {
   const { ir, document } = fixture();
-  let draft = referenceWith(document, ["payments", "pay", "on"], "Other");
+  let draft = referenceWith(document, ["payments", "pay", "on"], "Another");
   const payment = conditionContext(["payments", "pay", "when"], draft, ir);
-  expect(payment?.model?.name).toBe("Other");
+  expect(payment?.model?.name).toBe("Another");
   expect(payment && conditionReady({ status: "ready" }, payment)).toBe(false);
   expect(payment && conditionReady({ stage: "new" }, payment)).toBe(true);
-  draft = referenceWith(document, ["outgoing", "notice", "when"], "Other changed");
-  expect(conditionContext(["outgoing", "notice", "where"], draft, ir)?.model?.name).toBe("Other");
+  draft = referenceWith(document, ["outgoing", "notice", "when"], "Another changed");
+  expect(conditionContext(["outgoing", "notice", "where"], draft, ir)?.model?.name).toBe("Another");
   draft = referenceWith(document, ["outgoing", "notice", "list"], {
     model: "Work",
     query: "selected",
   });
   expect(conditionContext(["outgoing", "notice", "list", "where"], draft, ir)?.model?.name).toBe(
-    "Other",
+    "Another",
   );
   draft = referenceWith(document, ["outgoing", "notice", "when"], "missing");
   expect(conditionContext(["outgoing", "notice", "where"], draft, ir)?.model).toBeUndefined();
@@ -144,7 +144,7 @@ test("incomplete conditions block the same parent Save instead of losing the row
   expect(conditionTreeReady(path, referenceAt(draft, path), draft, ir)).toBe(false);
   draft = referenceWith(draft, [...path, "where"], { status: "ready", active: false });
   expect(conditionTreeReady(path, referenceAt(draft, path), draft, ir)).toBe(true);
-  draft = referenceWith(draft, [...path, "when"], "Other changed");
+  draft = referenceWith(draft, [...path, "when"], "Another changed");
   expect(conditionTreeReady(path, referenceAt(draft, path), draft, ir)).toBe(false);
 });
 

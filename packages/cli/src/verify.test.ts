@@ -71,6 +71,17 @@ test("the data check: counts held pass, a lost value fails, a confirmed loss is 
     new Set(),
   );
   expect(renamed.state).toBe("passed");
+  // A field that shared the app's own column gives up the name; the values stay where they are.
+  const left = { kind: "rename-field", model: "Item", from: "deletedAt", to: "binned" } as const;
+  const [was, is] = [
+    { Item: 3, "Item.deletedAt": 1 },
+    { Item: 3, "Item.binned": 0 },
+  ];
+  expect(dataCheck(was, is, [{ ...left, storage: "none" }], new Set())).toEqual({
+    state: "passed",
+    says: "3 items kept their values.",
+  });
+  expect(dataCheck(was, is, [{ ...left, storage: "value" }], new Set()).state).toBe("failed");
   expect(dataCheck(undefined, undefined, [], new Set()).says).toContain("no records to keep");
   expect(
     dataCheck({ Item: 0, "Item.name": 0 }, { Item: 0, "Item.name": 0 }, [], new Set()),

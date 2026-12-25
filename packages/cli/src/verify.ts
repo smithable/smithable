@@ -290,13 +290,18 @@ export function countConsequences(
  * the trash).
  */
 export function dataCheck(
-  before: Counts | undefined,
+  counted: Counts | undefined,
   after: Counts | undefined,
   effects: Effect[],
   mayLose: Set<string>,
 ): Pick<Check, "state" | "says" | "reason"> {
-  if (!before)
+  if (!counted)
     return { state: "passed", says: "There was no development database: no records to keep." };
+  // A renamed field that leaves its column behind (the app's own, core's names.ts) moved no values.
+  const left = effects.flatMap((e) =>
+    e.kind === "rename-field" && e.storage === "none" ? [`${e.model}.${e.from}`] : [],
+  );
+  const before = Object.fromEntries(Object.entries(counted).filter(([key]) => !left.includes(key)));
   if (Object.keys(before).length === 0)
     return { state: "passed", says: "No stored values were touched." };
   if (!after)

@@ -1,3 +1,4 @@
+import { BusyError, completeJson, DeclinedAnswerError, type Usage } from "@smithable/ai";
 import { afterEach, expect, test, vi } from "vitest";
 import { anthropic } from "./anthropic.js";
 import { aiProviders } from "./ask.js";
@@ -76,22 +77,124 @@ test("several models are tried cheapest first, each its own provider; without a 
   expect(aiProviders({ ...env, ANTHROPIC_API_KEY: "" })).toEqual([]);
 });
 
-test("a refusal or an error status is an error, not an empty answer", async () => {
-  vi.stubGlobal(
-    "fetch",
-    async () =>
-      new Response(JSON.stringify({ stop_reason: "refusal", content: [] }), { status: 200 }),
+const request = { system: "", user: "", schema: {} };
+
+test("a refusal is said as one, with what it used counted", async () => {
+  const fetch = vi.fn(async () =>
+    Response.json({
+      stop_reason: "refusal",
+      content: [{ type: "text", text: "Half an" }],
+      usage: { input_tokens: 1000, output_tokens: 10 },
+    }),
   );
-  await expect(
-    anthropic("claude-sonnet-5-5", "k").complete({ system: "", user: "", schema: {} } as never),
-  ).rejects.toThrow(/declined/);
-  vi.stubGlobal(
-    "fetch",
-    async () => new Response(JSON.stringify({ error: { message: "overloaded" } }), { status: 529 }),
+  vi.stubGlobal("fetch", fetch);
+  const usage: Usage[] = [];
+  const call = completeJson(anthropic("claude-sonnet-5-5", "k"), request, usage);
+  await expect(call).rejects.toBeInstanceOf(DeclinedAnswerError);
+  await expect(call).rejects.toMatchObject({
+    message: "The model declined the request.",
+    completion: { text: "" },
+  });
+  expect(usage).toMatchObject([{ inputTokens: 1000, outputTokens: 10, currency: "USD" }]);
+  // 1,000 in at $2 and 10 out at $10, per million.
+  expect(usage[0]?.cost).toBeCloseTo((1000 * 2 + 10 * 10) / 1e6, 12);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test.each([429, 529])("a %i is tried again, each try counted, then said", async (status) => {
+  vi.useFakeTimers();
+  try {
+    const busy = () => Response.json({ error: { message: "overloaded" } }, { status });
+    const fetch = vi.fn(async () => busy());
+    vi.stubGlobal("fetch", fetch);
+    const beforeRetry = vi.fn();
+    const failed = expect(
+      anthropic("claude-sonnet-5-5", "k").complete({ ...request, beforeRetry }),
+    ).rejects.toThrow(`Anthropic's API answered ${status}: overloaded`);
+    await vi.advanceTimersByTimeAsync(7_000);
+    await failed;
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(beforeRetry).toHaveBeenCalledTimes(3);
+
+    fetch.mockImplementationOnce(async () => busy());
+    fetch.mockImplementationOnce(async () =>
+      Response.json({ content: [{ type: "text", text: "{}" }] }),
+    );
+    const call = anthropic("claude-sonnet-5-5", "k").complete(request);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect((await call).text).toBe("{}");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("asked to wait longer than half a minute, it says until when at once", async () => {
+  vi.useFakeTimers({ now: Date.parse("2026-12-25T10:00:00Z") });
+  try {
+    const fetch = vi.fn(
+      async () => new Response("{}", { status: 429, headers: { "retry-after": "3600" } }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const error = await anthropic("claude-sonnet-5-5", "k")
+      .complete(request)
+      .catch((e) => e);
+    expect(error).toBeInstanceOf(BusyError);
+    expect(error.message).toBe("Anthropic's API answered 429: busy until 2026-12-25 11:00 UTC.");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+/** What fetch does when its signal stops it. */
+const aborted = (init?: RequestInit) =>
+  new Promise<never>((_, reject) =>
+    init?.signal?.addEventListener("abort", () =>
+      reject(new DOMException("aborted", "AbortError")),
+    ),
   );
+
+test.each([
+  ["that never answers", (_url: string, init: RequestInit) => aborted(init)],
+  [
+    "that stops inside its answer",
+    async (_url: string, init: RequestInit) =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{"content":['));
+            aborted(init).catch((error) => controller.error(error));
+          },
+        }),
+      ),
+  ],
+])("a server %s is stopped after three minutes", async (_, fetch) => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal("fetch", fetch);
+    const failed = expect(anthropic("claude-sonnet-5-5", "k").complete(request)).rejects.toThrow(
+      "The frontier model (claude-sonnet-5-5) did not finish its answer within 3 minutes and was stopped.",
+    );
+    await vi.advanceTimersByTimeAsync(180_000);
+    await failed;
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a second request without the schema is counted before it goes", async () => {
+  const fetch = vi.fn(async () =>
+    Response.json({ error: { message: "output_config: no such keyword" } }, { status: 400 }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  const spent = new Error("No model calls remaining.");
+  const beforeRetry = () => {
+    throw spent;
+  };
   await expect(
-    anthropic("claude-sonnet-5-5", "k").complete({ system: "", user: "", schema: {} } as never),
-  ).rejects.toThrow(/529: overloaded/);
+    anthropic("claude-sonnet-5-5", "k").complete({ ...request, beforeRetry }),
+  ).rejects.toBe(spent);
+  expect(fetch).toHaveBeenCalledTimes(1);
 });
 
 test("a fenced JSON answer is the JSON alone", async () => {

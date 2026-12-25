@@ -337,7 +337,14 @@
                   "id",
                   "owner",
                   "createdAt",
-                  "updatedAt"
+                  "updatedAt",
+                  "constructor",
+                  "hasOwnProperty",
+                  "isPrototypeOf",
+                  "propertyIsEnumerable",
+                  "toLocaleString",
+                  "toString",
+                  "valueOf"
                 ]
               }
             },

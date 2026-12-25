@@ -1,7 +1,7 @@
 import { type Assumption, describedWith, type Provider } from "@smithable/ai";
 import { expect, test, vi } from "vitest";
 import { create } from "./new.js";
-import { missingAssumption, photosAssumption } from "./new-promises.js";
+import { missingAssumption, photosAssumption, textOnlyAssumption } from "./new-promises.js";
 import { STARTERS } from "./starters.gen.js";
 import { tempDir } from "./test-dir.js";
 
@@ -129,4 +129,48 @@ test("new --describe says what its first version lacks, after the model had its 
   expect(shown.map((a) => a.chosen)).toEqual(expect.arrayContaining([missing, photos]));
   expect(told.join("")).toContain(missing);
   expect(told.join("")).toContain(photos);
+});
+
+test("what a page tells of and the app has no place for is named, a true service too (T5398)", () => {
+  const shop = (items: string) => ({
+    "smithable.yml": `smithable: 0.1
+app: { name: Shop }
+models:
+  Message:
+    fields: { name: text, email: email, body: text }
+pages:
+  home: { route: /, landing: { hero: , features: , contact: { form: Message } } }
+  messages: { crud: Message }
+`,
+    "smithable.auth.yml":
+      "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: shared\npublic: { pages: [home], create: [Message] }\n",
+    "smithable.content.yml": `smithableContent: 0.1
+pages:
+  home:
+    hero: { title: Flavours and cakes }
+    features: { title: Our flavours, items: [${items}] }
+`,
+  });
+  const said = (items: string) => textOnlyAssumption(shop(items))?.chosen;
+  const enquiry = "{ title: Product enquiries, text: Ask us with the contact form. }";
+  expect(said(enquiry)).toBeUndefined();
+  expect(
+    said(
+      `{ title: Flavours, text: Browse them all. }, { title: Cake gallery, text: Look at the cakes. }, ${enquiry}`,
+    ),
+  ).toBe(
+    "They tell of “Flavours” and “Cake gallery”. The app has no page for them: they are text only.",
+  );
+  expect(said("{ title: Payroll, text: Every month. }")).toBe(
+    "They tell of “Payroll”. The app has no page for it: it is text only.",
+  );
+  // The same item once the app has a place for it, by the page's name or its title.
+  const files = shop("{ title: Cake gallery, text: Look at the cakes. }");
+  const page = (id: string) =>
+    files["smithable.yml"].replace(
+      "  messages:",
+      `  ${id}: { route: /x, landing: { gallery: } }\n  messages:`,
+    );
+  expect(textOnlyAssumption({ ...files, "smithable.yml": page("pictures") })).toBeUndefined();
+  expect(textOnlyAssumption({ ...files, "smithable.yml": page("cakes") })).toBeUndefined();
 });

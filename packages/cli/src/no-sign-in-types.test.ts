@@ -19,11 +19,11 @@ import { expect, test } from "vitest";
 const TSC = resolve(import.meta.dirname, "../../../node_modules/.bin/tsc");
 
 /**
- * A name not there, or declared and not read, a key written twice, a call with too few or too many values, a list
+ * A name not there, read before it is made, or declared and not read, a key written twice, a call with too few or too many values, a list
  * of no known kind, a field read of what cannot be there, or one of the app's own modules missing (the route tree and the stylesheet's address are the build's to make).
  */
 const OWN =
-  /error TS(2304|6133|6192|6196|6198|1117|2554|7034|7005):|on type .never.|Cannot find module '(#|\.)(?!\/(routeTree\.gen|styles\.css\?url)')/;
+  /error TS(2304|2448|6133|6192|6196|6198|1117|2554|7034|7005):|on type .never.|Cannot find module '(#|\.)(?!\/(routeTree\.gen|styles\.css\?url)')/;
 
 const minimal = `smithable: 0.1
 app: { name: Timing Shop }
