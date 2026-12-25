@@ -342,6 +342,20 @@ function countOutsideHere(
   }
 }
 
+/** Whether the dev database still has records an import added, as it added them or edited since. */
+export function importedThere(dir: string, { table, at }: ImportedRows): boolean {
+  const db = new DatabaseSync(databasePath(dir), { readOnly: true, timeout: BUSY_MS });
+  try {
+    const name = table.replaceAll('"', '""');
+    return db.prepare(`SELECT 1 FROM "${name}" WHERE created_at = ? LIMIT 1`).get(at) !== undefined;
+  } catch {
+    // The table is gone, and its records with it.
+    return false;
+  } finally {
+    db.close();
+  }
+}
+
 // Run as the project's user where one is configured (as-project.ts).
 export const snapshotDatabase = asProject("snapshotDatabase", snapshotDatabaseHere);
 export const snapshotRows = asProject("snapshotRows", snapshotRowsHere);
