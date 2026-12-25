@@ -5856,11 +5856,14 @@ async function refusedSectionFlow(dir, base) {
     );
     if (op.code !== 0) throw new Error(op.out);
     closed = true;
-    const visitor = await until("a visitor still has the section", (text) => !UPTIME.test(text));
+    // The rest of the page, so that an error while the rule is taken in is not read as an answer.
+    const visitor = await until(
+      "a visitor does not get the page without the section",
+      (text) =>
+        text.includes('data-section="services"') && text.includes("Payments") && !UPTIME.test(text),
+    );
     if (visitor.includes('data-section="uptime"'))
       throw new Error("the section is there, without its records");
-    if (!visitor.includes('data-section="services"') || !visitor.includes("Payments"))
-      throw new Error("the rest of the page went with it");
     await open(page, `${base}/`);
     await page
       .locator('[data-section="services"]')
