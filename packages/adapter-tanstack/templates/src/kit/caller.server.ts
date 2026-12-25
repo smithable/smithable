@@ -38,7 +38,7 @@ export function handOut(viewer: Viewer | null): Caller | null {
   return made.get(viewer) === within ? (viewer as Caller) : make(viewer, within);
 }
 
-/** What a custom action's `touches` (smithable.yml) lets it write: a model whole, or by update these fields. */
+/** What a custom action's `touches` lets it write: a model whole, or by update these fields. */
 export interface Contract {
   action: string;
   writes: Readonly<Record<string, true | readonly string[]>>;
@@ -76,7 +76,7 @@ export function contracted<V extends object>(
   if (may && how === "update" && typeof values !== "function" && !beyond.length)
     return Object.fromEntries(given) as V;
   throw new Error(
-    `The action ${contract.action} may not ${how} ${model}${beyond.length && may && how === "update" ? `.${beyond.join(", ")}` : ""}: its touches in smithable.yml ${may ? `name only ${may.map((f) => `${model}.${f}`).join(", ")}` : `do not name it under writes`}.`,
+    `The action ${contract.action} may not ${how} ${model}${beyond.length && may && how === "update" ? `.${beyond.join(", ")}` : ""}: its touches ${may ? `name only ${may.map((f) => `${model}.${f}`).join(", ")}` : `do not name it under writes`}.`,
   );
 }
 

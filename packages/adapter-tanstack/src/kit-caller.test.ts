@@ -145,7 +145,7 @@ test("an action's contract holds its run and what it waits for, not what comes t
       });
       expect(() => kit.contracted("Order", "update", { status: "x", total: 1 })).toThrow(refused);
       expect(() => kit.contracted("Order", "update", () => ({ total: 1 }))).toThrow(
-        "The action tidy may not update Order: its touches in smithable.yml name only Order.status.",
+        "The action tidy may not update Order: its touches name only Order.status.",
       );
       expect(() => kit.contracted("Order", "create", { status: "x" })).toThrow(refused);
       expect(() => kit.contracted("Order", "remove", {})).toThrow(refused);

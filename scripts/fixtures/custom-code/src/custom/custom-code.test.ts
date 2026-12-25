@@ -282,7 +282,7 @@ test("a contract holds its action's whole run, by whatever way the code writes",
     // The type check lets a value of another name through.
     const more = { status: "closed" as const, total: 5 };
     await expect(touched.order.update(by, id, more)).rejects.toThrow(
-      "The action tidyOrder may not update Order.total: its touches in smithable.yml name only Order.status.",
+      "The action tidyOrder may not update Order.total: its touches name only Order.status.",
     );
     // The use modules, which the code may import too, also for a model it only reads.
     await expect(orders.update(by, id, { total: 5 })).rejects.toThrow("may not update Order.total");
@@ -291,7 +291,7 @@ test("a contract holds its action's whole run, by whatever way the code writes",
     );
     await expect(orders.remove(by, id)).rejects.toThrow("may not remove Order");
     await expect(customers.update(by, customer, { note: "x" })).rejects.toThrow(
-      "may not update Customer: its touches in smithable.yml do not name it under writes",
+      "may not update Customer: its touches do not name it under writes",
     );
     // All or nothing: the step it may take is undone with the one it may not.
     await expect(
