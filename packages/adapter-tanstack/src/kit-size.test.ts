@@ -1,0 +1,221 @@
+import { expect, test } from "vitest";
+import { TEMPLATES } from "./templates.gen.js";
+
+/**
+ * The size budget of the app kit (docs/ARCHITECTURE.md §6.3): the most lines each file of src/kit/
+ * may have. A part that needs more gets a higher number here, in the change that makes it grow, and
+ * that change says why. Not counted: the kit's own tests, and the words (src/kit/words/), which grow
+ * with what the app can say.
+ */
+const LINES: Record<string, number> = {
+  "ActionButton.tsx": 192,
+  "ActivityLog.tsx": 284,
+  "AiMark.tsx": 204,
+  "AppCard.tsx": 440,
+  "AppLink.tsx": 22,
+  "AppShell.tsx": 694,
+  "AppearancePicker.tsx": 69,
+  "Articles.tsx": 174,
+  "Ask.tsx": 669,
+  "Calculator.tsx": 96,
+  "Calendar.tsx": 728,
+  "Chart.tsx": 434,
+  "Chat.tsx": 352,
+  "Combobox.tsx": 239,
+  "ConfirmDialog.tsx": 61,
+  "Consent.tsx": 68,
+  "ContactOwner.tsx": 147,
+  "Dashboard.tsx": 233,
+  "Document.tsx": 224,
+  "FakeCheckout.tsx": 57,
+  "FieldInput.tsx": 293,
+  "FileInput.tsx": 344,
+  "Film.tsx": 150,
+  "Filters.tsx": 931,
+  "ImportDialog.tsx": 260,
+  "InlineRows.tsx": 282,
+  "Inspector.tsx": 392,
+  "Keys.tsx": 283,
+  "Landing.tsx": 3424,
+  "Languages.tsx": 63,
+  "LegalPage.tsx": 256,
+  "Live.tsx": 179,
+  "Markdown.tsx": 68,
+  "MarkdownFormatted.tsx": 40,
+  "MergeDialog.tsx": 419,
+  "ModelForm.tsx": 1185,
+  "ModelTable.tsx": 995,
+  "MoreOnScroll.tsx": 56,
+  "Onboarding.tsx": 48,
+  "OrderPage.tsx": 224,
+  "Overflow.tsx": 51,
+  "PayLink.tsx": 55,
+  "PaymentBack.tsx": 95,
+  "PaymentsPage.tsx": 103,
+  "PictureDialog.tsx": 111,
+  "PictureInput.tsx": 521,
+  "PushChoices.tsx": 131,
+  "Reading.tsx": 924,
+  "RecordPayments.tsx": 122,
+  "RecordSummary.tsx": 94,
+  "Reserve.tsx": 201,
+  "Review.tsx": 193,
+  "SearchBox.tsx": 78,
+  "SelectionBar.tsx": 179,
+  "SentDocuments.tsx": 63,
+  "ShowWindow.tsx": 174,
+  "SignIn.tsx": 232,
+  "Slots.tsx": 223,
+  "SmsChoices.tsx": 143,
+  "SoundControls.tsx": 151,
+  "SoundInput.tsx": 83,
+  "SplitDialog.tsx": 196,
+  "Thread.tsx": 151,
+  "Together.tsx": 89,
+  "Trash.tsx": 344,
+  "Users.tsx": 460,
+  "access.ts": 130,
+  "address.server.ts": 86,
+  "aggregate.ts": 240,
+  "api.server.ts": 176,
+  "app-name.ts": 47,
+  "appearance.ts": 50,
+  "ask.ts": 421,
+  "asked.ts": 121,
+  "assistant.server.ts": 373,
+  "audit.server.ts": 191,
+  "bounded-body.ts": 59,
+  "call.server.ts": 137,
+  "caller.server.ts": 106,
+  "chat.css": 231,
+  "clock.ts": 89,
+  "condition.ts": 97,
+  "consent.ts": 120,
+  "contact-href.ts": 132,
+  "contact.server.ts": 94,
+  "csv-read.ts": 60,
+  "csv.ts": 71,
+  "date-range.ts": 86,
+  "dev-door.server.ts": 106,
+  "dictation.ts": 173,
+  "drawn-path.ts": 21,
+  "file-address.ts": 27,
+  "filter.ts": 69,
+  "format.ts": 257,
+  "formats.ts": 32,
+  "formula.ts": 187,
+  "grounded.ts": 126,
+  "hours.ts": 52,
+  "import.server.ts": 266,
+  "import.ts": 191,
+  "language.server.ts": 52,
+  "language.ts": 43,
+  "limit.ts": 151,
+  "live.server.ts": 202,
+  "log.server.ts": 62,
+  "looks/aurora.css": 93,
+  "looks/bar.css": 152,
+  "looks/foot.css": 24,
+  "looks/glass.css": 39,
+  "looks/hero-shapes.css": 157,
+  "looks/rays.css": 74,
+  "looks/soft-pools.css": 55,
+  "mail.ts": 227,
+  "mcp.server.ts": 122,
+  "model.ts": 218,
+  "now.ts": 26,
+  "origin.ts": 39,
+  "outgoing.server.ts": 904,
+  "outgoing.ts": 259,
+  "page-guard.ts": 31,
+  "params.ts": 104,
+  "pay-link.server.ts": 83,
+  "payments-providers.server.ts": 531,
+  "payments.server.ts": 998,
+  "people-match.ts": 16,
+  "person-time.server.ts": 62,
+  "push-browser.ts": 75,
+  "push-crypto.server.ts": 104,
+  "push.server.ts": 363,
+  "receipts.server.ts": 348,
+  "refusal.ts": 155,
+  "reply-to.ts": 14,
+  "review-mail.server.ts": 50,
+  "search.ts": 28,
+  "security.ts": 34,
+  "sequence.server.ts": 29,
+  "show-window.ts": 116,
+  "slots.ts": 95,
+  "sms.server.ts": 437,
+  "speech-words.ts": 39,
+  "speech.ts": 117,
+  "tell.server.ts": 58,
+  "testing.ts": 22,
+  "time-text.ts": 163,
+  "together.server.ts": 130,
+  "tools.ts": 33,
+  "trace.server.ts": 166,
+  "turning.ts": 279,
+  "unused-samples.ts": 95,
+  "uploads.ts": 834,
+  "view.server.ts": 290,
+  "visitor.ts": 24,
+  "voice-options.ts": 40,
+  "where.ts": 271,
+  "words.ts": 44,
+  "zoned.ts": 129,
+};
+
+const KIT = "src/kit/";
+const HERE = "LINES in packages/adapter-tanstack/src/kit-size.test.ts";
+
+/** What does not fit the budget, each with the number to change. */
+function overBudget(templates: Record<string, string>, budget: Record<string, number>): string[] {
+  const sizes = new Map(
+    Object.entries(templates)
+      .filter(([path]) => path.startsWith(KIT))
+      .map(([path, source]) => [path.slice(KIT.length), source.split("\n").length - 1] as const)
+      .filter(([part]) => !part.startsWith("words/") && !part.endsWith(".test.ts")),
+  );
+  const grown = [...sizes].flatMap(([part, lines]) => {
+    const most = budget[part];
+    if (most === undefined) return [`${part} has no number: add "${part}": ${lines} to ${HERE}`];
+    if (lines <= most) return [];
+    return [
+      `${part} has ${lines} lines, over its ${most}: make it smaller, or change "${part}" to ${lines} in ${HERE} and say why`,
+    ];
+  });
+  const gone = Object.keys(budget)
+    .filter((part) => !sizes.has(part))
+    .map((part) => `${part} is not in the kit: remove "${part}" from ${HERE}`);
+  return [...grown, ...gone];
+}
+
+test("no part of the kit is larger than its number", () => {
+  expect(overBudget(TEMPLATES, LINES)).toEqual([]);
+});
+
+test("a part past its number fails and names the number to change", () => {
+  const kit = { "src/kit/Card.tsx": "one\ntwo\nthree\n" };
+  expect(overBudget(kit, { "Card.tsx": 3 })).toEqual([]);
+  expect(overBudget(kit, { "Card.tsx": 4 })).toEqual([]);
+  expect(overBudget(kit, { "Card.tsx": 2 })).toEqual([
+    `Card.tsx has 3 lines, over its 2: make it smaller, or change "Card.tsx" to 3 in ${HERE} and say why`,
+  ]);
+});
+
+test("a new part needs a number, and a removed one leaves none behind", () => {
+  expect(overBudget({ "src/kit/New.tsx": "one\n" }, { "Old.tsx": 5 })).toEqual([
+    `New.tsx has no number: add "New.tsx": 1 to ${HERE}`,
+    `Old.tsx is not in the kit: remove "Old.tsx" from ${HERE}`,
+  ]);
+});
+
+test("the words, the kit's tests and files outside the kit are not counted", () => {
+  const others = {
+    "src/kit/words/en.ts": "a\n",
+    "src/kit/speech.test.ts": "a\n",
+    "src/start.ts": "a\n",
+  };
+  expect(overBudget(others, {})).toEqual([]);
+});
