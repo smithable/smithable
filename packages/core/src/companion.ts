@@ -226,18 +226,21 @@ const content: Companion = {
       if (editor.has(values)) followValueKeys(editor, values, effect, ir);
       return undefined;
     }
-    // A field's texts follow it; a page's and a section's go with them.
+    // A field's texts follow it; a kind's, a page's and a section's go with them, and with the last
+    // of them the key they stood under: an empty one is no mapping.
     const path =
       effect.kind === "rename-field" || effect.kind === "remove-field"
         ? fieldPath(effect.model, effect.kind === "rename-field" ? effect.from : effect.field)
-        : effect.kind === "remove-page"
-          ? ["pages", effect.page]
-          : effect.kind === "remove-section"
-            ? ["pages", effect.page, effect.section]
-            : undefined;
+        : effect.kind === "remove-model"
+          ? ["models", effect.model]
+          : effect.kind === "remove-page"
+            ? ["pages", effect.page]
+            : effect.kind === "remove-section"
+              ? ["pages", effect.page, effect.section]
+              : undefined;
     if (!path || !editor.has(path)) return undefined;
     if (effect.kind === "rename-field") editor.renameKey(path, effect.to);
-    else editor.removeAndPrune(path, effect.kind === "remove-field" ? 1 : 0);
+    else editor.removeAndPrune(path, 0);
     return undefined;
   },
 };

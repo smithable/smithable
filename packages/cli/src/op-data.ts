@@ -185,6 +185,7 @@ export function dataImpact(
   };
   const says = effects.flatMap((e) => {
     if (e.kind === "remove-field") {
+      if (e.storage === "none") return [];
       const held = values(e.model, e.field, e.storage === "reference");
       return [`this deletes the ${e.field} column${held ? `; ${held}` : ""}.`];
     }
