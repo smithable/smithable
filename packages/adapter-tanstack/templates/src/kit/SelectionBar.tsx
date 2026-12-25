@@ -6,6 +6,7 @@ import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { ActionButton } from "./ActionButton";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { selectionHeight } from "./measure";
 import type { AppUi, ModelUi, Options } from "./model";
 import { Overflow } from "./Overflow";
 import { refusalText } from "./refusal";
@@ -87,7 +88,11 @@ export function SelectionBar({
   };
   if (count === 0 && !message) return null;
   return (
-    <div data-kit="selection-bar" className="sticky top-18 z-20 mb-3 lg:top-0">
+    <div
+      ref={selectionHeight}
+      data-kit="selection-bar"
+      className="sticky top-18 z-20 mb-3 lg:top-0"
+    >
       {count > 0 && (
         <Card className="flex flex-wrap items-center gap-2 p-2 pl-4">
           <span className="mr-auto text-sm font-medium" role="status">

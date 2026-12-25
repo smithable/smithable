@@ -1125,7 +1125,10 @@ const SECTION_GENERATORS: SectionGenerator[] = [
       },
     ],
     files: ({ ir, t, auth, ux, options }) => [
-      generated("src/db/schema.ts", schemaModule(ir, auth, ux, options.content)),
+      generated(
+        "src/db/schema.ts",
+        schemaModule(ir, auth, ux, options.content, options.keepsPayments),
+      ),
       generated("src/db/seed.ts", seedModule(ir, options)),
       ...(hasUploads(ir) ? [generated("src/generated/uploads.ts", uploadsModule(ir, t))] : []),
       // Files reviewed before others see them (docs/design/file-review.md).
