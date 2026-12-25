@@ -11,6 +11,7 @@ const hooks = vi.hoisted(() => ({
   pending: [] as (() => void)[],
   cursor: 0,
   search: {} as Record<string, unknown>,
+  invalidate: vi.fn(),
 }));
 
 vi.mock("react", () => {
@@ -67,7 +68,7 @@ vi.mock("lucide-react", () => ({
 vi.mock("./csv-read", () => import("../../core/src/csv.js"));
 vi.mock("@tanstack/react-router", () => ({
   useBlocker: () => ({ status: "idle" }),
-  useRouter: () => ({ invalidate() {} }),
+  useRouter: () => ({ invalidate: hooks.invalidate }),
   useSearch: () => hooks.search,
   useNavigate: () => (to: { search: Record<string, unknown> }) => {
     hooks.search = to.search;
@@ -986,6 +987,8 @@ test("a visitor whose connection drops at Pay reads the app's words (T5170)", as
   expect(await click()).toEqual(["This link has ended."]);
 });
 
+const ONCE = { "x-once": "one" };
+
 /** The order page over a tab's storage, with two things to choose. */
 async function orderPage(props: Props = {}, kept = new Map<string, string>()) {
   const { OrderPage } = await kitFile("OrderPage");
@@ -1032,7 +1035,10 @@ async function orderPage(props: Props = {}, kept = new Map<string, string>()) {
   };
   const form = () => childrenMatching(draw(), (e) => e.type === ModelForm)[0];
   const submit = async () =>
-    (form()?.props.onSubmit as ((v: unknown) => Promise<void>) | undefined)?.({});
+    (form()?.props.onSubmit as ((v: unknown, once: object) => Promise<void>) | undefined)?.(
+      {},
+      ONCE,
+    );
   return { draw, press, form, submit, kept };
 }
 
@@ -1045,6 +1051,20 @@ test("a refused order reaches the form, which says it at its field (T5170)", asy
   // What was chosen is still there to send again.
   expect(page.form()).toBeDefined();
   expect(page.kept.get("order:/")).toBe('{"1":1}');
+});
+
+test("after a lost answer the same order can be sent again; only a refusal reads the menu anew", async () => {
+  hooks.invalidate.mockClear();
+  const place = vi.fn().mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  const page = await orderPage({ place });
+  page.press("Add Soup");
+  page.press("Order");
+  await expect(page.submit()).rejects.toThrow(TypeError);
+  expect(hooks.invalidate).not.toHaveBeenCalled();
+  place.mockRejectedValueOnce(new Error("sold-out:Soup"));
+  await expect(page.submit()).rejects.toThrow("sold-out");
+  expect(place.mock.calls[1]).toEqual(place.mock.calls[0]);
+  expect(hooks.invalidate).toHaveBeenCalledOnce();
 });
 
 test("the basket outlives the page, and the details are a step of the address", async () => {
@@ -1081,7 +1101,7 @@ test("a placed order is told as it was stored, and its basket is empty", async (
   page.press("Add Soup");
   page.press("Order");
   await page.submit();
-  expect(place).toHaveBeenCalledWith({}, [{ id: 1, quantity: 2 }]);
+  expect(place).toHaveBeenCalledWith({}, [{ id: 1, quantity: 2 }], ONCE);
   const shown = JSON.stringify(page.draw());
   expect(shown).toContain("Soup of the day");
   // Twice the price of the moment, not twice what the menu said.

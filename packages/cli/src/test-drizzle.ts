@@ -90,6 +90,13 @@ export const or = joined("or");
 export const asc = (column: Column) => sql`${column} asc`;
 export const desc = (column: Column) => sql`${column} desc`;
 
+/** Gives a database the kit's fold(), as an app's src/db/index.ts gives it to each connection. */
+export function withFold(database: DatabaseSync, fold: (text: string) => string): void {
+  database.function("fold", { deterministic: true }, (value) =>
+    value === null ? null : fold(String(value)),
+  );
+}
+
 /** The ids of the rows a condition finds, all of them without one, in the order asked for. */
 export function idsWhere(
   database: DatabaseSync,

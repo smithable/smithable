@@ -1,4 +1,5 @@
 // Smithable app kit: the numbers a dashboard shows, worked out from records the viewer may read.
+import { now } from "./now";
 import { wallTime } from "./zoned";
 
 /** The sum of a number over records; empty values count as nothing. */
@@ -130,12 +131,13 @@ export type Tallied = Tally & { key: unknown; part?: unknown; records: number };
 /**
  * The one calculation every chart shares, over the records the viewer may read, already narrowed.
  * A record with no date or no choice value is left out. By a date: up to the latest record's
- * period, eight weeks (from Monday), six months, four quarters or three years, in the app's time
- * zone; `inside` (a dashboard's period) gives only the periods from the first record's to the
- * last's. By a choice: a bar per value some record has, in the choice's order, and for an average
- * none for a value whose records hold no number. With `series`, a record with no series value is
- * left out too, and each bucket has a figure per series value some record has: a count or sum
- * none of its records reach is 0, an average with no number in it null.
+ * period that is not after today's (`at`), or the latest one's when every record is ahead, so one
+ * dated far ahead does not empty the chart: eight weeks (from Monday), six months, four quarters or
+ * three years, in the app's time zone; `inside` (a dashboard's period) gives only the periods from
+ * the first record's to the last's. By a choice: a bar per value some record has, in the choice's
+ * order, and for an average none for a value whose records hold no number. With `series`, a record
+ * with no series value is left out too, and each bucket has a figure per series value some record
+ * has: a count or sum none of its records reach is 0, an average with no number in it null.
  */
 export function aggregate<R>(
   rows: R[],
@@ -143,6 +145,7 @@ export function aggregate<R>(
   value: (row: R) => unknown,
   group: Grouping<R>,
   series?: Series<R>,
+  at = now(),
 ): Aggregate {
   const keyOf = group.by === "period" ? group.date : group.choice;
   return chart(
@@ -160,6 +163,7 @@ export function aggregate<R>(
     measure,
     group,
     series?.values,
+    at,
   );
 }
 
@@ -171,6 +175,7 @@ export function chart(
     | { by: "period"; period: Period; timeZone: string; inside?: boolean }
     | { by: "choice"; values: readonly string[] },
   series?: readonly string[],
+  at = now(),
 ): Aggregate {
   const day = by.by === "period" ? dayIn(by.timeZone) : undefined;
   const barOf = once((of: string) => (by.by === "period" ? bucketOf(of, by.period) : of));
@@ -223,7 +228,9 @@ export function chart(
         (v) => tallies.has(v) && (measure !== "average" || figure(v) !== null),
       );
     const sorted = seen.sort();
-    const last = sorted.at(-1);
+    const today = barOf(day?.(at) ?? "");
+    const past = by.inside ? sorted : sorted.filter((key) => key <= today);
+    const last = past.at(-1) ?? sorted.at(-1);
     if (!last) return [];
     const first = sorted[0] ?? last;
     let count = SPAN[by.period];

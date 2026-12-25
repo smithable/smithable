@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { expect, test, vi } from "vitest";
-import { Column, idsWhere, type SQL, Table } from "./test-drizzle.js";
+import { Column, idsWhere, type SQL, Table, withFold } from "./test-drizzle.js";
 
 vi.mock("drizzle-orm", () => import("./test-drizzle.js"));
 
@@ -12,6 +12,9 @@ const kit = (await import(path)) as {
 };
 
 const database = new DatabaseSync(":memory:");
+const matchPath: string = "../../adapter-tanstack/templates/src/kit/people-match.ts";
+const { fold } = (await import(matchPath)) as { fold(text: string): string };
+withFold(database, fold);
 // Both tables have an id and a name, as an app's have.
 database.exec(`
   create table customers (id integer primary key, name text, city text);
@@ -54,4 +57,38 @@ test("a record is found by the text of the one it points to, never by its own", 
   expect(related([title, city], "timb")).toEqual([1, 2]);
   expect(related([title], "%")).toEqual([1]);
   expect(related([title], "_")).toEqual([3]);
+});
+
+test("a name is found by small and by capital letters, whatever its first letter", () => {
+  database.exec(`
+    create table members (id integer primary key, name text);
+    insert into members values (1, 'Åsa Lind'), (2, 'Örjan Berg'), (3, 'Ämma Nyman'), (4, 'Eva Ek'), (5, null);
+    create table loans (id integer primary key, member integer);
+    insert into loans values (1, 3), (2, 1), (3, 2), (4, 4), (5, 5), (6, null);
+  `);
+  const name = new Column("members", "name");
+  const own = (text: string) => idsWhere(database, "members", kit.contains([name], text));
+  const related = (text: string) =>
+    idsWhere(
+      database,
+      "loans",
+      kit.relatedContains(new Column("loans", "member"), new Table("members"), [name], text),
+    );
+  // As written, in small, in capitals, and with the letter and its dots or ring sent apart.
+  for (const [written, member, loan] of [
+    ["Åsa", 1, 2],
+    ["Örjan", 2, 3],
+    ["Ämma", 3, 1],
+  ] as const)
+    for (const text of [
+      written,
+      written.toLowerCase(),
+      written.toUpperCase(),
+      written.toLowerCase().normalize("NFD"),
+    ]) {
+      expect(own(text), text).toEqual([member]);
+      expect(related(text), text).toEqual([loan]);
+    }
+  // Another letter is another letter: "asa" is not "Åsa".
+  expect(own("asa")).toEqual([]);
 });

@@ -109,3 +109,49 @@ test("a formula default is filled by checkCreate, so every way of making a recor
     "if (values.receivedAt === undefined) values.receivedAt = new Date(enquiryDefaults.receivedAt(values));",
   );
 });
+
+test("a required field with a default worked out may be left out wherever a record is checked before it is made", () => {
+  const costs = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Costs }
+models:
+  House:
+    fields:
+      name: string!
+      costs: Cost[]
+  Cost:
+    fields:
+      title: string!
+      house: House!
+      paidOn: { type: date!, default: TODAY() }
+      checkedOn: { type: date!, default: TODAY(), by: app }
+actions:
+  book: { on: House, add: { Cost: { title: } } }
+pages:
+  houses: { crud: House, actions: [book] }
+  costs: { crud: Cost }
+`,
+  }).ir as SpecIR;
+  expect(costs).toBeDefined();
+  const made = generateApp(costs, {
+    smithableVersion: "0.0.0",
+    auth: validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: private\n",
+      },
+      costs,
+    ).auth as AuthIR,
+    content: emptyContent(),
+  });
+  const file = (path: string) => made.find((f) => f.path === path)?.content ?? "";
+  // The action, the Import and the API check with these schemas; the insert needs the filled ones.
+  const schema = file("src/generated/cost.schema.ts");
+  expect(schema).toContain(".partial({ checkedOn: true, paidOn: true })");
+  expect(schema).toContain("costSchema = costSettable.omit({ checkedOn: true });");
+  expect(file("src/generated/cost.server.ts")).toContain(
+    'CostSettable & Required<Pick<CostSettable, "paidOn" | "checkedOn">>',
+  );
+  expect(file("src/generated/actions/book.server.ts")).toContain("costSettable.parse({");
+});

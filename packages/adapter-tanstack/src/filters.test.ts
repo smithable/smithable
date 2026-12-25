@@ -32,6 +32,9 @@ const zoned = (await import(zonedPath)) as {
   relativeDays(value: string, now: Date, timeZone?: string): { from?: string; to?: string };
 };
 const params = (await import(paramsPath)) as {
+  asTyped(value: string): unknown;
+  text(value: unknown, max?: number): string | undefined;
+  listQuery(data: unknown): { q?: string; f?: Record<string, string> };
   withDefaults(
     given: Record<string, string | undefined>,
     defaults: Record<string, string>,
@@ -77,6 +80,29 @@ test("a page's defaults fill what the address leaves out, and 'all' clears one",
     q: "yoga",
     status: "open,full",
   });
+});
+
+test("a search or a filter that is a number or a yes or no is kept, as it was typed", () => {
+  const { asTyped, text, listQuery } = params;
+  expect(text(1984)).toBe("1984");
+  expect(text(0)).toBe("0");
+  expect(text(true)).toBe("true");
+  expect(text(false)).toBe("false");
+  expect(text(1984, 3)).toBeUndefined();
+  for (const other of [undefined, null, ["1984"], { q: "1984" }])
+    expect(text(other)).toBeUndefined();
+  expect(listQuery({ q: 1984, f: { year: 1984, listed: false, tags: ["a"] } })).toMatchObject({
+    q: "1984",
+    f: { year: "1984", listed: "false" },
+  });
+  // What would change when read as a number, or be nothing at all, stays as it was typed.
+  for (const typed of ["1e3", "1.50", "-0", "9789100123456789012", "null", "true"])
+    expect(asTyped(typed)).toBe(typed);
+  // The addresses the app's own search box writes, and an object, are read as before.
+  expect(asTyped('"1984"')).toBe("1984");
+  expect(asTyped('{"a":1}')).toEqual({ a: 1 });
+  // Not JSON: the router keeps the text when this throws.
+  expect(() => asTyped("gaudy")).toThrow();
 });
 
 const ir = validateSpec({

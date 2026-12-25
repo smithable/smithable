@@ -93,6 +93,7 @@ export function orderRoute(
       ...(p.wanted ? ["earliestWanted", "wantedRefusal"] : []),
     )
     .add("#/kit/limit", "writeAllowed")
+    .add("#/kit/once.server", "once")
     .add("#/kit/OrderPage", "type Menu", "OrderPage")
     .add("#/kit/refusal", "BadInput")
     .add("#/lib/viewer.server", "currentViewer");
@@ -151,34 +152,38 @@ const placeOrder = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     writeAllowed(viewer, getRequestHeaders());
-    const now = new Date();
-    if (HOURS && !openAt(HOURS, now, app.timeZone)) throw new BadInput("order-closed");${
-      p.wanted
-        ? `
-    const wanted = data.values.${p.wanted};
-    const refused = wanted && wantedRefusal(${JSON.stringify(p.wanted)}, wanted, HOURS, now, app.timeZone, LEAD);
-    if (refused) throw new BadInput(refused);`
-        : ""
-    }
-    const made = await ${ni.data}.create(viewer, data.values as ${ni.values}, data.lines${pays ? ", true" : ""});
+    // Sent again after a lost answer, it is the order already placed (kit/once.server.ts).
+    const placed = await once(viewer, "order", data, async () => {
+      const now = new Date();
+      if (HOURS && !openAt(HOURS, now, app.timeZone)) throw new BadInput("order-closed");${
+        p.wanted
+          ? `
+      const wanted = data.values.${p.wanted};
+      const refused = wanted && wantedRefusal(${JSON.stringify(p.wanted)}, wanted, HOURS, now, app.timeZone, LEAD);
+      if (refused) throw new BadInput(refused);`
+          : ""
+      }
+      const made = await ${ni.data}.create(viewer, data.values as ${ni.values}, data.lines${pays ? ", true" : ""});${
+        pays
+          ? `
+      // Paid to be placed (payments.md §4.1): the order waits, held, while its payer is at the provider's page.
+      const { payFor } = await import("#/kit/payments.server");
+      const pay = made.payHeldAt ? await payFor(${JSON.stringify(pays.name)}, made.id) : undefined;
+      return { number: made.${p.number}, id: made.id, pay };`
+          : `
+      return { number: made.${p.number}, id: made.id };`
+      }
+    });
     // The lines as they were stored, at the prices of the moment: what the customer is told.
     const lines = db
       .select({ name: ${title && title !== "id" ? `${nf.table}.${title}` : `${nf.table}.id`}, ${quantity ? `quantity: ${nl.table}.${dataKey(quantity)}, ` : ""}price: ${nl.table}.${lineKey((f) => f.name === p.unitPrice)} })
       .from(${nl.table})
       .innerJoin(${nf.table}, eq(${nf.table}.id, ${nl.table}.${item}))
-      .where(eq(${nl.table}.${back}, made.id))
+      .where(eq(${nl.table}.${back}, placed.id))
       .orderBy(asc(${nl.table}.id))
       .all()
-      .map((r) => ({ name: String(r.name ?? ""), quantity: ${quantity ? "r.quantity ?? 1" : "1"}, price: Number(r.price ?? 0) }));${
-        pays
-          ? `
-    // Paid to be placed (payments.md §4.1): the order waits, held, while its payer is at the provider's page.
-    const { payFor } = await import("#/kit/payments.server");
-    const pay = made.payHeldAt ? await payFor(${JSON.stringify(pays.name)}, made.id) : undefined;
-    return { number: made.${p.number}, id: made.id, lines, pay };`
-          : `
-    return { number: made.${p.number}, id: made.id, lines };`
-      }
+      .map((r) => ({ name: String(r.name ?? ""), quantity: ${quantity ? "r.quantity ?? 1" : "1"}, price: Number(r.price ?? 0) }));
+    return { ...placed, lines };
   });
 
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
@@ -198,7 +203,7 @@ function OrderRoute() {
       schema={sent}
       least={LEAST}
       most={MOST}${p.wanted ? `\n      wanted=${JSON.stringify(p.wanted)}` : ""}
-      place={(values, lines) => placeOrder({ data: { values, lines } })}${pays ? "\n      pays" : ""}
+      place={(values, lines, once) => placeOrder({ data: { values, lines }, headers: once })}${pays ? "\n      pays" : ""}
     />
   );
 }

@@ -68,7 +68,7 @@ test("a wanted time is held to the lead and the hours on the server, and the for
   const route = file("src/routes/index.tsx");
   expect(route).toContain("const LEAD = 20;");
   expect(route).toContain(
-    'wantedRefusal("wanted", wanted, HOURS, now, app.timeZone, LEAD);\n    if (refused) throw new BadInput(refused);',
+    'wantedRefusal("wanted", wanted, HOURS, now, app.timeZone, LEAD);\n      if (refused) throw new BadInput(refused);',
   );
   expect(route).toContain("earliest: earliestWanted(HOURS, now, app.timeZone, LEAD)");
   // Before anything is written.
@@ -84,8 +84,11 @@ test("the customer is told the lines as they were stored", () => {
   expect(route).toContain(
     ".select({ name: schema.dishes.name, quantity: schema.orderLines.quantity, price: schema.orderLines.unitPrice })",
   );
-  expect(route).toContain(".where(eq(schema.orderLines.orderId, made.id))");
-  expect(route).toContain("return { number: made.number, id: made.id, lines };");
+  expect(route).toContain(".where(eq(schema.orderLines.orderId, placed.id))");
+  // Read after the order is placed or found again: what a sent order is remembered by is its id
+  // and number alone (once.server.ts).
+  expect(route).toContain("return { number: made.number, id: made.id };\n    });");
+  expect(route).toContain("return { ...placed, lines };");
 });
 
 test("a line's own bounds hold on the page and the server; a line with no quantity is one", () => {
