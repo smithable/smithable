@@ -740,7 +740,7 @@ export function dataModule(
       .filter((f) => f.default !== undefined && theyRead.has(f.name))
       .map(
         (f) =>
-          `  if (values.${dataKey(f)} === undefined) values.${dataKey(f)} = ${storedLiteral(f, f.default)};`,
+          `  if (values.${dataKey(f)} === undefined) values.${dataKey(f)} = ${storedLiteral(f, f.default, ir.app.timezone)};`,
       ),
     ...worked,
   ];
@@ -1086,7 +1086,7 @@ export function dataModule(
         f.default !== undefined &&
         (f.type.kind === "choice" || namesComputed || readsDefault.has(f.name)),
     )
-    .map((f) => `${f.name}: ${storedLiteral(f, f.default)}, `)
+    .map((f) => `${f.name}: ${storedLiteral(f, f.default, ir.app.timezone)}, `)
     .join("");
   const loadComputed =
     ruled && namesComputed

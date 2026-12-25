@@ -190,7 +190,7 @@ export function undoMigration(
       const was = plan.renames.find((r) => r.model === model.name && r.to === field.name)?.from;
       if (stored(fieldOf(today, now, was ?? field.name))?.required) return [];
       const together = model.unique?.some((u) => u.fields.includes(field.name));
-      const value = together ? undefined : emptyValue(field);
+      const value = together ? undefined : emptyValue(field, after.app.timezone);
       return [
         {
           ...columnOf(model.name, field.name, storageOf(field) === "reference"),

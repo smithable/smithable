@@ -40,6 +40,7 @@ import {
   ownerKey,
   references,
   storedFields,
+  storedLiteral,
   tableNames,
   threadLists,
 } from "./shared.js";
@@ -87,10 +88,10 @@ export function schemaModule(
         const target = isUser ? "user" : tableNames(modelNamed(ir, field.type.model)).table;
         return [`  ${field.name}Id: ${reference(field, target, isUser ? "text" : "integer")},`];
       }
-      const { expr, uses } = column({
-        ...field,
-        unique: Boolean(scopeOf(field)) && !indexed(field),
-      });
+      const { expr, uses } = column(
+        { ...field, unique: Boolean(scopeOf(field)) && !indexed(field) },
+        ir.app.timezone,
+      );
       imports.add(uses);
       return [`  ${field.name}: ${expr},`];
     });
@@ -671,7 +672,7 @@ const OUTGOING_CALL_TABLE = `export const outgoingCall = sqliteTable(
   (t) => [index("outgoing_call_due").on(t.sentAt, t.failedAt, t.nextAt)],
 );`;
 
-export function column(field: FieldIR): { expr: string; uses: string } {
+export function column(field: FieldIR, timeZone?: string): { expr: string; uses: string } {
   let expr: string;
   let uses = "text";
   if (field.type.kind === "relation") throw new Error("References are columns of their own.");
@@ -720,7 +721,7 @@ export function column(field: FieldIR): { expr: string; uses: string } {
   if (field.unique) expr += ".unique()";
   if (field.default !== undefined) {
     if (field.type.kind === "scalar" && field.type.name === "datetime") {
-      expr += `.$defaultFn(() => new Date(${JSON.stringify(field.default)}))`;
+      expr += `.$defaultFn(() => ${storedLiteral(field, field.default, timeZone)})`;
     } else if (field.type.kind === "scalar" && field.type.name === "money") {
       expr += `.default(${Math.round(Number(field.default) * 100)})`;
     } else {
