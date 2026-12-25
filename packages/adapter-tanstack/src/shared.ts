@@ -370,12 +370,18 @@ export function dropUnused(text: string, names: string[]): string {
 /**
  * `text` without any named import its code never names: what a generated file imports for a part the
  * spec may leave out. A property (`.max`), a key (`max:`) and the string "max" are not the import;
- * anything else that spells it is taken for a use, so an import in doubt stays.
+ * anything else that spells it is taken for a use, so an import in doubt stays. Strings, patterns and
+ * comments go whole, read once from start to end, so none opens inside another: a label may hold
+ * a slash and a star. One that holds "${" may be part of a template string, and is read as code.
  */
 export function dropUnusedImports(text: string): string {
   const named = /^import (type )?\{([^}]*)\} from ("[^"\n]*");\n/gm;
-  const code = withoutComments(text.replace(named, ""))
-    .replace(/"[\w$]+"/g, "")
+  const code = text
+    .replace(named, "")
+    .replace(
+      /"(?:[^"\\\n]|\\.)*"|(?<=[(,=:?+[]\s*)(?:'(?:[^'\\\n]|\\.)*'|\/(?![*/])(?:[^/\\\n[]|\\.|\[(?:[^\]\\\n]|\\.)*\])+\/)|^[ \t]*\/\/.*|\/\*[^]*?\*\//gm,
+      (skipped) => (skipped.includes("${") ? skipped : " "),
+    )
     .replace(/(?<!\.)\.[A-Za-z_$][\w$]*/g, "")
     .replace(/([{,]\s*)[\w$]+:/g, "$1");
   const used = new Set(code.match(/[\w$]+/g));

@@ -231,8 +231,10 @@ export function calendarRoute(page: CalendarPage, ctx: GenContext): string {
   const capacityItem = capacity
     ? `\n        places: { left: Number(row.${capacity.left} ?? 0), of: Number(row.${capacity.of} ?? 0) },`
     : "";
-  const opens = recordPages(model.name, ir);
-  const opensId = recordPageId(model.name, ir);
+  // The records' own page, when it has a path and a name to open them by.
+  const path = recordPages(model.name, ir);
+  const id = recordPageId(model.name, ir);
+  const opens = path && id ? { path, id } : undefined;
   const range = dateOnly
     ? `and(gte(${n.table}.${starts.name}, data.from.slice(0, 10)), lt(${n.table}.${starts.name}, data.to.slice(0, 10)))`
     : `and(gte(${n.table}.${starts.name}, new Date(data.from)), lt(${n.table}.${starts.name}, new Date(data.to)))`;
@@ -271,10 +273,10 @@ const getRange = createServerFn()
       ${eachDone},${lanes}
 ${filtering?.options.length ? `      options: { ${filtering.options.join(", ")} },\n` : ""}${
   // Without a page of their own its records are neither opened nor made from here.
-  opens && opensId
+  opens
     ? `      // Records are made on their page: the viewer must be able to open it, too.
-      canCreate: allows(${n.access}.create, viewer) && allows(pageAccess[${JSON.stringify(opensId)}], viewer),
-      canOpen: allows(pageAccess[${JSON.stringify(opensId)}], viewer),
+      canCreate: allows(${n.access}.create, viewer) && allows(pageAccess[${JSON.stringify(opens.id)}], viewer),
+      canOpen: allows(pageAccess[${JSON.stringify(opens.id)}], viewer),
 `
     : ""
 }    };
@@ -344,10 +346,10 @@ function ${component}() {
         onNavigate={(next, replace) => navigate({ to: ${JSON.stringify(page.route)}, search: next, replace })}${
           opens
             ? `
-        onOpen={canOpen ? (id) => navigate({ to: ${JSON.stringify(join(opens, "$id"))}, params: { id: String(id) } }) : undefined}
+        onOpen={canOpen ? (id) => navigate({ to: ${JSON.stringify(join(opens.path, "$id"))}, params: { id: String(id) } }) : undefined}
         onCreate={
           canCreate
-            ? (start) => navigate({ to: ${JSON.stringify(join(opens, "new"))}, search: { ${starts.name}: ${dateOnly ? "start.slice(0, 10)" : "start"} } })
+            ? (start) => navigate({ to: ${JSON.stringify(join(opens.path, "new"))}, search: { ${starts.name}: ${dateOnly ? "start.slice(0, 10)" : "start"} } })
             : undefined
         }`
             : ""

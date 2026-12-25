@@ -44,3 +44,24 @@ const sort = { max: 3, by: "asc", ...w };
 eq(sort.max, may(\`\${viewer}\`));
 `);
 });
+
+test("what a string, a pattern or a comment holds is no use, and hides none after it", () => {
+  const rest = `const labels = ["image/*", "Name and \\"max\\"", 'say "asc"'];
+const at = /["/*]/.test(eq(1));
+/* gt "lt */
+// lt
+const url = \`
+// \${host}/*/"\${path}"
+\`;
+`;
+  expect(
+    dropUnusedImports(
+      `import { and, asc, eq, gt, lt, max } from "drizzle-orm";\nimport { host, path } from "#/kit/words";\n${rest}`,
+    ),
+  ).toBe(`import { eq } from "drizzle-orm";\nimport { host, path } from "#/kit/words";\n${rest}`);
+  // Read once from start to end, however long.
+  const odd = `const a = "${"/*".repeat(200_000)}";\n`;
+  const since = performance.now();
+  expect(dropUnusedImports(odd)).toBe(odd);
+  expect(performance.now() - since).toBeLessThan(1000);
+});
