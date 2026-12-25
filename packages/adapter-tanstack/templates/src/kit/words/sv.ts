@@ -760,6 +760,8 @@ export const w = {
   cannotChangeNow: (label: string) => `${label} kan inte ändras nu.`,
   changedSinceShown:
     "Någon har ändrat posten sedan den visades för dig. Titta på den igen och försök sedan igen.",
+  rowNotSaved:
+    "En rad på sidan är inte sparad än. Se vad som står under den, rätta den och spara igen.",
   requiredNow: (label: string) => `${label} måste fyllas i nu.`,
   requiredValue: (label: string) => `${label} måste fyllas i.`,
   notThere: (label: string) => `${label}: det finns ingen sådan post. Ange id för en som finns.`,

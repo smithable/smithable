@@ -43,10 +43,11 @@ function page(
     click: () => clicked.push(role),
   }));
   const listeners: ((event: unknown) => void)[] = [];
-  // The development sign-in page's own button, and the timers the runtime starts, run by hand.
+  // The development sign-in page's own button, in an app in Swedish: found by its mark, never by its
+  // words. And the timers the runtime starts, run by hand.
   const signInButtons = [
     {
-      textContent: " Sign in as admin ",
+      textContent: "Logga in som admin",
       disabled: false,
       click: () => clicked.push("sign-in"),
     },
@@ -118,9 +119,11 @@ function page(
     },
     getElementById: (id: string) => head.find((e) => e.id === id) ?? null,
     querySelector: (selector: string) =>
-      sections.some((name) => selector.includes(`"${name}"`))
-        ? { getBoundingClientRect: () => ({ top: 300 }) }
-        : null,
+      selector === '[data-dev-role="admin"]'
+        ? (signInButtons[0] ?? null)
+        : sections.some((name) => selector.includes(`"${name}"`))
+          ? { getBoundingClientRect: () => ({ top: 300 }) }
+          : null,
     getSelection: () => ({ selectAllChildren() {} }),
     addEventListener: (type: string, listener: (event: unknown) => void) =>
       type === "click" && clicks.push(listener),
@@ -139,13 +142,11 @@ function page(
               ? signOutShown.on
                 ? [{}]
                 : []
-              : selector === "button"
-                ? signInButtons
-                : selector === "[data-kit=error]" && crashed
+              : selector === "[data-kit=error]" && crashed
+                ? [{}]
+                : selector === "vite-error-overlay" && overlay.shown
                   ? [{}]
-                  : selector === "vite-error-overlay" && overlay.shown
-                    ? [{}]
-                    : [],
+                  : [],
     styleSheets: [{ cssRules: [darkRule] }],
     body: { dataset: { hydrated: "true" } as { hydrated?: string } },
     documentElement: {

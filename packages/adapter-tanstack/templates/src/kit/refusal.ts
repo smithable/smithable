@@ -113,35 +113,133 @@ export function conflict(code: string): string {
   return code;
 }
 
+/** The field whose value another record has, from a "taken:<column>" refusal. */
+export function takenField<F extends { name: string }>(
+  fields: readonly F[],
+  error: unknown,
+): F | undefined {
+  const column = /^taken:(\w+)$/.exec(error instanceof Error ? error.message : `${error}`)?.[1];
+  return fields.find((f) => f.name.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`) === column);
+}
+
+/** One thing a schema check found wrong with a value (Zod's issue, as it is sent). */
+interface Problem {
+  code?: string;
+  path: PropertyKey[];
+  message: string;
+}
+
+/** What is wrong with a field's value, for its form, instead of the check's technical text. */
+export function problemText(
+  problem: Problem,
+  kind?: string,
+  empty = /received (null|undefined)$/.test(problem.message),
+): string {
+  if (empty || problem.code === "invalid_value") return w.required;
+  if (problem.code !== "invalid_type") return problem.message;
+  switch (kind) {
+    case "int":
+      return w.enterWholeNumber;
+    case "decimal":
+    case "money":
+      return w.enterNumber;
+    case "date":
+      return w.enterValidDate;
+    case "datetime":
+      return w.enterValidDateTime;
+    default:
+      return problem.message;
+  }
+}
+
+/** A field as a refusal names it. */
+type Named = { name: string; label: string; kind?: string };
+
+/** A failed schema check from the server, whose message is the list of its problems: by field. */
+function schemaProblems(fields: readonly Named[], error: unknown) {
+  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  if (!message.startsWith("[")) return [];
+  let problems: Problem[];
+  try {
+    problems = JSON.parse(message) as Problem[];
+  } catch {
+    return [];
+  }
+  if (!problems.every((p) => Array.isArray(p?.path) && typeof p.message === "string")) return [];
+  const found = new Map<string, { field?: Named; label: string; text: string }>();
+  for (const p of problems) {
+    // A change sends the record's id beside its values.
+    const path = p.path[0] === "values" && p.path.length > 1 ? p.path.slice(1) : p.path;
+    const name = String(path[0] ?? "");
+    const field = fields.find((f) => f.name === name);
+    // A field the surface does not show is named by its own name, in words.
+    const words = name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
+    if (!found.has(name))
+      found.set(name, {
+        field,
+        label: field?.label ?? words.charAt(0).toUpperCase() + words.slice(1),
+        text: problemText(p, field?.kind),
+      });
+  }
+  return [...found.values()];
+}
+
+/** The fields a refused change names, each with what is wrong with it, to mark only those. */
+export function wrongFields(
+  fields: readonly Named[],
+  error: unknown,
+  label: string,
+): Record<string, string> {
+  const taken = takenField(fields, error);
+  if (taken) return { [taken.name]: w.alreadyHas(label, taken.label) };
+  return Object.fromEntries(
+    schemaProblems(fields, error).flatMap((p) => (p.field ? [[p.field.name, p.text]] : [])),
+  );
+}
+
 /**
  * A refused change in the person's words, on every surface that changes records (a form, a row
  * edited in place, an action, a selection, a merge, a message): the server's codes ("taken:email",
  * "in-use", "full", "no-value:Total", …) never reach the screen as they are. `label` is the
- * record's kind; `fields` names a taken column; anything else is said as it came, or `fallback`.
+ * record's kind; `fields` names a taken column and a wrong value; `titleOf` a record still in use;
+ * `full` is what a booking says of its last place. Anything else is said as it came, or `fallback`.
  */
 export function refusalText(
   error: unknown,
   fallback: string,
   on: {
     label?: string;
-    fields?: readonly { name: string; label: string }[];
+    fields?: readonly Named[];
+    titleOf?: (id: number) => string;
+    full?: string;
     timeZone?: string;
   } = {},
 ): string {
   const label = on.label ?? w.record;
+  // The connection dropped: the browser's own words ("Failed to fetch") are no one's language.
+  if (error instanceof TypeError) return fallback;
   // A thrown string is a message too (a row's save, a selection's delete).
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
   const taken = /^taken:(\w+)$/.exec(message)?.[1];
   if (taken) {
-    const field = on.fields?.find(
-      (f) => f.name.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`) === taken,
-    );
+    const field = takenField(on.fields ?? [], error);
     return w.alreadyHas(label, field?.label ?? taken.replace(/_/g, " "));
   }
-  if (message === "in-use" || inUseFacts(error)) return w.stillUsed(label);
+  const problems = schemaProblems(on.fields ?? [], error);
+  if (problems.length)
+    return problems.map((p) => (p.label ? `${p.label}: ${p.text}` : p.text)).join("; ");
+  // "in-use:12" names the record still in use, of several.
+  const used = /^in-use:(\d+)$/.exec(message)?.[1];
+  if (used && on.titleOf) return w.stillInUse(on.titleOf(Number(used)));
+  if (used || message === "in-use" || inUseFacts(error)) return w.stillUsed(label);
+  // It went to the trash with another that is still there (docs/design/delete-together.md).
+  const root = /^restore-root-first:([^:]+):(.*)$/.exec(message);
+  if (root) return w.restoreRootFirst(root[1] as string, root[2] as string);
   const noRight = /^no-right:(.+)$/.exec(message)?.[1];
   if (noRight) return w.noRightToDelete(noRight);
-  if (message === "full") return w.noPlacesLeft;
+  if (message === "full") return on.full ?? w.noPlacesLeft;
+  const sold = /^sold-out:(.*)$/.exec(message)?.[1];
+  if (sold) return w.orderSoldOut(sold);
   // A worked-out value a mail names, with no value (record-documents.md §3).
   const missing = /^no-value:(.+)$/.exec(message)?.[1];
   if (missing) return w.noValue(missing);

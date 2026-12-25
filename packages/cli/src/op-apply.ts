@@ -72,6 +72,7 @@ import {
   namesIn,
   outsideBounds,
   requiredButEmpty,
+  requiredElsewhere,
   rolesTaken,
   samplesWithout,
 } from "./op-data.js";
@@ -439,7 +440,8 @@ export async function applyAndCheckpoint(
         );
   for (const says of taken) v.consequences.push({ about: "access", says, undo: "full" });
   const destroys = plan ? lost.length + asks.length > 0 : result.destructive;
-  const destructive = destroys || taken.length > 0;
+  const elsewhere = requiredElsewhere(before, after, result.effects);
+  const destructive = destroys || taken.length > 0 || elsewhere.length > 0;
   const reviewedRevision =
     flags.confirmation && (destructive || replacesFile || flags.confirmation.digest !== undefined)
       ? projectRevision(dir)
@@ -473,6 +475,7 @@ export async function applyAndCheckpoint(
     io.err(`${blocker}\n`);
     return 1;
   }
+  for (const says of elsewhere) v.consequences.push({ about: "records", says, undo: "full" });
   // An import reads its file and looks its references up before anything is written: a dry
   // run, or a file with problems, stops here with every one of them.
   const importing = result.effects.find((e) => e.kind === "import-records");
@@ -580,6 +583,7 @@ export async function applyAndCheckpoint(
             : "",
           media,
           ...taken,
+          ...elsewhere,
         ]
           .filter(Boolean)
           .join(" ")
