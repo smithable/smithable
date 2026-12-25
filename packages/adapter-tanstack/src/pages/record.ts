@@ -171,7 +171,7 @@ function ${component}() {
         }}
       />
       <p role="status" className="mt-4 text-sm font-semibold">
-        {saved ? "Saved." : ""}
+        {saved ? w.savedNow : ""}
       </p>
     </>
   );
@@ -661,6 +661,12 @@ export function detailRoute(
   const router = favorite || trash || threads || inlines || paid || offered.some((a) => !a.copy);
   // The record's own lines in the audit log (docs/design/logging.md §3.3), for administrators.
   const history = Boolean(auth && hasSignIn(auth) && !within);
+  if (history)
+    imports.set("#/kit/format", [
+      ...(imports.get("#/kit/format") ?? []),
+      "detailTexts",
+      "fieldTexts",
+    ]);
   const keys = history && auth ? hasKeys(ir, auth) : false;
   // A page visitors open: what is empty and when it changed are not theirs to read.
   const visitors = Boolean(auth && hasSignIn(auth) && auth.public.pages.includes(page.id));
@@ -780,8 +786,8 @@ const getHistory = createServerFn()
         at: r.at,
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
-        fields: r.fields,
-        details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
+        fields: fieldTexts(r.fields, ${n.ui}.fields),
+        details: detailTexts(r.details, did),
       }));
   });
 
@@ -1091,7 +1097,7 @@ function contactParts(page: PageIR, model: ModelIR, t: Texts, ir: SpecIR) {
           : `    const recipient = ${contact.to === "owner" && creatorOwned(model) ? `${n.data}.ownerOf(viewer, row.id)` : `row.${key}`};
     const to = recipient ? db.select({ email: user.email }).from(user).where(eq(user.id, recipient)).get() : undefined;`
       }
-${whole ? "" : `    if (!to?.email) throw new Error("The ${quotedText(recipient)} cannot be reached.");\n`}`
+${whole ? "" : `    if (!to?.email) throw new Error(w.cannotBeReached(${JSON.stringify(recipient)}));\n`}`
     : "";
   const mail = mails
     ? `    const name = ${title === "id" ? `\`${templateText(n.label)} #\${row.id}\`` : `String(row.${title})`};
@@ -1122,7 +1128,7 @@ const contact${model.name} = createServerFn({ method: "POST" })
     const viewer = await currentViewer();
     writeAllowed(viewer, getRequestHeaders());
     const row = await ${n.data}.get(viewer, data.id);
-    if (!row) throw new Error("This ${quotedText(n.label.toLowerCase())} is not there any more.");
+    if (!row) throw new Error(w.recordGone(${n.ui}.label));
 ${reaches}${asks ? "    const { id: _id, _once, ...fields } = data;\n" : ""}    const sender = viewer ? { name: viewer.name, email: viewer.email, message: data.message } : data;
 ${mail}    await sendOnce(data._once, [${JSON.stringify(page.id)}, row.id, viewer?.id, ${asks ? "{ ...fields, ...sender }" : "sender"}], async () => {${
       kn && keep

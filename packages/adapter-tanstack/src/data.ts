@@ -110,7 +110,7 @@ import {
   userFields,
 } from "./shared.js";
 
-export { fieldUi, isMarkdown, refinement, TEXT_MAX, textBounds } from "./data/fields.js";
+export { fieldUi, isMarkdown, refinement, textBounds } from "./data/fields.js";
 export { checksLoaded, hasLocks, lockOf, systemKeys } from "./data/record-rules.js";
 export { cancelNames, reserveNames, savedToggle, trashNames } from "./data/server-names.js";
 export { trashModule } from "./data/trash-module.js";

@@ -71,7 +71,7 @@ export function newRoute(
   const presets = [
     ...(start
       ? [
-          `...(search.${start.name} ? { ${start.name}: ${timed ? `instantOf(search.${start.name}, app.timeZone)` : `search.${start.name}`} } : {})`,
+          `...(search.${start.name} ? { ${start.name}: ${timed ? `instantOf(search.${start.name}, shownZone(app.timeZone))` : `search.${start.name}`} } : {})`,
         ]
       : []),
     ...parents.map(
@@ -108,7 +108,7 @@ ${options ? `${options.imports.join("\n")}\n` : ""}import { guardPage } from "#/
 import { PageHeader } from "#/kit/AppShell";
 import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
-${timed ? 'import { instantOf } from "#/kit/zoned";\n' : ""}${searched.length ? `import { ${[...(parents.length ? ["count"] : []), "optional", "type Search", ...(start ? ["text"] : [])].join(", ")} } from "#/kit/params";\n` : ""}
+${timed ? 'import { shownZone } from "#/kit/time-text";\nimport { instantOf } from "#/kit/zoned";\n' : ""}${searched.length ? `import { ${[...(parents.length ? ["count"] : []), "optional", "type Search", ...(start ? ["text"] : [])].join(", ")} } from "#/kit/params";\n` : ""}
 export const Route = createFileRoute(${JSON.stringify(join(page.route, "new"))})({
 ${newGuard(page, model, auth)}  head: () => pageHead(${JSON.stringify(page.id)}, w.newOne(${JSON.stringify(n.label.toLowerCase())})),
 ${searched.length ? `  validateSearch: (s: Search) => optional({ ${searched.join(", ")} }),\n` : ""}${options ? `  loader: async () => ({ options: ${options.expr} }),\n` : ""}  component: ${component},

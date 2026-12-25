@@ -82,8 +82,11 @@ async function contactOf(
   for (const k of ["string", "trim", "min", "max", "optional"]) z[k] = () => z;
   const chain = { validator: () => chain, handler: (run: unknown) => run };
   const row = { id: 3, title: "Porch" };
+  const words: string = "../templates/src/kit/words/en.ts";
   const stands: Record<string, unknown> = {
     ...kit,
+    w: ((await import(words)) as { w: unknown }).w,
+    projectUi: { label: "Project" },
     z,
     createServerFn: () => chain,
     currentViewer: async () => viewer,
@@ -161,7 +164,7 @@ test("with keep alone the message is only kept, once, and the app's outgoing ent
   const { name, email, message } = data;
   expect(m.kept).toEqual([{ name, email, message, projectId: 3 }]);
   // No recipient is looked up, and the block says "Contact us" where the app has no words for it.
-  expect(pageOf(files)).not.toMatch(/mailOwner|ownerOf|queueContact|cannot be reached/);
+  expect(pageOf(files)).not.toMatch(/mailOwner|ownerOf|queueContact|cannotBeReached/);
   expect(pageOf(files)).toContain("title={w.contactUs}");
   expect(pageOf(files)).toMatch(/import \{[^}]*\bw\b[^}]*\} from "#\/kit\/words"/);
   // The page's history reads the database itself, and each name is imported once.
@@ -262,7 +265,7 @@ test("a kept message is mailed with its own fields and page, and one nobody can 
 
 test("with nobody to mail, a copy that lacks the sender's address or words is refused, not thanked for", () => {
   const without = (field: string) =>
-    pageOf(app("{ to: owner, keep: Enquiry }", "", "", field)).includes("cannot be reached");
+    pageOf(app("{ to: owner, keep: Enquiry }", "", "", field)).includes("cannotBeReached");
   expect(without("message: text!")).toBe(true);
   expect(without("email: email!")).toBe(true);
   expect(without("")).toBe(false);
