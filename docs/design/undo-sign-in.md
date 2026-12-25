@@ -30,20 +30,27 @@ The other lines of the audit log go on being counted for the reason in §1: for 
 
 ## 3. What the undo does with them
 
-**It keeps them.** The person stays signed in, and the log still says who signed in. After the copy is in place, and before the app can open it:
+**They go with the copy that is put back, and nothing of today's is written into it.** Who was signed in to the preview before the change stays signed in. Who signed in since signs in again, and the answer says so.
 
-1. **Sessions and codes are today's, not the copy's.** The copy's rows are taken out and today's are put in, for each person who is in the database afterwards. So a session that was ended stays ended.
-2. **A person who was in the copy** has the values of the copy, but the sign-in's own columns and the `account` rows as they are today. Were "proven" to go back while the session stayed, they would lose what only a proven address may do.
-3. **A person who came since** is put in as they are today, with their `account` rows, and the invitation they used is taken out again. Only when their role is one the app has after the undo: otherwise they go with the change, and the question counts them.
-4. **The audit lines** of §2 are put in after the copy's, with new numbers and their own times.
+Before the app can open the copy, two things are taken out of it:
 
-A role that a sign-in gave because the address is on the list of administrators is a role changed: it is counted, and goes back. The next sign-in gives it again if the list still says so.
+1. **Every session that today's database no longer has**, told by its id and token. So a session that was ended stays ended, and nobody removed since is signed in.
+2. **Every sign-in code.** A code is good for ten minutes, and one asked for before the change is not worth keeping.
 
-**When the change being undone is the one that turned sign-in on**, the copy has no such tables. There is nothing to keep, and the rows are not asked about. The answer says that sign-in is gone with the change.
+This is done on the file that is about to take the database's place (`restoreDatabase` has a step for that), against the copy that the undo takes of today's database before it starts. When today's sessions cannot be read, every session is taken out. When the taking out itself fails, the undo fails: the database stays as it is and nothing is undone.
 
-**When it cannot be done** (a table has columns that do not fit, or a row is refused), nothing of the sign-in is kept: the copy stands as it is, without its sessions. The undo is not stopped by it, and the answer ends with "Sign in to the preview again."
+**The answer has one more line when a sign-in since is gone**, with the count and nothing else: "2 sign-ins since the change are gone. Sign in to the preview again." Without a sign-in since, it says nothing of this. When the change being undone is the one that turned sign-in on, the app has no sign-in afterwards, and the line is left out.
 
-How: in one transaction on the file that is about to take the database's place (`restoreDatabase` has a step for that), read from the copy that the undo takes of today's database before it starts. Only columns that both have are written; the migrations that follow then run on these rows as on all others. A sign-in in the second or so while the undo runs is lost, as any record is today.
+A role that a sign-in gave because the address is on the list of administrators is a role changed: it is counted, and goes back. The next sign-in gives it again if the list still says so. An invitation that a sign-in since used up is open again, and the same person can use it again.
+
+### The next step, not built: keep the sign-in
+
+The undo could also carry today's sessions, the accounts, the people who came since and the audit lines of §2 into the copy, so that nobody signs in twice. It is not built, for two reasons:
+
+- **It is where the risk is.** Rows would be written into a restored file by matching columns, people who came since may have a role the app no longer has, and the invitation they used would have to be taken out again.
+- **It buys little**: one sign-in, in a preview in development.
+
+It is taken up if people find the second sign-in a nuisance.
 
 ## 4. What the question still asks
 
@@ -51,7 +58,7 @@ How: in one transaction on the file that is about to take the database's place (
 - What somebody did about people: a role changed, a person removed, an invitation made, a key made.
 - Nothing, when a sign-in is all that happened: the undo goes ahead at once.
 
-When both happened, the question counts only the first two. It does not mention the sign-in, which stays.
+When both happened, the question counts only the first two. The sign-in is in the answer (§3), not in the question.
 
 ## 5. Where it shows
 
@@ -60,14 +67,15 @@ The count is made in one place, so all who ask from it follow without a change o
 | | Checkout | Hosted |
 |---|---|---|
 | The question | the command's text, or Studio's | Studio's, the same words |
-| After the undo | the preview loads again, still signed in | the same: the project's Studio runs the same undo on its own volume |
+| After the undo | the preview loads again; who signed in since signs in again, and the answer says so | the same: the project's Studio runs the same undo on its own volume |
 | The published app | not touched | not touched |
 
 ## 6. What it must not open
 
 - **No session that was ended comes back.**
-- **No session for somebody who is not in the database**: a person removed since is not signed in, though the undo brings their row back.
+- **Nobody removed since is signed in**, though the undo brings their row back.
 - **No role is kept that the undo takes back.** A role is read from the `user` row at each request, so a session that stays has the role of after the undo.
+- **Nothing is written into the copy**, only taken out.
 - **Nothing is printed**: the question and the answer hold counts and table names, never an address, a token or a code. The file with today's rows is the undo's own copy in `data/`, which exists already and is cleared as before.
 
 ## 7. Not covered
@@ -82,15 +90,16 @@ One change, on the sensitive list (undo, sessions, stored data).
 
 1. The adapter's description of the sign-in's tables, columns and audit lines, used by the code that writes the lines, so the two cannot drift.
 2. The comparison leaves them out, by §2.
-3. The undo keeps them, by §3.
+3. The undo takes the ended sessions and the codes out of the copy, and says in its answer how many sign-ins are gone, by §3.
 
 *Done when*, on a real database with the generated tables:
 
-- a change, a sign-in and an undo ask nothing, and the same session still answers as that person;
-- the same with a first sign-in, with and without an invitation, and the invitation cannot be used twice;
-- a record added besides is asked about as one record, and the sign-in is not mentioned;
-- a role changed is asked about, and after the undo the kept session has the earlier role;
-- a session ended since, and one of a person removed since, answer nobody afterwards;
-- an undo of the change that turned sign-in on, and one that takes away the role of a person who came since, do what §3 says;
-- a row that cannot be put in leaves the undo done and the answer says to sign in again;
+- a change, a sign-in and an undo ask nothing, and the answer says that one sign-in is gone;
+- the same with a first sign-in, with and without an invitation;
+- a session from before the change that is still there answers as that person after the undo, and the answer says nothing of signing in;
+- a session ended since, and one of a person removed since, answer nobody afterwards, and no code is left;
+- a record added besides is asked about as one record, and the sign-in is not in the question;
+- a role changed, a person removed and an invitation made are asked about;
+- an undo of the change that turned sign-in on asks nothing about the sign-in and does not say to sign in again;
+- when today's sessions cannot be read, no session is left; when the taking out fails, nothing is undone;
 - Look's undo goes through after a sign-in alone.
