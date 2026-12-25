@@ -949,6 +949,11 @@ export const w = {
   rowNotSaved:
     "A line on this page is not saved yet. See what is said under it, mend it and save again.",
   requiredNow: (label: string) => `${label} is required now.`,
+  notYoursToFill: (label: string) =>
+    `${label} must be filled in, and your role may not choose it. Ask someone who may.`,
+  /** Under a time the change to summer time skips: the one that is saved for it. */
+  timeSkipped: (taken: string) =>
+    `The clocks go forward then, so there is no such time: ${taken} is saved.`,
   requiredValue: (label: string) => `${label} is required.`,
   notThere: (label: string) => `${label}: there is no such record. Give the id of one that exists.`,
   someNotThere: "A record it refers to does not exist. Give the ids of ones that do.",

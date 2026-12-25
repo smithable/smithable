@@ -1,5 +1,6 @@
 import { isMap, isScalar, isSeq, LineCounter, type ParsedNode, parseDocument } from "yaml";
 import {
+  actionAccess,
   adminOnly,
   formForVisitors,
   listReaderProblem,
@@ -25,6 +26,7 @@ import {
   channelsOf,
   conditionFits,
   type FieldIR,
+  type ModelIR,
   type PageIR,
   type SpecIR,
   USER_MODEL,
@@ -520,6 +522,8 @@ export function validateAuth(
   if (ir && apiNodes) checkApi(ctx, auth, ir, apiNodes);
   if (ir) checkExampleRoles(ctx, auth, ir, roles?.keyNode ?? root);
   if (ir) checkWindows(ctx, auth, ir, roles?.keyNode ?? root);
+  if (ir)
+    checkPeopleToChoose(ctx, auth, ir, (role) => roleNodes.get(role) ?? roles?.keyNode ?? root);
   return done();
 }
 
@@ -539,6 +543,71 @@ function checkWindows(ctx: ParseContext, auth: AuthIR, ir: SpecIR, at: ParsedNod
       `${model.name} records have a time to appear and go, but everyone who may read them may also change them: outside their times they would be hidden from nobody.`,
       `Let visitors or a role read ${model.name} without changing it, or turn the times off (smithable op setWindow ${model.name} false).`,
     );
+  }
+}
+
+/**
+ * The people a field may hold are given only to a role that may change everyone's records of its
+ * model (docs/design/record-rules.md §6). A role that adds such records, or runs an action that asks
+ * for the person, without that cannot fill the field in: its form is never saved.
+ */
+function checkPeopleToChoose(
+  ctx: ParseContext,
+  auth: AuthIR,
+  ir: SpecIR,
+  at: (role: string) => At,
+): void {
+  const person = (model: ModelIR | undefined, name: string) =>
+    model?.fields.some(
+      (f) =>
+        f.name === name && f.type.kind === "relation" && !f.type.many && f.type.model === "User",
+    );
+  // A role that opens no page meets no form: a program's, through the API.
+  const opens = (name: string) => {
+    const grants = auth.roles.find((r) => r.name === name)?.grants;
+    return grants === "all" || grants?.pages === "all" || !!grants?.pages?.length;
+  };
+  const say = (roles: string[], model: ModelIR, does: string, fields: string[], or: string) => {
+    const write = modelAccess(model, auth).write.roles;
+    for (const role of roles.filter((r) => !write.includes(r) && opens(r)))
+      ctx.warning(
+        at(role),
+        "person-not-to-choose",
+        `${role} may ${does}, which needs ${fields.join(" and ")}, but may not choose the person: only a role that may change everyone's ${model.name} records is given the people.`,
+        `Grant ${role} "write" on ${model.name}, or ${or}.`,
+      );
+  };
+  for (const model of ir.models) {
+    const needed = model.fields.filter(
+      (f) => f.required && !f.byApp && f.name !== model.ownedBy && person(model, f.name),
+    );
+    if (needed.length)
+      say(
+        modelAccess(model, auth).create.roles,
+        model,
+        `add ${article(model.name)}`,
+        needed.map((f) => f.name),
+        `let the app fill ${needed.length > 1 ? "them" : "it"} ("by: app"), or let it be empty`,
+      );
+  }
+  for (const action of ir.actions) {
+    if (action.custom) continue;
+    const asks = [
+      ...[...action.set, ...(action.copy ?? [])].map((v) => ({ v, model: action.on })),
+      ...(action.add ?? []).flatMap((a) => a.values.map((v) => ({ v, model: a.model }))),
+    ].flatMap(({ v, model }) => ("asked" in v ? [{ model, field: v.field }] : []));
+    for (const field of action.asksRequired ?? []) asks.push({ model: action.on, field });
+    for (const { model: name, field } of asks) {
+      const model = ir.models.find((m) => m.name === name);
+      if (model && person(model, field))
+        say(
+          actionAccess(action, auth, ir.models).roles,
+          model,
+          `run "${action.name}"`,
+          [field],
+          "take the action from it",
+        );
+    }
   }
 }
 

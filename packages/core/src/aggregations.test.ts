@@ -163,6 +163,19 @@ test("a table's totals name number and amount fields; setTotals writes them", ()
   const good = ux("  invoices:\n    table: { totals: [total, number, total] }\n");
   expect(good.diagnostics).toEqual([]);
   expect(good.ux?.pages.invoices?.totals).toEqual(["total", "number"]);
+  // A total stands under its column: one with none is said, wherever the two keys stand.
+  expect(
+    ux("  invoices:\n    table: { columns: [number, total], totals: [total] }\n").diagnostics,
+  ).toEqual([]);
+  expect(
+    ux("  invoices:\n    table: { totals: [total], columns: [number] }\n").diagnostics,
+  ).toMatchObject([
+    {
+      severity: "warning",
+      code: "total-without-column",
+      message: expect.stringContaining("totals total, which is no column of it"),
+    },
+  ]);
   expect(
     ux("  invoices:\n    table: { totals: [note, totl, due] }\n").diagnostics.map((d) => d.message),
   ).toEqual([
