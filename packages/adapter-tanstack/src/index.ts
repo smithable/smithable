@@ -15,7 +15,13 @@ export {
 } from "./generate.js";
 export type { GeneratedEntry } from "./implementation.js";
 export { implementationIndex } from "./implementation.js";
-export { fieldColumn, insertRecord, recordTable, type StoredValue } from "./import.js";
+export {
+  fieldColumn,
+  insertRecord,
+  recordTable,
+  type StoredValue,
+  storedValue,
+} from "./import.js";
 export { KEPT_CONFIG, KEPT_REACHED, KEPT_REPORT, keptRunFiles } from "./kept-test.js";
 export { kitSummary } from "./kit-summary.js";
 export {

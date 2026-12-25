@@ -91,7 +91,13 @@ const holdsCode = (o: Occupying) =>
   );
 
 /** Module-level helpers in the data module: the schedule, what holds time, what is taken. */
-export function occupiesHelpers(model: ModelIR, ir: SpecIR, o: Occupying): string {
+export function occupiesHelpers(
+  model: ModelIR,
+  ir: SpecIR,
+  o: Occupying,
+  /** Whether a record of it can come back or be moved with another one (comesBack). */
+  back: boolean,
+): string {
   const table = tableRef(model);
   const schedule = o.resource.schedule;
   if (!schedule) return "";
@@ -114,7 +120,7 @@ export function occupiesHelpers(model: ModelIR, ir: SpecIR, o: Occupying): strin
 /** The time a ${o.occupies.resource} is booked by (smithable.yml, models.${o.resource.name}.schedule). */
 const SCHEDULE: Schedule = ${literal({ hours: schedule.hours, breaks: schedule.breaks, gap: schedule.gap })};
 
-/** Whether a record takes its ${o.occupies.resource}'s time${o.occupies.while ? " (while it fits occupies.while)" : ""}. */
+${back ? '/** The same with no closed hours: only what others hold is in the way. */\nconst ANY_TIME: Schedule = { hours: Object.fromEntries(["sun", "mon", "tue", "wed", "thu", "fri", "sat"].map((d) => [d, [[0, 2880]]])), breaks: [], gap: SCHEDULE.gap };\n\n' : ""}/** Whether a record takes its ${o.occupies.resource}'s time${o.occupies.while ? " (while it fits occupies.while)" : ""}. */
 const holdsTime = (${holds.length ? "row" : "_row"}: Record<string, unknown>) => ${holds.length ? holds.join(" && ") : "true"};
 
 /** What is taken of a ${o.occupies.resource}'s time between two instants: the records that hold it${away ? ", and time away" : ""}. */
@@ -128,20 +134,32 @@ function takenOf(tx: Tx | typeof db, ${o.resourceKey}: number, from: Date, until
 /**
  * Refuses a record that would take time its ${o.occupies.resource} does not have: outside the hours, in a
  * break${away ? " or time away" : ""}, or over another booking with the gap after it. The refusal names the
- * next free times that day (docs/design/appointments.md §4).
+ * next free times that day (docs/design/appointments.md §4).${back ? " One that `was` booked and comes back or is\n * moved with another record keeps its time although the hours are others now, or when it is over." : ""}
  */
-function checkTime(tx: Tx, row: Record<string, unknown>, except?: number) {
+function checkTime(tx: Tx, row: Record<string, unknown>, except?: number${back ? ", was = false" : ""}) {
   const resource = row.${o.resourceKey} as number | null | undefined;
   const starts = row.${o.startsKey} == null ? undefined : new Date(row.${o.startsKey} as Date | string | number);
   const minutes = ${o.lengthOf("row")} as number | null;
   if (resource == null || !starts || minutes == null || !holdsTime(row)) return;
-  const [from, until] = around(wallTime(starts, app.timeZone).slice(0, 10), app.timeZone);
+${back ? "  if (was && starts.getTime() + minutes * 60_000 <= now().getTime()) return;\n" : ""}  const [from, until] = around(wallTime(starts, app.timeZone).slice(0, 10), app.timeZone);
   const taken = takenOf(tx, resource, from, until, except);
-  if (fitsTime(SCHEDULE, starts, minutes, taken, app.timeZone)) return;
+  if (fitsTime(${back ? "was ? ANY_TIME : " : ""}SCHEDULE, starts, minutes, taken, app.timeZone)) return;
   const next = freeTimes(SCHEDULE, wallTime(starts, app.timeZone).slice(0, 10), minutes, taken, app.timeZone).slice(0, 3);
   throw new Conflict(\`not-free:\${next.map((t) => t.toISOString()).join(",")}\`);
 }
 `;
+}
+
+/**
+ * The references that say where a record of the model takes its place or its time: its capacity's
+ * and its schedule's. Empty for a model that takes neither.
+ */
+export function placeKeys(model: ModelIR, ir: SpecIR): string[] {
+  const occ = occupying(model, ir);
+  return [
+    ...(model.capacity ? [`${model.capacity.per}Id`] : []),
+    ...(occ ? [occ.resourceKey] : []),
+  ];
 }
 
 /** The keys whose change moves a record's time: its resource, start, length and `while` fields. */
@@ -351,8 +369,9 @@ export function testStart(model: ModelIR, ir: SpecIR): string | undefined {
   const schedule = o?.resource.schedule;
   if (!schedule) return undefined;
   const days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
-  // Far ahead where a record's time closes to its owner, so the tests change and delete their own.
-  const year = model.occupies?.closesChanges ? 2099 : 2026;
+  // Far ahead where a record's time closes to its owner, so the tests change and delete their own,
+  // and where one comes back from the trash: it asks for its time only when that is not over.
+  const year = model.occupies?.closesChanges || model.trash ? 2099 : 2026;
   for (const [i, day] of days.entries())
     for (const [opens, closes] of schedule.hours[day] ?? [])
       for (let m = opens; m + TEST_MINUTES <= closes; m += 15)

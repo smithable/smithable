@@ -316,3 +316,50 @@ test("the access test covers the cancelling deadline whoever may read the refere
 test("a counted field sent as undefined stays as stored: it frees no place and skips no check", () => {
   expect(file("src/generated/booking.server.ts")).toContain("filter(([, v]) => v !== undefined)");
 });
+
+test("a record that comes back or moves with a merge takes its place as a new one does", () => {
+  const kept = `${spec.replace("  Booking:\n", "  Booking:\n    trash: true\n")}actions:
+  joinSessions: { merge: Session }
+`;
+  const app = (given: string) => {
+    const { ir: read, diagnostics } = validateSpec({ path: "smithable.yml", text: given });
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const made = generateApp(read as SpecIR, {
+      smithableVersion: "0.0.0",
+      auth,
+      content: emptyContent(),
+    });
+    return (end: string) => made.find((f) => f.path.endsWith(end))?.content ?? "";
+  };
+  const text = app(kept);
+  const booking = text("/booking.server.ts");
+  const check = booking.slice(booking.indexOf("  checkPlace(tx: Tx, id: number): void {"));
+  const body = check.slice(0, check.indexOf("\n  },"));
+  // Counted without itself, only when it holds a place, and not while it is in the trash.
+  expect(body).toContain("if (!values || values.deletedAt) return;");
+  expect(body).toContain("if (values.sessionId != null && counted(values)) {");
+  expect(body).toContain("ne(schema.bookings.id, id)");
+  expect(body).toContain('throw new Conflict("full");');
+  // In the transaction that takes it out of the trash, after it is out.
+  const restore = booking.slice(booking.indexOf("  restore(viewer"));
+  const back = restore.slice(0, restore.indexOf("throw refusal(error)"));
+  expect(back.indexOf("deletedAt: null")).toBeGreaterThan(0);
+  expect(back.indexOf("bookingData.checkPlace(tx, row.id);")).toBeGreaterThan(
+    back.indexOf("deletedAt: null"),
+  );
+  // A merge: what moved to the kept session, once all of it is there.
+  const merge = text("/actions/join-sessions.server.ts");
+  expect(merge).toContain(
+    'for (const m of plan.moved) if (m.model === "Booking" && m.key === "sessionId") bookingData.checkPlace(tx, m.id);',
+  );
+  expect(merge.indexOf("bookingData.checkPlace")).toBeGreaterThan(merge.indexOf("checkUpdate("));
+  // The app's own access test tries it on its database.
+  const again =
+    'expect(() => bookingData.restore(signedIn("admin"), [trashed.id])).toThrow("full");';
+  expect(app(kept.replace(", where: { status: confirmed } }", " }"))("/access.test.ts")).toContain(
+    again,
+  );
+  expect(file("src/generated/access.test.ts")).not.toContain(again);
+  // Without a trash or a merge no record comes back, and nothing of it is generated.
+  expect(file("src/generated/booking.server.ts")).not.toContain("checkPlace");
+});

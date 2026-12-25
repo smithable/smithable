@@ -447,6 +447,9 @@ function ${make}(owner: string | null, values: Record<string, unknown> = {}${gro
     return `${by}${at}${address}`;
   };
   let updates = false;
+  // Whether an administrator can take one of its records out of the trash.
+  const restores = (m: ModelIR) =>
+    !!m.trash && signedIn && modelAccess(m, auth).delete.roles.includes("admin");
   let locks = false;
   // The models whose visitors' records are counted in the audit log (an address owns them).
   const flooded: string[] = [];
@@ -827,6 +830,13 @@ ${checks.join("\n")}
       await (async (booker) => ${data}.create(booker, { ...${values}(viewer.id${sendsFiles(model) ? ", booker.id" : ""}), ${per.name}Id: place.id }))(signedIn(${JSON.stringify(reader)}));
     const last = signedIn(${JSON.stringify(reader)});
     await expect(${data}.create(last, { ...${values}(viewer.id${sendsFiles(model) ? ", last.id" : ""}), ${per.name}Id: place.id })).rejects.toThrow("full");${
+      restores(model)
+        ? `
+    // One that comes back from the trash asks for its place too.
+    const trashed = insert${model.name}(viewer.id, { ${per.name}Id: place.id, deletedAt: new Date() });
+    expect(() => ${data}.restore(signedIn("admin"), [trashed.id])).toThrow("full");`
+        : ""
+    }${
       maxField
         ? `
     const admin = signedIn("admin");
@@ -1580,7 +1590,14 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
     const viewer = ${viewer};
     const ${o.resource}Id = insert${resource}(${id}).id;
     await ${camel(m.name)}Data.create(viewer, { ...${camel(m.name)}Values(${id}), ${o.resource}Id${holds} });
-    await expect(${camel(m.name)}Data.create(viewer, { ...${camel(m.name)}Values(${id}), ${o.resource}Id${holds} })).rejects.toThrow(/^not-free:/);
+    await expect(${camel(m.name)}Data.create(viewer, { ...${camel(m.name)}Values(${id}), ${o.resource}Id${holds} })).rejects.toThrow(/^not-free:/);${
+      restores(m)
+        ? `
+    // One that comes back from the trash asks for its time too.
+    const trashed = insert${m.name}(${id}, { ${o.resource}Id${holds}, deletedAt: new Date() });
+    expect(() => ${camel(m.name)}Data.restore(signedIn("admin"), [trashed.id])).toThrow(/^not-free:/);`
+        : ""
+    }
   });
 });`);
   }
