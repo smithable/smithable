@@ -6,6 +6,7 @@ import { Button } from "#/components/ui/button";
 import type { Forgotten } from "./audit.server";
 import { formatValue } from "./format";
 import type { AppUi } from "./model";
+import { refusalText } from "./refusal";
 import { w } from "./words";
 
 export interface ActivityLine {
@@ -71,7 +72,17 @@ export function ActivityLog({
   /** Takes an import back; says what was undone (or why not). */
   onUndoImport?: (line: { model: string; id: number }) => Promise<string>;
 }) {
-  const [undone, setUndone] = useState<{ id: number; text: string }>();
+  // What came of a line's button, on that line: an import undone, or why nothing was done.
+  const [said, setSaid] = useState<{ id: number; text: string; refused?: true }>();
+  const act = async (id: number, run: () => Promise<unknown>) => {
+    setSaid(undefined);
+    try {
+      const text = await run();
+      if (typeof text === "string") setSaid({ id, text });
+    } catch (error) {
+      setSaid({ id, text: refusalText(error, w.somethingWentWrong), refused: true });
+    }
+  };
   const set = (key: keyof ActivityFilters, value: string) =>
     onFilter?.({ ...filters, [key]: value || undefined });
   const select = "h-control rounded-md border border-input bg-background px-2 text-sm";
@@ -212,7 +223,7 @@ export function ActivityLog({
                   type="button"
                   variant="outline"
                   className="ml-auto h-7"
-                  onClick={() => line.resend && onResend(line.resend)}
+                  onClick={() => act(line.id, async () => line.resend && onResend(line.resend))}
                 >
                   {w.sendAgain}
                 </Button>
@@ -222,29 +233,28 @@ export function ActivityLog({
                   type="button"
                   variant="outline"
                   className="ml-auto h-7"
-                  onClick={async () => {
-                    if (!line.undo) return;
-                    const text = await onUndoImport(line.undo).catch((e: Error) => e.message);
-                    setUndone({ id: line.id, text });
-                  }}
+                  onClick={() => act(line.id, async () => line.undo && onUndoImport(line.undo))}
                 >
                   {w.importUndo}
                 </Button>
-              )}
-              {undone?.id === line.id && (
-                <span role="status" className="w-full text-muted-foreground">
-                  {undone.text}
-                </span>
               )}
               {line.forget && onForget && (
                 <Button
                   type="button"
                   variant="outline"
                   className="ml-auto h-7"
-                  onClick={() => line.forget && onForget(line.forget)}
+                  onClick={() => act(line.id, async () => line.forget && onForget(line.forget))}
                 >
                   {w.forgetInLog}
                 </Button>
+              )}
+              {said?.id === line.id && (
+                <span
+                  role={said.refused ? "alert" : "status"}
+                  className={`w-full ${said.refused ? "text-destructive" : "text-muted-foreground"}`}
+                >
+                  {said.text}
+                </span>
               )}
             </li>
           ))}

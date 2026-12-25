@@ -114,7 +114,9 @@ export const w = {
   chooseTime: "Choose a time",
   day: "Day",
   findingTimes: "Looking for free times…",
+  lookAgain: "Look again",
   noFreeTimes: "No free times this day.",
+  timesNotRead: "The free times could not be read.",
   notFree: (times: string) =>
     times
       ? `That time is not free. Free that day: ${times}.`

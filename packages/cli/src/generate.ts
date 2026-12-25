@@ -167,6 +167,7 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
     auth,
     ...(plugins?.length ? { plugins } : {}),
     customPages: customPages(dir),
+    sectionLoads: sectionLoads(dir),
     cardFiles: cardFiles(dir, content ?? {}),
     ...(content ? { content: taggedContent(dir, content) } : {}),
     ...(ux ? { ux } : {}),
@@ -780,12 +781,19 @@ export function hashFile(path: string): string {
   return hash(readFileSync(path, "utf8"));
 }
 
-/** Pages with their own component in src/custom/pages/<page>.tsx. */
-export function customPages(dir: string): string[] {
-  const pages = join(dir, "src", "custom", "pages");
-  if (!existsSync(pages)) return [];
-  return readdirSync(pages)
-    .filter((f) => f.endsWith(".tsx"))
-    .map((f) => f.slice(0, -4))
+/** The names of the files in a folder of src/custom/ that end so, without the end. */
+function customNames(dir: string, folder: string, end: string): string[] {
+  const at = join(dir, "src", "custom", folder);
+  if (!existsSync(at)) return [];
+  return readdirSync(at)
+    .filter((f) => f.endsWith(end))
+    .map((f) => f.slice(0, -end.length))
     .sort();
 }
+
+/** Pages with their own component in src/custom/pages/<page>.tsx. */
+export const customPages = (dir: string): string[] => customNames(dir, "pages", ".tsx");
+
+/** Sections of the project's own that load records: src/custom/sections/<Component>.load.server.ts. */
+export const sectionLoads = (dir: string): string[] =>
+  customNames(dir, "sections", ".load.server.ts");

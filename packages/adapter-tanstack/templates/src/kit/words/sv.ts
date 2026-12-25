@@ -121,7 +121,9 @@ export const w = {
   chooseTime: "Välj en tid",
   day: "Dag",
   findingTimes: "Letar efter lediga tider…",
+  lookAgain: "Sök igen",
   noFreeTimes: "Inga lediga tider den här dagen.",
+  timesNotRead: "De lediga tiderna kunde inte läsas.",
   notFree: (times: string) =>
     times
       ? `Den tiden är inte ledig. Lediga samma dag: ${times}.`

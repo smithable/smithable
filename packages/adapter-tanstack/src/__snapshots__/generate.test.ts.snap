@@ -116,6 +116,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -6268,7 +6269,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -15070,7 +15074,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "7b871a7d generated",
+  "README.md": "cbc521ae generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "4ceefcf1 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -15098,7 +15102,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/api.server.ts": "967a7056 generated",
   "src/generated/app.ts": "547ab03a generated",
   "src/generated/ask.server.ts": "e4ba4dcb generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "4ab97120 generated",
   "src/generated/hooks.ts": "304d6935 generated",
   "src/generated/icons.png.ts": "9e5d0269 generated",
@@ -15132,7 +15136,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/generated/users.server.ts": "430996fd generated",
   "src/generated/users.test.ts": "1b241b8a generated",
-  "src/kit/ActivityLog.tsx": "c35240f4 kit",
+  "src/kit/ActivityLog.tsx": "0572317a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -15148,9 +15152,9 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/ImportDialog.tsx": "354b2035 kit",
   "src/kit/InlineRows.tsx": "974ac31d kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
-  "src/kit/Keys.tsx": "ef953ff5 kit",
+  "src/kit/Keys.tsx": "e5579ec3 kit",
   "src/kit/ModelForm.tsx": "992d0e63 kit",
-  "src/kit/ModelTable.tsx": "18633c5a kit",
+  "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -15218,7 +15222,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e4ccf27b kit",
+  "src/kit/words/en.ts": "ad0bdbdc kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "9b4d94be generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -15397,6 +15401,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -18410,7 +18415,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -24141,7 +24149,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "5ccabba5 generated",
+  "README.md": "e94d8816 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "722f6f94 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -24178,7 +24186,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/barber.schema.ts": "4548571f generated",
   "src/generated/barber.server.ts": "0a0bdc46 generated",
   "src/generated/barber.ts": "c7b37c1d generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "168d49fb generated",
   "src/generated/hooks.ts": "d44f8f4b generated",
   "src/generated/icons.png.ts": "ab63179b generated",
@@ -24205,7 +24213,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/use/time-off.server.ts": "4958c749 generated",
   "src/generated/use/together.server.ts": "ed353d31 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
-  "src/kit/ActivityLog.tsx": "c35240f4 kit",
+  "src/kit/ActivityLog.tsx": "0572317a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -24224,16 +24232,16 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "fc49a177 kit",
   "src/kit/ModelForm.tsx": "992d0e63 kit",
-  "src/kit/ModelTable.tsx": "18633c5a kit",
+  "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/PictureInput.tsx": "3d24d820 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
-  "src/kit/SelectionBar.tsx": "7037878c kit",
+  "src/kit/SelectionBar.tsx": "d0d433b1 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
-  "src/kit/Slots.tsx": "af052236 kit",
+  "src/kit/Slots.tsx": "f0b425c0 kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
@@ -24287,7 +24295,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e4ccf27b kit",
+  "src/kit/words/en.ts": "ad0bdbdc kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "5ed656f4 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -24450,6 +24458,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -29161,7 +29170,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -41235,7 +41247,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "3857cf41 generated",
+  "README.md": "d4eab772 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "815baa99 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -41271,7 +41283,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/class-type.schema.ts": "c737b98d generated",
   "src/generated/class-type.server.ts": "ce61087f generated",
   "src/generated/class-type.ts": "bcd0e6ac generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "1afdb5ab generated",
   "src/generated/home-estimate-calculator.formulas.test.ts": "485eaa86 generated",
   "src/generated/home-estimate-calculator.formulas.ts": "d1c9ac2f generated",
@@ -41318,7 +41330,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/use/together.server.ts": "291624d7 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
-  "src/kit/ActivityLog.tsx": "c35240f4 kit",
+  "src/kit/ActivityLog.tsx": "0572317a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -41344,7 +41356,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
   "src/kit/ModelForm.tsx": "992d0e63 kit",
-  "src/kit/ModelTable.tsx": "18633c5a kit",
+  "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -41352,7 +41364,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/Reserve.tsx": "9f736718 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
-  "src/kit/SelectionBar.tsx": "7037878c kit",
+  "src/kit/SelectionBar.tsx": "d0d433b1 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
@@ -41419,7 +41431,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e4ccf27b kit",
+  "src/kit/words/en.ts": "ad0bdbdc kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "72496fa8 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -41622,6 +41634,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -43638,7 +43651,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -50738,7 +50754,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "796a0516 generated",
+  "README.md": "26c0c04d generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "3ab75498 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -50770,7 +50786,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/actions/won.ts": "27ec39e2 generated",
   "src/generated/activity.server.ts": "a16cd562 generated",
   "src/generated/app.ts": "a910cef8 generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "1fa3e519 generated",
   "src/generated/enquiry.formulas.ts": "247b77b2 generated",
   "src/generated/enquiry.import.server.ts": "f4ca0948 generated",
@@ -50804,7 +50820,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/users.server.ts": "d10cf8fd generated",
   "src/generated/users.test.ts": "13c9a6d3 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
-  "src/kit/ActivityLog.tsx": "c35240f4 kit",
+  "src/kit/ActivityLog.tsx": "0572317a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -50823,14 +50839,14 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/ModelForm.tsx": "992d0e63 kit",
-  "src/kit/ModelTable.tsx": "18633c5a kit",
+  "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/PictureInput.tsx": "3d24d820 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
-  "src/kit/SelectionBar.tsx": "7037878c kit",
+  "src/kit/SelectionBar.tsx": "d0d433b1 kit",
   "src/kit/ShowWindow.tsx": "bdad6100 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
@@ -50887,7 +50903,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e4ccf27b kit",
+  "src/kit/words/en.ts": "ad0bdbdc kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f5223564 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -51054,6 +51070,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -52181,7 +52198,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -57301,7 +57321,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "3be4f810 generated",
+  "README.md": "a14f7fdf generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "ec1af62c generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -57327,7 +57347,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/actions/write-note.ts": "de92feb4 generated",
   "src/generated/activity.server.ts": "04f365e0 generated",
   "src/generated/app.ts": "c1c059ca generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "923620d4 generated",
   "src/generated/employee.import.server.ts": "c62aa810 generated",
   "src/generated/employee.import.ts": "ed2d2356 generated",
@@ -57353,7 +57373,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/users.server.ts": "ec12fba5 generated",
   "src/generated/users.test.ts": "4c412bdf generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
-  "src/kit/ActivityLog.tsx": "c35240f4 kit",
+  "src/kit/ActivityLog.tsx": "0572317a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -57370,14 +57390,14 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/ModelForm.tsx": "992d0e63 kit",
-  "src/kit/ModelTable.tsx": "18633c5a kit",
+  "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/PictureInput.tsx": "3d24d820 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
-  "src/kit/SelectionBar.tsx": "7037878c kit",
+  "src/kit/SelectionBar.tsx": "d0d433b1 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
   "src/kit/Users.tsx": "4b9863a4 kit",
@@ -57427,7 +57447,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e4ccf27b kit",
+  "src/kit/words/en.ts": "ad0bdbdc kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "c893d5b5 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -57592,6 +57612,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -59807,7 +59828,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -66255,6 +66279,7 @@ function CustomersPage() {
       )}
       <TrashNotice
         model="Customer"
+        ui={customerUi}
         onUndo={async (id) => {
           await restoreCustomers({ data: [id] });
           await router.invalidate();
@@ -66618,6 +66643,7 @@ function FollowUpsPage() {
       )}
       <TrashNotice
         model="FollowUp"
+        ui={followUpUi}
         onUndo={async (id) => {
           await restoreFollowUps({ data: [id] });
           await router.invalidate();
@@ -67091,6 +67117,7 @@ function OrdersPage() {
       )}
       <TrashNotice
         model="Order"
+        ui={orderUi}
         onUndo={async (id) => {
           await restoreOrders({ data: [id] });
           await router.invalidate();
@@ -68273,7 +68300,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "2be9dd13 generated",
+  "README.md": "2a8c9a24 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "ed3d12c4 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -68302,7 +68329,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/activity.server.ts": "b375128c generated",
   "src/generated/app.ts": "4f89cb6c generated",
   "src/generated/ask.server.ts": "cce708fa generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/customer.import.server.ts": "205e9c05 generated",
   "src/generated/customer.import.ts": "14b32ff6 generated",
   "src/generated/customer.schema.ts": "e6ad7cbe generated",
@@ -68337,7 +68364,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/users.server.ts": "a3e1c122 generated",
   "src/generated/users.test.ts": "d528ed0e generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
-  "src/kit/ActivityLog.tsx": "c35240f4 kit",
+  "src/kit/ActivityLog.tsx": "0572317a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -68357,17 +68384,17 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/MergeDialog.tsx": "86489966 kit",
   "src/kit/ModelForm.tsx": "992d0e63 kit",
-  "src/kit/ModelTable.tsx": "18633c5a kit",
+  "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
-  "src/kit/SelectionBar.tsx": "7037878c kit",
+  "src/kit/SelectionBar.tsx": "d0d433b1 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
-  "src/kit/Trash.tsx": "824f4cf7 kit",
+  "src/kit/Trash.tsx": "8c78795d kit",
   "src/kit/Users.tsx": "4b9863a4 kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
@@ -68425,7 +68452,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e4ccf27b kit",
+  "src/kit/words/en.ts": "ad0bdbdc kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "a5f24452 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -68446,11 +68473,11 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
   "src/routes/customers/$id.tsx": "a6d59a47 generated",
   "src/routes/customers/actions/schedule-follow-ups.tsx": "0fb22ed7 generated",
-  "src/routes/customers/index.tsx": "bdb3a77c generated",
+  "src/routes/customers/index.tsx": "2eeaf6cf generated",
   "src/routes/customers/new.tsx": "101540c3 generated",
   "src/routes/customers/trash.tsx": "7848b304 generated",
   "src/routes/follow-ups/$id.tsx": "b99b70c0 generated",
-  "src/routes/follow-ups/index.tsx": "bfa755f8 generated",
+  "src/routes/follow-ups/index.tsx": "5288d965 generated",
   "src/routes/follow-ups/new.tsx": "e6b35f58 generated",
   "src/routes/follow-ups/trash.tsx": "182e9c79 generated",
   "src/routes/health.ts": "362c9904 kit",
@@ -68458,7 +68485,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
   "src/routes/index.tsx": "dfaf9eb3 generated",
   "src/routes/orders/$id.tsx": "b6da0225 generated",
-  "src/routes/orders/index.tsx": "8fcb07df generated",
+  "src/routes/orders/index.tsx": "746c8aba generated",
   "src/routes/orders/new.tsx": "c9d034f0 generated",
   "src/routes/orders/trash.tsx": "80862bb0 generated",
   "src/routes/robots[.]txt.ts": "80b3df7b generated",
@@ -68587,6 +68614,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -72991,7 +73019,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -79780,7 +79811,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "ec41c142 generated",
+  "README.md": "929e2229 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "c6fab4bd generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -79819,7 +79850,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/client.schema.ts": "45fa8d56 generated",
   "src/generated/client.server.ts": "4caa088a generated",
   "src/generated/client.ts": "06c9c07c generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "a2aa07de generated",
   "src/generated/hooks.ts": "40fa70dd generated",
   "src/generated/icons.png.ts": "6005d611 generated",
@@ -79850,7 +79881,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/use/invoice.server.ts": "506447d7 generated",
   "src/generated/use/together.server.ts": "7af68b6e generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
-  "src/kit/ActivityLog.tsx": "c35240f4 kit",
+  "src/kit/ActivityLog.tsx": "0572317a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -79873,7 +79904,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "fc49a177 kit",
   "src/kit/ModelForm.tsx": "992d0e63 kit",
-  "src/kit/ModelTable.tsx": "18633c5a kit",
+  "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Onboarding.tsx": "b68216f0 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -79881,7 +79912,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/PictureInput.tsx": "3d24d820 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
-  "src/kit/SelectionBar.tsx": "7037878c kit",
+  "src/kit/SelectionBar.tsx": "d0d433b1 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
@@ -79949,7 +79980,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e4ccf27b kit",
+  "src/kit/words/en.ts": "ad0bdbdc kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "b135197f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -80118,6 +80149,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -83801,7 +83833,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -92767,7 +92802,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "c97b60b3 generated",
+  "README.md": "ede08604 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "b64f7a75 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -92783,7 +92818,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/components/ui/input.tsx": "bf810eb3 kit",
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
-  "src/custom/sections/UpcomingStops.tsx": "bb6bf194 custom",
+  "src/custom/sections/UpcomingStops.tsx": "e1bcdf06 custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "052155e1 kit",
   "src/db/schema.ts": "0ae89fec generated",
@@ -92815,7 +92850,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/catering-enquiry.schema.ts": "e10bf0d6 generated",
   "src/generated/catering-enquiry.server.ts": "e9776b8d generated",
   "src/generated/catering-enquiry.ts": "6e190749 generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "a88b402e generated",
   "src/generated/dish.import.server.ts": "ed0608e1 generated",
   "src/generated/dish.import.ts": "d6c594d4 generated",
@@ -92856,7 +92891,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/users.server.ts": "68623151 generated",
   "src/generated/users.test.ts": "bbe41681 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
-  "src/kit/ActivityLog.tsx": "c35240f4 kit",
+  "src/kit/ActivityLog.tsx": "0572317a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -92873,7 +92908,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/Live.tsx": "fc49a177 kit",
   "src/kit/ModelForm.tsx": "992d0e63 kit",
-  "src/kit/ModelTable.tsx": "18633c5a kit",
+  "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/OrderPage.tsx": "6b58f0ca kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
@@ -92882,7 +92917,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/PushChoices.tsx": "c4014d3b kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
-  "src/kit/SelectionBar.tsx": "7037878c kit",
+  "src/kit/SelectionBar.tsx": "d0d433b1 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
   "src/kit/Users.tsx": "4b9863a4 kit",
@@ -92943,7 +92978,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e4ccf27b kit",
+  "src/kit/words/en.ts": "ad0bdbdc kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "75666ed2 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -93108,6 +93143,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -94404,7 +94440,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -98871,7 +98910,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "7fb7f25f generated",
+  "README.md": "796894c0 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "b65acc1c generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -98894,7 +98933,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/generated/activity.server.ts": "c6b9630b generated",
   "src/generated/app.ts": "5c3013b9 generated",
   "src/generated/ask.server.ts": "9f850c69 generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "bf1566a8 generated",
   "src/generated/hooks.ts": "8587e67b generated",
   "src/generated/icons.png.ts": "251ec009 generated",
@@ -98914,7 +98953,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/generated/use/item.server.ts": "80bf1187 generated",
   "src/generated/use/together.server.ts": "17654a7e generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
-  "src/kit/ActivityLog.tsx": "c35240f4 kit",
+  "src/kit/ActivityLog.tsx": "0572317a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -98934,7 +98973,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/ModelForm.tsx": "992d0e63 kit",
-  "src/kit/ModelTable.tsx": "18633c5a kit",
+  "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -98942,7 +98981,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/Review.tsx": "3dc198b3 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
-  "src/kit/SelectionBar.tsx": "7037878c kit",
+  "src/kit/SelectionBar.tsx": "d0d433b1 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
@@ -99006,7 +99045,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e4ccf27b kit",
+  "src/kit/words/en.ts": "ad0bdbdc kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f87d436f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -99172,6 +99211,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -101145,7 +101185,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -107172,7 +107215,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "17525d5e generated",
+  "README.md": "eff42475 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "ae768a46 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -107206,7 +107249,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/actions/write-note.ts": "d983567c generated",
   "src/generated/activity.server.ts": "73501bf0 generated",
   "src/generated/app.ts": "4ee03e5c generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "58f2c061 generated",
   "src/generated/enquiry.formulas.ts": "247b77b2 generated",
   "src/generated/enquiry.import.server.ts": "d8694334 generated",
@@ -107234,7 +107277,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/users.server.ts": "c2757d41 generated",
   "src/generated/users.test.ts": "cce68f5b generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
-  "src/kit/ActivityLog.tsx": "c35240f4 kit",
+  "src/kit/ActivityLog.tsx": "0572317a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -107254,14 +107297,14 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "fc49a177 kit",
   "src/kit/ModelForm.tsx": "992d0e63 kit",
-  "src/kit/ModelTable.tsx": "18633c5a kit",
+  "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/PictureInput.tsx": "3d24d820 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
-  "src/kit/SelectionBar.tsx": "7037878c kit",
+  "src/kit/SelectionBar.tsx": "d0d433b1 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
   "src/kit/Users.tsx": "4b9863a4 kit",
@@ -107321,7 +107364,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e4ccf27b kit",
+  "src/kit/words/en.ts": "ad0bdbdc kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "99098064 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -107466,6 +107509,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -107681,7 +107725,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -108639,7 +108686,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "d03b2ead generated",
+  "README.md": "c72abdde generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "088790f5 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -108653,19 +108700,19 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/components/ui/card.tsx": "8f8b2feb kit",
   "src/components/ui/input.tsx": "bf810eb3 kit",
   "src/components/ui/table.tsx": "8fd4f831 kit",
-  "src/custom/sections/ReleasePlan.tsx": "d14eccda custom",
+  "src/custom/sections/ReleasePlan.tsx": "960fdbe5 custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "052155e1 kit",
   "src/db/schema.ts": "a7fcd2b2 generated",
   "src/db/seed.ts": "21502ed9 generated",
   "src/generated/app.ts": "98498b9c generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "58ef487f generated",
   "src/generated/icons.png.ts": "cc1b092e generated",
   "src/generated/pages.ts": "6455d46a generated",
   "src/generated/site.ts": "58b54dbf generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
-  "src/kit/ActivityLog.tsx": "c35240f4 kit",
+  "src/kit/ActivityLog.tsx": "0572317a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -108679,7 +108726,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/InlineRows.tsx": "974ac31d kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/ModelForm.tsx": "992d0e63 kit",
-  "src/kit/ModelTable.tsx": "18633c5a kit",
+  "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
@@ -108727,7 +108774,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e4ccf27b kit",
+  "src/kit/words/en.ts": "ad0bdbdc kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "481d8250 generated",
@@ -108866,6 +108913,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -110105,7 +110153,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -113361,7 +113412,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "d6b02695 generated",
+  "README.md": "adefe546 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "b33cb2a6 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -113384,7 +113435,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/generated/activity.server.ts": "4ed2a764 generated",
   "src/generated/app.ts": "2da3a528 generated",
   "src/generated/ask.server.ts": "4851d80e generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "c127dc91 generated",
   "src/generated/hooks.ts": "8587e67b generated",
   "src/generated/icons.png.ts": "48220b58 generated",
@@ -113403,7 +113454,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/generated/use/item.server.ts": "194959f7 generated",
   "src/generated/use/together.server.ts": "17654a7e generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
-  "src/kit/ActivityLog.tsx": "c35240f4 kit",
+  "src/kit/ActivityLog.tsx": "0572317a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -113422,14 +113473,14 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/ModelForm.tsx": "992d0e63 kit",
-  "src/kit/ModelTable.tsx": "18633c5a kit",
+  "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/PictureInput.tsx": "3d24d820 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
-  "src/kit/SelectionBar.tsx": "7037878c kit",
+  "src/kit/SelectionBar.tsx": "d0d433b1 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
@@ -113490,7 +113541,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e4ccf27b kit",
+  "src/kit/words/en.ts": "ad0bdbdc kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "851ce62b generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -113648,6 +113699,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -114744,7 +114796,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -121796,7 +121851,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "ee47b14e generated",
+  "README.md": "adfc70a5 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "cf3d2ce0 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -121811,9 +121866,9 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/components/ui/input.tsx": "bf810eb3 kit",
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
-  "src/custom/sections/RestaurantHero.tsx": "ff254b7a custom",
-  "src/custom/sections/ServiceMenu.tsx": "00470a46 custom",
-  "src/custom/sections/VisitToday.tsx": "b4b9672e custom",
+  "src/custom/sections/RestaurantHero.tsx": "d3296a2e custom",
+  "src/custom/sections/ServiceMenu.tsx": "4c3329cb custom",
+  "src/custom/sections/VisitToday.tsx": "0e7c5b05 custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "052155e1 kit",
   "src/db/schema.ts": "97d5231d generated",
@@ -121821,7 +121876,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/access.test.ts": "a04af756 generated",
   "src/generated/activity.server.ts": "1c3531e4 generated",
   "src/generated/app.ts": "460919da generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "0c8d62da generated",
   "src/generated/dish.import.server.ts": "5f15766a generated",
   "src/generated/dish.import.ts": "d6c594d4 generated",
@@ -121857,7 +121912,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/venue.server.ts": "5c2d0fa1 generated",
   "src/generated/venue.ts": "e846e54f generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
-  "src/kit/ActivityLog.tsx": "c35240f4 kit",
+  "src/kit/ActivityLog.tsx": "0572317a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -121872,13 +121927,13 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/InlineRows.tsx": "974ac31d kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/ModelForm.tsx": "992d0e63 kit",
-  "src/kit/ModelTable.tsx": "18633c5a kit",
+  "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
-  "src/kit/SelectionBar.tsx": "7037878c kit",
+  "src/kit/SelectionBar.tsx": "d0d433b1 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
   "src/kit/Users.tsx": "4b9863a4 kit",
@@ -121926,7 +121981,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e4ccf27b kit",
+  "src/kit/words/en.ts": "ad0bdbdc kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "617e4fd1 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -122090,6 +122145,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -127762,7 +127818,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -137595,7 +137654,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "b7a82b24 generated",
+  "README.md": "a0a124d3 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "ba77c7cd generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -137610,7 +137669,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/components/ui/input.tsx": "bf810eb3 kit",
   "src/components/ui/table.tsx": "8fd4f831 kit",
   "src/custom/hooks.ts": "2f73fd7f custom",
-  "src/custom/sections/Uptime.tsx": "b8180e0a custom",
+  "src/custom/sections/Uptime.tsx": "e62956a5 custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "052155e1 kit",
   "src/db/schema.ts": "7e82b7d4 generated",
@@ -137631,7 +137690,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/component.schema.ts": "8a49641f generated",
   "src/generated/component.server.ts": "90f425ce generated",
   "src/generated/component.ts": "0a27ff9c generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "62de424a generated",
   "src/generated/hooks.ts": "eb1876db generated",
   "src/generated/icons.png.ts": "40bc9a24 generated",
@@ -137666,7 +137725,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/users.server.ts": "1ae9bc8b generated",
   "src/generated/users.test.ts": "4e2119d0 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
-  "src/kit/ActivityLog.tsx": "c35240f4 kit",
+  "src/kit/ActivityLog.tsx": "0572317a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -137684,18 +137743,18 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/ImportDialog.tsx": "354b2035 kit",
   "src/kit/InlineRows.tsx": "974ac31d kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
-  "src/kit/Keys.tsx": "ef953ff5 kit",
+  "src/kit/Keys.tsx": "e5579ec3 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
   "src/kit/ModelForm.tsx": "992d0e63 kit",
-  "src/kit/ModelTable.tsx": "18633c5a kit",
+  "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
-  "src/kit/SelectionBar.tsx": "7037878c kit",
+  "src/kit/SelectionBar.tsx": "d0d433b1 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
@@ -137758,7 +137817,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e4ccf27b kit",
+  "src/kit/words/en.ts": "ad0bdbdc kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "944abfcc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -137939,6 +137998,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -140527,7 +140587,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -145415,16 +145478,46 @@ const mailKey = (mail: Mail) =>
   text(mail.messageId) || \`sha256:\${createHash("sha256").update(JSON.stringify([mail.from, mail.date, mail.subject, mail.text, mail.html].map(text))).digest("hex")}\`;
 /**
  * "Ada <ada@example.com>" → ada@example.com: the address itself, never text in the name before it
- * (a quoted name or a comment is set aside first). A From of more than one address gives none.
+ * (a quoted name or a comment is set aside first). A From of more than one address gives none,
+ * and neither does one longer than any address and name are.
  */
 const address = (v: unknown) => {
-  const plain = text(v).replace(/"(?:[^"\\\\]|\\\\.)*"/g, '""').replace(/\\([^()]*\\)/g, " ");
+  const from = text(v);
+  if (from.length > 2_000) return "";
+  const plain = from.replace(/"(?:[^"\\\\]|\\\\.)*"/g, '""').replace(/\\([^()]*\\)/g, " ");
   if (plain.includes(",") || (plain.match(/</g) ?? []).length > 1) return "";
   return (/<([^<>]+)>\\s*$/.exec(plain)?.[1] ?? (plain.includes("<") ? "" : plain)).trim();
 };
-/** The mail's text, or its HTML without the tags when it has no text. */
-const bodyOf = (mail: Mail) =>
-  text(mail.text) || text(mail.html).replace(/<script\\b[^>]*>[\\s\\S]*?<\\/script>/gi, " ").replace(/<style\\b[^>]*>[\\s\\S]*?<\\/style>/gi, " ").replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim();
+/** How much of a mail's HTML is read for its text; what comes after is left out. */
+const HTML_READ = 200_000;
+/** What HTML says, without its tags, scripts and styles: one pass, however it is written. */
+const said = (html: string) => {
+  const read = html.slice(0, HTML_READ);
+  const whole = read.length === html.length;
+  // The kinds of which no more ends are left: not looked for again.
+  const none = new Set<string>();
+  let out = "";
+  let at = 0;
+  for (let open = read.indexOf("<"); open >= 0; open = read.indexOf("<", at)) {
+    const close = read.indexOf(">", open);
+    // No tag ends any more: the rest is text, or a tag the limit cut.
+    if (close < 0) return out + read.slice(at, whole ? undefined : open);
+    out += read.slice(at, open) + " ";
+    at = close + 1;
+    const kind = /^<(script|style)\\b/i.exec(read.slice(open, open + 8))?.[1]?.toLowerCase();
+    if (!kind || none.has(kind)) continue;
+    // Its end as a browser reads it: the end tag, with whatever stands before its bracket.
+    const end = kind === "script" ? /<\\/script(?=[\\s/>])/gi : /<\\/style(?=[\\s/>])/gi;
+    end.lastIndex = at;
+    const shut = end.exec(read) ? read.indexOf(">", end.lastIndex) : -1;
+    if (shut >= 0) at = shut + 1;
+    else if (whole) none.add(kind);
+    else return out;
+  }
+  return out + read.slice(at);
+};
+/** The mail's text, or what its HTML says when it has no text. */
+const bodyOf = (mail: Mail) => text(mail.text) || said(text(mail.html)).replace(/\\s+/g, " ").trim();
 /**
  * Each attachment checked and kept as an upload is (its kind by its first bytes, its size, the
  * app's room), with the receipt that lets this call, and no one else, put it on the record of
@@ -146669,7 +146762,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "0a428416 generated",
+  "README.md": "d6148f4d generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "79bc246c generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -146702,7 +146795,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/activity.server.ts": "958f7815 generated",
   "src/generated/app.ts": "50242584 generated",
   "src/generated/ask.server.ts": "c5999666 generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "3782a982 generated",
   "src/generated/hooks.ts": "aa34203b generated",
   "src/generated/icons.png.ts": "b2347c4b generated",
@@ -146727,7 +146820,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/users.server.ts": "3680833f generated",
   "src/generated/users.test.ts": "a153d273 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
-  "src/kit/ActivityLog.tsx": "c35240f4 kit",
+  "src/kit/ActivityLog.tsx": "0572317a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -146746,14 +146839,14 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/Inspector.tsx": "bf781343 kit",
   "src/kit/Live.tsx": "fc49a177 kit",
   "src/kit/ModelForm.tsx": "992d0e63 kit",
-  "src/kit/ModelTable.tsx": "18633c5a kit",
+  "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "fb5e87dc kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/PictureInput.tsx": "3d24d820 kit",
   "src/kit/RecordSummary.tsx": "f0415723 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
-  "src/kit/SelectionBar.tsx": "7037878c kit",
+  "src/kit/SelectionBar.tsx": "d0d433b1 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
@@ -146820,7 +146913,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e4ccf27b kit",
+  "src/kit/words/en.ts": "ad0bdbdc kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "eb1c3b3c generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -146848,7 +146941,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/health.ts": "0fd7a064 kit",
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
-  "src/routes/incoming/support.ts": "479b305d generated",
+  "src/routes/incoming/support.ts": "6f0f0a7b generated",
   "src/routes/index.tsx": "cc5bad02 generated",
   "src/routes/robots[.]txt.ts": "80b3df7b generated",
   "src/routes/sign-in.tsx": "e52e206e generated",
@@ -146983,6 +147076,7 @@ Drawing:
 
 - \`#/kit/AppShell\`: \`PageHeader\`
 - \`#/kit/Landing\` (in an app with a landing page): \`Section\`, \`Hero\`, \`TextSection\`, \`MediaText\`, \`RecordCards\`, \`LandingLink\`
+- \`#/kit/AiMark\`: \`AiMarked\`, \`PictureKind\`
 - \`#/kit/AppLink\`: \`AppLink\`
 - \`#/kit/ModelTable\`: \`SaveButton\`
 - \`#/kit/contact-href\`: \`contactHref\`
@@ -159026,7 +159120,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -179290,6 +179387,7 @@ function GuideDeskPage() {
       )}
       <TrashNotice
         model="Guide"
+        ui={guideUi}
         onUndo={async (id) => {
           await restoreGuides({ data: [id] });
           await router.invalidate();
@@ -187970,7 +188068,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "c821a0f5 generated",
+  "README.md": "b168a5e6 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "c146f6ae generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -188028,7 +188126,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/booking.schema.ts": "0560a9bc generated",
   "src/generated/booking.server.ts": "e65daa90 generated",
   "src/generated/booking.ts": "eb65b6e9 generated",
-  "src/generated/custom.ts": "5801b2b0 generated",
+  "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "aecb18cf generated",
   "src/generated/employee.import.server.ts": "c62aa810 generated",
   "src/generated/employee.import.ts": "ed2d2356 generated",
@@ -188125,7 +188223,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/users.server.ts": "daa481b1 generated",
   "src/generated/users.test.ts": "f52d6da9 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
-  "src/kit/ActivityLog.tsx": "c35240f4 kit",
+  "src/kit/ActivityLog.tsx": "0572317a kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -188148,14 +188246,14 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/ImportDialog.tsx": "354b2035 kit",
   "src/kit/InlineRows.tsx": "974ac31d kit",
   "src/kit/Inspector.tsx": "bf781343 kit",
-  "src/kit/Keys.tsx": "ef953ff5 kit",
+  "src/kit/Keys.tsx": "e5579ec3 kit",
   "src/kit/Landing.tsx": "82a51194 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "fc49a177 kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
   "src/kit/ModelForm.tsx": "992d0e63 kit",
-  "src/kit/ModelTable.tsx": "18633c5a kit",
+  "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Onboarding.tsx": "b68216f0 kit",
   "src/kit/OrderPage.tsx": "6b58f0ca kit",
@@ -188169,13 +188267,13 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/Reserve.tsx": "9f736718 kit",
   "src/kit/Review.tsx": "3dc198b3 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
-  "src/kit/SelectionBar.tsx": "7037878c kit",
+  "src/kit/SelectionBar.tsx": "d0d433b1 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
-  "src/kit/Slots.tsx": "af052236 kit",
+  "src/kit/Slots.tsx": "f0b425c0 kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/SoundInput.tsx": "8ae69391 kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
-  "src/kit/Trash.tsx": "824f4cf7 kit",
+  "src/kit/Trash.tsx": "8c78795d kit",
   "src/kit/Users.tsx": "4b9863a4 kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
@@ -188249,7 +188347,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e4ccf27b kit",
+  "src/kit/words/en.ts": "ad0bdbdc kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "cca83dfb generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -188293,7 +188391,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/files/$model.$id.$field.$n.ts": "b0179832 kit",
   "src/routes/files/$model.$id.$field.ts": "15dfae02 kit",
   "src/routes/guide-desk/$id.tsx": "c33be32e generated",
-  "src/routes/guide-desk/index.tsx": "c2c2047e generated",
+  "src/routes/guide-desk/index.tsx": "fa6ccb65 generated",
   "src/routes/guide-desk/new.tsx": "e02f9b0e generated",
   "src/routes/guide-desk/trash.tsx": "faef78a4 generated",
   "src/routes/guides/$address.tsx": "5dbc5d7c generated",

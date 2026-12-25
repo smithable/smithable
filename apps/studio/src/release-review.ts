@@ -130,7 +130,7 @@ export function reviewSections(
       ? [
           {
             id: "noting" as const,
-            title: "Wider access than usual",
+            title: "Broad access",
             state: "needs-look" as const,
             summary:
               warnings.length === 1 ? "one thing to check" : `${warnings.length} things to check`,

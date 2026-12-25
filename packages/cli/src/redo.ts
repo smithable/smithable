@@ -1,5 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { git, gitRead, history, ownRepository, trailer, uncommittedRefusal } from "./git.js";
+import {
+  git,
+  gitRead,
+  history,
+  ownRepository,
+  standing,
+  trailer,
+  uncommittedRefusal,
+} from "./git.js";
 import type { Io } from "./io.js";
 import { hostRecord, type MediaSource } from "./media-cache.js";
 import { type LockedOperation, type Outcome, withOperationMutation } from "./op.js";
@@ -159,10 +167,9 @@ function recordedOperation(
 let answered: { dir: string; head: string; can: boolean } | undefined;
 
 /** Whether Redo has a change it can make again: not one that `redo` would refuse as unrepeatable. */
-export function canRedo(dir: string): boolean {
-  const head = git(dir, ["rev-parse", "HEAD"]);
+export function canRedo(dir: string, { own, head } = standing(dir)): boolean {
   if (head.ok && answered?.dir === dir && answered.head === head.out) return answered.can;
-  const target = redoTarget(dir);
+  const target = redoTarget(dir, own);
   const can = Boolean(target && recordedOperation(dir, target.change));
   answered = head.ok ? { dir, head: head.out, can } : undefined;
   return can;
@@ -172,8 +179,11 @@ export function canRedo(dir: string): boolean {
  * What Redo would make again: from the newest commit back, a redo takes back the undo it names,
  * an undo not taken back is the one, and any other change ends what can be redone.
  */
-function redoTarget(dir: string): { undo: string; change: string } | undefined {
-  if (!ownRepository(dir)) return undefined;
+function redoTarget(
+  dir: string,
+  own = ownRepository(dir),
+): { undo: string; change: string } | undefined {
+  if (!own) return undefined;
   const log = history(dir, ["--format=%H%x1f%s%x1f%b%x1e"]);
   const redone = new Set<string>();
   for (const entry of log) {

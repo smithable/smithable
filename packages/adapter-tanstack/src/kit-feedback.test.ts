@@ -44,14 +44,19 @@ const element = (type: unknown, props: Props) => ({ type, props });
 vi.mock("react/jsx-runtime", () => ({ jsx: element, jsxs: element, Fragment: "fragment" }));
 vi.mock("react/jsx-dev-runtime", () => ({ jsxDEV: element, Fragment: "fragment" }));
 vi.mock("lucide-react", () => ({
+  ArrowDown: "i",
+  ArrowUp: "i",
   Calculator: "i",
   ChevronDown: "i",
   ChevronLeft: "i",
   ChevronRight: "i",
   ChevronUp: "i",
   CircleAlert: "i",
+  Download: "i",
   FilePlus: "i",
   FileText: "i",
+  Heart: "i",
+  ImageIcon: "i",
   ImagePlus: "i",
   X: "i",
 }));
@@ -696,4 +701,201 @@ test("a delete that waits says why and is tied to its reason (T5166)", async () 
     disabled: true,
     reason: "Choose who takes these over.",
   });
+});
+
+const kitFile = async (file: string) =>
+  (await import(`../templates/src/kit/${file}.tsx`)) as Record<string, Component>;
+const press = (node: unknown, label: string) => {
+  const [button] = childrenMatching(node, (e) => e.type === "button" && e.props.children === label);
+  if (!button) throw new Error(`no button ${label}`);
+  return (button.props.onClick as () => unknown)();
+};
+const said = (node: Element, role = "alert") => byRole(node, role).map((e) => e.props.children);
+
+test("free times that could not be read are said so, not as none, and can be looked for again (T5168)", async () => {
+  const { bindSlots } = (await kitFile("Slots")) as unknown as {
+    bindSlots: (load: unknown, keys: unknown) => Component;
+  };
+  const load = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("Failed to fetch"))
+    .mockResolvedValue({ date: "2026-12-28", times: [] });
+  const Input = bindSlots(load, { resource: "who", length: "what" });
+  const draw = () =>
+    render(
+      (props) => {
+        const slots = Input(props);
+        return (slots.type as Component)(slots.props);
+      },
+      { id: "start", value: "", values: { what: "30" }, timeZone: "UTC", onChange: vi.fn() },
+    );
+  const texts = () => childrenMatching(draw(), (e) => e.type === "p").map((e) => e.props.children);
+
+  expect(texts()).toEqual(["Looking for free times…"]);
+  await vi.waitFor(() => expect(texts()).toEqual(["The free times could not be read."]));
+  expect(said(draw())).toEqual(["The free times could not be read."]);
+  press(draw(), "Look again");
+  await vi.waitFor(() => expect(texts()).toEqual(["No free times this day."]));
+  expect(said(draw())).toEqual([]);
+});
+
+test("an Undo that is refused says why and stays offered (T5168)", async () => {
+  const { TrashNotice } = await kitFile("Trash");
+  const kept = new Map([
+    ["movedToTrash", JSON.stringify({ model: "Customer", id: 7, title: "Ada" })],
+  ]);
+  vi.stubGlobal("window", { addEventListener() {}, removeEventListener() {} });
+  vi.stubGlobal("sessionStorage", {
+    getItem: (key: string) => kept.get(key) ?? null,
+    removeItem: (key: string) => kept.delete(key),
+  });
+  const onUndo = vi.fn().mockRejectedValueOnce(new Error("taken:email")).mockResolvedValue({});
+  const ui = { label: "Customer", fields: [{ name: "email", label: "Email" }] };
+  const draw = () => render(TrashNotice as Component, { model: "Customer", ui, onUndo });
+  draw();
+  await press(draw(), "Undo");
+  expect(said(draw())).toEqual(["Another customer already has this email."]);
+  await press(draw(), "Undo");
+  expect(draw()).toBeNull();
+  expect(onUndo).toHaveBeenCalledTimes(2);
+});
+
+test("an export that fails says so, and one that works after it clears it (T5168)", async () => {
+  const { ModelTable } = (await vi.importActual("../templates/src/kit/ModelTable.tsx")) as {
+    ModelTable: Component;
+  };
+  const exportRows = vi.fn().mockRejectedValueOnce(new Error("Offline")).mockResolvedValue([]);
+  const table = render(ModelTable, {
+    ui: {
+      ...recordUi,
+      columns: ["name"],
+      fields: [
+        { name: "name", label: "Name", kind: "string", get: (row: { name: string }) => row.name },
+      ],
+    },
+    app: {},
+    rows: twoRows,
+    exportRows,
+    exportName: "customers",
+    onOpen: vi.fn(),
+  });
+  const [button] = childrenMatching(
+    table,
+    (e) => typeof e.type === "function" && e.type.name === "ExportCsv",
+  );
+  if (!button) throw new Error("the export is missing");
+  hooks.values.clear();
+  const click = vi.fn();
+  vi.stubGlobal("document", { createElement: () => ({ click }) });
+  vi.stubGlobal("URL", { createObjectURL: () => "blob:1", revokeObjectURL() {} });
+  const draw = () => render(button.type as Component, button.props);
+  const save = async () => {
+    const button = () => childrenMatching(draw(), (e) => e.type === "button")[0]?.props;
+    (button()?.onClick as undefined | (() => void))?.();
+    await vi.waitFor(() => expect(button()?.disabled).toBe(false));
+  };
+  await save();
+  expect(said(draw())).toEqual(["Offline"]);
+  expect(click).not.toHaveBeenCalled();
+  await save();
+  expect(said(draw())).toEqual([]);
+  expect(click).toHaveBeenCalledOnce();
+});
+
+test("Send again and Forget say on their line why nothing was done (T5168)", async () => {
+  const { ActivityLog } = await kitFile("ActivityLog");
+  const line = { at: new Date(0), who: "Ada", action: "deleted" };
+  const onForget = vi.fn().mockRejectedValueOnce(new Error("Offline")).mockResolvedValue(undefined);
+  const draw = () =>
+    render(ActivityLog as Component, {
+      app: {},
+      lines: [
+        { ...line, id: 1, resend: { mail: 4 } },
+        { ...line, id: 2, forget: { model: "Customer", id: 9 } },
+      ],
+      onResend: vi.fn().mockRejectedValue(new Error("")),
+      onForget,
+    });
+  // Each refusal by the line it stands on.
+  const refused = () =>
+    childrenMatching(draw(), (e) => e.type === "li").map((li) => said(li).join());
+
+  await press(draw(), "Send again");
+  expect(refused()).toEqual(["Something went wrong. Try again.", ""]);
+  await press(draw(), "Forget in the log");
+  expect(refused()).toEqual(["", "Offline"]);
+  await press(draw(), "Forget in the log");
+  expect(refused()).toEqual(["", ""]);
+});
+
+test("a key that could not be revoked says so on its row (T5168)", async () => {
+  const { Keys } = await kitFile("Keys");
+  vi.stubGlobal("confirm", () => true);
+  const onRevoke = vi.fn().mockRejectedValueOnce(new Error("Offline")).mockResolvedValue(undefined);
+  const key = { role: "admin", prefix: "sk", expiresAt: null, lastUsedAt: null, revokedAt: null };
+  const draw = () =>
+    render(Keys as Component, {
+      keys: [
+        { ...key, id: 1, name: "Shop" },
+        { ...key, id: 2, name: "Till" },
+      ],
+      roles: [{ value: "admin", label: "Admin" }],
+      use: { app: "Shop" },
+      onMake: vi.fn(),
+      onRevoke,
+    });
+  const refused = () =>
+    childrenMatching(draw(), (e) => e.props["data-part"] === "key-row").map((row) =>
+      said(row).join(),
+    );
+  await press(draw(), "Revoke");
+  expect(refused()).toEqual(["Offline", ""]);
+  await press(draw(), "Revoke");
+  expect(refused()).toEqual(["", ""]);
+});
+
+test("an action on the chosen that asks for values keeps its form open when it is refused (T5168)", async () => {
+  const { SelectionBar } = await kitFile("SelectionBar");
+  const { ActionButton } = await kitFile("ActionButton");
+  const { ModelForm } = await kitFile("ModelForm");
+  const run = vi.fn().mockRejectedValueOnce(new Error("in-use:2"));
+  const onDone = vi.fn(async () => {});
+  const bar = (ask: unknown) =>
+    render(SelectionBar as Component, {
+      count: 2,
+      noun: ["customer", "customers"],
+      actions: [{ label: "Move", applies: 2, ask, run }],
+      deletable: 0,
+      titleOf: () => "Bo",
+      app: {},
+      onDone,
+    });
+  const action = (ask: unknown) => {
+    const [button] = childrenMatching(bar(ask), (e) => e.type === ActionButton);
+    if (!button) throw new Error("the action is missing");
+    return button.props;
+  };
+
+  // With values asked for: the form is told, and its dialog stays open.
+  const asked = action({ ui: recordUi, schema: {} });
+  hooks.values.clear();
+  const button = render(ActionButton as Component, asked);
+  const [form] = childrenMatching(button, (e) => e.type === ModelForm);
+  const [dialog] = childrenMatching(button, (e) => e.type === "dialog");
+  const close = vi.fn();
+  (dialog?.props.ref as { current: unknown }).current = { close };
+  const submit = form?.props.onSubmit as (values: unknown) => Promise<void>;
+  await expect(submit({ to: "Lund" })).rejects.toThrow("Bo");
+  expect(close).not.toHaveBeenCalled();
+  expect(onDone).not.toHaveBeenCalled();
+  run.mockResolvedValueOnce({ changed: 2, skipped: 0 });
+  await submit({ to: "Lund" });
+  expect(close).toHaveBeenCalledOnce();
+  expect(onDone).toHaveBeenCalledOnce();
+
+  // Without: the bar says it, as before.
+  hooks.values.clear();
+  run.mockRejectedValueOnce(new Error("Offline"));
+  await (action(undefined).onRun as () => Promise<void>)();
+  expect(said(bar(undefined))).toEqual(["Offline"]);
 });
