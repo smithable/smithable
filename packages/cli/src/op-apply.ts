@@ -403,7 +403,8 @@ export async function applyAndCheckpoint(
   lap("apply and validate");
   // A plan's data loss: the stored fields the files no longer have.
   const lost = plan ? (plan.lost ?? lostFields(before, after)) : [];
-  const destructive = plan ? lost.length > 0 : result.destructive;
+  const asks = plan?.asks ?? [];
+  const destructive = plan ? lost.length + asks.length > 0 : result.destructive;
   const reviewedRevision =
     flags.confirmation && (destructive || replacesFile || flags.confirmation.digest !== undefined)
       ? projectRevision(dir)
@@ -520,7 +521,14 @@ export async function applyAndCheckpoint(
       ? [
           data
             ? plan
-              ? `this deletes the ${lost.join(", ")} ${lost.length === 1 ? "column" : "columns"} and the values in ${lost.length === 1 ? "it" : "them"}.`
+              ? [
+                  ...(lost.length
+                    ? [
+                        `this deletes the ${lost.join(", ")} ${lost.length === 1 ? "column" : "columns"} and the values in ${lost.length === 1 ? "it" : "them"}.`,
+                      ]
+                    : []),
+                  ...asks.map((a) => a.says),
+                ].join(" Also ")
               : dataImpact(dir, before, after, result.effects, args)
             : "",
           media,
@@ -852,7 +860,7 @@ export async function applyAndCheckpoint(
       ),
     );
     for (const e of result.effects) if (e.kind === "remove-trash") mayLose.add(e.model);
-    for (const key of lost) mayLose.add(key);
+    for (const key of [...lost, ...asks.map((a) => a.key)]) mayLose.add(key);
     const data = dataCheck(
       countedBefore,
       countModels(dir, after, v.changed.models),
