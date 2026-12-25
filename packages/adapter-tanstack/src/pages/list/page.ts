@@ -18,7 +18,7 @@ import {
   titleField,
   type UxIR,
 } from "@smithable/core";
-import { actionNames, askedFields, askOptions } from "../../actions.js";
+import { actionNames, askedFields, askOptions, makesRecords } from "../../actions.js";
 import { hasSignIn } from "../../auth.js";
 import { savedToggle, trashNames } from "../../data.js";
 import { importNames } from "../../import-module.js";
@@ -334,6 +334,8 @@ export function listParts(
   if (searchable) view.add("#/kit/SearchBox", "SearchBox");
   const toolbar = Boolean(controls.length || filtering?.sorts.length);
   if (toolbar) view.add("#/kit/Filters", "Filters");
+  if (filtering?.sorts.length) view.add("#/kit/Filters", "bothWays");
+  if (searchable && t.translated) view.add("#/kit/words", "tx");
   // In the component: the order a period gives, where the page shows or applies an order.
   const period = periods.length > 0 && Boolean(filtering?.sorts.length || sort);
   if (period) view.add("#/kit/params", "periodSort");
@@ -342,7 +344,7 @@ export function listParts(
     searchable && search
       ? `<SearchBox
         ${inside}value={q ?? ""}
-        ${inside}placeholder=${attr(search.placeholder)}
+        ${inside}placeholder={${search.placeholder}}
         ${inside}onSearch={(text) => navigate({ to: ${JSON.stringify(page.route)}, search: ${filtering ? `(prev) => ({ ...prev, q: text || undefined, ${again} })` : "{ q: text || undefined }"}, replace: true, resetScroll: false })}
       ${inside}/>`
       : undefined;
@@ -479,7 +481,7 @@ ${
   toolbar && filtering
     ? `      <Filters
         filters={${literal(controls)}}
-        values={values}${filtering.defaults ? `\n        defaults={${literal(filtering.defaults)}}` : ""}${filtering.mine || filtering.unread ? "\n        signedIn={Boolean(viewer)}" : ""}${filtering.windowed ? `\n        keeping={${keeping(model, auth)}}` : ""}${filtering.sorts.length ? `\n        sorts={${literal(filtering.sorts)}}\n        sort={sort}${period ? "\n        periodSort={byPeriod}" : ""}` : ""}
+        values={values}${filtering.defaults ? `\n        defaults={${literal(filtering.defaults)}}` : ""}${filtering.mine || filtering.unread ? "\n        signedIn={Boolean(viewer)}" : ""}${filtering.windowed ? `\n        keeping={${keeping(model, auth)}}` : ""}${filtering.sorts.length ? `\n        sorts={[${filtering.sorts.join(", ")}]}\n        sort={sort}${period ? "\n        periodSort={byPeriod}" : ""}` : ""}
         count={total}
         noun={[${n.ui}.label, ${n.ui}.pluralLabel]}${controls.some((c) => c.input === "date") ? "\n        timeZone={app.timeZone}" : ""}
         onChange={(_, change) => navigate({ to: ${JSON.stringify(page.route)}, search: (now) => ({ ...now, ...change(now), ${again} }), replace: true, resetScroll: false })}
@@ -510,7 +512,7 @@ ${
               label: ${JSON.stringify(t.action(a))},${t.actionHelp(a) ? `\n              help: ${JSON.stringify(t.actionHelp(a))},` : ""}
               concept: "action:${a.name}",
               applies: chosen.filter((row) => ${fits(a)}).length,${a.confirm ? "\n              confirm: true," : ""}${askedFields(a).length ? `\n              ask: { ui: ${actionNames(a).askUi}, schema: ${actionNames(a).asks}${askOptions(a, ir, t) ? `, loadOptions: ${actionNames(a).askOptions}` : ""} },` : ""}
-              run: (${askedFields(a).length ? "values" : ""}) => ${actionNames(a).many}({ data: { ids: chosen.map((row) => row.id)${askedFields(a).length ? ", values: values as never" : ""} } }),
+              run: (${makesRecords(a) ? `${askedFields(a).length ? "values" : "_"}, once` : askedFields(a).length ? "values" : ""}) => ${actionNames(a).many}({ data: { ids: chosen.map((row) => row.id)${askedFields(a).length ? ", values: values as never" : ""} }${makesRecords(a) ? ", headers: once" : ""} }),
             },`,
             )
             .join("")}${onRows
@@ -581,7 +583,7 @@ ${
       )}
 `
     : ""
-}${within ? `      {more && (\n        <p className="text-sm text-muted-foreground">The newest ${DATA_LIMIT} are shown${search ? "; search to find the others" : ""}.</p>\n      )}\n` : ""}${
+}${within ? `      {more && (\n        <p className="text-sm text-muted-foreground">{w.newestShown(${DATA_LIMIT}, ${Boolean(search)})}</p>\n      )}\n` : ""}${
   trash
     ? `      <TrashNotice
         model=${attr(model.name)}
@@ -638,15 +640,15 @@ ${
             : ""
         }${
           filtering
-            ? `\n        emptyMessage={q || Object.values(values).some(Boolean) ? "No ${quotedText(n.pluralLabel.toLowerCase())} match the search and filters." : ${
+            ? `\n        emptyMessage={q || Object.values(values).some(Boolean) ? w.noneMatchFilters(${n.ui}.pluralLabel) : ${
                 favorites === "only"
-                  ? `"No saved ${quotedText(n.pluralLabel.toLowerCase())} yet."`
+                  ? `w.noneSaved(${n.ui}.pluralLabel)`
                   : favorites
-                    ? `view === "saved" ? "No saved ${quotedText(n.pluralLabel.toLowerCase())} yet: the heart on one saves it." : undefined`
+                    ? `view === "saved" ? w.noneSavedHeart(${n.ui}.pluralLabel) : undefined`
                     : "undefined"
               }}`
             : searchable
-              ? `\n        emptyMessage={q ? \`No ${templateText(n.pluralLabel.toLowerCase())} match “\${q}”.\` : undefined}`
+              ? `\n        emptyMessage={q ? w.noneMatch(${n.ui}.pluralLabel, q) : undefined}`
               : ""
         }
         emptyAction={newButton || undefined}

@@ -4,27 +4,49 @@ import { unsaidChanges } from "@smithable/adapter-tanstack";
 import type { ModelIR } from "@smithable/core";
 import { treeText } from "./secrets.js";
 
-/**
- * Why the project's schema cannot move on from its newest migration to these models: a field or a
- * model was renamed or taken out in smithable.yml by hand, and only its operation says which.
- * Undefined when nothing is unsaid, or when the project has no migration yet. A journal that
- * cannot be read is runTools' to refuse.
- */
-export function handEdits(dir: string, models: ModelIR[]): string | undefined {
+/** The snapshot of the project's newest migration. Undefined without one, or when it cannot be read. */
+function newestSnapshot(dir: string): string | undefined {
   const meta = join(dir, "drizzle", "meta");
   if (!existsSync(join(meta, "_journal.json"))) return undefined;
-  let unsaid: string[];
   try {
     const { entries } = JSON.parse(treeText(join(meta, "_journal.json"))) as {
       entries: { idx: number }[];
     };
     const last = entries.at(-1);
-    if (!last) return undefined;
-    const snapshot = join(meta, `${String(last.idx).padStart(4, "0")}_snapshot.json`);
-    unsaid = unsaidChanges(treeText(snapshot), models);
+    return last && treeText(join(meta, `${String(last.idx).padStart(4, "0")}_snapshot.json`));
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether the project's newest migration has the payments' tables, the kit's and not a model's. */
+export function keepsPayments(dir: string): boolean {
+  try {
+    const { tables } = JSON.parse(newestSnapshot(dir) ?? "{}") as {
+      tables?: Record<string, { columns: Record<string, unknown> }>;
+    };
+    return Boolean(tables?.payments?.columns.provider_mode && tables.payment_refunds);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Why the project's schema cannot move on from its newest migration to these models: a field or a
+ * model was renamed or taken out in smithable.yml by hand, and only its operation says which, or a
+ * required one was put in with nothing for the records already there.
+ * Undefined when nothing is unsaid, or when the project has no migration yet. A journal that
+ * cannot be read is runTools' to refuse.
+ */
+export function handEdits(dir: string, models: ModelIR[]): string | undefined {
+  const snapshot = newestSnapshot(dir);
+  if (!snapshot) return undefined;
+  let unsaid: string[];
+  try {
+    unsaid = unsaidChanges(snapshot, models);
   } catch {
     return undefined;
   }
   if (!unsaid.length) return undefined;
-  return `smithable.yml was changed by hand in a way only an operation can carry out:\n${unsaid.map((line) => `  ${line}\n`).join("")}Nothing was written. Put the old names back in smithable.yml, then use the operation.\n`;
+  return `smithable.yml was changed by hand in a way only an operation can carry out:\n${unsaid.map((line) => `  ${line}\n`).join("")}Nothing was written. Put smithable.yml back as it was there, then use the operation.\n`;
 }

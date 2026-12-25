@@ -85,7 +85,7 @@ export function TrashNotice({
             setMoved(undefined);
             setStayed((result as { stayed?: number } | undefined)?.stayed || undefined);
           } catch (error) {
-            setRefused(restoreRefusal(ui, error));
+            setRefused(refusalText(error, w.tryAgain, ui));
           }
         }}
       >
@@ -98,18 +98,6 @@ export function TrashNotice({
       )}
     </div>
   );
-}
-
-/**
- * Why a restore was refused, in the form's words: a live record has taken a unique value since
- * ("Another customer already has this email."), the record went to the trash with another that
- * is still there (docs/design/delete-together.md), or the app's own message.
- */
-export function restoreRefusal(ui: Pick<ModelUi, "label" | "fields">, error: unknown): string {
-  const message = error instanceof Error ? error.message : "";
-  const root = /^restore-root-first:([^:]+):(.*)$/.exec(message);
-  if (root) return w.restoreRootFirst(root[1] as string, root[2] as string);
-  return refusalText(error, w.tryAgain, ui);
 }
 
 /** On a trashed record's page: since when, by whom, when it goes for good or why it stays, and Restore. */
@@ -152,7 +140,7 @@ export function TrashedBanner({
       <Button
         variant="outline"
         size="sm"
-        onClick={() => onRestore().catch((error) => setRefused(restoreRefusal(ui, error)))}
+        onClick={() => onRestore().catch((error) => setRefused(refusalText(error, w.tryAgain, ui)))}
       >
         {w.restore}
       </Button>
@@ -278,7 +266,7 @@ export function TrashTable<R extends Trashed>({
             applies: chosen.length,
             run: async () => {
               const r = await restore(chosen.map((row) => row.id)).catch((error) => {
-                throw new Error(restoreRefusal(ui, error));
+                throw new Error(refusalText(error, w.tryAgain, ui));
               });
               return { changed: r.restored, skipped: r.skipped };
             },
@@ -312,7 +300,7 @@ export function TrashTable<R extends Trashed>({
                     setRefused(undefined);
                     await done();
                   } catch (error) {
-                    setRefused(restoreRefusal(ui, error));
+                    setRefused(refusalText(error, w.tryAgain, ui));
                   }
                 }}
               >

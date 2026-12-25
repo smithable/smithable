@@ -12,12 +12,14 @@ A-1001,Nordvik AB,Placed,"1 250,00",3.11.2026
 A-1002,Hansen & Co,Shipped,480.50,2026-11-04
 ```
 
-- **Columns** are matched to fields by the field's label as the app shows it ("Placed at") or by its name (`placedAt`), in any order. A column no field is named after is left out, and the panel says which.
+- **Columns** are matched to fields by the field's label as the app shows it ("Placed at") or by its name (`placedAt`), in any order. The whole name counts first, so "VAT" and "VAT %" are two columns; after that, spaces and signs are overlooked. A column no field is named after is left out, and the panel says which.
+- **A calculated field's column** is left out, and the panel says so: the app works the value out itself. So the calculated columns of a list's own Export CSV may stay in the file.
 - **A choice** is matched by its label ("Placed").
 - **A reference** is matched by the title of the record it names: "Nordvik AB" is the customer of that name. No such record, or two of them, is a problem on that row.
-- **Dates** may be written plainly (`3.11.2026`, `2026-11-04`), and **numbers** with a decimal comma (`1 250,00`) or a point.
+- **Dates** may be written plainly (`2026-11-04`, `4 Nov 2026`, `Nov 4, 2026`). One in numbers alone (`3.11.2026`) is read in the app's own order of day and month, the day first unless the app writes the month first. When a column has a date that fits only the other order, the panel shows it as a problem and reads none of the column's dates: write them as `2026-11-04`, or set the column to Ignore.
+- **Numbers** may be written with a decimal comma (`1 250,00`) or a point.
 
-Before anything goes in, the panel shows every problem, by line and column, and how many records will be added. A row with a value that is not one of the choices, not a date or not a number is left out, and the rest go in when you press **Import 12 records** (the rows that fit). A problem with the file itself stops it all: a required field no column fills, two columns for one field, a column no field can be filled from, or more than ten thousand rows. Fix the file and choose it again.
+Before anything goes in, the panel shows every problem, by line and column, and how many records will be added. A row with a value that is not one of the choices, not a date or not a number is left out, and the rest go in when you press **Import 12 records** (the rows that fit). A problem with the file itself stops it all: a required field no column fills, two columns for one field, a date column in another order than the app's, a column no file can fill (a picture, a person who signs in, a field only the app fills), or more than ten thousand rows. Fix the file and choose it again.
 
 ## Take it back
 
@@ -32,6 +34,6 @@ smithable import Order orders.csv --dry-run   # what would go in, and every prob
 smithable import Order orders.csv
 ```
 
-It checks the file the same way but adds every record or none: one refused row and nothing goes in, with every problem listed. There, a date must be written `2026-11-04`.
+It checks the file the same way but adds every record or none: one refused row and nothing goes in, with every problem listed. There, a date must be written `2026-11-04`, and a calculated field's column is taken out of the file first.
 
 Another program adds many records in one call through the [API](api.md#many-at-once), with an address to take them back. There, too, each record is added or refused on its own, and a reference is the other record's id, not its title.

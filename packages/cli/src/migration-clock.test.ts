@@ -187,7 +187,8 @@ function app(entries: [string, number][]): string {
     `const { DatabaseSync } = require("node:sqlite");
 module.exports = class { constructor(f, o) { this.db = new DatabaseSync(f, { timeout: 5000, ...o }); }
   pragma(s) { return s === "foreign_key_check" ? [] : []; }
-  exec(s) { this.db.exec(s); } prepare(s) { return this.db.prepare(s); } close() { this.db.close(); } };`,
+  exec(s) { this.db.exec(s); } prepare(s) { return this.db.prepare(s); }
+  function(...a) { this.db.function(...a); } close() { this.db.close(); } };`,
   );
   put("node_modules/drizzle-orm/better-sqlite3/index.js", "exports.drizzle = (d) => d;");
   put(
@@ -367,6 +368,7 @@ function server(dir: string, meet: string) {
     join(dir, "src/kit/visitor.ts"),
     'export const dataDir = "data", demo = false, visitor = () => undefined;\n',
   );
+  writeFileSync(join(dir, "src/kit/people-match.ts"), "export const fold = (text) => text;\n");
   writeFileSync(
     join(dir, "package.json"),
     '{"name":"app","type":"module","imports":{"#/*":"./src/*.ts"}}',

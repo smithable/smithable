@@ -45,6 +45,8 @@
 # A pull request in the wide lane (docs/ci.md) has only the short checks before the merge: `check` stands for those, and the
 # merge is refused when the lane has closed since, or when no reader of that head has recorded that a revert takes the
 # whole change back.
+# While main is broken only its mend merges, plain documents too, and a pull request whose files main has changed since
+# its green run was built brings main in first (T5511, scripts/main-state.mjs).
 # Usage: scripts/merge-green.sh <pr-number> [--repo owner/name] [--deferred-review DR<number>]
 # or with [--head <full sha>]: that commit is merged or nothing. Another head is refused at the start and before the
 # merge, plain documents too, and a branch in conflict or behind main is refused instead of brought up to date.
@@ -230,6 +232,16 @@ refuse() {
   echo "Not merging #$pr: $1"
   exit 1
 }
+# Whether main may take it now (T5511): not while main is broken, unless it is the mend, and not when main has changed a
+# file of it since its green run was built. scripts/main-state.mjs judges and says why. Asked last, since main moves.
+main_ready() {
+  local why
+  why=$(node "$(dirname "$0")/main-state.mjs" "$nwo" "$pr" "$@" 2>&1) && return 0
+  why=${why:-the state of main could not be judged}
+  # Kept, so that what this costs can be counted. A line that cannot be written stops nothing: the merge is refused either way.
+  printf '%s %s#%s %s %s\n' "$(date -u +%FT%TZ)" "$nwo" "$pr" "${SESSION:--}" "$(tr '\n' ' ' <<< "$why")" >> "${reads%/*}/held.log" 2>/dev/null || true
+  refuse "$why."
+}
 # With --head, anything but that commit is refused.
 asked_head() {
   [ -z "$want" ] || [ "$1" = "$want" ] || refuse "its head is ${1:-(unknown)}, not the $want this merge was asked for."
@@ -266,6 +278,7 @@ plain_docs() {
 [ -z "$want" ] || asked_head "$(head_sha)"
 if plain_docs; then
   asked_head "$head"
+  main_ready "$head" --docs
   take_lock
   [ "$(gh pr view "$pr" --json mergeable -q .mergeable)" = CONFLICTING ] && refuse "it has conflicts: merge main into it."
   docker info >/dev/null 2>&1 || refuse "plain documents merge after a scan for secrets, which needs Docker running."
@@ -705,6 +718,7 @@ for attempt in 1 2 3 4 5 6 7 8; do
     # Main can have moved while the checks were waited for.
     standing_reads
     lane_open
+    main_ready "$read_head"
     last_look
     gh pr merge "$pr" "${repo[@]}" --merge --match-head-commit "$read_head" >/dev/null 2>&1 || true
     merged && done_merged

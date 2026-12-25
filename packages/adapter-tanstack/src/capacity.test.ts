@@ -316,3 +316,134 @@ test("the access test covers the cancelling deadline whoever may read the refere
 test("a counted field sent as undefined stays as stored: it frees no place and skips no check", () => {
   expect(file("src/generated/booking.server.ts")).toContain("filter(([, v]) => v !== undefined)");
 });
+
+test("a record that comes back or moves with a merge takes its place as a new one does", () => {
+  const kept = `${spec.replace("  Booking:\n", "  Booking:\n    trash: true\n")}actions:
+  joinSessions: { merge: Session }
+`;
+  const app = (given: string) => {
+    const { ir: read, diagnostics } = validateSpec({ path: "smithable.yml", text: given });
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const made = generateApp(read as SpecIR, {
+      smithableVersion: "0.0.0",
+      auth,
+      content: emptyContent(),
+    });
+    return (end: string) => made.find((f) => f.path.endsWith(end))?.content ?? "";
+  };
+  const text = app(kept);
+  const booking = text("/booking.server.ts");
+  const check = booking.slice(booking.indexOf("  checkPlace(tx: Tx, id: number): void {"));
+  const body = check.slice(0, check.indexOf("\n  },"));
+  // Counted without itself, only when it holds a place, and not while it is in the trash.
+  expect(body).toContain("if (!values || values.deletedAt) return;");
+  expect(body).toContain("if (values.sessionId != null && counted(values)) {");
+  expect(body).toContain("ne(schema.bookings.id, id)");
+  expect(body).toContain('throw new Conflict("full");');
+  // In the transaction that takes it out of the trash, after it is out.
+  const restore = booking.slice(booking.indexOf("  restore(viewer"));
+  const back = restore.slice(0, restore.indexOf("throw refusal(error)"));
+  expect(back.indexOf("deletedAt: null")).toBeGreaterThan(0);
+  expect(back.indexOf("bookingData.checkPlace(tx, row.id);")).toBeGreaterThan(
+    back.indexOf("deletedAt: null"),
+  );
+  // A merge: what moved to the kept session, once all of it is there.
+  const merge = text("/actions/join-sessions.server.ts");
+  expect(merge).toContain(
+    'for (const m of plan.moved) if (m.model === "Booking" && m.key === "sessionId") bookingData.checkPlace(tx, m.id);',
+  );
+  expect(merge.indexOf("bookingData.checkPlace")).toBeGreaterThan(merge.indexOf("checkUpdate("));
+  // The app's own access test tries it on its database.
+  const again =
+    'expect(() => bookingData.restore(signedIn("admin"), [trashed.id])).toThrow("full");';
+  const always = kept.replace(", where: { status: confirmed } }", " }");
+  const trial = app(always)("/access.test.ts");
+  expect(trial).toContain(again);
+  // Somebody else's, so that one booking for each person is not what refuses it; left out where
+  // a session may be booked once in the whole app, which would be.
+  expect(trial).toContain('const trashed = insertBooking(signedIn("admin").id, {');
+  expect(
+    app(always.replace("session: Session! unique", "session: { type: Session!, unique: app }"))(
+      "/access.test.ts",
+    ),
+  ).not.toContain(again);
+  expect(file("src/generated/access.test.ts")).not.toContain(again);
+  // Without a trash or a merge no record comes back, and nothing of it is generated.
+  expect(file("src/generated/booking.server.ts")).not.toContain("checkPlace");
+});
+
+test("a new record that the where does not count takes no place; one that it counts by default does", () => {
+  const booking = file("src/generated/booking.server.ts");
+  const create = booking.slice(
+    booking.indexOf("  checkCreate("),
+    booking.indexOf("  checkUpdate("),
+  );
+  // The status left out is its default, the counted one.
+  expect(create).toMatch(
+    /const r: Record<string, unknown> = \{ status: "confirmed", .*\};\n +if \(r\.status === "confirmed"\) \{\n +const taken = /,
+  );
+});
+
+test("a booking that needs more than its place is booked in its form, with the place filled in", () => {
+  const make = (text: string) =>
+    generateApp(validateSpec({ path: "smithable.yml", text }).ir as SpecIR, {
+      smithableVersion: "0.0.0",
+      auth: validateAuth(
+        {
+          path: "smithable.auth.yml",
+          text: `smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: private\n`,
+        },
+        validateSpec({ path: "smithable.yml", text }).ir as SpecIR,
+      ).auth as AuthIR,
+      content: emptyContent(),
+    });
+  const child = spec
+    .replace("models:\n", "models:\n  Child:\n    fields:\n      name: string!\n")
+    .replace("      status: confirmed", "      child: Child!\n      status: confirmed")
+    .replace("pages:\n", "pages:\n  children: { crud: Child }\n");
+  const text = (files: ReturnType<typeof make>, path: string) =>
+    files.find((f) => f.path === path)?.content ?? "";
+  const asks = make(child);
+  const module = text(asks, "src/generated/booking.ts");
+  expect(module).not.toContain("reserveBooking");
+  expect(module).toContain('allows(pageAccess["bookings"], viewer)');
+  const page = asks.map((f) => f.content).find((c) => c.includes("<Reserve ")) ?? "";
+  expect(page).toContain("form={`/bookings/new?session=${row.id}`}");
+  expect(page).not.toContain("book={");
+  // Without a page to book on there is no button.
+  const none = make(child.replace("  bookings: { crud: Booking }\n", ""));
+  const bare = none.map((f) => f.content).find((c) => c.includes("<Reserve ")) ?? "";
+  expect(bare).toContain("<Reserve ");
+  expect(bare).not.toMatch(/ (book|form)=\{/);
+});
+
+test("the places are counted by the values a new record is stored with", () => {
+  const staged = validateSpec({
+    path: "smithable.yml",
+    text: `${spec.replace("sessions: { crud: Session }", "sessions: { crud: Session }\n  desk: { crud: Booking, actions: [cancel] }").replace("  bookings: { crud: Booking }\n", "")}actions:
+  cancel: { on: Booking, set: { status: canceled } }
+`,
+  });
+  expect(staged.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const roles = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\nroles:\n  admin: all\n  member: { pages: all, create: [Booking], actions: none }\npublic: { create: [Booking] }\n",
+    },
+    staged.ir as SpecIR,
+  );
+  expect(roles.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const booking =
+    generateApp(staged.ir as SpecIR, {
+      smithableVersion: "0.0.0",
+      auth: roles.auth as AuthIR,
+      content: emptyContent(),
+    }).find((f) => f.path === "src/generated/booking.server.ts")?.content ?? "";
+  const inserted =
+    /tx\.insert\(schema\.bookings\)\.values\((.*)\)\.returning/.exec(booking)?.[1] ?? "";
+  const asked = /bookingData\.checkCreate\(tx, viewer, (.*)\);/.exec(booking)?.[1] ?? "";
+  // For a visitor, and for a role that does not run the action: the start value, whatever is sent.
+  const fixed = inserted.match(/\.\.\.\(viewer.*?\{ status: "confirmed" \}(?: : \{\})?\)/g) ?? [];
+  expect(fixed).toHaveLength(2);
+  for (const entry of fixed) expect(asked).toContain(entry);
+});

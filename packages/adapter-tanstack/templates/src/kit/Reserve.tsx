@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, buttonVariants } from "#/components/ui/button";
 import { AppLink } from "./AppLink";
 import { textMarker } from "./model";
+import { refusalText } from "./refusal";
 import { clockText, dateText, whenAt } from "./time-text";
 import { w } from "./words";
 
@@ -44,6 +45,7 @@ export function Reserve({
   id,
   load,
   book,
+  form,
   cancel,
   bookLabel = w.bookAPlace,
   cancelLabel = w.cancelBooking,
@@ -55,7 +57,10 @@ export function Reserve({
   /** The record whose places these are (the session). */
   id: number;
   load: (options: { data: number }) => Promise<Places | null>;
-  book: (options: { data: number }) => Promise<unknown>;
+  /** Books in one step; left out where a booking needs more than its place. */
+  book?: (options: { data: number }) => Promise<unknown>;
+  /** The booking's own form, this record filled in, where one step is not enough. */
+  form?: string;
   /** Deletes the viewer's booking. */
   cancel: (options: { data: { id: number } }) => Promise<unknown>;
   bookLabel?: string;
@@ -92,18 +97,7 @@ export function Reserve({
     try {
       await action();
     } catch (error) {
-      const message = error instanceof Error ? error.message : "";
-      setFailure(
-        message === "full"
-          ? w.lastPlaceTaken
-          : message === "closed"
-            ? w.bookingClosed
-            : message === "cancel-closed"
-              ? w.cancellingClosed
-              : message.startsWith(w.tooMany("\0").split("\0")[0] ?? "")
-                ? message
-                : w.tryAgain,
-      );
+      setFailure(refusalText(error, w.tryAgain, { full: w.lastPlaceTaken, changes: true }));
     } finally {
       setAsking(false);
       setPlaces(await load({ data: id }).catch(() => null));
@@ -181,21 +175,27 @@ export function Reserve({
         <AppLink href={signIn} className={buttonVariants({ variant: "default" })}>
           {w.signInToBook}
         </AppLink>
-      ) : places.canBook && !full ? (
+      ) : places.canBook && !full && (book || form) ? (
         <>
-          <Button
-            type="button"
-            disabled={busy}
-            onClick={() =>
-              run(async () => {
-                // A place paid for goes on to the provider's page (payments.md §4.1).
-                const made = (await book({ data: id })) as { pay?: string } | undefined;
-                if (made?.pay) window.location.assign(made.pay);
-              })
-            }
-          >
-            {busy ? w.booking : <span {...mark("book")}>{bookLabel}</span>}
-          </Button>
+          {book ? (
+            <Button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                run(async () => {
+                  // A place paid for goes on to the provider's page (payments.md §4.1).
+                  const made = (await book({ data: id })) as { pay?: string } | undefined;
+                  if (made?.pay) window.location.assign(made.pay);
+                })
+              }
+            >
+              {busy ? w.booking : <span {...mark("book")}>{bookLabel}</span>}
+            </Button>
+          ) : (
+            <AppLink href={form as string} className={buttonVariants({ variant: "default" })}>
+              <span {...mark("book")}>{bookLabel}</span>
+            </AppLink>
+          )}
           {places.closesAt && note(w.bookUntil(deadline(places.closesAt, timeZone)))}
         </>
       ) : null}

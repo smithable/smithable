@@ -585,7 +585,7 @@ const removePayment: Operation<{ name: string }> = {
   name: "removePayment",
   sets: ["smithable.yml:payments.*"],
   summary:
-    "Stop taking a payments entry's payments. The Payment lines already made stay until the owner removes their table.",
+    "Stop taking a payments entry's payments. The Payment lines already made stay in the app's database.",
   schema: {
     type: "object",
     required: ["name"],
@@ -606,7 +606,7 @@ const removePayment: Operation<{ name: string }> = {
     spec.removeAndPrune(["payments", name], 0);
     return [
       {
-        note: "the Payment lines already made stay, until the owner removes their table with a migration",
+        note: "the Payment lines already made stay in the app's database",
       },
     ];
   },

@@ -7,6 +7,7 @@ import { useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { instantText, moneyText } from "./format";
+import { refusalText } from "./refusal";
 import { w } from "./words";
 
 export interface RecordPaymentsShown {
@@ -50,7 +51,7 @@ export function RecordPayments({
     try {
       await work();
     } catch (error) {
-      setProblem((error as Error).message);
+      setProblem(refusalText(error, w.tryAgain, { changes: true }));
     } finally {
       setBusy(false);
     }

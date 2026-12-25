@@ -8,6 +8,7 @@ import { useId, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { Input, Label } from "#/components/ui/input";
+import { newId } from "./once";
 import { refusalText } from "./refusal";
 import { w } from "./words";
 
@@ -16,10 +17,6 @@ export interface ContactValues {
   email: string;
   message: string;
 }
-
-/** An id for one submission: a second press, or a try after a failure, is the same one. */
-const newOnce = () =>
-  Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(36)).join("-");
 
 export function ContactOwner({
   recipient,
@@ -54,7 +51,7 @@ export function ContactOwner({
 )) {
   const id = useId();
   // One for each form: once sent, the form is gone.
-  const [once] = useState(newOnce);
+  const [once] = useState(newId);
   const [values, setValues] = useState<ContactValues>({
     name: viewer?.name ?? "",
     email: viewer?.email ?? "",
