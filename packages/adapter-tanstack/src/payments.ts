@@ -55,7 +55,8 @@ export function paymentsServerModule(ir: SpecIR, provider: string): string {
     const set = (p.paid?.set ?? []).flatMap((v) => {
       const field = model.fields.find((f) => f.name === v.field) as FieldIR | undefined;
       if (!field || "asked" in v || "me" in v) return [];
-      if (!("formula" in v)) return [`${dataKey(field)}: ${storedLiteral(field, v.value)}`];
+      if (!("formula" in v))
+        return [`${dataKey(field)}: ${storedLiteral(field, v.value, ir.app.timezone)}`];
       usesF = true;
       const code = stored(field, compile(v.formula, model, "before"));
       const datetime = field.type.kind === "scalar" && field.type.name === "datetime";
