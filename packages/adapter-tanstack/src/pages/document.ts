@@ -220,7 +220,6 @@ ${own}    try {
     result,
     props,
     settings,
-    reads,
     refuses,
   };
 }
@@ -246,7 +245,7 @@ export function documentReader(
 ): string | undefined {
   const parts = documentParts(page, model, ir, t, auth);
   if (!parts) return undefined;
-  const { doc, n, serverImports, checks, body, result, settings, reads, refuses } = parts;
+  const { doc, n, serverImports, checks, body, result, settings, refuses } = parts;
   return `${HEADER}${doc.lines || settings ? 'import { eq } from "drizzle-orm";\n' : ""}import type { db } from "#/db";
 ${doc.lines || settings ? `${SCHEMA_IMPORT}\n` : ""}${importLines(serverImports)}
 import type { Viewer } from "#/kit/access";
