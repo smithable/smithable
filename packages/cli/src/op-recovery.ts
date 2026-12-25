@@ -4,7 +4,7 @@
 import { existsSync, lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { databasePath, hasSnapshot, restoreDatabase, snapshotDatabase } from "./database.js";
-import { discardChanges, git, ownRepository, trailer, uncommitted } from "./git.js";
+import { discardChanges, git, indexLock, ownRepository, trailer, uncommitted } from "./git.js";
 import { dropImport } from "./import.js";
 import type { Io } from "./io.js";
 import { changeTree, removeTree } from "./tree-files.js";
@@ -252,11 +252,16 @@ export function recoverCutOff(dir: string): string | undefined {
     const kept =
       refExists(ref) ||
       keepTree(dir, ref, marker.base, `a change cut off (${marker.id}), as found`);
-    // Nothing is put back that could not be kept first.
-    if (!kept)
-      return "A change was cut off before it finished, and its files could not be kept aside, so they were left as they are. Commit or discard them to continue.";
-    if (!discardChanges(dir))
-      return `A change was cut off before it finished (${marker.id}), and its files could not all be put back. What was there is kept in ${ref}. Commit or discard the files to continue.\n`;
+    // Nothing is put back that could not be kept first. With Git's lock there neither can be done,
+    // and once it is gone the next change does both.
+    if (!kept) {
+      const lock = indexLock(dir);
+      return `A change was cut off before it finished, and its files could not be kept aside, so they were left as they are. ${lock ? `${lock} The next change then puts them back.` : "Commit or discard them to continue."}\n`;
+    }
+    if (!discardChanges(dir)) {
+      const lock = indexLock(dir);
+      return `A change was cut off before it finished (${marker.id}), and its files could not all be put back. What was there is kept in ${ref}. ${lock ? `${lock} The next change then puts them back.` : "Commit or discard the files to continue."}\n`;
+    }
     // An undo cut off between its revert and its commit: Git still holds that revert as begun.
     git(dir, ["revert", "--quit"]);
     said.push(

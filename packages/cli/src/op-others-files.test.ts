@@ -1,6 +1,7 @@
 // What someone else writes in the project while an operation runs: a failure keeps it on a ref
 // the message names, and a success leaves it out of the operation's commit.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { GenerateFlags } from "./generate.js";
@@ -40,6 +41,7 @@ const addPhone = (io: ReturnType<typeof captureIo>) =>
   );
 
 beforeEach(() => {
+  during.run = () => 0;
   dir = tempDir("smithable-others-");
   mkdirSync(join(dir, "src/custom"), { recursive: true });
   write(".gitignore", "data/\n");
@@ -131,5 +133,120 @@ test("a later edit of a file the operation wrote stays uncommitted, on top of wh
   expect(out("show", "HEAD:smithable.yml")).not.toContain("# mine");
   expect(out("show", "HEAD:src/made.ts")).toBe("generated");
   expect(out("diff", "--name-only").split("\n")).toEqual(["smithable.yml", "src/made.ts"]);
+  expect(read("smithable.yml")).toContain("# mine");
+});
+
+const LOCK = ".git/index.lock";
+const addFax = (io: ReturnType<typeof captureIo>) =>
+  runOperation(
+    dir,
+    io,
+    "addField",
+    { model: "Customer", field: "fax", type: "phone" },
+    { yes: false },
+  );
+
+test("a Git lock left behind is named, by the change it lets through and by the one it stops", async () => {
+  during.run = () => {
+    write(LOCK, "");
+    return 0;
+  };
+  const first = captureIo();
+  expect(await addPhone(first), first.stderr).toBe(0);
+  expect(first.stderr).toContain("The change is made");
+  expect(first.stderr).toContain(join(dir, LOCK));
+  const made = out("rev-parse", "HEAD");
+  // What is staged now is the project from before the change.
+  expect(out("show", ":smithable.yml")).not.toContain("phone");
+
+  during.run = () => 0;
+  const second = captureIo();
+  expect(await addFax(second)).toBe(1);
+  expect(second.stderr).toContain(join(dir, LOCK));
+  expect(second.stderr).toContain("Do not commit what is staged");
+  expect(second.stderr).not.toContain("Commit or discard");
+  expect(out("rev-parse", "HEAD")).toBe(made);
+
+  rmSync(join(dir, LOCK));
+  const third = captureIo();
+  expect(await addFax(third), third.stderr).toBe(0);
+  expect(third.stderr).toBe("");
+  expect(out("rev-parse", "HEAD^")).toBe(made);
+  expect(out("show", "HEAD:smithable.yml")).toMatch(/phone[\s\S]*fax/);
+  expect(status()).toEqual([]);
+});
+
+test.skipIf(process.platform === "win32")(
+  "a Git lock that is gone within a second is waited for, and nothing is said",
+  async () => {
+    during.run = () => {
+      write(LOCK, "");
+      spawn("sh", ["-c", 'sleep 0.3; rm "$0"', join(dir, LOCK)], { stdio: "ignore" });
+      return 0;
+    };
+    const io = captureIo();
+    expect(await addPhone(io), io.stderr).toBe(0);
+    expect(io.stderr).toBe("");
+    expect(status()).toEqual([]);
+  },
+);
+
+test.skipIf(process.platform === "win32")(
+  "what the holder of the Git lock staged meanwhile stays staged",
+  async () => {
+    during.run = () => {
+      write(LOCK, "");
+      // As Git does: the new index is written beside the old one, and takes its place at the end.
+      const stage = `sleep 0.3
+        cp .git/index .git/theirs
+        blob=$(echo "staged meanwhile" | git hash-object -w --stdin)
+        GIT_INDEX_FILE=.git/theirs git update-index --cacheinfo "100644,$blob,smithable.yml"
+        mv .git/theirs .git/index
+        rm .git/index.lock`;
+      spawn("sh", ["-c", stage], { cwd: dir, stdio: "ignore" });
+      return 0;
+    };
+    const io = captureIo();
+    expect(await addPhone(io), io.stderr).toBe(0);
+    expect(io.stderr).toBe("");
+    expect(out("show", ":smithable.yml")).toBe("staged meanwhile");
+    expect(out("show", "HEAD:smithable.yml")).toContain("phone");
+    // The other files of the change did follow.
+    expect(status()).toEqual(["MM smithable.yml"]);
+  },
+);
+
+test("killed between the commit and the index: the next change brings the index along", async () => {
+  const base = out("rev-parse", "HEAD");
+  const branch = out("symbolic-ref", "HEAD");
+  expect(await addPhone(captureIo())).toBe(0);
+  git(dir, ["read-tree", base]);
+  const marker = { id: "killed", base, branch, clean: true, snapshot: false, importing: false };
+  write(".git/smithable-op-in-progress.json", JSON.stringify(marker));
+  expect(status()).toContain("MM smithable.yml");
+
+  const io = captureIo();
+  expect(await addFax(io), io.stderr).toBe(0);
+  expect(out("show", "HEAD:smithable.yml")).toMatch(/phone[\s\S]*fax/);
+  expect(status()).toEqual([]);
+});
+
+test("an index left behind is brought along under a person's own edits, which stay and are listed alone", async () => {
+  const base = out("rev-parse", "HEAD");
+  expect(await addPhone(captureIo())).toBe(0);
+  git(dir, ["read-tree", base]);
+  write("smithable.yml", `${read("smithable.yml")}# mine\n`);
+  // Staged, and the file put back after: that version is nowhere else.
+  write(A, "staged by hand\n");
+  git(dir, ["add", A]);
+  write(A, "before\n");
+
+  const io = captureIo();
+  expect(await addFax(io)).toBe(1);
+  expect(io.stderr).toBe(
+    `Commit or discard these changes first, so the operation can be undone on its own:\n  M smithable.yml\n  MM ${A}\n`,
+  );
+  expect(out("show", ":smithable.yml")).toBe(out("show", "HEAD:smithable.yml"));
+  expect(out("show", `:${A}`)).toBe("staged by hand");
   expect(read("smithable.yml")).toContain("# mine");
 });

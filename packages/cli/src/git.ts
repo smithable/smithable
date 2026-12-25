@@ -1,4 +1,6 @@
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { childOptions } from "./secrets.js";
 
 /**
@@ -178,12 +180,94 @@ export function uncommitted(dir: string): string[] {
   return git(dir, ["status", "--porcelain"]).out.split("\n").filter(Boolean);
 }
 
+/** Names Git's lock on the project's index when there is one, and what to do about it; else "". */
+export function indexLock(dir: string): string {
+  const gitDir = git(dir, ["rev-parse", "--absolute-git-dir"]);
+  const lock = join(gitDir.out, "index.lock");
+  return gitDir.ok && existsSync(lock)
+    ? `Git's index is locked by ${lock}: another Git program is at work there, such as an editor's, or one that was stopped left the file behind. When no Git program is running, delete it.`
+    : "";
+}
+
+const LITERAL = { GIT_LITERAL_PATHSPECS: "1" };
+
+/** What the project's index has for these files: mode, content and stage by name. */
+function indexed(dir: string, names: string[]): Map<string, string> {
+  const { out } = git(dir, ["ls-files", "-s", "-z", "--", ...names], LITERAL);
+  const entries = out.split("\0").filter(Boolean);
+  return new Map(entries.map((e) => [e.slice(e.indexOf("\t") + 1), e.slice(0, e.indexOf("\t"))]));
+}
+
+/**
+ * Brings the project's index to the last commit for these files, trying for a second while another
+ * Git program holds it: a version that one staged meanwhile is someone's own, and stays. Returns
+ * why it could not, or undefined.
+ */
+export function indexFollows(dir: string, names: string[]): string | undefined {
+  const until = Date.now() + 1000;
+  const found = indexed(dir, names);
+  for (;;) {
+    const now = indexed(dir, names);
+    const same = names.filter((name) => now.get(name) === found.get(name));
+    if (!same.length) return undefined;
+    const reset = git(dir, ["reset", "-q", "--", ...same], LITERAL);
+    if (reset.ok) return undefined;
+    if (Date.now() >= until)
+      return indexLock(dir) || `Git could not bring its index along (${reset.out}).`;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  }
+}
+
+/**
+ * The files whose index entry the last commit left behind (its index was locked, or it was killed
+ * before the index followed): still as before that commit, while the file itself is not. That
+ * version is in the history, so nothing is lost with it; any other one staged is someone's own.
+ */
+function leftBehind(dir: string): string[] {
+  const status = gitRead(dir, [
+    "status",
+    "--porcelain",
+    "-z",
+    "--no-renames",
+    "--untracked-files=all",
+  ]);
+  const entries = status.out.split("\0").filter(Boolean);
+  // "D " and "??" for one file: the index does not have it yet.
+  const differs = new Set(entries.filter((e) => e[1] !== " ").map((e) => e.slice(3)));
+  const staged = entries
+    .filter((e) => !" ?".includes(e[0] ?? "") && differs.has(e.slice(3)))
+    .map((e) => e.slice(3));
+  if (!status.ok || !staged.length || !ownRepository(dir)) return [];
+  const before = gitRead(dir, ["diff", "--cached", "--name-only", "--no-renames", "-z", "HEAD^"]);
+  const others = new Set(before.out.split("\0"));
+  return before.ok ? staged.filter((name) => !others.has(name)) : [];
+}
+
+/**
+ * Before a change looks for uncommitted edits: an index the last commit left behind is brought
+ * along. The refusal when it cannot be: committing what is staged then, as the refusal for edits
+ * advises, would take the project back to before that commit.
+ */
+export function indexRefusal(dir: string): string | undefined {
+  const names = leftBehind(dir);
+  const why = names.length ? indexFollows(dir, names) : undefined;
+  return (
+    why &&
+    `The last change is made, but Git's index does not have it yet, so nothing more can be changed. ${why} Then try again. Do not commit what is staged: it is the project from before the last change.\n`
+  );
+}
+
 /**
  * The refusal when there are uncommitted changes (listing them), or undefined: a change made
  * on top of someone's edits could not be undone on its own.
  */
 export function uncommittedRefusal(dir: string, why = ""): string | undefined {
   let dirty = uncommitted(dir);
+  if (dirty.length) {
+    const behind = indexRefusal(dir);
+    if (behind) return behind;
+    dirty = uncommitted(dir);
+  }
   // The route tree alone, rewritten by the preview's own router generator while an undo's or a
   // change's files were landing, with no route file changed: Studio's generated file, put back
   // as committed rather than blocking Studio's own next change (T2509). A changed route beside it
