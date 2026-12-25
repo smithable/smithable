@@ -4,6 +4,7 @@ import {
   type SpecIR,
   validateAuth,
   validateSpec,
+  validateUx,
 } from "@smithable/core";
 import { expect, test } from "vitest";
 import kiosk from "../../core/src/order.test.ts?raw";
@@ -25,9 +26,10 @@ test("the order page reads the menu as visitors may and sends ids and quantities
   const route = file("src/routes/index.tsx");
   expect(route).toContain("const rows = await dishData.list(viewer);");
   expect(route).toContain("const sent = orderSchema.pick(");
-  expect(route).toMatch(/quantity: z\.number\(\)\.int\(\)\.min\(1\)\.max\(99\)/);
+  expect(route).toMatch(/quantity: z\.number\(\)\.int\(\)\.min\(LEAST\)\.max\(MOST\)/);
+  expect(route).toContain("const LEAST = 1;\nconst MOST = 99;");
   expect(route).toContain(".min(1).max(50)");
-  expect(route).toContain('throw new BadInput("closed")');
+  expect(route).toContain('throw new BadInput("order-closed")');
   expect(route).toContain("orderData.create(viewer, data.values as OrderValues, data.lines)");
   expect(files.some((f) => f.path === "src/kit/OrderPage.tsx")).toBe(true);
   expect(files.some((f) => f.path === "src/kit/refusal.ts")).toBe(true);
@@ -47,5 +49,64 @@ test("the order and its lines are one write: each chosen record read as the view
   );
   expect(data).toContain(
     'number: nextInSequence(tx, "Order.number", tx.select({ n: max(schema.orders.number) })',
+  );
+});
+
+/** The order page's route for the kiosk with its spec, and its ux file, changed. */
+const routeOf = (text: string, ux?: string) => {
+  const changed = validateSpec({ path: "smithable.yml", text }).ir as SpecIR;
+  const made = generateApp(changed, {
+    smithableVersion: "0.0.0",
+    auth,
+    content: emptyContent(),
+    ...(ux ? { ux: validateUx({ path: "smithable.ux.yml", text: ux }, changed).ux } : {}),
+  });
+  return made.find((f) => f.path === "src/routes/index.tsx")?.content ?? "";
+};
+
+test("a wanted time is held to the lead and the hours on the server, and the form is told the earliest", () => {
+  const route = file("src/routes/index.tsx");
+  expect(route).toContain("const LEAD = 20;");
+  expect(route).toContain(
+    'wantedRefusal("wanted", wanted, HOURS, now, app.timeZone, LEAD);\n    if (refused) throw new BadInput(refused);',
+  );
+  expect(route).toContain("earliest: earliestWanted(HOURS, now, app.timeZone, LEAD)");
+  // Before anything is written.
+  expect(route.indexOf('wantedRefusal("wanted"')).toBeLessThan(route.indexOf("orderData.create("));
+  // Without hours or a lead a time asked for is any time.
+  const free = routeOf(spec.replace(/ {6}(hours|lead): .*\n/g, ""));
+  expect(free).not.toContain("wantedRefusal");
+  expect(free).toContain("const HOURS: Hours | undefined = undefined;");
+});
+
+test("the customer is told the lines as they were stored", () => {
+  const route = file("src/routes/index.tsx");
+  expect(route).toContain(
+    ".select({ name: schema.dishes.name, quantity: schema.orderLines.quantity, price: schema.orderLines.unitPrice })",
+  );
+  expect(route).toContain(".where(eq(schema.orderLines.orderId, made.id))");
+  expect(route).toContain("return { number: made.number, id: made.id, lines };");
+});
+
+test("a line's own bounds hold on the page and the server; a line with no quantity is one", () => {
+  const bounded = routeOf(
+    spec.replace("quantity: int! = 1", "quantity: { type: int!, default: 2, min: 2, max: 12 }"),
+  );
+  expect(bounded).toContain("const LEAST = 2;\nconst MOST = 12;");
+  expect(bounded).toContain("least={LEAST}");
+  const one = routeOf(spec.replace("      lead: 20\n", "$&      quantity: none\n"));
+  expect(one).toContain("const LEAST = 1;\nconst MOST = 1;");
+});
+
+test("the choices come in the order of the model's own list, under the choice field named", () => {
+  expect(file("src/routes/index.tsx")).toContain("await dishData.list(viewer);");
+  const text = `${spec.trimEnd()}\n  dishes: { crud: Dish }\n`;
+  const sorted = routeOf(text, "smithableUx: 0.1\npages:\n  dishes: { table: { sort: -price } }\n");
+  expect(sorted).toContain(
+    "dishData.list(viewer, undefined, undefined, sql`${schema.dishes.price} is null, ${schema.dishes.price} desc`)",
+  );
+  expect(file("src/routes/index.tsx")).toContain("section: r.section ?? null");
+  expect(routeOf(spec.replace("      lead: 20\n", "$&      group: none\n"))).not.toContain(
+    "section: r.section",
   );
 });

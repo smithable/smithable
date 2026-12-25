@@ -1,12 +1,20 @@
 // The order page (docs/design/orders.md §3): the menu as visitors may read it, and an order
 // placed in one write through the order model's create, which reads each chosen record and its
 // price on the server and adds the lines. Opening hours are checked on the server too.
-import { kebab, type ModelIR, type PageIR, type PatternOf, titleField } from "@smithable/core";
-import { fieldUi } from "../data.js";
+import {
+  type FieldIR,
+  kebab,
+  type ModelIR,
+  type PageIR,
+  type PatternOf,
+  titleField,
+} from "@smithable/core";
+import { fieldUi, listArguments } from "../data.js";
 import { payToCreate } from "../payments.js";
 import type { GenContext } from "../shared.js";
 import {
   closedToVisitors,
+  dataKey,
   guard,
   HEADER,
   importList,
@@ -15,6 +23,10 @@ import {
   names,
   scalarField,
 } from "../shared.js";
+import { listOrder } from "./landing.js";
+
+/** The most of one thing in an order, when the lines' own field does not say. */
+const MOST = 99;
 
 export function orderRoute(
   page: PageIR & { pattern: PatternOf<"order"> },
@@ -30,15 +42,42 @@ export function orderRoute(
   const title = titleField(from);
   const description = scalarField(from, "text", "markdown");
   const picture = scalarField(from, "picture");
-  const section = from.fields.find((f) => !f.formula && f.type.kind === "choice");
+  const section = from.fields.find((f) => f.name === p.group);
   const sections = section
     ? (fieldUi(from, section, t, ir, ux).choices ?? []).map((c) => [c.value, c.label])
     : [];
+  // A line as it is stored: its order, what was chosen, how many and the price then.
+  const line = ir.models.find((m) => m.name === p.line) as ModelIR;
+  const nl = names(line, t);
+  const lineKey = (test: (f: FieldIR) => boolean) => dataKey(line.fields.find(test) as FieldIR);
+  const back = lineKey(
+    (f) => f.type.kind === "relation" && !f.type.many && f.type.model === into.name,
+  );
+  const item = lineKey((f) => f.name === p.item);
+  // How many of one thing: as the line's field takes them; without one, one of each.
+  const quantity = line.fields.find((f) => f.name === p.quantity);
+  const least = Math.max(1, Math.ceil(quantity?.min ?? 1));
+  const most = quantity ? Math.floor(quantity.max ?? MOST) : 1;
+  // In the order of the model's own list.
+  const listed = ir.pages.find(
+    (x) => x.pattern.kind === "crud" && x.pattern.model === from.name && ux.pages[x.id]?.sort,
+  );
+  const order = listOrder(ux, listed?.id, from, t);
+  const args = order?.sql
+    ? [
+        "undefined",
+        ...listArguments(from, ir).map((a) => (a === "order" ? order.sql : "undefined")),
+      ]
+    : [];
+  while (args.at(-1) === "undefined") args.pop();
   const imports = importList()
     .add("@tanstack/react-router", "createFileRoute")
     .add("@tanstack/react-start", "createServerFn")
     .add("@tanstack/react-start/server", "getRequestHeaders")
     .add("zod", "z")
+    .add("drizzle-orm", "asc", "eq", ...(order?.sql ? ["sql"] : []))
+    .add("#/db", "db")
+    .add("#/db/schema", "* as schema")
     .add("#/generated/app", "app")
     .add("#/generated/pages", "pageAccess")
     .add(`#/generated/${kebab(from.name)}.server`, nf.data)
@@ -46,7 +85,13 @@ export function orderRoute(
     .add(`#/generated/${kebab(into.name)}`, ni.ui, `type ${ni.values}`)
     .add(`#/generated/${kebab(into.name)}.schema`, ni.schema)
     .add("#/kit/page-guard", "guardPage")
-    .add("#/kit/hours", "type Hours", "nextOpening", "openAt")
+    .add(
+      "#/kit/hours",
+      "type Hours",
+      "nextOpening",
+      "openAt",
+      ...(p.wanted ? ["earliestWanted", "wantedRefusal"] : []),
+    )
     .add("#/kit/limit", "writeAllowed")
     .add("#/kit/OrderPage", "type Menu", "OrderPage")
     .add("#/kit/refusal", "BadInput")
@@ -56,12 +101,21 @@ export function orderRoute(
 /** When orders are taken, in the app's time zone; none means always. */
 const HOURS: Hours | undefined = ${p.hours ? literal(p.hours) : "undefined"};
 /** The fields the customer fills, in order. */
-const ASK: string[] = ${literal(p.ask)};
+const ASK: string[] = ${literal(p.ask)};${
+    p.wanted
+      ? `
+/** Minutes from now to the earliest time an order may be wanted for. */
+const LEAD = ${p.lead ?? 0};`
+      : ""
+  }
+/** The least and the most of one thing in an order. */
+const LEAST = ${least};
+const MOST = ${most};
 
 /** What can be chosen, as visitors may read it, and whether orders are taken now. */
 const readMenu = createServerFn().handler(async (): Promise<Menu> => {
   const viewer = await currentViewer();
-  const rows = await ${nf.data}.list(viewer);
+  const rows = await ${nf.data}.list(${["viewer", ...args].join(", ")})${order?.code ? `.then((all) => all.sort(${order.code}))` : ""};
   const now = new Date();
   return {
     choices: rows.map((r) => ({
@@ -75,7 +129,11 @@ const readMenu = createServerFn().handler(async (): Promise<Menu> => {
       available: ${p.available ? `${row(p.available)} !== false` : "true"},
     })),
     open: HOURS ? openAt(HOURS, now, app.timeZone) : true,
-    opens: HOURS && !openAt(HOURS, now, app.timeZone) ? (nextOpening(HOURS, now, app.timeZone)?.toISOString() ?? null) : null,
+    opens: HOURS && !openAt(HOURS, now, app.timeZone) ? (nextOpening(HOURS, now, app.timeZone)?.toISOString() ?? null) : null,${
+      p.wanted
+        ? "\n    earliest: earliestWanted(HOURS, now, app.timeZone, LEAD)?.toISOString() ?? null,"
+        : ""
+    }
   };
 });
 
@@ -86,24 +144,41 @@ const placeOrder = createServerFn({ method: "POST" })
     z
       .object({
         values: sent,
-        lines: z.array(z.object({ id: z.number().int(), quantity: z.number().int().min(1).max(99) })).min(1).max(50),
+        lines: z.array(z.object({ id: z.number().int(), quantity: z.number().int().min(LEAST).max(MOST) })).min(1).max(50),
       })
       .parse(data),
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     writeAllowed(viewer, getRequestHeaders());
-    if (HOURS && !openAt(HOURS, new Date(), app.timeZone)) throw new BadInput("closed");
-    const made = await ${ni.data}.create(viewer, data.values as ${ni.values}, data.lines${pays ? ", true" : ""});${
-      pays
+    const now = new Date();
+    if (HOURS && !openAt(HOURS, now, app.timeZone)) throw new BadInput("order-closed");${
+      p.wanted
         ? `
+    const wanted = data.values.${p.wanted};
+    const refused = wanted && wantedRefusal(${JSON.stringify(p.wanted)}, wanted, HOURS, now, app.timeZone, LEAD);
+    if (refused) throw new BadInput(refused);`
+        : ""
+    }
+    const made = await ${ni.data}.create(viewer, data.values as ${ni.values}, data.lines${pays ? ", true" : ""});
+    // The lines as they were stored, at the prices of the moment: what the customer is told.
+    const lines = db
+      .select({ name: ${title && title !== "id" ? `${nf.table}.${title}` : `${nf.table}.id`}, ${quantity ? `quantity: ${nl.table}.${dataKey(quantity)}, ` : ""}price: ${nl.table}.${lineKey((f) => f.name === p.unitPrice)} })
+      .from(${nl.table})
+      .innerJoin(${nf.table}, eq(${nf.table}.id, ${nl.table}.${item}))
+      .where(eq(${nl.table}.${back}, made.id))
+      .orderBy(asc(${nl.table}.id))
+      .all()
+      .map((r) => ({ name: String(r.name ?? ""), quantity: ${quantity ? "r.quantity ?? 1" : "1"}, price: Number(r.price ?? 0) }));${
+        pays
+          ? `
     // Paid to be placed (payments.md §4.1): the order waits, held, while its payer is at the provider's page.
     const { payFor } = await import("#/kit/payments.server");
     const pay = made.payHeldAt ? await payFor(${JSON.stringify(pays.name)}, made.id) : undefined;
-    return { number: made.${p.number}, id: made.id, pay };`
-        : `
-    return { number: made.${p.number}, id: made.id };`
-    }
+    return { number: made.${p.number}, id: made.id, lines, pay };`
+          : `
+    return { number: made.${p.number}, id: made.id, lines };`
+      }
   });
 
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
@@ -121,6 +196,8 @@ function OrderRoute() {
       app={app}
       ui={{ ...${ni.ui}, fields: ${ni.ui}.fields.filter((f) => ASK.includes(f.name)) }}
       schema={sent}
+      least={LEAST}
+      most={MOST}${p.wanted ? `\n      wanted=${JSON.stringify(p.wanted)}` : ""}
       place={(values, lines) => placeOrder({ data: { values, lines } })}${pays ? "\n      pays" : ""}
     />
   );

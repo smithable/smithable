@@ -1207,7 +1207,7 @@ type Order = { sql: string; code?: undefined } | { code: string; sql?: undefined
  * A list page's own order: the ux file's sort, else none, the newest first. Records without a
  * value come last, whichever way the list runs.
  */
-function listOrder(ux: UxIR, pageId: string | undefined, model: ModelIR, t: Texts): Order {
+export function listOrder(ux: UxIR, pageId: string | undefined, model: ModelIR, t: Texts): Order {
   const sort = pageId === undefined ? undefined : ux.pages[pageId]?.sort;
   const field = model.fields.find((f) => f.name === sort?.replace(/^-/, ""));
   // A list of other records has nothing to order by, as on the list page.

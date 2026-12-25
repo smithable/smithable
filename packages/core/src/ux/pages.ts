@@ -57,7 +57,7 @@ interface PageRead extends PagesContext {
   model: ModelIR | undefined;
   calculator: PatternOf<"calculator">["calculator"] | undefined;
   /** What the page's fields belong to, as messages name it. */
-  owner: string | undefined;
+  owner: string;
   fields: FieldIR[];
   where: string;
   result: PageUx;
@@ -479,7 +479,7 @@ function readIcon(read: PageRead, part: Entry): void {
 }
 
 function readTable(read: PageRead, part: Entry): void {
-  const { ctx, model, owner, fields, where, result, cardOnly, names } = read;
+  const { ctx, spec, model, owner, fields, where, result, cardOnly, names } = read;
   const partWhere = `the table of ${where}`;
   for (const option of checkKeys(ctx, mapEntries(ctx, part.value, partWhere) ?? [], partWhere, {
     allowed: [
@@ -500,7 +500,15 @@ function readTable(read: PageRead, part: Entry): void {
       const sort = readString(ctx, option.value, `"sort" of ${where}`);
       if (sort === undefined) continue;
       const name = sort.replace(/^-/, "");
+      const order = spec.pattern.kind === "order" ? spec.pattern : undefined;
       if (fields.some((f) => f.name === name)) result.sort = sort;
+      else if (order)
+        ctx.error(
+          option.value,
+          "invalid-key",
+          `An order page has no order of its own: ${where} shows ${order.from} as its list page does.`,
+          `Sort the list page of ${order.from} instead.`,
+        );
       else
         ctx.error(
           option.value,
@@ -845,7 +853,7 @@ export function readPages(context: PagesContext, node: ParsedNode | null): void 
     const model = ir.models.find((m) => m.name === pageModel(spec));
     // A calculator's fields are the page's own (docs/design/calculator.md).
     const calculator = spec.pattern.kind === "calculator" ? spec.pattern.calculator : undefined;
-    const owner = model?.name ?? (calculator ? page.key : undefined);
+    const owner = model?.name ?? (calculator ? page.key : `The page "${page.key}"`);
     const fields = (model?.fields ?? calculator?.fields ?? []).filter(
       (f) => !(f.type.kind === "relation" && f.type.many),
     );

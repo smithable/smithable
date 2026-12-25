@@ -985,6 +985,9 @@ export const w = {
   orderPlaced: (number: string) => `Order ${number} is in.`,
   orderClosed: (opens?: string) => (opens ? `Closed, opens ${opens}` : "Closed"),
   orderSoldOut: (label: string) => `Sold out: ${label}`,
+  orderEarliest: (time: string) => `The earliest time is ${time}.`,
+  orderOutsideHours: "We are closed then. Choose a time when we are open.",
+  orderGone: "Something you chose is no longer offered. Look through your order and send it again.",
   orderEmpty: "Nothing chosen yet.",
   /** Payments (payments.md §3.4, §4.2). */
   payAmount: (amount: string) => `Pay ${amount}`,

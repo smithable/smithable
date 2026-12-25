@@ -10,6 +10,7 @@ const hooks = vi.hoisted(() => ({
   effects: new Map<number, Effect>(),
   pending: [] as (() => void)[],
   cursor: 0,
+  search: {} as Record<string, unknown>,
 }));
 
 vi.mock("react", () => {
@@ -67,6 +68,10 @@ vi.mock("./csv-read", () => import("../../core/src/csv.js"));
 vi.mock("@tanstack/react-router", () => ({
   useBlocker: () => ({ status: "idle" }),
   useRouter: () => ({ invalidate() {} }),
+  useSearch: () => hooks.search,
+  useNavigate: () => (to: { search: Record<string, unknown> }) => {
+    hooks.search = to.search;
+  },
 }));
 // Not drawn here: only the page around them is.
 vi.mock("../templates/src/kit/FieldInput.tsx", () => ({ FieldInput: "input" }));
@@ -921,22 +926,147 @@ test("a visitor whose connection drops at Pay reads the app's words (T5170)", as
   expect(await click()).toEqual(["This link has ended."]);
 });
 
-test("a refused order reaches the form, which says it at its field (T5170)", async () => {
+/** The order page over a tab's storage, with two things to choose. */
+async function orderPage(props: Props = {}, kept = new Map<string, string>()) {
   const { OrderPage } = await kitFile("OrderPage");
   const { ModelForm } = await kitFile("ModelForm");
+  vi.stubGlobal("window", { location: { pathname: "/", assign: vi.fn() } });
+  vi.stubGlobal("sessionStorage", {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => kept.set(key, value),
+    removeItem: (key: string) => kept.delete(key),
+  });
+  hooks.search = {};
+  const draw = () => {
+    // The kept basket is read once the page is running, so it is drawn again after its effects.
+    const node = () =>
+      render(OrderPage as Component, {
+        menu: {
+          open: true,
+          opens: null,
+          earliest: null,
+          choices: [
+            { id: 1, name: "Soup", price: 900, available: true },
+            { id: 2, name: "Bread", price: 300, available: true },
+          ],
+        },
+        app: { name: "Kiosk", currency: "EUR", timeZone: "Europe/Helsinki" },
+        ui: { label: "Order", fields: [{ name: "wanted", label: "Wanted", kind: "datetime" }] },
+        sections: [],
+        least: 1,
+        most: 99,
+        wanted: "wanted",
+        place: vi.fn(),
+        ...props,
+      });
+    node();
+    return node();
+  };
+  const press = (label: string) => {
+    const [button] = childrenMatching(
+      draw(),
+      (e) => e.props["aria-label"] === label || e.props.children === label,
+    );
+    if (!button) throw new Error(`no ${label}`);
+    if (!button.props.disabled) (button.props.onClick as () => void)();
+  };
+  const form = () => childrenMatching(draw(), (e) => e.type === ModelForm)[0];
+  const submit = async () =>
+    (form()?.props.onSubmit as ((v: unknown) => Promise<void>) | undefined)?.({});
+  return { draw, press, form, submit, kept };
+}
+
+test("a refused order reaches the form, which says it at its field (T5170)", async () => {
   const refused = new Error("taken:number");
-  const draw = () =>
-    render(OrderPage as Component, {
-      menu: { open: true, choices: [{ id: 1, name: "Soup", label: "Soup", price: 900 }] },
-      app: { name: "Kiosk", currency: "EUR" },
-      ui: { label: "Order", fields: [] },
-      sections: [],
-      place: vi.fn().mockRejectedValue(refused),
-    });
-  draw();
-  // To the details, as the page keeps its step.
-  for (const [at, value] of hooks.values) if (value === "choose") hooks.values.set(at, "details");
-  const [form] = childrenMatching(draw(), (e) => e.type === ModelForm);
-  if (!form) throw new Error("no form");
-  await expect((form.props.onSubmit as (v: unknown) => Promise<void>)({})).rejects.toBe(refused);
+  const page = await orderPage({ place: vi.fn().mockRejectedValue(refused) });
+  page.press("Add Soup");
+  page.press("Order");
+  await expect(page.submit()).rejects.toBe(refused);
+  // What was chosen is still there to send again.
+  expect(page.form()).toBeDefined();
+  expect(page.kept.get("order:/")).toBe('{"1":1}');
+});
+
+test("the basket outlives the page, and the details are a step of the address", async () => {
+  const page = await orderPage();
+  page.press("Add Soup");
+  page.press("Add Soup");
+  page.press("Order");
+  expect(hooks.search).toEqual({ step: "details" });
+  expect(page.form()).toBeDefined();
+  // Back: the address without the step, and what was chosen.
+  hooks.search = {};
+  expect(page.form()).toBeUndefined();
+  expect(JSON.stringify(page.draw())).toContain("2 items");
+  // Loaded again, in the same tab.
+  hooks.values.clear();
+  hooks.effects.clear();
+  const again = await orderPage({}, page.kept);
+  expect(JSON.stringify(again.draw())).toContain("2 items");
+  // An order's step with nothing chosen shows what there is to choose.
+  hooks.values.clear();
+  hooks.effects.clear();
+  const empty = await orderPage();
+  hooks.search = { step: "details" };
+  expect(empty.form()).toBeUndefined();
+});
+
+test("a placed order is told as it was stored, and its basket is empty", async () => {
+  const place = vi.fn().mockResolvedValue({
+    number: 7,
+    lines: [{ name: "Soup of the day", quantity: 2, price: 1100 }],
+  });
+  const page = await orderPage({ place });
+  page.press("Add Soup");
+  page.press("Add Soup");
+  page.press("Order");
+  await page.submit();
+  expect(place).toHaveBeenCalledWith({}, [{ id: 1, quantity: 2 }]);
+  const shown = JSON.stringify(page.draw());
+  expect(shown).toContain("Soup of the day");
+  // Twice the price of the moment, not twice what the menu said.
+  expect(shown).toMatch(/22[.,]00/);
+  expect(shown).not.toMatch(/18[.,]00/);
+  expect(page.kept.size).toBe(0);
+});
+
+test("one thing is ordered from the least to the most its lines take", async () => {
+  const page = await orderPage({ least: 2, most: 3 });
+  const chosen = () => page.kept.get("order:/");
+  page.press("Add Soup");
+  expect(chosen()).toBe('{"1":2}');
+  page.press("Add Soup");
+  page.press("Add Soup");
+  expect(chosen()).toBe('{"1":3}');
+  page.press("Remove one Soup");
+  page.press("Remove one Soup");
+  expect(chosen()).toBeUndefined();
+});
+
+test("a wanted time is said at its field: the earliest beforehand, and why one is refused", async () => {
+  const at = "2026-10-12T08:25:00.000Z";
+  const page = await orderPage({
+    menu: {
+      open: true,
+      opens: null,
+      earliest: at,
+      choices: [{ id: 1, name: "Soup", price: 900, available: true }],
+    },
+  });
+  page.press("Add Soup");
+  page.press("Order");
+  const { fields = [] } = (page.form()?.props.ui ?? {}) as { fields?: Props[] };
+  expect(fields[0]).toMatchObject({ earliest: at });
+  expect(fields[0]?.help).toMatch(/^The earliest time is .*Oct.*, 11:25.*\.$/);
+  const path: string = "../templates/src/kit/refusal.ts";
+  const { refusalText, wrongFields } = (await import(path)) as {
+    refusalText: (e: unknown, fallback: string, on?: object) => string;
+    wrongFields: (f: unknown, e: unknown, label: string, zone?: string) => Record<string, string>;
+  };
+  const said = (code: string) =>
+    wrongFields(fields, new Error(code), "Order", "Europe/Helsinki").wanted;
+  expect(said(`too-early:wanted:${at}`)).toBe(fields[0]?.help);
+  expect(said("outside-hours:wanted")).toBe("We are closed then. Choose a time when we are open.");
+  expect(refusalText(new Error("order-item"), "")).toMatch(/no longer offered/);
+  expect(refusalText(new Error("order-closed"), "")).toBe("Closed");
 });

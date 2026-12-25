@@ -335,9 +335,9 @@
     opacity: 1;
   }
 
-  /* A form's Save row sticks to the window's foot: a field reached by Tab or by the browser's own
-     scrolling stops above it, not behind it. */
-  html:has([data-kit="model-form"] [data-part="actions"]) {
+  /* A form's Save row and an order's total stick to the window's foot: a field or button reached by
+     Tab or by the browser's own scrolling stops above it, not behind it. */
+  html:has([data-kit="model-form"] [data-part="actions"], [data-kit="order-total"]) {
     scroll-padding-bottom: 6rem;
   }
 

@@ -325,7 +325,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
       else setFailure(failureMessage(ui, error, app.timeZone));
       // What is wrong with a field (another record has its value): the field says so too, as a
       // required one left empty does.
-      const wrong = wrongFields(ui.fields, error, ui.label);
+      const wrong = wrongFields(ui.fields, error, ui.label, app.timeZone);
       const first = Object.keys(wrong)[0];
       if (first) {
         setErrors((before) => ({ ...before, ...wrong }));
