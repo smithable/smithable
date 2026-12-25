@@ -668,6 +668,8 @@ export const w = {
     all: "Appen kan skicka e-post till adresserna i sina poster, också dem i den här filen.",
   },
   importIgnored: (columns: string) => `Utelämnade: ${columns}.`,
+  importWorkedOut: (columns: string) =>
+    `Utelämnade, eftersom appen själv räknar ut dem: ${columns}.`,
   importWillAdd: (n: number) => (n === 1 ? "1 post läggs till." : `${n} poster läggs till.`),
   importAdded: (n: number) => (n === 1 ? "1 post lades till." : `${n} poster lades till.`),
   importRefusedRows: (n: number) => (n === 1 ? "1 problem:" : `${n} problem:`),
@@ -697,6 +699,8 @@ export const w = {
   importNoSuch: (title: string) => `Ingen post heter "${title}".`,
   importNotYesNo: "Inte ja eller nej.",
   importNotDate: "Inte ett datum.",
+  importOtherOrder: (written: string, date: string, other: "day-month" | "month-day") =>
+    `"${written}" har ${other === "month-day" ? "månaden" : "dagen"} först, och den här appen läser ${other === "month-day" ? "dagen" : "månaden"} först. Inget datum i kolumnen läses: skriv alla som ${date}, eller sätt kolumnen till Hoppa över.`,
   importNotNumber: "Inte ett tal.",
   importRowFailed: "Raden kunde inte läggas till.",
   importUndoGone: "Det finns ingen sådan import.",

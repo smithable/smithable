@@ -283,6 +283,8 @@ interface Placed extends CalendarItem {
   to: number;
   column: number;
   columns: number;
+  /** The wall times a record over midnight starts and ends at: each day it touches has a piece. */
+  over?: [start: string, end: string];
 }
 
 /** A day's records with their columns: overlapping ones side by side (records sorted by start). */
@@ -372,23 +374,25 @@ export function Calendar({
   const shortDay = (text: string) =>
     `${w.weekdaysShort[whenOf(text).weekday]} ${Number(text.slice(8, 10))}`;
 
-  // Each record on the day it starts, in the app's time zone.
-  const placed: Placed[] = items.map((item) => {
+  // Each record on the day it starts, in the app's time zone, and on every day shown that begins
+  // before it ends: a shift over midnight is a piece on both days.
+  const placed: Placed[] = items.flatMap((item) => {
     const start = wallTime(new Date(item.start), timeZone);
     const end = wallTime(new Date(item.end), timeZone);
-    const sameDay = end.slice(0, 10) === start.slice(0, 10);
-    return {
-      ...item,
-      day: start.slice(0, 10),
-      from: dateOnly ? 0 : minutes(start),
-      to: dateOnly ? 24 * 60 : sameDay ? Math.max(minutes(end), minutes(start) + 15) : 24 * 60,
-      column: 0,
-      columns: 1,
-    };
+    const first = start.slice(0, 10);
+    const goesOn = (d: string) => !dateOnly && d > first && `${d}T00:00` < end;
+    const over: Placed["over"] = goesOn(addDays(first, 1)) ? [start, end] : undefined;
+    return [first, ...range.days.filter(goesOn)].map((d) => {
+      const from = dateOnly || d !== first ? 0 : minutes(start);
+      const endsHere = !dateOnly && end.slice(0, 10) === d;
+      const to = endsHere ? Math.min(Math.max(minutes(end), from + 15), 24 * 60) : 24 * 60;
+      return { ...item, day: d, from, to, column: 0, columns: 1, over };
+    });
   });
   // The time of day chosen: the records that start in it.
   const time = timeOfDay && !dateOnly && search.time ? TIMES[search.time] : undefined;
-  const kept = time ? placed.filter((p) => p.from >= time[0] && p.from < time[1]) : placed;
+  const startOf = (p: Placed) => (p.over ? minutes(p.over[0]) : p.from);
+  const kept = time ? placed.filter((p) => startOf(p) >= time[0] && startOf(p) < time[1]) : placed;
   const byDay = new Map(range.days.map((d) => [d, place(kept.filter((p) => p.day === d))]));
   // The columns: the days, or in the day view each person's records that day.
   const shownDay = range.days[0] as string;
@@ -408,23 +412,26 @@ export function Calendar({
           short: shortDay(d),
           records: byDay.get(d) ?? [],
         }));
-  // Hours shown: the week's earliest to its latest record (07:00 to 21:00 for an empty one). The
-  // agenda and the days are lists, with no hours.
+  // Hours shown: the week's earliest to its latest record, four at least and none past midnight
+  // (07:00 to 21:00 for an empty one). The agenda and the days are lists, with no hours.
   const listed = range.view === "agenda" || range.view === "days";
   const timed = !dateOnly && range.view !== "month" && !listed;
   const empty = range.days.every((d) => !byDay.get(d)?.length);
   const inWeek = kept.filter((p) => byDay.has(p.day));
-  const firstHour = inWeek.length ? Math.min(...inWeek.map((p) => Math.floor(p.from / 60))) : 7;
+  const earliest = inWeek.length ? Math.min(...inWeek.map((p) => Math.floor(p.from / 60))) : 7;
   const lastHour = inWeek.length
-    ? Math.max(firstHour + 4, ...inWeek.map((p) => Math.ceil(p.to / 60)))
+    ? Math.min(24, Math.max(earliest + 4, ...inWeek.map((p) => Math.ceil(p.to / 60))))
     : 21;
+  const firstHour = Math.min(earliest, lastHour - 4);
   const hours = Array.from({ length: lastHour - firstHour }, (_, i) => firstHour + i);
   const span = (lastHour - firstHour) * 60;
 
   const when = (p: Placed) =>
     dateOnly
       ? longDay(p.day)
-      : `${longDay(p.day)}, ${written(p.from)}–${written(Math.min(p.to, 24 * 60 - 1))}`;
+      : p.over
+        ? p.over.map((t) => heading({ weekday: "long", month: "long", time: true }, t)).join(" – ")
+        : `${longDay(p.day)}, ${written(p.from)}–${written(Math.min(p.to, 24 * 60 - 1))}`;
   const open = (p: Placed) => {
     if (onOpen) return onOpen(p.id);
     pushed.current = true;
@@ -675,7 +682,9 @@ export function Calendar({
                                 aria-hidden
                                 className={`block ${accent ? "text-foreground" : "text-muted-foreground"}`}
                               >
-                                {written(p.from)}
+                                {p.over
+                                  ? p.over.map((t) => wallClock(t.slice(11))).join("–")
+                                  : written(p.from)}
                               </span>
                             )}
                             {p.places && <Places places={p.places} look={places} plain={!accent} />}

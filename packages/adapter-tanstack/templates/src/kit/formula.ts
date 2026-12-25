@@ -11,6 +11,11 @@ function n(value: Value): number {
   return typeof value === "number" ? value : value == null || value === "" ? 0 : Number(value);
 }
 
+/** A number to nine decimals, as a decimal result and a comparison have it; + 0 makes -0 plain 0. */
+function decimal(value: number): number {
+  return Number(value.toFixed(9)) + 0;
+}
+
 /** Text, or "" for a blank value. */
 function t(value: Value): string {
   if (value == null) return "";
@@ -29,7 +34,8 @@ const INSTANT = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/;
 
 /** Comparable form of a value: numbers, dates and text compare like in a spreadsheet. */
 function key(value: Value): number | string {
-  if (typeof value === "number" || typeof value === "boolean") return Number(value);
+  if (typeof value === "number") return decimal(value);
+  if (typeof value === "boolean") return Number(value);
   return t(value);
 }
 
@@ -80,7 +86,7 @@ function compare(op: "=" | "<>" | "<" | ">" | "<=" | ">=", a: Value, b: Value): 
  * removed first, so 0.5 * 19.99 (9.995) rounds to 10.00 and ROUND(1.005, 2) to 1.01.
  */
 function ROUND(value: number, digits = 0): number {
-  const scaled = Number((Math.abs(value) * 10 ** digits).toFixed(9));
+  const scaled = decimal(Math.abs(value) * 10 ** digits);
   return (Math.sign(value) * Math.round(scaled)) / 10 ** digits;
 }
 
@@ -166,6 +172,7 @@ const toCents = (value: number) => Math.round(ROUND(value, 2) * 100);
 
 export const F = {
   n,
+  decimal,
   t,
   d,
   compare,

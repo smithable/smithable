@@ -222,38 +222,27 @@ function restoreDatabaseHere(dir: string, id: string, prepare?: (path: string) =
   return true;
 }
 
-/**
- * Puts a snapshot back with the list of applied migrations the dev database has now: after an undo,
- * whose migrations ran on a copy of the same snapshot and only took away and gave back its shape, so
- * the records have every value they had. The list is whole before the file takes its place: a preview
- * starting in that moment would otherwise run the migrations it does not see. Returns whether it did.
- */
-function restoreAppliedHere(dir: string, id: string): boolean {
-  const rows = (path: string) => {
-    const db = new DatabaseSync(path, { readOnly: true, timeout: BUSY_MS });
-    try {
-      return db.prepare("SELECT * FROM __drizzle_migrations ORDER BY rowid").all();
-    } finally {
-      db.close();
-    }
-  };
-  const applied = rows(databasePath(dir));
-  const had = rows(snapshotPath(dir, id)).length;
-  return restoreDatabaseHere(dir, id, (path) => {
-    const db = new DatabaseSync(path);
-    try {
-      db.exec("BEGIN");
-      for (const row of applied.slice(had)) {
-        const names = Object.keys(row);
-        db.prepare(
-          `INSERT INTO __drizzle_migrations (${names.map((n) => `"${n}"`).join(", ")}) VALUES (${names.map(() => "?").join(", ")})`,
-        ).run(...Object.values(row));
+/** How many records of a snapshot have a value in each of these columns, or are in a table that goes. */
+function countInSnapshotHere(
+  dir: string,
+  id: string,
+  gone: { table: string; column?: string }[],
+): number[] {
+  const db = new DatabaseSync(snapshotPath(dir, id), { readOnly: true, timeout: BUSY_MS });
+  try {
+    return gone.map(({ table, column }) => {
+      try {
+        const what = column === undefined ? "*" : `"${column}"`;
+        const row = db.prepare(`SELECT count(${what}) AS n FROM "${table}"`).get();
+        return Number((row as { n: number }).n);
+      } catch {
+        // Not in the copy, which may be from before the migration that made it.
+        return 0;
       }
-      db.exec("COMMIT");
-    } finally {
-      db.close();
-    }
-  });
+    });
+  } finally {
+    db.close();
+  }
 }
 
 /**
@@ -404,7 +393,7 @@ export const snapshotDatabase = asProject("snapshotDatabase", snapshotDatabaseHe
 export const snapshotRows = asProject("snapshotRows", snapshotRowsHere);
 export const snapshotBeforeRepeat = asProject("snapshotBeforeRepeat", snapshotBeforeRepeatHere);
 export const restoreDatabase = asProject("restoreDatabase", restoreDatabaseHere);
-export const restoreApplied = asProject("restoreApplied", restoreAppliedHere);
+export const countInSnapshot = asProject("countInSnapshot", countInSnapshotHere);
 export const endSessions = asProject("endSessions", endSessionsHere);
 export const pruneSnapshots = asProject("pruneSnapshots", pruneSnapshotsHere);
 export const countValue = asProject("countValue", countValueHere);

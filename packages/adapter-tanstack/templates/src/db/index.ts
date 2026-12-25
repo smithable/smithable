@@ -5,14 +5,24 @@ import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { readMigrationFiles } from "drizzle-orm/migrator";
+import { fold } from "#/kit/people-match";
 import { dataDir, demo, visitor } from "#/kit/visitor";
 import * as schema from "./schema";
 
 mkdirSync(join(dataDir, "db"), { recursive: true });
 
-const sqlite = new Database(join(dataDir, "db", "app.db"));
-sqlite.pragma("journal_mode = WAL");
-sqlite.pragma("foreign_keys = ON");
+/** Opens a database as the app uses it, with fold() for searching: SQLite's own lower() knows only A to Z. */
+function connect(file: string): Database.Database {
+  const handle = new Database(file);
+  handle.pragma("journal_mode = WAL");
+  handle.pragma("foreign_keys = ON");
+  handle.function("fold", { deterministic: true }, (value) =>
+    value === null ? null : fold(String(value)),
+  );
+  return handle;
+}
+
+const sqlite = connect(join(dataDir, "db", "app.db"));
 
 const own = drizzle(sqlite, { schema, casing: "snake_case" });
 /** The database: the app's own, or in a demo the request's visitor's copy (src/kit/visitor.ts). */
@@ -59,6 +69,48 @@ function checkMigrations(complete: boolean) {
   if (rows.length > files.length) checkColumns(files.length - 1);
 }
 
+/** How many migrations the database has; undefined when it is new. */
+function appliedCount(): number | undefined {
+  const has = sqlite
+    .prepare("select 1 from sqlite_master where type = 'table' and name = '__drizzle_migrations'")
+    .get();
+  if (!has) return undefined;
+  return (sqlite.prepare("select count(*) as n from __drizzle_migrations").get() as { n: number })
+    .n;
+}
+
+// A change and the undo that takes it back leave the app, and its records, as they were. An undo's
+// migration says in its first line which it takes back: where both are still to come, with nothing
+// between them, they are listed as applied and not run. False, with nothing done, when there is no
+// such pair (or no database yet).
+function applyWithoutPairs(): boolean {
+  const applied = appliedCount() ?? 0;
+  const journal = JSON.parse(readFileSync("drizzle/meta/_journal.json", "utf8")) as {
+    entries: { tag: string }[];
+  };
+  const files = readMigrationFiles({ migrationsFolder: "drizzle" });
+  const open: number[] = [];
+  const skipped = new Set<number>();
+  for (let i = applied; applied > 0 && i < files.length; i++) {
+    const back = /^-- Takes back ([\w, -]+)\n/.exec(files[i]?.sql[0] ?? "")?.[1]?.split(", ") ?? [];
+    const last = open.slice(open.length - back.length);
+    if (back.length > 0 && last.map((j) => journal.entries[j]?.tag).join() === back.join()) {
+      open.length -= back.length;
+      for (const j of [...last, i]) skipped.add(j);
+    } else open.push(i);
+  }
+  if (skipped.size === 0) return false;
+  const list = sqlite.prepare("insert into __drizzle_migrations (hash, created_at) values (?, ?)");
+  sqlite.transaction(() => {
+    for (const [i, file] of files.entries()) {
+      if (i < applied) continue;
+      if (!skipped.has(i)) for (const statement of file.sql) sqlite.exec(statement);
+      list.run(file.hash, file.folderMillis);
+    }
+  })();
+  return true;
+}
+
 // A database that a newer version migrated runs an older one only while it still has every column
 // that one reads: a start without them would fail later, page by page.
 function checkColumns(last: number) {
@@ -81,13 +133,8 @@ function checkColumns(last: number) {
 // (db/before-migration.db, the last one only): whoever deploys the app puts it back if this
 // version then fails to come up, so a rollback never runs old code on a changed schema.
 function pendingMigrations(): boolean {
-  const has = sqlite
-    .prepare("select 1 from sqlite_master where type = 'table' and name = '__drizzle_migrations'")
-    .get();
-  if (!has) return false; // a new database: nothing to keep
-  const applied = (
-    sqlite.prepare("select count(*) as n from __drizzle_migrations").get() as { n: number }
-  ).n;
+  const applied = appliedCount();
+  if (applied === undefined) return false; // a new database: nothing to keep
   const journal = JSON.parse(readFileSync("drizzle/meta/_journal.json", "utf8")) as {
     entries: unknown[];
   };
@@ -112,7 +159,7 @@ try {
   turn.exec("BEGIN EXCLUSIVE");
   checkMigrations(false);
   if (pendingMigrations()) keepCopy();
-  migrate(own, { migrationsFolder: "drizzle" });
+  if (!applyWithoutPairs()) migrate(own, { migrationsFolder: "drizzle" });
   checkMigrations(true);
   const broken = sqlite.pragma("foreign_key_check") as unknown[];
   if (broken.length > 0) throw new Error(`A migration left ${broken.length} broken references.`);
@@ -172,9 +219,7 @@ function visitorDb(): typeof own {
       mkdirSync(join(root, id), { recursive: true });
       sqlite.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
     }
-    const handle = new Database(file);
-    handle.pragma("journal_mode = WAL");
-    handle.pragma("foreign_keys = ON");
+    const handle = connect(file);
     const entry = { sqlite: handle, db: drizzle(handle, { schema, casing: "snake_case" }) };
     open.set(id, entry);
     for (const old of open.keys()) {

@@ -2,10 +2,19 @@
 // changing, renaming or removing a field, and renaming a model; with the field as they take it.
 import { defaultColumns } from "../../columns.js";
 import { LANGUAGES } from "../../content.js";
-import { type FieldValue, storageOf, typeKey } from "../../ir.js";
+import {
+  type FieldIR,
+  type FieldValue,
+  isUpload,
+  type ModelIR,
+  storageOf,
+  typeKey,
+  USER_MODEL,
+} from "../../ir.js";
 import { article } from "../../naming.js";
 import { type Editors, type Operation, OperationError, refTo } from "../../operation.js";
 import { pageModel } from "../../patterns.js";
+import { convertValue } from "../../values.js";
 import { needsType, parseFieldShorthand } from "../field-type.js";
 import { isOwnColumn, MODEL_NAME_PATTERN, nameRule } from "../names.js";
 import { renameInCalculator } from "./formulas.js";
@@ -213,7 +222,40 @@ export const addField: Operation<{
   },
 };
 
-const changeField: Operation<{ model: string; field: string; type: string; renames?: string[] }> = {
+/** What the sample records without a value get, as a sample file writes it; refused where it does not fit. */
+function sampleValue(on: ModelIR, f: string, type: string, text: string) {
+  const parsed = parseFieldShorthand(type);
+  // A type that does not parse is refused with the spec.
+  if (!parsed.ok) return text;
+  const as = { name: f, ...parsed.value } as FieldIR;
+  if (
+    isUpload(as) ||
+    (as.type.kind === "relation" && (as.type.many || as.type.model === USER_MODEL))
+  )
+    throw new OperationError(
+      `${on.name}.${f} is ${article(typeKey(as.type))}, which cannot be given to every sample record at once.`,
+    );
+  const value = text.trim();
+  if (!value) throw new OperationError("Say what the sample records get: --samples <value>.");
+  // Another record, by its title or its number: the host has the samples to look in.
+  if (as.type.kind === "relation") return /^[1-9]\d*$/.test(value) ? Number(value) : value;
+  const fits = convertValue(on, as, value);
+  if ("expected" in fits)
+    throw new OperationError(
+      `The sample records cannot get "${value}" in ${on.name}.${f}: it takes ${fits.expected}.`,
+    );
+  if (as.type.kind === "scalar" && ["int", "decimal", "money"].includes(as.type.name))
+    return Number.isNaN(Number(value)) ? value : Number(value);
+  return typeof fits.value === "boolean" ? fits.value : value;
+}
+
+const changeField: Operation<{
+  model: string;
+  field: string;
+  type: string;
+  renames?: string[];
+  samples?: string;
+}> = {
   name: "changeField",
   sets: ["smithable.yml:models.*.fields.*", "smithable.yml:models.*.fields.*.type"],
   summary:
@@ -232,17 +274,22 @@ const changeField: Operation<{ model: string; field: string; type: string; renam
         description:
           'For a choice field: what records holding a value that goes get instead, as "old=new" (e.g. doing=inProgress); "old=" leaves them empty.',
       },
+      samples: {
+        type: "string",
+        description:
+          "For a field made required: what the sample records (samples/<Model>.yml) without a value get.",
+      },
     },
   },
   positional: ["model", "field", "...type"],
-  describe: ({ model, field, type, renames = [] }) =>
-    `Change ${model}.${field} to ${type}${renames.length ? `, records with ${renames.map((r) => r.replace("=", " becoming ").replace(/ becoming $/, " left empty")).join(", ")}` : ""}`,
+  describe: ({ model, field, type, renames = [], samples }) =>
+    `Change ${model}.${field} to ${type}${renames.length ? `, records with ${renames.map((r) => r.replace("=", " becoming ").replace(/ becoming $/, " left empty")).join(", ")}` : ""}${samples ? `, samples without a value getting ${samples}` : ""}`,
   destructive: ({ model: m, field: f, type }, ir) => {
     // A document and a sound are stored alike: neither change loses one.
     const stored = (key: string) => (key === "sound" ? "file" : key);
     return stored(typeKey(field(ir, m, f).type)) !== stored(baseType(type));
   },
-  apply({ spec }, { model: m, field: f, type, renames = [] }, ir) {
+  apply({ spec }, { model: m, field: f, type, renames = [], samples }, ir) {
     checkType(type);
     const before = field(ir, m, f);
     const parsed = parseFieldShorthand(type);
@@ -303,6 +350,10 @@ const changeField: Operation<{ model: string; field: string; type: string; renam
         throw new OperationError(`"${to}" is not one of the new values: ${choices.join(", ")}.`);
       renamed[from] = to;
     }
+    if (samples !== undefined && isCalculator(ir, m))
+      throw new OperationError(`${m} is a calculator page, which has no sample records.`);
+    const forSamples =
+      samples === undefined ? undefined : sampleValue(model(ir, m), f, type, samples);
     const path = fieldPath(m, f, ir);
     const current = spec.get(path);
     if (typeof current === "object" && current !== null) {
@@ -326,6 +377,7 @@ const changeField: Operation<{ model: string; field: string; type: string; renam
         field: f,
         choices,
         ...(Object.keys(renamed).length ? { renamed } : {}),
+        ...(forSamples !== undefined ? { samples: forSamples } : {}),
         picture:
           parsed.ok &&
           parsed.value.type.kind === "scalar" &&

@@ -2152,17 +2152,16 @@ async function kioskPaymentFlow(dir, base) {
     }
     throw new Error(`no ${what}`);
   };
+  const withField = original.replace(
+    /\n {6}total: \{ type: money, formula: SUM\(lines\.amount\) \}\n/,
+    "\n      total: { type: money, formula: SUM(lines.amount) }\n      paid: bool\n",
+  );
   writeFileSync(
     spec,
-    original
-      .replace(
-        /\n {6}total: \{ type: money, formula: SUM\(lines\.amount\) \}\n/,
-        "\n      total: { type: money, formula: SUM(lines.amount) }\n      paid: bool\n",
-      )
-      .replace(
-        /\noutgoing:\n/,
-        '\npayments:\n  orderPayment: { on: Order, amount: total, when: created, paid: { set: { paid: true } }, description: "Order {number}" }\n\noutgoing:\n',
-      ),
+    withField.replace(
+      /\noutgoing:\n/,
+      '\npayments:\n  orderPayment: { on: Order, amount: total, when: created, paid: { set: { paid: true } }, description: "Order {number}" }\n\noutgoing:\n',
+    ),
   );
   const generated = spawnSync("node", [cli, "generate", dir], { cwd: repo, encoding: "utf8" });
   if (generated.status !== 0) throw new Error(`${generated.stdout}${generated.stderr}`);
@@ -2342,9 +2341,12 @@ test("unheld and unpaid only for a role that changes everyone's orders", async (
     failures.push("kiosk payment flow");
   } finally {
     await browser.close();
-    writeFileSync(spec, original);
-    const back = spawnSync("node", [cli, "generate", dir], { cwd: repo, encoding: "utf8" });
-    if (back.status !== 0) failures.push(`kiosk payments put back: ${back.stdout}${back.stderr}`);
+    // The payment by hand, the field with its operation: by hand it is refused (T5458).
+    writeFileSync(spec, withField);
+    const back = smithable(dir, "op", "removeField", "Order", "paid", "--yes");
+    if (back.code !== 0) failures.push(`kiosk payments put back: ${back.out}`);
+    else if (readFileSync(spec, "utf8") !== original)
+      failures.push("kiosk payments put back: smithable.yml is not as it was");
   }
 }
 
@@ -2371,11 +2373,11 @@ async function importFlow(dir, base) {
     "select name from customers where deleted_at is null order by id limit 1",
   ).name;
   const csv = [
-    "Number,Customer,Status,Amount",
-    `IMP-1,${customer},Placed,"12,50"`,
-    `IMP-2,${customer},draft,5`,
-    "IMP-3,No Such Company,draft,5",
-    `IMP-4,${customer},shipped,abc`,
+    "Number,Customer,Status,Amount,Shipping cost",
+    `IMP-1,${customer},Placed,"12,50",5`,
+    `IMP-2,${customer},draft,5,5`,
+    "IMP-3,No Such Company,draft,5,5",
+    `IMP-4,${customer},shipped,abc,5`,
   ].join("\n");
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -2396,6 +2398,8 @@ async function importFlow(dir, base) {
       .getByText('Line 1: No column fills "Total", which every record needs.')
       .waitFor({ timeout: 20000 * P });
     if ((await amount.inputValue()) !== "") throw new Error("Amount was not ignored at first");
+    // A calculated field's column, as the list's own export has it: left out, and said.
+    await dialog.getByText("Left out, as the app works them out itself: Shipping cost.").waitFor();
     await amount.selectOption({ label: "Total" });
     await dialog.getByText("2 records will be added.").waitFor({ timeout: 20000 * P });
     // Started with MAIL_MODE=outbox: the preview says the file's addresses are mailed nobody.
@@ -2426,7 +2430,7 @@ async function importFlow(dir, base) {
     ).n;
     if (left !== 0) throw new Error(`${left} imported orders are still there after the undo`);
     console.log(
-      "  ✓ crm: orders imported from a CSV (a customer by its name, a choice by its label, a decimal comma, a column pointed at Total in the picker); the preview names the refused rows by line and column and says the app's mail is held (MAIL_MODE=outbox); Undo takes the import back to the trash",
+      "  ✓ crm: orders imported from a CSV (a customer by its name, a choice by its label, a decimal comma, a column pointed at Total in the picker, a calculated column left out); the preview names the refused rows by line and column and says the app's mail is held (MAIL_MODE=outbox); Undo takes the import back to the trash",
     );
   } catch (error) {
     console.log(
@@ -4970,6 +4974,19 @@ async function marketplaceFlow(dir, base) {
       .getByText("City bike, seven gears")
       .first()
       .waitFor({ timeout: 10000 * P });
+    // A number is searched for as it was typed, from the landing page's plain form too.
+    for (const typed of ["1984", "1e3"]) {
+      await open(page, `${base}/welcome`);
+      await page.getByRole("searchbox", { name: "Search items" }).fill(typed);
+      await page.getByRole("button", { name: "Search", exact: true }).click();
+      await page.waitForURL(/\/\?q=/);
+      await page
+        .locator('[data-part="empty"]')
+        .first()
+        .waitFor({ timeout: 10000 * P });
+      const kept = await page.getByRole("searchbox").first().inputValue();
+      if (kept !== typed) throw new Error(`the search for ${typed} shows "${kept}" in its box`);
+    }
     await open(page, `${base}/?category=bikes&price=100..400&sort=-price`);
     const shown = await titles();
     if (shown.join() !== "Road bike, 56 cm frame,City bike, seven gears")
@@ -13793,6 +13810,12 @@ test("the session cookie's name and attributes", async () => {
         },
       );
 
+    if (example === "crm")
+      step(
+        "a field, a kind of record, a trash and a type taken away and undone before they are published: the published app keeps every value",
+        () => undoneBeforePublished(dir),
+      );
+
     if (example === "status") await analyticsFlow(dir, port);
     step("regenerating changes nothing", () => {
       const out = run("node", [cli, "generate", dir], repo);
@@ -13816,6 +13839,60 @@ test("the session cookie's name and attributes", async () => {
     }
     // Continue with the next example.
   }
+}
+
+/** Every record of a database but the list of its migrations, whatever the order of its columns. */
+function allRecords(dir, file) {
+  const code = `const db=new(require("better-sqlite3"))(${JSON.stringify(file)});
+    const tables=db.prepare("select name from sqlite_master where type='table' and name not like 'sqlite_%' and name<>'__drizzle_migrations' order by name").pluck().all();
+    console.log(JSON.stringify(tables.map(t=>[t,db.prepare('select * from "'+t+'" order by rowid').all().map(r=>Object.entries(r).sort(([a],[b])=>a<b?-1:1))])))`;
+  return run("node", ["-e", code], dir).trim();
+}
+
+/**
+ * Changes that take values away, each undone at once, against a published app that had none of them
+ * (its database is a copy of the project's): its next start runs none of the pairs and every record
+ * is as it was, in the project too. The project is left as it was found.
+ */
+function undoneBeforePublished(dir) {
+  const ok = (result) => {
+    if (result.code !== 0) throw new Error(result.out);
+  };
+  const live = mkdtempSync(join(tmpdir(), "smithable-live-"));
+  const own = "data/db/app.db";
+  const published = join(live, "db/app.db");
+  try {
+    writeFileSync(join(live, "keepsakes.csv"), "Title,Place\nA ring,Box\nA letter,3\n");
+    const without = readFileSync(join(dir, "smithable.yml"), "utf8");
+    ok(smithable(dir, "op", "addModel", "Keepsake", "title=string!", "place=string"));
+    ok(smithable(dir, "op", "importRecords", "Keepsake", "--from", join(live, "keepsakes.csv")));
+    const code = `const db=new(require("better-sqlite3"))(${JSON.stringify(own)});
+      db.exec("update customers set notes='kept'");
+      db.exec("update keepsakes set title=title||'!'");
+      db.exec("insert into customers (name, created_at, updated_at, deleted_at) values ('In the trash', unixepoch(), unixepoch(), unixepoch())");
+      db.exec("vacuum into '${published}'")`;
+    mkdirSync(join(live, "db"));
+    run("node", ["-e", code], dir);
+    const [before, mine] = [allRecords(dir, published), allRecords(dir, own)];
+    for (const change of [
+      ["removeField", "Customer", "notes"],
+      ["editSpec", without],
+      ["setTrash", "Customer", "false"],
+      ["changeField", "Keepsake", "place", "int"],
+    ]) {
+      ok(smithable(dir, "op", ...change, "--yes"));
+      if (allRecords(dir, own) === mine) throw new Error(`${change[0]} took nothing away`);
+      ok(smithable(dir, "undo", "--yes"));
+      if (allRecords(dir, own) !== mine)
+        throw new Error(`the project's records changed: ${change[0]}`);
+    }
+    run("pnpm", ["exec", "tsx", "src/db/index.ts"], dir, { DATA_DIR: live });
+    if (allRecords(dir, published) !== before)
+      throw new Error("the published app's records changed");
+  } finally {
+    rmSync(live, { recursive: true, force: true });
+  }
+  for (const _ of ["the import", "the model"]) ok(smithable(dir, "undo", "--yes"));
 }
 
 /**

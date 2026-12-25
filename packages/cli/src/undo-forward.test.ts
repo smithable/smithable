@@ -21,6 +21,7 @@ import { conversionFills, conversions, requiredFills } from "./convert-fields.js
 import { databasePath, snapshotDatabase } from "./database.js";
 import { runTools } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
+import { migrationsOf } from "./taken-back.js";
 import { captureIo } from "./test-io.js";
 import { undoChange, undoLatest } from "./undo.js";
 import { specAt } from "./undo-forward.js";
@@ -41,6 +42,10 @@ module.exports = class {
     const q = this.db.prepare(s);
     return { all: (...a) => q.all(...a), get: (...a) => q.get(...a), run: (...a) => q.run(...a),
       pluck: () => ({ all: (...a) => q.all(...a).map((r) => Object.values(r)[0]) }) };
+  }
+  function(...a) { this.db.function(...a); }
+  transaction(run) {
+    return () => { this.db.exec("BEGIN"); try { run(); this.db.exec("COMMIT"); } catch (e) { this.db.exec("ROLLBACK"); throw e; } };
   }
   close() { this.db.close(); }
 };`,
@@ -111,21 +116,25 @@ const app = (fields: Fields) => ({
   )
     .map(([name, type]) => `      ${name}: ${type}\n`)
     .join("")}pages:\n  dishes: { crud: Dish }\n`,
-  "src/db/schema.ts": `export const tables = ${JSON.stringify({
-    dishes: {
-      name: "dishes",
-      columns: Object.fromEntries(
-        [["id", ""], ...Object.entries(fields)].map(([name, type]) => [
-          name,
-          {
+  "src/db/schema.ts": `export const tables = ${JSON.stringify(
+    {
+      dishes: {
+        name: "dishes",
+        columns: Object.fromEntries(
+          [["id", ""], ...Object.entries(fields)].map(([name, type]) => [
             name,
-            type: STORED[type?.replace(/!.*/, "") ?? ""] ?? "text",
-            notNull: type?.includes("!"),
-          },
-        ]),
-      ),
+            {
+              name,
+              type: STORED[type?.replace(/!.*/, "") ?? ""] ?? "text",
+              notNull: type?.includes("!"),
+            },
+          ]),
+        ),
+      },
     },
-  })};\n`,
+    null,
+    1,
+  )};\n`,
 });
 
 function sql<T>(file: string, text: string): T[] {
@@ -156,6 +165,7 @@ async function project(start = START): Promise<string> {
     "src/db/index.ts": index.replace('"./schema"', '"./schema.ts"'),
     "src/kit/visitor.ts":
       'export const dataDir = process.env.DATA_DIR ?? "data", demo = false, visitor = () => undefined;\n',
+    "src/kit/people-match.ts": "export const fold = (text) => text;\n",
     "drizzle/0000_start.sql": `CREATE TABLE \`dishes\` (\`id\` integer PRIMARY KEY, ${Object.entries(
       start,
     )
@@ -171,7 +181,7 @@ async function project(start = START): Promise<string> {
     }),
     "drizzle/meta/0000_snapshot.json": JSON.stringify({
       id: "id0",
-      tables: JSON.parse(/= (.*);/.exec(first["src/db/schema.ts"])?.[1] ?? ""),
+      tables: JSON.parse(/= (.*);/s.exec(first["src/db/schema.ts"])?.[1] ?? ""),
     }),
   });
   ensureRepository(dir);
@@ -197,6 +207,7 @@ async function change(
   fields: Fields,
   recorded: { op: string; args: Record<string, unknown> },
   renames: { model: string; from: string; to: string; reference: boolean }[] = [],
+  takesBack: string[] = [],
 ): Promise<string> {
   const id = `copy-${git(dir, ["rev-parse", "--short", "HEAD"]).out}`;
   snapshotDatabase(dir, id);
@@ -211,7 +222,7 @@ async function change(
       ? [...conversionFills(today, next, names), ...requiredFills(today, next, names)]
       : [];
   const io = captureIo();
-  const plan = { name: recorded.op, renames, converts, fill, apply: true };
+  const plan = { name: recorded.op, renames, converts, fill, takesBack, apply: true };
   // As an operation says it: the files that changed.
   const same = readFileSync(join(dir, "src/db/schema.ts"), "utf8") === schema;
   const files = ["smithable.yml", ...(same ? [] : ["src/db/schema.ts"])];
@@ -275,6 +286,110 @@ test.each([
     expect(live(dir)).toEqual([{ id: 1, name: "Soup", allergens, note: null }]);
   },
 );
+
+/** Every change that takes values away: the fields after it, the operation, and one record's values. */
+const LOSING: [string, Fields, { op: string; args: Record<string, unknown> }][] = [
+  ["a field removed", { name: "string!" }, removed],
+  [
+    "a type narrowed",
+    { name: "string!", allergens: "int" },
+    { op: "changeField", args: { model: "Dish", field: "allergens", type: "int" } },
+  ],
+];
+
+test.each(LOSING)(
+  "%s and undone before anything is published loses nothing in a published app",
+  async (_, fields, recorded) => {
+    const dir = await project();
+    cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+    await change(dir, fields, recorded);
+    const io = captureIo();
+    // The yes is for the project's own values: a type that changed cleared some of them.
+    expect(await undoLatest(dir, io, { yes: true }), io.stderr).toBe(0);
+    expect(publish(dir)).toBe("");
+    const rows = [{ id: 1, name: "Soup", allergens: "fish" }];
+    expect(live(dir)).toEqual(rows);
+    // It goes on from there: another change, and the same one made and undone again.
+    await note(dir, START);
+    await change(dir, { ...fields, note: "string" }, recorded);
+    expect(await undoLatest(dir, captureIo(), { yes: true })).toBe(0);
+    expect(publish(dir)).toBe("");
+    expect(publish(dir, "data")).toBe("");
+    expect(live(dir)).toEqual([{ ...rows[0], note: null }]);
+    expect(sql(databasePath(dir), "SELECT * FROM dishes")).toEqual(live(dir));
+  },
+);
+
+test("an earlier change undone as a new one, that undone too and made again, loses nothing in a published app", async () => {
+  const dir = await project();
+  cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+  const sha = await change(dir, { name: "string!" }, removed);
+  const back = () =>
+    change(dir, START, { op: "undo", args: { change: sha } }, [], migrationsOf(dir, sha));
+  await back();
+  const io = captureIo();
+  expect(await undoLatest(dir, io, { yes: true }), io.stderr).toBe(0);
+  await back();
+  expect(publish(dir)).toBe("");
+  expect(live(dir)).toEqual([{ id: 1, name: "Soup", allergens: "fish" }]);
+});
+
+test("the project's own app keeps its values when the change before the undone one is undone too", async () => {
+  const dir = await project();
+  // A change without a migration, whose copy of the database knows of none that follow.
+  snapshotDatabase(dir, "copy-title");
+  write(dir, { "smithable.yml": app(START)["smithable.yml"].replace("Menu", "Our menu") });
+  git(dir, ["commit", "-qam", "smithable: title\n\nSmithable-Snapshot: copy-title\n"]);
+  await change(dir, { name: "string!" }, removed);
+  for (const _ of [1, 2]) {
+    const io = captureIo();
+    expect(await undoLatest(dir, io), io.stderr).toBe(0);
+  }
+  expect(publish(dir, "data")).toBe("");
+  expect(sql(databasePath(dir), "SELECT * FROM dishes")).toEqual([
+    { id: 1, name: "Soup", allergens: "fish" },
+  ]);
+});
+
+/** A field somebody else added: its migration is in the project and not yet in this database. */
+async function pulled(dir: string, fields: Fields): Promise<void> {
+  const io = captureIo();
+  write(dir, app(fields));
+  const plan = { name: "pulled", renames: [], apply: false };
+  expect(await runTools(dir, io, plan, ["src/db/schema.ts"]), io.stderr).toBe(0);
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "A field from somebody else"]);
+}
+
+test("an undo gives the database what somebody else's migration added", async () => {
+  const dir = await project();
+  await pulled(dir, { ...START, place: "string" });
+  await note(dir, { ...START, place: "string" });
+  const io = captureIo();
+  expect(await undoLatest(dir, io), io.stderr).toBe(0);
+  expect(sql(databasePath(dir), "SELECT * FROM dishes")).toEqual([
+    { id: 1, name: "Soup", allergens: "fish", place: null },
+  ]);
+  expect(publish(dir, "data")).toBe("");
+});
+
+test("an undo with somebody else's migration after the change says which values go, and asks", async () => {
+  const dir = await project();
+  cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+  await change(dir, { name: "string!" }, removed);
+  await pulled(dir, { place: "string", name: "string!" });
+  const io = captureIo();
+  expect(await undoLatest(dir, io)).toBe(1);
+  expect(io.stderr).toContain(
+    "what the change removed comes back empty: the values of dishes.allergens (1 record).",
+  );
+  const yes = captureIo();
+  expect(await undoLatest(dir, yes, { yes: true }), yes.stderr).toBe(0);
+  const rows = [{ id: 1, name: "Soup", allergens: null, place: null }];
+  expect(publish(dir)).toBe("");
+  expect(live(dir)).toEqual(rows);
+  expect(sql(databasePath(dir), "SELECT * FROM dishes")).toEqual(rows);
+});
 
 test("a required field that comes back is filled where a published app's records have none", async () => {
   const dir = await project();
@@ -427,6 +542,26 @@ test("a field made required lets a published app with empty values start (T5415)
   expect(publish(dir)).toBe("");
   expect(due()).toEqual(["2026-12-25", null]);
 });
+
+test.each(["string!", "int!", "date!", "string! unique"])(
+  "a required field added (%s) lets a published app with records start (T5420)",
+  async (type) => {
+    const dir = await project();
+    cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+    // Only without records here is the change let through.
+    sql(databasePath(dir), "DELETE FROM dishes");
+    const op = { op: "addField", args: { model: "Dish", field: "code", type } };
+    await change(dir, { ...START, code: type }, op);
+    expect(publish(dir)).toBe("");
+    const rows = [{ id: 1, name: "Soup", allergens: "fish", code: null }];
+    expect(live(dir)).toEqual(rows);
+    // And at the next change, which builds the table again.
+    const free = { op: "changeField", args: { model: "Dish", field: "name", type: "string" } };
+    await change(dir, { ...START, name: "string", code: type }, free);
+    expect(publish(dir)).toBe("");
+    expect(live(dir)).toEqual(rows);
+  },
+);
 
 test("a unique required amount made a whole number lets a published app start (T5415)", async () => {
   const dir = await project({ name: "string!", price: "money! unique" });
