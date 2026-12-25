@@ -1,0 +1,8 @@
+id: own-zone-times
+title: The time picker and a new record opened from the calendar take a time in the zone it is shown in, also for a person with a time zone of their own.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [field:datetime]
+migration: none

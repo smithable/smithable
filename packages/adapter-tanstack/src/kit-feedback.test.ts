@@ -742,6 +742,66 @@ test("free times that could not be read are said so, not as none, and can be loo
   expect(said(draw())).toEqual([]);
 });
 
+test.each([
+  ["Europe/Stockholm", "09:00", "2026-12-28T09:00"],
+  ["America/New_York", "03:00", "2026-12-28T03:00"],
+  // Still the day before where the person is.
+  ["Pacific/Pago_Pago", "Sun 21:00", "2026-12-27T21:00"],
+])(
+  "a time pressed by a person in %s is the time that was offered (T5461)",
+  async (zone, says, text) => {
+    const path = (file: string): string => `../templates/src/kit/${file}.ts`;
+    const { personFrom } = await import(path("time-text"));
+    const { fromInput, toInput } = await import(path("format"));
+    const { bindSlots } = (await kitFile("Slots")) as unknown as {
+      bindSlots: (load: unknown, keys: unknown) => Component;
+    };
+    const app = "Europe/Mariehamn";
+    const at = "2026-12-28T08:00:00.000Z"; // 10:00 in the app
+    const field = { name: "startsAt", kind: "datetime", label: "Start", required: true };
+    const load = vi.fn().mockResolvedValue({ date: "2026-12-28", times: [{ at, resource: 1 }] });
+    const Input = bindSlots(load, { resource: "who", length: "what" });
+    let value = "";
+    const draw = () =>
+      render(
+        (props) => {
+          const slots = Input(props);
+          return (slots.type as Component)(slots.props);
+        },
+        {
+          id: "start",
+          value,
+          values: { what: "30", who: "1" },
+          timeZone: app,
+          onChange: (next: string) => {
+            value = next;
+          },
+        },
+      );
+    const times = () => childrenMatching(draw(), (e) => e.props["data-part"] === "time");
+    personFrom(() => ({ zone }));
+    try {
+      await vi.waitFor(() => expect(times()).toHaveLength(1));
+      expect(times()[0]?.props).toMatchObject({ children: says, "aria-pressed": false });
+      press(draw(), says);
+      expect(value).toBe(text);
+      // What the form stores is the moment the server offered, and the picker shows it chosen.
+      expect((fromInput(field, value, app) as Date).toISOString()).toBe(at);
+      expect(times().map((e) => e.props["aria-pressed"])).toEqual([true]);
+      // Opened again to be changed, the booking's own time is chosen, on its own day.
+      hooks.values.clear();
+      hooks.effects.clear();
+      value = toInput(field, new Date(at), app) as string;
+      load.mockResolvedValue({ date: "2026-12-28", times: [] });
+      await vi.waitFor(() => expect(times()).toHaveLength(1));
+      expect(times()[0]?.props).toMatchObject({ children: says, "aria-pressed": true });
+      expect(load.mock.lastCall?.[0]).toMatchObject({ data: { date: "2026-12-28", first: false } });
+    } finally {
+      personFrom(() => ({}));
+    }
+  },
+);
+
 test("an Undo that is refused says why and stays offered (T5168)", async () => {
   const { TrashNotice } = await kitFile("Trash");
   const kept = new Map([

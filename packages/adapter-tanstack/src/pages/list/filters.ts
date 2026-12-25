@@ -36,10 +36,10 @@ import {
 
 export type Favorites = PageIR["favorites"];
 
-/** Fields every model has, which a list may be filtered or sorted by too. */
+/** Fields every model has, which a list may be filtered or sorted by too; `label` an expression. */
 const AUTOMATIC: Record<string, { key: string; label: string }> = {
-  createdAt: { key: "createdAt", label: "Added" },
-  updatedAt: { key: "updatedAt", label: "Changed" },
+  createdAt: { key: "createdAt", label: "w.addedAt" },
+  updatedAt: { key: "updatedAt", label: "w.changedAt" },
 };
 
 /**
@@ -157,7 +157,7 @@ export function filterCode(
   }
   if (unread) {
     conditions.push(`data.f?.unread === "1" ? ${n.data}.unread(viewer) : undefined`);
-    controls.push({ name: "unread", label: "Unread", kind: "unread" });
+    controls.push({ name: "unread", label: code("w.unread"), kind: "unread" });
   }
   // Where records stand in their show window, for those who keep them (show-window.md §5): a
   // visitor is only given what is on show, so the filter is not theirs.
@@ -265,7 +265,7 @@ export function filterCode(
     if (name === "owner") {
       mine = true;
       conditions.push(`data.f?.owner === "mine" && viewer ? ${ownCondition(model, n)} : undefined`);
-      controls.push({ name, label: "Mine", kind: "mine", ...fold(name) });
+      controls.push({ name, label: code("w.mine"), kind: "mine", ...fold(name) });
       continue;
     }
     const auto = AUTOMATIC[name];
@@ -280,7 +280,7 @@ export function filterCode(
       );
       controls.push({
         name,
-        label: auto.label,
+        label: code(auto.label),
         kind: "range",
         input: "date",
         moments: true,
@@ -429,23 +429,21 @@ const ${v} = createServerFn()
       }
     }
   }
-  // "Sort by": each field both ways, in words that fit its kind.
-  const sorts = (page.sortable ?? []).flatMap((name) => {
+  // "Sort by": each field both ways, in words that fit its kind (the kit's bothWays).
+  const sorts = (page.sortable ?? []).map((name) => {
     const auto = AUTOMATIC[name];
     const field = model.fields.find((f) => f.name === name);
     const label =
-      auto?.label ?? (field ? (t.field(model, field).label ?? humanize(field.name)) : name);
+      auto?.label ??
+      JSON.stringify(field ? (t.field(model, field).label ?? humanize(field.name)) : name);
     const key = auto?.key ?? (field ? dataKey(field) : name);
     const kind = auto ? "date" : field?.type.kind === "scalar" ? field.type.name : "string";
-    const [up, down] = ["int", "decimal", "money"].includes(kind)
-      ? ["low to high", "high to low"]
+    const way = ["int", "decimal", "money"].includes(kind)
+      ? ', "number"'
       : ["date", "datetime"].includes(kind)
-        ? ["oldest first", "newest first"]
-        : ["A to Z", "Z to A"];
-    return [
-      { value: key, label: `${label}, ${up}` },
-      { value: `-${key}`, label: `${label}, ${down}` },
-    ];
+        ? ', "date"'
+        : "";
+    return `...bothWays(${JSON.stringify(key)}, ${label}${way})`;
   });
   return {
     conditions,

@@ -55,7 +55,7 @@ test("a users page brings the invitation table, the server module, the kit, a te
   expect(auth).toContain(
     'role: proven && ADMINS.includes(email) ? "admin" : proven ? openInvitation(email)?.role ?? "sales" : "sales"',
   );
-  expect(auth).not.toContain("Only invited people");
+  expect(auth).not.toContain("w.notLetIn.notInvited");
   expect(auth).toContain("after: async (created, ctx) =>");
   expect(file(app, "src/routes/sign-in.tsx")).toContain("invitation={invitation}");
   expect(file(app, "src/generated/users.test.ts")).toContain("gets the default role");
@@ -66,7 +66,7 @@ test("closed sign-up refuses uninvited addresses at sign-in, but not the admins 
   const auth = file(app, "src/lib/auth.ts");
   expect(auth).toContain('import { APIError } from "better-auth/api";');
   expect(auth).toContain('!(demoSignIn && email.startsWith("demo-"))');
-  expect(auth).toContain("Only invited people can sign in to");
+  expect(auth).toContain("w.notLetIn.notInvited(app.name)");
   expect(file(app, "src/generated/users.test.ts")).toContain("is refused");
   expect(file(app, "README.md")).toContain("Sign-up is closed");
 });
@@ -89,7 +89,7 @@ test("without a users page nothing of it is generated", () => {
 });
 
 test("a member who takes over what each may have only one of is refused in words", () => {
-  const said = "a value that must be unique would be there twice.";
+  const said = "w.teamRefused.twice(heir.name, giving)";
   const usersOf = (text: string) => {
     const other = validateSpec({ path: "smithable.yml", text }).ir as SpecIR;
     const auth = validateAuth({ path: "smithable.auth.yml", text: OPEN }, other).auth as AuthIR;
