@@ -1,6 +1,7 @@
 import { humanize, mediaPlaces } from "@smithable/core";
 import { brief, describeChange, present, summarize, walk } from "@smithable/index";
 import {
+  lazy,
   Suspense,
   useCallback,
   useEffect,
@@ -47,7 +48,6 @@ import {
 } from "./builder/SelectedSection";
 import { StyleBar, styleApplied } from "./builder/StyleBar";
 import { SummaryTab } from "./builder/SummaryTab";
-import { Visualize } from "./builder/Visualize";
 import { ASK_SMITH } from "./builder/Wizard";
 import { anyway, type Pending, useChanges } from "./changes";
 import { closerStore } from "./closer";
@@ -130,6 +130,7 @@ import { keptPage, Preview, Trace } from "./shared";
 import { area, windowsIn } from "./slots";
 import { guideIsDone, smithHintEligible } from "./smith-hint";
 import { useSpeech } from "./speech/useSpeech";
+import { streamOpened } from "./stream-opened";
 import { useStudioQuestion } from "./studio-questions";
 import { Toolbar, ToolbarButton } from "./Toolbar";
 import { TroubleshootDialog } from "./Troubleshoot";
@@ -161,6 +162,9 @@ import {
   WINDOW_NAMES,
   type WindowId,
 } from "./windows";
+
+// The map's views and their drawing libraries load when the map is first shown.
+const Visualize = lazy(() => import("./builder/Visualize").then((m) => ({ default: m.Visualize })));
 
 type ReadProject = Project & { readAfterTextSave?: number };
 
@@ -929,9 +933,15 @@ export function App() {
   );
 
   useEffect(() => {
-    refresh();
-    api.logs().then(logStore.set, () => {});
-    return api.events((event, data) => {
+    const catchUp = () => {
+      const asked = betaEvents.current;
+      readProject().then(
+        (next) => setProject(sinceAsked(asked)(noticed(next))),
+        () => {},
+      );
+    };
+    const opened = streamOpened(catchUp);
+    const stop = api.events((event, data) => {
       if (event === "changed") {
         const { change } = (data ?? {}) as { change?: string };
         if (!firstLookReload.current?.changed(change)) void refresh(false, change);
@@ -964,16 +974,15 @@ export function App() {
         setProject((p) => p && { ...p, beta: (data as Project["beta"] | null) ?? undefined });
       }
       // After a reconnect: the project as it is now, without reloading the preview.
-      else if (event === "open") {
-        const asked = betaEvents.current;
-        readProject().then(
-          (next) => setProject(sinceAsked(asked)(noticed(next))),
-          () => {},
-        );
-      } else if (event === "people") setPeople(data as PeopleState);
+      else if (event === "open") opened.open();
+      else if (event === "at") opened.at(String(data));
+      else if (event === "people") setPeople(data as PeopleState);
       else if (event === "closer") closerStore.set(String(data));
       else logStore.push(String(data));
     });
+    void refresh().then(() => opened.read(lastRead.current?.at));
+    api.logs().then(logStore.set, () => {});
+    return stop;
   }, [refresh, noticed, readProject, sinceAsked]);
 
   const spec = useSpec(project);
@@ -3100,18 +3109,22 @@ export function App() {
                 waiting={<p className="p-3 text-sm text-quiet">Reading…</p>}
                 load={refreshLook}
               >
-                <Visualize
-                  ir={spec.ir}
-                  auth={spec.auth}
-                  onOpen={(concept) => {
-                    closeRelease();
-                    if (narrow) showWindow("nocode");
-                    else workIn("nocode");
-                    setTimeout(() =>
-                      window.dispatchEvent(new CustomEvent(OPEN_PART, { detail: concept })),
-                    );
-                  }}
-                />
+                <Suspense
+                  fallback={<p className="h-full bg-panel p-3 text-sm text-quiet">Reading…</p>}
+                >
+                  <Visualize
+                    ir={spec.ir}
+                    auth={spec.auth}
+                    onOpen={(concept) => {
+                      closeRelease();
+                      if (narrow) showWindow("nocode");
+                      else workIn("nocode");
+                      setTimeout(() =>
+                        window.dispatchEvent(new CustomEvent(OPEN_PART, { detail: concept })),
+                      );
+                    }}
+                  />
+                </Suspense>
               </OnLatest>
             }
           />

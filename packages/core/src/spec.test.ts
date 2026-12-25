@@ -209,6 +209,65 @@ describe("advice: notes with the operation that does what they say", () => {
       ["trash-together", 10, { op: "setTrash", args: { model: "Message", trash: true } }],
     ]);
   });
+
+  describe("a record locked by a condition, and the list it sums", () => {
+    const LOCKED = "{ type: string!, locked: { status: approved } }";
+    const weeks = ({
+      title = LOCKED,
+      sum = "      hours: { type: decimal, formula: SUM(days.hours) }\n",
+      hours = "decimal!",
+      week = "Week!",
+      day = "",
+    } = {}) =>
+      validateSpec({
+        path: "smithable.yml",
+        text: `smithable: 0.1\napp: { name: Hours }\nmodels:\n  Week:\n    fields:\n      title: ${title}\n      status: { type: draft | approved, by: app }\n      approvedAt: { type: datetime, by: app }\n      days: Day[]\n${sum}  Day:\n${day}    fields:\n      week: ${week}\n      hours: ${hours}\npages:\n  weeks: { crud: Week, filters: [status] }\n`,
+      });
+    const said = (r: ReturnType<typeof validateSpec>) => {
+      expect(r.ir).toBeDefined();
+      return r.diagnostics.map((d) => [d.severity, d.code, d.line, d.message, d.fix]);
+    };
+    const note = (changes: string) => [
+      [
+        "note",
+        "lock-not-lines",
+        6,
+        `A condition locks title of Week, but not its days: whoever may add, change or delete a Day still can, and that changes ${changes}.`,
+        undefined,
+      ],
+    ];
+
+    test("the sum may still change: a note, with no operation to apply", () => {
+      expect(said(weeks())).toEqual(note("hours"));
+      // A sum inside a larger formula, and two sums of one list: one note.
+      const sum =
+        "      pay: { type: decimal, formula: 'ROUND(SUM(days.hours) * 2, 1)' }\n      hours: { type: decimal, formula: SUM(days.hours) }\n";
+      expect(said(weeks({ sum }))).toEqual(note("pay and hours"));
+    });
+
+    test("none without the sum, or without a lock by a condition", () => {
+      expect(said(weeks({ sum: "" }))).toEqual([]);
+      expect(said(weeks({ title: "string!" }))).toEqual([]);
+      expect(said(weeks({ title: "{ type: string!, locked: true }" }))).toEqual([]);
+    });
+
+    test("none when the lines are fixed once made and their capacity closes the rest", () => {
+      const capacity = (more = "") =>
+        `    capacity: { per: week, max: 100, closes: week.approvedAt, cancelUntil: week.approvedAt${more} }\n`;
+      const hours = "{ type: decimal!, locked: true }";
+      const day = capacity(", closesChanges: true");
+      const notes = (r: ReturnType<typeof validateSpec>) =>
+        said(r).filter(([, code]) => code === "lock-not-lines");
+      expect(notes(weeks({ hours, day }))).toEqual([]);
+      expect(
+        notes(weeks({ hours, day: capacity(), week: "{ type: Week!, locked: true }" })),
+      ).toEqual([]);
+      // Each alone leaves a way to change the sum.
+      expect(notes(weeks({ hours }))).toEqual(note("hours"));
+      expect(notes(weeks({ day }))).toEqual(note("hours"));
+      expect(notes(weeks({ hours, day: capacity() }))).toEqual(note("hours"));
+    });
+  });
 });
 
 test("an action named with a reserved word or a model's name is refused with one that fits (A 159)", () => {

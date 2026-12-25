@@ -6,7 +6,7 @@ import {
   validateSpec,
 } from "@smithable/core";
 import { describeChange } from "@smithable/index";
-import { git, history, ownRepository, trailer } from "./git.js";
+import { git, history, standing, trailer } from "./git.js";
 import { milestones } from "./milestones.js";
 
 /** One entry of the change trace (ARCHITECTURE §9.7), from the project's Git history. */
@@ -59,12 +59,11 @@ const ENGINES = {
 /** The trace as last read, by the head it was read at: Studio asks for it on every poll. */
 let traced: { dir: string; head: string; entries: TraceEntry[] } | undefined;
 
-export function trace(dir: string): TraceEntry[] {
+export function trace(dir: string, { own, head } = standing(dir)): TraceEntry[] {
   // Only the app's own history: a repository around it is someone else's.
-  if (!ownRepository(dir)) return [];
-  const named = milestones(dir);
+  if (!own) return [];
   // A milestone named or taken away moves no head: the names are part of what was read.
-  const head = git(dir, ["rev-parse", "HEAD"]);
+  const named = milestones(dir, own);
   const at = head.ok ? `${head.out} ${JSON.stringify([...named])}` : undefined;
   if (at && traced?.dir === dir && traced.head === at) return traced.entries;
   const entries = readTrace(dir, named);

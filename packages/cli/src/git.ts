@@ -129,13 +129,25 @@ export function ownRepository(dir: string): boolean {
   return prefix.ok && prefix.out === "";
 }
 
+/** Where a project's own history stands: whether it has one, and its newest commit. */
+export interface Standing {
+  own: boolean;
+  head: { ok: boolean; out: string };
+}
+
+/** Reads it once, for a request that asks several things of the same history. */
+export function standing(dir: string): Standing {
+  const own = ownRepository(dir);
+  return { own, head: own ? git(dir, ["rev-parse", "HEAD"]) : { ok: false, out: "" } };
+}
+
 /**
  * Whether the app is as it was made (first-look.md §1): its own repository, whose commits are only
  * the start of the history and the setting up, none of them a change of the owner's or made by
  * hand. Read from the app's history, so a second browser or machine reads it the same.
  */
-export function asMade(dir: string): boolean {
-  if (!ownRepository(dir)) return false;
+export function asMade(dir: string, own = ownRepository(dir)): boolean {
+  if (!own) return false;
   // Past a handful of commits it is not new; no need to read the whole history.
   const log = git(dir, ["log", "-n", "20", "--format=%B%x00"]);
   if (!log.ok) return false;
