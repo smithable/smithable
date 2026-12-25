@@ -295,7 +295,7 @@ export function useChanges({
       ok: result.ok,
       text: result.ok
         ? `Redid: ${result.summary ?? result.output.split("\n")[0] ?? ""}`
-        : (result.output.split("\n")[0] ?? ""),
+        : plainRefusal(result.output),
     });
   });
 

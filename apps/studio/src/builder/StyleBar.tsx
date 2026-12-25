@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Result, type StyleProposal } from "../api";
 import { isPreviewMessage, showStyleInPreview } from "../preview";
+import { plainRefusal } from "../refusal";
 import { keptWidth } from "../shared";
 import { Button } from "../ui";
 
@@ -12,6 +13,13 @@ export function styleWhereText(where: StyleProposal["where"]): string {
       ? `on the page ${where.page}`
       : `in the section ${where.section} on the page ${where.page}`;
 }
+
+/** The notice of a rule applied, with the change its Undo takes back. */
+export const styleApplied = (style: StyleProposal, { change }: Pick<Result, "change">) => ({
+  ok: true,
+  text: `Applied the style rule ${styleWhereText(style.where)}.`,
+  change,
+});
 
 /** What the preview has seen while the bar is open: pages, widths and the match count on this page. */
 export type StyleSeen = { pages: string[]; widths: string[]; count?: number | null };
@@ -89,7 +97,7 @@ export function StyleBar({
       (result) => {
         setBusy(false);
         if (result.ok) onClose(result);
-        else setProblem(result.output);
+        else setProblem(plainRefusal(result.output));
       },
       (error: Error) => {
         setBusy(false);

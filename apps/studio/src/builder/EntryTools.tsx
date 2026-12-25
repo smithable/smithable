@@ -4,6 +4,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { useCodeModeOn } from "../code-jump";
 import { CUSTOM_CODE_DOCS } from "../docs";
+import { plainRefusal } from "../refusal";
 import { Button } from "../ui";
 import type { Run } from "./ChangeForms";
 import { usePendingEdit } from "./pending-edit";
@@ -133,7 +134,10 @@ export function OwnCode({
             .customize(page)
             .catch((e: Error) => ({ ok: false, output: e.message }));
           const lines = result.output.split("\n").filter((l) => l.trim());
-          setSaid({ ok: result.ok, text: result.ok ? (lines.at(-1) ?? "") : result.output });
+          setSaid({
+            ok: result.ok,
+            text: result.ok ? (lines.at(-1) ?? "") : plainRefusal(result.output),
+          });
         }}
       >
         Make this page's code your own

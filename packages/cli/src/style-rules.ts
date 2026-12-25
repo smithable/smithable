@@ -7,8 +7,9 @@ import {
   withoutStyleRule,
   withStyleRule,
 } from "@smithable/core";
-import { ensureRepository, uncommittedRefusal } from "./git.js";
+import { ensureRepository, git, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
+import type { Outcome } from "./op-flags.js";
 import { projectCommand } from "./project-command.js";
 import { projectRevision } from "./project-revision.js";
 import { withProjectWrites } from "./project-writes.js";
@@ -23,6 +24,8 @@ export type StyleOptions = {
   words?: string;
   /** The Smithable-AI trailer's JSON when a model proposed the rule. */
   ai?: string;
+  /** Told the change it made, by its id. */
+  outcome?: Outcome;
 };
 
 const STYLES = join("src", "custom", "styles.css");
@@ -122,6 +125,7 @@ async function styleLocked(
       io.err(`Could not checkpoint the style rule: ${commit.out}\n`);
       return 1;
     }
+    if (options.outcome) options.outcome.change = git(dir, ["rev-parse", "HEAD"]).out;
     io.out(`${description}, in ${STYLES}. Undo with: smithable undo\n`);
     return 0;
   });
