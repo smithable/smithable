@@ -91,6 +91,10 @@ export const w = {
   as: "As",
   ask: "Ask",
   askPlaceholder: "",
+  /** The administrators' page that asks as each role's key would. */
+  askAsRoleLead:
+    "What an assistant gets with a key of each role: ask as that role, and see the answer and every tool it took. Changes are only shown, never made here.",
+  visitorNoKey: "A visitor, without a key",
   askTheApp: "Ask the app",
   asking: "Asking…",
   awaitingReview: "Awaiting review",
@@ -162,11 +166,77 @@ export const w = {
     split: "split",
     "split undone": "split undone",
     "text not sent": "text not sent",
+    "text unknown": "text sent, but not known to have arrived",
+    texted: "texted",
     "timer given up": "timer given up",
     "timer skipped": "timer skipped",
     told: "told",
     trashed: "trashed",
     "user removed": "user removed",
+  },
+  /** The names of what a line of the activity log says besides (audit.server.ts), as it writes them. */
+  detail: {
+    action: "action",
+    amount: "amount",
+    back: "back",
+    because: "because",
+    by: "by",
+    call: "call",
+    column: "column",
+    devices: "devices",
+    email: "email",
+    entry: "entry",
+    error: "error",
+    file: "file",
+    from: "from",
+    import: "import",
+    into: "into",
+    kept: "kept",
+    late: "late",
+    links: "links",
+    mail: "mail",
+    merged: "merged",
+    model: "model",
+    moved: "moved",
+    name: "name",
+    note: "note",
+    outgoing: "outgoing",
+    payment: "payment",
+    push: "push",
+    reason: "reason",
+    record: "record",
+    records: "records",
+    removed: "removed",
+    role: "role",
+    sms: "sms",
+    status: "status",
+    target: "target",
+    through: "through",
+    to: "to",
+    undone: "undone",
+    until: "until",
+    user: "user",
+    why: "why",
+    withheld: "withheld",
+  },
+  /** What the app itself writes as such a value, by the detail's name; anything else is a person's or the spec's. */
+  detailSaid: {
+    because: { "the list of administrators": "the list of administrators" },
+    error: {
+      "left running by a process that stopped": "left running by a process that stopped",
+    },
+    to: { "an address": "an address" },
+    until: { none: "none" },
+    why: {
+      "its maker was removed": "its maker was removed",
+      "its maker's role changed": "its maker's role changed",
+      "its sender was removed": "its sender was removed",
+      "its sender's role changed": "its sender's role changed",
+    },
+    withheld: {
+      "the sign-in provider has not confirmed the address":
+        "the sign-in provider has not confirmed the address",
+    },
   },
   cancelBooking: "Cancel booking",
   cancellingClosed: "It is too late to cancel this: contact us to change it.",
@@ -219,6 +289,15 @@ export const w = {
   copy: "Copy",
   copyKeyNow: "Copy the key now: it is not shown again.",
   copyLink: "Copy link",
+  /** The banner of a copy of an app's data; `when` in UTC. */
+  copyOfData: (when: string) =>
+    `A copy of this app's data as of ${when} UTC: changes made here are not kept.`,
+  demoNote: "This is a demo: sign in as anyone and try things; the data is reset every hour.",
+  getStarted: "Get started",
+  readyToStart: "Ready to get started?",
+  cannotBeDoneNow: "This cannot be done now.",
+  cannotBeReached: (who: string) => `The ${who} cannot be reached.`,
+  recordGone: (label: string) => `This ${label.toLowerCase()} is not there any more.`,
   couldNotSendCode: "Could not send a code.",
   couldNotSignIn: "Could not sign in. Please try again.",
   cover: "Cover",
@@ -311,6 +390,34 @@ export const w = {
           : `It is removed for good on ${until}.`
     }`,
   invitationExpired: "Invitation expired",
+  /** Why an address is not let in, said on the sign-in page. */
+  notLetIn: {
+    otherDomain: (domains: string[]) => `Only ${domains.join(" and ")} accounts can sign in.`,
+    expired: "Your invitation has expired. Ask an administrator for a new one.",
+    notInvited: (app: string) =>
+      `Only invited people can sign in to ${app}. Ask an administrator for an invitation.`,
+    unconfirmed: "Your sign-in provider has not confirmed this address.",
+  },
+  /** What the team page refuses, and why. */
+  teamRefused: {
+    hasAccess: (address: string) => `${address} already has access.`,
+    invitationGone: "This invitation no longer exists.",
+    ownRole: "You cannot change your own role.",
+    userGone: "This user no longer exists.",
+    unconfirmed: (name: string) =>
+      `${name}'s address is not confirmed yet: they get another role once they sign in with a code sent to it.`,
+    roleChanged: "Their role changed meanwhile: look again and choose.",
+    lastAdminStays: "The last administrator stays an administrator.",
+    yourself: "You cannot remove yourself.",
+    chooseHeir: "Choose someone on the team to give them to.",
+    lastAdmin: "The last administrator cannot be removed.",
+    stillNamed: (name: string) =>
+      `${name} is still named in records: choose someone to give them to.`,
+    twice: (name: string, records: string) =>
+      `${name} cannot take over the ${records}: a value that must be unique would be there twice. Choose someone else, or change it first.`,
+  },
+  confirmAddressFirst: "Confirm your address first: sign in with a code sent to it.",
+  endDatePast: "The end date is in the past.",
   invitationLinkCopied: "Invitation link copied.",
   invitations: "invitations",
   invitedNameLater:
@@ -537,9 +644,24 @@ export const w = {
   eachIsTold: (n: number, label: string) =>
     `The change is mailed to each of its ${label.toLowerCase()} (${n}).`,
   saved: "Saved",
+  savedNow: "Saved.",
   saving: "Saving…",
   summary: "Summary",
   search: "Search…",
+  /** A list's search box, by the fields it reads ("Search by name, email or phone"). */
+  searchBy: (labels: string[]) => {
+    const all = labels.map((label) => label.toLowerCase());
+    return `Search by ${all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} or ${all.at(-1)}`}`;
+  },
+  searchThe: (plural: string) => `Search ${plural.toLowerCase()}`,
+  noneMatch: (plural: string, text: string) => `No ${plural.toLowerCase()} match “${text}”.`,
+  noneMatchFilters: (plural: string) => `No ${plural.toLowerCase()} match the search and filters.`,
+  noneSaved: (plural: string) => `No saved ${plural.toLowerCase()} yet.`,
+  noneSavedHeart: (plural: string) =>
+    `No saved ${plural.toLowerCase()} yet: the heart on one saves it.`,
+  /** Under a list that shows only its newest records; `searchable` when it has a search box. */
+  newestShown: (count: number, searchable: boolean) =>
+    `The newest ${count} are shown${searchable ? "; search to find the others" : ""}.`,
   searchAction: "Search",
   selectAll: "Select all",
   /** The reply box of a conversation (docs/design/conversation.md). */
@@ -571,6 +693,16 @@ export const w = {
   site: "Site",
   somethingWentWrong: "Something went wrong. Try again.",
   sortBy: "Sort by",
+  /** Both ways of an order, by what the field holds, after the field's label ("Name, A to Z"). */
+  sortWays: {
+    text: ["A to Z", "Z to A"],
+    number: ["low to high", "high to low"],
+    date: ["oldest first", "newest first"],
+  },
+  /** The fields every record has, as a list filters and sorts by them. */
+  addedAt: "Added",
+  changedAt: "Changed",
+  unread: "Unread",
   status: "Status",
   submissions: "submissions",
   testimonials: "Testimonials",
@@ -595,6 +727,7 @@ export const w = {
   trashOf: (plural: string) => `${plural} in the trash`,
   trashView: "Trash",
   tryAgain: "Something went wrong. Please try again.",
+  answerLost: "No answer came, so it may have gone through. Look before you try again.",
   tryItAs: "Try it as",
   undoIt: "Undo",
   useAnotherAddress: "Use another address",
@@ -800,6 +933,8 @@ export const w = {
   cannotChangeNow: (label: string) => `${label} cannot be changed now.`,
   changedSinceShown:
     "Someone changed this record since it was shown to you. Look at it again, then try again.",
+  rowNotSaved:
+    "A line on this page is not saved yet. See what is said under it, mend it and save again.",
   requiredNow: (label: string) => `${label} is required now.`,
   notThere: (label: string) => `${label}: there is no such record. Give the id of one that exists.`,
   someNotThere: "A record it refers to does not exist. Give the ids of ones that do.",

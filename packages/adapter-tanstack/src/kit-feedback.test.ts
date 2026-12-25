@@ -58,6 +58,8 @@ vi.mock("lucide-react", () => ({
   Heart: "i",
   ImageIcon: "i",
   ImagePlus: "i",
+  Minus: "i",
+  Plus: "i",
   X: "i",
 }));
 // An app has core's reader as this file (scripts/embed.mjs copies it); named as the kit imports it.
@@ -68,6 +70,7 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 // Not drawn here: only the page around them is.
 vi.mock("../templates/src/kit/FieldInput.tsx", () => ({ FieldInput: "input" }));
+vi.mock("../templates/src/kit/AppShell.tsx", () => ({ PageHeader: "header" }));
 vi.mock("../templates/src/kit/ModelTable.tsx", () => ({ ModelTable: "table" }));
 vi.mock("#/components/ui/badge", () => ({ Badge: "span" }));
 vi.mock("#/components/ui/table", () => ({
@@ -739,6 +742,66 @@ test("free times that could not be read are said so, not as none, and can be loo
   expect(said(draw())).toEqual([]);
 });
 
+test.each([
+  ["Europe/Stockholm", "09:00", "2026-12-28T09:00"],
+  ["America/New_York", "03:00", "2026-12-28T03:00"],
+  // Still the day before where the person is.
+  ["Pacific/Pago_Pago", "Sun 21:00", "2026-12-27T21:00"],
+])(
+  "a time pressed by a person in %s is the time that was offered (T5461)",
+  async (zone, says, text) => {
+    const path = (file: string): string => `../templates/src/kit/${file}.ts`;
+    const { personFrom } = await import(path("time-text"));
+    const { fromInput, toInput } = await import(path("format"));
+    const { bindSlots } = (await kitFile("Slots")) as unknown as {
+      bindSlots: (load: unknown, keys: unknown) => Component;
+    };
+    const app = "Europe/Mariehamn";
+    const at = "2026-12-28T08:00:00.000Z"; // 10:00 in the app
+    const field = { name: "startsAt", kind: "datetime", label: "Start", required: true };
+    const load = vi.fn().mockResolvedValue({ date: "2026-12-28", times: [{ at, resource: 1 }] });
+    const Input = bindSlots(load, { resource: "who", length: "what" });
+    let value = "";
+    const draw = () =>
+      render(
+        (props) => {
+          const slots = Input(props);
+          return (slots.type as Component)(slots.props);
+        },
+        {
+          id: "start",
+          value,
+          values: { what: "30", who: "1" },
+          timeZone: app,
+          onChange: (next: string) => {
+            value = next;
+          },
+        },
+      );
+    const times = () => childrenMatching(draw(), (e) => e.props["data-part"] === "time");
+    personFrom(() => ({ zone }));
+    try {
+      await vi.waitFor(() => expect(times()).toHaveLength(1));
+      expect(times()[0]?.props).toMatchObject({ children: says, "aria-pressed": false });
+      press(draw(), says);
+      expect(value).toBe(text);
+      // What the form stores is the moment the server offered, and the picker shows it chosen.
+      expect((fromInput(field, value, app) as Date).toISOString()).toBe(at);
+      expect(times().map((e) => e.props["aria-pressed"])).toEqual([true]);
+      // Opened again to be changed, the booking's own time is chosen, on its own day.
+      hooks.values.clear();
+      hooks.effects.clear();
+      value = toInput(field, new Date(at), app) as string;
+      load.mockResolvedValue({ date: "2026-12-28", times: [] });
+      await vi.waitFor(() => expect(times()).toHaveLength(1));
+      expect(times()[0]?.props).toMatchObject({ children: says, "aria-pressed": true });
+      expect(load.mock.lastCall?.[0]).toMatchObject({ data: { date: "2026-12-28", first: false } });
+    } finally {
+      personFrom(() => ({}));
+    }
+  },
+);
+
 test("an Undo that is refused says why and stays offered (T5168)", async () => {
   const { TrashNotice } = await kitFile("Trash");
   const kept = new Map([
@@ -898,4 +961,42 @@ test("an action on the chosen that asks for values keeps its form open when it i
   run.mockRejectedValueOnce(new Error("Offline"));
   await (action(undefined).onRun as () => Promise<void>)();
   expect(said(bar(undefined))).toEqual(["Offline"]);
+});
+
+test("a visitor whose connection drops at Pay reads the app's words (T5170)", async () => {
+  const { PayLink } = await kitFile("PayLink");
+  vi.stubGlobal("window", { location: { assign: vi.fn() } });
+  const pay = vi.fn().mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  pay.mockRejectedValueOnce(new Error("This link has ended."));
+  const shown = { state: "open", amount: 1200, currency: "EUR", description: "Invoice 7" };
+  const draw = () => render(PayLink as Component, { shown, pay });
+  const click = async () => {
+    const [button] = childrenMatching(draw(), (e) => e.type === "button");
+    if (!button) throw new Error("no Pay button");
+    await (button.props.onClick as () => Promise<void>)();
+    return said(draw());
+  };
+  expect(await click()).toEqual(["Something went wrong. Please try again."]);
+  // What the app itself answers is still said as it came.
+  expect(await click()).toEqual(["This link has ended."]);
+});
+
+test("a refused order reaches the form, which says it at its field (T5170)", async () => {
+  const { OrderPage } = await kitFile("OrderPage");
+  const { ModelForm } = await kitFile("ModelForm");
+  const refused = new Error("taken:number");
+  const draw = () =>
+    render(OrderPage as Component, {
+      menu: { open: true, choices: [{ id: 1, name: "Soup", label: "Soup", price: 900 }] },
+      app: { name: "Kiosk", currency: "EUR" },
+      ui: { label: "Order", fields: [] },
+      sections: [],
+      place: vi.fn().mockRejectedValue(refused),
+    });
+  draw();
+  // To the details, as the page keeps its step.
+  for (const [at, value] of hooks.values) if (value === "choose") hooks.values.set(at, "details");
+  const [form] = childrenMatching(draw(), (e) => e.type === ModelForm);
+  if (!form) throw new Error("no form");
+  await expect((form.props.onSubmit as (v: unknown) => Promise<void>)({})).rejects.toBe(refused);
 });

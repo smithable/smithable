@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
 import { op, seenPage, startStudio, stop, studioEnv } from "./studio-fixture.mjs";
-import { openPreviewAddress, openStudioGuide } from "./studio-form-checks.mjs";
+import { leaveField, openPreviewAddress, openStudioGuide } from "./studio-form-checks.mjs";
 
 // A real app and preview runtime: navigation reports are observed, never substituted.
 test("No code follows real preview navigation without losing edits or opening hidden windows", {
@@ -120,7 +120,7 @@ test("No code follows real preview navigation without losing edits or opening hi
       );
       await settled();
     };
-    const outside = () => page.getByRole("button", { name: "Look", exact: true }).focus();
+    const outside = () => leaveField(page);
     const area = async (key) => {
       const form = noCode.getByRole("region", { name: "What the app does", exact: true });
       const section = form.locator(`details[data-key="${key}"]`);

@@ -43,10 +43,11 @@ function page(
     click: () => clicked.push(role),
   }));
   const listeners: ((event: unknown) => void)[] = [];
-  // The development sign-in page's own button, and the timers the runtime starts, run by hand.
+  // The development sign-in page's own button, in an app in Swedish: found by its mark, never by its
+  // words. And the timers the runtime starts, run by hand.
   const signInButtons = [
     {
-      textContent: " Sign in as admin ",
+      textContent: "Logga in som admin",
       disabled: false,
       click: () => clicked.push("sign-in"),
     },
@@ -118,9 +119,11 @@ function page(
     },
     getElementById: (id: string) => head.find((e) => e.id === id) ?? null,
     querySelector: (selector: string) =>
-      sections.some((name) => selector.includes(`"${name}"`))
-        ? { getBoundingClientRect: () => ({ top: 300 }) }
-        : null,
+      selector === '[data-dev-role="admin"]'
+        ? (signInButtons[0] ?? null)
+        : sections.some((name) => selector.includes(`"${name}"`))
+          ? { getBoundingClientRect: () => ({ top: 300 }) }
+          : null,
     getSelection: () => ({ selectAllChildren() {} }),
     addEventListener: (type: string, listener: (event: unknown) => void) =>
       type === "click" && clicks.push(listener),
@@ -139,13 +142,11 @@ function page(
               ? signOutShown.on
                 ? [{}]
                 : []
-              : selector === "button"
-                ? signInButtons
-                : selector === "[data-kit=error]" && crashed
+              : selector === "[data-kit=error]" && crashed
+                ? [{}]
+                : selector === "vite-error-overlay" && overlay.shown
                   ? [{}]
-                  : selector === "vite-error-overlay" && overlay.shown
-                    ? [{}]
-                    : [],
+                  : [],
     styleSheets: [{ cssRules: [darkRule] }],
     body: { dataset: { hydrated: "true" } as { hydrated?: string } },
     documentElement: {
@@ -1606,7 +1607,10 @@ test("a compiled file written without the watcher's word is taken in again at se
     });
     const server = {
       watcher: {
-        on: (_event: string, listener: (file: string) => void) => void watching.push(listener),
+        // A write to a file that is there is one word of the watcher's: "change".
+        on: (event: string, listener: (file: string) => void) => {
+          if (event === "change") watching.push(listener);
+        },
       },
       middlewares: {
         use: (path: unknown, handler: unknown) => {
@@ -1626,11 +1630,72 @@ test("a compiled file written without the watcher's word is taken in again at se
     // Nothing written: nothing is dropped (one stat per loaded file).
     await settled();
     expect(invalidated).toEqual([]);
-    // Written, and the watcher said so: Vite takes it in, settled leaves it.
+    // Written, and the watcher said so: Vite takes it in, settled leaves it. Vite tells the
+    // browser's side first, then the server's.
+    const taken = () => {
+      for (const name of ["client", "ssr"] as const)
+        plugin.hotUpdate.call(
+          { environment: { name, config: server.environments[name].config } },
+          { file: page.replaceAll("\\", "/") },
+        );
+    };
     writeFileSync(page, '<Hero layout="plain" />\n');
     utimesSync(page, new Date(), new Date(Date.now() + 5000));
     for (const listener of watching) listener(page);
+    taken();
     await settled();
+    expect(invalidated).toEqual([]);
+    // Said by the watcher, while Vite still waits for a plugin and so keeps its copies (T5297):
+    // settled waits for it.
+    plugin.load(page);
+    writeFileSync(page, '<Hero layout="cover" />\n');
+    utimesSync(page, new Date(), new Date(Date.now() + 6000));
+    for (const listener of watching) listener(page);
+    const answered = vi.fn();
+    const waiting = settled().then(answered);
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(answered).not.toHaveBeenCalled();
+    taken();
+    await waiting;
+    expect(invalidated).toEqual([]);
+    // Two writes close together: the first one taken in does not end the wait for the second.
+    plugin.load(page);
+    for (const second of [7000, 8000]) {
+      writeFileSync(page, `<Hero layout="${second}" />\n`);
+      utimesSync(page, new Date(), new Date(Date.now() + second));
+      for (const listener of watching) listener(page);
+    }
+    const both = vi.fn();
+    const second = settled().then(both);
+    taken();
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(both).not.toHaveBeenCalled();
+    taken();
+    await second;
+    expect(invalidated).toEqual([]);
+    // Vite takes longer than settled waits: the copies are dropped here, once.
+    plugin.load(page);
+    writeFileSync(page, '<Hero layout="banner" />\n');
+    utimesSync(page, new Date(), new Date(Date.now() + 9000));
+    for (const listener of watching) listener(page);
+    await settled();
+    expect(invalidated).toEqual([`client:${page.replaceAll("\\", "/")}`, "ssr:all"]);
+    await settled();
+    expect(invalidated).toHaveLength(2);
+    invalidated.length = 0;
+    cleared.length = 0;
+    // Its late answer to that write is not taken for the answer to the next one.
+    plugin.load(page);
+    writeFileSync(page, '<Hero layout="tall" />\n');
+    utimesSync(page, new Date(), new Date(Date.now() + 9500));
+    for (const listener of watching) listener(page);
+    const next = vi.fn();
+    const late = settled().then(next);
+    taken();
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(next).not.toHaveBeenCalled();
+    taken();
+    await late;
     expect(invalidated).toEqual([]);
     // Loaded again, then written with no word from the watcher, and a variant loaded after the
     // write (the server's): the first load's stamp stays, so the browser's module and the server
