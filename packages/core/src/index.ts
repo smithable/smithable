@@ -169,7 +169,7 @@ export { THREE_DECIMAL_CURRENCIES } from "./currencies.js";
 export { cutoutFindings, cutoutLayout } from "./cutout.js";
 export { type DiffTable, dataDiffSql, restoreOrder } from "./data-diff.js";
 export type { Diagnostic, Fix, Severity } from "./diagnostics.js";
-export { fixCommand, formatDiagnostic, hasErrors } from "./diagnostics.js";
+export { diagnosticPlace, fixCommand, formatDiagnostic, hasErrors } from "./diagnostics.js";
 export type { YamlValue } from "./edit.js";
 export { EditError, YamlEditor } from "./edit.js";
 export { type EditRename, editAsRename } from "./edit-rename.js";

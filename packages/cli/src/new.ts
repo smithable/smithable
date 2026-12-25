@@ -293,6 +293,8 @@ export async function create(
      */
     starterOnly?: string;
     unattended?: boolean;
+    /** Who sends the forms the description names, where it was read before this (openQuestions). */
+    teamSendsForm?: boolean | undefined;
     onStage?: (stage: "preparing" | "drafting" | "building") => void;
     /** Where a local model's call is, while one runs; nothing once it ends (T2913). */
     onModelProgress?: (progress?: ModelProgress) => void;
@@ -590,6 +592,7 @@ export async function create(
   let picked = saved || starter ? name : selection ? pickedStarter(selection) : name;
   // The answers without the description: a site's own text is never read for one (T4951).
   let answeredAlone = options.answers ? answeredWith("", options.answers) : undefined;
+  let teamSendsForm = options.teamSendsForm === true;
   if (
     description &&
     !saved &&
@@ -606,6 +609,7 @@ export async function create(
     // A model that failed is said, so a slow local model is not mistaken for no questions.
     if (asked.failure) io.err(`No questions were asked: ${asked.failure}\n`);
     if (asked.starter && starter === undefined) name = picked = asked.starter;
+    if (asked.teamSendsForm) teamSendsForm = true;
     // Who it is for weighed against a public starter, whoever picked it (T767).
     if (starter === undefined) name = starterFor(selection ?? description, name).name;
     let questions =
@@ -732,6 +736,7 @@ export async function create(
             fullWebsiteImport,
             requireHeroTarget: Boolean(focus?.action),
             starter: { name, files },
+            teamSendsForm,
             // The bench's harness switches (backlog Experiments 7); unset, the draft is made as always.
             ...(/^\d+$/.test(process.env.SMITHABLE_REPAIRS ?? "")
               ? { repairs: Number(process.env.SMITHABLE_REPAIRS) }
@@ -894,7 +899,7 @@ export async function create(
         draft.assumptions = [{ ...made, chosen: `${made.chosen} ${exported.said}` }, ...rest];
     }
     // Last, on the files as they are now: closing the app above may have taken something away.
-    const missing = website ? undefined : missingAssumption(files, description);
+    const missing = website ? undefined : missingAssumption(files, description, teamSendsForm);
     if (missing) draft.assumptions = [...(draft.assumptions ?? []), missing];
     if (!website) options.onDraft?.(files, draft.assumptions);
     websiteAssumptions = draft.assumptions;
@@ -1778,6 +1783,8 @@ export async function openQuestions(
   /** Said with the starter when anyone can read its records without signing in (T767). */
   note?: string;
   questions: { about?: string; question: string; options: string[] }[];
+  /** The forms the description names are the team's own to send, as the model read it. */
+  teamSendsForm?: true;
   /** Whether a model was asked: its call takes a few seconds. */
   asked: boolean;
 }> {
@@ -1815,6 +1822,7 @@ export async function openQuestions(
   return {
     ...(chosen ? { starter: chosen.name, ...(chosen.note ? { note: chosen.note } : {}) } : {}),
     ...(answer.starter ? { picked: answer.starter } : {}),
+    ...(answer.teamSendsForm ? { teamSendsForm: true as const } : {}),
     questions: withVisitors(
       withLanguage(answer.questions, description),
       answer.starter ?? pickedStarter(description),
