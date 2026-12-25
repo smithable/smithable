@@ -38765,7 +38765,7 @@ function HomePage() {
             href: \`/blog/\${encodeURIComponent(row.address || String(row.id))}\`,
             picture: row.cover ? { src: \`/files/post/\${row.id}/cover?v=\${row.cover.file.slice(-29, -5)}\`, alt: row.cover.alt, width: row.cover.width, height: row.cover.height, generated: row.cover.generated, kind: row.cover.kind } : undefined,
             text: row.summary ?? undefined,
-            badge: postUi.fields.find((f) => f.name === "status")?.choices?.find((c) => c.value === row.status)?.label,
+            badge: row.status === "published" ? undefined : postUi.fields.find((f) => f.name === "status")?.choices?.find((c) => c.value === row.status)?.label,
           }))}
         />
       <Contact
@@ -41544,7 +41544,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/health.ts": "0fd7a064 kit",
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
-  "src/routes/index.tsx": "d90a5d87 generated",
+  "src/routes/index.tsx": "66fd3ff5 generated",
   "src/routes/instructors/$id.tsx": "e819e31a generated",
   "src/routes/instructors/index.tsx": "4b0b1ad7 generated",
   "src/routes/instructors/new.tsx": "8bd30440 generated",
