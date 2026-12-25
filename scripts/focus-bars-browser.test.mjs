@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -143,20 +143,8 @@ test("A bar that stays on the screen never covers what has the focus", {
 }, async (t) => {
   const root = mkdtempSync(join(tmpdir(), "smithable-focus-bars-"));
   t.after(() => rmSync(root, { force: true, recursive: true }));
-  writeFileSync(
-    join(root, "smithable.yml"),
-    `smithable: 0.1
-app: { name: Windmere }
-pages:
-  home:
-    route: /
-    landing: { hero: {} }
-`,
-  );
-  writeFileSync(
-    join(root, "smithable.auth.yml"),
-    "smithableAuth: 0.1\nsignIn: none\npublic: { pages: [home] }\n",
-  );
+  // An example whose app has a list, a choice of a record and a landing page: the bars' own files.
+  cpSync(new URL("../examples/invoicing", import.meta.url), root, { recursive: true });
   const io = { out: (message) => t.diagnostic(message), err: (message) => t.diagnostic(message) };
   assert.equal(await generate(root, io, { tools: false, force: false }), 0);
   execFileSync("pnpm", ["install", "--ignore-scripts"], { cwd: root, timeout: 120_000 });

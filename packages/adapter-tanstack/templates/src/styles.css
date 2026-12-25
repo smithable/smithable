@@ -335,12 +335,6 @@
     opacity: 1;
   }
 
-  /* A form's Save row sticks to the window's foot: a field reached by Tab or by the browser's own
-     scrolling stops above it, not behind it. */
-  html:has([data-kit="model-form"] [data-part="actions"]) {
-    scroll-padding-bottom: 6rem;
-  }
-
   /* A bar that stays on the screen never covers what has the focus: each control outside the bars
      keeps the bar's height as its scroll margin, so Tab and Shift+Tab stop clear of it. A margin on
      the control, not padding on the window: padding scrolls the page when a control in the bar
@@ -359,7 +353,11 @@
       var(--clear-header, 0px) +
       var(--clear-selection, 0px)
     );
-    scroll-margin-bottom: calc(var(--clear-consent, 0px) + var(--clear-order, 0px));
+    scroll-margin-bottom: calc(
+      var(--clear-consent, 0px) +
+      var(--clear-order, 0px) +
+      var(--clear-form, 0px)
+    );
   }
   /* The app's header: below lg, or at every width with the menu at the top. */
   html:has(header[data-navigation]:not([data-navigation="sidebar"])) {
@@ -379,6 +377,10 @@
   }
   html:has([data-kit="live-notice"]) {
     --clear-notice: var(--notice-height, 3rem);
+  }
+  /* A form's Save row sticks to the window's foot. */
+  html:has([data-kit="model-form"] [data-part="actions"].sticky) {
+    --clear-form: 6rem;
   }
   html:has([data-kit="order-total"]) {
     --clear-order: 5rem;
@@ -664,6 +666,7 @@
     --clear-selection: 0px;
     --clear-order: 0px;
     --clear-consent: 0px;
+    --clear-form: 0px;
   }
 }
 
