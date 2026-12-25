@@ -155,7 +155,7 @@ export async function preview(
   // Nobody uses Studio here: the run lasts as long as it was asked to.
   const keep = setInterval(() => runner.touch(), 60_000);
   // It ends with the server too: without one the sample users have no app to use.
-  const alone = await new Promise<boolean>((resolve) => {
+  const first = await new Promise<boolean>((resolve) => {
     const end = setTimeout(() => resolve(false), options.minutes * 60_000);
     finish = interrupted = () => {
       clearTimeout(end);
@@ -166,6 +166,14 @@ export async function preview(
       resolve(!stopping);
     });
   });
+  // The sample users can notice a dead server before its exit is told: a moment for that.
+  const alone =
+    first ||
+    (!stopping &&
+      (await Promise.race([
+        exited.then(() => !stopping),
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 1000)),
+      ])));
   clearInterval(keep);
   runner.pause();
   const { moves, cost, currency, coverage } = runner.state();
