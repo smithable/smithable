@@ -67,6 +67,8 @@ export type Effect =
       /** The field is a picture or pictures field after the change. */
       picture: boolean;
     }
+  /** A model gone, told after its fields: its texts go with it. */
+  | { kind: "remove-model"; model: string }
   /** A model's trash turned off: what is in it goes for good. */
   | { kind: "remove-trash"; model: string }
   | { kind: "remove-page"; page: string }
