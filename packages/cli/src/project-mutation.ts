@@ -243,8 +243,8 @@ function busy(work: Work | undefined): ProjectBusyError {
  * that go before "since": whoever waits for it is refused with them after a while, also in this
  * process, where a writer waits out any other change.
  */
-export function sayLongWork(root: string, what: string): void {
-  const holding = holdings.get(root);
+export function sayLongWork(dir: string, what: string): void {
+  const holding = holdings.get(realpathSync(dir));
   if (!holding) return;
   holding.long = { what, since: Date.now() };
   writeNotes(holding.locks, holding.long);

@@ -12,7 +12,11 @@ export const templateKitRevision = createHash("sha256")
   )
   .digest("hex");
 
-/** A fingerprint of the generator's built code in `dist`; the kit's files have their own above. */
+/**
+ * A fingerprint of the generator's built code in `dist`; the kit's files have their own above. Not
+ * of the core's, which is mostly reading and operations: the few texts it gives an app (its
+ * initials, say) can still change inside the next edit.
+ */
 export function generatorRevisionOf(dist: string): string {
   const files = readdirSync(dist, { recursive: true, encoding: "utf8" })
     .filter((file) => file.endsWith(".js") && file !== "templates.gen.js")

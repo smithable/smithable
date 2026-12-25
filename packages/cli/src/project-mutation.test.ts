@@ -257,6 +257,19 @@ test("in one process a change waits out another, and is refused behind long work
   expect(withProjectMutationSync(root, () => "free")).toBe("free");
 });
 
+test("work in a project opened through a link says what it is too", async () => {
+  const root = tempDir("smithable-mutex-link-");
+  const alias = `${root}-link`;
+  symlinkSync(root, alias, "dir");
+  onTestFinished(() => rmSync(alias, { force: true }));
+  await withProjectMutation(alias, async () => {
+    sayLongWork(alias, "The test has been waiting");
+    expect(() => withProjectMutationSync(root, () => {})).toThrow(
+      new RegExp(`^The test has been waiting ${TIME}`),
+    );
+  });
+});
+
 test("the coder says which code it writes to a change that meets it", async () => {
   const dir = tempDir("smithable-mutex-coder-");
   const path = "src/custom/queries/churn-risk.ts";
