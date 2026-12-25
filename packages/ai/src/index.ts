@@ -59,6 +59,8 @@ export {
   CutOffAnswerError,
   cached,
   completeJson,
+  costOf,
+  counted,
   DeclinedAnswerError,
   FailedAnswerError,
   heldBack,

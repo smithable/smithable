@@ -424,8 +424,8 @@ export interface Provider {
   name: string;
   tier: Tier;
   location: Location;
-  /** Per million input and output tokens, in `currency`; 0 for a local model. */
-  price: { input: number; output: number };
+  /** Per million input and output tokens, in `currency`; 0 for a local model, left out when unknown. */
+  price?: { input: number; output: number };
   /** The currency of `price`: euros unless said. */
   currency?: Currency;
   /** The model asked, when the provider names one: a response cache keys on it. */
@@ -610,7 +610,8 @@ export function openAICompatible(options: OpenAICompatibleOptions): Provider {
     tier: options.tier,
     location: options.location,
     model: options.model,
-    price: options.price ?? listed ?? { input: 0, output: 0 },
+    // What nobody said is unknown, never nothing; a model on the user's machine costs nothing.
+    price: options.price ?? listed ?? (local ? { input: 0, output: 0 } : undefined),
     currency: listed ? "USD" : "EUR",
     ...(options.stronger ? { stronger: options.stronger } : {}),
     complete: (request) =>
@@ -717,8 +718,17 @@ export interface Usage {
   tier: Tier;
   inputTokens: number;
   outputTokens: number;
-  cost: number;
+  /** Left out when unknown: no price is known for the model and it reported no cost. */
+  cost?: number;
   currency: Currency;
+}
+
+/** What calls cost together, or nothing when any of them is unknown: a sum would say too little. */
+export function costOf(usage: Usage[]): number | undefined {
+  return usage.reduce<number | undefined>(
+    (sum, { cost }) => (sum === undefined || cost === undefined ? undefined : sum + cost),
+    0,
+  );
 }
 
 /**
@@ -750,21 +760,7 @@ export async function completeJson(
     throw new Error(
       `The request is too large for the model (about ${size} tokens; at most ${MAX_PROMPT_TOKENS}).`,
     );
-  let completion: Completion;
-  let cutOff: CutOffAnswerError | undefined;
-  try {
-    completion = await provider.complete(request);
-  } catch (error) {
-    if (error instanceof FailedAnswerError) {
-      record(provider, error.completion, usage);
-      throw error;
-    }
-    if (!(error instanceof CutOffAnswerError)) throw error;
-    cutOff = error;
-    completion = error.completion;
-  }
-  record(provider, completion, usage);
-  if (cutOff) throw cutOff;
+  const completion = await counted(provider, request, (used) => usage.push(used));
   try {
     return JSON.parse(completion.text);
   } catch (error) {
@@ -775,23 +771,43 @@ export async function completeJson(
   }
 }
 
-/** Records what one call used, answered or not. */
-function record(provider: Provider, completion: Completion, usage: Usage[]): void {
-  usage.push({
+/**
+ * Asks a provider and tells `record` what the call used, whatever came of it: an answer, one cut
+ * off, a failed run or a refusal. The one place where a call is counted.
+ */
+export async function counted(
+  provider: Provider,
+  request: CompletionRequest,
+  record: (usage: Usage) => void,
+): Promise<Completion> {
+  try {
+    const completion = await provider.complete(request);
+    record(usageOf(provider, completion));
+    return completion;
+  } catch (error) {
+    if (error instanceof CutOffAnswerError || error instanceof FailedAnswerError)
+      record(usageOf(provider, error.completion));
+    throw error;
+  }
+}
+
+function usageOf(provider: Provider, completion: Completion): Usage {
+  const { model, inputTokens, outputTokens, cached } = completion;
+  const { price } = provider;
+  // Prices are per million tokens in the provider's currency, unless it reports its own cost.
+  const cost =
+    completion.cost?.amount ??
+    (cached ? 0 : price && (inputTokens * price.input + outputTokens * price.output) / 1_000_000);
+  return {
     provider: provider.name,
-    model: completion.model,
+    model,
     tier: provider.tier,
-    inputTokens: completion.inputTokens,
-    outputTokens: completion.outputTokens,
-    // Prices are per million tokens in the provider's currency, unless it reports its own cost.
-    cost:
-      completion.cost?.amount ??
-      (completion.inputTokens * provider.price.input +
-        completion.outputTokens * provider.price.output) /
-        1_000_000,
+    inputTokens,
+    outputTokens,
+    ...(cost === undefined ? {} : { cost }),
     currency: completion.cost?.currency ?? provider.currency ?? "EUR",
-    ...(completion.cached ? { cached: true } : {}),
-  });
+    ...(cached ? { cached: true } : {}),
+  };
 }
 
 /** A completed answer that was not JSON; a draft may repair punctuation or request it again. */

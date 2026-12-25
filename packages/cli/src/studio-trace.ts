@@ -171,7 +171,8 @@ function readTrace(dir: string, named: Map<string, string>): TraceEntry[] {
           tier: keyof typeof ENGINES;
           model: string;
           tokens: number;
-          cost: number;
+          /** Left out when unknown. */
+          cost?: number;
           currency?: "EUR" | "USD";
         })
       : undefined;

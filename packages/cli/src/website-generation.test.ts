@@ -3,10 +3,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
   CutOffAnswerError,
+  DeclinedAnswerError,
   draftProjectByOperations,
+  FailedAnswerError,
   PausedError,
   type Provider,
   pickPictures,
+  type Usage,
 } from "@smithable/ai";
 import { type SpecIR, YamlEditor } from "@smithable/core";
 import { afterAll, afterEach, expect, test, vi } from "vitest";
@@ -18,6 +21,7 @@ import { extractSiteFacts } from "./site-facts.js";
 import { projectSitePersonal } from "./site-personal.js";
 import { tempDir } from "./test-dir.js";
 import { VERSION } from "./version.js";
+import { repairWebsiteCopy } from "./website-copy.js";
 import { prepareWebsiteContext, websitePictures } from "./website-generation.js";
 import { digest, parseWebsiteInput } from "./website-input.js";
 
@@ -1822,4 +1826,52 @@ pages:
   expect(
     draftedIdentityProblem(drafted("Torvald"), { ...context, contentMode: "full" }),
   ).toBeUndefined();
+});
+
+test.each([
+  ["an answer", undefined],
+  ["a cut-off answer", new CutOffAnswerError(cutOffAnswer)],
+  ["a failed run", new FailedAnswerError("Jane Doe", "Jane Doe", cutOffAnswer, true)],
+  ["a refusal", new DeclinedAnswerError(cutOffAnswer)],
+])("%s to a website's own calls is in the receipt, without its text", async (_, error) => {
+  const provider: Provider = {
+    name: "fixture",
+    tier: "local",
+    location: "local",
+    complete: async () => {
+      if (error) throw error;
+      return { ...cutOffAnswer, text: "{}" };
+    },
+  };
+  const { websitePrivateProviders } = await import("./website-generation.js");
+  const receipt: Usage[] = [];
+  const { personalMap } = await prepareWebsiteContext(input(), false, [], () => {});
+  const { providers } = generationBudget(websitePrivateProviders([provider], personalMap), {
+    onUsage: (used) => receipt.push(used),
+  });
+  const used = { model: "fixture", inputTokens: 20, outputTokens: 30, cost: 0.5, currency: "USD" };
+
+  const context: Usage[] = [];
+  await prepareWebsiteContext(input(), true, providers, () => {}, "", false, [], context);
+  expect(context).toMatchObject([used]);
+  expect(receipt).toEqual(context);
+
+  const copied = "These ten very familiar words are copied from our website.";
+  const copy: Usage[] = [];
+  await repairWebsiteCopy(
+    { "smithable.content.yml": JSON.stringify({ pages: { home: { body: copied } } }) },
+    { version: 1, pages: [{ id: "p1", text: copied, sha256: digest(copied) }] },
+    "Facts",
+    providers,
+    () => {},
+    copy,
+  );
+  expect(copy).toMatchObject([used]);
+  expect(receipt).toEqual([...context, ...copy]);
+  if (!error) return;
+  const thrown = await providers[0]
+    ?.complete({ system: "", user: "", schema: {} })
+    .catch((said) => said);
+  expect(thrown).toBeInstanceOf(error.constructor);
+  expect(`${thrown.stack} ${JSON.stringify(thrown)}`).not.toContain("Jane");
 });

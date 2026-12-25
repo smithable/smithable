@@ -7,6 +7,7 @@ import {
   allowedBy,
   type Completion,
   cached,
+  costOf,
   heldBack,
   openAICompatible,
   type Paused,
@@ -441,10 +442,11 @@ export function usageLine(usage: Usage[], generator?: string): string {
   const fromCache = usage.filter((u) => u.cached).length;
   // A price given in euros, a list price or Claude Code in dollars: each is totalled on its own.
   const costs = (["EUR", "USD"] as const).flatMap((currency) => {
-    const list = usage.filter((u) => u.currency === currency);
-    const sum = list.reduce((n, u) => n + u.cost, 0);
+    const list = usage.filter((u) => u.currency === currency && u.cost !== undefined);
+    const sum = costOf(list) ?? 0;
     return list.length ? [`${currency === "EUR" ? "€" : "$"}${sum.toFixed(4)}`] : [];
   });
+  if (costOf(usage) === undefined) costs.push("unknown cost");
   return `${TIER_NAMES[last.tier]} (${last.model}) · ${(input + output).toLocaleString("en")} tokens (${input.toLocaleString("en")} in, ${output.toLocaleString("en")} out)${costs.length ? ` · ${costs.join(" + ")}` : ""}${fromCache ? ` · ${fromCache} of ${usage.length} calls from the cache` : ""}`;
 }
 
@@ -469,7 +471,7 @@ export async function applyProposal(
   } = {},
 ): Promise<number> {
   const tokens = proposal.usage.reduce((sum, u) => sum + u.inputTokens + u.outputTokens, 0);
-  const cost = proposal.usage.reduce((sum, u) => sum + u.cost, 0);
+  const cost = costOf(proposal.usage);
   const last = proposal.usage.at(-1);
   let revision = base;
   for (const [i, { op, args }] of proposal.operations.entries()) {
@@ -479,7 +481,8 @@ export async function applyProposal(
       tier: last?.tier ?? (proposal.generator ? "generator" : undefined),
       model: last?.model ?? proposal.generator,
       tokens: i === 0 ? tokens : 0,
-      cost: i === 0 ? Number(cost.toFixed(6)) : 0,
+      // An unknown cost is left out, never written as 0.
+      cost: i === 0 ? cost && Number(cost.toFixed(6)) : 0,
       currency: last?.currency,
     })}`;
     const code = await runOperation(dir, io, op, args, {
