@@ -1,4 +1,4 @@
-import { type SpecIR, validateSpec } from "@smithable/core";
+import { forModels, OPERATIONS, type SpecIR, validateSpec } from "@smithable/core";
 import { buildContext, buildIndex } from "@smithable/index";
 import { describe, expect, test } from "vitest";
 import {
@@ -279,7 +279,7 @@ describe("proposeChange", () => {
     });
     expect(proposal).toMatchObject({ kind: "answer", text: "I make apps, not poems." });
     // No operations and no docs part in what was sent.
-    expect(model.prompts[0]).not.toContain("Operations (change the app only through these):");
+    for (const { summary } of OPERATIONS) expect(model.prompts[0]).not.toContain(summary);
   });
 
   test("an ambiguous request becomes a question, not a guess", async () => {
@@ -415,6 +415,28 @@ describe("what a model is offered", () => {
       expect(
         promptFor({ tier }, slice(["page:orders"], "Sticky menu"), undefined, kit).system,
       ).toContain("- AppShell: the menu stays in view");
+  });
+
+  test.each([
+    "Make the menu sticky",
+    "Add a phone number to Customer",
+    "Sort the Customer page by name",
+    // In other words than the app's, so nothing says that addField fits: it is there by name.
+    "Lägg till ett fält för kundens mobil",
+  ])("every operation is listed once, whichever fit: %s", (request) => {
+    const context = buildContext(index, request);
+    for (const tier of ["local", "smithable", "frontier"] as const)
+      for (const builds of [false, true]) {
+        const { system, user } = promptFor({ tier }, context, undefined, [], builds);
+        const lines = `${system}\n${user}`.split("\n");
+        for (const op of OPERATIONS)
+          expect(
+            lines.filter(
+              (l) => /^- (\w+)/.exec(l)?.[1] === op.name && l.endsWith(`: ${op.summary}`),
+            ),
+            `${op.name}, ${tier}`,
+          ).toHaveLength(op.name !== "editSpec" && forModels(op) ? 1 : 0);
+      }
   });
 });
 

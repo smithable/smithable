@@ -1138,7 +1138,8 @@ export function choicesFor(file: string, path: (string | number)[], spec: unknow
 
 /**
  * The operation that renames an entry of a named map, when there is one: a field, a kind of
- * record or a page through its rename, which keeps its data and follows every reference.
+ * record, a page, an action or a query through its rename, which keeps its data (an action's or a
+ * query's code) and follows every reference.
  * Undefined offers no rename (a plain edit would lose it).
  */
 export function renameFor(
@@ -1159,6 +1160,8 @@ export function renameFor(
   if (file === "smithable.yml" && path.length === 2 && typeof model === "string") {
     if (first === "models") return ["renameModel", { from: model, to }];
     if (first === "pages") return ["renamePage", { from: model, to }];
+    if (first === "actions") return ["renameAction", { from: model, to }];
+    if (first === "queries") return ["renameQuery", { from: model, to }];
   }
   return undefined;
 }

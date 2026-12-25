@@ -2,6 +2,7 @@
 // the message's body, its author and the side that is ours.
 import type { YamlValue } from "../../edit.js";
 import { USER_MODEL } from "../../ir.js";
+import { article } from "../../naming.js";
 import { type Operation, OperationError, refTo } from "../../operation.js";
 
 /**
@@ -59,7 +60,7 @@ export const setThread: Operation<{
   positional: ["model"],
   describe: ({ model, body, author, side, ours, none }) =>
     none
-      ? `Let the rule say what a ${model} shows as a message`
+      ? `Let the rule say what ${article(model)} shows as a message`
       : `A ${model} as a message: ${[
           body && `its text is ${body}`,
           author && `written by ${author}`,
@@ -87,7 +88,7 @@ export const setThread: Operation<{
       );
     const field = (name: string) => {
       const f = found.fields.find((x) => x.name === name);
-      if (!f) throw new OperationError(`${model} has no field "${name}".`);
+      if (!f) throw new OperationError(`${model} has no field named "${name}".`);
       return f;
     };
     const current = (spec.has(path) ? spec.get(path) : {}) as Record<string, YamlValue>;

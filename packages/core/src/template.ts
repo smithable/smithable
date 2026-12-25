@@ -16,7 +16,7 @@ export const renamePlaceholders = (
 ): string =>
   text.replace(/\{([^{}]+)\}/g, (as, path: string) => {
     const to = rename(path.trim());
-    return to === undefined ? as : `{${to}}`;
+    return to === undefined || to === path.trim() ? as : `{${to}}`;
   });
 
 /**

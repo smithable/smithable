@@ -61,7 +61,12 @@ export function conversions(before: SpecIR, after: SpecIR, names: Names): Column
   return converted(before, after, names).map((c) => {
     const { table, column } = columnOf(c.model, c.field.name);
     const value = ruleFor(c, `"${column}"`);
-    return { table, column, value, ...(c.field.unique ? { unique: true as const } : {}) };
+    return {
+      table,
+      column,
+      value,
+      ...(c.field.unique ? { unique: true as const, required: c.field.required } : {}),
+    };
   });
 }
 
@@ -90,17 +95,22 @@ export function conversionFills(
 /**
  * What the records without a value get in a field that is new and required, or is made required:
  * its default (T5414). The database's own default is not enough: a date and time has none (the
- * app's code gives it), and one made required copies the empty values as they are.
+ * app's code gives it), and one made required copies the empty values as they are. Made required
+ * without a default, it is refused here while a record is without; a published app may have such
+ * records all the same, and must start: they stay without (T5415).
  */
-export function defaultFills(before: SpecIR, after: SpecIR, names: Names): ColumnFill[] {
+export function requiredFills(before: SpecIR, after: SpecIR, names: Names): ColumnFill[] {
   return after.models.flatMap((model) =>
     model.fields.flatMap((field) => {
+      const storage = storageOf(field);
       const { old, was } = fieldBefore(before, names, model.name, field.name);
-      if (!old || !field.required || storageOf(field) !== "value" || !hasFill(field)) return [];
-      if (was?.required && storageOf(was) === "value") return [];
-      return [
-        { ...columnOf(model.name, field.name), value: emptyValue(field, after.app.timezone) },
-      ];
+      if (!old || !field.required || storage === "none") return [];
+      const stays = was !== undefined && storageOf(was) === storage;
+      if (stays && was.required) return [];
+      const column = columnOf(model.name, field.name, storage === "reference");
+      if (storage === "value" && hasFill(field))
+        return [{ ...column, value: emptyValue(field, after.app.timezone) }];
+      return stays ? [column] : [];
     }),
   );
 }

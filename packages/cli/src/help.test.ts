@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "vitest";
 import { backupMisuse, restoreMisuse } from "./backup-options.js";
 import { run } from "./cli.js";
@@ -77,6 +78,7 @@ test("a wrong word gets a short answer with the nearest name, not the whole help
 
 test("undo with a change's id names --change, and takes a number or an id, not both", async () => {
   const dir = tempDir("smithable-undo-id-");
+  writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1\n");
   // An id may be all digits.
   for (const id of ["9e1af2a", "1234567"]) {
     const io = captureIo();

@@ -1,7 +1,7 @@
 // A field's formula and its examples (../models.ts): read as written, then type-checked once every
 // model is known, with cycles between computed fields refused.
 import { isScalar, isSeq, type ParsedNode } from "yaml";
-import { checkKeys, mapEntries, type ParseContext, readString } from "../../context.js";
+import { type At, checkKeys, mapEntries, type ParseContext, readString } from "../../context.js";
 import {
   checkFormula,
   type Expr,
@@ -14,6 +14,7 @@ import {
 import type { FieldExample, FieldIR, FieldValue, ModelIR } from "../../ir.js";
 import { capitalize } from "../../naming.js";
 import { didYouMean } from "../../suggest.js";
+import { exampleKind } from "../field-type.js";
 
 /** Parses a formula, reporting problems at the formula's position. */
 function readFormula(ctx: ParseContext, node: ParsedNode | null, where: string): Expr | undefined {
@@ -46,10 +47,14 @@ function readExamples(ctx: ParseContext, node: ParsedNode | null, where: string)
       ctx.error(item, "missing-key", `An example of ${where} needs "input" and "expected".`);
       continue;
     }
+    // Each value is checked once every field is known, at its own place.
+    const at = `examples:${where}:${examples.length}`;
     const values: Record<string, FieldValue | null> = {};
     for (const entry of mapEntries(ctx, input.value, "the input of an example") ?? []) {
       values[entry.key] = scalarValue(ctx, entry.value);
+      ctx.mark(`${at}:input:${entry.key}`, entry.value);
     }
+    ctx.mark(`${at}:expected`, expected.value);
     examples.push({ input: values, expected: scalarValue(ctx, expected.value) });
   }
   return examples;
@@ -68,9 +73,23 @@ function scalarValue(ctx: ParseContext, node: ParsedNode | null): FieldValue | n
   return null;
 }
 
+/** Whether an example's value is of its field's kind; reported where it stands when it is not. */
+export function checkExampleValue(
+  ctx: ParseContext,
+  at: At,
+  what: string,
+  field: FieldIR,
+  value: FieldValue,
+): boolean {
+  const kind = exampleKind(field, value);
+  if (kind)
+    ctx.error(at, "invalid-example", `${what} must be ${kind}, not ${JSON.stringify(value)}.`);
+  return !kind;
+}
+
 /**
  * Type-checks formulas and formula defaults once every model is known (aggregates read
- * other models), rejects cycles between computed fields, and checks examples' inputs.
+ * other models), rejects cycles between computed fields, and checks examples' inputs and values.
  */
 export function checkFormulas(ctx: ParseContext, models: ModelIR[]): void {
   for (const model of models) checkModelFormulas(ctx, model, models);
@@ -115,8 +134,18 @@ export function checkModelFormulas(ctx: ParseContext, model: ModelIR, models: Mo
         `${model.name}.${field.name} reads ${cycle.map((s) => `${s.model.name}.${s.field.name}`).join(", which reads ")}.`,
       );
     }
-    for (const example of field.examples ?? []) {
-      for (const key of Object.keys(example.input)) {
+    for (const [i, example] of (field.examples ?? []).entries()) {
+      const at = `examples:${where}:${i}`;
+      const named = `an example of ${where}`;
+      if (example.expected !== null)
+        checkExampleValue(
+          ctx,
+          ctx.at(`${at}:expected`),
+          `"expected" in ${named}`,
+          field,
+          example.expected,
+        );
+      for (const [key, value] of Object.entries(example.input)) {
         const input = model.fields.find((f) => f.name === key);
         if (!input || input.formula) {
           ctx.error(
@@ -127,6 +156,14 @@ export function checkModelFormulas(ctx: ParseContext, model: ModelIR, models: Mo
               key,
               model.fields.filter((f) => !f.formula).map((f) => f.name),
             ),
+          );
+        } else if (value !== null) {
+          checkExampleValue(
+            ctx,
+            ctx.at(`${at}:input:${key}`),
+            `"${key}" in ${named}`,
+            input,
+            value,
           );
         }
       }

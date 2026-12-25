@@ -14,7 +14,10 @@ interface ComboboxProps {
   value: string;
   /** A choice's detail is a line under its name, and is searched too (record-names.md §3). */
   options: { value: string | number; label: string; detail?: string }[];
+  /** Whether a choice made can only be changed, not cleared. */
   required: boolean;
+  /** Whether screen readers are told that a choice is asked for. */
+  "aria-required"?: boolean;
   invalid: boolean;
   describedBy?: string;
   onChange: (value: string) => void;
@@ -27,6 +30,7 @@ export function Combobox({
   value,
   options,
   required,
+  "aria-required": asked,
   invalid,
   describedBy,
   onChange,
@@ -161,6 +165,7 @@ export function Combobox({
         aria-autocomplete="list"
         aria-activedescendant={open && marked ? `${list}-${active}` : undefined}
         aria-invalid={invalid || undefined}
+        aria-required={asked}
         aria-describedby={describedBy}
         autoComplete="off"
         placeholder={w.search}

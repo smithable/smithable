@@ -178,7 +178,7 @@ export function useChanges({
               .filter((l) => l.trim())
               .at(-1) ??
             "Done.")
-          : plainRefusal(result.output);
+          : plainRefusal(result.output, name === "renameAction" || name === "renameQuery");
         // Said in the words the Changes window uses.
         const plain =
           result.ok && !result.unchanged && spec.ir

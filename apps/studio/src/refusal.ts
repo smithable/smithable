@@ -58,7 +58,7 @@ export function plainFailure(message: string): string {
 }
 
 /** One line of a refusal, in plain words; empty when it says nothing for the person. */
-function line(text: string): string {
+function line(text: string, asWritten: boolean): string {
   // "removeField would make smithable.yml invalid.": the problems that follow say why.
   if (/^(\w+ would make \S+ invalid|The new \S+ still has errors)\.$/.test(text)) return "";
   // The change is not at fault: what follows was wrong already.
@@ -74,7 +74,7 @@ function line(text: string): string {
   const missing = /^"(\w+)" is missing\.$/.exec(plain);
   if (missing) return `Fill in “${humanize(missing[1] ?? "")}”.`;
   const name = /^(\w+) name "([^"]*)" must start with .*$/.exec(plain);
-  if (name)
+  if (name && !asWritten)
     return `“${name[2]}” cannot be the name of ${KINDS[name[1] ?? ""] ?? "this"}: use letters, digits and spaces, starting with a letter.`;
   const value = /^Choice value "([^"]*)" must start with .*$/.exec(plain);
   if (value)
@@ -82,8 +82,11 @@ function line(text: string): string {
   return plain;
 }
 
-/** The tool's refusal as Builder shows it. */
-export function plainRefusal(output: string): string {
+/**
+ * The tool's refusal as Builder shows it. `asWritten`: the person wrote the name as the files have
+ * it, so the rule for writing one is said as it is.
+ */
+export function plainRefusal(output: string, asWritten = false): string {
   // git.ts uncommittedRefusal: the files Git lists, never "commit or discard" (T1697).
   if (/^Commit or discard these changes first/.test(output)) {
     const files = output
@@ -105,7 +108,7 @@ export function plainRefusal(output: string): string {
         ? ownerReason(found[2] ?? "", found[1] ?? "")
         : ownerReason(text.replace(/^\w+: /, ""), "");
       dropped = Boolean(reason) || /^\S+:\d+:\d+\s+(warning|note)\s/.test(text);
-      return reason ?? line(text);
+      return reason ?? line(text, asWritten);
     })
     .filter((l) => l.trim());
   return lines.length ? [...new Set(lines)].join("\n") : output;

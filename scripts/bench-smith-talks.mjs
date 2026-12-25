@@ -379,7 +379,7 @@ export function budgetGuard(limit) {
     },
     wrap(provider) {
       const rate = provider.price;
-      if (![rate.input, rate.output].every((price) => Number.isFinite(price) && price > 0))
+      if (![rate?.input, rate?.output].every((price) => Number.isFinite(price) && price > 0))
         throw new Error(`No confirmed USD prices for ${provider.name}.`);
       return {
         ...provider,

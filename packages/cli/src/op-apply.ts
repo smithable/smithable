@@ -9,6 +9,7 @@ import {
   BATCH_STEPS,
   broughtMedia,
   checkOf,
+  type Effect,
   editRename,
   findOperation,
   formatDiagnostic,
@@ -32,7 +33,7 @@ import {
   validateUx,
   verificationBefore,
 } from "@smithable/core";
-import { conversionFills, conversions, defaultFills, requiredMisfits } from "./convert-fields.js";
+import { conversionFills, conversions, requiredFills, requiredMisfits } from "./convert-fields.js";
 import { movedInList, ownTaken } from "./custom-code.js";
 import {
   endSessions,
@@ -81,7 +82,7 @@ import { currentHashes, placedRealistic, placeStyle, reseedPictures } from "./pi
 import { loadPlugins } from "./plugins.js";
 import { projectRevision, sourceDigests } from "./project-revision.js";
 import { ProjectWrites } from "./project-writes.js";
-import { RULE_BASELINE, recordRule } from "./rules.js";
+import { RULE_BASELINE, recordRules } from "./rules.js";
 import { runtimeContinues, runtimeMatches, runtimePreflight } from "./runtime-preflight.js";
 import { themeTransaction } from "./theme-transaction.js";
 import { changeTree, type TreeChange } from "./tree-files.js";
@@ -166,6 +167,13 @@ export async function applyAndCheckpoint(
   }
   if (batch?.some((step) => step.op === "applyTheme")) {
     io.err("applyTheme is already atomic; run it as a single operation.\n");
+    return 2;
+  }
+  // Undo takes back one import by its own records, and its file is kept out of the history.
+  if (batch?.some((step) => step.op === "importRecords")) {
+    io.err(
+      "Records are imported on their own, not in a list of changes, so that each import can be undone: run importRecords by itself. Nothing was changed.\n",
+    );
     return 2;
   }
   if (
@@ -470,7 +478,8 @@ export async function applyAndCheckpoint(
     }
   }
   // A picture style: every file fetched and checked before anything is written, or nothing is.
-  const placing = result.effects.find((e) => e.kind === "place-pictures");
+  // Of several in a batch the last is the style the app then has.
+  const placing = result.effects.findLast((e) => e.kind === "place-pictures");
   const recolourRevision = placing?.recolour ? projectRevision(dir) : undefined;
   let recolour: InkWashColours | undefined;
   if (placing?.recolour) {
@@ -830,7 +839,7 @@ export async function applyAndCheckpoint(
       values,
       models,
       converts: conversions(before, after, names),
-      fill: [...conversionFills(before, after, names), ...defaultFills(before, after, names)],
+      fill: [...conversionFills(before, after, names), ...requiredFills(before, after, names)],
       apply: true,
     } as MigrationPlan;
     const code = await generate(dir, io, {
@@ -852,9 +861,14 @@ export async function applyAndCheckpoint(
       // may be from before it. Asked while the database is still as the refusal found it.
       const { undoableChanges } = await import("./undo.js");
       const { repeated } = migration;
-      const copy = repeated !== undefined && undoableChanges(dir)[0]?.snapshot;
+      let copy: string | undefined;
+      try {
+        if (repeated !== undefined) copy = undoableChanges(dir)[0]?.snapshot;
+      } catch {
+        // A history that cannot be read names no way out; the failed change still goes back.
+      }
       return fail(
-        copy && snapshotBeforeRepeat(dir, copy, repeated)
+        copy && repeated !== undefined && snapshotBeforeRepeat(dir, copy, repeated)
           ? "Migrating the development database failed. Undo of the newest change is a way out: it puts back the database from before that change, so records added or edited since then go, and it says first how many."
           : "Migrating the development database failed.",
       );
@@ -907,9 +921,7 @@ export async function applyAndCheckpoint(
     lap("data and type check");
 
     const finishRules = writes?.watch(() => [join(dir, RULE_BASELINE)]);
-    for (const effect of result.effects) {
-      if (effect.kind === "rule-identified") recordRule(dir, effect.rule, effect.text);
-    }
+    followLast(dir, result.effects, after);
     finishRules?.();
     // A sample user who is gone is signed out of the preview with the change that removed them.
     if (auth && files.people !== result.files.people) {
@@ -1012,6 +1024,52 @@ export async function applyAndCheckpoint(
     );
   } finally {
     if (began && !leftAsIs) endOp(dir);
+  }
+}
+
+/** The last of what a change's effects ask of this host. */
+function followLast(dir: string, effects: readonly Effect[], after: SpecIR): void {
+  recordRules(dir, effects, after);
+  for (const effect of effects) accountedFor(effect);
+}
+
+/**
+ * The one place that names every kind of effect: a new one does not compile until it is here,
+ * with where it is followed or among those that need nothing.
+ */
+function accountedFor(effect: Effect): void {
+  switch (effect.kind) {
+    // The recorded texts (recordRules), once for all of a change's effects.
+    case "rule-identified":
+      return;
+    // Followed by name in applyAndCheckpoint, which refuses or prepares them before the first write.
+    case "import-records":
+    case "place-pictures":
+    case "ai-badge-off":
+      return;
+    // The code written for it went or moved with the change's files (moveCode).
+    case "remove-action":
+    case "remove-query":
+    case "rename-action":
+    case "rename-query":
+      return;
+    // The samples (followInSamples), the migration and the data check took these from the effects.
+    case "rename-model":
+    case "rename-field":
+    case "remove-field":
+    case "change-field":
+    case "remove-trash":
+      return;
+    // Nothing for the host: the files core gave say it all, and generate goes by them.
+    case "remove-model":
+    case "rename-page":
+    case "move-page":
+    case "remove-page":
+    case "remove-section":
+    case "remove-outgoing":
+      return;
+    default:
+      effect satisfies never;
   }
 }
 

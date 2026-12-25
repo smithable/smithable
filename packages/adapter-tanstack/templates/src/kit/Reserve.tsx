@@ -3,7 +3,7 @@
 // sign in. The places are checked again where the booking is written: two people cannot both
 // take the last one. To change it, copy this file into src/custom/components/ and edit the copy.
 import { CircleAlert, CircleCheck } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, buttonVariants } from "#/components/ui/button";
 import { AppLink } from "./AppLink";
 import { textMarker } from "./model";
@@ -72,6 +72,14 @@ export function Reserve({
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
   const [failure, setFailure] = useState<string>();
+  // The button and its question replace each other, and the focus goes along: to the answer that
+  // changes nothing, so Enter pressed twice cancels nothing, and back.
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const keepButton = useRef<HTMLButtonElement>(null);
+  const ask = (on: boolean) => {
+    setAsking(on);
+    requestAnimationFrame(() => (on ? keepButton : cancelButton).current?.focus());
+  };
   useEffect(() => {
     load({ data: id }).then(setPlaces, () => setPlaces(null));
   }, [id, load]);
@@ -130,17 +138,18 @@ export function Reserve({
                 {w.yesCancelIt}
               </Button>
               <Button
+                ref={keepButton}
                 type="button"
                 variant="outline"
                 disabled={busy}
-                onClick={() => setAsking(false)}
+                onClick={() => ask(false)}
               >
                 {w.keepIt}
               </Button>
             </div>
           ) : (
             <>
-              <Button type="button" variant="outline" onClick={() => setAsking(true)}>
+              <Button ref={cancelButton} type="button" variant="outline" onClick={() => ask(true)}>
                 <span {...mark("cancel")}>{cancelLabel}</span>
               </Button>
               {places.cancelUntilAt &&

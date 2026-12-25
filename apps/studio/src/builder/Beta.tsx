@@ -34,7 +34,7 @@ export function InviteChip({ href }: { href: string }) {
 
 /**
  * The beta in Smith's words: what it is and the tester guide; in a sandbox how long it lasts and
- * how to keep the app, again at fifteen minutes left, and at its end.
+ * that the app goes with it, again at fifteen minutes left, and at its end.
  */
 export function BetaLines({ beta, left }: { beta: Beta; left: number | undefined }) {
   const guide = beta.guide && (
@@ -49,21 +49,21 @@ export function BetaLines({ beta, left }: { beta: Beta; left: number | undefined
           Smithable is in a private beta.{" "}
           {guide ? <>Everything a tester needs is in {guide}.</> : null}
           {beta.until && left !== undefined
-            ? ` This is a sandbox, open until ${new Date(beta.until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}: ask for an invite to keep what you make.`
+            ? ` This is a sandbox, open until ${new Date(beta.until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}, and your app is deleted with it. With an invite, the apps you make stay.`
             : ""}
         </p>
         {left !== undefined && beta.invite && <InviteChip href={beta.invite} />}
       </div>
       {left !== undefined && left <= 15 && left > 0 && (
         <p className={SMITHS} data-beta="soon">
-          {left} minutes of the sandbox are left. Copy your description now if you want to keep it,
-          and ask for an invite to keep your apps.
+          {left} minutes of the sandbox are left, and your app is deleted with it. An invite does
+          not bring it back: copy your description now if you want to make it again.
         </p>
       )}
       {left === 0 && (
         <p className={SMITHS} data-beta="ended">
-          The sandbox has ended and is being removed. Copy your description if you want it; ask for
-          an invite to keep your apps.
+          The sandbox has ended and is being removed, your app with it. Copy your description if you
+          want to make it again. With an invite, the apps you make stay.
         </p>
       )}
     </>

@@ -87,7 +87,7 @@ export function readRecords(
           ),
         );
     if (named && !field) {
-      refusals.push({ line: 1, column, message: `${model.name} has no field "${named}".` });
+      refusals.push({ line: 1, column, message: `${model.name} has no field named "${named}".` });
       return;
     }
     if (!field) {

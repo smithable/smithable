@@ -327,6 +327,10 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
     const id = `${formId}field-${field.name}`;
     const error = errors[field.name];
     const inline = field.kind === "bool";
+    const required =
+      !inline && !settled && requiredNow(field, storedValues(ui, inputs, app.timeZone));
+    // A control of several parts, or a slider, cannot say it is required: its label does.
+    const inLabel = Boolean(field.input) || field.control === "slider";
     const described =
       [field.help && `${id}-help`, error && `${id}-error`].filter(Boolean).join(" ") || undefined;
     const input = (
@@ -335,6 +339,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
         id={id}
         value={inputs[field.name] ?? ""}
         invalid={error !== undefined}
+        required={required && !inLabel}
         describedBy={described}
         options={options}
         record={typeof initial?.id === "number" ? initial.id : undefined}
@@ -370,9 +375,8 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
             >
               {field.label}
             </span>
-            {!settled && requiredNow(field, storedValues(ui, inputs, app.timeZone)) && (
-              <span className="text-destructive"> *</span>
-            )}
+            {required && <span className="text-destructive"> *</span>}
+            {required && inLabel && <span className="sr-only"> {w.required}</span>}
           </Label>
         )}
         {settled && initial ? (
