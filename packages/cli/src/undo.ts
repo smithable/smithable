@@ -8,6 +8,7 @@ import {
   validateSpec,
   YamlEditor,
 } from "@smithable/core";
+import { misfits, saysMisfits } from "./convert-fields.js";
 import {
   databasePath,
   hasSnapshot,
@@ -38,6 +39,7 @@ import {
   runFilesChange,
   withOperationMutation,
 } from "./op.js";
+import { namesIn } from "./op-data.js";
 import {
   beginOp,
   endOp,
@@ -333,10 +335,10 @@ async function undoChangeLocked(
   const kept = keptAfter(dir, files, target.sha);
   if (kept !== undefined) files[SPEC_FILES.kept] = kept;
   const spec = files["smithable.yml"];
-  const { effects, lost } = recordsAfter(dir, target.sha, spec);
+  const { effects, lost, cleared } = recordsAfter(dir, target.sha, spec);
   if (flags.check) {
     io.out(
-      `Safe to undo "${target.subject}".${lost.length ? ` It deletes the ${lost.join(", ")} ${lost.length === 1 ? "column" : "columns"} and the values in ${lost.length === 1 ? "it" : "them"}, so it asks first.` : ""}\n`,
+      `Safe to undo "${target.subject}".${lost.length ? ` It deletes the ${lost.join(", ")} ${lost.length === 1 ? "column" : "columns"} and the values in ${lost.length === 1 ? "it" : "them"}, so it asks first.` : ""}${cleared.length ? ` It asks first: ${cleared.join(" Also ")}` : ""}\n`,
     );
     return 0;
   }
@@ -453,8 +455,8 @@ function recordsAfter(
   dir: string,
   sha: string,
   text: string | null | undefined,
-): ReturnType<typeof takenBack> {
-  const none = { effects: [], lost: [] };
+): ReturnType<typeof takenBack> & { cleared: string[] } {
+  const none = { effects: [], lost: [], cleared: [] };
   if (text === undefined || text === null) return none;
   const plugins = loadPlugins(dir);
   const now = validateSpec(
@@ -462,7 +464,10 @@ function recordsAfter(
     { plugins },
   ).ir;
   const then = validateSpec({ path: "smithable.yml", text }, { plugins }).ir;
-  return now && then ? takenBack(dir, sha, now, then) : none;
+  if (!now || !then) return none;
+  const back = takenBack(dir, sha, now, then);
+  const cleared = misfits(dir, now, then, namesIn(back.effects)).filter((m) => m.lost);
+  return { ...back, cleared: cleared.map(saysMisfits) };
 }
 
 /**

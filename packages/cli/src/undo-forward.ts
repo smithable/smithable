@@ -10,6 +10,7 @@ import {
   storageOf,
   validateSpec,
 } from "@smithable/core";
+import { conversionFills, conversions } from "./convert-fields.js";
 import type { MigrationPlan } from "./generate.js";
 import { git } from "./git.js";
 import { SPEC_FILES, showAt } from "./managed.js";
@@ -199,5 +200,13 @@ export function undoMigration(
       ];
     });
   });
+  // A field that goes back to its old type, required or not, by the rules of any change of type.
+  plan.converts = conversions(today, after, plan);
+  const filled = new Set(plan.fill.map((f) => `${f.table}.${f.column}`));
+  plan.fill.push(
+    ...conversionFills(today, after, plan, true).filter(
+      (f) => !filled.has(`${f.table}.${f.column}`),
+    ),
+  );
   return plan;
 }
