@@ -333,7 +333,9 @@ pages:
   // list reads (its search, its choice filters: no price range here).
   const landing = at("src/routes/welcome/index.tsx");
   expect(landing).toContain('to: "/",');
-  expect(landing).toContain('search: { label: "Search items", placeholder: "Search by title" }');
+  expect(landing).toContain(
+    'search: { label: w.searchThe(itemUi.pluralLabel), placeholder: w.searchBy(["Title"]) }',
+  );
   expect(landing).toContain('name: "category"');
   expect(landing).not.toContain('name: "price"');
   expect(landing).toContain("href: `/${row.id}`,");
