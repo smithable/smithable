@@ -79,3 +79,31 @@ test("a refused delete offers the trash only where a trash would help", () => {
     '"Acme" is used by 2 invoices, so it cannot be deleted. Turn the trash on for invoices to delete them together.',
   );
 });
+
+test("a failed check of the values is said by field, in words", () => {
+  const issue = (path: unknown[], received: string, more = {}) => ({
+    code: "invalid_type",
+    path,
+    message: `Invalid input: expected number, received ${received}`,
+    ...more,
+  });
+  const fields = [
+    { name: "quantity", label: "Quantity", kind: "int" },
+    { name: "price", label: "Price", kind: "money" },
+    { name: "title", label: "Title", kind: "string" },
+  ];
+  const problems = JSON.stringify([
+    issue(["values", "quantity"], "null"),
+    issue(["values", "price"], "NaN"),
+    { code: "too_big", path: ["values", "title"], message: "At most 200 characters" },
+  ]);
+  expect(said(problems, { fields })).toBe(
+    "Quantity: Required; Price: Enter a number; Title: At most 200 characters",
+  );
+  // A field the surface does not show, and a thread's text, which has none.
+  expect(said(JSON.stringify([issue(["values", "paidOn"], "undefined")]))).toBe(
+    "Paid on: Required",
+  );
+  // Not such a list: said as it came.
+  expect(said("[draft] is not sent")).toBe("[draft] is not sent");
+});

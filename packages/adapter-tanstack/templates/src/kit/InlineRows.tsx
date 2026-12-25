@@ -1,8 +1,9 @@
 // Smithable app kit: a list of related records edited in place on their parent's page
 // (`record.lists: { lines: inline }`): a row per record with its fields as inputs, computed
 // fields shown, an empty row at the end to add one. Each row saves on its own, through the
-// related model's own create, change and delete, when the focus leaves it or on Enter.
-import { useId, useState } from "react";
+// related model's own create, change and delete, when the focus leaves it or on Enter. A row that
+// could not be saved keeps what was written and says what is wrong, and the page's form waits for it.
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import {
   Table,
@@ -14,12 +15,16 @@ import {
 } from "#/components/ui/table";
 import { FieldInput } from "./FieldInput";
 import { displayValue, formatValue, fromInput, toInput } from "./format";
+import type { RowsBeside } from "./ModelForm";
 import type { AppUi, FieldUi, Options, RecordUi, Row } from "./model";
-import { refusalText } from "./refusal";
+import { refusalText, wrongFields } from "./refusal";
 import { w } from "./words";
 
 type Inputs = Record<string, string | boolean>;
 type Values = Record<string, unknown>;
+
+/** The page's rows, for its form and its lists to share (ModelForm's `rows`). */
+export const useRows = (): RowsBeside => useState<RowsBeside>(() => new Set())[0];
 
 export function InlineRows({
   ui,
@@ -32,6 +37,7 @@ export function InlineRows({
   remove,
   options,
   sum,
+  beside,
 }: {
   // biome-ignore lint/suspicious/noExplicitAny: the related model's rows, of whichever model
   ui: RecordUi<any>;
@@ -48,6 +54,8 @@ export function InlineRows({
   options?: Options;
   /** The parent's own total of these rows, shown under them. */
   sum?: { label: string; value: string };
+  /** The page's rows (useRows), which its form asks before it saves and before the page is left. */
+  beside?: RowsBeside;
 }) {
   const shown = fields
     .map((name) => ui.fields.find((f) => f.name === name))
@@ -89,6 +97,7 @@ export function InlineRows({
               app={app}
               label={label}
               options={options}
+              beside={beside}
               save={editable && update ? (values) => update(row.id, values) : undefined}
               remove={editable && remove ? () => remove(row.id) : undefined}
             />
@@ -100,6 +109,7 @@ export function InlineRows({
               app={app}
               label={label}
               options={options}
+              beside={beside}
               save={create}
               hasRemove={Boolean(remove)}
             />
@@ -133,6 +143,7 @@ function InlineRow({
   remove,
   hasRemove,
   options,
+  beside,
 }: {
   row?: Row;
   fields: FieldUi[];
@@ -143,6 +154,7 @@ function InlineRow({
   /** The empty row keeps the remove column's place. */
   hasRemove?: boolean;
   options?: Options;
+  beside?: RowsBeside;
 }) {
   // The row's own: two lists on a page may show the same record, and each has an empty row.
   const id = useId();
@@ -157,13 +169,33 @@ function InlineRow({
   const [saved, setSaved] = useState<Inputs>(start);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const changed = JSON.stringify(inputs) !== JSON.stringify(saved);
-  const commit = async () => {
-    if (!save || !changed || busy) return;
-    // The empty row adds a record once something is written in it.
-    if (!row && Object.values(inputs).every((v) => v === "" || v === false)) return;
+  /** The fields the last save found wrong. */
+  const [wrong, setWrong] = useState<string[]>([]);
+  // The empty row adds a record once something is written in it.
+  const unsaved =
+    Boolean(save) &&
+    JSON.stringify(inputs) !== JSON.stringify(saved) &&
+    (Boolean(row) || Object.values(inputs).some((v) => v !== "" && v !== false));
+  const saving = useRef<Promise<string | undefined>>(undefined);
+  /** Saves what is written, once: nothing when it went through, else the field to mend. */
+  const commit = () => {
+    if (saving.current) return saving.current;
+    if (!unsaved) {
+      // Put back as it was: there is nothing left to mend.
+      setError(undefined);
+      setWrong([]);
+      return Promise.resolve(undefined);
+    }
+    saving.current = send().finally(() => {
+      saving.current = undefined;
+    });
+    return saving.current;
+  };
+  const send = async () => {
+    if (!save) return;
     setBusy(true);
     setError(undefined);
+    setWrong([]);
     try {
       await save(
         Object.fromEntries(
@@ -175,11 +207,32 @@ function InlineRow({
       if (row) setSaved(inputs);
       else setInputs(start());
     } catch (e) {
+      const names = Object.keys(wrongFields(fields, e, label));
       setError(refusalText(e, w.tryAgain, { label, fields, timeZone: app.timeZone }));
+      setWrong(names);
+      return names[0] ?? fields.find((f) => !f.computed)?.name ?? "";
     } finally {
       setBusy(false);
     }
   };
+  // The row as it is now, for the page's form to ask.
+  const now = useRef({ unsaved, commit });
+  now.current = { unsaved, commit };
+  useEffect(() => {
+    if (!beside) return;
+    const held = {
+      unsaved: () => now.current.unsaved,
+      save: async () => {
+        const mend = await now.current.commit();
+        if (mend !== undefined) document.getElementById(`${id}-${mend}`)?.focus();
+        return mend === undefined;
+      },
+    };
+    beside.add(held);
+    return () => {
+      beside.delete(held);
+    };
+  }, [beside, id]);
   const name = row ? String(row[fields[0]?.name ?? "id"] ?? row.id) : w.newOne(label);
   return (
     <>
@@ -220,7 +273,7 @@ function InlineRow({
                   field={f}
                   id={`${id}-${f.name}`}
                   value={inputs[f.name] ?? ""}
-                  invalid={Boolean(error)}
+                  invalid={wrong.includes(f.name)}
                   options={options}
                   currency={app.currency}
                   timeZone={app.timeZone}
