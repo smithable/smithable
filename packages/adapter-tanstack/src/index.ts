@@ -39,6 +39,7 @@ export {
   inTurn,
   NAMING_TABLES,
   quoteReferences,
+  rebuiltFor,
   renameColumnSql,
   renameInSnapshot,
   renameModelInSnapshot,
@@ -66,3 +67,4 @@ export {
 } from "./surface.js";
 export { TEMPLATES as kitSources } from "./templates.gen.js";
 export { themeCss, themeOf } from "./themes.js";
+export { emptyTrashSql, trashKinds, trashQuery } from "./trash-off.js";

@@ -1597,6 +1597,40 @@ pages:
   expect(visitorFlaws(lessons("courses, home")).join("\n")).not.toContain("Visitors may add");
 });
 
+test("a year is text in the guidance, unless a formula or bounds need the number (T4755)", async () => {
+  let system = "";
+  const provider = answering({ operations: [{ op: "setApp", args: { name: "Houses" } }] });
+  await draftProjectByOperations({
+    description: "houses",
+    providers: [
+      {
+        ...provider,
+        complete(request) {
+          system ||= request.system;
+          return provider.complete(request);
+        },
+      },
+    ],
+  });
+  expect(system).toContain("A year on its own (finished, built, founded) is a string");
+  expect(system).toContain("unless a formula calculates with it or it is held within bounds");
+  // The exception holds in the spec: a formula refuses a year that is text, and takes the number.
+  const house = (built: string) =>
+    checkSpecFiles({
+      ...BLANK,
+      "smithable.yml": `${BLANK["smithable.yml"]}
+models:
+  House:
+    fields:
+      name: string!
+      built: ${built}
+      age: { type: int, formula: 2026 - built }
+`,
+    });
+  expect(house("{ type: int, min: 1900 }")).toEqual([]);
+  expect(house("string")).toMatchObject([{ code: "invalid-formula" }]);
+});
+
 test("every draft is sent the same operations: the guidance's with their arguments, the others by name and summary (T2499)", async () => {
   const sent: { system: string; schema: unknown }[] = [];
   const provider = answering({ operations: [{ op: "setApp", args: { name: "Talks" } }] });

@@ -8,6 +8,7 @@ import {
   copyKeptColumns,
   dropTakenColumn,
   dropTakenTablesSql,
+  emptyTrashSql,
   fillColumns,
   generateApp,
   inTurn,
@@ -15,11 +16,13 @@ import {
   RELEASE_AGE_EXCEPTIONS,
   RELEASE_EXCLUSIONS,
   RELEASE_POLICY,
+  rebuiltFor,
   renameColumnSql,
   renameInSnapshot,
   renameModelInSnapshot,
   renameModelSql,
   STACK_PROFILE,
+  trashKinds,
 } from "@smithable/adapter-tanstack";
 import { YamlEditor } from "@smithable/core";
 import { cardFiles } from "./card.js";
@@ -107,6 +110,8 @@ export interface MigrationPlan {
   fill?: ColumnFill[];
   /** The fields that change type, and what their values become (convert-fields.ts). */
   converts?: ColumnConversion[];
+  /** The kinds of record after the change, for a trash that goes (trash-off.ts). */
+  kinds?: Record<string, string[]>;
   /** Apply the migration to the dev database now. */
   apply: boolean;
   /** Set by the tools: the migration was applied to the dev database, or applying it failed. */
@@ -471,9 +476,12 @@ export async function runTools(
         );
         return 1;
       }
+      const { ir } = loadSpec(dir, { out: () => {}, err: () => {} });
+      const kinds = ir ? trashKinds(ir) : {};
+      if (migration) migration.kinds = kinds;
       const made = await steps.createMigration(migration);
       if (made === undefined) {
-        if (!migrate(dir, migration, run, carried)) return 1;
+        if (!migrate(dir, migration, run, carried, kinds)) return 1;
         // drizzle-kit stamps the clock, which may have been put back since the last migration.
         try {
           raiseJournalTimes(journal, known);
@@ -572,6 +580,7 @@ function migrate(
   migration: MigrationPlan | undefined,
   run: (args: string[]) => boolean,
   carried: string[] = [],
+  kinds: Record<string, string[]> = {},
 ): boolean {
   if (carried.length) {
     if (!run(["exec", "drizzle-kit", "generate", "--custom", "--name", "carry_names"]))
@@ -637,25 +646,33 @@ function migrate(
     }
   };
   const before = newest();
-  if (!run(["exec", "drizzle-kit", "generate", ...name])) return false;
+  // A unique field's values are converted in a rebuilt table: drizzle-kit reads the snapshot that
+  // says so, which is then put back as it was.
+  const last = before && join(dir, "drizzle", "meta", `${before.slice(0, 4)}_snapshot.json`);
+  const was = last && existsSync(last) ? treeText(last) : undefined;
+  if (last && was) writeTreeFile(last, rebuiltFor(was, migration?.converts));
+  const ran = run(["exec", "drizzle-kit", "generate", ...name]);
+  if (last && was) writeTreeFile(last, was);
+  if (!ran) return false;
   let tag = newest();
   // Values converted where no table is rebuilt (convertColumns).
   let own = convertColumns([], migration?.converts, migration?.fill);
   if (tag && tag !== before) {
     const file = join(dir, "drizzle", `${tag}.sql`);
-    const from = before && join(dir, "drizzle", "meta", `${before.slice(0, 4)}_snapshot.json`);
     const sql = quoteReferences(treeText(file));
-    const base = from && existsSync(from) ? treeText(from) : undefined;
     const fills = [...(migration?.fill ?? [])];
-    if (base && sql.includes("`__new_"))
-      fills.push(...looseColumns(dir, journalTags(dir).slice(0, -1), base));
+    if (was && sql.includes("`__new_"))
+      fills.push(...looseColumns(dir, journalTags(dir).slice(0, -1), was));
     const [text = "", ...rest] = convertColumns(
-      [fillColumns(base ? copyKeptColumns(sql, base) : sql, fills)],
+      [fillColumns(was ? copyKeptColumns(sql, was) : sql, fills)],
       migration?.converts,
       migration?.fill,
     );
     own = rest;
-    writeTreeFile(file, text);
+    // A trash that goes is emptied while its columns still say what is in it.
+    const now = join(dir, "drizzle", "meta", `${tag.slice(0, 4)}_snapshot.json`);
+    const emptied = was ? emptyTrashSql(was, JSON.parse(treeText(now)), kinds) : [];
+    writeTreeFile(file, [...emptied, text].join("--> statement-breakpoint\n"));
   }
   // Records holding a choice value that goes get the new one: in the new migration, or in one of
   // its own when the schema did not change (a choice is stored as text).

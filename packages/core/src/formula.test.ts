@@ -180,7 +180,7 @@ models:
   });
 
   test.each([
-    ["totl * 2", ['Invoice has no field "totl".', 'Did you mean "total"?']],
+    ["totl * 2", ['Invoice has no field named "totl".', 'Did you mean "total"?']],
     ['status = "payed"', ['"payed" is not a choice of status.', 'Did you mean "paid"?']],
     ["total + paid", ["+ needs a number, not a bool.", undefined]],
     ["IF(total, 1, 2)", ["The condition of IF needs a bool, not a number.", undefined]],

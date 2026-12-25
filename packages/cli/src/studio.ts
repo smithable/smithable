@@ -39,7 +39,7 @@ import {
 import { asMade, git, ownRepository } from "./git.js";
 import { hostedLevel } from "./hosted-level.js";
 import { improvements } from "./improvements.js";
-import { answersOnIpv6, devServer, type Io, lapFrom, portTaken } from "./io.js";
+import { devServer, type Io, lapFrom, listening, portFault } from "./io.js";
 import { checkKeptAfterChanges } from "./kept-run.js";
 import { MARKS } from "./look-rules.js";
 import { DRAFTS, RESUMES, readMark, removeMark, writeMark } from "./making-mark.js";
@@ -258,11 +258,14 @@ export async function studio(
     return 1;
   }
   const previewPort = port + 1;
-  for (const asked of options.host ? [] : [port, previewPort])
-    if (await answersOnIpv6(asked)) {
-      io.err(portTaken(asked));
-      return 1;
-    }
+  // Before anything is started. The preview of a Studio that was just stopped may still be ending.
+  const taken = options.host
+    ? undefined
+    : ((await portFault(port)) ?? (await portFault(previewPort, 5000)));
+  if (taken) {
+    io.err(taken);
+    return 1;
+  }
   // The local Vite listener may resolve localhost to either loopback family.
   const localPreview = `http://localhost:${previewPort}`;
   const preview = options.previewUrl ?? localPreview;
@@ -922,7 +925,9 @@ export async function studio(
     const open = await openQuestions(description, showModel).catch(() => undefined);
     if (!open) return to;
     const starter = to.starter ?? open.starter;
-    if (open.questions.length === 0) return { ...to, ...(starter ? { starter } : {}) };
+    const { teamSendsForm } = open;
+    const read = { ...to, ...(teamSendsForm ? { teamSendsForm } : {}) };
+    if (open.questions.length === 0) return { ...read, ...(starter ? { starter } : {}) };
     if (making) making = { ...making, stage: "asking", questions: open.questions };
     send("making", making ?? null);
     const answers = await new Promise<string[]>((resolve) => {
@@ -936,7 +941,7 @@ export async function studio(
     // A public starter picked here is weighed again, now with what was answered (T4951).
     const weighed = open.picked ?? starter;
     const picked = to.starter ?? (weighed && starterFor(describe, weighed).name);
-    return { ...to, ...(picked ? { starter: picked } : {}), describe };
+    return { ...read, ...(picked ? { starter: picked } : {}), describe };
   };
   /** Takes a described app on and answers for it later, through `making`. */
   const startMaking = (to: Asked, drafts = 0, resumes = 0) => {
@@ -1331,7 +1336,12 @@ export async function studio(
         );
     }
   });
-  server.listen(port, options.host ?? "127.0.0.1");
+  const fault = await listening(server, port, options.host ?? "127.0.0.1");
+  if (fault) {
+    io.err(fault);
+    previewServer.close();
+    return 1;
+  }
   // A making the last Studio did not finish (T4956): taken up before any request is answered.
   // Only where its mark can be trusted to replace the project: a hosted workspace's is Studio's own
   // file; elsewhere only a Studio started as replaceable does, so a project that someone hands

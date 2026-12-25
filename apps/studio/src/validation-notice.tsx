@@ -1,4 +1,4 @@
-import type { Diagnostic } from "@smithable/core";
+import { type Diagnostic, diagnosticPlace } from "@smithable/core";
 import { useCodeModeOn } from "./code-jump";
 import { ownerReason, refusalReason } from "./refusal";
 import { Button } from "./ui";
@@ -56,7 +56,7 @@ export function ValidationNotice({
       {refused && !code && <p>This change could not be made, so nothing was changed.</p>}
       {shown.map((d) => {
         const kind = KINDS[String(d.plain?.path[0])] ?? "setting";
-        const details = `${d.file}:${d.line}:${d.column} — ${d.message}${d.hint ? `\n${d.hint}` : ""}`;
+        const details = `${diagnosticPlace(d)} — ${d.message}${d.hint ? `\n${d.hint}` : ""}`;
         return (
           <div
             data-validation-code={d.code}

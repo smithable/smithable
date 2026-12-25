@@ -1,6 +1,7 @@
 // A merge (../actions.ts): records of one model become one.
 import { type Entry, mapEntries, type ParseContext, readString } from "../../context.js";
 import type { MergeInto, MergeRule, ModelIR, SemanticText, StandardActionIR } from "../../ir.js";
+import { article } from "../../naming.js";
 import { didYouMean } from "../../suggest.js";
 
 const MERGE_INTO: MergeInto[] = ["chosen", "new"];
@@ -44,7 +45,7 @@ function readMergeFields(
           : field.name === model.ownedBy
             ? "the owner stays the kept record's"
             : field.type.kind === "relation" && field.type.model === model.name
-              ? `a reference to a ${model.name} moves like the records that point at it`
+              ? `a reference to ${article(model.name)} moves like the records that point at it`
               : undefined;
     if (why) {
       ctx.error(keyNode, "invalid-action", `${label}: ${key} takes no rule, ${why}.`);

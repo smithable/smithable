@@ -328,7 +328,7 @@ export function checkFormula(expr: Expr, model: ModelIR, models: ModelIR[]): Val
         const field = fieldNamed(model, e.name);
         if (!field) {
           throw new FormulaError(
-            `${model.name} has no field "${e.name}".`,
+            `${model.name} has no field named "${e.name}".`,
             0,
             didYouMean(
               e.name,
@@ -381,7 +381,7 @@ export function checkFormula(expr: Expr, model: ModelIR, models: ModelIR[]): Val
           const field = fieldNamed(target, e.field);
           if (!field) {
             throw new FormulaError(
-              `${target.name} has no field "${e.field}".`,
+              `${target.name} has no field named "${e.field}".`,
               0,
               didYouMean(
                 e.field,

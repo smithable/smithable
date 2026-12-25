@@ -21,7 +21,7 @@ export function readThread(ctx: ParseContext, model: ModelIR, { value, keyNode }
       ctx.error(
         keyNode,
         "unknown-field",
-        `${model.name} has no field "${name}" (${what} of ${where}).`,
+        `${model.name} has no field named "${name}" (${what} of ${where}).`,
       );
       return undefined;
     }

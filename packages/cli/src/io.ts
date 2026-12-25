@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { connect } from "node:net";
+import { connect, createServer, type Server } from "node:net";
 import { join, resolve } from "node:path";
 import { lapped, marked } from "./change-timing.js";
 import { childOptions } from "./secrets.js";
@@ -86,6 +86,38 @@ export const answersOnIpv6 = (port: number) =>
   });
 export const portTaken = (port: number) =>
   `Port ${port} is taken by another program. Stop it, or give another --port.\n`;
+
+/** Has the server listen, and answers why it cannot, in one line, when it cannot. */
+export const listening = (server: Server, port: number, host: string) =>
+  new Promise<string | undefined>((done) => {
+    const failed = (error: NodeJS.ErrnoException) =>
+      done(
+        error.code === "EADDRINUSE"
+          ? portTaken(port)
+          : `Port ${port} cannot be used: ${error.message}.\n`,
+      );
+    server.once("error", failed).listen(port, host, () => {
+      server.off("error", failed);
+      done(undefined);
+    });
+  });
+
+/**
+ * Why a server of ours cannot have the port on this machine's own addresses, or undefined when it
+ * can. With `patience`, a taken port gets that many milliseconds to become free.
+ */
+export async function portFault(port: number, patience = 0): Promise<string | undefined> {
+  const until = Date.now() + patience;
+  for (;;) {
+    const probe = createServer();
+    const fault = (await answersOnIpv6(port))
+      ? portTaken(port)
+      : await listening(probe, port, DEV_HOST);
+    if (probe.listening) await new Promise((closed) => probe.close(closed));
+    if (!fault || Date.now() >= until) return fault;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+}
 
 /**
  * With SMITHABLE_TIMINGS set, how long each step since the last took, on stderr: for finding
