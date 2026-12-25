@@ -12,6 +12,7 @@ import {
 import { git } from "./git.js";
 import type { loadPlugins } from "./plugins.js";
 import { treeText } from "./secrets.js";
+import { specOptions } from "./spec-of.js";
 import { projectThemeFiles, projectThemes, projectTranslations } from "./validate.js";
 import { writtenCode } from "./written-code.js";
 
@@ -34,7 +35,7 @@ export function editedPart({ file, path, value }: OperationArgs): OperationArgs 
  * newest versions are looked through; none found, the mend asks first.
  */
 export function lastValidSpec(dir: string, files: ProjectFiles): { lastValid?: string } {
-  const options = files.plugins ? { plugins: files.plugins } : {};
+  const options = specOptions(files);
   if (specBefore(files, options)) return {};
   const versions = git(dir, ["log", "--format=%H", "-n", "50", "--", SPEC]);
   for (const commit of versions.ok ? versions.out.split("\n").filter(Boolean) : []) {
