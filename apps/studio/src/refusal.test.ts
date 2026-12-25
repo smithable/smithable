@@ -21,6 +21,10 @@ test("a refusal loses the files' language in Builder", () => {
   ).toBe(
     "“order line” cannot be the name of a kind of record: use letters, digits and spaces, starting with a letter.",
   );
+  // A new name written as the files have it (Rename in Code mode) takes no spaces: the rule itself.
+  const rule =
+    'Action name "plan calls" must start with a lowercase letter and use only letters and digits.';
+  expect(plainRefusal(`${rule}\n`, true)).toBe(rule);
   // Already plain: as it is.
   expect(plainRefusal('Customer already has a field named "email".')).toBe(
     'Customer already has a field named "email".',
