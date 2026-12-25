@@ -447,6 +447,7 @@ export function NoCode({
                   files={project.files}
                   run={run}
                   ir={spec.ir}
+                  samples={project.samples ?? {}}
                   hosted={project.hosted}
                   open={opened}
                   scope={`${project.name}/1`}

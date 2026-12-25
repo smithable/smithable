@@ -26,6 +26,20 @@ export function titleOf(value: unknown): string {
 }
 
 /**
+ * What a line of the activity log says was done: an action by its button's label where it has one,
+ * the app's own events in the app's language, else the action's name in words (markSent → mark sent).
+ */
+export function didText(action: string, labels: Record<string, string> = {}): string {
+  const label = labels[action];
+  // Inside a sentence: a label starts small, unless its first word is written in capitals.
+  if (label) return label.replace(/^\p{Lu}(?!\p{Lu})/u, (c) => c.toLowerCase());
+  return (
+    (w.did as Record<string, string>)[action] ??
+    action.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase()
+  );
+}
+
+/**
  * A date or date-time as a record's name says it (docs/design/record-names.md §1), short:
  * "Mon 19 Oct, 08:00", a date alone "Mon 19 Oct". Nothing for no value.
  */

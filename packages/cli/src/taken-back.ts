@@ -1,0 +1,103 @@
+// A change that wrote a migration and the undo that takes it back leave the app, and its records, as
+// they were. A migration gives a column back, not its values, so the undo's says in its first line
+// which it takes back, and wherever a database is brought up to date, such a pair is listed as
+// applied and not run when both are still to come and nothing stands between them. The app's
+// startup (templates/src/db/index.ts) carries the same rule.
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { git } from "./git.js";
+import { treeText } from "./secrets.js";
+import { writeTreeFile } from "./tree-files.js";
+
+const LINE = /^-- Takes back ([\w, -]+)\n/;
+
+/** The migrations a migration's first line says it takes back. */
+const takesBack = (sql: string) => LINE.exec(sql)?.[1]?.split(", ") ?? [];
+
+/**
+ * The places of the migrations that take each other back (`skipped`), and of those that stand
+ * (`open`), oldest first.
+ */
+export function takenBack(files: { tag: string; sql: string }[], from = 0) {
+  const open: number[] = [];
+  const skipped = new Set<number>();
+  for (let i = from; i < files.length; i++) {
+    const back = takesBack(files[i]?.sql ?? "");
+    const last = open.slice(open.length - back.length);
+    if (back.length && last.map((j) => files[j]?.tag).join() === back.join()) {
+      open.length -= back.length;
+      for (const j of [...last, i]) skipped.add(j);
+    } else open.push(i);
+  }
+  return { open, skipped };
+}
+
+/** The migrations a commit wrote, in their order. */
+export const migrationsOf = (dir: string, sha: string): string[] =>
+  git(dir, [
+    ...["diff-tree", "--no-commit-id", "-r", "--root", "--name-only", "--diff-filter=A"],
+    ...[sha, "--", "drizzle"],
+  ])
+    .out.split("\n")
+    .flatMap((path) => /^drizzle\/([^/]+)\.sql$/.exec(path)?.[1] ?? [])
+    .sort();
+
+/** The project's migrations in the journal's order. */
+export function projectMigrations(dir: string): { tag: string; sql: string }[] {
+  const journal = join(dir, "drizzle", "meta", "_journal.json");
+  if (!existsSync(journal)) return [];
+  const { entries } = JSON.parse(treeText(journal)) as { entries: { tag: string }[] };
+  return entries.map(({ tag }) => ({ tag, sql: treeText(join(dir, "drizzle", `${tag}.sql`)) }));
+}
+
+/** The tables a migration left, by drizzle-kit's snapshot of it; undefined when there is none. */
+export function tablesAt(dir: string, place: number): Tables | undefined {
+  const path = join(dir, "drizzle", "meta", `${String(place).padStart(4, "0")}_snapshot.json`);
+  return existsSync(path) ? (JSON.parse(treeText(path)) as { tables: Tables }).tables : undefined;
+}
+type Tables = Record<string, { name: string; columns: Record<string, { name: string }> }>;
+
+/** The same whatever order the keys were written in. */
+const inOrder = (value: unknown): string =>
+  JSON.stringify(value, (_, v) =>
+    v && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : v,
+  );
+
+/**
+ * Which migrations an undo of `back` takes back, by the names a database that has yet to run them
+ * knows them under; undefined when others stand between. An undo that is undone brings the change's
+ * own migration back under a new name: undoing the change after that takes the new one back.
+ */
+export function named(files: { tag: string; sql: string }[], back: string[]): string[] | undefined {
+  const sqlOf = (tag = "") => files.find((f) => f.tag === tag)?.sql ?? "";
+  const open = takenBack(files).open.map((i) => files[i]?.tag ?? "");
+  if (open.slice(-back.length).join() === back.join()) return back;
+  const top = open.at(-1);
+  if (top && takesBack(sqlOf(takesBack(sqlOf(top))[0])).join() === back.join()) return [top];
+  // The undo that is undone is the newest migration, already matched with the change it took back.
+  return back.length === 1 && files.at(-1)?.tag === back[0] ? back : undefined;
+}
+
+/**
+ * Writes the line into the migrations an undo just wrote (those from `known` on). Only when they
+ * bring back the very shape from before the change, and no other migration stands between: any other
+ * undo's migrations are run.
+ */
+export function sayTakenBack(dir: string, known: number, back: string[] | undefined): void {
+  if (!back?.length) return;
+  const files = projectMigrations(dir);
+  const made = files.slice(known);
+  const undo = made.at(-1);
+  const tags = named(files.slice(0, known), back);
+  const first = files.findIndex((f) => f.tag === tags?.[0]);
+  if (!undo || !tags || first < 1) return;
+  const [before, after] = [tablesAt(dir, first - 1), tablesAt(dir, files.length - 1)];
+  if (!before || inOrder(before) !== inOrder(after)) return;
+  const all = [...tags, ...made.slice(0, -1).map((f) => f.tag)];
+  writeTreeFile(
+    join(dir, "drizzle", `${undo.tag}.sql`),
+    `-- Takes back ${all.join(", ")}\n${undo.sql}`,
+  );
+}
