@@ -27,6 +27,20 @@ test("a refusal loses the files' language in Builder", () => {
   );
 });
 
+test("a mistake from before the change is not said to be the change's", () => {
+  const problem = 'smithable.content.yml:3:5  error  Unknown key "titel".';
+  expect(
+    plainRefusal(
+      ["smithable.content.yml had errors before this change; fix them first.", problem].join("\n"),
+    ),
+  ).toBe(
+    'The app\'s files had a mistake before this change. Mend it under Code first:\nUnknown key "titel".',
+  );
+  expect(plainRefusal(["The new smithable.yml still has errors.", problem].join("\n"))).toBe(
+    'Unknown key "titel".',
+  );
+});
+
 test("files changed outside Studio are named in plain words, never 'commit or discard' (T1697)", () => {
   const said = plainRefusal(
     "Commit or discard these changes first:\n  ?? public/media/\n   M src/custom/a.ts\n",
