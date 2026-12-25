@@ -357,15 +357,17 @@ export const renameField: Operation<{ model: string; from: string; to: string }>
       return [];
     }
     const renamed = { kind: "rename-field", model: m, from, to } as const;
-    // A field named as a column of the app's own (refused now, names.ts) shares it: the name goes,
-    // the column stays, or every record would lose its owner, or come back out of the trash.
+    // A value named as a column of the app's own (refused now, names.ts) shares it: the name goes,
+    // the column stays, or every record would lose its owner, or come back out of the trash. A
+    // reference has a column of its own (deleted_with_id), which goes with its name.
+    const storage = storageOf(field(ir, m, from));
     const signIn = auth !== undefined && auth.get(["signIn"]) !== "none";
-    if (isOwnColumn(from, model(ir, m), signIn))
+    if (storage === "value" && isOwnColumn(from, model(ir, m), signIn))
       return [
         { ...renamed, storage: "none" },
         { note: `${from} stays the app's own, so ${to} starts empty` },
       ];
-    return [{ ...renamed, storage: storageOf(field(ir, m, from)) }];
+    return [{ ...renamed, storage }];
   },
 };
 

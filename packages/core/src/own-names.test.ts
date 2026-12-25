@@ -188,6 +188,20 @@ test.each([
   },
 );
 
+test("a reference of such a name keeps its values: its column is its own", () => {
+  const spec = app(`${item("note")}  Order: { trash: true, fields: { deletedWith: Item } }\n`);
+  const args = { model: "Order", from: "deletedWith", to: "item" };
+  expect(applyOperation({ spec, auth: AUTH }, "renameField", args)).toMatchObject({
+    ok: false,
+    message: expect.stringContaining("smithable.yml has errors"),
+  });
+  const text = spec.replace("deletedWith:", "item:");
+  expect(applyOperation({ spec, auth: AUTH }, "editSpec", { text })).toMatchObject({
+    ok: true,
+    effects: [{ kind: "rename-field", storage: "reference" }],
+  });
+});
+
 test("a field of such a name keeps its values in an app that has no such column", () => {
   const spec = app(item("ownerId"));
   const args = { model: "Item", from: "ownerId", to: "code" };
