@@ -12,6 +12,7 @@ import {
   inSnapshot,
   inTurn,
   quoteReferences,
+  rebuiltFor,
   renameColumnSql,
   renameInSnapshot,
   renameModelInSnapshot,
@@ -409,51 +410,26 @@ test("an undo's required columns are filled, or let records be without, in an ad
   expect(fillColumns(added)).toBe(added);
 });
 
-test.each([
-  ["may be left out", ""],
-  ["is required", " NOT NULL"],
-])(
-  "values no two records may share are converted where their column stays, when it %s (T5411)",
-  (_, required) => {
-    const db = new DatabaseSync(":memory:");
-    db.exec(
-      `CREATE TABLE items (id integer PRIMARY KEY, price integer${required}); CREATE UNIQUE INDEX one ON items (price)`,
-    );
-    // 1 becomes 100, which another record still has at that point.
-    db.exec("INSERT INTO items VALUES (1, 1), (2, 100), (3, 10000)");
-    const rule = `"price" * 100`;
-    const value = `CASE WHEN row_number() OVER (PARTITION BY ${rule} ORDER BY "id") = 1 THEN ${rule} END`;
-    for (const sql of convertColumns(
-      [],
-      [{ table: "items", column: "price", value, unique: true }],
-    ))
-      db.exec(sql);
-    expect(
-      db
-        .prepare("SELECT price FROM items ORDER BY id")
-        .all()
-        .map((r) => r.price),
-    ).toEqual([100, 10000, 1000000]);
-    expect(
-      db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type = 'table'").get(),
-    ).toEqual({ n: 1 });
-  },
-);
-
-test("a value that stays in a unique column is cleared when it does not fit or comes a second time (T5411)", () => {
+test("a unique field is converted in a rebuilt table: the snapshot compared with differs there (T5415)", () => {
+  const column = (notNull: boolean) => ({ name: "price", type: "integer", notNull });
+  const base = (notNull: boolean) =>
+    JSON.stringify({ tables: { items: { columns: { price: column(notNull) } } } });
+  const given = (more: object) => [{ table: "items", column: "price", value: "1", ...more }];
+  for (const required of [true, false])
+    for (const was of [true, false])
+      expect(JSON.parse(rebuiltFor(base(was), given({ unique: true, required })))).toEqual(
+        JSON.parse(base(!required)),
+      );
+  expect(rebuiltFor(base(true), given({}))).toBe(base(true));
+  // In the copy: 1 becomes 100, which another record still has, and a second 1 is without.
   const db = new DatabaseSync(":memory:");
-  db.exec(
-    "CREATE TABLE items (id integer PRIMARY KEY, code text); CREATE UNIQUE INDEX one ON items (code)",
-  );
-  db.exec("INSERT INTO items VALUES (1, 'a'), (2, ' a'), (3, 'bad'), (4, NULL)");
-  const rule = `CASE WHEN "code" <> 'bad' THEN trim("code") END`;
+  db.exec("CREATE TABLE items (id integer PRIMARY KEY, price integer)");
+  db.exec("INSERT INTO items VALUES (1, 1), (2, 100), (3, 1)");
+  db.exec("CREATE TABLE `__new_items` (id integer PRIMARY KEY, price integer UNIQUE)");
+  const rule = `"price" * 100`;
   const value = `CASE WHEN row_number() OVER (PARTITION BY ${rule} ORDER BY "id") = 1 THEN ${rule} END`;
-  for (const sql of convertColumns([], [{ table: "items", column: "code", value, unique: true }]))
-    db.exec(sql);
-  expect(
-    db
-      .prepare("SELECT code FROM items ORDER BY id")
-      .all()
-      .map((r) => r.code),
-  ).toEqual(["a", null, null, null]);
+  const copy = 'INSERT INTO `__new_items`("id", "price") SELECT "id", "price" FROM `items`;';
+  for (const sql of convertColumns([copy], given({ value, unique: true }))) db.exec(sql);
+  const prices = db.prepare("SELECT price FROM `__new_items` ORDER BY id").all();
+  expect(prices.map((r) => r.price)).toEqual([100, 10000, null]);
 });
