@@ -98,7 +98,9 @@ export function defaultFills(before: SpecIR, after: SpecIR, names: Names): Colum
       const { old, was } = fieldBefore(before, names, model.name, field.name);
       if (!old || !field.required || storageOf(field) !== "value" || !hasFill(field)) return [];
       if (was?.required && storageOf(was) === "value") return [];
-      return [{ ...columnOf(model.name, field.name), value: emptyValue(field, after.app.timezone) }];
+      return [
+        { ...columnOf(model.name, field.name), value: emptyValue(field, after.app.timezone) },
+      ];
     }),
   );
 }
