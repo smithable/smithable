@@ -5,7 +5,7 @@ import { type FieldValue, storageOf, typeKey } from "../../ir.js";
 import { type Editors, type Operation, OperationError, refTo } from "../../operation.js";
 import { pageModel } from "../../patterns.js";
 import { parseFieldShorthand } from "../field-type.js";
-import { MODEL_NAME_PATTERN, nameRule } from "../names.js";
+import { isOwnColumn, MODEL_NAME_PATTERN, nameRule } from "../names.js";
 import { renameInCalculator } from "./formulas.js";
 import {
   checkFieldName,
@@ -345,7 +345,7 @@ export const renameField: Operation<{ model: string; from: string; to: string }>
   positional: ["model", "from", "to"],
   describe: ({ model, from, to }) => `Rename ${model}.${from} to ${to}`,
   destructive: () => false,
-  apply({ spec }, { model: m, from, to }, ir) {
+  apply({ spec, auth }, { model: m, from, to }, ir) {
     field(ir, m, from);
     checkFieldName(to);
     if (model(ir, m).fields.some((x) => x.name === to))
@@ -356,7 +356,18 @@ export const renameField: Operation<{ model: string; from: string; to: string }>
       renameInCalculator(spec, ir, m, from, to);
       return [];
     }
-    return [{ kind: "rename-field", model: m, from, to, storage: storageOf(field(ir, m, from)) }];
+    const renamed = { kind: "rename-field", model: m, from, to } as const;
+    // A value named as a column of the app's own (refused now, names.ts) shares it: the name goes,
+    // the column stays, or every record would lose its owner, or come back out of the trash. A
+    // reference has a column of its own (deleted_with_id), which goes with its name.
+    const storage = storageOf(field(ir, m, from));
+    const signIn = auth !== undefined && auth.get(["signIn"]) !== "none";
+    if (storage === "value" && isOwnColumn(from, model(ir, m), signIn))
+      return [
+        { ...renamed, storage: "none" },
+        { note: `${from} stays the app's own, so ${to} starts empty` },
+      ];
+    return [{ ...renamed, storage }];
   },
 };
 

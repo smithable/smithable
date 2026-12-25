@@ -7,6 +7,7 @@ import {
   type ParseContext,
   readBoolean,
   readString,
+  TAKEN_NAME,
 } from "../context.js";
 import "../formula.js";
 import { type ModelIR, SCALAR_TYPES, USER_MODEL } from "../ir.js";
@@ -18,7 +19,14 @@ import "../suggest.js";
 import "./field-type.js";
 import { modelOperations, renameInFormulas, renameValuesInFormulas } from "./model-operations.js";
 import { nameCircle } from "./name-parts.js";
-import { FIELD_NAME_PATTERN, MODEL_NAME_PATTERN, nameRule } from "./names.js";
+import {
+  FIELD_NAME_PATTERN,
+  MODEL_NAME_PATTERN,
+  nameRule,
+  OBJECT_NAMES,
+  ownFieldProblem,
+  ownModelProblem,
+} from "./names.js";
 import {
   checkSchedules,
   followSchedules,
@@ -283,7 +291,10 @@ export const modelsSection: SpecSection<"models"> = {
           type: "object",
           description: "What a record holds: each field's name and its type.",
           minProperties: 1,
-          propertyNames: { pattern: FIELD_NAME_PATTERN.source, not: { enum: RESERVED_FIELDS } },
+          propertyNames: {
+            pattern: FIELD_NAME_PATTERN.source,
+            not: { enum: [...RESERVED_FIELDS, ...OBJECT_NAMES] },
+          },
           additionalProperties: fieldSchema,
         },
         ownedBy: {
@@ -420,7 +431,8 @@ export const modelsSection: SpecSection<"models"> = {
     const relationNodes: RelationNodes = new Map();
     const namedByEntries: [ModelIR, Entry][] = [];
     ctx.define("model", USER_MODEL);
-    for (const { key, keyNode, value } of mapEntries(ctx, node, `"models"`) ?? []) {
+    const entries = mapEntries(ctx, node, `"models"`) ?? [];
+    for (const { key, keyNode, value } of entries) {
       if (key === USER_MODEL) {
         ctx.error(
           keyNode,
@@ -434,6 +446,12 @@ export const modelsSection: SpecSection<"models"> = {
         ctx.error(keyNode, "invalid-name", nameRule("model", key));
         continue;
       }
+      const problem = ownModelProblem(
+        key,
+        "every",
+        entries.map((e) => e.key),
+      );
+      if (problem) ctx.error(keyNode, TAKEN_NAME, problem);
       ctx.define("model", key);
       models.push(readModel(ctx, key, keyNode, value, relationNodes, namedByEntries));
     }
@@ -538,7 +556,15 @@ function readModel(
   for (const entry of fieldEntries) {
     const field = readField(ctx, name, entry, pending);
     if (!field) continue;
+    // Kept even when refused, so what refers to it finds it: the error alone stops the build.
     model.fields.push(field);
+    ctx.mark(`field:${name}.${field.name}`, entry.keyNode);
+    const problem = ownFieldProblem(
+      field.name,
+      model,
+      fieldEntries.map((e) => e.key),
+    );
+    if (problem) ctx.error(entry.keyNode, TAKEN_NAME, problem);
     // A name that looks like data an app should not hold, or hold with great care.
     const sensitive = sensitiveKind(field);
     if (sensitive)

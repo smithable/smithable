@@ -716,14 +716,14 @@ test("only what stands in the way of the form it adds is taken away", async () =
   expect(again.spec).toContain("reach");
   expect(again.spec).toContain("photos: pictures");
   // Nor does a working form go for another one.
-  const ask = { op: "addModel", args: { model: "Ask", fields: { text: "text!" } } };
+  const ask = { op: "addModel", args: { model: "Question", fields: { text: "text!" } } };
   const swapped = await drafted([
     [
       ...FIRST,
       UNLINK,
       ADD_FORM,
       ask,
-      { op: "addPage", args: { page: "asks", model: "Ask" } },
+      { op: "addPage", args: { page: "asks", model: "Question" } },
       { op: "addSectionsPage", args: { page: "about" } },
       {
         op: "addSection",
@@ -731,13 +731,16 @@ test("only what stands in the way of the form it adds is taken away", async () =
       },
       {
         op: "setPublic",
-        args: { ...PUBLIC, pages: [...PUBLIC.pages, "about"], create: ["Enquiry", "Ask"] },
+        args: { ...PUBLIC, pages: [...PUBLIC.pages, "about"], create: ["Enquiry", "Question"] },
       },
     ],
     [],
     [
       { op: "removeSection", args: { page: "home", section: "contact" } },
-      { op: "addSection", args: { page: "home", section: "ask", kind: "contact", form: "Ask" } },
+      {
+        op: "addSection",
+        args: { page: "home", section: "ask", kind: "contact", form: "Question" },
+      },
       ADD_PHOTOS,
     ],
   ]);

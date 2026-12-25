@@ -60,6 +60,10 @@ Without `SMITHABLE_MODEL_PRICE`, a Mistral model Smithable knows (`mistral-small
 
 For the benchmarks and tests, `SMITHABLE_LLM_CACHE=<folder>` keeps each answer by its request (the model, the instructions, the text and the answer's schema) and answers the same request again from the folder, for nothing. It is never on unless set. A kept answer is not asked again when the model behind a name such as `mistral-medium-latest` changes: empty the folder after a model update. The folder also keeps what was asked (`requests/`, the long instructions once in `parts/`). `SMITHABLE_LLM_REPLAY=1` answers only from the folder and asks no model; `SMITHABLE_LLM_REPLAY=loose` also answers a request whose instructions changed since by the answer kept for the same model and text, which tests what runs after the model but never the model itself.
 
+## When a model is slow, busy or declines
+
+The same holds for every model asked over the network: Smithable's, Claude through Anthropic's API and Claude through Amazon Bedrock. A request is stopped after three minutes without a finished answer. A service that says it is busy (429 or 529; through Bedrock, a throttled or unavailable service) is asked again up to three times, and each try counts against a limit on model calls. When it asks for a wait of more than half a minute, the request ends at once and says until when the service is busy. A model that declines a request is said to have declined it, and what it used is counted. A local model may take half an hour, as long as it is never silent for five minutes.
+
 ## A frontier model through Claude Code (tier 3)
 
 If you use [Claude Code](https://claude.com/claude-code), Smithable can use it as its frontier model, with your own subscription: no API key, and Smithable never reads its credentials.

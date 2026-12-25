@@ -60,7 +60,10 @@ export function plainFailure(message: string): string {
 /** One line of a refusal, in plain words; empty when it says nothing for the person. */
 function line(text: string): string {
   // "removeField would make smithable.yml invalid.": the problems that follow say why.
-  if (/^\w+ would make \S+ invalid\.$/.test(text)) return "";
+  if (/^(\w+ would make \S+ invalid|The new \S+ still has errors)\.$/.test(text)) return "";
+  // The change is not at fault: what follows was wrong already.
+  if (/^\S+ had errors before this change; fix them first\.$/.test(text))
+    return "The app's files had a mistake before this change. Mend it under Code first:";
   // "smithable.yml:39:18  error  …" and its hint: the message alone.
   const diagnostic = /^\S+:\d+:\d+\s+(error|warning|note)\s+(.*)$/.exec(text);
   if (diagnostic) return diagnostic[1] === "error" ? (diagnostic[2] ?? "") : "";

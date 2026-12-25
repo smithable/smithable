@@ -40,6 +40,7 @@ export {
   ownerInsert,
   ownerKey,
   ownerOf,
+  withOwner,
 } from "./owners.js";
 
 /**

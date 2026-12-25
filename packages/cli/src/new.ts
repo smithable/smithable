@@ -94,7 +94,7 @@ import {
   withTimeZone,
 } from "./new-files.js";
 import { previewPaths, readPreview, removePreviews, writePreview } from "./new-preview.js";
-import { missingAssumption, photosAssumption } from "./new-promises.js";
+import { missingAssumption, photosAssumption, textOnlyAssumption } from "./new-promises.js";
 import { askQuestions, starterSummaries, withLanguage } from "./new-questions.js";
 import { sampleSpec } from "./new-site-samples.js";
 import { type LibraryVersion, libraryVersion } from "./picture-style.js";
@@ -1140,6 +1140,13 @@ export async function create(
       website.authoritativeName ? named(rewritten, website.authoritativeName) : rewritten,
       website,
     );
+    // From the final texts: names are replaced in them, and a rewrite may have changed a title.
+    const textOnly = starterOnly ? undefined : textOnlyAssumption(repaired);
+    if (textOnly) {
+      io.out(`${textOnly.chosen}\n`);
+      websiteAssumptions = [...(websiteAssumptions ?? []), textOnly];
+      options.onAssumptions?.([textOnly]);
+    }
   }
   const site =
     options.measureLook && options.from && sourcePages

@@ -91,6 +91,19 @@ export function ownerInsert(
   return `, ${ownerKey(model)}: ${ownerExpr(model, n, values, from)}`;
 }
 
+/** The values a new record is checked with: its owner too, which the insert gives it, where a rule asks for one. */
+export function withOwner(
+  signedIn: boolean,
+  model: ModelIR,
+  n: Names,
+  values: string,
+  from?: string,
+): string {
+  const owner = model.fields.find((f) => f.name === model.ownedBy);
+  if (!signedIn || creatorOwned(model) || !owner?.requiredWhen) return values;
+  return `{ ...${values}, ${ownerKey(model)}: ${ownerExpr(model, n, values, from)} }`;
+}
+
 /** The address a record made beside `row` of `model` takes as its owner: the row's own, when the model's owner is an address. */
 export const addressFrom = (model: ModelIR, row: string): string | undefined =>
   addressOwned(model) ? `${row}.${model.ownedBy}` : undefined;

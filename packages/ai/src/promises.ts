@@ -596,6 +596,58 @@ function read(files: Record<string, string | undefined>): App | undefined {
   };
 }
 
+/** Sections that only say something: their titles name no place in the app. */
+const SAYS = new Set(["hero", "features", "callToAction"]);
+
+/**
+ * The features items visitors read, by title, that share no word with any page, section, kind of
+ * record or field of the app (T5398). A true service and an invented page look the same here, so
+ * they are named for the owner, never taken out.
+ */
+export function textOnlyItems(files: Record<string, string | undefined>): string[] {
+  const app = read(files);
+  if (!app) return [];
+  const words = (texts: (string | undefined)[]) =>
+    texts
+      .flatMap((t) => (t ?? "").toLowerCase().split(/[^\p{L}\p{N}]+/u))
+      .filter((w) => w.length > 2 && !PLAIN.has(w));
+  const { ir, content } = app;
+  const has = words([
+    ...ir.pages.flatMap((p) => [
+      humanize(p.id),
+      p.pattern.kind,
+      content.pages[p.id]?.title,
+      ...p.sections
+        .filter((s) => !SAYS.has(s.kind))
+        .flatMap((s) => [humanize(s.name), s.kind, content.pages[p.id]?.sections?.[s.name]?.title]),
+    ]),
+    ...ir.models.flatMap((m) => [
+      humanize(m.name),
+      content.models[m.name]?.label,
+      content.models[m.name]?.pluralLabel,
+      ...m.fields.flatMap((f) => [
+        humanize(f.name),
+        content.models[m.name]?.fields?.[f.name]?.label,
+      ]),
+    ]),
+  ]);
+  const said = (value: unknown) => (typeof value === "string" ? value : undefined);
+  const items = openPages(app).flatMap((p) =>
+    p.sections
+      .filter((s) => s.kind === "features")
+      .flatMap((s) => content.pages[p.id]?.sections?.[s.name]?.items ?? []),
+  );
+  return [
+    ...new Set(
+      items.flatMap((item) => {
+        const title = said(item.title);
+        const own = words([title, said(item.text)]);
+        return title && !own.some((w) => has.some((h) => near(w, h))) ? [title] : [];
+      }),
+    ),
+  ];
+}
+
 /** What the app's own words promise: its description and its privacy page. */
 function appsWords({ ir, content }: App): string {
   const privacy = ir.pages
