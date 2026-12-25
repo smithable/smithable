@@ -1229,7 +1229,7 @@ export const w = {
     ) =>
       `Custom action ${label}: ${
         touches
-          ? `a contract the type check holds it to (read ${touches.reads.join(", ") || "nothing"}, write ${touches.writes.join(", ") || "nothing"}), not a proof of what it does`
+          ? `a contract (read ${touches.reads.join(", ") || "nothing"}, write ${touches.writes.join(", ") || "nothing"}): the type check holds the code to it, and a change to anything else is refused when it runs; not a proof of what it does`
           : "no contract, so it may reach anything the person running it may"
       }; ${examples ? `${examples === 1 ? "one example tests" : `${examples} examples test`} it` : "no example tests it"}.`,
     customPage: (page: string, component: string) => `Custom page ${page} (${component}).`,

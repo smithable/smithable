@@ -37,6 +37,7 @@ test("receives the original stage start when the event stream reconnects", () =>
       close = close;
     },
   );
+  vi.stubGlobal("document", new EventTarget());
   const events = vi.fn();
   const unsubscribe = api.events(events);
   const stage = { stage: "tests", startedAt: 12_800, observedAt: 14_000 };

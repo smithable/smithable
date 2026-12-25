@@ -199,3 +199,15 @@ test("closesChanges: a custom action granted by name writes through its own gran
     "appointmentData.remove(accepted(viewer as Caller | null), id, undefined, undefined, true)",
   );
 });
+
+test("closesChanges: an update by grant is held to the fields its contract names, a reference by its key", () => {
+  const custom = generate(
+    SPEC.replace("cancelUntil: 12h\n", "cancelUntil: 12h\n      closesChanges: true\n").replace(
+      "pages:\n",
+      "actions:\n  tidy:\n    custom: true\n    touches: { writes: [Appointment.barber] }\npages:\n",
+    ),
+  );
+  const server = custom("src/generated/actions/tidy.server.ts") ?? "";
+  expect(server).toContain('id, contracted("Appointment", "update", values), undefined');
+  expect(server).toContain('{ action: "tidy", writes: { Appointment: ["barberId"] } }');
+});

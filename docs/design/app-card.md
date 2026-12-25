@@ -85,8 +85,8 @@ content file's (or a language file's). An empty part is left out, never padded.
    project facts: each custom file's path and size, the hook points it fills (export names, from
    the project index), generated files edited by hand (drift, ARCHITECTURE §6.5), the number of
    migrations, and how many changes a model proposed and a person confirmed (the `Smithable-AI`
-   commit trailer). A `touches` contract is said as what it is: a fence the type check holds the
-   code to, not a proof of what the code does.
+   commit trailer). A `touches` contract is said as what it is: the type check holds the code to it,
+   and a change it does not name is refused when the code runs; not a proof of what the code does.
 7. **What the person running it is responsible for.** Facts of what the app does not do itself,
    each present only when the spec makes it true: the mail server's settings when the app sends
    mail; each incoming entry's secret; the assistant's model settings; the API keys, made and

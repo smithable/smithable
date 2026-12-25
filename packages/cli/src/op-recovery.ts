@@ -48,6 +48,12 @@ export function beginOp(dir: string, marker: Omit<OpMarker, "base" | "branch" | 
   return true;
 }
 
+/** Whether a change that was cut off is still not put back, which recoverCutOff said why. */
+export function stillCutOff(dir: string): boolean {
+  const path = markerPath(dir);
+  return path !== undefined && existsSync(path);
+}
+
 /** The change ended (committed, rolled back or refused): its marker goes. */
 export function endOp(dir: string): void {
   const path = markerPath(dir);
@@ -251,6 +257,8 @@ export function recoverCutOff(dir: string): string | undefined {
       return "A change was cut off before it finished, and its files could not be kept aside, so they were left as they are. Commit or discard them to continue.";
     if (!discardChanges(dir))
       return `A change was cut off before it finished (${marker.id}), and its files could not all be put back. What was there is kept in ${ref}. Commit or discard the files to continue.\n`;
+    // An undo cut off between its revert and its commit: Git still holds that revert as begun.
+    git(dir, ["revert", "--quit"]);
     said.push(
       `A change was cut off before it finished (${marker.id}). Its files were put back as they were before it:\n${files.map((l) => `  ${l}\n`).join("")}What was there is kept in ${ref} (git diff ${marker.base} ${ref}; its second parent holds what was staged).`,
     );
@@ -260,11 +268,18 @@ export function recoverCutOff(dir: string): string | undefined {
     // One kept by an earlier recovery cut off in turn is the one as found: never written over.
     const name = `cut-off-${marker.id}`;
     const present = existsSync(databasePath(dir));
-    const kept = !present || hasSnapshot(dir, name) || snapshotDatabase(dir, name);
     // The marker stays: the next change tries again rather than going on half put back.
-    if (!kept)
-      return `${said.join("\n")}${said.length ? "\n" : ""}A change was cut off before it finished (${marker.id}), and the development database could not be kept aside, so it was left as it is, ahead of the files. The next change tries again.\n`;
-    if (restoreDatabase(dir, marker.id))
+    const left = (why: string) =>
+      `${said.join("\n")}${said.length ? "\n" : ""}A change was cut off before it finished (${marker.id}), and the development database could not be ${why}, so it was left as it is, ahead of the files. The next change tries again.\n`;
+    let restored: boolean;
+    try {
+      if (present && !hasSnapshot(dir, name) && !snapshotDatabase(dir, name))
+        return left("kept aside");
+      restored = restoreDatabase(dir, marker.id);
+    } catch (error) {
+      return left(`put back (${error instanceof Error ? error.message : String(error)})`);
+    }
+    if (restored)
       said.push(
         `The development database went back to the snapshot ${marker.id}${present || hasSnapshot(dir, name) ? `; as it was, it is kept as the snapshot ${name}` : ""}.`,
       );

@@ -1172,7 +1172,7 @@ export const w = {
     ) =>
       `Egen åtgärd ${label}: ${
         touches
-          ? `ett kontrakt som typkontrollen håller den till (läser ${touches.reads.join(", ") || "inget"}, skriver ${touches.writes.join(", ") || "inget"}), inte ett bevis för vad den gör`
+          ? `ett kontrakt (läser ${touches.reads.join(", ") || "inget"}, skriver ${touches.writes.join(", ") || "inget"}): typkontrollen håller koden till det, och en ändring av något annat nekas när den körs; inte ett bevis för vad den gör`
           : "inget kontrakt, så den kan nå allt som personen som kör den får"
       }; ${examples ? `${examples === 1 ? "ett exempel testar" : `${examples} exempel testar`} den` : "inget exempel testar den"}.`,
     customPage: (page: string, component: string) => `Egen sida ${page} (${component}).`,

@@ -12,6 +12,7 @@ import {
   databasePath,
   hasSnapshot,
   type ImportedRows,
+  importedThere,
   restoreApplied,
   restoreDatabase,
   type SnapshotRows,
@@ -23,7 +24,6 @@ import {
   discardChanges,
   git,
   gitRead,
-  nextChangeNumber,
   ownRepository,
   trailer,
   uncommitted,
@@ -42,8 +42,10 @@ import {
   beginOp,
   endOp,
   finishRuntimeDependencies,
+  recoverCutOff,
   recoverRuntime,
   runtimeDependencyBackup,
+  stillCutOff,
 } from "./op-recovery.js";
 import { loadPlugins } from "./plugins.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutation } from "./project-mutation.js";
@@ -266,6 +268,10 @@ async function undoChangeLocked(
     io.err("There is nothing to undo: this project has no history yet.\n");
     return 1;
   }
+  // A change that was cut off goes back first, as before any other change.
+  const cutOff = recoverCutOff(dir);
+  if (cutOff) io.err(cutOff);
+  if (stillCutOff(dir)) return 1;
   const refused = uncommittedRefusal(dir);
   if (refused) {
     io.err(refused);
@@ -527,7 +533,7 @@ export async function undoLatest(dir: string, io: Io, flags: UndoFlags = {}): Pr
  * `smithable undo`: reverts the most recent operation that is not undone yet. The revert is
  * a new commit, so an undo can itself be undone with Git. The dev database goes back to
  * its snapshot from before the operation. The operation's migration stays, with one after it that
- * takes it back (revertForward).
+ * takes it back (revertNewest).
  */
 export async function undo(
   dir: string,
@@ -564,6 +570,10 @@ async function undoLocked(
     io.err("There is nothing to undo: this project has no history yet.\n");
     return 1;
   }
+  // A change that was cut off goes back first, as before any other change.
+  const cutOff = recoverCutOff(dir);
+  if (cutOff) io.err(cutOff);
+  if (stillCutOff(dir)) return 1;
   const refused = uncommittedRefusal(dir);
   if (refused) {
     io.err(refused);
@@ -576,6 +586,17 @@ async function undoLocked(
   }
   if (expectedChange !== undefined && target.sha !== expectedChange) {
     io.err("Another change came between. Review the newest change before undoing it.\n");
+    return 1;
+  }
+  // An import's records are in no file: without the copy from before it they would only stay.
+  const kept =
+    target.op === "importRecords" || target.imported
+      ? existsSync(databasePath(dir)) &&
+        !(target.snapshot && hasSnapshot(dir, target.snapshot)) &&
+        (!target.imported || importedThere(dir, target.imported))
+      : false;
+  if (kept) {
+    io.err(`Cannot undo "${target.subject}": ${nothingBack(dir, target)}\n`);
     return 1;
   }
   let preview: UndoPreview | undefined;
@@ -647,27 +668,13 @@ async function undoLocked(
   const packages = touched.includes("package.json") || touched.includes("pnpm-lock.yaml");
   if (target.runtime && (packages || touched.includes("pnpm-workspace.yaml"))) {
     if (!undoRuntimePackages(dir, io, target)) return 1;
-  } else if (forward) {
-    if (!(await revertForward(dir, io, target, touched.filter(Boolean)))) return 1;
   } else {
-    // Git's own message for the revert, with the change number its commit takes like any other.
-    const number = nextChangeNumber(dir);
-    const revert = git(dir, ["revert", "--no-edit", target.sha]);
-    if (!revert.ok) {
-      const why = notReverted(dir, revert.out);
-      git(dir, ["revert", "--abort"]);
-      io.err(`Cannot undo "${target.subject}": ${why}\n`);
-      return 1;
-    }
-    git(dir, ["commit", "--amend", "-q", "--no-edit", "--trailer", `Smithable-Change: ${number}`]);
+    if (!(await revertNewest(dir, io, target, touched.filter(Boolean), forward))) return 1;
     // A change that swapped packages (e.g. a theme's font) removed some from node_modules.
-    if (packages && installing(dir, () => exec("pnpm", ["install", "--silent"], dir)) !== 0)
+    if (!forward && packages && installing(dir, () => exec("pnpm", ["install", "--silent"], dir)))
       io.err("Reinstalling the packages failed: run pnpm install.\n");
   }
-  // Forward, it is back already, with the undo's migration in its list.
-  const restored =
-    target.snapshot !== undefined &&
-    (forward ? hasSnapshot(dir, target.snapshot) : restoreDatabase(dir, target.snapshot));
+  const restored = target.snapshot !== undefined && hasSnapshot(dir, target.snapshot);
   if (restored) flags.onRestored?.();
   if (flags.outcome) flags.outcome.summary = `Undid: ${target.subject}.`;
   io.out(
@@ -687,25 +694,37 @@ const notReverted = (dir: string, said: string) =>
     : `Git could not revert it (${said}).`;
 
 /**
- * Reverts the newest change's files but not its migration, which a published app may have applied: a
+ * Reverts the newest change: its files, and the database to the copy from before it, before the
+ * commit that says so. Its migration (`forward`) stays, since a published app may have applied it: a
  * new one takes it back. In development it runs on the copy from before the change, after
  * the change's own, so it has run on real records before anyone publishes it; then the copy is put
- * back once more with both listed as applied, and no value is lost here. All of it or nothing.
+ * back once more with both listed as applied, and no value is lost here. All of it or nothing: a
+ * marker is there from the first write to the commit, and stays while the way back is not whole.
  */
-async function revertForward(
+async function revertNewest(
   dir: string,
   io: Io,
   target: Change,
   touched: string[],
+  forward: boolean,
 ): Promise<boolean> {
   const id = randomUUID();
   const database = existsSync(databasePath(dir));
   const copy = target.snapshot && hasSnapshot(dir, target.snapshot) ? target.snapshot : undefined;
-  const snapshot = database && snapshotDatabase(dir, id);
+  const snapshot = database && (forward || copy !== undefined) && snapshotDatabase(dir, id);
+  let ended = true;
   const fail = (why: string) => {
     git(dir, ["revert", "--quit"]);
     const back = discardChanges(dir);
-    if (snapshot) restoreDatabase(dir, id);
+    try {
+      if (snapshot) restoreDatabase(dir, id);
+    } catch (error) {
+      ended = false;
+      io.err(
+        `${why} The development database could not be put back (${error instanceof Error ? error.message : String(error)}). The next change tries again.\n`,
+      );
+      return false;
+    }
     io.err(
       `${why} ${back ? "Nothing was undone." : "Its files could not all be put back: look at git status, then commit or discard them."}\n`,
     );
@@ -720,23 +739,26 @@ async function revertForward(
     // undo of a later change writes one), which is no clash of the changes themselves.
     const revert = git(dir, ["revert", "--no-commit", target.sha]);
     const failed = !revert.ok && !clashes(dir);
-    git(dir, ["checkout", "HEAD", "--", "drizzle"]);
+    if (forward) git(dir, ["checkout", "HEAD", "--", "drizzle"]);
     if (failed || clashes(dir))
       return fail(`Cannot undo "${target.subject}": ${notReverted(dir, revert.out)}`);
-    if (git(dir, ["diff", "--quiet", "HEAD"]).ok)
+    if ((forward || !copy) && git(dir, ["diff", "--quiet", "HEAD"]).ok)
       return fail(`Cannot undo "${target.subject}": nothing of it is left to take back.`);
     git(dir, ["revert", "--quit"]);
     if (copy) restoreDatabase(dir, copy);
-    const name = `undo_${target.sha.slice(0, 7)}`;
-    const plan = undoMigration(dir, target.sha, name, database);
-    if ((await runTools(dir, io, plan, [...touched, "src/db/schema.ts"])) !== 0)
-      return fail("The migration that takes the change back failed.");
-    if (copy && !restoreApplied(dir, copy))
-      return fail("The development database could not be put back.");
-    git(dir, ["add", "-A"]);
+    if (forward) {
+      const name = `undo_${target.sha.slice(0, 7)}`;
+      const plan = undoMigration(dir, target.sha, name, database);
+      if ((await runTools(dir, io, plan, [...touched, "src/db/schema.ts"])) !== 0)
+        return fail("The migration that takes the change back failed.");
+      if (copy && !restoreApplied(dir, copy))
+        return fail("The development database could not be put back.");
+      git(dir, ["add", "-A"]);
+    }
     const commit = git(dir, [
       "commit",
       "-q",
+      "--allow-empty",
       "-m",
       `Revert "smithable: ${target.subject}"\n\nThis reverts commit ${target.sha}.\n`,
     ]);
@@ -744,7 +766,7 @@ async function revertForward(
   } catch (error) {
     return fail(`The undo stopped (${error instanceof Error ? error.message : String(error)}).`);
   } finally {
-    endOp(dir);
+    if (ended) endOp(dir);
   }
 }
 

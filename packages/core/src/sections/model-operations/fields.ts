@@ -1,6 +1,7 @@
 // The operations on a model and its fields (../model-operations.ts): adding a model or a field,
 // changing, renaming or removing a field, and renaming a model; with the field as they take it.
 import { defaultColumns } from "../../columns.js";
+import { LANGUAGES } from "../../content.js";
 import { type FieldValue, storageOf, typeKey } from "../../ir.js";
 import { type Editors, type Operation, OperationError, refTo } from "../../operation.js";
 import { pageModel } from "../../patterns.js";
@@ -345,15 +346,17 @@ export const renameField: Operation<{ model: string; from: string; to: string }>
   positional: ["model", "from", "to"],
   describe: ({ model, from, to }) => `Rename ${model}.${from} to ${to}`,
   destructive: () => false,
-  apply({ spec, auth }, { model: m, from, to }, ir) {
+  apply(editors, { model: m, from, to }, ir) {
+    const { spec, auth } = editors;
     field(ir, m, from);
     checkFieldName(to);
     if (model(ir, m).fields.some((x) => x.name === to))
       throw new OperationError(`${m} already has a field named "${to}".`);
     spec.renameKey(fieldPath(m, from, ir), to);
     if (isCalculator(ir, m)) {
-      // A calculator's formulas and examples name its fields; nothing else does.
+      // A calculator's formulas and examples name its fields, and its texts.
       renameInCalculator(spec, ir, m, from, to);
+      for (const [texts, at] of calculatorTexts(editors, m, from)) texts.renameKey(at, to);
       return [];
     }
     const renamed = { kind: "rename-field", model: m, from, to } as const;
@@ -401,6 +404,14 @@ export const renameModel: Operation<{ from: string; to: string }> = {
   },
 };
 
+/** Where the content file and each language's have texts of a calculator page's field. */
+function calculatorTexts({ content, translations }: Editors, page: string, f: string) {
+  const at = ["pages", page, "fields", f];
+  return [content, ...LANGUAGES.map((l) => translations.get(l))].flatMap((texts) =>
+    texts?.has(at) ? [[texts, at] as const] : [],
+  );
+}
+
 export const removeField: Operation<{ model: string; field: string }> = {
   name: "removeField",
   sets: ["smithable.yml:models.*.fields.*"],
@@ -423,7 +434,10 @@ export const removeField: Operation<{ model: string; field: string }> = {
     if (model(ir, m).fields.length === 1)
       throw new OperationError(`${f} is the only field of ${m}; a model needs at least one.`);
     editors.spec.remove(fieldPath(m, f, ir));
-    if (isCalculator(ir, m)) return [];
+    if (isCalculator(ir, m)) {
+      for (const [texts, at] of calculatorTexts(editors, m, f)) texts.removeAndPrune(at, 0);
+      return [];
+    }
     return [{ kind: "remove-field", model: m, field: f, storage: storageOf(field(ir, m, f)) }];
   },
 };
