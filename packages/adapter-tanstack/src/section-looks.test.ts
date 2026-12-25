@@ -9,6 +9,7 @@ import {
 } from "@smithable/core";
 import { expect, test } from "vitest";
 import { generateApp } from "./generate.js";
+import { TEMPLATES } from "./templates.gen.js";
 
 test("a landing section's look from smithable.ux.yml is its component's props", () => {
   const ir = validateSpec({
@@ -262,4 +263,55 @@ test("a hero's point for a phone reaches its page, and only where it is given (T
     }).find((f) => f.path === "src/routes/index.tsx")?.content ?? "";
   expect(route("{ layout: photo, phoneFocal: right }")).toContain('phoneFocal="right"');
   expect(route("{ layout: photo }")).not.toContain("phoneFocal");
+});
+
+test("a section's heading beside its content is one column on a phone, in the same order", () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: "smithable: 0.1\napp: { name: Site }\nmodels:\n  Service: { fields: { name: string! } }\npages:\n  home:\n    route: /\n    landing:\n      services: { records: Service }\n      faq:\n",
+  }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: none\npublic: { pages: [home] }\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  const route = (look: string) => {
+    const ux = validateUx(
+      {
+        path: "smithable.ux.yml",
+        text: `smithableUx: 0.1\npages:\n  home:\n    sections:\n      services: ${look}\n      faq: ${look}\n`,
+      },
+      ir,
+    ).ux;
+    const content = validateContent(
+      {
+        path: "smithable.content.yml",
+        text: "smithableContent: 0.1\npages:\n  home:\n    faq: { title: Questions, items: [{ question: Why?, answer: So. }] }\n",
+      },
+      ir,
+    ).content;
+    if (!ux || !content) throw new Error("the files do not validate");
+    return (
+      generateApp(ir, { smithableVersion: "0.0.0", auth, ux, content }).find((f) =>
+        /src\/routes\/(_app\/)?index\.tsx$/.test(f.path),
+      )?.content ?? ""
+    );
+  };
+  expect(route("{ heading: aside }").match(/heading="aside"/g)).toHaveLength(2);
+  expect(route("{ band: none }")).not.toContain("heading=");
+  // The kit draws one heading for both, before the content, and splits the columns from lg only.
+  const kit = TEMPLATES["src/kit/Landing.tsx"] ?? "";
+  const view = kit.slice(
+    kit.indexOf("function SectionView("),
+    kit.indexOf("function TextSectionView("),
+  );
+  expect(view.match(/<h2/g)).toHaveLength(1);
+  const [aside = "", above = ""] = view.slice(view.indexOf('data-heading="aside"')).split(") : (");
+  for (const drawn of [aside, above])
+    expect(drawn.indexOf("{head}")).toBeLessThan(drawn.indexOf("{children}"));
+  expect(aside).toContain("{head}");
+  expect(above).toContain("{head}");
+  for (const [, columns] of aside.matchAll(/(\S*)grid-cols/g)) expect(columns).toMatch(/^lg:/);
 });
