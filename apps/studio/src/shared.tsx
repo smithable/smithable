@@ -292,10 +292,12 @@ export function Preview({
   }, [server, onStuck]);
   const loaded = () => {
     ready.current = false;
-    spoke.current = false;
     // Only for the frame that loaded: one made since has its own.
     const still = () => !ready.current && now.current.frameKey === frameKey;
-    const again = () => setAttempt((n) => n + 1);
+    const again = () => {
+      spoke.current = false;
+      setAttempt((n) => n + 1);
+    };
     setTimeout(async () => {
       if (!still()) return;
       if (!(await answers()) || errors.current++ < 3) return again();
@@ -309,7 +311,7 @@ export function Preview({
         await api.previewRestart("silent").catch(() => undefined);
         return again();
       }
-      if (errors.current < 14) setTimeout(() => still() && again(), 22_000);
+      setTimeout(() => still() && again(), 22_000);
     }, 8000);
   };
   useEffect(() => {
