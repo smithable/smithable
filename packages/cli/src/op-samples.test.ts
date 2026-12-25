@@ -165,6 +165,16 @@ test("the samples are asked as a list of changes leaves them", async () => {
     "1 record in samples/Vehicle.yml has no hue.",
   );
   Object.assign(operations[2]?.args ?? {}, { samples: "green" });
+  // The migration that generating would run: the data check looks for the records after it.
+  vi.mocked(generate).mockImplementationOnce(async () => {
+    const db = new DatabaseSync(databasePath(dir));
+    const { table, column } = columnOf("Car", "paint");
+    const to = columnOf("Vehicle", "hue");
+    db.exec(`ALTER TABLE "${table}" RENAME COLUMN "${column}" TO "${to.column}"`);
+    db.exec(`ALTER TABLE "${table}" RENAME TO "${to.table}"`);
+    db.close();
+    return 0;
+  });
   const { code, said } = await run(dir, "batch", { operations });
   expect(code, said).toBe(0);
   expect(read(dir, "samples/Vehicle.yml")).toBe("- { plate: ABC 123, colour: red, hue: green }\n");
