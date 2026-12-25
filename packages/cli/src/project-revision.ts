@@ -2,14 +2,13 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { KEPT_PATH } from "@smithable/core";
-import { git, ownRepository } from "./git.js";
+import { type Standing, standing } from "./git.js";
 
 /** Include working bytes and the set of theme/translation files, not only Git HEAD. */
-export function projectRevision(dir: string, includeHead = true): string {
-  return revisionAt(
-    dir,
-    includeHead && ownRepository(dir) ? git(dir, ["rev-parse", "HEAD"]).out : "no-head",
-  );
+export function projectRevision(dir: string, includeHead = true, at?: Standing): string {
+  if (!includeHead) return revisionAt(dir, "no-head");
+  const { own, head } = at ?? standing(dir);
+  return revisionAt(dir, own ? head.out : "no-head");
 }
 
 /** Use the current authored sources while comparing a request made before an engine-only commit. */

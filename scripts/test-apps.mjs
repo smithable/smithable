@@ -5822,6 +5822,76 @@ async function restaurantFlow(base) {
   }
 }
 
+/** What the status starter's own section says of a service, in the page's HTML. */
+const UPTIME = /aria-label="Payments: \d+\.\d\d% up over the last 90 days"/;
+
+/**
+ * A section of the project's own whose load reads what the viewer may not (T5450): the page's first
+ * HTML leaves it out and keeps the rest, and someone who may read it has it. The status starter's
+ * Uptime reads the incidents, taken from visitors here and given back.
+ */
+async function refusedSectionFlow(dir, base) {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const html = async (cookie) => {
+    const answer = await fetch(`${base}/`, cookie ? { headers: { cookie } } : {});
+    const text = await answer.text();
+    if (answer.status !== 200) throw new Error(`the page answers ${answer.status}`);
+    return text;
+  };
+  // The dev server takes in the changed rule a moment after the operation.
+  const until = async (what, met) => {
+    let text = "";
+    for (let i = 0; i < 60 * P; i++) {
+      text = await html().catch((error) => String(error));
+      if (met(text)) return text;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    throw new Error(`${what}: ${text.replace(/\s+/g, " ").slice(0, 200)}`);
+  };
+  let closed = false;
+  try {
+    const op = smithable(
+      ...[dir, "op", "setPublic", "--read", "Component,IncidentUpdate,Maintenance"],
+      ...["--pages", "home", "--yes"],
+    );
+    if (op.code !== 0) throw new Error(op.out);
+    closed = true;
+    // The rest of the page, so that an error while the rule is taken in is not read as an answer.
+    const visitor = await until(
+      "a visitor does not get the page without the section",
+      (text) =>
+        text.includes('data-section="services"') && text.includes("Payments") && !UPTIME.test(text),
+    );
+    if (visitor.includes('data-section="uptime"'))
+      throw new Error("the section is there, without its records");
+    await open(page, `${base}/`);
+    await page
+      .locator('[data-section="services"]')
+      .getByText("Payments", { exact: true })
+      .waitFor();
+    if (await page.locator('[data-section="uptime"]').count())
+      throw new Error("the section comes back in the browser");
+    await signInAs(page, base, "staff");
+    const cookies = await page.context().cookies();
+    const staff = await html(cookies.map((c) => `${c.name}=${c.value}`).join("; "));
+    if (!UPTIME.test(staff)) throw new Error("staff, who may read the incidents, do not have it");
+    const back = smithable(dir, "undo", "--yes");
+    if (back.code !== 0) throw new Error(back.out);
+    closed = false;
+    await until("the visitor does not have it back", (text) => UPTIME.test(text));
+    console.log(
+      "  ✓ a section of the project's own whose load reads what a visitor may not is left out of the page's first HTML, the rest shown; staff have it",
+    );
+  } catch (error) {
+    console.log(`  ✗ a refused section: ${error.message.split("\n")[0]}`);
+    failures.push("refused section");
+  } finally {
+    if (closed) smithable(dir, "undo", "--yes");
+    await browser.close();
+  }
+}
+
 /**
  * The status starter: a visitor sees the services with their state, the recent incidents and
  * the history, without signing in; staff resolve an incident with its action, and the public
@@ -5870,6 +5940,8 @@ async function statusFlow(base) {
     const plain = await (await fetch(`${base}/`)).text();
     for (const said of [since, upgrade])
       if (!plain.includes(said)) throw new Error(`the server's status page does not say ${said}`);
+    // The starter's own section too: its load file's records are in the page's first HTML (T5450).
+    if (!UPTIME.test(plain)) throw new Error("the server's status page has no 90 days of uptime");
     await away.close();
     console.log(
       "  ✓ browser: an open incident says since when and planned maintenance from when to when, in the app's time zone, to a visitor in New York",
@@ -13634,6 +13706,7 @@ test("the session cookie's name and attributes", async () => {
         await checkSignInButtons(browser, dir, base, { P }).finally(() => browser.close());
       }
       if (example === "status") await statusFlow(base);
+      if (example === "status") await refusedSectionFlow(dir, base);
       if (example === "status") await sessionFlow(base);
       if (receiver) await callFlow(dir, base, receiver);
       if (receiver) await incomingFlow(dir, base);

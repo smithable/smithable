@@ -307,7 +307,7 @@ test("the way to publishing says how many items are open, and lists the access l
     privacy: [],
   };
   const open = openItems(review, { hosted: true });
-  expect(open.map((item) => item.title)).toEqual(["Wider access than usual", "Privacy page"]);
+  expect(open.map((item) => item.title)).toEqual(["Broad access", "Privacy page"]);
   expect(open[0]?.lines).toEqual(review.warnings);
   // What may be lost is said in its own words, not only that the records changed.
   const removed = { ...fixture(), migrations: ["Removed field Customer.note."] };

@@ -11,7 +11,7 @@ const KEY = "smithable:voice-welcome";
 const SETTINGS = "smithable:speech";
 const write = { "content-type": "application/json" };
 
-async function fakeSpeech(page, { denyStorage = false, allowCall = false } = {}) {
+export async function fakeSpeech(page, { denyStorage = false, allowCall = false } = {}) {
   await page.addInitScript(
     ({ denyStorage, allowCall, key, settings }) => {
       if (self !== top) return;

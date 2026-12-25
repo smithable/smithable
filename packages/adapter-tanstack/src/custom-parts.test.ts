@@ -45,6 +45,57 @@ test("a page and a section of your own: a generated route around a component cre
   expect(file("src/generated/custom.ts")?.zone).toBe("generated");
 });
 
+test("a section of your own with a load file gets its records from the page's server function", () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Loans }
+models:
+  Rate: { fields: { percent: decimal! } }
+  Post: { fields: { title: string! } }
+pages:
+  home:
+    route: /
+    landing:
+      hero:
+      repayment: { custom: RepaymentChart }
+      map: { custom: BranchMap }
+      again: { custom: RepaymentChart }
+      news: { records: Post }
+`,
+  }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: none\npublic: { pages: [home], read: [Post] }\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  const route = (sectionLoads: string[]) =>
+    generateApp(ir, { smithableVersion: "0.0.0", auth, sectionLoads }).find(
+      (f) => f.path === "src/routes/index.tsx",
+    )?.content ?? "";
+  const loaded = route(["RepaymentChart"]);
+  expect(loaded).toContain(
+    'import { load as loadRepaymentChart } from "#/custom/sections/RepaymentChart.load.server";',
+  );
+  // As the viewer, in the one server function; each section's own, and none when it is refused.
+  for (const name of ["repayment", "again"]) {
+    expect(loaded).toContain(
+      `    "${name}": await asCaller(viewer, async (caller) => ({ data: await loadRepaymentChart(caller) })).catch(unlessRefused),`,
+    );
+    expect(loaded).toContain(`{data["${name}"] && (`);
+    expect(loaded).toContain(`data={data["${name}"].data}`);
+  }
+  expect(loaded.match(/createServerFn\(\)/g)).toHaveLength(1);
+  expect(loaded).toContain(
+    '<BranchMap\n          name="map"\n          texts="pages.home.map"\n        />',
+  );
+  // Without the file the route is as before, and a file no section has is not asked for.
+  expect(route([])).not.toMatch(/asCaller|\.load\.server|data\["repayment"\]/);
+  expect(route(["Gone"])).toBe(route([]));
+});
+
 test("a dashboard page can be customized from the generated source or a hand-edited route", () => {
   const ir = validateSpec({
     path: "smithable.yml",
