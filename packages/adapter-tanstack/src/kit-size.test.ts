@@ -153,7 +153,7 @@ const LINES: Record<string, number> = {
   "testing.ts": 22,
   "time-text.ts": 163,
   "together.server.ts": 130,
-  "tools.ts": 33,
+  "tools.ts": 94,
   "trace.server.ts": 166,
   "turning.ts": 279,
   "unused-samples.ts": 95,
