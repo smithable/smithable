@@ -124,13 +124,12 @@ test("the expected hero is read from the trial's own UX file, not from its name"
     const set = steps.filter((s) => s.op === "setSectionLook" && s.args.key === "layout");
     return set.length ? [{ name, layout: set.at(-1).args.value, read: heroLayout(files) }] : [];
   });
-  // Not the starter's own layout, cover: asking for it changes nothing, so it is no trial.
-  expect(asked.some((t) => t.layout === "inset")).toBe(true);
+  expect(asked.some((t) => t.layout === "cover")).toBe(true);
   expect(asked.some((t) => t.layout === "photo")).toBe(true);
   for (const { layout, read } of asked) expect(read).toBe(layout);
   const control = trials.find((t) => t.steps.length === 0);
-  // The starter's own file says cover, and no operation changes it.
-  expect(heroLayout(control.files)).toBe("cover");
+  // The starter's own file says inset, and no operation changes it.
+  expect(heroLayout(control.files)).toBe("inset");
 });
 
 test("a case claims the port before it writes or generates, and stops its server whatever happens", async () => {
