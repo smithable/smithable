@@ -115,10 +115,12 @@ export function SelectionBar({
                     try {
                       const r = await a.run(values);
                       setMessage(`${a.label}: ${counted(r.changed, r.skipped, w.changedVerb)}`);
-                      await onDone();
                     } catch (error) {
-                      setFailure(words(error));
+                      // What was typed stays in the action's form, and the refusal is said there.
+                      if (a.ask) throw new Error(words(error));
+                      return setFailure(words(error));
                     }
+                    await onDone().catch((error) => setFailure(words(error)));
                   }}
                 />
               ))}

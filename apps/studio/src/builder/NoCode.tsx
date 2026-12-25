@@ -4,7 +4,7 @@
 // place are made as changes.
 import { formatFormula, humanize, kebab, type ModelIR } from "@smithable/core";
 import { describeChange } from "@smithable/index";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { Project } from "../api";
 import type { Spec } from "../engine";
 import { OnLatest, useLatest } from "../open-latest";
@@ -17,7 +17,6 @@ import {
 } from "../preview";
 import { keptPage } from "../shared";
 import { Button, Panel, Tabs } from "../ui";
-import { ActionPicture } from "./ActionPicture";
 import { AddEntryForm } from "./AddEntryForm";
 import type { Run } from "./ChangeForms";
 import { CodeFiles, ImportRecords, OwnCode } from "./EntryTools";
@@ -35,6 +34,21 @@ import { TimerForm } from "./TimerForm";
 import { UxSource } from "./UxSource";
 import { WhoCan } from "./WhoCan";
 import { Wizard, type WizardKind } from "./Wizard";
+
+// The picture's drawing libraries stay out of Studio's first file.
+const ActionPicture = lazy(() =>
+  import("./ActionPicture").then((m) => ({ default: m.ActionPicture })),
+);
+
+// As tall as the picture, its caption and its box, so nothing under it moves when it is drawn.
+const pictureWaiting = (
+  <div className="space-y-1">
+    <p className="invisible text-xs">
+      What it takes, reads, writes and may send, as its contract says. A name opens it.
+    </p>
+    <div className="h-64 rounded border border-line p-3 text-sm text-quiet">Reading…</div>
+  </div>
+);
 
 export type SubView = "behavior" | "layout" | "who" | "content";
 const SUB_VIEWS: SubView[] = ["behavior", "layout", "who", "content"];
@@ -433,6 +447,7 @@ export function NoCode({
                   files={project.files}
                   run={run}
                   ir={spec.ir}
+                  samples={project.samples ?? {}}
                   hosted={project.hosted}
                   open={opened}
                   scope={`${project.name}/1`}
@@ -517,14 +532,16 @@ export function NoCode({
                     if (area === "actions" && spec.ir && custom?.custom)
                       return (
                         <div className="space-y-3">
-                          <ActionPicture
-                            ir={spec.ir}
-                            action={name}
-                            onOpen={(concept) => {
-                              const at = entryOf(concept);
-                              if (at) jumpTo(at);
-                            }}
-                          />
+                          <Suspense fallback={pictureWaiting}>
+                            <ActionPicture
+                              ir={spec.ir}
+                              action={name}
+                              onOpen={(concept) => {
+                                const at = entryOf(concept);
+                                if (at) jumpTo(at);
+                              }}
+                            />
+                          </Suspense>
                           <ExamplesTable examples={custom.examples ?? []} />
                           <CodeFiles
                             files={codeOf(`action:${name}`, "actions")}

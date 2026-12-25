@@ -20,13 +20,14 @@ built with it; the judgment is §4, later.
 ## 2. The rules
 
 Each is deterministic, read on the whole spec once the sections parse without errors
-(`packages/core/src/advice.ts`), and names the operation it proposes:
+(`packages/core/src/advice.ts`), and names the operation it proposes, where there is one:
 
 | Code | When | Does |
 |---|---|---|
 | `list-back` | a model refers to another exactly once and the other has no list back | `addField <Model> <plural> <Other>[]` |
 | `filters-possible` | a crud page of a model with a choice field has no `filters`, and no other list of that model has them (a `mine` or favorites page is passed over) | `setFilters <page> <choices>` |
 | `trash-together` | a model with a trash is required by one without, so the first cannot go to the trash | `setTrash <Other> true` |
+| `lock-not-lines` | a model with a field `locked` by a condition sums (`SUM`) a list whose records may still be added, changed or deleted; not when the list's model locks what is summed and its `capacity` closes adding, moving and deleting | nothing: no operation locks a record's lines, so it only says what the lock does not reach |
 
 Candidates for the next round, when a tester's app shows the need: a model with personal data
 read by a role that need not; a page the kit cannot show well on a phone; a required field a

@@ -74,6 +74,7 @@ import {
   requiredButEmpty,
   requiredElsewhere,
   rolesTaken,
+  samplesWithout,
 } from "./op-data.js";
 import { AUTH, CONTENT, editedPart, lastValidSpec, projectFiles, SPEC, UX } from "./op-files.js";
 import type { OpFlags } from "./op-flags.js";
@@ -86,6 +87,7 @@ import { projectRevision, sourceDigests } from "./project-revision.js";
 import { ProjectWrites } from "./project-writes.js";
 import { RULE_BASELINE, recordRules } from "./rules.js";
 import { runtimeContinues, runtimeMatches, runtimePreflight } from "./runtime-preflight.js";
+import { migrationsOf } from "./taken-back.js";
 import { themeTransaction } from "./theme-transaction.js";
 import { trashMayLose, trashStillNeeded } from "./trash-off.js";
 import { changeTree, type TreeChange } from "./tree-files.js";
@@ -445,9 +447,15 @@ export async function applyAndCheckpoint(
       ? projectRevision(dir)
       : undefined;
   const names = namesIn(result.effects);
+  // Of the records and of the samples, both said at once. A plan brings its own samples with it.
   const required =
-    requiredButEmpty(dir, before, after, result.effects) ??
-    requiredMisfits(dir, before, after, names);
+    [
+      requiredButEmpty(dir, before, after, result.effects) ??
+        requiredMisfits(dir, before, after, names),
+      plan ? undefined : samplesWithout(dir, before, after, result.effects),
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined;
   // A required field over empty values is a consequence too, still refused (§4).
   if (required) v.consequences.push({ about: "records", says: required, undo: "full" });
   // Records already outside a field's narrowed bounds (T758): said with the change, not refused;
@@ -861,6 +869,9 @@ export async function applyAndCheckpoint(
       models,
       converts: conversions(before, after, names),
       fill: [...conversionFills(before, after, names), ...requiredFills(before, after, names)],
+      ...(plan?.recorded.op === "undo"
+        ? { takesBack: migrationsOf(dir, String(plan.recorded.args.change)) }
+        : {}),
       apply: true,
     } as MigrationPlan;
     const code = await generate(dir, io, {

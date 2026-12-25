@@ -585,6 +585,7 @@ ${
   trash
     ? `      <TrashNotice
         model=${attr(model.name)}
+        ui={${n.ui}}
         onUndo={async (id) => {
           await ${trashNames(model).restore}({ data: [id] });
           await router.invalidate();

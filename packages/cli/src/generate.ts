@@ -40,6 +40,7 @@ import { stepsFor } from "./project-worker.js";
 import type { ProjectWrites } from "./project-writes.js";
 import { REPEATED_MIGRATIONS } from "./repeated-migrations.js";
 import { treeText } from "./secrets.js";
+import { sayTakenBack } from "./taken-back.js";
 import { valueSql } from "./tool-steps.js";
 import { changeTree, type TreeChange, writeTreeFile } from "./tree-files.js";
 import { loadSpec } from "./validate.js";
@@ -112,8 +113,12 @@ export interface MigrationPlan {
   converts?: ColumnConversion[];
   /** The kinds of record after the change, for a trash that goes (trash-off.ts). */
   kinds?: Record<string, string[]>;
+  /** An undo's: the migrations of the change it takes back (taken-back.ts). */
+  takesBack?: string[];
   /** Apply the migration to the dev database now. */
   apply: boolean;
+  /** Run a change and its undo as well, which are else not run: a trial on real records. */
+  trial?: boolean;
   /** Set by the tools: the migration was applied to the dev database, or applying it failed. */
   outcome?: "applied" | "failed";
   /**
@@ -168,6 +173,7 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
     auth,
     ...(plugins?.length ? { plugins } : {}),
     customPages: customPages(dir),
+    sectionLoads: sectionLoads(dir),
     cardFiles: cardFiles(dir, content ?? {}),
     ...(content ? { content: taggedContent(dir, content) } : {}),
     ...(ux ? { ux } : {}),
@@ -492,6 +498,7 @@ export async function runTools(
           return 1;
         }
       }
+      sayTakenBack(dir, known, migration?.takesBack);
     } finally {
       finish?.();
     }
@@ -506,22 +513,34 @@ export async function runTools(
   }
   lap("route generator");
   if (schema && migration?.apply) {
-    // Here, or (undefined) by the app's own database module, in a process of its own.
-    let applied = await steps.applyMigrations();
-    if (applied === undefined) {
-      applied = run(["exec", "tsx", "src/db/index.ts"]);
-      // The app's own startup ran them in a process of its own: success only once a read-only
-      // look says every journal entry is in the database; not known is not a success.
-      if (applied && (await steps.verifyMigrations()) !== true) {
-        io.err("Could not confirm that every migration was applied; the change is stopped.\n");
-        applied = false;
-      }
-    }
+    const applied = await applyPending(dir, io, steps, migration);
     migration.outcome = applied ? "applied" : "failed";
     if (!applied) return 1;
     lap("migration");
   }
   return 0;
+}
+
+/** Brings the dev database up to date with the project's migrations. */
+export async function applyPending(
+  dir: string,
+  io: Io,
+  steps = stepsFor(dir, io),
+  migration?: MigrationPlan,
+): Promise<boolean> {
+  // Here, or (undefined) by the app's own database module, in a process of its own.
+  const applied = await steps.applyMigrations(migration);
+  if (applied !== undefined) return applied;
+  const [command, args] = tool(dir, "tsx", ["src/db/index.ts"]);
+  if (exec(command, args, dir) !== 0) {
+    io.err("`pnpm exec tsx src/db/index.ts` failed.\n");
+    return false;
+  }
+  // The app's own startup ran them in a process of its own: success only once a read-only
+  // look says every journal entry is in the database; not known is not a success.
+  if ((await steps.verifyMigrations()) === true) return true;
+  io.err("Could not confirm that every migration was applied; the change is stopped.\n");
+  return false;
 }
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -788,12 +807,19 @@ export function hashFile(path: string): string {
   return hash(readFileSync(path, "utf8"));
 }
 
-/** Pages with their own component in src/custom/pages/<page>.tsx. */
-export function customPages(dir: string): string[] {
-  const pages = join(dir, "src", "custom", "pages");
-  if (!existsSync(pages)) return [];
-  return readdirSync(pages)
-    .filter((f) => f.endsWith(".tsx"))
-    .map((f) => f.slice(0, -4))
+/** The names of the files in a folder of src/custom/ that end so, without the end. */
+function customNames(dir: string, folder: string, end: string): string[] {
+  const at = join(dir, "src", "custom", folder);
+  if (!existsSync(at)) return [];
+  return readdirSync(at)
+    .filter((f) => f.endsWith(end))
+    .map((f) => f.slice(0, -end.length))
     .sort();
 }
+
+/** Pages with their own component in src/custom/pages/<page>.tsx. */
+export const customPages = (dir: string): string[] => customNames(dir, "pages", ".tsx");
+
+/** Sections of the project's own that load records: src/custom/sections/<Component>.load.server.ts. */
+export const sectionLoads = (dir: string): string[] =>
+  customNames(dir, "sections", ".load.server.ts");

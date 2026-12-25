@@ -5824,6 +5824,76 @@ async function restaurantFlow(base) {
   }
 }
 
+/** What the status starter's own section says of a service, in the page's HTML. */
+const UPTIME = /aria-label="Payments: \d+\.\d\d% up over the last 90 days"/;
+
+/**
+ * A section of the project's own whose load reads what the viewer may not (T5450): the page's first
+ * HTML leaves it out and keeps the rest, and someone who may read it has it. The status starter's
+ * Uptime reads the incidents, taken from visitors here and given back.
+ */
+async function refusedSectionFlow(dir, base) {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const html = async (cookie) => {
+    const answer = await fetch(`${base}/`, cookie ? { headers: { cookie } } : {});
+    const text = await answer.text();
+    if (answer.status !== 200) throw new Error(`the page answers ${answer.status}`);
+    return text;
+  };
+  // The dev server takes in the changed rule a moment after the operation.
+  const until = async (what, met) => {
+    let text = "";
+    for (let i = 0; i < 60 * P; i++) {
+      text = await html().catch((error) => String(error));
+      if (met(text)) return text;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    throw new Error(`${what}: ${text.replace(/\s+/g, " ").slice(0, 200)}`);
+  };
+  let closed = false;
+  try {
+    const op = smithable(
+      ...[dir, "op", "setPublic", "--read", "Component,IncidentUpdate,Maintenance"],
+      ...["--pages", "home", "--yes"],
+    );
+    if (op.code !== 0) throw new Error(op.out);
+    closed = true;
+    // The rest of the page, so that an error while the rule is taken in is not read as an answer.
+    const visitor = await until(
+      "a visitor does not get the page without the section",
+      (text) =>
+        text.includes('data-section="services"') && text.includes("Payments") && !UPTIME.test(text),
+    );
+    if (visitor.includes('data-section="uptime"'))
+      throw new Error("the section is there, without its records");
+    await open(page, `${base}/`);
+    await page
+      .locator('[data-section="services"]')
+      .getByText("Payments", { exact: true })
+      .waitFor();
+    if (await page.locator('[data-section="uptime"]').count())
+      throw new Error("the section comes back in the browser");
+    await signInAs(page, base, "staff");
+    const cookies = await page.context().cookies();
+    const staff = await html(cookies.map((c) => `${c.name}=${c.value}`).join("; "));
+    if (!UPTIME.test(staff)) throw new Error("staff, who may read the incidents, do not have it");
+    const back = smithable(dir, "undo", "--yes");
+    if (back.code !== 0) throw new Error(back.out);
+    closed = false;
+    await until("the visitor does not have it back", (text) => UPTIME.test(text));
+    console.log(
+      "  ✓ a section of the project's own whose load reads what a visitor may not is left out of the page's first HTML, the rest shown; staff have it",
+    );
+  } catch (error) {
+    console.log(`  ✗ a refused section: ${error.message.split("\n")[0]}`);
+    failures.push("refused section");
+  } finally {
+    if (closed) smithable(dir, "undo", "--yes");
+    await browser.close();
+  }
+}
+
 /**
  * The status starter: a visitor sees the services with their state, the recent incidents and
  * the history, without signing in; staff resolve an incident with its action, and the public
@@ -5872,6 +5942,8 @@ async function statusFlow(base) {
     const plain = await (await fetch(`${base}/`)).text();
     for (const said of [since, upgrade])
       if (!plain.includes(said)) throw new Error(`the server's status page does not say ${said}`);
+    // The starter's own section too: its load file's records are in the page's first HTML (T5450).
+    if (!UPTIME.test(plain)) throw new Error("the server's status page has no 90 days of uptime");
     await away.close();
     console.log(
       "  ✓ browser: an open incident says since when and planned maintenance from when to when, in the app's time zone, to a visitor in New York",
@@ -13636,6 +13708,7 @@ test("the session cookie's name and attributes", async () => {
         await checkSignInButtons(browser, dir, base, { P }).finally(() => browser.close());
       }
       if (example === "status") await statusFlow(base);
+      if (example === "status") await refusedSectionFlow(dir, base);
       if (example === "status") await sessionFlow(base);
       if (receiver) await callFlow(dir, base, receiver);
       if (receiver) await incomingFlow(dir, base);
@@ -13722,6 +13795,12 @@ test("the session cookie's name and attributes", async () => {
         },
       );
 
+    if (example === "crm")
+      step(
+        "a field, a kind of record, a trash and a type taken away and undone before they are published: the published app keeps every value",
+        () => undoneBeforePublished(dir),
+      );
+
     if (example === "status") await analyticsFlow(dir, port);
     step("regenerating changes nothing", () => {
       const out = run("node", [cli, "generate", dir], repo);
@@ -13745,6 +13824,60 @@ test("the session cookie's name and attributes", async () => {
     }
     // Continue with the next example.
   }
+}
+
+/** Every record of a database but the list of its migrations, whatever the order of its columns. */
+function allRecords(dir, file) {
+  const code = `const db=new(require("better-sqlite3"))(${JSON.stringify(file)});
+    const tables=db.prepare("select name from sqlite_master where type='table' and name not like 'sqlite_%' and name<>'__drizzle_migrations' order by name").pluck().all();
+    console.log(JSON.stringify(tables.map(t=>[t,db.prepare('select * from "'+t+'" order by rowid').all().map(r=>Object.entries(r).sort(([a],[b])=>a<b?-1:1))])))`;
+  return run("node", ["-e", code], dir).trim();
+}
+
+/**
+ * Changes that take values away, each undone at once, against a published app that had none of them
+ * (its database is a copy of the project's): its next start runs none of the pairs and every record
+ * is as it was, in the project too. The project is left as it was found.
+ */
+function undoneBeforePublished(dir) {
+  const ok = (result) => {
+    if (result.code !== 0) throw new Error(result.out);
+  };
+  const live = mkdtempSync(join(tmpdir(), "smithable-live-"));
+  const own = "data/db/app.db";
+  const published = join(live, "db/app.db");
+  try {
+    writeFileSync(join(live, "keepsakes.csv"), "Title,Place\nA ring,Box\nA letter,3\n");
+    const without = readFileSync(join(dir, "smithable.yml"), "utf8");
+    ok(smithable(dir, "op", "addModel", "Keepsake", "title=string!", "place=string"));
+    ok(smithable(dir, "op", "importRecords", "Keepsake", "--from", join(live, "keepsakes.csv")));
+    const code = `const db=new(require("better-sqlite3"))(${JSON.stringify(own)});
+      db.exec("update customers set notes='kept'");
+      db.exec("update keepsakes set title=title||'!'");
+      db.exec("insert into customers (name, created_at, updated_at, deleted_at) values ('In the trash', unixepoch(), unixepoch(), unixepoch())");
+      db.exec("vacuum into '${published}'")`;
+    mkdirSync(join(live, "db"));
+    run("node", ["-e", code], dir);
+    const [before, mine] = [allRecords(dir, published), allRecords(dir, own)];
+    for (const change of [
+      ["removeField", "Customer", "notes"],
+      ["editSpec", without],
+      ["setTrash", "Customer", "false"],
+      ["changeField", "Keepsake", "place", "int"],
+    ]) {
+      ok(smithable(dir, "op", ...change, "--yes"));
+      if (allRecords(dir, own) === mine) throw new Error(`${change[0]} took nothing away`);
+      ok(smithable(dir, "undo", "--yes"));
+      if (allRecords(dir, own) !== mine)
+        throw new Error(`the project's records changed: ${change[0]}`);
+    }
+    run("pnpm", ["exec", "tsx", "src/db/index.ts"], dir, { DATA_DIR: live });
+    if (allRecords(dir, published) !== before)
+      throw new Error("the published app's records changed");
+  } finally {
+    rmSync(live, { recursive: true, force: true });
+  }
+  for (const _ of ["the import", "the model"]) ok(smithable(dir, "undo", "--yes"));
 }
 
 /**

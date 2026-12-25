@@ -89,7 +89,7 @@ const TASKS = [
     id: "email-required",
     prompt: "The customer email should be required.",
     ops: [["changeField", "Customer", "email", "email!", "unique"]],
-    check: async ({ db }) => db.notNull("customers", "email"),
+    check: async ({ db }) => db.required("customers", "email"),
   },
   {
     id: "orders",
@@ -225,8 +225,12 @@ function database(dir) {
   return {
     tables: () => q("select name from sqlite_master where type='table'").map((t) => t.name),
     columns: (t) => q(`select name from pragma_table_info('${t}')`).map((c) => c.name),
-    notNull: (t, c) =>
-      q(`select "notnull" n from pragma_table_info('${t}') where name='${c}'`)[0]?.n === 1,
+    // By the app's schema, which its forms and server go by: the database's own column may be
+    // looser, so that a published app with records without a value still starts.
+    required: (t, c) =>
+      new RegExp(
+        `sqliteTable\\(\\s*"${t}"(?:(?!sqliteTable\\()[^])*?\\n\\s*${c}: \\w+\\((?:[^\\n]|\\n\\s*(?=\\.))*?\\.notNull\\(\\)`,
+      ).test(readFileSync(join(dir, "src/db/schema.ts"), "utf8")),
     references: (t, target) =>
       q(`select "table" t from pragma_foreign_key_list('${t}')`).some((r) => r.t === target),
     exists: (t, id) => q(`select id from ${t} where id = ${Number(id)}`).length === 1,

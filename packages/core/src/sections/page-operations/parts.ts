@@ -340,7 +340,7 @@ const setOrder: Operation<{
         type: ["string", "object"],
         additionalProperties: { type: ["string", "array"], items: { type: "string" } },
         description:
-          'When orders are taken, in the app\'s time zone, e.g. "mon-thu 11:00-20:00, fri-sat 11:00-22:00"; a day not named is closed; none takes orders always.',
+          'When orders are taken, in the app\'s time zone, e.g. "mon-thu 11:00-20:00, fri-sat 11:00-22:00"; a day with a gap has two spans, "fri 11:00-14:00 17:00-22:00"; a day not named is closed; none takes orders always.',
       },
       lead: {
         type: "integer",

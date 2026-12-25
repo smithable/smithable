@@ -5,12 +5,18 @@ import {
   type AuthIR,
   convertsField,
   type Effect,
+  type FieldIR,
+  isUpload,
   type SpecIR,
   storageOf,
+  storesFiles,
+  USER_MODEL,
+  validateSamples,
   YamlEditor,
 } from "@smithable/core";
-import { misfits, saysMisfits } from "./convert-fields.js";
+import { fieldBefore, misfits, saysMisfits } from "./convert-fields.js";
 import { countOutside, countValue, countValues, roleHolders } from "./database.js";
+import { followedSamples, lacks, sampleRows, sampleText } from "./op-samples.js";
 import { treeText } from "./secrets.js";
 import { trashImpact } from "./trash-off.js";
 
@@ -196,11 +202,82 @@ export function requiredElsewhere(before: SpecIR, after: SpecIR, effects: Effect
         const same = old.fields.find((f) => f.name === field.name);
         return !renamed.includes(field.name) && (!same || storageOf(same) !== storageOf(field));
       })
-      .map(
-        ({ name }) =>
-          `${model.name}.${name} is required and has no default. If a published app already has ${plural(model.name).toLowerCase()}, they have no value for it, and the new version does not start: give it a default or make it optional (without "!") then.`,
-      );
+      .map(({ name, defaultFormula, defaultMe }) => {
+        const late = defaultFormula || defaultMe;
+        const why = late
+          ? "and its default, worked out as a record is made, does not reach the records already there"
+          : "and has no default";
+        return `${model.name}.${name} is required ${why}. If a published app already has ${plural(model.name).toLowerCase()}, they have no value for it, and the new version does not start: give it a ${late ? "fixed " : ""}default or make it optional (without "!") then.`;
+      });
   });
+}
+
+/**
+ * Stops a field that comes to need a value (made required, new and required, or without its default)
+ * while the sample records would be without one, as the app could then not be generated. It asks
+ * the samples as the change leaves them, and names their file and how to say what they get.
+ */
+export function samplesWithout(
+  dir: string,
+  before: SpecIR,
+  after: SpecIR,
+  effects: Effect[],
+): string | undefined {
+  const files = followedSamples(dir, effects);
+  const textOf = (model: string) =>
+    files.get(model) ?? (files.has(model) ? null : sampleText(dir, model));
+  const names = namesIn(effects);
+  for (const model of after.models) {
+    const given = (field: FieldIR) =>
+      effects.some(
+        (e) =>
+          e.kind === "change-field" &&
+          e.samples !== undefined &&
+          e.model === model.name &&
+          e.field === field.name,
+      );
+    const asked = model.fields.filter((field) => {
+      if (given(field)) return true;
+      if (!field.required || field.default !== undefined || storageOf(field) === "none")
+        return false;
+      const { was } = fieldBefore(before, names, model.name, field.name);
+      return !was?.required || was.default !== undefined;
+    });
+    const file = `samples/${model.name}.yml`;
+    const rows = asked.length ? sampleRows(textOf(model.name)) : [];
+    for (const field of asked) {
+      const empty = rows.filter(
+        // `owner: Maja` names the record's sample user, whose the owner's field then is.
+        (row) => lacks(row, field.name) && !(model.ownedBy === field.name && !lacks(row, "owner")),
+      ).length;
+      if (empty) {
+        const start = `${empty} ${empty === 1 ? "record" : "records"} in ${file} ${empty === 1 ? "has" : "have"} no ${field.name}.`;
+        const person = field.type.kind === "relation" && field.type.model === USER_MODEL;
+        if (person || storesFiles(field))
+          return `${start} Sample records cannot have ${person ? "a person who signs in" : "a document or a sound"}, so leave ${field.name} optional (without "!").`;
+        if (isUpload(field) || (field.unique && empty > 1))
+          return `${start} Write ${empty === 1 ? "it" : "one for each"} in that file before making it required.`;
+        return `${start} Say what ${empty === 1 ? "it gets" : "they get"} when making it required: changeField ${model.name} ${field.name} ... --samples <value>.`;
+      }
+      if (!given(field)) continue;
+      if (field.unique) {
+        const values = rows.map((row) => String((row as Record<string, unknown>)[field.name]));
+        if (new Set(values).size < values.length)
+          return `No two records may have the same ${field.name}, and the samples in ${file} would. Write one for each in that file before making it required.`;
+      }
+      if (field.type.kind !== "relation") continue;
+      // Another record is named by its title or its number, which only the samples can tell.
+      const all = after.models.flatMap(({ name }) => {
+        const text = textOf(name);
+        return text === null ? [] : [{ path: `samples/${name}.yml`, text }];
+      });
+      const wrong = validateSamples(all, after).diagnostics.find(
+        (d) => d.file === file && d.code === "unknown-record",
+      );
+      if (wrong) return `The sample records cannot get that ${field.name}: ${wrong.message}`;
+    }
+  }
+  return undefined;
 }
 
 /**
