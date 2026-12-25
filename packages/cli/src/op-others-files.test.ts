@@ -1,9 +1,8 @@
 // What someone else writes in the project while an operation runs: a failure keeps it on a ref
 // the message names, and a success leaves it out of the operation's commit.
-import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import type { GenerateFlags } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
 import { runOperation } from "./op.js";
@@ -176,45 +175,53 @@ test("a Git lock left behind is named, by the change it lets through and by the 
   expect(status()).toEqual([]);
 });
 
-test.skipIf(process.platform === "win32")(
-  "a Git lock that is gone within a second is waited for, and nothing is said",
-  async () => {
-    during.run = () => {
-      write(LOCK, "");
-      spawn("sh", ["-c", 'sleep 0.3; rm "$0"', join(dir, LOCK)], { stdio: "ignore" });
-      return 0;
-    };
-    const io = captureIo();
-    expect(await addPhone(io), io.stderr).toBe(0);
-    expect(io.stderr).toBe("");
-    expect(status()).toEqual([]);
-  },
-);
+/**
+ * The change meets Git's lock, and its holder does `then` and lets go while the change waits to try
+ * again: at that moment, whatever the machine's speed, with the clock standing still.
+ */
+function heldUntilWaitedFor(then: () => void = () => {}) {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const wait = vi.spyOn(Atomics, "wait").mockImplementation(() => {
+    rmSync(join(dir, LOCK));
+    then();
+    return "timed-out";
+  });
+  onTestFinished(() => {
+    wait.mockRestore();
+    vi.useRealTimers();
+  });
+  during.run = () => {
+    write(LOCK, "");
+    return 0;
+  };
+  return wait;
+}
 
-test.skipIf(process.platform === "win32")(
-  "what the holder of the Git lock staged meanwhile stays staged",
-  async () => {
-    during.run = () => {
-      write(LOCK, "");
-      // As Git does: the new index is written beside the old one, and takes its place at the end.
-      const stage = `sleep 0.3
-        cp .git/index .git/theirs
-        blob=$(echo "staged meanwhile" | git hash-object -w --stdin)
-        GIT_INDEX_FILE=.git/theirs git update-index --cacheinfo "100644,$blob,smithable.yml"
-        mv .git/theirs .git/index
-        rm .git/index.lock`;
-      spawn("sh", ["-c", stage], { cwd: dir, stdio: "ignore" });
-      return 0;
-    };
-    const io = captureIo();
-    expect(await addPhone(io), io.stderr).toBe(0);
-    expect(io.stderr).toBe("");
-    expect(out("show", ":smithable.yml")).toBe("staged meanwhile");
-    expect(out("show", "HEAD:smithable.yml")).toContain("phone");
-    // The other files of the change did follow.
-    expect(status()).toEqual(["MM smithable.yml"]);
-  },
-);
+test("a Git lock that is gone within a second is waited for, and nothing is said", async () => {
+  const wait = heldUntilWaitedFor();
+  const io = captureIo();
+  expect(await addPhone(io), io.stderr).toBe(0);
+  expect(io.stderr).toBe("");
+  expect(wait).toHaveBeenCalledTimes(1);
+  expect(status()).toEqual([]);
+});
+
+test("what the holder of the Git lock staged meanwhile stays staged", async () => {
+  const wait = heldUntilWaitedFor(() => {
+    write("theirs", "staged meanwhile\n");
+    const blob = out("hash-object", "-w", "theirs");
+    rmSync(join(dir, "theirs"));
+    git(dir, ["update-index", "--cacheinfo", `100644,${blob},smithable.yml`]);
+  });
+  const io = captureIo();
+  expect(await addPhone(io), io.stderr).toBe(0);
+  expect(io.stderr).toBe("");
+  expect(wait).toHaveBeenCalledTimes(1);
+  expect(out("show", ":smithable.yml")).toBe("staged meanwhile");
+  expect(out("show", "HEAD:smithable.yml")).toContain("phone");
+  // The other files of the change did follow.
+  expect(status()).toEqual(["MM smithable.yml"]);
+});
 
 test("killed between the commit and the index: the next change brings the index along", async () => {
   const base = out("rev-parse", "HEAD");
