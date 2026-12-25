@@ -5,10 +5,11 @@ import { type Diagnostic, hasErrors } from "./diagnostics.js";
 import type { SpecIR } from "./ir.js";
 import { applyPlugins, type PluginAdditions, type SpecPlugin } from "./plugin.js";
 import type { SpecSection } from "./section.js";
-import { actionsSection } from "./sections/actions.js";
+import { actionsSection, checkActionNames } from "./sections/actions.js";
 import { appSection } from "./sections/app.js";
 import { incomingSection } from "./sections/incoming.js";
 import { modelsSection } from "./sections/models.js";
+import { OWN_COLUMNS, ownFieldProblem } from "./sections/names.js";
 import { navigationSection, siteNavigationSection } from "./sections/navigation.js";
 import { outgoingSection } from "./sections/outgoing.js";
 import { pagesSection } from "./sections/pages.js";
@@ -144,6 +145,7 @@ export function validateSpec(file: SpecFile, options: ValidateOptions = {}): Val
   unfilled(ctx, parsed);
   triggersReachable(ctx, parsed);
   withPayments(ctx, parsed);
+  checkActionNames(ctx, parsed);
   ctx.checkReferences(options.roles ? [] : ["role"]);
 
   const ir = { specVersion: SPEC_VERSION, ...parsed, extensions } as SpecIR;
@@ -221,7 +223,17 @@ function withPayments(ctx: ParseContext, parsed: Partial<SpecIR>): void {
   for (const p of payments) {
     if (p.when !== "created") continue;
     const model = parsed.models?.find((m) => m.name === p.on);
-    if (model) model.heldByPayment = true;
+    if (model && !model.heldByPayment) {
+      model.heldByPayment = true;
+      // The column a held record has, known only now.
+      const taken = model.fields.map((f) => f.name);
+      for (const field of Object.keys(OWN_COLUMNS.heldByPayment).filter((f) => taken.includes(f)))
+        ctx.error(
+          ctx.at(`field:${model.name}.${field}`),
+          TAKEN_NAME,
+          ownFieldProblem(field, model, taken) as string,
+        );
+    }
     for (const i of parsed.incoming ?? [])
       if (i.create === p.on)
         ctx.warning(

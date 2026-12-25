@@ -122,10 +122,13 @@ export function requiredButEmpty(
   after: SpecIR,
   effects: Effect[],
 ): string | undefined {
-  // A renamed field is not new: look it up under its old name.
+  // A renamed field is not new: look it up under its old name. One that leaves its column behind
+  // (the app's own, core's names.ts) has no values yet, and is.
   const oldName = new Map(
     effects.flatMap((e) =>
-      e.kind === "rename-field" ? [[`${e.model}.${e.to}`, e.from] as const] : [],
+      e.kind === "rename-field" && e.storage !== "none"
+        ? [[`${e.model}.${e.to}`, e.from] as const]
+        : [],
     ),
   );
   for (const model of after.models) {

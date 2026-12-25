@@ -461,14 +461,14 @@ test("setFavorites and setContact add, change and remove a page's favorites and 
       ...files,
       spec: files.spec.replace(
         "\nmodels:\n",
-        "\nmodels:\n  Ask:\n    fields: { name: string!, email: email!, message: text! }\n",
+        "\nmodels:\n  Request:\n    fields: { name: string!, email: email!, message: text! }\n",
       ),
     },
     "setContact",
-    { page: "customers", keep: "Ask" },
+    { page: "customers", keep: "Request" },
   );
   if (!kept.ok) throw new Error(kept.message);
-  expect(kept.files.spec).toMatch(/contact: \{ keep: Ask \}|contact:\n {6}keep: Ask/);
+  expect(kept.files.spec).toMatch(/contact: \{ keep: Request \}|contact:\n {6}keep: Request/);
   // Not a user field; no such page.
   expect(apply("setContact", ["customers", "name"])).toMatchObject({ ok: false });
   expect(apply("setFavorites", ["nowhere"])).toMatchObject({ ok: false });
