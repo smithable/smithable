@@ -139,7 +139,7 @@ Without these, refusing `#/db` would only refuse useful code.
 | | When | |
 |---|---|---|
 | **Smith** (`smithable code`, Ask, Studio) | on the coder's copy, before anything reaches the project | Every file he changes ends on the surface, *whole*: what it used from before goes too. A refusal goes back to the coder once, with the lines above. The second time nothing is applied, and the person is told why. |
-| **An agent through MCP** | in `smithable_verify`, and before each operation | A use that is neither on the surface nor on the list fails the check `surface`, beside `typecheck`. No operation is made through MCP until it is gone. The agent's file is left as it is, since it wrote it itself. |
+| **An agent through MCP** | in `smithable_verify`, and before each operation | A use that is neither on the surface nor on the list fails the check `surface`, beside `typecheck`. No operation is made through MCP until it is gone, and `smithable_validate` warns, as `validate` does. The agent's file is left as it is, since it wrote it itself. |
 | **Publishing** | in the release review | The same failure stops the release, whoever wrote the file. The owner either changes it or says that the file is their own (§5). |
 | **A person's own edits** | `smithable validate`, `smithable verify` | `validate` warns; `verify` fails the check. Operations go on. |
 

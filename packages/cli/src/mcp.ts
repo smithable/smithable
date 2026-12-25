@@ -26,7 +26,7 @@ import { restore } from "./restore.js";
 import { projectIndex } from "./rules.js";
 import { childOptions } from "./secrets.js";
 import { undoLatest } from "./undo.js";
-import { loadSpec } from "./validate.js";
+import { loadSpec, validate } from "./validate.js";
 import { verify } from "./verify.js";
 import { VERSION } from "./version.js";
 
@@ -209,13 +209,10 @@ function tools(dir: string): Tool[] {
     },
     {
       name: "smithable_validate",
-      description: "Checks smithable.yml and its companion files, with the line of every problem.",
+      description:
+        "Checks what smithable validate checks: smithable.yml and its companion files, the code in src/custom/, the privacy page, and stored pictures and films, with the file and line of every problem. A valid app may still have warnings; while one says that code in src/custom/ uses what it may not, no operation is made.",
       inputSchema: noInput,
-      run: (_, io) => {
-        const { ir, path } = loadSpec(dir, io);
-        if (ir) io.out(`${path} is valid.`);
-        return ir ? 0 : 1;
-      },
+      run: (_, io) => validate(dir, io),
     },
     {
       name: "smithable_test",

@@ -1,5 +1,5 @@
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { checkOf, type Verification } from "@smithable/core";
@@ -7,6 +7,8 @@ import { expect, test } from "vitest";
 import { git } from "./git.js";
 import { mcpServer } from "./mcp.js";
 import { tempDir } from "./test-dir.js";
+import { captureIo } from "./test-io.js";
+import { validate } from "./validate.js";
 
 /** A project with a spec, an auth file and one commit, and a client connected to its server. */
 async function connected() {
@@ -92,4 +94,58 @@ test("smithable_verify gives the current revision's result, as text and structur
   expect(checkOf(dirty.structuredContent as unknown as Verification, "spec").reason).toBe(
     "uncommitted edits: nothing was verified",
   );
+});
+
+test("smithable_validate finds what smithable validate finds, with the same verdict", async () => {
+  const { dir, mcp } = await connected();
+  const put = (path: string, text: string) => {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  };
+  /** The tool's answer, once it is seen to be the command's own. */
+  const both = async () => {
+    const io = captureIo();
+    const code = validate(dir, io);
+    const result = await mcp.callTool({ name: "smithable_validate", arguments: {} });
+    const text = (result.content as { text: string }[])[0]?.text ?? "";
+    // The command writes its findings (stderr) before its verdict and advice (stdout).
+    expect(text).toBe(`${io.stderr}${io.stdout}`.trim());
+    expect(result.isError).toBe(code !== 0);
+    return { text, code };
+  };
+  expect(await both()).toMatchObject({ code: 0, text: expect.stringContaining("is valid") });
+
+  // Custom code outside the surface: a warning, though the next operation is refused.
+  put(".smithable/custom-code.json", '{ "outside": {} }\n');
+  put("src/custom/plan.ts", 'import { db } from "#/db";\nvoid db;\n');
+  const custom = await both();
+  expect(custom.code).toBe(0);
+  expect(custom.text).toMatch(/plan\.ts:1:1.*uses #\/db/);
+
+  // People sign in, and no page says what happens with their details.
+  put(
+    "smithable.auth.yml",
+    "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: shared\nroles:\n  admin: { description: The owner. }\n",
+  );
+  const privacy = await both();
+  expect(privacy.code).toBe(0);
+  expect(privacy.text).toContain("The app has no privacy page");
+
+  // A film placed by hand that breaks a rule fails both.
+  put(
+    "smithable.yml",
+    "smithable: 0.1\napp: { name: Shop }\nmodels:\n  Item: { fields: { name: string! } }\npages:\n  items: { crud: Item }\n  home: { route: /, landing: { hero: {} } }\n",
+  );
+  put(
+    "smithable.content.yml",
+    "smithableContent: 0.1\npages:\n  home:\n    hero:\n      title: Shop\n      image: { src: images/a.webp, alt: A shop, film: { src: images/a.mp4 } }\n",
+  );
+  put("public/images/a.webp", "a picture");
+  put("public/images/a.mp4", "not a film");
+  const film = await both();
+  expect(film.code).toBe(1);
+  expect(film.text).toContain("The film images/a.mp4 of home hero: Format: it is not an MP4 file");
+  expect(film.text).toContain("The app has no privacy page");
+  expect(film.text).toContain("uses #/db");
+  expect(film.text).not.toContain("is valid");
 });

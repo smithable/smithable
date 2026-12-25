@@ -506,10 +506,8 @@ export async function create(
   }
   // The kind of app the no-model reader settled, as the questions step and Studio take it; else
   // the starter that shares the most words. A model, when there is one, still picks below.
-  const focus =
-    privacy?.model.contentMode === "sample" && !options.websiteOwnerDescription
-      ? sampleSiteFocus(privacy.model.facts)
-      : undefined;
+  const siteModel = options.websiteOwnerDescription ? undefined : privacy?.model;
+  const focus = siteModel?.contentMode === "sample" ? sampleSiteFocus(siteModel.facts) : undefined;
   const purpose = focus?.action
     ? {
         book: "Visitors can ask about booking the service.",
@@ -518,8 +516,9 @@ export async function create(
         shop: "Visitors can browse products for sale.",
       }[focus.action.intent]
     : "";
-  const selection = focus
-    ? `A public website for a local business.${focus.offering?.subject ? ` Main ${focus.offering.kind}: ${focus.offering.subject}.` : ""} ${purpose}`
+  // A site is weighed by what it is for, never by its prompt text: that holds our own instructions.
+  const selection = siteModel
+    ? `A public website for a local business.${focus?.offering?.subject ? ` Main ${focus.offering.kind}: ${focus.offering.subject}.` : ""}${purpose ? ` ${purpose}` : ""}`
     : options.describe;
   let name = saved?.name ?? starter ?? (selection ? pickedStarter(selection) : "crm");
   if (starter === undefined && selection) name = starterFor(selection, name).name;
@@ -607,8 +606,7 @@ export async function create(
     if (asked.failure) io.err(`No questions were asked: ${asked.failure}\n`);
     if (asked.starter && starter === undefined) name = picked = asked.starter;
     // Who it is for weighed against a public starter, whoever picked it (T767).
-    if (starter === undefined)
-      name = starterFor(focus ? (selection ?? description) : description, name).name;
+    if (starter === undefined) name = starterFor(selection ?? description, name).name;
     let questions =
       website?.contentMode === "full"
         ? asked.questions

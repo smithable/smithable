@@ -6,6 +6,7 @@ import {
   type Depth,
   findOperation,
   type OperationResult,
+  operationsFor,
   SPEC_VERSION,
   THEME_AREAS,
   type ThemeArea,
@@ -27,7 +28,17 @@ import { runDev } from "./dev.js";
 import { affectedCommand, fixesCommand } from "./fixes.js";
 import { generateProject } from "./generate.js";
 import { uncommittedRefusal } from "./git.js";
-import { COMMANDS, commandHelp, help, operationHelp } from "./help.js";
+import {
+  COMMANDS,
+  commandHelp,
+  help,
+  OPTIONS,
+  operationHelp,
+  seeHelp,
+  unknownCommand,
+  unknownOperation,
+  unknownOption,
+} from "./help.js";
 import { hostedLevel } from "./hosted-level.js";
 import { inspect, test } from "./inspect.js";
 import { type Io, keepStdoutForProtocol, processIo } from "./io.js";
@@ -73,7 +84,8 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
   // Studio's token and the model key leave the environment before anything runs (secrets.ts).
   holdSecrets();
   // Or they come on standard input, never in the environment (a hosted workspace's start).
-  const fromStdin = argv.indexOf("--secrets-stdin");
+  // Not while a shell completes a line that holds the option: nothing comes, and it would wait.
+  const fromStdin = argv[0] === "__complete" ? -1 : argv.indexOf("--secrets-stdin");
   if (fromStdin >= 0) {
     argv = argv.filter((_, i) => i !== fromStdin);
     try {
@@ -106,8 +118,10 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
   }
   // The shells' completion asks here; the words may hold options this parser does not know.
   if (argv[0] === "__complete") {
-    const at = argv.lastIndexOf("--");
-    const words = argv.slice(argv.indexOf("--") + 1, at);
+    // `__complete -- <words> -- <current>`: the current word is the last, and may be "--" itself.
+    // A shell that leaves an empty one out ends with the separator.
+    const at = argv.length > 3 && argv.at(-2) === "--" ? argv.length - 2 : argv.lastIndexOf("--");
+    const words = argv.slice(2, at);
     io.out(
       complete(words, argv[at + 1] ?? "", process.cwd())
         .map((c) => `${c}\n`)
@@ -119,7 +133,16 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
   try {
     parsed = parse(argv);
   } catch (error) {
-    io.err(`${(error as Error).message}\n\n${help()}`);
+    const command = parseArgs({ ...CONFIG, args: argv, strict: false }).positionals[0];
+    const message = (error as Error).message;
+    const option = /^Unknown option '(-[^']+)'/.exec(message)?.[1];
+    io.err(
+      command !== undefined && !COMMANDS.some((c) => c.name === command)
+        ? unknownCommand(command)
+        : option
+          ? unknownOption(option, command)
+          : `${message}\n${seeHelp(command)}`,
+    );
     return 2;
   }
   const { values, positionals } = parsed;
@@ -132,6 +155,11 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
     io.out(help());
     return 0;
   }
+  const about = commandHelp(command);
+  if (about === undefined) {
+    io.err(unknownCommand(command));
+    return 2;
+  }
   if (values.help) {
     // An operation's help comes from its schema; a command's from the command table.
     if (command === "op" && args[0]) {
@@ -141,18 +169,13 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
       } catch {}
       const operation = findOperation(args[0], plugins);
       if (!operation) {
-        io.err(`Unknown operation "${args[0]}". Run "smithable op" for the list.\n`);
+        io.err(unknownOperation(args[0], operationsFor(plugins)));
         return 2;
       }
       io.out(operationHelp(operation));
       return 0;
     }
-    const text = commandHelp(command);
-    if (text === undefined) {
-      io.err(`Unknown command: ${command}\n\n${help()}`);
-      return 2;
-    }
-    io.out(text);
+    io.out(about);
     return 0;
   }
   if (command === "completion") {
@@ -262,7 +285,11 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
   if (command === "affected")
     return affectedCommand(values.dir ?? ".", io, args[0], values.json === true);
   if (command === "fixes") return fixesCommand(io, values.json === true);
-  if (command === "undo")
+  if (command === "undo") {
+    if (args[0] && values.change) {
+      io.err("undo takes a change's number or --change <id>, not both.\n");
+      return 2;
+    }
     return args[0]
       ? undoNumbers(values.dir ?? ".", io, args[0], {
           check: values.check === true,
@@ -277,6 +304,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
             check: values.check === true,
             yes: values.yes === true,
           });
+  }
   if (command === "redo")
     return redo(values.dir ?? ".", io, {
       yes: values.yes === true,
@@ -326,8 +354,11 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
       ...(values.words !== undefined ? { words: values.words } : {}),
       ...(values.ai !== undefined ? { ai: values.ai } : {}),
     });
-  if (command === "media" && args[0] === "in-use")
-    return mediaInUseCommand(args[1] ?? values.dir ?? ".", io);
+  if (command === "media") {
+    if (args[0] === "in-use") return mediaInUseCommand(args[1] ?? values.dir ?? ".", io);
+    io.err("media takes in-use: smithable media in-use --json [<dir>]\n");
+    return 2;
+  }
   if (command === "themes") return themes(args[0] ?? values.dir ?? ".", io);
   if (command === "theme" && args[0] === "revision") {
     io.out(`${projectRevision(values.dir ?? ".")}\n`);
@@ -357,7 +388,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
   // content alone takes two: the description, then the directory.
   if (args.length > (command === "content" ? 2 : 1)) {
     io.err(
-      `${command === "content" ? "content takes a description and a directory" : `${command} takes at most one path`}.\n\n${help()}`,
+      `${command === "content" ? "content takes a description and a directory" : `${command} takes at most one path`}.\n${seeHelp(command)}`,
     );
     return 2;
   }
@@ -687,7 +718,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         },
       );
     default:
-      io.err(`Unknown command: ${command}\n\n${help()}`);
+      io.err(unknownCommand(command));
       return 2;
   }
 }
@@ -696,97 +727,7 @@ const CONFIG = {
   allowPositionals: true,
   // parseArgs returns the positive key with false for a negated boolean.
   allowNegative: true,
-  options: {
-    help: { type: "boolean", short: "h" },
-    version: { type: "boolean", short: "v" },
-    force: { type: "boolean" },
-    "sample-data": { type: "boolean" },
-    name: { type: "string" },
-    admin: { type: "string" },
-    timezone: { type: "string" },
-    use: { type: "boolean" },
-    "with-pictures": { type: "boolean" },
-    pictures: { type: "boolean" },
-    plugins: { type: "boolean" },
-    own: { type: "boolean" },
-    back: { type: "boolean" },
-    "from-draft": { type: "boolean" },
-    restyle: { type: "string" },
-    style: { type: "string" },
-    open: { type: "boolean" },
-    starter: { type: "string" },
-    area: { type: "string" },
-    seed: { type: "string" },
-    describe: { type: "string" },
-    answers: { type: "string" },
-    plugin: { type: "string" },
-    level: { type: "string" },
-    security: { type: "boolean" },
-    target: { type: "string" },
-    to: { type: "string" },
-    from: { type: "string" },
-    content: { type: "string" },
-    "max-calls": { type: "string" },
-    "max-tokens": { type: "string" },
-    backup: { type: "string" },
-    continuous: { type: "boolean" },
-    at: { type: "string" },
-    data: { type: "string" },
-    "bring-back": { type: "string" },
-    "undo-changes": { type: "string" },
-    container: { type: "string" },
-    url: { type: "string" },
-    package: { type: "string" },
-    fingerprint: { type: "string" },
-    yes: { type: "boolean" },
-    part: { type: "boolean" },
-    build: { type: "boolean" },
-    setup: { type: "boolean" },
-    change: { type: "string" },
-    plan: { type: "string" },
-    check: { type: "boolean" },
-    dir: { type: "string" },
-    json: { type: "boolean" },
-    facts: { type: "boolean" },
-    bundle: { type: "boolean" },
-    generation: { type: "string" },
-    sha256: { type: "string" },
-    approve: { type: "string" },
-    "interpret-site-images": { type: "boolean" },
-    explain: { type: "boolean" },
-    write: { type: "boolean" },
-    implementation: { type: "boolean" },
-    port: { type: "string" },
-    project: { type: "string" },
-    out: { type: "string" },
-    format: { type: "string" },
-    language: { type: "string" },
-    as: { type: "string" },
-    states: { type: "boolean" },
-    /** The app the theme lab shows instead of making its own (the tests' app). */
-    app: { type: "string" },
-    host: { type: "string" },
-    "preview-url": { type: "string" },
-    insecure: { type: "boolean" },
-    replaceable: { type: "boolean" },
-    home: { type: "string" },
-    send: { type: "boolean" },
-    never: { type: "boolean" },
-    ask: { type: "boolean" },
-    live: { type: "boolean" },
-    fast: { type: "boolean" },
-    everything: { type: "boolean" },
-    for: { type: "string" },
-    verify: { type: "string" },
-    depth: { type: "string" },
-    kept: { type: "boolean" },
-    where: { type: "string" },
-    record: { type: "string" },
-    hash: { type: "string" },
-    revision: { type: "string" },
-    words: { type: "string" },
-    ai: { type: "string" },
-  },
+  options: OPTIONS,
 } as const;
 
 /** Says why a command is not run as written, if it is not. */

@@ -6,8 +6,10 @@ import { DatabaseSync } from "node:sqlite";
 import { NAMING_TABLES, renameColumnSql, renameModelSql } from "@smithable/adapter-tanstack";
 import { type SpecIR, validateSpec } from "@smithable/core";
 import { expect, test } from "vitest";
-import { leftBehind } from "./carried-names.js";
+import { leftBehind, leftNames, namesRecord } from "./carried-names.js";
 import { migrationKind } from "./fixes.js";
+import { ensureRepository, git } from "./git.js";
+import { releaseReview } from "./release-review.js";
 import { tempDir } from "./test-dir.js";
 
 const KIT = `
@@ -178,7 +180,8 @@ const FIELD = {
 
 test("an upgrade carries what earlier renames of a kind and then its field left behind, once", () => {
   const dir = project([START, KIND, FIELD]);
-  const { sql, unsure } = leftBehind(dir, LOT);
+  const { sql, names, unsure } = leftBehind(dir, LOT);
+  expect(names).toEqual(["Lot (once Item)", "Lot.pictures (once photos)"]);
   expect(unsure).toEqual([]);
   const db = database(
     "CREATE TABLE lots (id INTEGER PRIMARY KEY, pictures TEXT, updated_at INTEGER);INSERT INTO file_reviews VALUES (1, 'Item', 7, 'photos', 'a.webp', 'pending');",
@@ -192,7 +195,7 @@ test("an upgrade carries what earlier renames of a kind and then its field left 
   expect(migrationKind([joined], sql)).toBe("additive");
   expect(migrationKind([joined])).toBe("destructive");
   const after = project([START, KIND, FIELD, { sql: joined, tables: FIELD.tables }]);
-  expect(leftBehind(after, LOT)).toEqual({ sql: [], unsure: [] });
+  expect(leftBehind(after, LOT)).toEqual({ sql: [], names: [], unsure: [] });
 });
 
 test("a kind renamed before its field was, and twice, ends under today's name", () => {
@@ -229,6 +232,7 @@ test("an old name that stands for something else again is left alone, and said",
   };
   expect(leftBehind(project([START, KIND, again]), LOT)).toEqual({
     sql: [],
+    names: [],
     unsure: ["Lot (once Item)"],
   });
   const field = {
@@ -305,6 +309,7 @@ test("a name renamed away and back is right already, and a missing file is not g
   rmSync(join(dir, "drizzle/meta/0002_snapshot.json"));
   expect(leftBehind(dir, LOT)).toEqual({
     sql: [],
+    names: [],
     unsure: ["Lot (once Item)", "Lot.pictures (once photos)"],
   });
 });
@@ -328,12 +333,47 @@ test("a rename that carried its rows leaves nothing for an upgrade", () => {
     ),
   ).toEqual({
     sql: [],
+    names: [],
     unsure: [],
   });
 });
 
+test("the names an upgrade left are told to the owner afterwards, by later upgrades' records too", () => {
+  const again = {
+    sql: "CREATE TABLE `items` (`id` integer);",
+    tables: { ...FIELD.tables, items: ["id"] },
+  };
+  const dir = project([START, KIND, FIELD, again]);
+  ensureRepository(dir);
+  const upgraded = (did: object) =>
+    git(dir, [
+      "commit",
+      "--allow-empty",
+      "-m",
+      `smithable: Upgrade\n\nSmithable-Upgrade: ${JSON.stringify({ from: "1", to: "2", ...did })}`,
+    ]);
+  expect(leftNames(dir)).toEqual([]);
+  upgraded(namesRecord({ names: [], unsure: [] }));
+  expect(leftNames(dir)).toEqual([]);
+  // The kind's old name stands for another now; its field's is known, and carried.
+  const found = leftBehind(dir, LOT);
+  expect(namesRecord(found)).toEqual({
+    carried: ["Lot.pictures (once photos)"],
+    left: ["Lot (once Item)"],
+  });
+  upgraded(namesRecord(found));
+  expect(releaseReview(dir).leftNames).toEqual(["Lot (once Item)"]);
+  // The next one no longer looks at them: what the last one left still is.
+  upgraded(namesRecord({ names: [], unsure: [] }));
+  expect(leftNames(dir)).toEqual(["Lot (once Item)"]);
+});
+
 test("an app with no migrations yet has nothing to carry", () => {
-  expect(leftBehind(tempDir("carried-names-none-"), LOT)).toEqual({ sql: [], unsure: [] });
+  expect(leftBehind(tempDir("carried-names-none-"), LOT)).toEqual({
+    sql: [],
+    names: [],
+    unsure: [],
+  });
 });
 
 test("every table of the kit that names a kind or a field is one a rename carries along", () => {

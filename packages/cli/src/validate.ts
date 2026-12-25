@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { marksExplained, payLinksExplained } from "@smithable/adapter-tanstack";
 import {
@@ -70,10 +70,10 @@ import { hostedLevel, levelWarnings } from "./hosted-level.js";
 import type { Io } from "./io.js";
 import { mediaFindings } from "./media-cache.js";
 import { INK_WASH_GREYSCALE_CUTOFF, inkWashTreatment } from "./picture-recolour.js";
-import { badgeExplained, readRecords, sha256 } from "./picture-style.js";
+import { badgeExplained, OWN_PICTURE, readRecords, sha256 } from "./picture-style.js";
 import { loadPlugins } from "./plugins.js";
 import { contextFacts, reviewsFor } from "./privacy-review.js";
-import { readTreeText, treeText } from "./secrets.js";
+import { readTreeOrNone, readTreeText, treeText } from "./secrets.js";
 
 /**
  * Reads and validates the spec with its companions: smithable.auth.yml (required) and,
@@ -334,7 +334,10 @@ function projectFiles(dir: string, name: string): string[] {
     .map((f) => join(folder, f));
 }
 
-/** `smithable validate [path]`: a directory containing smithable.yml, or the file itself. */
+/**
+ * `smithable validate [path]`: a directory containing smithable.yml, or the file itself. The MCP
+ * tool smithable_validate is this too, so an agent is told what a person is.
+ */
 export function validate(
   target: string,
   io: Io,
@@ -440,12 +443,17 @@ export function filmFindings(dir: string, content: ContentIR | undefined): Diagn
       if (!src) continue;
       const file = join(dir, "public", src);
       const size = existsSync(file) ? statSync(file).size : undefined;
+      // Read as the project's own file: Studio asks this too, for an agent (smithable_validate).
+      const bytes =
+        size === undefined || size > 50_000_000 ? undefined : readTreeOrNone(file, 50_000_000);
       const problems =
         size === undefined
           ? [`its file is not in public/${src}.`]
           : size > 50_000_000
             ? sizeProblems(size)
-            : readFilm(readFileSync(file)).problems;
+            : bytes
+              ? readFilm(bytes).problems
+              : [`its file public/${src} cannot be read.`];
       for (const problem of problems)
         found.push({
           severity: "error",
@@ -508,15 +516,12 @@ function privacyFindings(
 function pictureStyleFindings(dir: string, ux: UxIR | undefined): Diagnostic[] {
   const style = ux?.pictures?.style;
   if (!style) return [];
-  const other = Object.entries(readRecords(dir)).filter(
-    ([file, r]) =>
-      (r.role === "hero" || r.role === "sample") &&
-      r.style &&
-      r.style !== style &&
-      r.sha256 &&
-      existsSync(join(dir, "public", "images", file)) &&
-      sha256(readFileSync(join(dir, "public", "images", file))) === r.sha256,
-  );
+  const other = Object.entries(readRecords(dir)).filter(([file, r]) => {
+    if ((r.role !== "hero" && r.role !== "sample") || !r.style || r.style === style || !r.sha256)
+      return false;
+    const bytes = readTreeOrNone(join(dir, "public", "images", file), OWN_PICTURE);
+    return bytes !== undefined && sha256(bytes) === r.sha256;
+  });
   if (!other.length) return [];
   return [
     {

@@ -7,6 +7,7 @@ import { EditError, YamlEditor } from "./edit.js";
 import { editAsRename } from "./edit-rename.js";
 import { forgetKept } from "./kept.js";
 import { namesAfter, settleKept } from "./kept-rules.js";
+import { kindsStillUsed } from "./kind-still-used.js";
 import { lostMedia, type MediaSlot, slotName } from "./media.js";
 import {
   type AnyOperation,
@@ -278,9 +279,16 @@ export function applyOperation(
   const run = runOperation(asked.op, asked.args, files, opened, before);
   if ("ok" in run) return run;
   const after = checkSpec(asked.name, files, opened.editors, before, run);
-  if ("ok" in after) return after;
+  // Refused as it is, an edit that took out a kind of record is told what still uses it.
+  const explained = (refused: Refusal): Refusal => {
+    const { spec, auth } = opened.editors;
+    const edited = { spec: spec.text, ...(auth ? { auth: auth.text } : {}) };
+    const used = kindsStillUsed({ text: files.spec, ir: before.ir }, edited, before.options);
+    return used ? { ...refused, diagnostics: used } : refused;
+  };
+  if ("ok" in after) return explained(after);
   const checked = checkCompanions(asked.name, files, opened, after.ir);
-  if ("ok" in checked) return checked;
+  if ("ok" in checked) return explained(checked);
   const misplaced = checkCutouts(asked.name, opened.editors, after.ir, checked.known);
   if (misplaced) return misplaced;
   const translations = checkTranslations(asked.name, opened, after.ir);
@@ -440,9 +448,9 @@ function runOperation(
     // page removed); one of them may refuse, when something it owns still needs what went away.
     for (const effect of effects) {
       // An edited spec says itself what its other sections now name, and is checked as a whole:
-      // following a changed field from the spec before it would refuse, or write back, what the
-      // same edit mended. The companions, which it does not touch, do follow.
-      const edited = op.name === "editSpec" && effect.kind === "change-field";
+      // following a changed or removed field from the spec before it would refuse, or write back,
+      // what the same edit mended. The companions, which it does not touch, do follow.
+      const edited = op.name === "editSpec";
       for (const s of edited ? [] : SECTIONS) {
         const followed = s.follow?.(editors.spec, effect, before.ir, before.written);
         if (followed && "refusal" in followed) return fail(followed.refusal);

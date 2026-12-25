@@ -15,6 +15,7 @@ import {
 import "./database.js";
 import "./generate.js";
 import "./git.js";
+import { unknownOperation } from "./help.js";
 import "./import.js";
 import "./io.js";
 import type { Io } from "./io.js";
@@ -54,13 +55,17 @@ export function op(
   const plugins = loadPlugins(dir);
   const operation = name === undefined ? undefined : findOperation(name, plugins);
   if (!operation) {
-    // `smithable op` alone lists the operations (docs/site/start-local.md): a use, so on stdout and
-    // status 0; an unknown name is a usage error, the same list on stderr with status 2.
-    const say = name === undefined ? io.out : io.err;
-    say(`${name ? `Unknown operation "${name}". ` : ""}Available operations:\n`);
-    for (const o of operationsFor(plugins))
-      say(`  ${o.name} ${o.positional.map((p) => `<${p}>`).join(" ")}  ${o.summary}\n`);
-    return name === undefined ? 0 : 2;
+    const operations = operationsFor(plugins);
+    // An unknown name is a usage error: the nearest one, and not the whole list.
+    if (name !== undefined) {
+      io.err(unknownOperation(name, operations));
+      return 2;
+    }
+    // `smithable op` alone lists the operations (docs/site/start-local.md).
+    io.out("Available operations:\n");
+    for (const o of operations)
+      io.out(`  ${o.name} ${o.positional.map((p) => `<${p}>`).join(" ")}  ${o.summary}\n`);
+    return 0;
   }
   // A word "@path" stands for that file's text (a theme file for addTheme).
   const fileWords = new Set<number>();
