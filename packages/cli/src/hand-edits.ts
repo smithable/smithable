@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { unsaidChanges } from "@smithable/adapter-tanstack";
-import type { ModelIR } from "@smithable/core";
+import type { SpecIR } from "@smithable/core";
 import { treeText } from "./secrets.js";
 
 /** The snapshot of the project's newest migration. Undefined without one, or when it cannot be read. */
@@ -32,18 +32,18 @@ export function keepsPayments(dir: string): boolean {
 }
 
 /**
- * Why the project's schema cannot move on from its newest migration to these models: a field or a
- * model was renamed or taken out in smithable.yml by hand, and only its operation says which, or a
- * required one was put in with nothing for the records already there.
+ * Why the project's schema cannot move on from its newest migration to this spec: a field, a model or
+ * a section that keeps something was renamed or taken out in smithable.yml by hand, and only its
+ * operation says which, or a required field was put in with nothing for the records already there.
  * Undefined when nothing is unsaid, or when the project has no migration yet. A journal that
  * cannot be read is runTools' to refuse.
  */
-export function handEdits(dir: string, models: ModelIR[]): string | undefined {
+export function handEdits(dir: string, ir: SpecIR): string | undefined {
   const snapshot = newestSnapshot(dir);
   if (!snapshot) return undefined;
   let unsaid: string[];
   try {
-    unsaid = unsaidChanges(snapshot, models);
+    unsaid = unsaidChanges(snapshot, ir);
   } catch {
     return undefined;
   }

@@ -19,6 +19,7 @@ import type { RowsBeside } from "./ModelForm";
 import type { AppUi, FieldUi, Options, RecordUi, Row } from "./model";
 import { newOnce, type Once } from "./once";
 import { refusalText, wrongFields } from "./refusal";
+import { InTextZone } from "./text-zone";
 import { w } from "./words";
 
 type Inputs = Record<string, string | boolean>;
@@ -273,7 +274,7 @@ function InlineRow({
           >
             {f.computed ? (
               row ? (
-                formatValue(f, row[f.name], app)
+                <InTextZone app={app}>{(app) => formatValue(f, row[f.name], app)}</InTextZone>
               ) : (
                 ""
               )
@@ -297,7 +298,9 @@ function InlineRow({
                 />
               </>
             ) : row ? (
-              formatValue(f, displayValue(f as never, row), app)
+              <InTextZone app={app}>
+                {(app) => formatValue(f, displayValue(f as never, row), app)}
+              </InTextZone>
             ) : (
               ""
             )}

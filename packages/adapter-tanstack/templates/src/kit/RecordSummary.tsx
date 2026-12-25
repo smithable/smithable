@@ -6,11 +6,12 @@ import { Badge } from "#/components/ui/badge";
 import { cn } from "#/lib/utils";
 import { formatValue } from "./format";
 import type { AppUi, RecordUi, Row } from "./model";
+import { useTextApp } from "./text-zone";
 import { w } from "./words";
 
 export function RecordSummary({
   ui,
-  app,
+  app: given,
   row,
   status,
   amount,
@@ -27,6 +28,7 @@ export function RecordSummary({
   /** In the title row, or a panel beside the form. */
   place: "header" | "aside";
 }) {
+  const app = useTextApp(given);
   const field = (name?: string) => ui.fields.find((f) => f.name === name);
   const statusField = field(status);
   const choice = statusField?.choices?.find((c) => c.value === row[statusField.name]);

@@ -1,5 +1,6 @@
-import { type FieldIR, type ModelIR, plural, snake } from "@smithable/core";
+import { channelsOf, type FieldIR, plural, type SpecIR, snake } from "@smithable/core";
 import { momentText } from "./moments.js";
+import { creatorOwned } from "./owners.js";
 
 /**
  * The SQL table and column of a model's field, as the generated Drizzle schema names them.
@@ -670,9 +671,11 @@ const givesNothing = ({ required, default: value, type, formula }: FieldIR) =>
  * for: a model or a field renamed or taken out in the file, where no operation said which it was.
  * And a new required field on a model that had a table, where the database has nothing to give the
  * records already there: its operation gives them the default, or asks. One line each, with the
- * operation. The kit's own tables and columns are not named.
+ * operation. The kit's own tables and columns are named only where a section of the file that is
+ * gone kept something in them (sectionsGone).
  */
-export function unsaidChanges(snapshotJson: string, models: ModelIR[]): string[] {
+export function unsaidChanges(snapshotJson: string, ir: SpecIR): string[] {
+  const { models } = ir;
   const { tables = {} } = JSON.parse(snapshotJson) as {
     tables?: Record<string, { columns: Record<string, { autoincrement?: boolean }> }>;
   };
@@ -698,7 +701,7 @@ export function unsaidChanges(snapshotJson: string, models: ModelIR[]): string[]
   const isModel = ({ columns: c }: (typeof tables)[string]) =>
     Boolean(c.id?.autoincrement && c.created_at && c.updated_at);
   const arrived = [...now].filter(([table]) => !tables[table]).map(([, { model }]) => model);
-  return Object.entries(tables).flatMap(([table, was]) => {
+  const unsaid = Object.entries(tables).flatMap(([table, was]) => {
     if (!isModel(was)) return [];
     const is = now.get(table);
     if (!is)
@@ -729,6 +732,107 @@ export function unsaidChanges(snapshotJson: string, models: ModelIR[]): string[]
         : `${table}.${column} has no field any more. To take it out with its values, use "smithable op removeField ${is.model} <field>".`;
     });
   });
+  // A model of the app's own may be named as a table of the kit's (Payment): it is no section's.
+  const kits = Object.entries(tables).filter(([table, was]) => now.has(table) || !isModel(was));
+  return [...unsaid, ...sectionsGone(Object.fromEntries(kits), ir)];
+}
+
+/**
+ * The sections of smithable.yml the snapshot has the kit's columns or tables for, and the file no
+ * longer: what is kept in them goes with them. Only what holds something of the app's people is
+ * named, not the kit's queues and its log of what ran; and not what a companion file decides
+ * (sign-in, the API, a conversation's look).
+ */
+function sectionsGone(
+  tables: Record<string, { columns: Record<string, unknown> }>,
+  ir: SpecIR,
+): string[] {
+  const gone = (what: string, holds: string, op: string) =>
+    `${what} no longer in the file, and ${holds} would go with it. Use "smithable op ${op}".`;
+  const own = new Set(ir.models.map((m) => columnOf(m.name, "id").table));
+  const kept = (table: string) => Boolean(tables[table]) && !own.has(table);
+  const ofModels = ir.models.flatMap((model) => {
+    const { table } = columnOf(model.name, "id");
+    // A field of the app's own may have the name of a column the kit has no use for here.
+    const fields = new Set(model.fields.flatMap((f) => [snake(f.name), `${snake(f.name)}_id`]));
+    const has = (column: string) => Boolean(tables[table]?.columns[column]) && !fields.has(column);
+    const paid = ir.payments.some((p) => p.on === model.name);
+    const saved = ir.pages.some(
+      (p) => p.pattern.kind === "crud" && p.pattern.model === model.name && p.favorites,
+    );
+    return [
+      has("deleted_at") && !model.trash
+        ? gone(`${model.name}'s trash is`, "what is in it", `setTrash ${model.name} false`)
+        : "",
+      has("window_from") && !model.window
+        ? gone(
+            `${model.name}'s times to appear and to go are`,
+            "the times set",
+            `setWindow ${model.name} false`,
+          )
+        : "",
+      has("owner_id") && !creatorOwned(model)
+        ? gone(
+            `Whoever created it as the owner of ${model.name} is`,
+            "who that was",
+            `setOwner ${model.name} ${model.ownedBy}`,
+          )
+        : "",
+      has("pay_held_at") && !model.heldByPayment
+        ? gone(
+            `Paying for ${model.name} as it is made is`,
+            "which ones wait for their payment",
+            paid ? "setPayment <name> --when <condition>" : "removePayment <name>",
+          )
+        : "",
+      kept(`${table}_favorites`) && !saved
+        ? gone(
+            `Saving ${plural(model.name).toLowerCase()} is`,
+            "what each person saved",
+            "setFavorites <page> off",
+          )
+        : "",
+    ];
+  });
+  const mails = ir.outgoing.some((o) => o.to === "mail" && "model" in o.when);
+  const channel = (name: "push" | "sms") => ir.outgoing.some((o) => channelsOf(o)?.includes(name));
+  return [
+    ...ofModels,
+    kept("file_reviews") && !ir.models.some((m) => m.review)
+      ? gone("The review of files is", "what was decided", "setReview <model> none")
+      : "",
+    kept("record_links") && !mails
+      ? gone("The mails with links are", "the links sent", "removeOutgoing <name>")
+      : "",
+    kept("push_subscriptions") && !channel("push")
+      ? gone(
+          "The entries that tell people in their browser are",
+          "who turned them on",
+          "removeOutgoing <name>",
+        )
+      : "",
+    kept("user_phones") && !channel("sms")
+      ? gone(
+          "The entries that send text messages are",
+          "people's confirmed numbers",
+          "removeOutgoing <name>",
+        )
+      : "",
+    kept("mail_threads") && !ir.incoming.some((i) => i.reply)
+      ? gone(
+          "What a reply by mail becomes is",
+          "which record each mail belongs to",
+          "setIncomingReply <name> --none",
+        )
+      : "",
+    kept("sequences") && !ir.models.some((m) => m.fields.some((f) => f.sequence))
+      ? gone(
+          "The number counting up is",
+          "how far it has come",
+          "setFieldRules <model> <field> --sequence false",
+        )
+      : "",
+  ].filter(Boolean);
 }
 
 /** A partial index's condition names its table in quotes: "customers"."deleted_at" is null. */

@@ -832,3 +832,34 @@ test("soft-pools is set, replaced and removed through setSectionLook, and a spli
   });
   expect(split.ok ? (split.files.ux ?? "") : "").not.toContain("field: soft-pools");
 });
+
+test("records and an FAQ may have their heading beside the content, no other section", () => {
+  const spec = validateSpec({
+    path: "smithable.yml",
+    text: "smithable: 0.1\napp: { name: Shop }\nmodels:\n  Service: { fields: { name: string! } }\npages:\n  home:\n    route: /\n    landing:\n      prices: { records: Service }\n      faq:\n      gallery:\n",
+  }).ir as SpecIR;
+  const read = (section: string, heading: string) =>
+    validateUx(
+      {
+        path: "smithable.ux.yml",
+        text: `smithableUx: 0.1\npages:\n  home:\n    sections:\n      ${section}: { heading: ${heading} }\n`,
+      },
+      spec,
+    );
+  for (const section of ["prices", "faq"])
+    for (const heading of ["aside", "above"]) {
+      const { ux, diagnostics } = read(section, heading);
+      expect(diagnostics, section).toEqual([]);
+      expect(ux?.pages.home?.looks?.[section]).toEqual({ heading });
+    }
+  expect(read("faq", "left").diagnostics.map((d) => d.message)).toEqual([
+    '"heading" of the look of faq on page "home" is one of above, aside.',
+  ]);
+  expect(read("gallery", "aside").diagnostics.map((d) => d.severity)).toEqual(["error"]);
+  // Two thirds of the width: more than three side by side is said, and drawn as three.
+  expect(read("prices", "aside, columns: 5").diagnostics.map((d) => d.message)).toEqual([
+    '"columns" of the look of prices on page "home" is 3 at most beside its heading, which leaves two thirds of the width.',
+  ]);
+  for (const look of ["aside, columns: 3", "above, columns: 5"])
+    expect(read("prices", look).diagnostics, look).toEqual([]);
+});

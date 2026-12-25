@@ -212,6 +212,15 @@ const content: Companion = {
             else editor.removeAndPrune(tile, 0);
           }
     }
+    // How long the privacy page says a renamed model is kept: the line follows its name.
+    if (effect.kind === "rename-model")
+      for (const p of ir.pages) {
+        const keeps = ["pages", p.id, "keeps"];
+        if (p.pattern.kind !== "legal" || !editor.has([...keeps, effect.from])) continue;
+        // A line already written for the new name is the owner's own, and stands.
+        if (!editor.has([...keeps, effect.to]))
+          editor.renameKey([...keeps, effect.from], effect.to);
+      }
     // A renamed model's or page's texts move to its new name.
     if (effect.kind === "rename-model" || effect.kind === "rename-page") {
       const path = [effect.kind === "rename-model" ? "models" : "pages", effect.from];

@@ -119,7 +119,7 @@ describe("YamlEditor changes only what it targets", () => {
     e.remove(["b"]);
     expect(e.text).toBe("a: 1\n\n# About c.\n\nc: 3\n");
     e.remove(["c"]);
-    expect(e.text).toBe("a: 1\n\n# About c.\n\n");
+    expect(e.text).toBe("a: 1\n\n# About c.\n");
   });
 
   test.each<[string, string, (string | number)[], string]>([
@@ -280,6 +280,28 @@ describe("YamlEditor changes only what it targets", () => {
     e.add(["models", "Instructor", "fields"], "email", "email");
     expect(diff(text, e.text)).toEqual({ added: ["      email: email"], removed: [] });
   });
+});
+
+test("a section added and taken out again leaves the file as it was", () => {
+  const between = "a: 1\n\nb:\n  x: 1\n\nc: 2\n";
+  for (const [text, left] of [
+    [between, "a: 1\n\nc: 2\n"],
+    ["a: 1\n\n# About b.\nb:\n  x: 1\n\n# About c.\nc: 2\n", "a: 1\n\n# About c.\nc: 2\n"],
+    ["a: 1\n\nb:\n  x: 1\n", "a: 1\n"],
+    // Nothing parted it on one side: nothing more goes.
+    ["a: 1\nb:\n  x: 1\n\nc: 2\n", "a: 1\n\nc: 2\n"],
+    ["a: 1\n\nb:\n  x: 1\nc: 2\n", "a: 1\n\nc: 2\n"],
+  ] as const) {
+    const e = new YamlEditor(text);
+    e.removeAndPrune(["b", "x"], 0);
+    expect(e.text).toBe(left);
+  }
+  // The blank lines of a text that keeps them are its own.
+  for (const text of ["a: |+\n  x\n\nb:\n  x: 1\n\nc: 2\n", "a: |+\n  x\n\nb:\n  x: 1\n"]) {
+    const e = new YamlEditor(text);
+    e.removeAndPrune(["b", "x"], 0);
+    expect(e.get(["a"])).toBe("x\n\n");
+  }
 });
 
 test("setItem replaces one list item on its line", () => {

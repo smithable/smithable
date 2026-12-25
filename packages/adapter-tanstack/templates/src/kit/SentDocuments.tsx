@@ -3,6 +3,7 @@
 // withdrawn link stays ended. Not printed with the document.
 import { ActionButton } from "./ActionButton";
 import { instantText } from "./format";
+import { useTextZone } from "./text-zone";
 import { w } from "./words";
 
 export interface SentCopy {
@@ -21,6 +22,7 @@ export function SentDocuments({
   /** Ends every open link; absent for whoever may not change the record. */
   withdraw?: () => Promise<unknown>;
 }) {
+  const zone = useTextZone(timeZone);
   if (!sent.length) return null;
   const open = sent.some((copy) => copy.to.some((link) => link.open));
   return (
@@ -46,7 +48,7 @@ export function SentDocuments({
         {sent.map((copy) => (
           <li key={copy.id}>
             <span className="text-muted-foreground">
-              {w.document.sentAt(instantText(copy.sentAt, timeZone))}
+              {w.document.sentAt(instantText(copy.sentAt, zone))}
             </span>
             <ul className="ms-4">
               {copy.to.map((link) => (

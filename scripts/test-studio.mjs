@@ -385,6 +385,17 @@ try {
       await new Promise((r) => setTimeout(r, 250));
     }
   };
+  // Undoes the newest change. A refusal answers 200 with ok false and why: said here, not lost.
+  const undoNewest = async () => {
+    const res = await fetch(`${base}/api/undo`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-smithable": "1" },
+      body: "{}",
+    });
+    const answer = await res.json().catch(() => ({}));
+    if (!res.ok || !answer.ok)
+      throw new Error(`undo answered ${res.status}: ${answer.output ?? JSON.stringify(answer)}`);
+  };
   // A change made through the API does not tell the preview to expect a reload, as one made in
   // Studio does: the walk listens to the daemon's "changed" events from before its changes, and
   // opens the preview only once one names the commit the project is at now (on a slower runner
@@ -2120,12 +2131,7 @@ try {
       // Everything undone, as later steps expect the file as it was.
       await watchChanges();
       for (let i = 0; i < changes; i++) {
-        const undone = await fetch(`${base}/api/undo`, {
-          method: "POST",
-          headers: { "content-type": "application/json", "x-smithable": "1" },
-          body: "{}",
-        });
-        if (!undone.ok) throw new Error(`undo answered ${undone.status}`);
+        await undoNewest();
       }
       await waitAuth((t) => t === before, "the file as it was");
       await changesReached();
@@ -2275,12 +2281,7 @@ try {
         .waitFor({ timeout: 60000 * P });
       await page.getByRole("button", { name: "Select", exact: true }).click();
       // Undone, so the steps after find the drag's change last, as before.
-      const undone = await fetch(`${base}/api/undo`, {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-smithable": "1" },
-        body: "{}",
-      });
-      if (!undone.ok) throw new Error(`undo answered ${undone.status}`);
+      await undoNewest();
       for (let i = 0; !/columns: \[email, name/.test(ux()); i++) {
         if (i > 60 * P) throw new Error(ux());
         await page.waitForTimeout(1000);
@@ -2651,12 +2652,7 @@ try {
       await second.getByRole("button", { name: "Apply", exact: true }).click();
       await second.waitFor({ state: "detached", timeout: 60000 * P });
       if (!read().includes("color: #555555;")) throw new Error("Apply did not write the rule");
-      const undone = await fetch(`${base}/api/undo`, {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-smithable": "1" },
-        body: "{}",
-      });
-      if (!undone.ok) throw new Error(`undo answered ${undone.status}`);
+      await undoNewest();
       if (read() !== before) throw new Error("undo left the rule in styles.css");
     },
   );
@@ -4368,13 +4364,8 @@ try {
       await page
         .locator('[data-preview-page][data-preview-current="/customers/new"]')
         .waitFor({ timeout: 10000 * P });
-      for (const undo of [1, 2]) {
-        const undone = await fetch(`${base}/api/undo`, {
-          method: "POST",
-          headers: { "content-type": "application/json", "x-smithable": "1" },
-          body: "{}",
-        });
-        if (!undone.ok) throw new Error(`undo ${undo} answered ${undone.status}`);
+      for (let i = 0; i < 2; i++) {
+        await undoNewest();
       }
       for (let i = 0; field.test((await project()).files.spec); i++) {
         if (i > 60 * P) throw new Error("the field was not undone");

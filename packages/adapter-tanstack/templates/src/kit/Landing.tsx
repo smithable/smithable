@@ -1228,11 +1228,14 @@ function SectionView({
   title,
   text,
   layout,
+  heading,
   children,
 }: Banded & {
   id: string;
   /** The section's layout, named for stylesheets and checks to read (data-layout). */
   layout?: string;
+  /** aside: from lg the title and its lead in a column of their own, the content beside them. */
+  heading?: "above" | "aside";
   title?: string;
   text?: string;
   children: React.ReactNode;
@@ -1241,16 +1244,8 @@ function SectionView({
   /** A short line over the title, e.g. what the section is ("Popular dishes"). */
   eyebrow?: string;
 }) {
-  return (
-    <section
-      id={id}
-      {...sectionHooks(texts)}
-      aria-labelledby={title ? `${id}-title` : undefined}
-      data-layout={layout}
-      {...frame(band, "py-10 sm:py-12", cardLook)}
-      {...pictureFrame(background)}
-    >
-      {background && <SectionBackdrop image={background} />}
+  const head = (
+    <>
       {eyebrow && <Eyebrow texts={texts}>{eyebrow}</Eyebrow>}
       {title && (
         <h2
@@ -1273,7 +1268,34 @@ function SectionView({
           {text}
         </p>
       )}
-      <div className={text ? "mt-8" : title ? "mt-6" : undefined}>{children}</div>
+    </>
+  );
+  return (
+    <section
+      id={id}
+      {...sectionHooks(texts)}
+      aria-labelledby={title ? `${id}-title` : undefined}
+      data-layout={layout}
+      {...frame(band, "py-10 sm:py-12", cardLook)}
+      {...pictureFrame(background)}
+    >
+      {background && <SectionBackdrop image={background} />}
+      {heading === "aside" && (title || eyebrow || text) ? (
+        // One column up to lg. Beside its content the heading starts at the start, also where the
+        // theme centres headings.
+        <div
+          data-heading="aside"
+          className="lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:gap-x-12 lg:[--heading-align:start] lg:[--heading-inline:0] lg:[&_h2]:text-balance"
+        >
+          <div>{head}</div>
+          <div className={cn(text ? "mt-8" : "mt-6", "lg:mt-0")}>{children}</div>
+        </div>
+      ) : (
+        <>
+          {head}
+          <div className={text ? "mt-8" : title ? "mt-6" : undefined}>{children}</div>
+        </>
+      )}
     </section>
   );
 }
@@ -2223,6 +2245,7 @@ function RecordCardsView({
   columns,
   icon,
   door,
+  heading: headingAt,
 }: Banded & {
   id: string;
   title?: string;
@@ -2260,6 +2283,8 @@ function RecordCardsView({
   columns?: 2 | 3 | 4 | 5 | 6;
   /** The model's icon, for a model with pictures: the placeholder where a record has none. */
   icon?: LucideIcon;
+  /** aside: the title beside the records from a wide screen. */
+  heading?: "above" | "aside";
   texts?: string;
   /** A short line over the title, e.g. what the section is ("Popular dishes"). */
   eyebrow?: string;
@@ -2275,6 +2300,8 @@ function RecordCardsView({
 }) {
   if (cards.length === 0 && !door) return null;
   type CardItem = (typeof cards)[number];
+  // Beside its heading a section has two thirds of the width: three side by side at most there.
+  const beside = (own: 3 | 4) => headingAt === "aside" && (columns ?? own) > 3 && "lg:grid-cols-3";
   // The whole card or row opens it; the link is the title.
   const heading = (card: CardItem) =>
     card.href ? (
@@ -2332,6 +2359,7 @@ function RecordCardsView({
       title={title}
       text={text}
       layout={layout ?? "cards"}
+      heading={headingAt}
     >
       {door && (
         // On a phone the door stays short, so the first record's picture shows on the first
@@ -2460,7 +2488,7 @@ function RecordCardsView({
           ))}
         </ul>
       ) : layout === "grid" ? (
-        <ul className={cn("grid grid-cols-2 gap-3", PICTURE_COLUMNS[columns ?? 4])}>
+        <ul className={cn("grid grid-cols-2 gap-3", PICTURE_COLUMNS[columns ?? 4], beside(4))}>
           {cards.map((card) => (
             <li key={card.key} className="relative">
               <figure className="space-y-2">
@@ -2477,7 +2505,7 @@ function RecordCardsView({
           ))}
         </ul>
       ) : (
-        <ul className={cn("grid gap-4", CARD_COLUMNS[columns ?? 3])}>
+        <ul className={cn("grid gap-4", CARD_COLUMNS[columns ?? 3], beside(3))}>
           {cards.map((card) => (
             <li key={card.key}>
               <Card
@@ -2694,6 +2722,7 @@ function FaqView({
   items,
   layout = "accordion",
   columns = 1,
+  heading,
 }: Banded & {
   title?: string;
   items: { question?: string; answer?: string }[];
@@ -2701,6 +2730,8 @@ function FaqView({
   layout?: "accordion" | "list";
   /** The list's questions side by side on wide screens: 1 or 2. */
   columns?: 1 | 2;
+  /** aside: the title beside the questions from a wide screen. */
+  heading?: "above" | "aside";
   /** Where a button that leads to this part points. */
   id?: string;
   texts?: string;
@@ -2716,6 +2747,7 @@ function FaqView({
         eyebrow={eyebrow}
         title={title}
         layout="list"
+        heading={heading}
       >
         <dl
           className={
@@ -2745,6 +2777,7 @@ function FaqView({
       eyebrow={eyebrow}
       title={title}
       layout="accordion"
+      heading={heading}
     >
       <div className={cn("max-w-3xl divide-y border-y", INLINE)}>
         {items.map((item, i) => (

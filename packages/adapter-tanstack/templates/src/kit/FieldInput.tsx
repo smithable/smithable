@@ -96,6 +96,12 @@ export function FieldInput({
     );
   }
   const text = typeof value === "string" ? value : "";
+  // A value the record holds that is no choice now (one renamed in the spec by hand) is shown as it
+  // is stored: a list without it would show its first choice as the record's.
+  const choices =
+    !text || field.choices?.some((c) => c.value === text)
+      ? field.choices
+      : [{ value: text, label: text }, ...(field.choices ?? [])];
   if (field.input) {
     const Control = field.input;
     return (
@@ -126,8 +132,10 @@ export function FieldInput({
           max={field.max}
           step={step}
           value={text === "" || Number.isNaN(readNumber(text)) ? field.min : readNumber(text)}
+          // With no value it stands at its lowest: said, as the dash beside it is seen.
+          aria-valuetext={text === "" ? w.orderEmpty : undefined}
           onChange={(e) => onChange(e.target.value)}
-          className="h-2 grow accent-primary"
+          className="h-6 grow accent-primary pointer-coarse:h-11"
         />
         <output htmlFor={id} className="min-w-12 text-right text-sm tabular-nums">
           {text === "" ? "—" : text}
@@ -183,12 +191,12 @@ export function FieldInput({
       </div>
     );
   }
-  if (field.control === "radio" && field.choices) {
+  if (field.control === "radio" && choices) {
     return (
       <Radios
         {...common}
         value={text}
-        choices={field.choices}
+        choices={choices}
         required={field.required}
         onChange={onChange}
       />
@@ -196,7 +204,7 @@ export function FieldInput({
   }
   const offered = options?.[field.name] ?? [];
   // A record chosen before may be one this person may not read: the field says it is set, not empty.
-  const choices =
+  const records =
     text && options?.[field.name] && !offered.some((o) => String(o.value) === text)
       ? [{ value: text, label: w.setNotShown }, ...offered]
       : offered;
@@ -204,7 +212,7 @@ export function FieldInput({
     return (
       <NativeSelect {...common} value={text} onChange={(e) => onChange(e.target.value)}>
         {!field.required && <option value="">—</option>}
-        {choices.map((option) => (
+        {records.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}
           </option>
@@ -217,7 +225,7 @@ export function FieldInput({
       <Combobox
         id={id}
         value={text}
-        options={choices}
+        options={records}
         required={field.required}
         invalid={invalid}
         aria-required={common["aria-required"]}
@@ -230,7 +238,7 @@ export function FieldInput({
     return (
       <NativeSelect {...common} value={text} onChange={(e) => onChange(e.target.value)}>
         {!field.required && <option value="">—</option>}
-        {field.choices?.map((choice) => (
+        {choices?.map((choice) => (
           <option key={choice.value} value={choice.value}>
             {choice.label}
           </option>

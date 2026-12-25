@@ -3,6 +3,7 @@ import {
   type AnalyticsSetting,
   type AuthIR,
   type ContentIR,
+  formForVisitors,
   hasAppearance,
   type Icon,
   type PageIR,
@@ -660,7 +661,7 @@ export function sitemapRoute(ir: SpecIR, auth: AuthIR, t: Texts): string {
   return `${HEADER}import { createFileRoute } from "@tanstack/react-router";
 import { originOf } from "#/kit/origin";${t.translated ? '\nimport { OFFERED } from "#/generated/languages";' : ""}
 ${imports.join("\n")}${imports.length ? "\n" : ""}
-const PAGES = ${JSON.stringify(pages.map((p) => p.route))};
+const PAGES = ${JSON.stringify(pages.map((p) => (formForVisitors(p, auth) ? join(p.route, "new") : p.route)))};
 
 const escape = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
