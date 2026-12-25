@@ -63,6 +63,7 @@ import {
   occupiesImports,
   occupying,
   placeKeys,
+  timeAway,
 } from "./occupies.js";
 import { OUTGOING_IMPORT, toldAbout } from "./outgoing.js";
 import { documentReads } from "./pages/document.js";
@@ -128,6 +129,7 @@ import { firstPart, fits, namedThrough, wantedCode, withClause, wordFits } from 
 import { neededWith, needsOf } from "./data/needed.js";
 import { lockOf, systemKeys, withoutSystem } from "./data/record-rules.js";
 import {
+  bookedName,
   cancelNames,
   reserveNames,
   savedToggle,
@@ -329,8 +331,19 @@ export function modelModule(model: ModelIR, t: Texts, ir: SpecIR, auth: AuthIR, 
       modelNamed(ir, f.type.model).trash
     );
   }
+  // Time away laid over bookings is asked about before it is saved (appointments.md §4).
+  const away = timeAway(model, ir);
+  const asksBooked = away && away.booked.length > 0 ? away : undefined;
+  const countBooked = bookedName(model);
   const uiSource = literal({
     ...(t.translated ? localized(ui) : ui),
+    ...(asksBooked
+      ? {
+          asks: code(
+            `asksBooked(${countBooked}, ${literal({ resource: asksBooked.resource, from: dataKey(asksBooked.from), until: dataKey(asksBooked.until) })})`,
+          ),
+        }
+      : {}),
     ...(formulas
       ? { compute: code(withFormulasName(model)), defaults: code(defaultsName(model)) }
       : {}),
@@ -435,10 +448,13 @@ import type * as schema from "#/db/schema";
 import { ${model.ownerKind === "address" ? "addressOwner, " : ""}allows, type Rule } from "#/kit/access";
 import { w } from "#/kit/words";
 ${t.translated ? 'import { tx } from "#/kit/words";\n' : ""}import type { RecordUi } from "#/kit/model";
-${model.fields.some(isMarkdown) ? 'import { MarkdownEditor, MarkdownText } from "#/kit/Markdown";\n' : ""}${model.occupies ? 'import { bindSlots } from "#/kit/Slots";\n' : ""}${model.fields.some(storesPictures) ? `import { ${[...(model.fields.some(isPicture) ? ["bindPicture"] : []), ...(model.fields.some(isPictures) ? ["bindPictures"] : [])].join(", ")} } from "#/kit/PictureInput";\n` : ""}${model.fields.some((f) => isFile(f) || isFiles(f)) ? `import { ${[...(model.fields.some(isFile) ? ["bindFile"] : []), ...(model.fields.some(isFiles) ? ["bindFiles"] : [])].join(", ")} } from "#/kit/FileInput";\n` : ""}${model.fields.some(isSound) ? 'import { bindSound, Sound } from "#/kit/SoundInput";\n' : ""}${formulas ? `import { ${defaultsName(model)}, ${withFormulasName(model)} } from "./${kebab(model.name)}.formulas";\n` : ""}import { ${n.access}, ${n.data} } from "./${kebab(model.name)}.server";
-${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model.name)}.closes";\n` : ""}${perModel && perModel !== model ? `import { ${perData} } from "./${kebab(perModel.name)}.server";\n` : ""}${[
-  ...new Set(adds.map((a) => a.target)),
-]
+${model.fields.some(isMarkdown) ? 'import { MarkdownEditor, MarkdownText } from "#/kit/Markdown";\n' : ""}${model.occupies || asksBooked ? `import { ${[...(asksBooked ? ["asksBooked"] : []), ...(model.occupies ? ["bindSlots"] : [])].join(", ")} } from "#/kit/Slots";\n` : ""}${model.fields.some(storesPictures) ? `import { ${[...(model.fields.some(isPicture) ? ["bindPicture"] : []), ...(model.fields.some(isPictures) ? ["bindPictures"] : [])].join(", ")} } from "#/kit/PictureInput";\n` : ""}${model.fields.some((f) => isFile(f) || isFiles(f)) ? `import { ${[...(model.fields.some(isFile) ? ["bindFile"] : []), ...(model.fields.some(isFiles) ? ["bindFiles"] : [])].join(", ")} } from "#/kit/FileInput";\n` : ""}${model.fields.some(isSound) ? 'import { bindSound, Sound } from "#/kit/SoundInput";\n' : ""}${formulas ? `import { ${defaultsName(model)}, ${withFormulasName(model)} } from "./${kebab(model.name)}.formulas";\n` : ""}import { ${n.access}, ${n.data} } from "./${kebab(model.name)}.server";
+${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model.name)}.closes";\n` : ""}${perModel && perModel !== model ? `import { ${perData} } from "./${kebab(perModel.name)}.server";\n` : ""}${(
+  asksBooked?.booked ?? []
+)
+  .filter((m) => m !== model && m !== perModel)
+  .map((m) => `import { ${names(m, t).data} } from "./${kebab(m.name)}.server";\n`)
+  .join("")}${[...new Set(adds.map((a) => a.target))]
   .filter((m) => m !== model)
   .map((m) => `import { ${names(m, t).access} } from "./${kebab(m.name)}.server";\n`)
   .join(
@@ -487,6 +503,19 @@ export const ${cancelNames(model).cancel} = createServerFn({ method: "POST" })
 `
     : ""
 }`
+    : ""
+}${
+  asksBooked
+    ? `
+/** How many bookings lie in a time away: for whoever may enter one, since its form asks before it saves. */
+export const ${countBooked} = createServerFn()
+  .validator(z.object({ resource: z.number().int().positive(), from: z.date(), until: z.date() }))
+  .handler(async ({ data }) => {
+    const viewer = await currentViewer();
+    if (!allows(${n.access}.create, viewer) && !allows(${n.access}.write, viewer)) return 0;
+    return ${asksBooked.booked.map((m) => `${names(m, t).data}.bookedUnder(data.resource, data.from, data.until)`).join(" + ")};
+  });
+`
     : ""
 }
 export const ${n.ui}: RecordUi<${model.name}Row> = ${uiSource};
@@ -1307,7 +1336,7 @@ ${reviewFunctions({ model, n, signedIn, appName: ir.app.name, veils, owner })}${
 ${ownedAuto ? shownToFunction({ n }) : ""}
 ${paged ? pagedConstants({ model, n, ir, t, stored }) : ""}
 ${ownersAndReferences({ model, n, signedIn, ir, t, ownerField, ownerRequired, ownerLabel, uploadFields, refs })}
-${trashing ? TRASH_CONSTANTS : ""}${refs.length || veils.length || trashing ? BY_PARTS : ""}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined, signedIn })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ closes, keeps, model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, defaults, needs, namesComputed, ruled, signedIn, holds, closedCheck, capacityCheck, deadlineOf, sided })}
+${trashing ? TRASH_CONSTANTS : ""}${refs.length || veils.length || trashing ? BY_PARTS : ""}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined, signedIn })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ closes, keeps, model, t, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, defaults, needs, namesComputed, ruled, signedIn, holds, closedCheck, capacityCheck, deadlineOf, sided })}
 ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
 ${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, args: listArguments(model, ir), ownedAuto, listWith, asListed })}${looks(ir) ? previewFunctions({ model, n, ownedAuto, veils }) : ""}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, hasOwner: signedIn, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
 ${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
@@ -3348,6 +3377,7 @@ function placesFunctions(c: PlacesBlock): string {
 /** What the checks a write must pass read of the model (A 153). */
 interface WriteChecksBlock {
   model: ModelIR;
+  t: Texts;
   n: ReturnType<typeof names>;
   ir: SpecIR;
   uploadFields: FieldIR[];
@@ -3507,7 +3537,21 @@ function writeChecksFunction(c: WriteChecksBlock): string {
   const paidFirst = model.heldByPayment
     ? `    if (!holds && !${makesUnpaid(n)}) throw new AccessDenied(viewer !== null, w.paidWhenMade(${JSON.stringify(n.label)}));\n`
     : "";
-  const createBody = `${paidFirst}${uploadFields.length ? "    values = checkFiles(viewer, values);\n" : ""}${refs.length ? (orderLine ? "    checkReferences(viewer, Object.fromEntries(Object.entries(values).filter(([k]) => !known.includes(k))) as typeof values);\n" : "    checkReferences(viewer, values);\n") : ""}${sideRule("values")}${createRules}${indent(`${capacityCheck()}${closedCheck}`)}${occ ? `\n    checkTime(tx, ${filled});\n    checkPast(viewer, ${filled});` : ""}`;
+  // Time away ends after it starts, or it would block nothing and say so to nobody.
+  const away = timeAway(model, ir);
+  const endsAfter = (given: string, ...stored: string[]) => {
+    if (!away) return "";
+    const [from, until] = [dataKey(away.from), dataKey(away.until)];
+    const of = (key: string) =>
+      [...new Set([given, ...stored])].map((r) => `${r}.${key}`).join(" ?? ");
+    const said = (f: FieldIR) => JSON.stringify(c.t.field(model, f).label ?? humanize(f.name));
+    return `
+    {
+      const [from, until] = [${of(from)}, ${of(until)}];
+      if ((${given}.${from} || ${given}.${until}) && from && until && until.getTime() <= from.getTime()) throw new BadInput(w.comesAfter(${said(away.until)}, ${said(away.from)}));
+    }`;
+  };
+  const createBody = `${paidFirst}${uploadFields.length ? "    values = checkFiles(viewer, values);\n" : ""}${refs.length ? (orderLine ? "    checkReferences(viewer, Object.fromEntries(Object.entries(values).filter(([k]) => !known.includes(k))) as typeof values);\n" : "    checkReferences(viewer, values);\n") : ""}${sideRule("values")}${createRules}${indent(`${capacityCheck()}${closedCheck}`)}${occ ? `\n    checkPast(viewer, ${filled});\n    checkTime(tx, ${filled});` : ""}${endsAfter("values", "values")}`;
   // A person's default ME(): who makes the record, however it is made. The owner is the insert's.
   const mines = model.fields
     .filter((f) => f.defaultMe && !(c.signedIn && model.ownedBy === f.name))
@@ -3525,12 +3569,12 @@ function writeChecksFunction(c: WriteChecksBlock): string {
       ? `
     // A change that moves the time it takes (or takes time again) is checked like a new one.
     const moving: Record<string, unknown> = ${withoutNothing("updated")};
-    if (!holdsTime(before) || ${literal(movingKeys(occ))}.some((k) => k in moving && JSON.stringify(moving[k]) !== JSON.stringify(before[k as keyof typeof before])))
-      checkTime(tx, { ...before, ...moving }, id);
     if (moving.${occ.startsKey} !== undefined && JSON.stringify(moving.${occ.startsKey}) !== JSON.stringify(before.${occ.startsKey}))
-      checkPast(viewer, { ...before, ...moving });`
+      checkPast(viewer, { ...before, ...moving });
+    if (!holdsTime(before) || ${literal(movingKeys(occ))}.some((k) => k in moving && JSON.stringify(moving[k]) !== JSON.stringify(before[k as keyof typeof before])))
+      checkTime(tx, { ...before, ...moving }, id);`
       : ""
-  }`;
+  }${endsAfter("updated", "before")}`;
   const given = formulaDefaults.length
     ? `withFormulaDefaults(${withoutSystem(model, "given")})`
     : withoutSystem(model, "given");

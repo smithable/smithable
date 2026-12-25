@@ -67,6 +67,23 @@ export function occupying(model: ModelIR, ir: SpecIR): Occupying | undefined {
   };
 }
 
+/**
+ * What a model whose records are time away (a schedule's `away`) blocks: the models booked in that
+ * time, and its own keys for whose it is, its start and its end. Undefined for any other model.
+ */
+export function timeAway(model: ModelIR, ir: SpecIR) {
+  const scheduled = ir.models.find((m) => m.schedule?.away?.model === model.name);
+  const away = scheduled?.schedule?.away;
+  if (!away) return undefined;
+  const field = (name: string) => model.fields.find((f) => f.name === name) as FieldIR;
+  return {
+    resource: dataKey(field(away.resource)),
+    from: field(away.from),
+    until: field(away.until),
+    booked: ir.models.filter((m) => occupying(m, ir)?.resource === scheduled),
+  };
+}
+
 /** The drizzle functions the data module's parts use. */
 /** gt only reads the days off (`away`); without them it would be imported unused (T2727). */
 export const occupiesDrizzle = (away: boolean) => [
@@ -221,7 +238,17 @@ export function freeTimesMember(
     }
     return { date: input.date, times: [] };
   },
-
+${
+  o.resource.schedule?.away
+    ? `
+  /** How many bookings of a ${o.occupies.resource} lie in a time away, for its form to say before it is saved. */
+  bookedUnder(resource: number, from: Date, until: Date): number {
+    // A booking lasts a day at most, so one from the day before may still reach into it.
+    return takenOf(db, resource, new Date(from.getTime() - 86_400_000), until).filter((t) => !t.away && t.until > from.getTime()).length;
+  },
+`
+    : ""
+}
 `;
 }
 

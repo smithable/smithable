@@ -641,6 +641,12 @@ export const w = {
   saveChanges: "Save changes",
   /** The question before saving a change that mails people (a session moved). */
   saveTheChange: "Save the change?",
+  saveAnyway: "Save it anyway?",
+  bookedUnder: (n: number) =>
+    n === 1
+      ? "1 booking lies in this time. It stays as it is until you change it."
+      : `${n} bookings lie in this time. They stay as they are until you change them.`,
+  comesAfter: (later: string, earlier: string) => `${later} must come after ${earlier}.`,
   /** Who a change tells: one mail per record of the list, and how many ("each of its bookings (3)"). */
   eachIsTold: (n: number, label: string) =>
     `The change is mailed to each of its ${label.toLowerCase()} (${n}).`,

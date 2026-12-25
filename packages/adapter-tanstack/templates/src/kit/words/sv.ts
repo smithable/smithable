@@ -620,6 +620,12 @@ export const w = {
   rulesStillAnswer: "Frågor som reglerna kan läsa besvaras fortfarande.",
   saveChanges: "Spara ändringar",
   saveTheChange: "Spara ändringen?",
+  saveAnyway: "Spara ändå?",
+  bookedUnder: (n: number) =>
+    n === 1
+      ? "1 bokning ligger i den här tiden. Den står kvar tills du ändrar den."
+      : `${n} bokningar ligger i den här tiden. De står kvar tills du ändrar dem.`,
+  comesAfter: (later: string, earlier: string) => `${later} måste komma efter ${earlier}.`,
   eachIsTold: (n: number, label: string) =>
     `Ändringen mejlas till var och en av dess ${label.toLowerCase()} (${n}).`,
   saved: "Sparade",

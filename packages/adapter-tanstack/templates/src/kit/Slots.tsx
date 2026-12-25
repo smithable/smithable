@@ -41,6 +41,28 @@ export function bindSlots(load: Load, keys: Keys) {
   };
 }
 
+/**
+ * What a time away's form asks before it is saved: whether to lay it over the bookings that lie in
+ * it, which stay as they are. One saved with its time unchanged asks nothing.
+ */
+export function asksBooked(
+  count: (options: { data: { resource: number; from: Date; until: Date } }) => Promise<number>,
+  keys: { resource: string; from: string; until: string },
+) {
+  const time = (row: Record<string, unknown>) => [
+    row[keys.resource],
+    row[keys.from],
+    row[keys.until],
+  ];
+  return async (values: Record<string, unknown>, before?: Record<string, unknown>) => {
+    const [resource, from, until] = time(values);
+    if (!resource || !(from instanceof Date) || !(until instanceof Date)) return undefined;
+    if (before && JSON.stringify(time(before)) === JSON.stringify(time(values))) return undefined;
+    const n = await count({ data: { resource: Number(resource), from, until } });
+    return n ? w.bookedUnder(n) : undefined;
+  };
+}
+
 const DAYS = 14;
 
 function Slots({

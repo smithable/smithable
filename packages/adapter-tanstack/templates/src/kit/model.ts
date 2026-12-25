@@ -122,6 +122,11 @@ export interface ModelUi {
   compute?: (row: Record<string, unknown>) => Record<string, unknown>;
   /** Values suggested for a new record, computed from the values entered so far. */
   defaults?: Record<string, (row: Record<string, unknown>) => unknown>;
+  /** What to ask before these values are saved (over the record as it was), or nothing to ask. */
+  asks?: (
+    values: Record<string, unknown>,
+    before?: Record<string, unknown>,
+  ) => Promise<string | undefined>;
 }
 
 /** A stored field: also how to read it from a record, typed where its model is generated. */

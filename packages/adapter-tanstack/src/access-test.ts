@@ -35,6 +35,7 @@ import {
   keepsPlace,
   TEST_MINUTES,
   testStart,
+  timeAway,
 } from "./occupies.js";
 import { settingsModel } from "./pages/document.js";
 import {
@@ -212,6 +213,9 @@ function testValue(
   vary = false,
 ): string {
   if (field.type.kind === "choice") return JSON.stringify(field.type.values[0]);
+  // Time away ends after it starts, which has the common time below.
+  if (timeAway(model, ir)?.until === field)
+    return vary ? "new Date(Date.UTC(2099, 0, 16 + n, 10))" : 'new Date("2099-01-16T10:00:00Z")';
   // A booking of someone's time (appointments.md §4) at a time it fits, for a length that fits.
   const start = model.occupies?.starts === field.name ? testStart(model, ir) : undefined;
   if (start) return `instantOf(${JSON.stringify(start)}, app.timeZone)`;
@@ -1594,6 +1598,12 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
       .join("");
     const viewer = creator === null || !signedIn ? "null" : `signedIn(${JSON.stringify(creator)})`;
     const id = viewer === "null" ? "null" : "viewer.id";
+    // Who books but does not change everyone's: a time that has passed is not theirs to take.
+    const { create, write } = modelAccess(m, auth);
+    const books = write.public
+      ? undefined
+      : roles.find((r) => r !== null && create.roles.includes(r) && !write.roles.includes(r));
+    const away = modelNamed(ir, resource).schedule?.away;
     describes.push(`describe("${m.name} takes its ${o.resource}'s time", () => {
   test("the same time twice is refused", async () => {
     const viewer = ${viewer};
@@ -1607,7 +1617,27 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
     expect(() => ${camel(m.name)}Data.restore(signedIn("admin"), [trashed.id])).toThrow(/^not-free:/);`
         : ""
     }
-  });
+  });${
+    books
+      ? `
+  test("a time that has passed is refused to who books it", async () => {
+    const viewer = signedIn(${JSON.stringify(books)});
+    await expect(${camel(m.name)}Data.create(viewer, { ...${camel(m.name)}Values(viewer.id), ${o.resource}Id: insert${resource}(viewer.id).id${holds}, ${o.starts}: new Date(Date.now() - 86_400_000) })).rejects.toThrow("time-passed");
+  });`
+      : ""
+  }${
+    away
+      ? `
+  test("a time away over it counts it", async () => {
+    const viewer = ${viewer};
+    const ${o.resource}Id = insert${resource}(${id}).id;
+    const { ${o.starts} } = await ${camel(m.name)}Data.create(viewer, { ...${camel(m.name)}Values(${id}), ${o.resource}Id${holds} });
+    const hours = (n: number) => new Date(${o.starts}.getTime() + n * 3_600_000);
+    expect(${camel(m.name)}Data.bookedUnder(${o.resource}Id, hours(-1), hours(1))).toBe(1);
+    expect(${camel(m.name)}Data.bookedUnder(${o.resource}Id, hours(1), hours(2))).toBe(0);
+  });`
+      : ""
+  }
 });`);
   }
   // A booking closed to its owner (appointments.md §10): by the clock, to the millisecond.

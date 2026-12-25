@@ -110,10 +110,33 @@ test("a start that has passed is refused, but to who may change everyone's", () 
     'if (new Date(row.startsAt as Date | string | number).getTime() < now().getTime()) throw new Conflict("time-passed");',
   );
   // A new one, and one whose start is moved; a change of anything else asks nothing of the clock.
-  expect(data).toMatch(/checkTime\(tx, .*\);\n\s+checkPast\(viewer, \{ status: "requested"/);
+  // Before the free times, or the refusal would offer others that have passed.
+  expect(data).toMatch(/checkPast\(viewer, \{ status: "requested".*\);\n\s+checkTime\(tx, /);
   expect(data).toMatch(
     /if \(moving\.startsAt !== undefined && .*\)\n\s+checkPast\(viewer, \{ \.\.\.before, \.\.\.moving \}\);/,
   );
+});
+
+test("time off laid over booked visits is asked about with how many, and ends after it starts", () => {
+  const client = file("src/generated/time-off.ts") ?? "";
+  expect(client).toContain(
+    'asks: asksBooked(timeOffBooked, { resource: "barberId", from: "from", until: "until" })',
+  );
+  expect(client).toContain(
+    "if (!allows(timeOffAccess.create, viewer) && !allows(timeOffAccess.write, viewer)) return 0;",
+  );
+  expect(client).toContain(
+    "return appointmentData.bookedUnder(data.resource, data.from, data.until);",
+  );
+  expect(client).toContain('import { appointmentData } from "./appointment.server";');
+  const data = file("src/generated/time-off.server.ts") ?? "";
+  expect(data).toContain('throw new BadInput(w.comesAfter("Until", "From"));');
+  expect(data).toContain(
+    "const [from, until] = [updated.from ?? before.from, updated.until ?? before.until];",
+  );
+  // Only a time away asks.
+  expect(file("src/generated/appointment.ts")).not.toContain("asksBooked");
+  expect(file("src/generated/appointment.server.ts")).toContain("bookedUnder(resource: number");
 });
 
 test("a booking being moved is not in its own way, for who may read it", () => {

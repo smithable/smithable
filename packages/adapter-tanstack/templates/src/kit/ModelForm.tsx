@@ -179,6 +179,8 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
     changes: { label: string; from: string; to: string }[];
     /** Each list the save mails: how many records it has and what they are called. */
     told: { count: number; label: string }[];
+    /** What the model itself asks before these values are saved (ui.asks). */
+    question?: string;
   }>();
   // Ids unique to this form: a page may show the same form twice (a row's action dialog in the
   // phone list and in the table), and a label must reach its own field.
@@ -236,8 +238,17 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
       }
       // A change that tells people asks first (A 134).
       const tell = initial && tellsOf(result.data as Record<string, unknown>);
-      if (tell) {
-        setTelling({ values: result.data, ...tell });
+      let question: string | undefined;
+      // What could not be asked is not saved unasked.
+      if (
+        ui.asks &&
+        !(await run(async () => {
+          question = await ui.asks?.(result.data as Record<string, unknown>, initial);
+        }))
+      )
+        return;
+      if (tell || question) {
+        setTelling({ values: result.data, changes: [], told: [], ...tell, question });
         confirmTell.current?.showModal();
       } else await save(result.data);
       return;
@@ -737,14 +748,14 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
               }}
             />
           )}
-          {tells && (
+          {(tells || ui.asks) && (
             <dialog
               ref={confirmTell}
               aria-labelledby={`${formId}tell`}
               className="m-auto w-[calc(100%-2.5rem)] max-w-md rounded-lg border bg-card p-card text-card-foreground backdrop:bg-black/50"
             >
               <h2 id={`${formId}tell`} className="text-lg font-semibold">
-                {w.saveTheChange}
+                {initial ? w.saveTheChange : w.saveAnyway}
               </h2>
               <ul className="mt-2 space-y-1">
                 {telling?.changes.map((c) => (
@@ -753,6 +764,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
                   </li>
                 ))}
               </ul>
+              {telling?.question && <p className="mt-2">{telling.question}</p>}
               {telling?.told.map((t) => (
                 <p key={t.label} className="mt-2 text-muted-foreground">
                   {w.eachIsTold(t.count, t.label)}

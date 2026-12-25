@@ -742,6 +742,46 @@ test("free times that could not be read are said so, not as none, and can be loo
   expect(said(draw())).toEqual([]);
 });
 
+test("the picker asks with the length the app fills in, and names the booking being moved (T5490)", async () => {
+  const { bindSlots } = (await kitFile("Slots")) as unknown as {
+    bindSlots: (load: unknown, keys: unknown) => Component;
+  };
+  const load = vi.fn().mockResolvedValue({ date: "2026-12-28", times: [] });
+  const Input = bindSlots(load, { resource: "who", length: "what", minutes: 120 });
+  render(
+    (props) => {
+      const slots = Input(props);
+      return (slots.type as Component)(slots.props);
+    },
+    { id: "start", value: "", record: 7, values: { who: "1" }, timeZone: "UTC", onChange: vi.fn() },
+  );
+  expect(load.mock.calls[0]?.[0].data).toMatchObject({ resource: 1, length: 120, record: 7 });
+});
+
+test("a time away asks when bookings lie in it, and not when its time is as it was (T5490)", async () => {
+  const { asksBooked } = (await kitFile("Slots")) as unknown as {
+    asksBooked: (
+      count: unknown,
+      keys: unknown,
+    ) => (values: Props, before?: Props) => Promise<string | undefined>;
+  };
+  const count = vi.fn().mockResolvedValueOnce(2).mockResolvedValueOnce(1).mockResolvedValue(0);
+  const asks = asksBooked(count, { resource: "barberId", from: "from", until: "until" });
+  const away = {
+    barberId: 3,
+    from: new Date("2026-12-28T08:00:00Z"),
+    until: new Date("2026-12-28T16:00:00Z"),
+  };
+  expect(await asks(away)).toMatch(/^2 bookings lie in this time/);
+  expect(count).toHaveBeenLastCalledWith({
+    data: { resource: 3, from: away.from, until: away.until },
+  });
+  expect(await asks({ ...away, note: "ill" }, { ...away, note: "" })).toBeUndefined();
+  expect(count).toHaveBeenCalledTimes(1);
+  expect(await asks({ ...away, barberId: 4 }, away)).toMatch(/^1 booking lies/);
+  expect(await asks(away)).toBeUndefined();
+});
+
 test.each([
   ["Europe/Stockholm", "09:00", "2026-12-28T09:00"],
   ["America/New_York", "03:00", "2026-12-28T03:00"],
