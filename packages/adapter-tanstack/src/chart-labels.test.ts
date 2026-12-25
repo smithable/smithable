@@ -308,3 +308,24 @@ test("a pie and a donut read without colour: a line between slices, and each num
     expect(all(chart(view, [3]), "line")).toEqual([]);
   }
 });
+
+test("a line beside a very small slice leaves the slice to be seen", () => {
+  for (const [view, r] of [
+    ["pie", 25],
+    ["donut", 36],
+  ] as const) {
+    const drawn = kit.Chart({
+      view,
+      label: "By method",
+      kind: "int",
+      app,
+      buckets: [1, 100, 149].map((value, i) => ({ key: `m${i}`, value })),
+      labels: {},
+    });
+    const [first = 0, second = 0, third] = all(drawn, "line").map((l) => l.props.strokeWidth as number);
+    // The small slice is 0.4 %: its two lines together take at most half of it.
+    const arc = (2 * Math.PI * r * 0.4) / 100;
+    expect((first + second) / 2).toBeLessThanOrEqual(arc / 2 + 1e-9);
+    expect(third).toBe(1.5);
+  }
+});

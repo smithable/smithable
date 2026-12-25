@@ -424,7 +424,7 @@ function Shares({
         {/* In the card's color, across the ring where each share starts. Turned into place, not
             computed by sine and cosine, so the server and every browser write the same numbers. */}
         {arcs.length > 1 &&
-          arcs.map((a) => (
+          arcs.map((a, n) => (
             <line
               key={a.row.key}
               x1={50 + r - width / 2}
@@ -433,7 +433,12 @@ function Shares({
               y2={50}
               transform={`rotate(${a.start * 3.6} 50 50)`}
               className="stroke-card"
-              strokeWidth={1.5}
+              // Narrower beside a small share, which two full lines would cover: at most half of
+              // the smaller neighbour's arc, measured halfway across the ring.
+              strokeWidth={Math.min(
+                1.5,
+                (Math.PI * r * Math.min(a.share, (arcs.at(n - 1) ?? a).share)) / 100,
+              )}
             />
           ))}
       </svg>
