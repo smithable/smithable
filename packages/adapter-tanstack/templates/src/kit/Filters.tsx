@@ -72,6 +72,17 @@ export interface SortUi {
   label: string;
 }
 
+/** A field in "Sort by", both ways, in words that fit what it holds. */
+export const bothWays = (
+  key: string,
+  label: string,
+  kind: keyof typeof w.sortWays = "text",
+): SortUi[] =>
+  [key, `-${key}`].map((value, i) => ({
+    value,
+    label: `${tx(label)}, ${w.sortWays[kind][i]}`,
+  }));
+
 /** A filter's state in the address: chips as "a,b", a range as "from..to", a toggle as "true". */
 export type FilterValues = Record<string, string | undefined>;
 

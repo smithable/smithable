@@ -171,7 +171,7 @@ function ${component}() {
         }}
       />
       <p role="status" className="mt-4 text-sm font-semibold">
-        {saved ? "Saved." : ""}
+        {saved ? w.savedNow : ""}
       </p>
     </>
   );
@@ -589,6 +589,7 @@ export function detailRoute(
         <InlineRows
           ui={${tn.ui}}
           app={app}
+          beside={beside}
           rows={row.${field.name}}
           fields={${JSON.stringify(shown.map(dataKey))}}${picks.length ? `\n          options={rowOptions.${field.name}}` : ""}
           label=${attr(tn.label.toLowerCase())}
@@ -652,7 +653,7 @@ export function detailRoute(
       : "";
   if (summary) imports.set("#/kit/RecordSummary", ["RecordSummary"]);
   if (threads) imports.set("#/kit/Thread", ["Thread"]);
-  if (inlines) imports.set("#/kit/InlineRows", ["InlineRows"]);
+  if (inlines) imports.set("#/kit/InlineRows", ["InlineRows", "useRows"]);
   if (totals) imports.set("#/kit/format", [...(imports.get("#/kit/format") ?? []), "formatValue"]);
   // A copy opens the new record instead of reloading this one: it needs no router.
   // A record paid for (payments.md §3.3): its payments box, and Pay and Refund.
@@ -660,6 +661,12 @@ export function detailRoute(
   const router = favorite || trash || threads || inlines || paid || offered.some((a) => !a.copy);
   // The record's own lines in the audit log (docs/design/logging.md §3.3), for administrators.
   const history = Boolean(auth && hasSignIn(auth) && !within);
+  if (history)
+    imports.set("#/kit/format", [
+      ...(imports.get("#/kit/format") ?? []),
+      "detailTexts",
+      "fieldTexts",
+    ]);
   const keys = history && auth ? hasKeys(ir, auth) : false;
   // A page visitors open: what is empty and when it changed are not theirs to read.
   const visitors = Boolean(auth && hasSignIn(auth) && auth.public.pages.includes(page.id));
@@ -779,8 +786,8 @@ const getHistory = createServerFn()
         at: r.at,
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
-        fields: r.fields,
-        details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
+        fields: fieldTexts(r.fields, ${n.ui}.fields),
+        details: detailTexts(r.details, did),
       }));
   });
 
@@ -804,7 +811,7 @@ ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}  // Never shown from an earli
 
 function ${component}() {
   const { row, canWrite, canDelete${fixed.length ? ", closed" : ""}${keeps ? ", closedAt" : ""}${sections.some((s) => s.includes("canAdd?.")) ? ", canAdd" : ""}${model.review ? ", review" : ""}${trash ? ", trashed" : ""}${options ? ", options" : ""}${favorite ? ", saved" : ""}${history ? ", history" : ""}${rowOptions.length ? ", rowOptions" : ""}${paid ? ", payments" : ""} } = Route.useLoaderData();${viewer ? "\n  const { viewer } = Route.useRouteContext();" : ""}
-  const navigate = useNavigate();${router ? "\n  const router = useRouter();" : ""}
+  const navigate = useNavigate();${router ? "\n  const router = useRouter();" : ""}${inlines ? "\n  // What is written in the lines below, for the form to wait for.\n  const beside = useRows();" : ""}
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
   const back = () => navigate({ to: ${JSON.stringify(page.route)} });${
@@ -942,7 +949,7 @@ ${sections
         schema={${n.schema}}${order}
         initial={row}
         readOnly={!canWrite}${visitors ? "\n        bare={!viewer}" : ""}${fixed.length ? `\n        fixed={closed ? ${literal(fixed)} : undefined}` : ""}
-        hold={fetching}${!within && ux.pages[page.id]?.recordPictures ? `\n        pictures=${JSON.stringify(ux.pages[page.id]?.recordPictures)}` : ""}${tells.length ? `\n        tells={${JSON.stringify(tells)}}` : ""}
+        hold={fetching}${inlines ? "\n        rows={beside}" : ""}${!within && ux.pages[page.id]?.recordPictures ? `\n        pictures=${JSON.stringify(ux.pages[page.id]?.recordPictures)}` : ""}${tells.length ? `\n        tells={${JSON.stringify(tells)}}` : ""}
 ${options ? "        options={options}\n" : ""}        submitLabel={w.saveChanges}
         onSubmit={async (values) => {
           await ${n.update}({ data: { id: row.id, values, seen: new Date(row.updatedAt).getTime() } });
@@ -1090,7 +1097,7 @@ function contactParts(page: PageIR, model: ModelIR, t: Texts, ir: SpecIR) {
           : `    const recipient = ${contact.to === "owner" && creatorOwned(model) ? `${n.data}.ownerOf(viewer, row.id)` : `row.${key}`};
     const to = recipient ? db.select({ email: user.email }).from(user).where(eq(user.id, recipient)).get() : undefined;`
       }
-${whole ? "" : `    if (!to?.email) throw new Error("The ${quotedText(recipient)} cannot be reached.");\n`}`
+${whole ? "" : `    if (!to?.email) throw new Error(w.cannotBeReached(${JSON.stringify(recipient)}));\n`}`
     : "";
   const mail = mails
     ? `    const name = ${title === "id" ? `\`${templateText(n.label)} #\${row.id}\`` : `String(row.${title})`};
@@ -1121,7 +1128,7 @@ const contact${model.name} = createServerFn({ method: "POST" })
     const viewer = await currentViewer();
     writeAllowed(viewer, getRequestHeaders());
     const row = await ${n.data}.get(viewer, data.id);
-    if (!row) throw new Error("This ${quotedText(n.label.toLowerCase())} is not there any more.");
+    if (!row) throw new Error(w.recordGone(${n.ui}.label));
 ${reaches}${asks ? "    const { id: _id, _once, ...fields } = data;\n" : ""}    const sender = viewer ? { name: viewer.name, email: viewer.email, message: data.message } : data;
 ${mail}    await sendOnce(data._once, [${JSON.stringify(page.id)}, row.id, viewer?.id, ${asks ? "{ ...fields, ...sender }" : "sender"}], async () => {${
       kn && keep

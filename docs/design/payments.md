@@ -196,8 +196,9 @@ payments: { provider: mollie }       # stripe | mollie | fake
   `refund` or the description) and `removePayment <name>`. `setPaymentProvider
   stripe|mollie|fake|none` changes the context file. A renamed field follows into `amount`,
   `when`, `paid.set` and the description; removing one the entry uses is refused until the entry
-  changes. `removePayment` keeps the Payment lines there are (the table stays until the section
-  is gone and the owner removes it with a migration, as for any model's data), and says so.
+  changes. `removePayment` keeps the Payment lines there are, and says so: when the last
+  entry goes, the app keeps the tables of its payments and refunds, and an entry added later goes
+  on in them.
 - **Summary:** "An order is paid when it is added, on the payment provider's page; a paid order
   becomes paid: yes. Admins may refund a declined order." / "An invoice can be paid while it is
   sent or overdue; a paid invoice becomes paid."

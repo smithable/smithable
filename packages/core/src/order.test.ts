@@ -181,3 +181,19 @@ test("visitors must read what they choose, never the orders or their lines", () 
   expect(warnings("").join()).toContain("may not read Dish");
   expect(warnings("").join()).not.toMatch(/may not read.*Order/);
 });
+
+test("a line that has to be paid for by itself is warned about: the order is what is paid", () => {
+  const kiosk = KIOSK.replace("      lines: OrderLine[]\n", "$&      total: money\n");
+  expect(errors(`${kiosk}payments:\n  pay: { on: Order, amount: total, when: created }\n`)).toEqual(
+    [],
+  );
+  const paid = (on: string, amount: string) =>
+    read(
+      `${kiosk}payments:\n  pay: { on: ${on}, amount: ${amount}, when: created }\n`,
+    ).diagnostics.filter((d) => d.code === "payment-blocks-order");
+  expect(paid("OrderLine", "unitPrice")).toMatchObject([
+    { severity: "warning", hint: expect.stringContaining("on Order,") },
+  ]);
+  expect(paid("OrderLine", "unitPrice")[0]?.message).toContain('the order page "menu"');
+  expect(paid("Order", "total")).toEqual([]);
+});

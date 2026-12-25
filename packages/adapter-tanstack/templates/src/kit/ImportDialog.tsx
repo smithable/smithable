@@ -10,6 +10,7 @@ import { Card } from "#/components/ui/card";
 import { parseCsv } from "./csv-read";
 import { type ImportRefusal, importable } from "./import";
 import type { ModelUi } from "./model";
+import { refusalText } from "./refusal";
 import { tx, w } from "./words";
 
 export interface ImportAnswer {
@@ -59,13 +60,13 @@ export function ImportDialog({
     setUndone(undefined);
     setFailure(undefined);
   };
-  const step = async (work: () => Promise<void>) => {
+  const step = async (work: () => Promise<void>, changes = false) => {
     setBusy(true);
     setFailure(undefined);
     try {
       await work();
     } catch (error) {
-      setFailure((error as Error).message);
+      setFailure(refusalText(error, w.tryAgain, { changes }));
     } finally {
       setBusy(false);
     }
@@ -220,7 +221,7 @@ export function ImportDialog({
                   void step(async () => {
                     const result = await undo(done.undo as number);
                     setUndone(w.importUndone(result.undone, result.kept));
-                  })
+                  }, true)
                 }
               >
                 {w.importUndo}
@@ -236,16 +237,18 @@ export function ImportDialog({
                 onClick={() =>
                   file &&
                   preview &&
-                  void step(async () =>
-                    setDone(
-                      await run({
-                        file: file.name,
-                        rows: file.rows,
-                        dryRun: false,
-                        mapping: preview.mapping,
-                        ...(preview.digest ? { digest: preview.digest } : {}),
-                      }),
-                    ),
+                  void step(
+                    async () =>
+                      setDone(
+                        await run({
+                          file: file.name,
+                          rows: file.rows,
+                          dryRun: false,
+                          mapping: preview.mapping,
+                          ...(preview.digest ? { digest: preview.digest } : {}),
+                        }),
+                      ),
+                    true,
                   )
                 }
               >

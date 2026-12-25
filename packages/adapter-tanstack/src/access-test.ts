@@ -447,6 +447,18 @@ function ${make}(owner: string | null, values: Record<string, unknown> = {}${gro
     return `${by}${at}${address}`;
   };
   let updates = false;
+  // Whether an administrator can take somebody else's record out of the trash and is told of its place or
+  // time (`held`, the fields that name it), not first that a value only one record may have is taken.
+  const restores = (m: ModelIR, ...held: string[]) =>
+    !!m.trash &&
+    signedIn &&
+    modelAccess(m, auth).delete.roles.includes("admin") &&
+    ![...(m.unique ?? []), ...m.fields.map((f) => ({ fields: [f.name], scope: f.unique }))].some(
+      ({ fields, scope }) =>
+        uniqueScope(scope, m, auth) === "app" &&
+        fields.some((f) => held.includes(f)) &&
+        !fields.includes(m.ownedBy ?? ""),
+    );
   let locks = false;
   // The models whose visitors' records are counted in the audit log (an address owns them).
   const flooded: string[] = [];
@@ -827,6 +839,13 @@ ${checks.join("\n")}
       await (async (booker) => ${data}.create(booker, { ...${values}(viewer.id${sendsFiles(model) ? ", booker.id" : ""}), ${per.name}Id: place.id }))(signedIn(${JSON.stringify(reader)}));
     const last = signedIn(${JSON.stringify(reader)});
     await expect(${data}.create(last, { ...${values}(viewer.id${sendsFiles(model) ? ", last.id" : ""}), ${per.name}Id: place.id })).rejects.toThrow("full");${
+      restores(model, per.name)
+        ? `
+    // One that comes back from the trash asks for its place too.
+    const trashed = insert${model.name}(signedIn("admin").id, { ${per.name}Id: place.id, deletedAt: new Date() });
+    expect(() => ${data}.restore(signedIn("admin"), [trashed.id])).toThrow("full");`
+        : ""
+    }${
       maxField
         ? `
     const admin = signedIn("admin");
@@ -1013,11 +1032,11 @@ ${body}
     const viewer = signedIn(${JSON.stringify(maker)});
     const earlier = new Date(Date.now() - 60 * 60 * 1000);
     const later = new Date(Date.now() + 60 * 60 * 1000);
-    await expect(${data}.create(viewer, { ...${made}, windowFrom: later, windowUntil: earlier })).rejects.toThrow("Until must come after From.");
+    await expect(${data}.create(viewer, { ...${made}, windowFrom: later, windowUntil: earlier })).rejects.toThrow(w.windowOrder);
     const waiting = insert${model.name}(stranger.id, { ${fits}windowFrom: later });
-    await expect(${data}.update(viewer, waiting.id, { windowUntil: earlier })).rejects.toThrow("Until must come after From.");
+    await expect(${data}.update(viewer, waiting.id, { windowUntil: earlier })).rejects.toThrow(w.windowOrder);
     // A time sent as undefined is left as stored, so it is weighed as stored (a second reviewer on #1788).
-    await expect(${data}.update(viewer, waiting.id, { windowFrom: undefined, windowUntil: earlier })).rejects.toThrow("Until must come after From.");
+    await expect(${data}.update(viewer, waiting.id, { windowFrom: undefined, windowUntil: earlier })).rejects.toThrow(w.windowOrder);
     await ${data}.update(viewer, waiting.id, { windowFrom: earlier, windowUntil: later });
   });`);
     }
@@ -1580,7 +1599,14 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
     const viewer = ${viewer};
     const ${o.resource}Id = insert${resource}(${id}).id;
     await ${camel(m.name)}Data.create(viewer, { ...${camel(m.name)}Values(${id}), ${o.resource}Id${holds} });
-    await expect(${camel(m.name)}Data.create(viewer, { ...${camel(m.name)}Values(${id}), ${o.resource}Id${holds} })).rejects.toThrow(/^not-free:/);
+    await expect(${camel(m.name)}Data.create(viewer, { ...${camel(m.name)}Values(${id}), ${o.resource}Id${holds} })).rejects.toThrow(/^not-free:/);${
+      restores(m, o.resource, o.starts)
+        ? `
+    // One that comes back from the trash asks for its time too.
+    const trashed = insert${m.name}(signedIn("admin").id, { ${o.resource}Id${holds}, deletedAt: new Date() });
+    expect(() => ${camel(m.name)}Data.restore(signedIn("admin"), [trashed.id])).toThrow(/^not-free:/);`
+        : ""
+    }
   });
 });`);
   }
@@ -1742,7 +1768,7 @@ ${orm.length ? `import { ${orm.join(", ")} } from "drizzle-orm";\n` : ""}import 
 import { db } from "#/db";
 ${tables.length ? `import { ${tables.join(", ")} } from "#/db/schema";\n` : ""}import * as schema from "#/db/schema";
 import { AccessDenied${singletonMergeChecks ? ", Conflict" : ""}${own ? ", type Viewer" : ""} } from "#/kit/access";
-${locks && !other ? 'import { BadInput } from "#/kit/refusal";\nimport { w } from "#/kit/words";\n' : ""}${signedIn && !own ? 'import { caller as signedIn } from "#/kit/testing";\n' : ""}${audited ? 'import { forgetInLog, pruneAudit } from "#/kit/audit.server";\n' : ""}${closers.length || keepers.length ? 'import { setClockAt, setClockOffset } from "#/kit/now";\n' : ""}${occupiers.length ? 'import { instantOf } from "#/kit/zoned";\nimport { app } from "./app";\n' : ""}${filed ? 'import { mkdirSync, writeFileSync } from "node:fs";\nimport { join } from "node:path";\nimport { dataDir } from "#/kit/visitor";\nimport { receiptFor } from "#/kit/receipts.server";\n' : ""}${imports.join("\n")}${other ? `\n${other.imports}` : ""}${
+${locks && !other ? 'import { BadInput } from "#/kit/refusal";\n' : ""}${!other && describes.some((d) => /\bw\.(cannotChangeNow|windowOrder)\b/.test(d)) ? 'import { w } from "#/kit/words";\n' : ""}${signedIn && !own ? 'import { caller as signedIn } from "#/kit/testing";\n' : ""}${audited ? 'import { forgetInLog, pruneAudit } from "#/kit/audit.server";\n' : ""}${closers.length || keepers.length ? 'import { setClockAt, setClockOffset } from "#/kit/now";\n' : ""}${occupiers.length ? 'import { instantOf } from "#/kit/zoned";\nimport { app } from "./app";\n' : ""}${filed ? 'import { mkdirSync, writeFileSync } from "node:fs";\nimport { join } from "node:path";\nimport { dataDir } from "#/kit/visitor";\nimport { receiptFor } from "#/kit/receipts.server";\n' : ""}${imports.join("\n")}${other ? `\n${other.imports}` : ""}${
   ir.models.some((m) => m.window)
     ? `
 import { traced } from "#/kit/trace.server";

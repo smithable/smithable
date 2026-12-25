@@ -6,6 +6,7 @@ import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { ActionButton } from "./ActionButton";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { selectionHeight } from "./measure";
 import type { AppUi, ModelUi, Options } from "./model";
 import { Overflow } from "./Overflow";
 import { refusalText } from "./refusal";
@@ -68,14 +69,8 @@ export function SelectionBar({
   const confirm = useRef<HTMLDialogElement>(null);
   const counted = (done: number, skipped: number, verb: string) =>
     w.counted(done, noun[0], noun[1], verb, skipped);
-  // A refusal from the server: "in-use:12" names the record still in use.
-  const words = (error: unknown) => {
-    const text = error instanceof Error ? error.message : String(error);
-    const inUse = /^in-use:(\d+)$/.exec(text);
-    return inUse
-      ? w.stillInUse(titleOf(Number(inUse[1])))
-      : refusalText(error, text, { label: noun[0] });
-  };
+  const words = (error: unknown, changes = true) =>
+    refusalText(error, w.tryAgain, { label: noun[0], titleOf, changes });
   const remove = async (together?: boolean) => {
     setBusy(true);
     setFailure(undefined);
@@ -93,7 +88,11 @@ export function SelectionBar({
   };
   if (count === 0 && !message) return null;
   return (
-    <div data-kit="selection-bar" className="sticky top-18 z-20 mb-3 lg:top-0">
+    <div
+      ref={selectionHeight}
+      data-kit="selection-bar"
+      className="sticky top-18 z-20 mb-3 lg:top-0"
+    >
       {count > 0 && (
         <Card className="flex flex-wrap items-center gap-2 p-2 pl-4">
           <span className="mr-auto text-sm font-medium" role="status">
@@ -120,7 +119,7 @@ export function SelectionBar({
                       if (a.ask) throw new Error(words(error));
                       return setFailure(words(error));
                     }
-                    await onDone().catch((error) => setFailure(words(error)));
+                    await onDone().catch((error) => setFailure(words(error, false)));
                   }}
                 />
               ))}
