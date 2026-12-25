@@ -77,8 +77,15 @@ test("removing a field that is used gives no advice to add it back, on the line 
   expect(onDiskAt(SPEC, found[0] as never)).toBe("Task[]");
 });
 
+/** The booking example with one page named in the roles' file alone. */
+const roleOnly: ProjectFiles = {
+  spec: booking.spec.replace("[schedule, my-bookings, ", "[schedule, "),
+  auth: booking.auth,
+};
+const pageGone = { path: ["pages", "my-bookings"], value: null };
+
 test("removing a page that is used gives no near name, in the file that names it", () => {
-  const found = problems(applyOperation(booking, "removePage", { page: "my-bookings" }));
+  const found = problems(applyOperation(roleOnly, "editSpec", pageGone));
   expect(found.length).toBeGreaterThan(0);
   for (const d of found) {
     expect(d.file).toBe("smithable.auth.yml");
@@ -181,7 +188,7 @@ test("a kind of record still used keeps the hint that says what to do first", ()
 });
 
 test("warnings and notes are no reason for a refusal", () => {
-  const found = problems(applyOperation(booking, "removePage", { page: "my-bookings" }));
+  const found = problems(applyOperation(roleOnly, "editSpec", pageGone));
   expect(found.every((d) => d.severity === "error")).toBe(true);
 });
 
