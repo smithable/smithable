@@ -11361,8 +11361,15 @@ function operationsFlow(dir) {
       dir,
       "select count(*) c from orders where customer_id not in (select id from customers)",
     )[0].c;
-    if (n !== 1 || after !== before || orphans !== 0)
+    // The database lets a record be without: a published app may have such records, and must start
+    // (T5415). Who asks for the value is the check every write goes through.
+    if (n !== 0 || after !== before || orphans !== 0)
       throw new Error(JSON.stringify({ n, before, after, orphans }));
+    const asks = `import { customerSchema } from "./src/generated/customer.schema.ts";
+for (const email of ["", null, undefined, "ann@example.test"])
+  console.log(customerSchema.safeParse({ email }).error?.issues.some((i) => i.path[0] === "email") ?? false);`;
+    const refused = run("pnpm", ["exec", "tsx", "-e", asks], dir).trim().split("\n").join(" ");
+    if (refused !== "true true true false") throw new Error(`an empty email refused: ${refused}`);
     expectOk(smithable(dir, "undo", "--yes"));
   });
   step("a new required field on a table with rows is refused with a way forward", () => {
