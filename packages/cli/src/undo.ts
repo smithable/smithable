@@ -665,8 +665,11 @@ async function undoLocked(
       };
       flags.onPreview?.(preview);
     }
-  } catch {
-    io.err("Cannot compare the current database with the undo snapshot. Nothing was undone.\n");
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error);
+    io.err(
+      `Cannot compare the current database with the undo snapshot (${why}). Nothing was undone.\n`,
+    );
     return 1;
   }
   if (flags.check) {

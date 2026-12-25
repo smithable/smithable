@@ -240,3 +240,16 @@ test("a name that goes back to one of the app's own columns takes no column with
     else expect(effects).toMatchObject([{ kind: "rename-field", from: "score", to: "ownerId" }]);
   }
 });
+
+test("a database that cannot be compared refuses the undo and says why", async () => {
+  const dir = project();
+  records(dir, [["Ada", 7, "low"]]);
+  const change = await later(dir);
+  writeFileSync(databasePath(dir), "not a database, ".repeat(100));
+  const io = captureIo();
+  expect(await undoChange(dir, io, change, { yes: true })).toBe(1);
+  expect(io.stderr).toContain(
+    "with the undo snapshot (file is not a database). Nothing was undone.",
+  );
+  expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(change);
+});
