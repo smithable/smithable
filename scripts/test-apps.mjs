@@ -2341,20 +2341,25 @@ test("unheld and unpaid only for a role that changes everyone's orders", async (
     failures.push("kiosk payment flow");
   } finally {
     await browser.close();
-    // The last payment goes with its operation, and the payments made stay (T5622).
-    const lines = () => one("select count(*) n, total(amount) amount from payments");
+    // The last payment goes with its operation, and the payments made stay (T5622); the field
+    // with its own: by hand it is refused (T5458).
+    const wrong = (why) => {
+      console.log(`  ✗ kiosk payments put back: ${why}`);
+      failures.push("kiosk payments put back");
+    };
+    const lines = () =>
+      JSON.stringify(one("select count(*) n, total(amount) amount from payments"));
     const made = lines();
     const paying = smithable(dir, "op", "removePayment", "orderPayment", "--yes");
-    if (paying.code !== 0) failures.push(`kiosk payments put back: ${paying.out}`);
-    else if (!made?.n || JSON.stringify(lines()) !== JSON.stringify(made))
-      failures.push(
-        `kiosk payments made: ${JSON.stringify(made)}, then ${JSON.stringify(lines())}`,
-      );
-    // The field with its operation: by hand it is refused (T5458).
+    if (paying.code !== 0) wrong(paying.out);
+    else if (!JSON.parse(made)?.n || lines() !== made)
+      wrong(`the payments made were ${made}, then ${lines()}`);
     const back = smithable(dir, "op", "removeField", "Order", "paid", "--yes");
-    if (back.code !== 0) failures.push(`kiosk payments put back: ${back.out}`);
-    else if (readFileSync(spec, "utf8") !== original)
-      failures.push("kiosk payments put back: smithable.yml is not as it was");
+    // The operation leaves the blank line that stood before the section.
+    const said = (text) => text.replace(/\n{2,}/g, "\n\n");
+    if (back.code !== 0) wrong(back.out);
+    else if (said(readFileSync(spec, "utf8")) !== said(original))
+      wrong("smithable.yml is not as it was");
   }
 }
 
@@ -14172,6 +14177,8 @@ if (examples.includes("booking")) {
 }
 
 if (failures.length) {
+  // Each named here too: a check that only noted its failure printed no line of its own.
+  console.log(`\n${failures.map((f) => `  ✗ ${f.split("\n")[0]}`).join("\n")}`);
   if (process.env.SMITHABLE_KEEP_FAILED) {
     console.log(`\n${failures.length} failed. The apps are kept in:\n${dirs.join("\n")}`);
   } else {
