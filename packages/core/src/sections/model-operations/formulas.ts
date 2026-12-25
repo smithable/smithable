@@ -67,8 +67,9 @@ export function renameValuesInFormulas(
 }
 
 /**
- * Renames a field where formulas use it: the model's own formulas (and their examples' inputs)
- * and aggregates over it from other models (`SUM(lines.amount)`).
+ * Renames a field where formulas use it: the model's own formulas (and their examples' inputs),
+ * the defaults worked out from it (`DATEADD(issuedOn, 30, "day")`) and aggregates over it from
+ * other models (`SUM(lines.amount)`).
  */
 export function renameInFormulas(
   spec: YamlEditor,
@@ -79,15 +80,12 @@ export function renameInFormulas(
 ): void {
   for (const x of ir.models)
     for (const f of x.fields) {
-      if (!f.formula) continue;
-      const path = [...fieldPath(x.name, f.name), "formula"];
-      const text = spec.has(path) ? spec.get(path) : undefined;
-      if (typeof text !== "string") continue;
+      if (!f.formula && !f.defaultFormula) continue;
       const listsOfM = (list: string) => {
         const type = x.fields.find((l) => l.name === list)?.type;
         return type?.kind === "relation" && type.many && type.model === m;
       };
-      const next = renameInFormula(text, (name, list) =>
+      const rename = (name: string, list?: string) =>
         name !== from
           ? undefined
           : list === undefined
@@ -96,9 +94,18 @@ export function renameInFormulas(
               : undefined
             : listsOfM(list)
               ? to
-              : undefined,
-      );
-      if (next !== text) spec.set(path, next);
+              : undefined;
+      const at = fieldPath(x.name, f.name);
+      // The default stands on its own, or after "=" in the type: `date = DATEADD(issuedOn, …)`.
+      const written = f.formula ? [[...at, "formula"]] : [[...at, "default"], [...at, "type"], at];
+      for (const path of written) {
+        const text = spec.has(path) ? spec.get(path) : undefined;
+        if (typeof text !== "string") continue;
+        const start = f.formula || path.at(-1) === "default" ? 0 : text.indexOf("=") + 1;
+        if (!start && path.at(-1) !== "formula" && path.at(-1) !== "default") continue;
+        const next = text.slice(0, start) + renameInFormula(text.slice(start), rename);
+        if (next !== text) spec.set(path, next);
+      }
       if (x.name !== m) continue;
       (f.examples ?? []).forEach((e, i) => {
         if (from in e.input)

@@ -12,6 +12,7 @@ import type { YamlEditor } from "./edit.js";
 import type { Condition, SpecIR } from "./ir.js";
 import { KEPT_EMPTY, KEPT_PATH, namesAfter, renameKept, validateKept } from "./kept-rules.js";
 import type { AnyOperation, Editors, Effect, Note, Refusal } from "./operation.js";
+import { fieldEffect, namedAfter } from "./patterns/shared.js";
 import { pageModel, patternInfo } from "./patterns.js";
 import { PEOPLE_PATH, validatePeople } from "./people.js";
 import { renameReferences } from "./rename.js";
@@ -21,7 +22,7 @@ import { contextOperations } from "./sections/context-operations.js";
 import { keptOperations } from "./sections/kept-operations.js";
 import { peopleOperations } from "./sections/people-operations.js";
 import { uxOperations } from "./sections/ux-operations.js";
-import { placeholdersOf } from "./template.js";
+import { placeholdersOf, renamePlaceholders } from "./template.js";
 import { sectionImages, validateUx } from "./ux.js";
 
 export interface Companion {
@@ -127,6 +128,56 @@ function followLinks(editor: YamlEditor, ir: SpecIR, was: string, now: string): 
     }
 }
 
+/**
+ * The placeholders of a message's texts (docs/design/outgoing-templates.md §3) and of an action's
+ * question follow a renamed field and hold a removed one: the field's own name, a reference's
+ * (`client.email`), and in a message `before.<name>`. `{title}` in a question is the record's name.
+ */
+function followPlaceholders(editor: YamlEditor, effect: Effect, ir: SpecIR): Refusal | undefined {
+  const f = fieldEffect(effect);
+  if (!f) return undefined;
+  const texts = [
+    ...ir.outgoing.flatMap((o) => {
+      const { when } = o;
+      if ("custom" in when) return [];
+      return ["subject", "text"].map((key) => ({
+        at: ["outgoing", o.name, key],
+        on: when.model,
+        what: `the ${key} of "${o.name}" under outgoing`,
+        own: "before",
+      }));
+    }),
+    ...ir.actions.flatMap((a) =>
+      a.custom
+        ? []
+        : [
+            {
+              at: ["actions", a.name, "confirm"],
+              on: a.on,
+              what: `the question of the action "${a.name}"`,
+              own: "title",
+            },
+          ],
+    ),
+  ];
+  for (const { at, on, what, own } of texts) {
+    const text = editor.has(at) ? editor.get(at) : undefined;
+    if (typeof text !== "string") continue;
+    const after = (path: string): string | undefined => {
+      if (path === own) return path;
+      if (own !== "before" || !path.startsWith("before.")) return namedAfter(ir, on, path, f);
+      const was = namedAfter(ir, on, path.slice("before.".length), f);
+      return was && `before.${was}`;
+    };
+    const lost = placeholdersOf(text).find((p) => after(p) === undefined);
+    if (lost)
+      return { refusal: `${what} in smithable.content.yml uses {${lost}}; change it first.` };
+    const next = renamePlaceholders(text, after);
+    if (next !== text) editor.set(at, next);
+  }
+  return undefined;
+}
+
 const content: Companion = {
   key: "content",
   file: "smithable.content.yml",
@@ -143,54 +194,8 @@ const content: Companion = {
     ).diagnostics,
   operations: contentOperations,
   follow(editor, effect, ir) {
-    // An outgoing text's placeholders follow a renamed field and hold a removed one
-    // (docs/design/outgoing-templates.md §3): the field's own name and before.<name> on the
-    // entry's model, and <reference>.<name> through a reference to the field's model.
-    if (
-      (effect.kind === "rename-field" || effect.kind === "remove-field") &&
-      editor.has(["outgoing"])
-    ) {
-      const field = effect.kind === "rename-field" ? effect.from : effect.field;
-      for (const o of ir.outgoing) {
-        if ("custom" in o.when) continue;
-        const on = o.when.model;
-        const model = ir.models.find((m) => m.name === on);
-        if (!model) continue;
-        const paths = [
-          ...(on === effect.model ? [field, `before.${field}`] : []),
-          ...model.fields
-            .filter(
-              (f) => f.type.kind === "relation" && !f.type.many && f.type.model === effect.model,
-            )
-            .map((f) => `${f.name}.${field}`),
-        ];
-        for (const key of ["subject", "text"]) {
-          const at = ["outgoing", o.name, key];
-          if (!editor.has(at)) continue;
-          const text = editor.get(at);
-          if (typeof text !== "string") continue;
-          const used = placeholdersOf(text).filter((p) => paths.includes(p));
-          if (!used.length) continue;
-          if (effect.kind === "remove-field")
-            return {
-              refusal: `the ${key} of "${o.name}" under outgoing in smithable.content.yml uses {${used[0]}}; change it first.`,
-            };
-          const to = effect.to;
-          const renamed = (p: string) =>
-            p === field
-              ? to
-              : p.startsWith("before.")
-                ? `before.${to}`
-                : `${p.split(".")[0]}.${to}`;
-          editor.set(
-            at,
-            text.replace(/\{([^{}]+)\}/g, (m, p: string) =>
-              paths.includes(p.trim()) ? `{${renamed(p.trim())}}` : m,
-            ),
-          );
-        }
-      }
-    }
+    const refused = followPlaceholders(editor, effect, ir);
+    if (refused) return refused;
     if (effect.kind === "move-page") {
       followLinks(editor, ir, effect.was, effect.now);
       return undefined;
@@ -226,8 +231,8 @@ const content: Companion = {
       if (editor.has(values)) followValueKeys(editor, values, effect, ir);
       return undefined;
     }
-    // A field's texts follow it; a kind's, a page's and a section's go with them, and with the last
-    // of them the key they stood under: an empty one is no mapping.
+    // A field's texts follow it; a kind's, a page's, a section's and a message's go with them, and
+    // with the last of them the key they stood under: an empty one is no mapping.
     const path =
       effect.kind === "rename-field" || effect.kind === "remove-field"
         ? fieldPath(effect.model, effect.kind === "rename-field" ? effect.from : effect.field)
@@ -237,7 +242,9 @@ const content: Companion = {
             ? ["pages", effect.page]
             : effect.kind === "remove-section"
               ? ["pages", effect.page, effect.section]
-              : undefined;
+              : effect.kind === "remove-outgoing"
+                ? ["outgoing", effect.outgoing]
+                : undefined;
     if (!path || !editor.has(path)) return undefined;
     if (effect.kind === "rename-field") editor.renameKey(path, effect.to);
     else editor.removeAndPrune(path, 0);
@@ -435,19 +442,10 @@ const ux: Companion = {
     // The lines under a record's name (record-names.md §3): a part of the page's model, or one
     // reference away; a removed part is taken out, the key with the last one.
     for (const page of ir.pages) {
-      const owner = ir.models.find((x) => x.name === pageModel(page));
+      const owner = pageModel(page);
       if (!owner) continue;
       const at = ["pages", page.id, "record"];
-      const follow = (text: string): string | undefined => {
-        const [first = "", second] = text.split(".");
-        const ref = owner.fields.find((f) => f.name === first);
-        const refModel = ref?.type.kind === "relation" ? ref.type.model : undefined;
-        const own = owner.name === m && first === from;
-        const far = second !== undefined && refModel === m && second === from;
-        if (!own && !far) return text;
-        if (!to) return undefined;
-        return own ? [to, ...(second ? [second] : [])].join(".") : `${first}.${to}`;
-      };
+      const follow = (text: string) => namedAfter(ir, owner, text, { model: m, from, to });
       const subtitle = editor.has([...at, "subtitle"])
         ? editor.get([...at, "subtitle"])
         : undefined;
@@ -467,6 +465,18 @@ const ux: Companion = {
           else editor.removeAndPrune([...at, "detail"], 0);
         }
       }
+    }
+    // The filters shown first, the page's own or a reference's, as the spec's filters follow.
+    for (const page of ir.pages) {
+      const at = ["pages", page.id, "filters", "shown"];
+      const shown = editor.has(at) ? editor.get(at) : undefined;
+      if (!Array.isArray(shown)) continue;
+      const next = (shown as string[]).flatMap(
+        (name) => namedAfter(ir, pageModel(page), name, { model: m, from, to }) ?? [],
+      );
+      if (next.join() === shown.join()) continue;
+      if (next.length) editor.set(at, next);
+      else editor.removeAndPrune(at, 0);
     }
     // A reading view (docs/design/reading-view.md §3.1): its parts are a field of the page's model,
     // the rest fields of the parts' own. Without its list the view has nothing to read, and goes.
@@ -534,13 +544,18 @@ const ux: Companion = {
         ["pages", page.id, "table", "columns"],
         ["pages", page.id, "table", "totals"],
         ["pages", page.id, "form", "fieldOrder"],
-        ["pages", page.id, "filters", "shown"],
       ]) {
         const list = editor.has(path) ? (editor.get(path) as string[]) : undefined;
         if (!list?.includes(from)) continue;
         const next = to ? list.map((f) => (f === from ? to : f)) : list.filter((f) => f !== from);
         if (next.length) editor.set(path, next);
         else editor.removeAndPrune(path, 0);
+      }
+      // How a filter on it is picked follows it too, and goes with it.
+      const pick = ["pages", page.id, "filters", "pick", from];
+      if (editor.has(pick)) {
+        if (to) editor.renameKey(pick, to);
+        else editor.removeAndPrune(pick, 0);
       }
       // The cards' cover follows a rename; removed, the rule picks the next picture field.
       const cover = ["pages", page.id, "table", "cover"];

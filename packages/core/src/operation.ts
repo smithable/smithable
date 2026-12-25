@@ -76,6 +76,8 @@ export type Effect =
   /** An action or a query gone; `code` is what was written for it, which the host removes. */
   | { kind: "remove-action"; action: string; code?: string[] }
   | { kind: "remove-query"; query: string; code?: string[] }
+  /** An outgoing message gone: its texts go with it. */
+  | { kind: "remove-outgoing"; outgoing: string }
   /** An action or a query renamed: the host moves what was written for it, `code`. */
   | { kind: "rename-action" | "rename-query"; from: string; to: string; code?: string[] }
   /** A rule got an id: its text is the baseline for noticing later edits. */

@@ -391,7 +391,7 @@ export const removeOutgoing: Operation<{ outgoing: string }> = {
         `The action "${fires.name}" may fire ${outgoing} (its triggers); change the action first.`,
       );
     spec.removeAndPrune(["outgoing", outgoing], 0);
-    return [];
+    return [{ kind: "remove-outgoing", outgoing }];
   },
 };
 
