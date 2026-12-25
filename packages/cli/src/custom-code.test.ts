@@ -10,7 +10,7 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { checkOf, type Verification } from "@smithable/core";
+import { checkOf, OPERATIONS, type Verification } from "@smithable/core";
 import { expect, test } from "vitest";
 import { run } from "./cli.js";
 import { type Coder, writeCode } from "./code.js";
@@ -257,6 +257,12 @@ test("a coder's draft that uses the database goes back once, and its second is a
   expect(coder.prompts).toHaveLength(2);
   expect(coder.prompts[0]).toContain("- `#/generated/use/<model>.server`");
   expect(coder.prompts[1]).toContain(LINE);
+  // He runs no operation, so none is listed; the part of the app and its code are.
+  for (const prompt of coder.prompts) {
+    expect(OPERATIONS.filter((op) => prompt.includes(op.summary))).toEqual([]);
+    expect(prompt).toContain("- action:plan");
+    expect(prompt).toContain(`Custom code:\n--- ${PLAN}`);
+  }
   expect(readFileSync(join(dir, PLAN), "utf8")).toBe(GOOD);
   expect(list(dir)).toEqual({});
   expect(git(dir, ["status", "--porcelain"]).out).toBe("");

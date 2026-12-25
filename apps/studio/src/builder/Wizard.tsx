@@ -59,7 +59,7 @@ export function Wizard({
   kind,
   run,
   words,
-  models = [],
+  models,
   onClose,
   closeFromDialog,
   onCreated,
@@ -70,7 +70,7 @@ export function Wizard({
   run: Run;
   words?: Words;
   /** The app's kinds of record: a proposed action on one shows its condition and values as rows. */
-  models?: ModelIR[];
+  models: ModelIR[];
   onClose: () => void;
   closeFromDialog?: RefObject<DraftClose | undefined>;
   /** A reference creator returns a successful, explicitly chosen creation instead of closing. */
