@@ -99,6 +99,26 @@ export function gitRead(
   };
 }
 
+/** The most of a project's history read at once: far past what any app has, and it fails loudly. */
+const LONGEST_HISTORY = 256 * 1024 * 1024;
+
+/** The history could not be read whole: never taken for a shorter one, or for none. */
+export class HistoryError extends Error {}
+
+/**
+ * `git log` with these arguments, whose format ends or begins each commit with \x1e: one text a
+ * commit. Each holds its operation's arguments, so the whole passes git()'s 1 MiB in an app with
+ * long texts or many themes. None in a repository without a commit; else a log that fails throws.
+ */
+export function history(dir: string, args: string[]): string[] {
+  const log = gitRead(dir, ["log", ...args], LONGEST_HISTORY);
+  if (log.ok) return log.out.split("\x1e").filter((entry) => entry.trim());
+  if (!git(dir, ["rev-parse", "--verify", "-q", "HEAD"]).ok) return [];
+  throw new HistoryError(
+    "The project's history could not be read. Try again; if it stays so, see what `git log` says in the project's folder.",
+  );
+}
+
 /**
  * Whether `dir` is a Git repository of its own. A repository that starts in a folder above it
  * (an app made inside a clone of something else) is not the app's: its changes and undo would
