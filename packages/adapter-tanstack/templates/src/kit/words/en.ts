@@ -838,6 +838,7 @@ export const w = {
     all: "This app may mail the addresses in its records, the ones in this file too.",
   },
   importIgnored: (columns: string) => `Left out: ${columns}.`,
+  importWorkedOut: (columns: string) => `Left out, as the app works them out itself: ${columns}.`,
   importWillAdd: (n: number) =>
     n === 1 ? "1 record will be added." : `${n} records will be added.`,
   importAdded: (n: number) => (n === 1 ? "1 record was added." : `${n} records were added.`),
@@ -868,6 +869,9 @@ export const w = {
   importNoSuch: (title: string) => `No record named "${title}".`,
   importNotYesNo: "Not yes or no.",
   importNotDate: "Not a date.",
+  /** `date` is `written` as the order `other` reads it, "2026-12-25". */
+  importOtherOrder: (written: string, date: string, other: "day-month" | "month-day") =>
+    `"${written}" has the ${other === "month-day" ? "month" : "day"} first, and this app reads the ${other === "month-day" ? "day" : "month"} first. No date in this column is read: write them all as ${date}, or set the column to Ignore.`,
   importNotNumber: "Not a number.",
   importRowFailed: "This row could not be added.",
   importUndoGone: "There is no such import.",
@@ -943,6 +947,7 @@ export const w = {
   rowNotSaved:
     "A line on this page is not saved yet. See what is said under it, mend it and save again.",
   requiredNow: (label: string) => `${label} is required now.`,
+  requiredValue: (label: string) => `${label} is required.`,
   notThere: (label: string) => `${label}: there is no such record. Give the id of one that exists.`,
   someNotThere: "A record it refers to does not exist. Give the ids of ones that do.",
   removePicture: (n: number) => `Remove picture ${n}`,

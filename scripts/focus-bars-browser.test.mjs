@@ -1,0 +1,280 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { pathToFileURL } from "node:url";
+import { chromium } from "playwright";
+import { generate } from "../packages/cli/dist/generate.js";
+
+// The kit's landing page, cookie question, bar for chosen rows and search list, and the app's
+// other bars as the kit draws them (their data attributes and places; css-hooks.test.ts keeps those).
+const fixture = `
+import { createMemoryHistory, createRootRoute, createRouter, RouterContextProvider } from "@tanstack/react-router";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
+import { Consent } from "./src/kit/Consent";
+import { afterConsent } from "./src/kit/consent";
+import { Combobox } from "./src/kit/Combobox";
+import { LandingLayout } from "./src/kit/Landing";
+import { noticeHeight } from "./src/kit/measure";
+import { SelectionBar } from "./src/kit/SelectionBar";
+
+const links = Array.from({ length: 30 }, (_, i) => (
+  <p key={i} className="py-2"><a href={"#l" + i}>Link {i}</a></p>
+));
+
+// A notice with more than one line of it on a phone.
+const notice = "A new booking from the Windmere Community Workshop for Maplewood and Willowbrook, and 3 more since you last looked at this page";
+
+function App({ navigation }) {
+  return (
+    <div>
+      <div ref={noticeHeight} data-kit="live-notice" className="sticky top-0 z-40 bg-primary px-4 py-2 text-sm">{notice}</div>
+      <header data-part="header" data-navigation={navigation} className={"sticky top-0 z-30 flex h-18 items-center border-b bg-sidebar " + (navigation === "sidebar" ? "lg:hidden" : "")}>
+        <button type="button">Menu</button>
+      </header>
+      <main className="p-4">
+        <SelectionBar count={2} noun={["booking", "bookings"]} actions={[]} deletable={2} onDelete={async () => ({ deleted: 2, skipped: 0 })} titleOf={String} app={{}} onDone={async () => {}} onExport={() => {}} />
+        {links}
+      </main>
+    </div>
+  );
+}
+
+function Order() {
+  return (
+    <main className="p-4 pb-24">
+      {links}
+      <Combobox id="choice" value="" invalid={false} onChange={() => {}} options={Array.from({ length: 30 }, (_, i) => ({ value: i, label: "Choice " + i }))} />
+      <div data-kit="order-total" className="fixed inset-x-0 bottom-0 z-20 border-t bg-background p-3">
+        <button type="button" className="h-9">Send order</button>
+      </div>
+      <Consent />
+    </main>
+  );
+}
+
+function Form() {
+  return (
+    <main className="p-4">
+      <div data-kit="model-form">
+        {links}
+        <div data-part="actions" className="sticky bottom-0 z-10 border-t bg-card py-4">
+          <button type="button" className="h-9">Save</button>
+        </div>
+      </div>
+      <Consent />
+    </main>
+  );
+}
+
+function makePage(mode) {
+  if (mode === "app") return <App navigation="sidebar" />;
+  if (mode === "top") return <App navigation="top" />;
+  if (mode === "order") return <Order />;
+  if (mode === "form") return <Form />;
+  const router = createRouter({ routeTree: createRootRoute(), history: createMemoryHistory() });
+  return (
+    <RouterContextProvider router={router}>
+      <LandingLayout appName="Windmere" header={{ position: "sticky" }} site={{ menu: [{ to: "/", label: "Workshop" }] }}>
+        <div className="p-4">{links}</div>
+      </LandingLayout>
+      <Consent />
+    </RouterContextProvider>
+  );
+}
+
+export function renderPage(mode) {
+  return renderToString(makePage(mode));
+}
+
+if (typeof document !== "undefined") {
+  const mode = new URLSearchParams(location.search).get("mode");
+  hydrateRoot(document.getElementById("root"), makePage(mode));
+  if (mode !== "app" && mode !== "top") afterConsent(() => {});
+}
+`;
+
+const BARS =
+  'header[data-part="header"], [data-kit="selection-bar"], [data-kit="live-notice"], [data-kit="order-total"], [data-part="consent"], [data-kit="model-form"] [data-part="actions"].sticky';
+
+/** The focused control, and whether any bar that does not hold it lies over it. */
+function focused(page) {
+  return page.evaluate((bars) => {
+    const el = document.activeElement;
+    if (!el || el === document.body || el.closest(bars)) return null;
+    const own = el.getBoundingClientRect();
+    const over = [...document.querySelectorAll(bars)].filter((bar) => {
+      const r = bar.getBoundingClientRect();
+      return r.height && own.top < r.bottom - 0.5 && own.bottom > r.top + 0.5;
+    });
+    const outside = own.top < -0.5 || own.bottom > innerHeight + 0.5;
+    return {
+      name: el.textContent.trim().slice(0, 30),
+      under: [
+        ...over.map((bar) => bar.dataset.kit ?? bar.dataset.part),
+        ...(outside ? ["window"] : []),
+      ],
+    };
+  }, BARS);
+}
+
+/** Every control that had the focus while the key was pressed and lay under a bar. */
+async function walk(page, key, presses) {
+  const covered = [];
+  let seen = 0;
+  for (let i = 0; i < presses; i++) {
+    await page.keyboard.press(key);
+    const at = await focused(page);
+    if (!at) continue;
+    seen++;
+    if (at.under.length) covered.push(`${at.name}: ${at.under.join(", ")}`);
+  }
+  assert.ok(seen > 20, `${key} reached only ${seen} controls`);
+  return covered;
+}
+
+// Run after pnpm build. Only browser dependencies are used, so native database scripts are skipped.
+test("A bar that stays on the screen never covers what has the focus", {
+  timeout: 240_000,
+}, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "smithable-focus-bars-"));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  // An example whose app has a list, a choice of a record and a landing page: the bars' own files.
+  cpSync(new URL("../examples/invoicing", import.meta.url), root, { recursive: true });
+  const io = { out: (message) => t.diagnostic(message), err: (message) => t.diagnostic(message) };
+  assert.equal(await generate(root, io, { tools: false, force: false }), 0);
+  execFileSync("pnpm", ["install", "--ignore-scripts"], { cwd: root, timeout: 120_000 });
+  writeFileSync(join(root, "fixture.tsx"), fixture);
+  const require = createRequire(join(root, "package.json"));
+  const { createServer } = await import(pathToFileURL(require.resolve("vite")).href);
+  const { default: tailwind } = await import(
+    pathToFileURL(require.resolve("@tailwindcss/vite")).href
+  );
+  const server = await createServer({
+    root,
+    configFile: false,
+    resolve: { tsconfigPaths: true },
+    plugins: [tailwind()],
+    optimizeDeps: { entries: ["fixture.tsx"] },
+    server: { host: "127.0.0.1", port: 0 },
+    logLevel: "warn",
+  });
+  let browser;
+  try {
+    await server.listen();
+    const base = `http://127.0.0.1:${server.httpServer.address().port}`;
+    const { renderPage } = await server.ssrLoadModule("/fixture.tsx");
+    browser = await chromium.launch();
+    const open = async (mode, width) => {
+      const page = await browser.newPage({
+        viewport: { width, height: 640 },
+        reducedMotion: "reduce",
+      });
+      await page.route(/\/fixture-page\?/, (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+            <link rel="stylesheet" href="/src/styles.css">
+            <div id="root">${renderPage(mode)}</div>
+            <script type="module" src="/fixture.tsx"></script>`,
+        }),
+      );
+      await page.goto(`${base}/fixture-page?mode=${mode}`);
+      if (mode !== "app" && mode !== "top") await page.locator('[data-part="consent"]').waitFor();
+      await page.evaluate(() => document.fonts.ready);
+      return page;
+    };
+    for (const mode of ["app", "top", "landing", "order", "form"]) {
+      for (const width of [375, 1280]) {
+        const page = await open(mode, width);
+        const forwards = await walk(page, "Tab", 36);
+        await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+        const backwards = await walk(page, "Shift+Tab", 36);
+        assert.deepEqual(
+          { mode, width, forwards, backwards },
+          { mode, width, forwards: [], backwards: [] },
+        );
+        await page.close();
+      }
+    }
+    // A control in a bar takes the focus where it stands, clear of the other bars, and the page
+    // does not move.
+    for (const width of [375, 1280]) {
+      for (const [mode, name] of [
+        ["app", "Menu"],
+        ["app", "Export CSV"],
+        ["top", "Menu"],
+        ["top", "Export CSV"],
+        ["order", "Send order"],
+        ["form", "Save"],
+      ]) {
+        if (mode === "app" && name === "Menu" && width === 1280) continue;
+        const page = await open(mode, width);
+        await page.evaluate(() => scrollTo(0, 500));
+        const button = page.getByRole("button", { name });
+        await button.evaluate((el) => el.focus({ focusVisible: true }));
+        const at = await button.evaluate((el, bars) => {
+          const own = el.getBoundingClientRect();
+          const holds = el.closest(bars);
+          return {
+            moved: scrollY - 500,
+            // The point in the control's middle and near its edges is the control's own.
+            covered: [own.top + 1, own.top + own.height / 2, own.bottom - 1].filter(
+              (y) => !holds?.contains(document.elementFromPoint(own.left + own.width / 2, y)),
+            ).length,
+          };
+        }, BARS);
+        assert.deepEqual({ mode, name, width, ...at }, { mode, name, width, moved: 0, covered: 0 });
+        await page.close();
+      }
+    }
+    // A notice that grows over what already has the focus: the page moves it clear.
+    const told = await open("app", 375);
+    await told.evaluate(() => scrollTo(0, 500));
+    await told.getByRole("link", { name: "Link 15", exact: true }).evaluate((el) => {
+      el.scrollIntoView({ block: "start" });
+      el.focus({ preventScroll: true });
+    });
+    assert.deepEqual((await focused(told)).under, []);
+    await told.locator('[data-kit="live-notice"]').evaluate((el) => {
+      el.append(" And more has come in since, from the other rooms of the workshop.".repeat(3));
+    });
+    await told.waitForTimeout(200);
+    assert.deepEqual((await focused(told)).under, []);
+    await told.close();
+    // Nor out of the window's foot, when the notice pushes the page down.
+    const pushed = await open("app", 375);
+    await pushed.evaluate(() => {
+      const low = [...document.querySelectorAll("main a")].findLast(
+        (a) => a.getBoundingClientRect().bottom <= innerHeight,
+      );
+      low.focus({ preventScroll: true });
+    });
+    assert.deepEqual((await focused(pushed)).under, []);
+    await pushed.locator('[data-kit="live-notice"]').evaluate((el) => {
+      el.append(" And more has come in since, from the other rooms of the workshop.".repeat(3));
+    });
+    await pushed.waitForTimeout(200);
+    assert.deepEqual((await focused(pushed)).under, []);
+    await pushed.close();
+    // A list that scrolls by itself keeps its marked row in view.
+    const page = await open("order", 375);
+    await page.locator("#choice").focus();
+    for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowDown");
+    const row = await page
+      .getByRole("option", { name: "Choice 11", exact: true })
+      .evaluate((el) => {
+        const own = el.getBoundingClientRect();
+        const list = el.parentElement.parentElement.getBoundingClientRect();
+        return { above: own.top < list.top - 1, below: own.bottom > list.bottom + 1 };
+      });
+    assert.deepEqual(row, { above: false, below: false });
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});

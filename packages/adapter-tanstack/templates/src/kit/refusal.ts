@@ -6,6 +6,18 @@ import { w } from "./words";
 
 /** A value or a request the app cannot take: what is wrong, and what there is. */
 export class BadInput extends Error {}
+/**
+ * Refuses a required field that is given no value: on a new record, and on a change (with the record
+ * `before` it) that takes away the value it has. The database may hold records without one from
+ * before the field was required, and those can still be changed. An empty text is a value here.
+ */
+export function valueGiven(values: object, labels: Record<string, string>, before?: object): void {
+  const given = values as Record<string, unknown>;
+  const had = before as Record<string, unknown> | undefined;
+  for (const [key, label] of Object.entries(labels))
+    if (had ? given[key] === null && had[key] != null : given[key] == null)
+      throw new BadInput(w.requiredValue(label));
+}
 /** A record that is not there, or not one the caller may read: never which of the two. */
 export class NotFound extends Error {}
 
