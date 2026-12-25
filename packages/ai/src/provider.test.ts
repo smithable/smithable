@@ -1,8 +1,10 @@
 import { afterEach, expect, test, vi } from "vitest";
 import {
+  BusyError,
   CutOffAnswerError,
   cached,
   completeJson,
+  DeclinedAnswerError,
   listPrice,
   ModelTimeoutError,
   openAICompatible,
@@ -768,4 +770,128 @@ test("a local server sending a long error is heard, and its error said (T2921)",
   } finally {
     vi.useRealTimers();
   }
+});
+
+const hostedModel = () =>
+  openAICompatible({
+    name: "hosted",
+    baseUrl: "https://example.eu/v1",
+    model: "m",
+    tier: "smithable",
+    location: "eu",
+    price: { input: 1, output: 1 },
+  });
+
+test.each([429, 529])(
+  "a %i is tried again three times at most, each try counted",
+  async (status) => {
+    vi.useFakeTimers();
+    try {
+      const fetch = vi.fn(async () => new Response("overloaded", { status }));
+      vi.stubGlobal("fetch", fetch);
+      const beforeRetry = vi.fn();
+      const call = hostedModel().complete({ system: "s", user: "u", schema: {}, beforeRetry });
+      const failed = expect(call).rejects.toThrow(`hosted answered ${status}: overloaded`);
+      await vi.advanceTimersByTimeAsync(6_999);
+      expect(fetch).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(1);
+      await failed;
+      expect(fetch).toHaveBeenCalledTimes(4);
+      expect(beforeRetry).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+test("a server's own fault is not tried again here", async () => {
+  const fetch = vi.fn(async () => new Response("broken", { status: 503 }));
+  vi.stubGlobal("fetch", fetch);
+  await expect(hostedModel().complete({ system: "s", user: "u", schema: {} })).rejects.toThrow(
+    "hosted answered 503: broken",
+  );
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test("a wait of half a minute is waited for", async () => {
+  vi.useFakeTimers();
+  try {
+    const answers = [
+      new Response("busy", { status: 429, headers: { "retry-after": "30" } }),
+      Response.json({ choices: [{ message: { content: "{}" } }] }),
+    ];
+    vi.stubGlobal("fetch", async () => answers.shift());
+    const call = hostedModel().complete({ system: "s", user: "u", schema: {} });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect((await call).text).toBe("{}");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test.each([
+  ["seconds", "3600"],
+  ["a date", "Fri, 25 Dec 2026 11:00:30 GMT"],
+])("a longer wait, in %s, fails at once with the time it is busy until", async (_, retryAfter) => {
+  vi.useFakeTimers({ now: Date.parse("2026-12-25T10:00:30Z") });
+  try {
+    const cancelled = vi.fn();
+    const fetch = vi.fn(
+      async () =>
+        new Response(new ReadableStream({ cancel: cancelled }), {
+          status: 429,
+          headers: { "retry-after": retryAfter },
+        }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const beforeRetry = vi.fn();
+    const error = await hostedModel()
+      .complete({ system: "s", user: "u", schema: {}, beforeRetry })
+      .catch((e) => e);
+    expect(error).toBeInstanceOf(BusyError);
+    expect(error.message).toBe("hosted answered 429: busy until 2026-12-25 11:01 UTC.");
+    expect(error.until).toEqual(new Date("2026-12-25T11:00:30Z"));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(beforeRetry).not.toHaveBeenCalled();
+    expect(cancelled).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test.each([
+  ["a content filter", { message: { content: "" }, finish_reason: "content_filter" }],
+  ["a refusal", { message: { content: '{"a"' }, finish_reason: "refusal" }],
+  ["a refusal's text", { message: { content: null, refusal: "No." }, finish_reason: "stop" }],
+])("%s is said as a refusal, counted, and not asked again", async (_, choice) => {
+  const fetch = vi.fn(async () =>
+    Response.json({
+      model: "m",
+      choices: [choice],
+      usage: { prompt_tokens: 10, completion_tokens: 2 },
+    }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  const usage: Usage[] = [];
+  const call = completeJson(hostedModel(), { system: "s", user: "u", schema: {} }, usage);
+  await expect(call).rejects.toBeInstanceOf(DeclinedAnswerError);
+  await expect(call).rejects.toMatchObject({
+    message: "The model declined the request.",
+    completion: { text: "" },
+  });
+  expect(usage).toMatchObject([{ inputTokens: 10, outputTokens: 2, cost: 12 / 1e6 }]);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test("a refusal in a stream is said as one", async () => {
+  vi.stubGlobal("fetch", async () =>
+    streamed([
+      { choices: [{ delta: { refusal: "I can" } }] },
+      { choices: [{ delta: { refusal: "not." }, finish_reason: "stop" }] },
+    ]),
+  );
+  await expect(
+    localModel().complete({ system: "s", user: "u", schema: {} }),
+  ).rejects.toBeInstanceOf(DeclinedAnswerError);
 });

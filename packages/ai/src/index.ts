@@ -55,13 +55,16 @@ export type {
 } from "./provider.js";
 export {
   allowedBy,
+  BusyError,
   CutOffAnswerError,
   cached,
   completeJson,
+  DeclinedAnswerError,
   FailedAnswerError,
   heldBack,
   listPrice,
   ModelTimeoutError,
+  modelCall,
   openAICompatible,
   type Paused,
   PausedError,
