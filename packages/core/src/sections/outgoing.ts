@@ -3,6 +3,7 @@ import "../access.js";
 import "../auth.js";
 import { followRenamed, lostValues, readCondition } from "../condition.js";
 import {
+  type At,
   checkKeys,
   mapEntries,
   type ParseContext,
@@ -12,7 +13,7 @@ import {
   readString,
 } from "../context.js";
 import "../ir.js";
-import type { Channel, ModelIR, OutgoingIR, TimerIR } from "../ir.js";
+import type { Channel, ModelIR, OutgoingIR, RecipientIR, TimerIR } from "../ir.js";
 import "../naming.js";
 import "../operation.js";
 import type { AnyOperation } from "../operation.js";
@@ -385,6 +386,7 @@ export const outgoingSection: SpecSection<"outgoing"> = {
         }
         if (r.role) ctx.reference("role", r.role, recipientEntry.value);
         entry.recipient = r.recipient;
+        neverTexted(ctx, entry, r.recipient, recipientEntry.value);
       } else if (recipientEntry) {
         ctx.error(
           recipientEntry.keyNode,
@@ -508,6 +510,28 @@ export const outgoingSection: SpecSection<"outgoing"> = {
     return undefined;
   },
 };
+
+/**
+ * A number on the record is texted only from a signed-in person's change (notifications.md §5),
+ * and a timer's or a payment's event is never one: the entry is valid and would go quiet.
+ */
+function neverTexted(ctx: ParseContext, { name, when }: OutgoingIR, to: RecipientIR, at: At): void {
+  const address = to.kind === "list" ? to.each : to;
+  if (address.kind !== "field" || address.via !== "phone") return;
+  const raisedBy =
+    "timer" in when
+      ? `the timer "${when.timer}"`
+      : "payment" in when
+        ? `the payment "${when.payment}"`
+        : undefined;
+  if (!raisedBy) return;
+  ctx.warning(
+    at,
+    "text-never-sent",
+    `Outgoing "${name}" never sends its text: it waits for ${raisedBy}, and a number on the record (${recipientText(to)}) is texted only when a signed-in person makes the change.`,
+    "Text people who sign in and who gave their own number (owner, a role or a field that refers to User), mail an email field, or send the text from an action a signed-in person runs.",
+  );
+}
 
 /**
  * A clock timer with neither "on" nor "run" is for a list mail; one no entry names does nothing,
