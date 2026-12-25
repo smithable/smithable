@@ -21,7 +21,7 @@ Before anything goes in, the panel shows every problem, by line and column, and 
 
 ## Take it back
 
-For a day, **Undo the import** takes the records back, in the panel and on the line the import left on the app's activity page. On a kind of record with a trash, they go to the trash. On one without, the records nobody has changed since are deleted, and the panel names the ones that were kept. An import is undone once.
+For a day, **Undo the import** takes the records back, in the panel and on the line the import left on the app's activity page. On a kind of record with a trash, they go to the trash. On one without, the records nobody has changed since are deleted, and the panel names the ones that were kept. An import is undone once. Undo takes back records, not what was sent about them: a mail or a call the import set off stays sent, and one still waiting in the outbox goes all the same.
 
 ## From the command line, and from other programs
 
