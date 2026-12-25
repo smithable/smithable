@@ -337,8 +337,12 @@ export function withProjectMutationSync<T>(dir: string, work: (root: string) => 
     return work(root);
   } finally {
     now = headOf(root);
-    release(locks);
-    free(locks);
+    try {
+      release(locks);
+    } finally {
+      // Closed whatever COMMIT says: a lock left open would hold the project as long as this runs.
+      free(locks);
+    }
     tell(root, before, now);
   }
 }
