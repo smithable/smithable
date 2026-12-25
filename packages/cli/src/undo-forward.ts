@@ -21,7 +21,7 @@ import { SPEC_FILES, showAt } from "./managed.js";
 import { namesIn } from "./op-data.js";
 import { loadPlugins } from "./plugins.js";
 import { type RecordedStep, renamesOf, stepsDone, undoneNames } from "./recorded-steps.js";
-import { trashImpact } from "./trash-off.js";
+import { trashGoes, trashImpact } from "./trash-off.js";
 
 /** Whether a commit wrote a migration. */
 export function carriesMigration(dir: string, sha: string): boolean {
@@ -198,12 +198,11 @@ export function heldBeyond(
     const then = after.models.find((x) => x.name === back);
     return m.trash && then && !then.trash ? [{ kind: "remove-trash", model: back }] : [];
   });
-  const emptied = trashImpact(dir, today, [...taken, ...off]);
-  if (emptied) {
-    effects.push(...off);
-    // One question for all of them; trashMayLose names what the data check may find fewer of.
-    asks.push({ key: "", says: emptied });
-  }
+  effects.push(...off);
+  const going = [...taken, ...off];
+  // One question for all of them; trashMayLose names what the data check may find fewer of.
+  if (trashGoes(dir, today, going).some((c) => c.n > 0))
+    asks.push({ key: "", says: trashImpact(dir, today, going) ?? "" });
   for (const model of today.models) {
     const back = modelNow.get(model.name) ?? model.name;
     for (const field of model.fields.filter(stored)) {

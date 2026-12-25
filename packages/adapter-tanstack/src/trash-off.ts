@@ -2,11 +2,11 @@
 // the migration that takes its columns, here and in a published app. Read from the schema's
 // snapshots, so every way to turn it off is the same: the operation, an edit, an earlier version.
 
-import type { SpecIR } from "@smithable/core";
+import { type SpecIR, storageOf } from "@smithable/core";
 import { columnOf } from "./migrations.js";
 
 interface Table {
-  columns: Record<string, unknown>;
+  columns: Record<string, { notNull?: boolean }>;
   indexes?: Record<string, { where?: string; isUnique?: boolean; columns?: string[] }>;
   uniqueConstraints?: Record<string, { columns: string[] }>;
   foreignKeys?: Record<
@@ -26,21 +26,16 @@ interface Link {
   end?: string;
 }
 
-/** A kind of record as the change leaves it: its name, and its columns that hold free text. */
-export interface TrashKind {
-  name: string;
-  texts: string[];
-}
-
-export const trashKinds = (ir: SpecIR): TrashKind[] =>
-  ir.models.map((m) => ({
-    name: m.name,
-    texts: m.fields
-      .filter((f) => f.type.kind === "scalar" && FREE_TEXT.has(f.type.name))
-      .map((f) => columnOf(m.name, f.name).column),
-  }));
-
-const FREE_TEXT = new Set(["string", "text", "email", "url", "phone"]);
+/** The kinds of record as the change leaves them, each with its required columns. */
+export const trashKinds = (ir: SpecIR): Record<string, string[]> =>
+  Object.fromEntries(
+    ir.models.map((m) => [
+      m.name,
+      m.fields
+        .filter((f) => f.required && storageOf(f) !== "none")
+        .map((f) => columnOf(m.name, f.name, storageOf(f) === "reference").column),
+    ]),
+  );
 
 /** The index over the live records alone, which every kind with a trash has and no other. */
 const hasTrash = (table?: Table) =>
@@ -104,34 +99,43 @@ export function trashQuery(beforeJson: string, tables: string[]): string {
 
 /**
  * A record kept from a trash that goes (`held`) is live from then on, and a unique value that held
- * among the live ones alone holds for it too: where another has the value, the kept one gives way.
- * An optional value is emptied, a required text says where it is from. Where neither can be, the
- * index refuses the migration, with nothing changed.
+ * among the live ones alone holds for it too. Where another has the value, an optional one is
+ * emptied on the kept record; a required one stops the migration, with nothing changed, and says
+ * which records: nothing a person wrote is rewritten here.
  */
-function giveWaySql(name: string, was: Table, now: Table, texts: string[]) {
+function clashSql(
+  name: string,
+  kind: string,
+  was: Table,
+  now: Table,
+  required: string[],
+): string[] {
   const sets = [
     ...Object.values(now.uniqueConstraints ?? {}).map((u) => u.columns),
-    ...Object.values(now.indexes ?? {}).flatMap((i) => (i.isUnique && i.columns) || []),
-  ].map((columns) => (Array.isArray(columns) ? columns : [columns]));
-  const keys = new Set(Object.values(was.foreignKeys ?? {}).flatMap((k) => k.columnsFrom));
-  const fields: string[] = [];
-  const statements = sets.flatMap((columns) => {
+    ...Object.values(now.indexes ?? {}).flatMap((i) =>
+      i.isUnique && i.columns ? [i.columns] : [],
+    ),
+  ];
+  return sets.flatMap((columns) => {
     if (!columns.every((c) => was.columns[c])) return [];
-    const optional = (c: string) => !(was.columns[c] as { notNull?: boolean }).notNull;
     // Never whose record it is.
-    const own = columns.filter((c) => c !== "owner_id");
-    const free = own.find((c) => optional(c) && !keys.has(c)) ?? own.find(optional);
-    const text = own.find((c) => texts.includes(c));
-    const column = free ?? text;
-    if (!column) return [];
-    fields.push(column);
-    const value = free ? "NULL" : `\`${column}\` || ' (from the trash #' || \`id\` || ')'`;
-    const same = columns.map((c) => `o.\`${c}\` = \`${name}\`.\`${c}\``).join(" AND ");
+    const free = columns.find(
+      (c) => c !== "owner_id" && !was.columns[c]?.notNull && !required.includes(c),
+    );
+    const same = columns.map((c) => `o.\`${c}\` = k.\`${c}\``).join(" AND ");
+    const clash = `\`${name}\` k JOIN \`${name}\` o ON ${same} AND (o.\`deleted_at\` IS NULL OR o.\`id\` < k.\`id\`) WHERE k.\`deleted_at\` IS NOT NULL AND o.\`id\` <> k.\`id\``;
+    if (free)
+      return [
+        `UPDATE \`${name}\` SET \`${free}\` = NULL WHERE \`id\` IN (SELECT k.\`id\` FROM ${clash});`,
+      ];
+    const says = `'${kind} #' || k.\`id\` || ' in the trash is required by another record and has the same ${columns.join(" and ")} as ${kind} #' || o.\`id\` || '. In the app as it is now, change ${kind} #' || o.\`id\` || ' or what requires ${kind} #' || k.\`id\` || ', then publish again.'`;
     return [
-      `UPDATE \`${name}\` SET \`${column}\` = ${value} WHERE \`deleted_at\` IS NOT NULL AND EXISTS (SELECT 1 FROM \`${name}\` o WHERE o.\`id\` <> \`${name}\`.\`id\` AND ${same} AND (o.\`deleted_at\` IS NULL OR o.\`id\` < \`${name}\`.\`id\`));`,
+      "CREATE TABLE `__stop` (`says` text);",
+      "CREATE TRIGGER `__stops` BEFORE INSERT ON `__stop` BEGIN SELECT RAISE(ABORT, NEW.`says`); END;",
+      `INSERT INTO \`__stop\` SELECT ${says} FROM ${clash} LIMIT 1;`,
+      "DROP TABLE `__stop`;",
     ];
   });
-  return statements;
 }
 
 /**
@@ -144,11 +148,12 @@ function giveWaySql(name: string, was: Table, now: Table, texts: string[]) {
 export function emptyTrashSql(
   beforeJson: string,
   after: { tables: unknown },
-  kinds: TrashKind[],
+  kinds: Record<string, string[]>,
 ): string[] {
   const tables = losesTrash(beforeJson, after);
   if (!tables.length) return [];
   const now = after.tables as Schema["tables"];
+  const kindOf = (name: string) => Object.keys(kinds).find((k) => columnOf(k, "id").table === name);
   const schema = JSON.parse(beforeJson) as Schema;
   const query = trashQuery(beforeJson, tables);
   const links = linksIn(schema);
@@ -167,7 +172,7 @@ export function emptyTrashSql(
         );
       else if (l.end === "cascade")
         statements.push(`DELETE FROM \`${l.from}\` WHERE \`${l.column}\` IN ${these};`);
-    const model = kinds.find((m) => columnOf(m.name, "id").table === name)?.name;
+    const model = kindOf(name);
     if (!model) continue;
     const its = `\`model\` = '${model}' AND \`record_id\` IN ${these}`;
     if (kit("record_links") && kit("sent_documents"))
@@ -186,13 +191,14 @@ export function emptyTrashSql(
     );
   // What is left in these trashes is what live records require.
   for (const name of tables) {
-    const kind = kinds.find((m) => columnOf(m.name, "id").table === name);
+    const kind = kindOf(name);
     const [was, is] = [schema.tables[name], now[name]];
     if (kind && kit("audit_log"))
       statements.push(
-        `INSERT INTO \`audit_log\` (\`at\`, \`who\`, \`action\`, \`model\`, \`details\`) SELECT unixepoch() * 1000, 'the app', 'kept from the trash', '${kind.name}', json_object('records', count(*), 'why', 'other records require them') FROM \`${name}\` WHERE \`deleted_at\` IS NOT NULL HAVING count(*) > 0;`,
+        `INSERT INTO \`audit_log\` (\`at\`, \`who\`, \`action\`, \`model\`, \`details\`) SELECT unixepoch() * 1000, 'the app', 'kept from the trash', '${kind}', json_object('records', count(*), 'why', 'other records require them') FROM \`${name}\` WHERE \`deleted_at\` IS NOT NULL HAVING count(*) > 0;`,
       );
-    if (was && is) statements.push(...giveWaySql(name, was, is, kind?.texts ?? []));
+    if (was && is)
+      statements.push(...clashSql(name, kind ?? name, was, is, kinds[kind ?? ""] ?? []));
   }
   return [...statements, "DROP TABLE `__trash`;"].map((s) => `${s}\n`);
 }

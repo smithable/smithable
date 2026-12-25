@@ -21,7 +21,6 @@ import {
   renameModelInSnapshot,
   renameModelSql,
   STACK_PROFILE,
-  type TrashKind,
   trashKinds,
 } from "@smithable/adapter-tanstack";
 import { YamlEditor } from "@smithable/core";
@@ -110,7 +109,7 @@ export interface MigrationPlan {
   /** The fields that change type, and what their values become (convert-fields.ts). */
   converts?: ColumnConversion[];
   /** The kinds of record after the change, for a trash that goes (trash-off.ts). */
-  kinds?: TrashKind[];
+  kinds?: Record<string, string[]>;
   /** Apply the migration to the dev database now. */
   apply: boolean;
   /** Set by the tools: the migration was applied to the dev database, or applying it failed. */
@@ -469,7 +468,7 @@ export async function runTools(
         return 1;
       }
       const { ir } = loadSpec(dir, { out: () => {}, err: () => {} });
-      const kinds = ir ? trashKinds(ir) : [];
+      const kinds = ir ? trashKinds(ir) : {};
       if (migration) migration.kinds = kinds;
       const made = await steps.createMigration(migration);
       if (made === undefined) {
@@ -572,7 +571,7 @@ function migrate(
   migration: MigrationPlan | undefined,
   run: (args: string[]) => boolean,
   carried: string[] = [],
-  kinds: TrashKind[] = [],
+  kinds: Record<string, string[]> = {},
 ): boolean {
   if (carried.length) {
     if (!run(["exec", "drizzle-kit", "generate", "--custom", "--name", "carry_names"]))

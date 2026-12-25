@@ -58,10 +58,7 @@ const schema = (customers: boolean) => ({
   },
 });
 const before = JSON.stringify(schema(true));
-const kinds = [
-  { name: "Customer", texts: ["name", "email"] },
-  { name: "Order", texts: [] },
-];
+const kinds = { Customer: ["name"], Order: ["customer_id"] };
 
 function database(rows: string) {
   const db = new DatabaseSync(":memory:");
@@ -127,18 +124,27 @@ test("a record a live one requires stays, itself or through one in the trash, an
   ).toEqual(['Customer|{"records":2,"why":"other records require them"}']);
 });
 
-test("a kept record gives way where a live one has its unique value", () => {
+test("a kept record's optional unique value is emptied where another has it", () => {
   const db = database(`
-    INSERT INTO customers VALUES (1,'Ann','a@x.se',5,'u',null), (2,'Ann','a@x.se',null,null,null), (3,'Ann','b@x.se',5,'u',null), (4,'Bo','c@x.se',5,'u',null);
+    INSERT INTO customers VALUES (1,'Ann','a@x.se',5,'u',null), (2,'Bea','a@x.se',null,null,null), (3,'Cia','c@x.se',5,'u',null), (4,'Dan','c@x.se',5,'u',null);
     INSERT INTO orders VALUES (1,1,null,null,null), (2,3,null,null,null), (3,4,null,null,null);`);
   empty(db);
   expect(all(db, "select id, name, email from customers order by id")).toEqual([
-    "1|Ann (from the trash #1)|",
-    "2|Ann|a@x.se",
-    "3|Ann (from the trash #3)|b@x.se",
-    "4|Bo|c@x.se",
+    "1|Ann|",
+    "2|Bea|a@x.se",
+    "3|Cia|c@x.se",
+    "4|Dan|",
   ]);
   db.exec("create unique index a on customers (name); create unique index b on customers (email)");
+});
+
+test("a required one stops the migration, and says which records and which field", () => {
+  const db = database(`
+    INSERT INTO customers VALUES (1,'Ann',null,5,'u',null), (2,'Ann',null,null,null,null);
+    INSERT INTO orders VALUES (1,1,null,null,null);`);
+  expect(() => empty(db)).toThrow(
+    "Customer #1 in the trash is required by another record and has the same name as Customer #2.",
+  );
 });
 
 test("a schema whose trash stays, or that never had one, gets no statement", () => {

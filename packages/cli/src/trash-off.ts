@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { columnOf, plural, trashQuery } from "@smithable/adapter-tanstack";
 import { type Effect, looseReferrers, type SpecIR, trashGroup } from "@smithable/core";
-import { countTrash } from "./database.js";
+import { countTrash, countValues } from "./database.js";
 
 /** The schema's snapshot as the newest migration left it. */
 function newestSnapshot(dir: string): string | undefined {
@@ -35,8 +35,14 @@ const some = (n: number, model: string) =>
 function counted(dir: string, ir: SpecIR, models: string[]) {
   const snapshot = newestSnapshot(dir);
   const tableOf = (model: string) => columnOf(model, "id").table;
-  const rows = snapshot && countTrash(dir, trashQuery(snapshot, models.map(tableOf)));
-  return (rows || []).flatMap(({ t, held, n }) => {
+  const rows = snapshot ? countTrash(dir, trashQuery(snapshot, models.map(tableOf))) : undefined;
+  // Without a migration to read, each kind's own trash is counted alone.
+  const alone = () =>
+    models.map((m) => {
+      const n = countValues(dir, tableOf(m), "deleted_at")?.filled ?? 0;
+      return { t: tableOf(m), held: 0, n };
+    });
+  return (rows ?? alone()).flatMap(({ t, held, n }) => {
     const model = ir.models.find((m) => tableOf(m.name) === t);
     return model ? [{ model: model.name, held: held === 1, n }] : [];
   });

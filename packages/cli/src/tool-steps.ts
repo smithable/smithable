@@ -187,7 +187,7 @@ export async function createMigration(
     }
     // What goes before what comes, when drizzle-kit would otherwise ask if they are one renamed.
     // A trash that goes is emptied while its columns still say what is in it.
-    statements.push(...emptyTrashSql(base, current, migration.kinds ?? []));
+    statements.push(...emptyTrashSql(base, current, migration.kinds ?? {}));
     const settled = goneFirst(base, current as unknown as Parameters<typeof goneFirst>[1]);
     if (settled) {
       statements.push(...(await diff(base, JSON.parse(settled) as Snapshot)));
