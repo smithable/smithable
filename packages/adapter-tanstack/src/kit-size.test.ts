@@ -36,7 +36,7 @@ const LINES: Record<string, number> = {
   "InlineRows.tsx": 346,
   "Inspector.tsx": 390,
   "Keys.tsx": 296,
-  "Landing.tsx": 3475,
+  "Landing.tsx": 3478,
   "Languages.tsx": 63,
   "LegalPage.tsx": 256,
   "Live.tsx": 179,

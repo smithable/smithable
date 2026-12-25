@@ -856,4 +856,10 @@ test("records and an FAQ may have their heading beside the content, no other sec
     '"heading" of the look of faq on page "home" is one of above, aside.',
   ]);
   expect(read("gallery", "aside").diagnostics.map((d) => d.severity)).toEqual(["error"]);
+  // Two thirds of the width: more than three side by side is said, and drawn as three.
+  expect(read("prices", "aside, columns: 5").diagnostics.map((d) => d.message)).toEqual([
+    '"columns" of the look of prices on page "home" is 3 at most beside its heading, which leaves two thirds of the width.',
+  ]);
+  for (const look of ["aside, columns: 3", "above, columns: 5"])
+    expect(read("prices", look).diagnostics, look).toEqual([]);
 });
