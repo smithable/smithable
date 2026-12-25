@@ -541,6 +541,19 @@ export interface PeopleState {
   stopped?: string;
 }
 
+/** What goes to Smith with a request. */
+export interface AskAround {
+  conversation?: { request: string; reply: string }[];
+  docs?: { title: string; url: string; text: string }[];
+  scope?: "reference-help";
+  /** The page and section the preview shows, for a style rule's question (T3060). */
+  place?: { page?: string; section?: string };
+  /** The request holds words heard by dictation, so sound-alike words may be wrong (T4186). */
+  dictated?: boolean;
+  /** Names this request in the "closer" event. */
+  turn?: string;
+}
+
 export const api = {
   modelUsage: () => call<ModelUsage | Record<string, never>>("/api/model-usage"),
   project: () =>
@@ -824,27 +837,22 @@ export const api = {
   styles: () => call<{ rules: { id: string; css: string }[]; problem?: string }>("/api/style"),
   styleRemove: (id: string) => changing(call<Result>("/api/style", { remove: id })),
   previewRestart: (why?: string) => call<{ ok: boolean }>("/api/preview/restart", { why }),
-  /** A request, with the conversation so far and the docs' parts found for it (A 152). */
   /** Search phrases for a question (T755): none when no model is set up. */
   docsPhrases: (text: string) =>
     call<{ phrases: string[] }>("/api/docs-phrases", { text }).then(
       (r) => r.phrases,
       () => [] as string[],
     ),
-  ask: (
-    request: string,
-    around: {
-      conversation?: { request: string; reply: string }[];
-      docs?: { title: string; url: string; text: string }[];
-      scope?: "reference-help";
-      /** The page and section the preview shows, for a style rule's question (T3060). */
-      place?: { page?: string; section?: string };
-      /** The request holds words heard by dictation, so sound-alike words may be wrong (T4186). */
-      dictated?: boolean;
-      /** Names this request in the "closer" event. */
-      turn?: string;
-    } = {},
-  ) => call<Proposal>("/api/ask", { request, ...around }),
+  /** A request, with the conversation so far and the docs' parts found for it (A 152). */
+  ask: (request: string, around: AskAround = {}) =>
+    call<Proposal>("/api/ask", { request, ...around }),
+  /** What the rules make of a request, with no model: undefined when a model has to read it. */
+  askRules: (request: string, around: AskAround = {}) =>
+    call<Proposal | { kind: "unsettled" }>("/api/ask", {
+      request,
+      ...around,
+      rulesOnly: true,
+    }).then((answer) => (answer.kind === "unsettled" ? undefined : answer)),
   openQuestion: () =>
     call<{ question?: Extract<Proposal, { kind: "question" }>; request?: string }>(
       "/api/ask/question",

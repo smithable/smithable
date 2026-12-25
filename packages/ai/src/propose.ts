@@ -376,6 +376,91 @@ export const DICTATED =
   "This request was dictated: a speech recogniser wrote it down, so a word may be one that sounds the same (add and ad, there and their, right and write). Read such words by what makes sense in this app, and ask back only when you truly cannot tell.";
 
 /**
+ * What the rules make of a request, with no model: small talk, what the spec answers on its own,
+ * the everyday changes and what cannot be done as asked. Undefined when a model has to read it.
+ */
+export function proposeByRule(
+  options: Pick<Parameters<typeof proposeChange>[0], "request" | "files" | "check">,
+  { ir, bare } = readRequest(options),
+): Proposal | undefined {
+  const { files } = options;
+  // Tier 0: a request worded like one of the everyday changes needs no model at all. Its
+  // operations get the same dry run and host check; when they do not apply, a model reads it.
+  // Tier 0 for small talk: a greeting or thanks is answered like a chat, by rule (A 151).
+  const talk = smallTalk(options.request, ir);
+  if (talk) return { kind: "answer", text: talk, concepts: [], usage: [], generator: "small talk" };
+  // Tier 0 for questions: what the spec answers on its own (who can, what is, is it public…).
+  const answered = ir && questionTier(files, ir, options.request);
+  if (answered)
+    return {
+      kind: "answer",
+      text: answered.text,
+      concepts: answered.concepts,
+      usage: [],
+      generator: answered.rule,
+    };
+  const phrased = ir && phraseTier(files, ir, bare);
+  // The rules read it and it cannot be done as asked (the field is there already, no field has
+  // that name): the reason, not a model that would meet the same.
+  const why = phrased || !ir ? undefined : refusalTier(files, ir, bare);
+  if (why) return { kind: "none", reason: why.refusal, usage: [] };
+  if (phrased) {
+    const { checked, ask, beyond } = settled(
+      files,
+      dryRun(files, phrased.operations),
+      options.request,
+    );
+    if (checked.ok && unchanged(files, checked.files))
+      return { kind: "none", reason: NOTHING, usage: [] };
+    const refused = checked.ok
+      ? (beyond ?? options.check?.(files, checked.files, checked.effects))
+      : undefined;
+    // Who the new pages are for (T760): a missing access goes on to a model, which can add it.
+    const audience =
+      checked.ok && !refused
+        ? checkAudience(files, checked.files, bare, checked.operations)
+        : undefined;
+    if (audience && "answer" in audience)
+      return {
+        kind: "answer",
+        text: audience.answer,
+        concepts: [],
+        usage: [],
+        generator: "same page",
+      };
+    if (checked.ok && !refused && !(audience && "problem" in audience)) {
+      if (ask) return { kind: "question", ...ask, usage: [] };
+      const note = [
+        audience && "note" in audience ? audience.note : undefined,
+        ...planWarnings(files, checked.files, bare, checked.operations),
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+      return {
+        kind: "change",
+        operations: checked.operations,
+        files: checked.files,
+        usage: [],
+        generator: phrased.rule,
+        ...warned(files, checked.files),
+        ...(note ? { note } : {}),
+      };
+    }
+  }
+  return undefined;
+}
+
+/** What the rules and a model's turn both read: the spec, and the request's own words. */
+function readRequest({ request, files }: { request: string; files: ProjectFiles }) {
+  const ir = validateSpec(
+    { path: "smithable.yml", text: files.spec },
+    files.plugins ? { plugins: files.plugins } : {},
+  ).ir;
+  // The answer to a question about visitors is the plan's to settle, not the request's words.
+  return { ir, bare: withoutGapAnswer(request) };
+}
+
+/**
  * Asks the allowed models, cheapest first, for the operations a request means. A model mends an
  * answer that does not apply a few times (`REPAIRS`); after that, or when it gives up (it says no
  * operation can do it, changes nothing or something else, or fills in a stand-in for a text), the
@@ -418,70 +503,10 @@ export async function proposeChange(options: {
 }): Promise<Proposal> {
   const { files, context, providers } = options;
   const usage: Usage[] = [];
-  // Tier 0: a request worded like one of the everyday changes needs no model at all. Its
-  // operations get the same dry run and host check; when they do not apply, a model reads it.
-  // The spec read once for every rule tier below.
-  const ir = validateSpec(
-    { path: "smithable.yml", text: files.spec },
-    files.plugins ? { plugins: files.plugins } : {},
-  ).ir;
-  // Tier 0 for small talk: a greeting or thanks is answered like a chat, by rule (A 151).
-  const talk = smallTalk(options.request, ir);
-  if (talk) return { kind: "answer", text: talk, concepts: [], usage, generator: "small talk" };
-  // Tier 0 for questions: what the spec answers on its own (who can, what is, is it public…).
-  const answered = ir && questionTier(files, ir, options.request);
-  if (answered)
-    return {
-      kind: "answer",
-      text: answered.text,
-      concepts: answered.concepts,
-      usage,
-      generator: answered.rule,
-    };
-  // The answer to a question about visitors is the plan's to settle, not the request's words.
-  const bare = withoutGapAnswer(options.request);
-  const phrased = ir && phraseTier(files, ir, bare);
-  // The rules read it and it cannot be done as asked (the field is there already, no field has
-  // that name): the reason, not a model that would meet the same.
-  const why = phrased || !ir ? undefined : refusalTier(files, ir, bare);
-  if (why) return { kind: "none", reason: why.refusal, usage };
-  if (phrased) {
-    const { checked, ask, beyond } = settled(
-      files,
-      dryRun(files, phrased.operations),
-      options.request,
-    );
-    if (checked.ok && unchanged(files, checked.files))
-      return { kind: "none", reason: NOTHING, usage };
-    const refused = checked.ok
-      ? (beyond ?? options.check?.(files, checked.files, checked.effects))
-      : undefined;
-    // Who the new pages are for (T760): a missing access goes on to a model, which can add it.
-    const audience =
-      checked.ok && !refused
-        ? checkAudience(files, checked.files, bare, checked.operations)
-        : undefined;
-    if (audience && "answer" in audience)
-      return { kind: "answer", text: audience.answer, concepts: [], usage, generator: "same page" };
-    if (checked.ok && !refused && !(audience && "problem" in audience)) {
-      if (ask) return { kind: "question", ...ask, usage };
-      const note = [
-        audience && "note" in audience ? audience.note : undefined,
-        ...planWarnings(files, checked.files, bare, checked.operations),
-      ]
-        .filter(Boolean)
-        .join("\n\n");
-      return {
-        kind: "change",
-        operations: checked.operations,
-        files: checked.files,
-        usage,
-        generator: phrased.rule,
-        ...warned(files, checked.files),
-        ...(note ? { note } : {}),
-      };
-    }
-  }
+  const read = readRequest(options);
+  const ruled = proposeByRule(options, read);
+  if (ruled) return ruled;
+  const { ir, bare } = read;
   // Said for the maker: what is missing and where to read how (the stranger walk, 2026-10-07).
   if (providers.length === 0)
     return {
