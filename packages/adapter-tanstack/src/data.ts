@@ -22,10 +22,12 @@ import {
   looseReferrers,
   type ModelIR,
   modelAccess,
+  type PageIR,
   type PatternOf,
   pageModel,
   reviewRoles,
   type SpecIR,
+  storageOf,
   storesPictures,
   threadBindings,
   trashGroup,
@@ -82,6 +84,7 @@ import {
   hasFavorites,
   inert,
   inlineLists,
+  join,
   keyOf,
   lists,
   literal,
@@ -91,6 +94,7 @@ import {
   ownCondition,
   ownerKey,
   ownerOf,
+  parentRefs,
   references,
   relatedTitle,
   SCHEMA_IMPORT,
@@ -203,12 +207,14 @@ export function modelSchemaModule(model: ModelIR, t: Texts, auth: AuthIR): strin
   const byApp = storedFields(model)
     .filter((f) => f.byApp && !f.sequence)
     .map(dataKey);
+  // What the server fills when it is left out (a default worked out) may be left out here too.
+  const optional = [...new Set([...byApp, ...workedOut(model).map(dataKey)])];
   return `${HEADER}import { createInsertSchema } from "drizzle-zod";
 import ${/\bz\.(?!output)/.test(schema) ? "{ z }" : "type { z }"} from "zod";
 ${SCHEMA_IMPORT}
 ${schema.includes("w.") ? 'import { w } from "#/kit/words";\n' : ""}
 /** What a ${inert(n.label.toLowerCase())} may be given: a form's values and what the app fills (an action's set). */
-export const ${n.settable} = ${schema}.omit({ ${omitted.map((k) => `${k}: true`).join(", ")} })${byApp.length ? `.partial({ ${byApp.map((k) => `${k}: true`).join(", ")} })` : ""};
+export const ${n.settable} = ${schema}.omit({ ${omitted.map((k) => `${k}: true`).join(", ")} })${optional.length ? `.partial({ ${optional.map((k) => `${k}: true`).join(", ")} })` : ""};
 ${
   byApp.length
     ? `/** What a ${inert(n.label.toLowerCase())}'s form sends, checked: never what the app fills. */
@@ -389,6 +395,8 @@ export const ${n.windowOptions} = createServerFn().handler(async () => (${n.data
   const perModel = capacity && relationTarget(model, capacity.per, ir);
   const adds = addable(model, ir, [...threadLists(model, ir, ux), ...inlineLists(model, ir, ux)]);
   const perData = perModel && names(perModel, t).data;
+  const oneStep = !capacity || bookedInOneStep(model);
+  const formPage = oneStep ? undefined : bookingForm(model, ir)?.page;
   const reservation =
     capacity && perModel
       ? `
@@ -406,11 +414,13 @@ export const ${reserveNames(model).places} = createServerFn()
       closesAt: closesAt?.toISOString() ?? null,
       cancelUntilAt: cancelUntilAt?.toISOString() ?? null,
       mine: viewer ? ${n.data}.mine(viewer, id) : undefined,
-      canBook: allows(${n.access}.create, viewer),
+      canBook: allows(${n.access}.create, viewer)${formPage ? ` && allows(pageAccess[${JSON.stringify(formPage.id)}], viewer)` : ""},
       signedIn: viewer !== null,
     };
   });
-
+${
+  oneStep
+    ? `
 /** Takes a place in one step: the other fields have their defaults. */
 export const ${reserveNames(model).book} = createServerFn({ method: "POST" })
   .validator(z.number().int())
@@ -427,6 +437,8 @@ export const ${reserveNames(model).book} = createServerFn({ method: "POST" })
   );`
   }
 `
+    : ""
+}`
       : "";
   return `${HEADER}import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeaders } from "@tanstack/react-start/server";
@@ -442,9 +454,9 @@ ${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model
   .filter((m) => m !== model)
   .map((m) => `import { ${names(m, t).access} } from "./${kebab(m.name)}.server";\n`)
   .join("")}import { writeAllowed } from "#/kit/limit";
-import { ${payToCreate(ir, model) ? "once" : "onceRecord"} } from "#/kit/once.server";${ownerField ? '\nimport { userChoices } from "./user-choices.server";' : ""}
+import { ${payToCreate(ir, model) ? "once" : "onceRecord"} } from "#/kit/once.server";${formPage ? '\nimport { pageAccess } from "./pages";' : ""}${ownerField ? '\nimport { userChoices } from "./user-choices.server";' : ""}
 import { currentViewer } from "#/lib/viewer.server";${referenced ? '\nimport { asPerson } from "#/kit/person-time.server";' : ""}
-import { ${n.schema}${capacity ? `, type ${n.values}` : ""} } from "./${kebab(model.name)}.schema";
+import { ${n.schema}${capacity && oneStep ? `, type ${n.values}` : ""} } from "./${kebab(model.name)}.schema";
 
 export type { ${n.settableValues}, ${n.values} } from "./${kebab(model.name)}.schema";
 
@@ -663,6 +675,19 @@ export function placesOn(model: ModelIR, ir: SpecIR): ModelIR | undefined {
   );
 }
 
+/** Whether a place is taken in one step: the record needs nothing but what the places are on. */
+const bookedInOneStep = (model: ModelIR) =>
+  mustGive(model).every((f) => f.name === model.capacity?.per);
+
+/** The form that books a place when the record needs more: its page, which fills in what it is on. */
+function bookingForm(model: ModelIR, ir: SpecIR): { page: PageIR; per: string } | undefined {
+  const per = model.capacity?.per;
+  const page = ir.pages.find((p) => p.pattern.kind === "crud" && pageModel(p) === model.name);
+  return per && page && parentRefs(model, ir).some((p) => p.field.name === per)
+    ? { page, per }
+    : undefined;
+}
+
 /**
  * The reservation block for a record of `model` (a session), when another model's capacity
  * counts places on it: its element, with `id` the record's id expression.
@@ -677,10 +702,17 @@ export function reserveElement(
   if (!booked) return undefined;
   const bn = names(booked, t);
   const r = reserveNames(booked);
-  add(bn.module, r.places, r.book, bn.remove);
+  const oneStep = bookedInOneStep(booked);
+  const form = oneStep ? undefined : bookingForm(booked, ir);
+  const book = oneStep
+    ? ` book={${r.book}}`
+    : form
+      ? ` form={\`${join(form.page.route, "new")}?${form.per}=\${${id}}\`}`
+      : "";
+  add(bn.module, r.places, ...(oneStep ? [r.book] : []), bn.remove);
   add("#/kit/Reserve", "Reserve");
   // The pages that show the block (a record's, a calendar's) import the app's settings already.
-  return `<Reserve id={${id}} load={${r.places}} book={${r.book}} cancel={${bn.remove}}${t.reserve(booked)} texts="models.${booked.name}.reserve" timeZone={app.timeZone} />`;
+  return `<Reserve id={${id}} load={${r.places}}${book} cancel={${bn.remove}}${t.reserve(booked)} texts="models.${booked.name}.reserve" timeZone={app.timeZone} />`;
 }
 
 /**
@@ -1107,6 +1139,8 @@ export function dataModule(
     ),
     ...(occ ? movingKeys(occ) : []),
   ]);
+  // What the places are counted by is read as the insert writes it.
+  for (const key of Object.keys(capacity?.where ?? {})) readsDefault.add(key);
   const defaults = model.fields
     .filter(
       (f) =>
@@ -1141,6 +1175,7 @@ export function dataModule(
   // the amount read here on the server; its "created" waits for the payment. An amount of zero
   // needs none: the record is not held.
   const payEntry = payToCreate(ir, model);
+  const required = new Set(mustGive(model));
   const insertAudited = insertFunction({
     model,
     n,
@@ -1158,7 +1193,7 @@ export function dataModule(
     tell,
     compute,
     liveList,
-    ruled: (f) => namesComputed || readsDefault.has(f.name),
+    ruled: (f) => namesComputed || readsDefault.has(f.name) || required.has(f),
   });
   const favorites = hasFavorites(model, ir, auth) ? `${n.table}Favorites` : undefined;
   // Read marks for a record whose page shows a conversation (conversation.md §2): when each person
@@ -1313,7 +1348,15 @@ ${reviewFunctions({ model, n, signedIn, appName: ir.app.name, veils, owner })}${
 ${ownedAuto ? shownToFunction({ n }) : ""}
 ${paged ? pagedConstants({ model, n, ir, t, stored }) : ""}
 ${ownersAndReferences({ model, n, signedIn, ir, t, ownerField, ownerRequired, ownerLabel, uploadFields, refs })}
-${trashing ? TRASH_CONSTANTS : ""}${refs.length || veils.length || trashing ? BY_PARTS : ""}${refs.length ? HIDE_REFS : ""}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined, signedIn })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ closes, keeps, model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, defaults, needs, namesComputed, ruled, signedIn, holds, closedCheck, capacityCheck, deadlineOf, sided })}
+${trashing ? TRASH_CONSTANTS : ""}${refs.length || veils.length || trashing ? BY_PARTS : ""}${refs.length ? HIDE_REFS : ""}${
+  mustGive(model).length
+    ? `/** What a record must be given, with each field's label. */
+const REQUIRED = { ${mustGive(model)
+        .map((f) => `${dataKey(f)}: ${label(f)}`)
+        .join(", ")} };
+`
+    : ""
+}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined, signedIn })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ closes, keeps, model, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, defaults, needs, namesComputed, ruled, signedIn, holds, closedCheck, capacityCheck, deadlineOf, sided })}
 ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
 ${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, args: listArguments(model, ir), ownedAuto, listWith, asListed })}${looks(ir) ? previewFunctions({ model, n, ownedAuto, veils }) : ""}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, hasOwner: signedIn, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
 ${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
@@ -3377,6 +3420,26 @@ interface WriteChecksBlock {
   keeps?: CapacityIR;
 }
 
+/**
+ * The fields that must be given a value, for valueGiven: required, with no default, and not filled
+ * by the app itself after the checks (the owner, a number counting up, a person's ME()).
+ */
+const mustGive = (model: ModelIR) =>
+  model.fields.filter(
+    (f) =>
+      f.required &&
+      storageOf(f) !== "none" &&
+      f.default === undefined &&
+      !f.defaultFormula &&
+      !f.defaultMe &&
+      !f.sequence &&
+      model.ownedBy !== f.name,
+  );
+
+/** The required fields checkCreate fills when they are left out: their default is a formula. */
+const workedOut = (model: ModelIR) =>
+  model.fields.filter((f) => f.required && f.defaultFormula && !f.formula && !f.sequence);
+
 /** Values without those given as undefined: the write skips them, so the checks must too. */
 const withoutNothing = (values: string) =>
   `Object.fromEntries(Object.entries(${values}).filter(([, v]) => v !== undefined))`;
@@ -3513,7 +3576,20 @@ function writeChecksFunction(c: WriteChecksBlock): string {
   const paidFirst = model.heldByPayment
     ? `    if (!holds && !${makesUnpaid(n)}) throw new AccessDenied(viewer !== null, w.paidWhenMade(${JSON.stringify(n.label)}));\n`
     : "";
-  const createBody = `${paidFirst}${uploadFields.length ? "    values = checkFiles(viewer, values);\n" : ""}${refs.length ? (orderLine ? "    checkReferences(viewer, Object.fromEntries(Object.entries(values).filter(([k]) => !known.includes(k))) as typeof values);\n" : "    checkReferences(viewer, values);\n") : ""}${sideRule("values")}${createRules}${indent(`${capacityCheck()}${closedCheck}`)}${occ ? `\n    checkTime(tx, ${filled});` : ""}`;
+  // As a change does: a new record that the capacity's \`where\` does not count takes no place.
+  const placeCheck = capacity?.where
+    ? `
+      const r: Record<string, unknown> = ${filled};
+      if (${countedJs}) {${capacityCheck().replace(/\n {6}/g, "\n        ")}
+      }`
+    : capacityCheck();
+  // What it fills in, its type says too: the insert needs it.
+  const filledIn = workedOut(model).map((f) => JSON.stringify(dataKey(f)));
+  const made = filledIn.length
+    ? `${n.settableValues} & Required<Pick<${n.settableValues}, ${filledIn.join(" | ")}>>`
+    : n.settableValues;
+  const createBody = `${paidFirst}${uploadFields.length ? "    values = checkFiles(viewer, values);\n" : ""}${refs.length ? (orderLine ? "    checkReferences(viewer, Object.fromEntries(Object.entries(values).filter(([k]) => !known.includes(k))) as typeof values);\n" : "    checkReferences(viewer, values);\n") : ""}${sideRule("values")}${createRules}${indent(`${placeCheck}${closedCheck}`)}${occ ? `\n    checkTime(tx, ${filled});` : ""}`;
+  const gives = mustGive(model).length > 0;
   // A person's default ME(): who makes the record, however it is made. The owner is the insert's.
   const mines = model.fields
     .filter((f) => f.defaultMe && !(c.signedIn && model.ownedBy === f.name))
@@ -3543,10 +3619,10 @@ function writeChecksFunction(c: WriteChecksBlock): string {
    * What a new ${inert(n.label.toLowerCase())} must pass, in the transaction that adds it (A 153): its files and
    * references, its rules, its capacity and time. create() and an action that adds one call it.${paidFirst ? "\n   * `holds`: the caller keeps it held until it is paid, or saw that it need not be." : ""}
    */
-  checkCreate(${capacity || occ ? "tx" : "_tx"}: Tx, ${createViewer ? "viewer" : "_viewer"}: Viewer | null, given: ${n.settableValues}${orderLine ? `, ${refs.length ? "known" : "_known"}: readonly string[] = []` : ""}${paidFirst ? ", holds = false" : ""}): ${n.settableValues} {
+  checkCreate(${capacity || occ ? "tx" : "_tx"}: Tx, ${createViewer ? "viewer" : "_viewer"}: Viewer | null, given: ${n.settableValues}${orderLine ? `, ${refs.length ? "known" : "_known"}: readonly string[] = []` : ""}${paidFirst ? ", holds = false" : ""}): ${made} {
     ${uploadFields.length || sideRule("values") ? "let" : "const"} values = ${mines.length ? `{ ...${given} }` : given};
-${mines.map((k) => `    if (values.${k} === undefined) values.${k} = personOf(viewer);\n`).join("")}${createBody}
-    return values;
+${mines.map((k) => `    if (values.${k} === undefined) values.${k} = personOf(viewer);\n`).join("")}${createBody}${gives ? "\n    valueGiven(values, REQUIRED);" : ""}
+    return values${filledIn.length ? ` as ${made}` : ""};
   },
 
   /**
@@ -3554,9 +3630,9 @@ ${mines.map((k) => `    if (values.${k} === undefined) values.${k} = personOf(vi
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(${updateUses("tx") ? "tx" : "_tx"}: Tx, ${uploadFields.length || updateUses("viewer") ? "viewer" : "_viewer"}: Viewer | null, ${updateUses("id") ? "id" : "_id"}: number, given: Partial<${n.settableValues}>, ${uploadFields.length || updateUses("before") ? "before" : "_before"}: typeof ${n.table}.$inferSelect${loadComputed ? ", loaded: Record<string, unknown> = {}" : ""}${locks.length ? `, what = "changed", frees: readonly string[] = []` : ""}${closes || keeps ? ", granted: boolean" : ""}): Partial<${n.settableValues}> {
+  checkUpdate(${updateUses("tx") ? "tx" : "_tx"}: Tx, ${uploadFields.length || updateUses("viewer") ? "viewer" : "_viewer"}: Viewer | null, ${updateUses("id") ? "id" : "_id"}: number, given: Partial<${n.settableValues}>, ${uploadFields.length || gives || updateUses("before") ? "before" : "_before"}: typeof ${n.table}.$inferSelect${loadComputed ? ", loaded: Record<string, unknown> = {}" : ""}${locks.length ? `, what = "changed", frees: readonly string[] = []` : ""}${closes || keeps ? ", granted: boolean" : ""}): Partial<${n.settableValues}> {
     const updated = ${uploadFields.length ? `checkFiles(viewer, ${withoutSystem(model, "given")}, before)` : withoutSystem(model, "given")};
-${updateBody}
+${updateBody}${gives ? "\n    valueGiven(updated, REQUIRED, before);" : ""}
     return updated;
   },
 ${
@@ -3769,7 +3845,8 @@ function insertFunction(c: InsertBlock): { insert: string; filledIn: string[] } 
       : `{ ...values, ${owner}: ownerFor(viewer, values.${owner})${set} }`;
   // A required field the app fills with no default (`app-field-unfilled`, a warning): an action, an
   // incoming entry or the person's own code gives it; a create without it is refused by the
-  // database, so only those keys are taken as given; the rest stay checked.
+  // database, so only those keys are taken as given, and those checkCreate filled; the rest stay checked.
+  const worked = workedOut(model);
   const unfilled = storedFields(model)
     .filter(
       (f) =>
@@ -3780,6 +3857,7 @@ function insertFunction(c: InsertBlock): { insert: string; filledIn: string[] } 
         !f.defaultFormula &&
         f.default === undefined,
     )
+    .concat(worked)
     .map(dataKey);
   const filled = unfilled.length
     ? `{ ...${given}, ${unfilled.map((k) => `${k}: values.${k} as NonNullable<typeof values.${k}>`).join(", ")} }`
@@ -4052,7 +4130,7 @@ ${traceImports(model, ir)}${((composedName(model) || lined) && referenced) || by
   )
   .join(
     "",
-  )}${longTitle(model) ? 'import { titleOf } from "#/kit/format";\n' : ""}${mails ? `${OUTGOING_IMPORT}\n` : ""}${filteredBy || ((referenced || paged) && titleColumn !== "id") || (paged && (searched.length || nameSearch.some((c) => c.includes("contains(")))) ? `import { contains } from "#/kit/search";\n` : ""}import { BadInput } from "#/kit/refusal";
+  )}${longTitle(model) ? 'import { titleOf } from "#/kit/format";\n' : ""}${mails ? `${OUTGOING_IMPORT}\n` : ""}${filteredBy || ((referenced || paged) && titleColumn !== "id") || (paged && (searched.length || nameSearch.some((c) => c.includes("contains(")))) ? `import { contains } from "#/kit/search";\n` : ""}import { ${mustGive(model).length ? "BadInput, valueGiven" : "BadInput"} } from "#/kit/refusal";
 ${fitting ? 'import { fits } from "#/kit/model";\n' : ""}${paged ? 'import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";\n' : ""}import { w } from "#/kit/words";
 ${pictures.length ? `import { ${[...(singles.length || pictureLists.length ? ["deletePicture", "dropCopies"] : []), ...(docSingles.length || docLists.length ? ["deleteFile"] : [])].join(", ")} } from "#/kit/uploads";\n` : ""}${model.fields.some(isUpload) ? 'import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";\n' : ""}${model.review && signedIn ? 'import { tellReviewers } from "#/kit/review-mail.server";\n' : ""}${capacity?.closes || capacity?.cancelUntil || (occ && comesBack(ir, model)) ? 'import { now } from "#/kit/now";\n' : ""}${payEntry ? 'import { askPayment } from "#/kit/payments.server";\n' : ""}${sends ? `import { ${trashing ? "endLinks, " : ""}removeCopies } from "#/kit/view.server";\n` : ""}${userFields(model).some((f) => f.name !== model.ownedBy) ? 'import { userChoices } from "./user-choices.server";\n' : ""}import { afterChange, afterDelete } from "./hooks";
 ${occ ? occupiesImports() : ""}${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model.name)}.closes";\n` : ""}${unmerge ? unmergeImports(ir, model, t, sending) : ""}${[

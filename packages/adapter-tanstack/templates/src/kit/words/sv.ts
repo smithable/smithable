@@ -889,6 +889,7 @@ export const w = {
   rowNotSaved:
     "En rad på sidan är inte sparad än. Se vad som står under den, rätta den och spara igen.",
   requiredNow: (label: string) => `${label} måste fyllas i nu.`,
+  requiredValue: (label: string) => `${label} måste fyllas i.`,
   notThere: (label: string) => `${label}: det finns ingen sådan post. Ange id för en som finns.`,
   someNotThere: "En post den hänvisar till finns inte. Ange id för poster som finns.",
   removePicture: (n: number) => `Ta bort bild ${n}`,
