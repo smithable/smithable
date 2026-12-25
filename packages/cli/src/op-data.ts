@@ -174,6 +174,36 @@ export function requiredButEmpty(
 }
 
 /**
+ * The required fields a change adds, without a default, to a kind of record that is there: this
+ * project has none of them (requiredButEmpty), but a published app may, and it would not start.
+ */
+export function requiredElsewhere(before: SpecIR, after: SpecIR, effects: Effect[]): string[] {
+  return after.models.flatMap((model) => {
+    const was = effects.flatMap((e) =>
+      e.kind === "rename-model" && e.to === model.name ? [e.from] : [],
+    )[0];
+    const old = before.models.find((m) => m.name === (was ?? model.name));
+    if (!old) return [];
+    const renamed = effects.flatMap((e) =>
+      e.kind === "rename-field" && e.storage !== "none" && [model.name, old.name].includes(e.model)
+        ? [e.to]
+        : [],
+    );
+    return model.fields
+      .filter((field) => {
+        if (!field.required || field.default !== undefined || storageOf(field) === "none")
+          return false;
+        const same = old.fields.find((f) => f.name === field.name);
+        return !renamed.includes(field.name) && (!same || storageOf(same) !== storageOf(field));
+      })
+      .map(
+        ({ name }) =>
+          `${model.name}.${name} is required and has no default. If a published app already has ${plural(model.name).toLowerCase()}, they have no value for it, and the new version does not start: give it a default or make it optional (without "!") then.`,
+      );
+  });
+}
+
+/**
  * The roles a change takes away while people hold them, each in a sentence with how many: they keep
  * signing in, without what the role let them do. When the people cannot be read, it says that.
  */
