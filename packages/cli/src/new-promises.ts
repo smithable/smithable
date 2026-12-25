@@ -1,6 +1,13 @@
 // What Smith says of a first build's own promises (docs/design/first-build.md §2.11), beside the
 // draft's assumptions: what the description or the app itself says is there and is not.
-import { A_FORM, type Assumption, photosToAdd, type Unkept, unkeptPromises } from "@smithable/ai";
+import {
+  A_FORM,
+  type Assumption,
+  photosToAdd,
+  textOnlyItems,
+  type Unkept,
+  unkeptPromises,
+} from "@smithable/ai";
 import {
   article,
   humanize,
@@ -67,6 +74,19 @@ export function photosAssumption(
         part: "app",
         question: "Where are the photos?",
         chosen: `There are no photos yet in ${listed(empty)}, only a place for your own.`,
+        options: [],
+      }
+    : undefined;
+}
+
+/** What a website's draft tells of on its pages and the app has no place for: the owner decides. */
+export function textOnlyAssumption(files: Files): Assumption | undefined {
+  const items = textOnlyItems(files);
+  return items.length
+    ? {
+        part: "pages",
+        question: "Do your pages tell of more than the app has?",
+        chosen: `They tell of ${listed(items.map((item) => `“${item}”`))}. The app has no page for ${items.length > 1 ? "them: they are" : "it: it is"} text only.`,
         options: [],
       }
     : undefined;

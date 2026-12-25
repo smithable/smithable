@@ -44,6 +44,8 @@ const state = vi.hoisted(() => ({
   privacyOnly: false,
   exposeDuringPlacement: false,
   codeContact: "",
+  /** The titles of a features section the draft adds to the front page. */
+  tells: [] as string[],
   seedStatus: 0,
   /** What the model answers for the example records; a throw is a call that failed. */
   sampleAnswer: undefined as (() => string) | undefined,
@@ -87,6 +89,14 @@ vi.mock("@smithable/ai", async (original) => ({
       ["pages", "home", "hero", "subtitle"],
       state.copiedText || "These ten very familiar words are copied from our website.",
     );
+    if (state.tells.length) {
+      const spec = new YamlEditor(files["smithable.yml"] ?? "");
+      spec.add(["pages", "home", "landing"], "features", null);
+      files["smithable.yml"] = spec.text;
+      content.add(["pages", "home"], "features", {
+        items: state.tells.map((title) => ({ title, text: "Every week." })),
+      });
+    }
     files["smithable.content.yml"] = content.text;
     if (state.personalEmail) {
       const spec = new YamlEditor(files["smithable.yml"] ?? "");
@@ -935,6 +945,63 @@ test("explicit full-content input preserves the source language and requested co
     vi.unstubAllEnvs();
   }
 });
+
+test("the owner is told what a website's pages tell of and the app has no page for, in its final words (T5398)", async () => {
+  const text = "A small salon by the harbour.";
+  const source = parseWebsiteInput({
+    version: 1,
+    options: {},
+    facts: extractSiteFacts(
+      '<html lang="en"><head><meta property="og:site_name" content="Harbour"></head><body><a href="tel:+3581812345">Call</a><a href="mailto:hello@example.test">Write to us</a></body></html>',
+      "https://business.example/",
+    ),
+    images: [],
+    originals: [],
+    sourceCorpus: { version: 1, pages: [{ id: "p1", text, sha256: digest(text) }] },
+    authorization: { id: "local-owner", site: "https://business.example/", images: false },
+  });
+  vi.stubEnv("SMITHABLE_DRAFT", "files");
+  vi.stubEnv("SMITHABLE_NO_PICTURES", "1");
+  const made = async (tells: string[]) => {
+    state.tells = tells;
+    const out: string[] = [];
+    const heard: string[] = [];
+    const dir = join(tempDir("website-tells-"), "app");
+    const status = await create(dir, { ...quiet, out: (line) => void out.push(line) }, "barbers", {
+      websiteInput: source,
+      yes: true,
+      unattended: true,
+      admin: "owner@example.test",
+      installed: true,
+      onAssumptions: (list) => void heard.push(...list.map((a) => a.chosen)),
+    });
+    expect(status, out.join("")).toBe(0);
+    const line = heard.filter((said) => said.startsWith("They tell of"));
+    for (const said of line) expect(out.join("")).toContain(said);
+    // Nothing is taken out of the page.
+    const items = new YamlEditor(readFileSync(join(dir, "smithable.content.yml"), "utf8")).get([
+      "pages",
+      "home",
+      "features",
+      "items",
+    ]);
+    expect(items).toHaveLength(tells.length);
+    return line;
+  };
+  try {
+    // The barbers' own page of services is a place for the second.
+    expect(await made(["Cake gallery", "Our services"])).toEqual([
+      "They tell of “Cake gallery”. The app has no page for it: it is text only.",
+    ]);
+    expect(await made(["Our services"])).toEqual([]);
+    const [masked] = await made(["Parties hello@example.test"]);
+    expect(masked).toContain("Parties");
+    expect(masked).not.toContain("hello@example.test");
+  } finally {
+    state.tells = [];
+    vi.unstubAllEnvs();
+  }
+}, 60_000);
 
 test("actual copy-repair branch retains earlier spec/auth sample fields and YAML shape", async () => {
   const text = "These ten very familiar words are copied from our website.";
