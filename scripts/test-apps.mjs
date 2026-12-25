@@ -11170,9 +11170,10 @@ async function requiredWrite(dir, port) {
     const create = page.getByRole("button", { name: "Create customer" });
     const answered = page.waitForResponse((r) => r.request().postData()?.includes("Asked For AB"));
     await create.click();
-    const status = (await answered).status();
-    if (emptied !== 1 || status < 400 || made().length)
-      throw new Error(`without its email: ${JSON.stringify({ emptied, status, made: made() })}`);
+    // A server function answers 200 with what went wrong inside.
+    const said = await (await answered).text();
+    if (emptied !== 1 || !said.includes("Enter a valid email address") || made().length)
+      throw new Error(`without its email: ${JSON.stringify({ emptied, said, made: made() })}`);
     await page.unroute(/\/_serverFn\//, empty);
     await create.click();
     await page.waitForURL(`${base}/customers`);
