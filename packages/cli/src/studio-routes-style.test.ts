@@ -212,7 +212,7 @@ test("apply writes only the rule placed and shown, once, on the revision shown; 
       revision: shown.revision,
       words: "grey card text",
     }),
-  ).toMatchObject({ ok: true });
+  ).toMatchObject({ ok: true, change: git(dir, ["rev-parse", "HEAD"]).out });
   expect(ctx.changed).toHaveBeenCalled();
   expect((await call("GET", "/api/style")).rules).toHaveLength(1);
   expect(

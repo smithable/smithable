@@ -158,3 +158,14 @@ test("redo reads the project before Studio is free again", async () => {
   await s.changes.redo();
   expect(s.log).toEqual(["busy", "read", "free"]);
 });
+
+test("a refused redo says its whole reason, in plain words (T5157)", async () => {
+  const s = studio(project(A));
+  const output = "Commit or discard these changes first, so nothing is lost:\n M smithable.yml\n";
+  vi.mocked(api.redo).mockResolvedValue({ ok: false, output });
+  await s.changes.redo();
+  expect(s.messages.at(-1)).toMatchObject({
+    ok: false,
+    text: "smithable.yml changed outside Studio. This would take those edits along, so it waits until they are saved as a change or put back.",
+  });
+});
