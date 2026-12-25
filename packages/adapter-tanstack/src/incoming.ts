@@ -268,10 +268,13 @@ const mailKey = (mail: Mail) =>
       ? `
 /**
  * "Ada <ada@example.com>" → ada@example.com: the address itself, never text in the name before it
- * (a quoted name or a comment is set aside first). A From of more than one address gives none.
+ * (a quoted name or a comment is set aside first). A From of more than one address gives none,
+ * and neither does one longer than any address and name are.
  */
 const address = (v: unknown) => {
-  const plain = text(v).replace(/"(?:[^"\\\\]|\\\\.)*"/g, '""').replace(/\\([^()]*\\)/g, " ");
+  const from = text(v);
+  if (from.length > 2_000) return "";
+  const plain = from.replace(/"(?:[^"\\\\]|\\\\.)*"/g, '""').replace(/\\([^()]*\\)/g, " ");
   if (plain.includes(",") || (plain.match(/</g) ?? []).length > 1) return "";
   return (/<([^<>]+)>\\s*$/.exec(plain)?.[1] ?? (plain.includes("<") ? "" : plain)).trim();
 };`
@@ -279,9 +282,34 @@ const address = (v: unknown) => {
   }${
     mailFields.body || replyMail.body
       ? `
-/** The mail's text, or its HTML without the tags when it has no text. */
-const bodyOf = (mail: Mail) =>
-  text(mail.text) || text(mail.html).replace(/<script\\b[^>]*>[\\s\\S]*?<\\/script>/gi, " ").replace(/<style\\b[^>]*>[\\s\\S]*?<\\/style>/gi, " ").replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim();`
+/** How much of a mail's HTML is read for its text; what comes after is left out. */
+const HTML_READ = 200_000;
+/** What HTML says, without its tags, scripts and styles: one pass, however it is written. */
+const said = (html: string) => {
+  const read = html.slice(0, HTML_READ);
+  const whole = read.length === html.length;
+  // The kinds of which no more ends are left: not looked for again.
+  const none = new Set<string>();
+  let out = "";
+  let at = 0;
+  for (let open = read.indexOf("<"); open >= 0; open = read.indexOf("<", at)) {
+    const close = read.indexOf(">", open);
+    // No tag ends any more: the rest is text, or a tag the limit cut.
+    if (close < 0) return out + read.slice(at, whole ? undefined : open);
+    out += read.slice(at, open) + " ";
+    at = close + 1;
+    const kind = /^<(script|style)\\b/i.exec(read.slice(open, open + 8))?.[1]?.toLowerCase();
+    if (!kind || none.has(kind)) continue;
+    const end = kind === "script" ? /<\\/script>/gi : /<\\/style>/gi;
+    end.lastIndex = at;
+    if (end.exec(read)) at = end.lastIndex;
+    else if (whole) none.add(kind);
+    else return out;
+  }
+  return out + read.slice(at);
+};
+/** The mail's text, or what its HTML says when it has no text. */
+const bodyOf = (mail: Mail) => text(mail.text) || said(text(mail.html)).replace(/\\s+/g, " ").trim();`
       : ""
   }${
     saves
