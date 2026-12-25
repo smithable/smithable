@@ -52,9 +52,13 @@ export function validateAsk(
   auth: Pick<AuthIR, "roles"> | undefined,
 ): { asks: AskIR[]; diagnostics: Diagnostic[] } {
   const counter = new LineCounter();
-  const doc = parseDocument(file.text, { lineCounter: counter, keepSourceTokens: true });
+  const doc = parseDocument(file.text, {
+    lineCounter: counter,
+    keepSourceTokens: true,
+    prettyErrors: false,
+  });
   const ctx = new ParseContext(file.path, counter);
-  for (const error of doc.errors) ctx.error(null, "yaml", error.message);
+  ctx.yamlErrors(doc);
   const asks: AskIR[] = [];
   if (doc.errors.length) return { asks, diagnostics: ctx.diagnostics };
   if (doc.contents === null) return { asks, diagnostics: ctx.diagnostics };

@@ -45,7 +45,7 @@ import {
   SelectedSection,
   selectedSection,
 } from "./builder/SelectedSection";
-import { StyleBar } from "./builder/StyleBar";
+import { StyleBar, styleApplied } from "./builder/StyleBar";
 import { SummaryTab } from "./builder/SummaryTab";
 import { Visualize } from "./builder/Visualize";
 import { ASK_SMITH } from "./builder/Wizard";
@@ -112,6 +112,7 @@ import { Opening, whyFailed } from "./ReadFailed";
 import { PublishConfirmation, ReleaseReview } from "./ReleaseReview";
 import { ReportDialog } from "./Report";
 import { type RuntimeProgress, readRuntimeProgress } from "./RuntimeProgress";
+import { plainRefusal } from "./refusal";
 import { brokenRules, needsLook, releaseProgress, trustedRelease } from "./release-review";
 import { SmithHint } from "./SmithHint";
 import { type Bounds, type LayerMode, SmithLayer, sideFor, useSmithPlace } from "./SmithLayer";
@@ -2174,7 +2175,7 @@ export function App() {
           const named = await api
             .milestone(id, name)
             .catch((e: Error) => ({ ok: false, output: e.message }));
-          if (!named.ok) setMessage({ ok: false, text: named.output });
+          if (!named.ok) setMessage({ ok: false, text: plainRefusal(named.output) });
           await refresh();
         }}
       />
@@ -2445,11 +2446,19 @@ export function App() {
                       variant="danger"
                       disabled={busy}
                       onClick={() =>
-                        pending.undo
-                          ? undoChanges(pending.undo, true, pending.undoConfirmation)
-                          : pending.undoConfirmation
-                            ? undo(pending.undoes, pending.undoConfirmation)
-                            : run(pending.name, pending.args, true, pending.file, pending.envelope)
+                        pending.redo
+                          ? redo(pending.redo)
+                          : pending.undo
+                            ? undoChanges(pending.undo, true, pending.undoConfirmation)
+                            : pending.undoConfirmation
+                              ? undo(pending.undoes, pending.undoConfirmation)
+                              : run(
+                                  pending.name,
+                                  pending.args,
+                                  true,
+                                  pending.file,
+                                  pending.envelope,
+                                )
                       }
                     >
                       {anyway(pending)}
@@ -2643,7 +2652,10 @@ export function App() {
                       style={styleShown.style}
                       request={styleShown.request}
                       pages={spec.ir?.pages.map((page) => page.id) ?? []}
-                      onClose={() => setStyleShown(undefined)}
+                      onClose={(applied) => {
+                        setStyleShown(undefined);
+                        if (applied) setMessage(styleApplied(styleShown.style, applied));
+                      }}
                     />
                   )}
                   {!narrow && !lookAlone && (

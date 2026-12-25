@@ -2,7 +2,6 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import {
   KEPT_PATH,
-  nameProblem,
   type OperationArgs,
   PEOPLE_PATH,
   type ProjectFiles,
@@ -21,21 +20,12 @@ export const CONTENT = "smithable.content.yml";
 export const AUTH = "smithable.auth.yml";
 export const UX = "smithable.ux.yml";
 
-/** The replayable part of editSpec: removing a query or the queries section by path. */
-export function queryRemovalArgs(args: OperationArgs | undefined): OperationArgs | undefined {
-  if (
-    args?.value !== null ||
-    args.text !== undefined ||
-    (args.file !== undefined && args.file !== SPEC) ||
-    !Array.isArray(args.path)
-  )
-    return undefined;
-  const [section, query] = args.path;
-  if (section !== "queries") return undefined;
-  if (args.path.length === 1) return { path: ["queries"], value: null };
-  if (args.path.length === 2 && typeof query === "string" && !nameProblem("query", query))
-    return { path: ["queries", query], value: null };
-  return undefined;
+/**
+ * What an editSpec records: the part it set, by its path, which Redo can set again; of a whole text
+ * only which file, since the commit holds it.
+ */
+export function editedPart({ file, path, value }: OperationArgs): OperationArgs {
+  return { ...(file ? { file } : {}), ...(path ? { path, value } : {}) };
 }
 
 /**

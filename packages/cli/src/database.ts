@@ -25,6 +25,30 @@ export function hasSnapshot(dir: string, id: string): boolean {
   return existsSync(snapshotPath(dir, id));
 }
 
+/** How many people hold each role in the development database (none when there is none). */
+function roleHoldersHere(dir: string): Map<string, number> | undefined {
+  const holders = new Map<string, number>();
+  // No database, or an app without sign-in: nobody holds a role.
+  if (!existsSync(databasePath(dir))) return holders;
+  let db: DatabaseSync | undefined;
+  try {
+    db = new DatabaseSync(databasePath(dir), { readOnly: true, timeout: BUSY_MS });
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'user'").get())
+      return holders;
+    const rows = db.prepare('SELECT role, count(*) AS n FROM "user" GROUP BY role').all() as {
+      role: string | null;
+      n: number;
+    }[];
+    for (const row of rows) if (row.role) holders.set(row.role, Number(row.n));
+    return holders;
+  } catch {
+    // Locked or unreadable: unknown, never "nobody".
+    return undefined;
+  } finally {
+    db?.close();
+  }
+}
+
 /** Saves a consistent copy of the dev database (if there is one). Returns whether it did. */
 function snapshotDatabaseHere(dir: string, id: string): boolean {
   if (!existsSync(databasePath(dir))) return false;
@@ -357,6 +381,7 @@ export function importedThere(dir: string, { table, at }: ImportedRows): boolean
 }
 
 // Run as the project's user where one is configured (as-project.ts).
+export const roleHolders = asProject("roleHolders", roleHoldersHere);
 export const snapshotDatabase = asProject("snapshotDatabase", snapshotDatabaseHere);
 export const snapshotRows = asProject("snapshotRows", snapshotRowsHere);
 export const snapshotBeforeRepeat = asProject("snapshotBeforeRepeat", snapshotBeforeRepeatHere);

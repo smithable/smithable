@@ -70,16 +70,9 @@ import {
   namesIn,
   outsideBounds,
   requiredButEmpty,
+  rolesTaken,
 } from "./op-data.js";
-import {
-  AUTH,
-  CONTENT,
-  lastValidSpec,
-  projectFiles,
-  queryRemovalArgs,
-  SPEC,
-  UX,
-} from "./op-files.js";
+import { AUTH, CONTENT, editedPart, lastValidSpec, projectFiles, SPEC, UX } from "./op-files.js";
 import type { OpFlags } from "./op-flags.js";
 import { type FilesPlan, type PlanBuilder, planResult } from "./op-plan.js";
 import { beginOp, endOp, keepFailed, recoverCutOff, stillCutOff } from "./op-recovery.js";
@@ -408,7 +401,21 @@ export async function applyAndCheckpoint(
   // A plan's data loss: the stored fields the files no longer have.
   const lost = plan ? (plan.lost ?? lostFields(before, after)) : [];
   const asks = plan?.asks ?? [];
-  const destructive = plan ? lost.length + asks.length > 0 : result.destructive;
+  const auth = files.auth ? validateAuth({ path: AUTH, text: files.auth }, before).auth : undefined;
+  // A role people hold is a loss for them, whichever change takes it away.
+  const taken =
+    result.files.auth === files.auth
+      ? []
+      : rolesTaken(
+          dir,
+          auth,
+          result.files.auth
+            ? validateAuth({ path: AUTH, text: result.files.auth }, after).auth
+            : undefined,
+        );
+  for (const says of taken) v.consequences.push({ about: "access", says, undo: "full" });
+  const destroys = plan ? lost.length + asks.length > 0 : result.destructive;
+  const destructive = destroys || taken.length > 0;
   const reviewedRevision =
     flags.confirmation && (destructive || replacesFile || flags.confirmation.digest !== undefined)
       ? projectRevision(dir)
@@ -436,7 +443,6 @@ export async function applyAndCheckpoint(
   // An import reads its file and looks its references up before anything is written: a dry
   // run, or a file with problems, stops here with every one of them.
   const importing = result.effects.find((e) => e.kind === "import-records");
-  const auth = files.auth ? validateAuth({ path: AUTH, text: files.auth }, before).auth : undefined;
   const prepared =
     importing &&
     prepareImport(
@@ -523,7 +529,7 @@ export async function applyAndCheckpoint(
       ? `this takes the stored file out of ${places.join(", ")}; the photo library keeps it, and undo puts it back.`
       : "";
     // The operation's own loss is said whenever it has one, a stored file's beside it.
-    const data = plan || !result.mediaOnly;
+    const data = destroys && (plan || !result.mediaOnly);
     const effect = destructive
       ? [
           data
@@ -539,6 +545,7 @@ export async function applyAndCheckpoint(
               : dataImpact(dir, before, after, result.effects, args)
             : "",
           media,
+          ...taken,
         ]
           .filter(Boolean)
           .join(" ")
@@ -781,7 +788,7 @@ export async function applyAndCheckpoint(
       : prepared && operation?.name === "importRecords"
         ? { ...args, text: undefined, from: keepImport(dir, id, prepared.text) }
         : operation?.name === "editSpec"
-          ? (queryRemovalArgs(args) ?? { ...(args.file ? { file: args.file } : {}) })
+          ? editedPart(args)
           : args;
     const recordedName = plan ? plan.recorded.op : (operation?.name ?? name);
     changeTree([

@@ -402,8 +402,9 @@ export const COMMANDS: Command[] = [
     name: "redo",
     usage: "redo [--yes --plan <digest>]",
     text: [
-      "Make again the last change undone, until another change is made; a version applied is",
-      "planned again and asks again when it would lose values or leave people without a role",
+      "Make again the last change undone, until another change is made; one that would lose",
+      "values asks again (--yes), and a version applied is planned again, asking also when it",
+      "would leave people without a role",
     ],
     options: ["yes", "plan", "dir"],
   },

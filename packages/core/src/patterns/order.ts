@@ -89,6 +89,15 @@ export const order: PagePattern<"order"> = {
     const f = fieldEffect(effect);
     if (!f) return undefined;
     const p = page.pattern;
+    // The parts it names itself; one it finds by its kind has nothing written to follow.
+    for (const [key, model] of [
+      ["price", p.from],
+      ["available", p.from],
+      ["quantity", p.line],
+    ] as const) {
+      const at = ["pages", page.id, "order", key];
+      if (f.to && model === f.model && p[key] === f.from && spec.has(at)) spec.set(at, f.to);
+    }
     const relied: [string, string][] = [
       [p.from, p.price],
       [p.into, p.lines],

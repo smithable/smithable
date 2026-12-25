@@ -33,6 +33,7 @@ export const RESERVED_FIELDS = ["id", "owner", "createdAt", "updatedAt"];
 const NUMERIC_TYPES = ["int", "decimal", "money"];
 const TEXT_TYPES = ["string", "text"];
 
+/** The field as written, or undefined, reported, when its name or its type cannot be read. */
 export function readField(
   ctx: ParseContext,
   model: string,
@@ -127,7 +128,6 @@ function readLongField(
       "invalid-field",
       `In the long form, write the default as a separate "default:" key.`,
     );
-    return undefined;
   }
   const shorthand: FieldShorthand = { ...parsed.value };
   const requiredEntry = byKey.get("required");
@@ -142,7 +142,6 @@ function readLongField(
   if (unique !== undefined) shorthand.unique = unique;
 
   const field = buildField(ctx, name, shorthand, typeEntry.value, where, byKey.get("default"));
-  if (!field) return undefined;
   if (field.type.kind === "choice") {
     // A choice with a default always has a value; without one, only "required: true" makes it required.
     field.required = field.default !== undefined || required === true;
@@ -342,7 +341,10 @@ function computedHint(where: string, type: FieldType, raw: FieldValue): string |
   return `A computed field is written with a formula: \`addField ${names[1]} ${names[2]} ${type.name} --formula "${raw}"\`.`;
 }
 
-/** Builds a field from its shorthand, converting the default from shorthand text or a long-form value. */
+/**
+ * Builds a field from its shorthand, converting the default from shorthand text or a long-form
+ * value. A default that is refused stays as its text, so nothing says that the field has none.
+ */
 function buildField(
   ctx: ParseContext,
   name: string,
@@ -350,7 +352,7 @@ function buildField(
   at: ParsedNode | null,
   where: string,
   defaultEntry?: Entry,
-): FieldIR | undefined {
+): FieldIR {
   const field: FieldIR = {
     name,
     type: shorthand.type,
@@ -367,12 +369,13 @@ function buildField(
         "invalid-field",
         `${capitalize(where)}: ${field.type.name} cannot be unique or have a default.`,
       );
-      return undefined;
+      field.unique = false;
+      return field;
     }
   }
   if (field.unique && field.type.kind === "relation" && field.type.many) {
     ctx.error(at, "invalid-field", `${capitalize(where)}: a list of records cannot be unique.`);
-    return undefined;
+    field.unique = false;
   }
   if (defaultEntry) {
     rawAt = defaultEntry.value;
@@ -383,7 +386,8 @@ function buildField(
         "invalid-default",
         `The default of ${where} must be a single value.`,
       );
-      return undefined;
+      field.default = "";
+      return field;
     }
     raw = v;
   }
@@ -403,7 +407,8 @@ function buildField(
       "invalid-default",
       `The default of ${where} is ME(), a person: the field must refer to User.`,
     );
-    return undefined;
+    field.default = raw;
+    return field;
   }
   if (typeof raw === "string" && raw.includes("(")) {
     try {
@@ -412,7 +417,7 @@ function buildField(
     } catch (error) {
       if (!(error instanceof FormulaError)) throw error;
       ctx.error(rawAt, "invalid-formula", `The default of ${where}: ${error.message}`, error.hint);
-      return undefined;
+      field.default = raw;
     }
     return field;
   }
@@ -424,8 +429,7 @@ function buildField(
       `${capitalize(where)}: ${converted.message}`,
       computedHint(where, shorthand.type, raw) ?? converted.hint,
     );
-    return undefined;
   }
-  field.default = converted.value;
+  field.default = converted.ok ? converted.value : String(raw);
   return field;
 }

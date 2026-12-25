@@ -5,6 +5,7 @@
 import { type AuthIR, PEOPLE_MAX, personaFor, sampleRoles } from "@smithable/core";
 import { useEffect, useRef, useState } from "react";
 import { api, type PeopleState } from "./api";
+import { plainRefusal } from "./refusal";
 import { Button, cx, DialogHeader, Input, Select } from "./ui";
 
 type PersonDraft = { name: string; role: string; persona: string };
@@ -87,7 +88,7 @@ export function PeoplePanel({
     mutate(async () => {
       const result = await api.operation(name, args);
       if (!result.ok) {
-        setFailure(result.output);
+        setFailure(plainRefusal(result.output));
         return false;
       }
       // A failed refresh must not turn a successful write into a retry of the operation.
