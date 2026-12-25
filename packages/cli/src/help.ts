@@ -365,7 +365,8 @@ export const COMMANDS: Command[] = [
     usage: "import <model> <file.csv>",
     text: [
       "Add records from a CSV file to the app's own data: the first line names the columns, matched",
-      "to fields by name or label; --dry-run shows what would go in and every problem first",
+      "to fields by name or label; --dry-run shows what would go in and every problem first. Keep",
+      "the file in data/ or outside the project's folder, so that it never enters its history",
       '(the importRecords operation; "smithable op importRecords --help" for --map).',
     ],
     options: ["dry-run", "map", "yes", "dir"],

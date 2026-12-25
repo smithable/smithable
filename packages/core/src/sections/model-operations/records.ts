@@ -130,7 +130,7 @@ export const importRecords: Operation<{
     additionalProperties: false,
     properties: {
       model: refTo({ ref: "model", label: "Kind of record" }, name),
-      from: { type: "string", description: "The CSV file, e.g. customers.csv." },
+      from: { type: "string", description: "The CSV file, e.g. data/customers.csv." },
       text: { type: "string", description: "The CSV itself, instead of a file." },
       map: {
         type: "object",

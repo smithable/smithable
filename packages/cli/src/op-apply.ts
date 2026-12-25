@@ -55,6 +55,7 @@ import {
 import { handEdits } from "./hand-edits.js";
 import {
   dropImport,
+  importFileRefusal,
   importOwner,
   insertImport,
   keepImport,
@@ -252,13 +253,12 @@ export async function applyAndCheckpoint(
     io.err("The project changed during recovery. Reload the file before saving.\n");
     return 1;
   }
-  const runtime = await runtimePreflight(
-    dir,
-    io,
-    flags.setup,
-    flags.runtimeChecking,
-    flags.runtimeProgress,
-  );
+  // A dry run of an import writes nothing, so nothing uncommitted stands in its way, no history is
+  // started for it and no runtime update made (docs/design/import-file-in-project.md).
+  const onlyShows = operation?.name === "importRecords" && args.dryRun === true;
+  const runtime: Awaited<ReturnType<typeof runtimePreflight>> = onlyShows
+    ? { ok: true }
+    : await runtimePreflight(dir, io, flags.setup, flags.runtimeChecking, flags.runtimeProgress);
   if (runtime.update && flags.outcome)
     flags.outcome.runtime = { commit: runtime.update.commit, revision: projectRevision(dir) };
   if (!runtime.ok) {
@@ -296,12 +296,24 @@ export async function applyAndCheckpoint(
     plan = built;
   }
   lap("start");
-  if (name !== "applyTheme") ensureRepository(dir);
+  if (name !== "applyTheme" && !onlyShows) {
+    // Before the first commit of a new history too, which takes every file in the folder.
+    const inTheWay =
+      operation?.name === "importRecords" && typeof args.from === "string"
+        ? importFileRefusal(dir, args.from)
+        : undefined;
+    if (inTheWay) {
+      io.err(inTheWay);
+      return 1;
+    }
+    ensureRepository(dir);
+  }
   lap("repository");
   const own = ownRepository(dir);
-  const refused = own
-    ? uncommittedRefusal(dir, "so the operation can be undone on its own")
-    : undefined;
+  const refused =
+    own && !onlyShows
+      ? uncommittedRefusal(dir, "so the operation can be undone on its own")
+      : undefined;
   // Only the project's own repository, clean at the start, has nothing staged of someone else's:
   // its rollback may unstage, and only it gets a marker (T1996).
   const startedClean = own && !refused;
