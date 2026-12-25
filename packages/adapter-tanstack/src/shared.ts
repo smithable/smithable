@@ -86,6 +86,8 @@ export interface GenerateOptions {
   auth: AuthIR;
   /** Pages with a custom component in src/custom/pages/ (found by the host). */
   customPages?: string[];
+  /** The project's newest migration has the payments' tables: they stay without an entry. */
+  keepsPayments?: boolean;
   /** Sections of the project's own with a load file beside their component (found by the host). */
   sectionLoads?: string[];
   /**
