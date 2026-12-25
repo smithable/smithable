@@ -160,6 +160,11 @@ test("a required field is refused while a value does not fit, unless its default
   expect(io.stderr).toContain(
     '1 customer has a value in name that does not fit the new type, and name is required. Correct it first, give the field a default for it, or make it optional (without "!").',
   );
+  // A required text may be stored empty, which no number is either.
+  records(dir, `UPDATE "${table}" SET name = ''`);
+  io.stderr = "";
+  expect(await change("int!")).toBe(1);
+  expect(io.stderr).toContain("1 customer has a value in name that does not fit the new type");
   expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toBe(spec);
   expect(await change("{ type: int, required: true, default: 5 }")).toBe(0);
   const { migration } = vi.mocked(generate).mock.lastCall?.[2] ?? {};

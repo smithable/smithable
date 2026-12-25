@@ -88,6 +88,8 @@ export interface Misfits {
   /** The records that have a value, and those of them the new type cannot hold. */
   filled: number;
   lost: number;
+  /** The records whose text is empty, which only a text can be: they count where a value is required. */
+  blank: number;
 }
 
 function countRule(
@@ -95,16 +97,20 @@ function countRule(
   table: string,
   column: string,
   rule: string,
-): { filled: number; lost: number } | undefined {
+): Pick<Misfits, "filled" | "lost" | "blank"> | undefined {
   if (!existsSync(databasePath(dir))) return undefined;
   const db = new DatabaseSync(databasePath(dir), { readOnly: true, timeout: BUSY_MS });
   try {
     const row = db
       .prepare(
-        `SELECT count(*) AS filled, sum("now" IS NULL) AS lost FROM (SELECT "${column}" AS "was", ${rule} AS "now" FROM "${table}") WHERE "was" IS NOT NULL AND "was" <> ''`,
+        `SELECT sum("was" <> '') AS filled, sum("now" IS NULL AND "was" <> '') AS lost, sum("now" IS NULL AND "was" = '') AS blank FROM (SELECT "${column}" AS "was", ${rule} AS "now" FROM "${table}") WHERE "was" IS NOT NULL`,
       )
-      .get() as { filled: number; lost: number | null };
-    return { filled: Number(row.filled), lost: Number(row.lost ?? 0) };
+      .get() as Record<"filled" | "lost" | "blank", number | null>;
+    return {
+      filled: Number(row.filled ?? 0),
+      lost: Number(row.lost ?? 0),
+      blank: Number(row.blank ?? 0),
+    };
   } catch {
     return undefined;
   } finally {
@@ -132,8 +138,9 @@ export function requiredMisfits(
   after: SpecIR,
   names: Names,
 ): string | undefined {
-  for (const { model, field, lost } of misfits(dir, before, after, names)) {
+  for (const { model, field, ...counts } of misfits(dir, before, after, names)) {
     if (!field.required || hasFill(field)) continue;
+    const lost = counts.lost + counts.blank;
     const { table } = columnOf(model, "id");
     const total = countValues(dir, table, "id")?.total ?? 0;
     if (!lost || !total) continue;
