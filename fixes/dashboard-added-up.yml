@@ -1,0 +1,9 @@
+id: dashboard-added-up
+title: A dashboard, and a chart in a section, read every record of the lists they add up, which was slow in an app with many records.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/aggregate.ts]
+  features: [page:dashboard]
+migration: none

@@ -179,11 +179,11 @@ test("the route splits the buckets on the server and hands the chart its series 
 `);
   const route = file("src/routes/overview/index.tsx") ?? "";
   expect(route).toContain(
-    '{ by: "period", date: (row) => row.receivedOn, period: "month", timeZone: "UTC" }, { of: (row) => row.method, values: ["spin", "drip", "soak"] })',
+    'split: await sampleData.tally(viewer, { key: schema.samples.receivedOn, part: schema.samples.method, value: schema.samples.volume }).then((found) => chart(found, "sum", { by: "period", period: "month", timeZone: "UTC" }, ["spin", "drip", "soak"])),',
   );
   // By a related record's choice: the referred rows as the viewer may read them, or no chart.
   expect(route).toContain(
-    'values: ["north", "south"] }, { of: (row) => row.method, values: ["spin", "drip", "soak"] }); }, (error) => { if (error instanceof AccessDenied) return null; throw error; })',
+    '"count", { by: "choice", values: ["north", "south"] }, ["spin", "drip", "soak"]); }, (error) => { if (error instanceof AccessDenied) return null; throw error; })',
   );
   expect(route).toContain(
     '<Chart view="stackedBar" label="Split" kind="decimal" app={app} buckets={data.split.buckets} series={data.split.series} seriesLabels={Object.fromEntries((sampleUi.fields.find((f) => f.name === "method")?.choices ?? []).map((c) => [c.value, c.label]))} period="month" />',
@@ -203,8 +203,9 @@ test("a landing page's split chart is left out for a visitor who may not read it
     "email",
   );
   const route = file("src/routes/index.tsx") ?? "";
-  expect(route).toContain("await sampleData.list(viewer).catch(denied)");
-  expect(route).toContain('"mix": samplesCharted === null ? null : aggregate(');
+  expect(route).toContain('"mix": await sampleData.tally(viewer, { key: ');
+  expect(route).toMatch(/"mix": .*\.catch\(denied\),\n/);
+  expect(route).not.toContain("sampleData.list(");
   expect(route).toContain('{data.charts["mix"] && (');
 });
 

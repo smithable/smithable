@@ -108,6 +108,6 @@ public: { pages: [home, incidents], read: [{ Incident: { where: { status: [inves
     'incidentData.list(viewer, inArray(schema.incidents.status, ["investigating","identified","monitoring"]), 6)',
   );
   expect(at("src/routes/overview/index.tsx")).toContain(
-    '.filter((row) => ["investigating","identified"].includes(row.status))',
+    'incidentData.count(viewer, inArray(schema.incidents.status, ["investigating","identified"]))',
   );
 });
