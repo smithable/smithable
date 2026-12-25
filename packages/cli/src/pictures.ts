@@ -136,6 +136,28 @@ function logMisses(
 }
 
 /**
+ * The hero's look for the library picture it gets: on the page's own paper (`overlay: paper`) only
+ * for a picture marked with an empty side for the text, never by its name or its style. A look
+ * already written stays, but for a starter's paper under a picture without the mark: a card again.
+ */
+function heroGround(
+  files: Record<string, string>,
+  page: string,
+  section: string,
+  picture: PictureEntry,
+): void {
+  const editor = new YamlEditor(files["smithable.ux.yml"] ?? "smithableUx: 0.1\n");
+  const at = ["pages", page, "sections", section];
+  const paper = editor.get([...at, "overlay"]) === "paper";
+  if (picture.quiet ? editor.has([...at, "layout"]) : !paper) return;
+  editor.put([...at, "layout"], picture.quiet ? "cover" : "inset");
+  editor.put([...at, "overlay"], picture.quiet ? "paper" : undefined);
+  // Where the picture is cut at its sides (a tablet, a phone), the side that has something on it stays.
+  editor.put([...at, "focal"], picture.quiet ? "right" : undefined);
+  files["smithable.ux.yml"] = editor.text;
+}
+
+/**
  * The pictures a drafted app gets, each marked as the library says (`generated`: true when an
  * image model made it, false for a photograph): the hero into public/images/hero.webp (and the content file's
  * hero image, when the landing page's hero has none), its mark into public/images/logo.webp (and
@@ -298,6 +320,7 @@ export async function addLibraryPictures(options: {
           editor.add(["pages"], landing.id, { [hero.name]: { image } });
         else editor.add([], "pages", { [landing.id]: { [hero.name]: { image } } });
         options.files["smithable.content.yml"] = editor.text;
+        heroGround(options.files, landing.id, hero.name, picked.hero);
       }
     }
   }

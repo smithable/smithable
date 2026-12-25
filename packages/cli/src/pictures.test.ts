@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PictureEntry } from "@smithable/ai";
-import { validateContent, validateSamples, validateSpec } from "@smithable/core";
+import { validateContent, validateSamples, validateSpec, validateUx } from "@smithable/core";
 import { afterEach, expect, test } from "vitest";
 // new.js pulls in most of the CLI: imported here, its load time is not a test's (5 s) on a busy machine.
 import { named, sampleFiles } from "./new.js";
@@ -621,4 +621,58 @@ test("a photograph from the library is not badged, and the app credits it", asyn
   expect(readFileSync(join(images, "CREDITS.md"), "utf8")).toContain(
     "- hero.webp: A. Photographer, [CC0](https://creativecommons.org/publicdomain/zero/1.0/), from https://commons.wikimedia.org/wiki/File:Cafe.jpg (fetched 2026-10-25)",
   );
+});
+
+test("a hero goes on the page's paper only with a picture marked for it, whatever it is called", async () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Kaffe, description: A café. }
+models:
+  Dish: { fields: { name: string! } }
+pages:
+  home: { route: /, landing: { hero: { button: menu } } }
+  menu: { crud: Dish }
+`,
+  }).ir;
+  if (!ir) throw new Error("invalid");
+  const look = async (ux: string | undefined, entry: Partial<PictureEntry>) => {
+    const files: Record<string, string> = {
+      "smithable.content.yml": "smithableContent: 0.1\n",
+      ...(ux === undefined ? {} : { "smithable.ux.yml": ux }),
+    };
+    await addLibraryPictures({
+      description: "a café with its menu",
+      ir,
+      files,
+      io: { out: () => {}, err: () => {} } as never,
+      fetchFn: fakeFetch,
+      index: [{ ...(index[0] as PictureEntry), ...entry }],
+    });
+    expect(files["smithable.content.yml"]).toContain("src: images/hero.webp");
+    const text = files["smithable.ux.yml"];
+    if (text === undefined) return undefined;
+    const checked = validateUx({ path: "smithable.ux.yml", text }, ir);
+    expect(checked.diagnostics).toEqual([]);
+    return checked.ux?.pages.home?.looks?.hero;
+  };
+  const hero = (said: string) =>
+    `smithableUx: 0.1\npages:\n  home:\n    sections:\n      hero: ${said}\n`;
+  const paper = { layout: "cover", overlay: "paper", focal: "right" };
+  expect(await look(undefined, { quiet: "left" })).toMatchObject(paper);
+  expect(await look(hero("{ height: auto }"), { quiet: "left" })).toMatchObject(paper);
+  expect(await look(hero("{ layout: split }"), { quiet: "left" })).toMatchObject({
+    layout: "split",
+  });
+  // A name that sounds like it is no mark: nothing is written, and a starter's paper is a card.
+  const unmarked = { alt: "A wide quiet paper wash", tags: ["hero", "cafe", "quiet", "wide"] };
+  expect(await look(undefined, unmarked)).toBeUndefined();
+  const card = await look(hero("{ layout: cover, overlay: paper, focal: right }"), unmarked);
+  expect(card).toMatchObject({ layout: "inset" });
+  expect(card).not.toHaveProperty("overlay");
+  expect(card).not.toHaveProperty("focal");
+  expect(await look(hero("{ layout: cover, overlay: dark }"), unmarked)).toMatchObject({
+    layout: "cover",
+    overlay: "dark",
+  });
 });

@@ -111,7 +111,12 @@ test("Booking packages the illustrated gallery separately from record pictures",
   const pages = content?.pages;
   const hero = pages?.home?.sections?.hero?.image;
   expect(hero).toMatchObject({ src: "images/hero.webp", generated: true, kind: "ai-drawn" });
-  expect(pages?.about?.sections?.story?.image).toEqual(hero);
+  // The front page's drawing has an empty side for its text; the story beside it shows the class whole.
+  expect(pages?.about?.sections?.story?.image).toMatchObject({
+    src: "images/studio.webp",
+    generated: true,
+    kind: "ai-drawn",
+  });
   const items = pages?.home?.sections?.gallery?.items;
   expect(items).toHaveLength(3);
   const samples = [0, 1, 2].map((n) => assets[`public/images/samples/${n}.webp`]);

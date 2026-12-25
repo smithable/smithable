@@ -7,7 +7,7 @@ theme:
 pages:
   home:
     sections:
-      hero: { layout: inset, facts: [Instructor, ClassType], eyebrow: address }   # the picture as a tall card, the teachers and classes counted, the city over the title
+      hero: { layout: cover, overlay: paper, focal: right, facts: [Instructor, ClassType], eyebrow: address }   # the drawing fades into the page under the text, the teachers and classes counted, the city over the title
       classes: { layout: list, heading: aside }   # the classes as ruled rows, the heading beside them
       faq: { layout: accordion, heading: aside }
       callToAction: { band: primary }

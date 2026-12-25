@@ -57,7 +57,7 @@ pages:
       caption: Small classes in a bright studio by the harbour.
       button: See the schedule
       image:
-        src: images/hero.webp
+        src: images/studio.webp
         alt: Three people doing a seated side stretch on mats beside tall studio windows
         generated: true
         kind: ai-drawn
@@ -95,7 +95,7 @@ pages:
       secondButton: Read the blog
       image:
         src: images/hero.webp
-        alt: Three people doing a seated side stretch on mats beside tall studio windows
+        alt: Three people doing a seated side stretch on mats at the right of a wide, light studio
         generated: true
         kind: ai-drawn
     classes:

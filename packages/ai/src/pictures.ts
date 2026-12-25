@@ -25,6 +25,8 @@ export interface PictureEntry {
   credit?: PictureCredit;
   /** What else a sample may serve as, judged by a person: `hero` (a calm area for text), `filler`. */
   uses?: string[];
+  /** The side of a wide picture that is left empty, where a text can stand on it. */
+  quiet?: "left";
   /** Enlarged copies of the picture, wider than its own `width`, narrowest first. */
   widths?: { width: number; height?: number; url: string; sha256?: string }[];
 }

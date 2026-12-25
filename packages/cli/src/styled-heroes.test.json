@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-15.1",
+  "version": "2026-12-25.1",
   "entries": [
     {
       "id": "accounting-calculator-p",
@@ -1021,6 +1021,13 @@
       "tags": ["hero", "booking", "ink-wash", "illustration", "yoga", "class"],
       "style": "ink-wash",
       "sha256": "908e341e965591453406a0b7be26c107a034cc563d1b683cf6586e9c5acf9d7d"
+    },
+    {
+      "id": "fitness-yoga-class-wide-ink",
+      "kind": "hero",
+      "tags": ["hero", "booking", "ink-wash", "illustration", "yoga", "class"],
+      "style": "ink-wash",
+      "sha256": "fc411ee08338d9339a9e0b1266a8c4c8aedf5d91122c741d082c502dad32a305"
     },
     {
       "id": "flower-field-p",
