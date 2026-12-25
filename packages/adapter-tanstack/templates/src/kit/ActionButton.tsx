@@ -7,6 +7,7 @@ import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { ModelForm } from "./ModelForm";
 import { type AppUi, type ModelUi, type Options, textMarker } from "./model";
+import { newOnce, type Once } from "./once";
 import { refusalText } from "./refusal";
 import { tx, w } from "./words";
 
@@ -24,7 +25,7 @@ export function ActionButton({
   /** The action in the app description ("action:identified"), for the preview editor: development only. */
   concept?: string;
   /** Runs the action, with the asked values when it asks for any. */
-  onRun: (values?: Record<string, unknown>) => Promise<unknown>;
+  onRun: (values: Record<string, unknown> | undefined, once: Once) => Promise<unknown>;
   /** What the action asks for: the dialog's fields, their schema, and the record they start from. */
   ask?: {
     ui: ModelUi;
@@ -90,14 +91,17 @@ export function ActionButton({
     }
     dialog.current?.showModal();
   };
+  const once = useRef<Once>(undefined);
   const run = async () => {
     setBusy(true);
     setFailure(undefined);
     try {
-      await onRun();
+      once.current ??= newOnce();
+      await onRun(undefined, once.current);
+      once.current = undefined;
     } catch (error) {
       // A worked-out value the mail names with no value, a booking full, … (refusal.ts).
-      setFailure(refusalText(error, w.somethingWentWrong, { label: ask?.ui.label }));
+      setFailure(refusalText(error, w.somethingWentWrong, { label: ask?.ui.label, changes: true }));
     }
     setBusy(false);
   };
@@ -170,9 +174,9 @@ export function ActionButton({
               initial={ask.initial}
               {...(options ? { options } : {})}
               submitLabel={label}
-              onSubmit={async (values) => {
+              onSubmit={async (values, sent) => {
                 // A refusal stays in the form, which shows it; done, the dialog closes.
-                await onRun(values as Record<string, unknown>);
+                await onRun(values as Record<string, unknown>, sent);
                 dialog.current?.close();
               }}
               onCancel={() => dialog.current?.close()}

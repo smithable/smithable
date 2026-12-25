@@ -1,6 +1,7 @@
-import { type AnyRouter, createRouter } from "@tanstack/react-router";
+import { type AnyRouter, createRouter, parseSearchWith } from "@tanstack/react-router";
 import { createIsomorphicFn } from "@tanstack/react-start";
 import { Loading } from "./kit/AppShell";
+import { asTyped } from "./kit/params";
 import { routeTree } from "./routeTree.gen";
 
 /**
@@ -46,6 +47,7 @@ export function getRouter() {
   const router = createRouter({
     routeTree,
     scrollRestoration: true,
+    parseSearch: parseSearchWith(asTyped),
     defaultPreload: "intent",
     defaultPreloadStaleTime: 0,
     // A page that takes longer than a moment to load shows a placeholder, not the old page.

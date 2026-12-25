@@ -574,7 +574,7 @@ export {
   type UxChoiceContext,
   uxChoiceProblem,
 } from "./ux-capabilities.js";
-export { convertValue } from "./values.js";
+export { convertValue, PHONE, TEXT_MAX, textLimits, valueFault } from "./values.js";
 export {
   CHECKS,
   type Changed,

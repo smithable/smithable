@@ -86,6 +86,8 @@ export interface GenerateOptions {
   auth: AuthIR;
   /** Pages with a custom component in src/custom/pages/ (found by the host). */
   customPages?: string[];
+  /** The project's newest migration has the payments' tables: they stay without an entry. */
+  keepsPayments?: boolean;
   /** Sections of the project's own with a load file beside their component (found by the host). */
   sectionLoads?: string[];
   /**
@@ -209,6 +211,10 @@ export function texts(content: ContentIR) {
 }
 
 export type Texts = ReturnType<typeof texts>;
+
+/** A text of the maker's as an expression: read in the language now where the app has several. */
+export const said = (t: Texts, text: string): string =>
+  t.translated ? `tx(${JSON.stringify(text)})` : JSON.stringify(text);
 
 /** The model's Drizzle table variable and SQL table name. */
 export function tableNames(model: ModelIR) {

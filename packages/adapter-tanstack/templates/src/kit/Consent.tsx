@@ -5,6 +5,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { Button } from "#/components/ui/button";
 import { AppLink } from "./AppLink";
 import { choose, consentAsked, consentWanted, onConsentChange, reopenConsent } from "./consent";
+import { consentHeight } from "./measure";
 import { textMarker } from "./model";
 import { w } from "./words";
 
@@ -27,6 +28,7 @@ export function Consent({ texts, privacy }: { texts?: ConsentTexts; privacy?: st
   if (!asked) return null;
   return (
     <section
+      ref={consentHeight}
       aria-label={w.consentTitle}
       data-part="consent"
       className="fixed inset-x-0 bottom-0 z-50 border-t bg-background p-4 shadow-lg"

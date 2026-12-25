@@ -162,16 +162,16 @@ function ${component}() {
         readOnly={!canSave}
         hold={fetching}${options ? "\n        options={options}" : ""}
         submitLabel={w.saveChanges}
-        onSubmit={async (values) => {
+        onSubmit={async (values, once) => {
           setSaved(false);
           if (row) await ${n.update}({ data: { id: row.id, values, seen: new Date(row.updatedAt).getTime() } });
-          else await ${n.create}({ data: values });
+          else await ${n.create}({ data: values, headers: once });
           await router.invalidate();
           setSaved(true);
         }}
       />
       <p role="status" className="mt-4 text-sm font-semibold">
-        {saved ? "Saved." : ""}
+        {saved ? w.savedNow : ""}
       </p>
     </>
   );
@@ -236,7 +236,7 @@ ${options ? "  const { options } = Route.useLoaderData();\n" : ""}  const naviga
         schema={current.schema}
         initial={current.fields.some((f) => f in values) ? values : undefined}${options ? "\n        options={options}" : ""}
         submitLabel={step === steps.length - 1 ? w.finish : w.goOn}
-        onSubmit={async (stepValues) => {
+        onSubmit={async (stepValues, once) => {
           const all = { ...values, ...stepValues };
           if (step < steps.length - 1) {
             setValues(all);
@@ -244,7 +244,7 @@ ${options ? "  const { options } = Route.useLoaderData();\n" : ""}  const naviga
             return;
           }
           // Every required field is asked for in some step (smithable validate checks it).
-          await ${n.create}({ data: all as ${n.values} });
+          await ${n.create}({ data: all as ${n.values}, headers: once });
           await navigate({ to: ${JSON.stringify(start)} });
         }}${"\n        onCancel={step > 0 ? () => setStep(step - 1) : undefined}\n        cancelLabel={w.back}"}
       />
@@ -519,8 +519,8 @@ export function detailRoute(
       }
       const reply =
         thread.replies && ref
-          ? `canAdd?.${field.name} ? async (text) => {
-              await ${tn.create}({ data: { ${thread.text}: text, ${dataKey(ref)}: row.id${side} } as never });
+          ? `canAdd?.${field.name} ? async (text, once) => {
+              await ${tn.create}({ data: { ${thread.text}: text, ${dataKey(ref)}: row.id${side} } as never, headers: once });
               await router.invalidate();
             } : undefined`
           : "undefined";
@@ -579,8 +579,8 @@ export function detailRoute(
       );
       if (total) totals = true;
       const changes = (call: string) => `canAdd?.${field.name}
-              ? async (${call}) => {
-                  await ${call === "values" ? `${tn.create}({ data: { ...values, ${ref}: row.id } as never })` : call === "id, values" ? `${tn.update}({ data: { id, values: { ...values, ${ref}: row.id } as never } })` : `${tn.remove}({ data: { id } })`};
+              ? async (${call === "values" ? "values, once" : call}) => {
+                  await ${call === "values" ? `${tn.create}({ data: { ...values, ${ref}: row.id } as never, headers: once })` : call === "id, values" ? `${tn.update}({ data: { id, values: { ...values, ${ref}: row.id } as never } })` : `${tn.remove}({ data: { id } })`};
                   await router.invalidate();
                 }
               : undefined`;
@@ -661,6 +661,12 @@ export function detailRoute(
   const router = favorite || trash || threads || inlines || paid || offered.some((a) => !a.copy);
   // The record's own lines in the audit log (docs/design/logging.md §3.3), for administrators.
   const history = Boolean(auth && hasSignIn(auth) && !within);
+  if (history)
+    imports.set("#/kit/format", [
+      ...(imports.get("#/kit/format") ?? []),
+      "detailTexts",
+      "fieldTexts",
+    ]);
   const keys = history && auth ? hasKeys(ir, auth) : false;
   // A page visitors open: what is empty and when it changed are not theirs to read.
   const visitors = Boolean(auth && hasSignIn(auth) && auth.public.pages.includes(page.id));
@@ -780,8 +786,8 @@ const getHistory = createServerFn()
         at: r.at,
         who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
         action: did(r.action),
-        fields: r.fields,
-        details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
+        fields: fieldTexts(r.fields, ${n.ui}.fields),
+        details: detailTexts(r.details, did),
       }));
   });
 
@@ -1091,7 +1097,7 @@ function contactParts(page: PageIR, model: ModelIR, t: Texts, ir: SpecIR) {
           : `    const recipient = ${contact.to === "owner" && creatorOwned(model) ? `${n.data}.ownerOf(viewer, row.id)` : `row.${key}`};
     const to = recipient ? db.select({ email: user.email }).from(user).where(eq(user.id, recipient)).get() : undefined;`
       }
-${whole ? "" : `    if (!to?.email) throw new Error("The ${quotedText(recipient)} cannot be reached.");\n`}`
+${whole ? "" : `    if (!to?.email) throw new Error(w.cannotBeReached(${JSON.stringify(recipient)}));\n`}`
     : "";
   const mail = mails
     ? `    const name = ${title === "id" ? `\`${templateText(n.label)} #\${row.id}\`` : `String(row.${title})`};
@@ -1122,7 +1128,7 @@ const contact${model.name} = createServerFn({ method: "POST" })
     const viewer = await currentViewer();
     writeAllowed(viewer, getRequestHeaders());
     const row = await ${n.data}.get(viewer, data.id);
-    if (!row) throw new Error("This ${quotedText(n.label.toLowerCase())} is not there any more.");
+    if (!row) throw new Error(w.recordGone(${n.ui}.label));
 ${reaches}${asks ? "    const { id: _id, _once, ...fields } = data;\n" : ""}    const sender = viewer ? { name: viewer.name, email: viewer.email, message: data.message } : data;
 ${mail}    await sendOnce(data._once, [${JSON.stringify(page.id)}, row.id, viewer?.id, ${asks ? "{ ...fields, ...sender }" : "sender"}], async () => {${
       kn && keep

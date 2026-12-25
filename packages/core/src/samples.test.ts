@@ -664,3 +664,18 @@ test("broken YAML is reported at its own line, in one line of text", () => {
   expect(nested).toMatchObject({ line: 2, hint: expect.stringContaining("in quotes") });
   expect(nested?.message).not.toContain("\n");
 });
+
+test("a sample the app's form would refuse is warned about, and a day that does not exist is refused", () => {
+  const { diagnostics } = check({
+    "samples/Instructor.yml": `- { name: ${"x".repeat(201)} }\n- { name: Emma }\n`,
+    "samples/ClassType.yml": "- { name: Yoga }\n",
+    "samples/Session.yml":
+      "- { classType: Yoga, startsAt: 2026-10-05 08:00, day: 2026-02-30 }\n- { classType: Yoga, startsAt: 2026-02-30 08:00 }\n",
+  });
+  expect(diagnostics.map((d) => [d.severity, d.file, d.line])).toEqual([
+    ["warning", "samples/Instructor.yml", 1],
+    ["error", "samples/Session.yml", 1],
+    ["error", "samples/Session.yml", 2],
+  ]);
+  expect(diagnostics[0]?.message).toContain('"name" must have at most 200 characters.');
+});

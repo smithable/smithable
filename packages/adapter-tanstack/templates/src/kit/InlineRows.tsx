@@ -17,6 +17,7 @@ import { FieldInput } from "./FieldInput";
 import { displayValue, formatValue, fromInput, toInput } from "./format";
 import type { RowsBeside } from "./ModelForm";
 import type { AppUi, FieldUi, Options, RecordUi, Row } from "./model";
+import { newOnce, type Once } from "./once";
 import { refusalText, wrongFields } from "./refusal";
 import { w } from "./words";
 
@@ -47,7 +48,7 @@ export function InlineRows({
   fields: string[];
   /** The related record's name, lowercase: "invoice line". */
   label: string;
-  create?: (values: Values) => Promise<void>;
+  create?: (values: Values, once: Once) => Promise<void>;
   update?: (id: number, values: Values) => Promise<void>;
   remove?: (id: number) => Promise<void>;
   /** The choices for the rows' references. */
@@ -149,7 +150,7 @@ function InlineRow({
   fields: FieldUi[];
   app: AppUi;
   label: string;
-  save?: (values: Values) => Promise<void>;
+  save?: (values: Values, once: Once) => Promise<void>;
   remove?: () => Promise<void>;
   /** The empty row keeps the remove column's place. */
   hasRemove?: boolean;
@@ -169,6 +170,7 @@ function InlineRow({
   const [saved, setSaved] = useState<Inputs>(start);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const first = fields.find((f) => !f.computed)?.name ?? "";
   /** The fields the last save found wrong. */
   const [wrong, setWrong] = useState<string[]>([]);
   // The empty row adds a record once something is written in it.
@@ -177,9 +179,14 @@ function InlineRow({
     JSON.stringify(inputs) !== JSON.stringify(saved) &&
     (Boolean(row) || Object.values(inputs).some((v) => v !== "" && v !== false));
   const saving = useRef<Promise<string | undefined>>(undefined);
+  // A new row whose save got no answer may be there already: only the person sends it again, by
+  // Enter or by changing it, never the focus or the form.
+  const unanswered = useRef(false);
+  const once = useRef<Once>(undefined);
   /** Saves what is written, once: nothing when it went through, else the field to mend. */
-  const commit = () => {
+  const commit = (asked = false): Promise<string | undefined> => {
     if (saving.current) return saving.current;
+    if (unanswered.current && unsaved && !asked) return Promise.resolve(first);
     if (!unsaved) {
       // Put back as it was: there is nothing left to mend.
       setError(undefined);
@@ -196,6 +203,7 @@ function InlineRow({
     setBusy(true);
     setError(undefined);
     setWrong([]);
+    once.current ??= newOnce();
     try {
       await save(
         Object.fromEntries(
@@ -203,14 +211,19 @@ function InlineRow({
             .filter((f) => !f.computed)
             .map((f) => [f.name, fromInput(f, inputs[f.name] ?? "", app.timeZone)]),
         ),
+        once.current,
       );
+      once.current = undefined;
       if (row) setSaved(inputs);
       else setInputs(start());
     } catch (e) {
       const names = Object.keys(wrongFields(fields, e, label));
-      setError(refusalText(e, w.tryAgain, { label, fields, timeZone: app.timeZone }));
+      setError(
+        refusalText(e, w.tryAgain, { label, fields, timeZone: app.timeZone, changes: true }),
+      );
       setWrong(names);
-      return names[0] ?? fields.find((f) => !f.computed)?.name ?? "";
+      unanswered.current = !row && e instanceof TypeError;
+      return names[0] ?? first;
     } finally {
       setBusy(false);
     }
@@ -248,7 +261,7 @@ function InlineRow({
           if (e.key !== "Enter" || e.defaultPrevented) return;
           if (["TEXTAREA", "BUTTON"].includes((e.target as HTMLElement).tagName)) return;
           e.preventDefault();
-          void commit();
+          void commit(true);
         }}
       >
         {fields.map((f) => (
@@ -277,7 +290,10 @@ function InlineRow({
                   options={options}
                   currency={app.currency}
                   timeZone={app.timeZone}
-                  onChange={(value) => setInputs((now) => ({ ...now, [f.name]: value }))}
+                  onChange={(value) => {
+                    unanswered.current = false;
+                    setInputs((now) => ({ ...now, [f.name]: value }));
+                  }}
                 />
               </>
             ) : row ? (

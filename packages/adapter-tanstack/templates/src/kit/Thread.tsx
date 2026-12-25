@@ -2,12 +2,13 @@
 // the messages in the order they came, each with who wrote it, when, its text, its badges and its
 // files; ours on the right, the other side's on the left; and a reply box that adds one by the
 // message model's ordinary create, the record it belongs to filled in.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Badge } from "#/components/ui/badge";
 import { Button } from "#/components/ui/button";
 import { cn } from "#/lib/utils";
 import { displayValue, formatValue, instantText } from "./format";
 import type { AppUi, RecordUi, Row } from "./model";
+import { newOnce, type Once } from "./once";
 import { refusalText } from "./refusal";
 import { w } from "./words";
 
@@ -39,7 +40,7 @@ export function Thread<R extends Row>({
   /** "No messages yet". */
   empty: string;
   /** Sends a reply with the text; none for whoever may not add one. */
-  reply?: (text: string) => Promise<unknown>;
+  reply?: (text: string, once: Once) => Promise<unknown>;
 }) {
   const field = (name: string) => ui.fields.find((f) => f.name === name);
   const shown = [...rows].sort(
@@ -107,10 +108,11 @@ export function Thread<R extends Row>({
 }
 
 /** The reply box: the text and Send; the thread shows the new message once it is added. */
-function ReplyBox({ reply }: { reply: (text: string) => Promise<unknown> }) {
+function ReplyBox({ reply }: { reply: (text: string, once: Once) => Promise<unknown> }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
+  const once = useRef<Once>(undefined);
   return (
     <form
       method="post"
@@ -122,10 +124,12 @@ function ReplyBox({ reply }: { reply: (text: string) => Promise<unknown> }) {
         setBusy(true);
         setFailure(undefined);
         try {
-          await reply(text.trim());
+          once.current ??= newOnce();
+          await reply(text.trim(), once.current);
+          once.current = undefined;
           setText("");
         } catch (error) {
-          setFailure(refusalText(error, w.somethingWentWrong));
+          setFailure(refusalText(error, w.somethingWentWrong, { changes: true }));
         } finally {
           setBusy(false);
         }

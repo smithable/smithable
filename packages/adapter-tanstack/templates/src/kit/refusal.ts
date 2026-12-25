@@ -6,6 +6,18 @@ import { w } from "./words";
 
 /** A value or a request the app cannot take: what is wrong, and what there is. */
 export class BadInput extends Error {}
+/**
+ * Refuses a required field that is given no value: on a new record, and on a change (with the record
+ * `before` it) that takes away the value it has. The database may hold records without one from
+ * before the field was required, and those can still be changed. An empty text is a value here.
+ */
+export function valueGiven(values: object, labels: Record<string, string>, before?: object): void {
+  const given = values as Record<string, unknown>;
+  const had = before as Record<string, unknown> | undefined;
+  for (const [key, label] of Object.entries(labels))
+    if (had ? given[key] === null && had[key] != null : given[key] == null)
+      throw new BadInput(w.requiredValue(label));
+}
 /** A record that is not there, or not one the caller may read: never which of the two. */
 export class NotFound extends Error {}
 
@@ -201,11 +213,13 @@ export function refusalText(
     titleOf?: (id: number) => string;
     full?: string;
     timeZone?: string;
+    /** The call changes something: with no answer it may have been done, and the person must look. */
+    changes?: boolean;
   } = {},
 ): string {
   const label = on.label ?? w.record;
   // The connection dropped: the browser's own words ("Failed to fetch") are no one's language.
-  if (error instanceof TypeError) return fallback;
+  if (error instanceof TypeError) return on.changes ? w.answerLost : fallback;
   // A thrown string is a message too (a row's save, a selection's delete).
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
   const taken = /^taken:(\w+)$/.exec(message)?.[1];
@@ -235,6 +249,8 @@ export function refusalText(
   if (message === "document-read") return w.document.sendRefused;
   if (message === "document-settings") return w.document.sendSettings;
   if (message === "closed") return w.bookingClosed;
+  // An action whose condition does not fit: the API knows this sentence too (api.server.ts).
+  if (message === "This cannot be done now.") return w.cannotBeDoneNow;
   if (message === "cancel-closed") return w.cancellingClosed;
   if (message === "change-closed") return w.changingClosed;
   const booked = /^booked:(\d+)$/.exec(message)?.[1];

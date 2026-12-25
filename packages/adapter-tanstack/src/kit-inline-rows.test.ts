@@ -205,7 +205,12 @@ test.each([
   expect(saved(list)).not.toHaveBeenCalled();
   expect(list.field(part, "product").props.value).toBe("Table");
   pressEnter(list.field(part, "product"));
-  expect(saved(list)).toHaveBeenCalledExactlyOnceWith(...by, { quantity: 3, product: 2 });
+  expect(saved(list)).toHaveBeenCalledExactlyOnceWith(
+    ...by,
+    { quantity: 3, product: 2 },
+    // A new row also names its submission (once.ts).
+    ...(part === "new-row" ? [expect.anything()] : []),
+  );
 });
 
 test("Enter on the remove button removes the row and saves nothing", async () => {
@@ -350,6 +355,30 @@ test.each([
   expect(page.alerts()).toEqual([]);
   expect(page.asksOnClose()).toBe(false);
   expect(await page.held()).toBe(false);
+});
+
+test("a new line whose save got no answer is sent again only by the person", async () => {
+  const page = await orderPage();
+  page.save.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  page.type("new-row", "quantity", "3");
+  page.leaveRow("new-row");
+  const said = "No answer came, so it may have gone through. Look before you try again.";
+  await vi.waitFor(() => expect(page.alerts()).toEqual([said]));
+  // Neither the focus leaving it nor the form's Save adds it once more.
+  page.leaveRow("new-row");
+  await page.submit();
+  expect(page.create).toHaveBeenCalledTimes(1);
+  expect(page.onSubmit).not.toHaveBeenCalled();
+  pressEnter(page.field("new-row", "quantity"));
+  await vi.waitFor(() => expect(page.field("new-row", "quantity").props.value).toBe(""));
+  expect(page.create).toHaveBeenCalledTimes(2);
+  // Both are the same submission to the server (once.ts); the next line is another.
+  page.type("new-row", "quantity", "3");
+  page.leaveRow("new-row");
+  await vi.waitFor(() => expect(page.create).toHaveBeenCalledTimes(3));
+  const [lost, again, next] = page.create.mock.calls.map((call) => (call as unknown[])[1]);
+  expect(again).toEqual(lost);
+  expect(next).not.toEqual(lost);
 });
 
 test("leaving the page waits for a line being saved, and saves it once", async () => {
