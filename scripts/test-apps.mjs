@@ -11141,8 +11141,50 @@ async function mcpFlow(dir) {
   );
 }
 
+/**
+ * A customer sent to the server without its required email is refused, whatever the form let
+ * through: the form is filled in right, and the email is taken out on its way. Sent as it was
+ * filled in, the same customer is made.
+ */
+async function requiredWrite(dir, port) {
+  const base = `http://localhost:${port}`;
+  const email = "asked-for@example.test";
+  const made = () =>
+    query(dir, "select email from customers where name = 'Asked For AB'").map((c) => c.email);
+  const stop = await serve(dir, port, "dev");
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    await signInAs(page, base, "admin");
+    await open(page, `${base}/customers/new`);
+    await page.getByRole("textbox", { name: "Name *" }).fill("Asked For AB");
+    await page.getByRole("textbox", { name: "Email *" }).fill(email);
+    let emptied = 0;
+    const empty = (route) => {
+      const body = route.request().postData();
+      if (!body?.includes(email)) return route.continue();
+      emptied++;
+      return route.continue({ postData: body.replace(email, "") });
+    };
+    await page.route(/\/_serverFn\//, empty);
+    const create = page.getByRole("button", { name: "Create customer" });
+    const answered = page.waitForResponse((r) => r.request().postData()?.includes("Asked For AB"));
+    await create.click();
+    const status = (await answered).status();
+    if (emptied !== 1 || status < 400 || made().length)
+      throw new Error(`without its email: ${JSON.stringify({ emptied, status, made: made() })}`);
+    await page.unroute(/\/_serverFn\//, empty);
+    await create.click();
+    await page.waitForURL(`${base}/customers`);
+    if (made().join() !== email) throw new Error(`with its email: ${JSON.stringify(made())}`);
+  } finally {
+    await browser.close();
+    stop();
+  }
+}
+
 /** M3: operations change spec, code, migrations and data; undo restores both; drift is refused. */
-function operationsFlow(dir) {
+async function operationsFlow(dir, port) {
   const expectOk = (result) => {
     if (result.code !== 0) throw new Error(result.out);
   };
@@ -11349,7 +11391,8 @@ function operationsFlow(dir) {
       run("pnpm", ["typecheck"], dir);
     },
   );
-  step("making a field required rebuilds its table and keeps every row and reference", () => {
+  const kept = "making a field required keeps every row and reference, and the server asks for it";
+  await asyncStep(kept, async () => {
     const before = query(dir, "select count(*) c from customers")[0].c;
     expectOk(smithable(dir, "op", "changeField", "Customer", "email", "email!", "unique"));
     const [{ n }] = query(
@@ -11362,14 +11405,10 @@ function operationsFlow(dir) {
       "select count(*) c from orders where customer_id not in (select id from customers)",
     )[0].c;
     // The database lets a record be without: a published app may have such records, and must start
-    // (T5415). Who asks for the value is the check every write goes through.
+    // (T5415). The server asks for the value.
     if (n !== 0 || after !== before || orphans !== 0)
       throw new Error(JSON.stringify({ n, before, after, orphans }));
-    const asks = `import { customerSchema } from "./src/generated/customer.schema.ts";
-for (const email of ["", null, undefined, "ann@example.test"])
-  console.log(customerSchema.safeParse({ email }).error?.issues.some((i) => i.path[0] === "email") ?? false);`;
-    const refused = run("pnpm", ["exec", "tsx", "-e", asks], dir).trim().split("\n").join(" ");
-    if (refused !== "true true true false") throw new Error(`an empty email refused: ${refused}`);
+    await requiredWrite(dir, port);
     expectOk(smithable(dir, "undo", "--yes"));
   });
   step("a new required field on a table with rows is refused with a way forward", () => {
@@ -13687,7 +13726,7 @@ test("the session cookie's name and attributes", async () => {
     if (example === "crm") {
       await mcpFlow(dir);
       await askFlow(dir);
-      operationsFlow(dir);
+      await operationsFlow(dir, port);
       upgradeFlow(dir, { cli, run, step, smithable });
       await detachFlow(dir, port);
     }
