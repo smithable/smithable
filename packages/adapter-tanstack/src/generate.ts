@@ -77,7 +77,7 @@ import {
 } from "./payments.js";
 import { pushModule, SERVICE_WORKER, smsModule } from "./push.js";
 import { reviewed, reviewRolesModule, reviewServerModule } from "./review.js";
-import { schemaModule, seedModule } from "./schema.js";
+import { schemaModule, seedModule, tableClash } from "./schema.js";
 import {
   dataKey,
   dropUnused,
@@ -286,6 +286,10 @@ export function generateApp(spec: SpecIR, given: GenerateOptions): GeneratedFile
     }
     seen.add(file.path);
   }
+  // The same for two tables: the module would not build, whoever's they are.
+  const schema = files.find((f) => f.path === "src/db/schema.ts");
+  const clash = schema && tableClash(schema.content, ir.models);
+  if (clash) throw new Error(clash);
   return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
