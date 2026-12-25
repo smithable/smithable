@@ -11395,6 +11395,7 @@ import { auditLog, invitation, user } from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
 import { forgetInLog } from "#/kit/audit.server";
 import { outbox } from "#/kit/mail";
+import { w } from "#/kit/words";
 import { auth } from "#/lib/auth";
 import { pageAccess } from "#/generated/pages";
 import { invite, listUsers, removeUser, resendInvitation, ROLES, setRole, withdrawInvitation } from "./users.server";
@@ -11420,7 +11421,7 @@ test("an invited address signs up with the invited role, and the invitation is u
   expect(invited.link).toMatch(new RegExp(\`^\${ORIGIN}/sign-in\\\\?invite=[A-Za-z0-9_-]+$\`));
   const mail = outbox().at(-1);
   expect(outbox().length).toBe(before + 1);
-  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: "Invitation to Team Tasks" });
+  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: w.invitationSubject("Team Tasks") });
   expect(mail?.text).toContain(invited.link);
   const listed = await listUsers(admin, ORIGIN);
   expect(listed.invitations.map((i) => i.email)).toContain("users-test-invited@example.com");
@@ -14715,7 +14716,7 @@ async function signIn(page: Page, role: string) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
       await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
       clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
@@ -14803,7 +14804,7 @@ function codeFor(address: string): string | undefined {
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
@@ -14821,13 +14822,13 @@ test("signing in with a code from the outbox", async ({ page }) => {
       if (attempt === 3) throw error;
     }
   }
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });
 "
@@ -15135,7 +15136,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/use/together.server.ts": "2d3d121c generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/generated/users.server.ts": "430996fd generated",
-  "src/generated/users.test.ts": "1b241b8a generated",
+  "src/generated/users.test.ts": "2daeb644 generated",
   "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
@@ -15283,7 +15284,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "e834a0db kit",
   "src/theme.css": "5c5fc6bd generated",
-  "tests/smoke.spec.ts": "846c722d generated",
+  "tests/smoke.spec.ts": "61ef02bf generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -23775,7 +23776,7 @@ async function signIn(page: Page, role: string) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
       await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
       clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
@@ -23900,7 +23901,7 @@ function codeFor(address: string): string | undefined {
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
@@ -23918,13 +23919,13 @@ test("signing in with a code from the outbox", async ({ page }) => {
       if (attempt === 3) throw error;
     }
   }
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });
 "
@@ -24344,7 +24345,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "e834a0db kit",
   "src/theme.css": "5c5fc6bd generated",
-  "tests/smoke.spec.ts": "5e89f745 generated",
+  "tests/smoke.spec.ts": "d97b1e87 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -40778,7 +40779,7 @@ async function signIn(page: Page, role: string) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
       await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
       clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
@@ -40933,7 +40934,7 @@ function codeFor(address: string): string | undefined {
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
@@ -40951,13 +40952,13 @@ test("signing in with a code from the outbox", async ({ page }) => {
       if (attempt === 3) throw error;
     }
   }
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });
 "
@@ -41521,7 +41522,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "e834a0db kit",
   "src/theme.css": "5c5fc6bd generated",
-  "tests/smoke.spec.ts": "c0b731fd generated",
+  "tests/smoke.spec.ts": "ff37a25f generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -47304,6 +47305,7 @@ import { auditLog, invitation, user } from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
 import { forgetInLog } from "#/kit/audit.server";
 import { outbox } from "#/kit/mail";
+import { w } from "#/kit/words";
 import { auth } from "#/lib/auth";
 import { pageAccess } from "#/generated/pages";
 import { invite, listUsers, removeUser, resendInvitation, ROLES, setRole, withdrawInvitation } from "./users.server";
@@ -47329,7 +47331,7 @@ test("an invited address signs up with the invited role, and the invitation is u
   expect(invited.link).toMatch(new RegExp(\`^\${ORIGIN}/sign-in\\\\?invite=[A-Za-z0-9_-]+$\`));
   const mail = outbox().at(-1);
   expect(outbox().length).toBe(before + 1);
-  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: "Invitation to Northshore Joinery" });
+  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: w.invitationSubject("Northshore Joinery") });
   expect(mail?.text).toContain(invited.link);
   const listed = await listUsers(admin, ORIGIN);
   expect(listed.invitations.map((i) => i.email)).toContain("users-test-invited@example.com");
@@ -50403,7 +50405,7 @@ async function signIn(page: Page, role: string) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
       await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
       clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
@@ -50514,7 +50516,7 @@ function codeFor(address: string): string | undefined {
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
@@ -50532,13 +50534,13 @@ test("signing in with a code from the outbox", async ({ page }) => {
       if (attempt === 3) throw error;
     }
   }
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });
 "
@@ -50832,7 +50834,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/use/service.server.ts": "4342fd09 generated",
   "src/generated/use/together.server.ts": "a57401cf generated",
   "src/generated/users.server.ts": "d10cf8fd generated",
-  "src/generated/users.test.ts": "13c9a6d3 generated",
+  "src/generated/users.test.ts": "b83987f5 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
@@ -50960,7 +50962,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "e834a0db kit",
   "src/theme.css": "5c5fc6bd generated",
-  "tests/smoke.spec.ts": "98150a9b generated",
+  "tests/smoke.spec.ts": "3b5f2511 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -54533,6 +54535,7 @@ import { auditLog, invitation, user } from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
 import { forgetInLog } from "#/kit/audit.server";
 import { outbox } from "#/kit/mail";
+import { w } from "#/kit/words";
 import { auth } from "#/lib/auth";
 import { pageAccess } from "#/generated/pages";
 import { invite, listUsers, removeUser, resendInvitation, ROLES, setRole, withdrawInvitation } from "./users.server";
@@ -54558,7 +54561,7 @@ test("an invited address signs up with the invited role, and the invitation is u
   expect(invited.link).toMatch(new RegExp(\`^\${ORIGIN}/sign-in\\\\?invite=[A-Za-z0-9_-]+$\`));
   const mail = outbox().at(-1);
   expect(outbox().length).toBe(before + 1);
-  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: "Invitation to Northbay Accounting" });
+  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: w.invitationSubject("Northbay Accounting") });
   expect(mail?.text).toContain(invited.link);
   const listed = await listUsers(admin, ORIGIN);
   expect(listed.invitations.map((i) => i.email)).toContain("users-test-invited@example.com");
@@ -57011,7 +57014,7 @@ async function signIn(page: Page, role: string) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
       await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
       clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
@@ -57108,7 +57111,7 @@ function codeFor(address: string): string | undefined {
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
@@ -57126,13 +57129,13 @@ test("signing in with a code from the outbox", async ({ page }) => {
       if (attempt === 3) throw error;
     }
   }
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });
 "
@@ -57387,7 +57390,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/use/message.server.ts": "13f8ebcd generated",
   "src/generated/use/together.server.ts": "43ab12b6 generated",
   "src/generated/users.server.ts": "ec12fba5 generated",
-  "src/generated/users.test.ts": "4c412bdf generated",
+  "src/generated/users.test.ts": "9337f2cf generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
@@ -57504,7 +57507,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "e834a0db kit",
   "src/theme.css": "5c5fc6bd generated",
-  "tests/smoke.spec.ts": "1dff9eea generated",
+  "tests/smoke.spec.ts": "e6fae9ee generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -64748,6 +64751,7 @@ import { auditLog, invitation, user } from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
 import { forgetInLog } from "#/kit/audit.server";
 import { outbox } from "#/kit/mail";
+import { w } from "#/kit/words";
 import { auth } from "#/lib/auth";
 import { pageAccess } from "#/generated/pages";
 import { invite, listUsers, removeUser, resendInvitation, ROLES, setRole, withdrawInvitation } from "./users.server";
@@ -64773,7 +64777,7 @@ test("an invited address signs up with the invited role, and the invitation is u
   expect(invited.link).toMatch(new RegExp(\`^\${ORIGIN}/sign-in\\\\?invite=[A-Za-z0-9_-]+$\`));
   const mail = outbox().at(-1);
   expect(outbox().length).toBe(before + 1);
-  expect(mail).toMatchObject({ to: "users-test-invited@acme.example", subject: "Invitation to Acme CRM" });
+  expect(mail).toMatchObject({ to: "users-test-invited@acme.example", subject: w.invitationSubject("Acme CRM") });
   expect(mail?.text).toContain(invited.link);
   const listed = await listUsers(admin, ORIGIN);
   expect(listed.invitations.map((i) => i.email)).toContain("users-test-invited@acme.example");
@@ -67950,7 +67954,7 @@ async function signIn(page: Page, role: string) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
       await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
       clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
@@ -68061,7 +68065,7 @@ function codeFor(address: string): string | undefined {
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
@@ -68079,13 +68083,13 @@ test("signing in with a code from the outbox", async ({ page }) => {
       if (attempt === 3) throw error;
     }
   }
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });
 "
@@ -68381,7 +68385,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/use/together.server.ts": "c70188c7 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/generated/users.server.ts": "a3e1c122 generated",
-  "src/generated/users.test.ts": "d528ed0e generated",
+  "src/generated/users.test.ts": "737c730c generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
@@ -68515,7 +68519,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "e834a0db kit",
   "src/theme.css": "5c5fc6bd generated",
-  "tests/smoke.spec.ts": "8e5d220f generated",
+  "tests/smoke.spec.ts": "01561509 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -79437,7 +79441,7 @@ async function signIn(page: Page, role: string) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
       await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
       clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
@@ -79558,7 +79562,7 @@ function codeFor(address: string): string | undefined {
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
@@ -79576,13 +79580,13 @@ test("signing in with a code from the outbox", async ({ page }) => {
       if (attempt === 3) throw error;
     }
   }
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });
 "
@@ -80044,7 +80048,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "e834a0db kit",
   "src/theme.css": "5c5fc6bd generated",
-  "tests/smoke.spec.ts": "a4ddbbfb generated",
+  "tests/smoke.spec.ts": "f5267721 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -88729,6 +88733,7 @@ import { auditLog, invitation, user } from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
 import { forgetInLog } from "#/kit/audit.server";
 import { outbox } from "#/kit/mail";
+import { w } from "#/kit/words";
 import { auth } from "#/lib/auth";
 import { pageAccess } from "#/generated/pages";
 import { invite, listUsers, removeUser, resendInvitation, ROLES, setRole, withdrawInvitation } from "./users.server";
@@ -88754,7 +88759,7 @@ test("an invited address signs up with the invited role, and the invitation is u
   expect(invited.link).toMatch(new RegExp(\`^\${ORIGIN}/sign-in\\\\?invite=[A-Za-z0-9_-]+$\`));
   const mail = outbox().at(-1);
   expect(outbox().length).toBe(before + 1);
-  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: "Invitation to Kiosken" });
+  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: w.invitationSubject("Kiosken") });
   expect(mail?.text).toContain(invited.link);
   const listed = await listUsers(admin, ORIGIN);
   expect(listed.invitations.map((i) => i.email)).toContain("users-test-invited@example.com");
@@ -92428,7 +92433,7 @@ async function signIn(page: Page, role: string) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
       await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
       clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
@@ -92542,7 +92547,7 @@ function codeFor(address: string): string | undefined {
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
@@ -92560,13 +92565,13 @@ test("signing in with a code from the outbox", async ({ page }) => {
       if (attempt === 3) throw error;
     }
   }
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });
 "
@@ -92914,7 +92919,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/use/stop.server.ts": "eb7ff757 generated",
   "src/generated/use/together.server.ts": "c7b1a180 generated",
   "src/generated/users.server.ts": "68623151 generated",
-  "src/generated/users.test.ts": "bbe41681 generated",
+  "src/generated/users.test.ts": "ab76eb69 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
@@ -93050,7 +93055,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "e834a0db kit",
   "src/theme.css": "5c5fc6bd generated",
-  "tests/smoke.spec.ts": "56fa5a9f generated",
+  "tests/smoke.spec.ts": "d89ed0dd generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -98601,7 +98606,7 @@ async function signIn(page: Page, role: string) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
       await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
       clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
@@ -98699,7 +98704,7 @@ function codeFor(address: string): string | undefined {
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
@@ -98717,13 +98722,13 @@ test("signing in with a code from the outbox", async ({ page }) => {
       if (attempt === 3) throw error;
     }
   }
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });
 "
@@ -99115,7 +99120,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "e834a0db kit",
   "src/theme.css": "5c5fc6bd generated",
-  "tests/smoke.spec.ts": "a5fd9026 generated",
+  "tests/smoke.spec.ts": "3c810b32 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -104066,6 +104071,7 @@ import { auditLog, invitation, user } from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
 import { forgetInLog } from "#/kit/audit.server";
 import { outbox } from "#/kit/mail";
+import { w } from "#/kit/words";
 import { auth } from "#/lib/auth";
 import { pageAccess } from "#/generated/pages";
 import { invite, listUsers, removeUser, resendInvitation, ROLES, setRole, withdrawInvitation } from "./users.server";
@@ -104091,7 +104097,7 @@ test("an invited address signs up with the invited role, and the invitation is u
   expect(invited.link).toMatch(new RegExp(\`^\${ORIGIN}/sign-in\\\\?invite=[A-Za-z0-9_-]+$\`));
   const mail = outbox().at(-1);
   expect(outbox().length).toBe(before + 1);
-  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: "Invitation to Fairweather Painters" });
+  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: w.invitationSubject("Fairweather Painters") });
   expect(mail?.text).toContain(invited.link);
   const listed = await listUsers(admin, ORIGIN);
   expect(listed.invitations.map((i) => i.email)).toContain("users-test-invited@example.com");
@@ -106892,7 +106898,7 @@ async function signIn(page: Page, role: string) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
       await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
       clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
@@ -106993,7 +106999,7 @@ function codeFor(address: string): string | undefined {
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
@@ -107011,13 +107017,13 @@ test("signing in with a code from the outbox", async ({ page }) => {
       if (attempt === 3) throw error;
     }
   }
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });
 "
@@ -107305,7 +107311,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/use/job.server.ts": "e10821b2 generated",
   "src/generated/use/together.server.ts": "755d886f generated",
   "src/generated/users.server.ts": "c2757d41 generated",
-  "src/generated/users.test.ts": "cce68f5b generated",
+  "src/generated/users.test.ts": "b3d4acf9 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
@@ -107435,7 +107441,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "e834a0db kit",
   "src/theme.css": "5c5fc6bd generated",
-  "tests/smoke.spec.ts": "542bac0a generated",
+  "tests/smoke.spec.ts": "d162a40e generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -113144,7 +113150,7 @@ async function signIn(page: Page, role: string) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
       await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
       clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
@@ -113214,7 +113220,7 @@ function codeFor(address: string): string | undefined {
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
@@ -113232,13 +113238,13 @@ test("signing in with a code from the outbox", async ({ page }) => {
       if (attempt === 3) throw error;
     }
   }
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });
 "
@@ -113602,7 +113608,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "e834a0db kit",
   "src/theme.css": "5c5fc6bd generated",
-  "tests/smoke.spec.ts": "117de35c generated",
+  "tests/smoke.spec.ts": "4a462b74 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -118311,6 +118317,7 @@ import { auditLog, invitation, user } from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
 import { forgetInLog } from "#/kit/audit.server";
 import { outbox } from "#/kit/mail";
+import { w } from "#/kit/words";
 import { auth } from "#/lib/auth";
 import { pageAccess } from "#/generated/pages";
 import { invite, listUsers, removeUser, resendInvitation, ROLES, setRole, withdrawInvitation } from "./users.server";
@@ -118336,7 +118343,7 @@ test("an invited address signs up with the invited role, and the invitation is u
   expect(invited.link).toMatch(new RegExp(\`^\${ORIGIN}/sign-in\\\\?invite=[A-Za-z0-9_-]+$\`));
   const mail = outbox().at(-1);
   expect(outbox().length).toBe(before + 1);
-  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: "Invitation to Alder Quay" });
+  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: w.invitationSubject("Alder Quay") });
   expect(mail?.text).toContain(invited.link);
   const listed = await listUsers(admin, ORIGIN);
   expect(listed.invitations.map((i) => i.email)).toContain("users-test-invited@example.com");
@@ -121531,7 +121538,7 @@ async function signIn(page: Page, role: string) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
       await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
       clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
@@ -121649,7 +121656,7 @@ function codeFor(address: string): string | undefined {
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
@@ -121667,13 +121674,13 @@ test("signing in with a code from the outbox", async ({ page }) => {
       if (attempt === 3) throw error;
     }
   }
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });
 "
@@ -121937,7 +121944,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/use/together.server.ts": "1bca6022 generated",
   "src/generated/use/venue.server.ts": "87dfb2f2 generated",
   "src/generated/users.server.ts": "2576458a generated",
-  "src/generated/users.test.ts": "991a5259 generated",
+  "src/generated/users.test.ts": "7be2015f generated",
   "src/generated/venue.schema.ts": "14b2684a generated",
   "src/generated/venue.server.ts": "5c2d0fa1 generated",
   "src/generated/venue.ts": "e846e54f generated",
@@ -122051,7 +122058,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "e834a0db kit",
   "src/theme.css": "5c5fc6bd generated",
-  "tests/smoke.spec.ts": "bbdbe4ab generated",
+  "tests/smoke.spec.ts": "bf5e8c01 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -133158,6 +133165,7 @@ import { auditLog, invitation, user } from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
 import { forgetInLog } from "#/kit/audit.server";
 import { outbox } from "#/kit/mail";
+import { w } from "#/kit/words";
 import { auth } from "#/lib/auth";
 import { pageAccess } from "#/generated/pages";
 import { invite, listUsers, removeUser, resendInvitation, ROLES, setRole, withdrawInvitation } from "./users.server";
@@ -133183,7 +133191,7 @@ test("an invited address signs up with the invited role, and the invitation is u
   expect(invited.link).toMatch(new RegExp(\`^\${ORIGIN}/sign-in\\\\?invite=[A-Za-z0-9_-]+$\`));
   const mail = outbox().at(-1);
   expect(outbox().length).toBe(before + 1);
-  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: "Invitation to Northwind Status" });
+  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: w.invitationSubject("Northwind Status") });
   expect(mail?.text).toContain(invited.link);
   const listed = await listUsers(admin, ORIGIN);
   expect(listed.invitations.map((i) => i.email)).toContain("users-test-invited@example.com");
@@ -137281,7 +137289,7 @@ async function signIn(page: Page, role: string) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
       await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
       clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
@@ -137406,7 +137414,7 @@ function codeFor(address: string): string | undefined {
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
@@ -137424,13 +137432,13 @@ test("signing in with a code from the outbox", async ({ page }) => {
       if (attempt === 3) throw error;
     }
   }
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });
 "
@@ -137757,7 +137765,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/use/maintenance.server.ts": "050c81cd generated",
   "src/generated/use/together.server.ts": "bde0a7f7 generated",
   "src/generated/users.server.ts": "1ae9bc8b generated",
-  "src/generated/users.test.ts": "4e2119d0 generated",
+  "src/generated/users.test.ts": "6481f6f8 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
@@ -137908,7 +137916,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "e834a0db kit",
   "src/theme.css": "5c5fc6bd generated",
-  "tests/smoke.spec.ts": "95f9fe70 generated",
+  "tests/smoke.spec.ts": "59e275c0 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -143796,6 +143804,7 @@ import { auditLog, invitation, user } from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
 import { forgetInLog } from "#/kit/audit.server";
 import { outbox } from "#/kit/mail";
+import { w } from "#/kit/words";
 import { auth } from "#/lib/auth";
 import { pageAccess } from "#/generated/pages";
 import { invite, listUsers, removeUser, resendInvitation, ROLES, setRole, withdrawInvitation } from "./users.server";
@@ -143821,7 +143830,7 @@ test("an invited address signs up with the invited role, and the invitation is u
   expect(invited.link).toMatch(new RegExp(\`^\${ORIGIN}/sign-in\\\\?invite=[A-Za-z0-9_-]+$\`));
   const mail = outbox().at(-1);
   expect(outbox().length).toBe(before + 1);
-  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: "Invitation to Harbour Support" });
+  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: w.invitationSubject("Harbour Support") });
   expect(mail?.text).toContain(invited.link);
   const listed = await listUsers(admin, ORIGIN);
   expect(listed.invitations.map((i) => i.email)).toContain("users-test-invited@example.com");
@@ -146436,7 +146445,7 @@ async function signIn(page: Page, role: string) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
       await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
       clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
@@ -146517,7 +146526,7 @@ function codeFor(address: string): string | undefined {
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
@@ -146535,13 +146544,13 @@ test("signing in with a code from the outbox", async ({ page }) => {
       if (attempt === 3) throw error;
     }
   }
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });
 "
@@ -146823,7 +146832,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/use/together.server.ts": "b446c2f7 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/generated/users.server.ts": "3680833f generated",
-  "src/generated/users.test.ts": "a153d273 generated",
+  "src/generated/users.test.ts": "606fe125 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
@@ -146955,7 +146964,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "e834a0db kit",
   "src/theme.css": "5c5fc6bd generated",
-  "tests/smoke.spec.ts": "dea679ed generated",
+  "tests/smoke.spec.ts": "3b0b601f generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -174964,6 +174973,7 @@ import { auditLog, invitation, user } from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
 import { forgetInLog } from "#/kit/audit.server";
 import { outbox } from "#/kit/mail";
+import { w } from "#/kit/words";
 import { auth } from "#/lib/auth";
 import { pageAccess } from "#/generated/pages";
 import { invite, listUsers, removeUser, resendInvitation, ROLES, setRole, withdrawInvitation } from "./users.server";
@@ -174989,7 +174999,7 @@ test("an invited address signs up with the invited role, and the invitation is u
   expect(invited.link).toMatch(new RegExp(\`^\${ORIGIN}/sign-in\\\\?invite=[A-Za-z0-9_-]+$\`));
   const mail = outbox().at(-1);
   expect(outbox().length).toBe(before + 1);
-  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: "Invitation to Fallowglass Workshop" });
+  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: w.invitationSubject("Fallowglass Workshop") });
   expect(mail?.text).toContain(invited.link);
   const listed = await listUsers(admin, ORIGIN);
   expect(listed.invitations.map((i) => i.email)).toContain("users-test-invited@example.com");
@@ -187288,7 +187298,7 @@ async function signIn(page: Page, role: string) {
     try {
       await page.goto("/sign-in", { timeout: 20_000 });
       await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      await page.getByRole("button", { name: \`Sign in as \${role}\` }).click({ timeout: 10_000 });
+      await page.locator(\`[data-dev-role="\${role}"]\`).click({ timeout: 10_000 });
       clicked = true;
       await page.waitForURL((url) => url.pathname !== "/sign-in", { timeout: 15_000 });
       return;
@@ -187599,7 +187609,7 @@ function codeFor(address: string): string | undefined {
   } catch {}
   for (const file of files) {
     const mail = readFileSync(join(outbox, file), "utf8").replace(/=\\r?\\n/g, "");
-    if (mail.includes(\`To: \${address}\`)) return /is (\\d{3} \\d{3})\\./.exec(mail)?.[1];
+    if (mail.includes(\`To: \${address}\`)) return /(?<!\\d)\\d{3} \\d{3}(?!\\d)/.exec(mail)?.[0];
   }
   return undefined;
 }
@@ -187617,13 +187627,13 @@ test("signing in with a code from the outbox", async ({ page }) => {
       if (attempt === 3) throw error;
     }
   }
-  await page.getByLabel("Email address").fill(address);
-  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.locator("#sign-in-email").fill(address);
+  await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).
-  await expect(page.getByLabel("Code")).toBeVisible();
+  await expect(page.locator("#sign-in-code")).toBeVisible();
   await expect.poll(() => codeFor(address), { timeout: 15_000 }).toBeTruthy();
-  await page.getByLabel("Code").fill(codeFor(address) as string);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.locator("#sign-in-code").fill(codeFor(address) as string);
+  await page.locator('form[data-part="code"] button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== "/sign-in");
 });
 "
@@ -188238,7 +188248,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/use/together.server.ts": "4a2ef53d generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/generated/users.server.ts": "daa481b1 generated",
-  "src/generated/users.test.ts": "f52d6da9 generated",
+  "src/generated/users.test.ts": "b6c9c34b generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "5ed2757c kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
@@ -188509,7 +188519,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "e834a0db kit",
   "src/theme.css": "5c5fc6bd generated",
-  "tests/smoke.spec.ts": "a5300f26 generated",
+  "tests/smoke.spec.ts": "d38294c2 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
