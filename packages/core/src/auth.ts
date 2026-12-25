@@ -1045,6 +1045,43 @@ function checkGrants(
   }
 }
 
+/**
+ * A short `unique` that is per owner, since some role reads only its own records, while a role
+ * besides admin reads everyone's (docs/design/uniqueness.md): that role sees the same value twice.
+ * Not the reference a capacity counts by: one per person is what `unique` is there for.
+ */
+function uniqueReadByAll(ctx: ParseContext, auth: AuthIR, ir: SpecIR, at: At): void {
+  for (const model of ir.models) {
+    if (uniqueScope(true, model, auth) !== "owner") continue;
+    const readers = modelAccess(model, auth).read.roles.filter((r) => r !== "admin");
+    if (!readers.length) continue;
+    const say = (what: string, are: string, same: string, op: string) =>
+      ctx.note(
+        at,
+        "unique-per-owner",
+        `${what} ${are} unique among one owner's records, not in the whole app, though ${readers.join(", ")} may read everyone's: two people can each have ${article(model.name)} with the same ${same}.`,
+        undefined,
+        `Say where outright: ${op} app for the whole app (look for duplicates first), or ${op} owner to keep it as it is.`,
+      );
+    for (const f of model.fields)
+      if (f.unique === true && f.name !== model.capacity?.per)
+        say(
+          `${model.name}.${f.name}`,
+          "is",
+          f.name,
+          `setFieldRules ${model.name} ${f.name} --unique`,
+        );
+    for (const u of model.unique ?? [])
+      if (u.scope === true)
+        say(
+          `${model.name}'s ${u.fields.join(" and ")} together`,
+          "are",
+          u.fields.join(" and "),
+          `setUnique ${model.name} ${u.fields.join(" ")} --scope`,
+        );
+  }
+}
+
 /** What the public section names must exist, and the spec must fit the sign-in setting. */
 function checkAgainstSpec(
   ctx: ParseContext,
@@ -1084,6 +1121,7 @@ function checkAgainstSpec(
       `Remove "unique" from ${per.name}, or make the model's records private.`,
     );
   }
+  uniqueReadByAll(ctx, auth, ir, accessAt);
   const known = { pages: ir.pages.map((p) => p.id), read: ir.models.map((m) => m.name) };
   for (const key of ["pages", "read", "create"] as const) {
     const names = key === "pages" ? known.pages : known.read;
