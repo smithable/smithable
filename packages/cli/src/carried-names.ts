@@ -137,12 +137,23 @@ export const namesRecord = ({ names, unsure }: { names: string[]; unsure: string
 
 /**
  * The names the last upgrade that left any could not carry. Read from its record and not worked out
- * again: once an upgrade has carried the rest, a later one no longer looks at them.
+ * again: once an upgrade has carried the rest, a later one no longer looks at them. Told until the
+ * app is published after it, as the owner can do nothing about them: `published` is when that was
+ * last, or the version that is live.
  */
-export function leftNames(dir: string): string[] {
-  const found = git(dir, ["log", "-1", "--format=%b", '--grep=^Smithable-Upgrade: .*"left":\\["']);
+export function leftNames(dir: string, published: { at?: string; commit?: string } = {}): string[] {
+  const found = git(dir, [
+    "log",
+    "-1",
+    "--format=%H %cI%n%b",
+    '--grep=^Smithable-Upgrade: .*"left":\\["',
+  ]);
   const text = found.ok && /^Smithable-Upgrade: (.+)$/m.exec(found.out)?.[1];
   if (!text) return [];
+  const [commit = "", at = ""] = found.out.split("\n", 1)[0]?.split(" ") ?? [];
+  if (published.at && Date.parse(published.at) > Date.parse(at)) return [];
+  if (published.commit && git(dir, ["merge-base", "--is-ancestor", commit, published.commit]).ok)
+    return [];
   try {
     const { left } = JSON.parse(text) as { left?: unknown };
     return Array.isArray(left) ? left.filter((name) => typeof name === "string") : [];
