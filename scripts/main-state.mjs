@@ -1,0 +1,146 @@
+// Whether main may take a pull request now (T5511), for scripts/merge-green.sh, just before it merges:
+//   node scripts/main-state.mjs <owner/name> <pull request> <head sha> [--docs]
+// Main is broken when somebody says so, in the repository variable MAIN_BROKEN, or when the short checks of its last
+// run that has finished them are red. Then only the mend merges: the pull requests that MAIN_BROKEN names after
+// "mend", as in `gh variable set MAIN_BROKEN --body "mend #2424: the cli does not build"`.
+// And two changes that git merges without a clash can still break each other: when main has changed a file that the
+// pull request changes too, since the commit of main its green run was built with, main is brought in and checked
+// first. Markdown, snapshots and generated files are left out: about every second merge shares one of those or
+// another file with main, every fourth another. With --docs (plain documents) only the first is asked.
+// Exit 0: it may. 1: it may not, with the reason; also whenever GitHub's answer cannot be read.
+import { execFileSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
+
+const WORKFLOW = ".github/workflows/ci.yml";
+const SHORT = ["scope", "secrets", "policy", "lint", "build", "units"];
+/** The name ci.yml gives the first step of `check`: the commit of main the run was built with. */
+const BUILT = /^Built with main ([0-9a-f]{40})$/;
+const LEFT_OUT = /(\.md|\.gen\.ts|\.snap)$/;
+/** How many of main's runs are looked through for one with finished short checks. */
+const RUNS = 40;
+
+/** Whether the mark names this pull request as the mend: "mend #1", "mend #1, #2". */
+export function mends(mark, pr) {
+  const named = /\bmend((?:[\s,]+#\d+)+)/i.exec(mark ?? "")?.[1] ?? "";
+  return named.match(/\d+/g)?.includes(String(pr)) ?? false;
+}
+
+/** What the short checks of one run of main say: "green", "red" with the jobs, or nothing (yet). */
+export function shortChecks(jobs) {
+  // A job that was cancelled or skipped is no answer: the run before it is asked.
+  const bad = jobs
+    .filter((j) => SHORT.includes(j.name) && ["failure", "timed_out"].includes(j.conclusion))
+    .map((j) => j.name);
+  if (bad.length) return { state: "red", failed: bad.join(", ") };
+  return jobs.some((j) => j.name === "short-result" && j.conclusion === "success")
+    ? { state: "green" }
+    : undefined;
+}
+
+/** The files both have changed, a renamed one under both its names. */
+export function shared(own, main) {
+  const names = (files) => files.flatMap((f) => [f.filename, f.previous_filename].filter(Boolean));
+  const theirs = new Set(names(main));
+  return [...new Set(names(own))].filter((f) => theirs.has(f) && !LEFT_OUT.test(f));
+}
+
+/**
+ * The verdict. `ask` holds GitHub's answers, each asked for when it is needed: mark(), mainRuns(), jobs(run id),
+ * pull(), headRuns(), files(), forked(), since(commit).
+ */
+export function mainState(ask, { pr, head, docs = false }) {
+  const refuse = (why) => ({ ok: false, why });
+  const { base } = ask.pull();
+  if (base.ref !== "main") return { ok: true, why: `it goes into ${base.ref}, not main` };
+  const mark = ask.mark()?.trim();
+  const mend = mends(mark, pr);
+  if (mark && !mend) return refuse(`main is marked as broken ("${mark}"): only its mend merges`);
+  if (!mend) {
+    for (const run of ask.mainRuns()) {
+      const said = shortChecks(ask.jobs(run.id));
+      if (said?.state === "red")
+        return refuse(
+          `main is red: ${said.failed} failed in run ${run.id}, on ${run.head_sha.slice(0, 9)}. Only its mend merges, once the orchestrator or HA has named it (docs/ci.md). The mend's merge starts a run on main, and main opens again when its short checks are green`,
+        );
+      if (said) break;
+    }
+  }
+  if (docs) return { ok: true, why: "main is not broken" };
+  // The newest green run of this head; one from before that step was there says nothing, and the commit the branch
+  // left main at stands for it.
+  const green = ask
+    .headRuns()
+    .filter(
+      (r) =>
+        r.path === WORKFLOW &&
+        r.event === "pull_request" &&
+        r.conclusion === "success" &&
+        r.head_sha === head &&
+        r.pull_requests.some((p) => p.number === pr),
+    )
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
+  const steps = green ? ask.jobs(green.id).flatMap((j) => (j.name === "check" ? j.steps : [])) : [];
+  const built = steps.map((s) => BUILT.exec(s.name)?.[1]).find(Boolean) ?? ask.forked();
+  const main = ask.since(built);
+  // GitHub names at most 300 files of a comparison.
+  if (main.length >= 300)
+    return refuse(
+      `main has changed ${main.length} files or more since ${built.slice(0, 9)}, which its green run was built with. Merge main into the branch, push and wait for the checks`,
+    );
+  const both = shared(ask.files(), main);
+  return both.length
+    ? refuse(
+        `both sides changed ${both.join(", ")}: main has since ${built.slice(0, 9)}, which its green run was built with. Merge main into the branch, push and wait for the checks`,
+      )
+    : { ok: true, why: `main has changed none of its files since ${built.slice(0, 9)}` };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const [repo, pr, head, docs] = process.argv.slice(2);
+  const gh = (...args) =>
+    execFileSync("gh", ["api", ...args], {
+      encoding: "utf8",
+      maxBuffer: 1 << 28,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  const api = (path) => JSON.parse(gh(`repos/${repo}/${path}`));
+  const pages = (path) => JSON.parse(gh("--paginate", "--slurp", `repos/${repo}/${path}`)).flat();
+  /** An answer, or `none` when GitHub says that there is no such thing. */
+  const orNone = (work, none) => {
+    try {
+      return work();
+    } catch (error) {
+      if (/HTTP 404/.test(String(error.stderr))) return none;
+      throw error;
+    }
+  };
+  let said;
+  try {
+    said = mainState(
+      {
+        mark: () => orNone(() => api("actions/variables/MAIN_BROKEN").value, undefined),
+        // A repository without this workflow has no short checks to ask about.
+        mainRuns: () =>
+          orNone(
+            () => api(`actions/workflows/ci.yml/runs?branch=main&per_page=${RUNS}`).workflow_runs,
+            [],
+          ).filter((r) => r.event !== "pull_request"),
+        // Every page: a full run has more than a hundred jobs.
+        jobs: (id) => pages(`actions/runs/${id}/jobs?per_page=100`).flatMap((p) => p.jobs),
+        pull: () => api(`pulls/${pr}`),
+        headRuns: () => api(`actions/runs?head_sha=${head}&per_page=100`).workflow_runs,
+        files: () => pages(`pulls/${pr}/files?per_page=100`),
+        forked: () => api(`compare/main...${head}`).merge_base_commit.sha,
+        since: (commit) => api(`compare/${commit}...main`).files,
+      },
+      { pr: Number(pr), head, docs: docs === "--docs" },
+    );
+  } catch (error) {
+    said = {
+      ok: false,
+      why: `the state of main could not be read: ${String(error.stderr || error.message).split("\n")[0]}`,
+    };
+  }
+  console.log(said.why);
+  process.exitCode = said.ok ? 0 : 1;
+}
