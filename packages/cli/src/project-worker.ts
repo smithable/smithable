@@ -17,7 +17,7 @@ import * as local from "./tool-steps.js";
 export interface Steps {
   createMigration(migration?: MigrationPlan): Promise<boolean | undefined>;
   routeTree(): Promise<boolean>;
-  applyMigrations(): Promise<boolean | undefined>;
+  applyMigrations(migration?: MigrationPlan): Promise<boolean | undefined>;
   /** Read only: is every journal entry in the database (undefined: not known). */
   verifyMigrations(): Promise<boolean | undefined>;
 }
@@ -212,7 +212,7 @@ export function stepsFor(dir: string, say: local.Say): Steps {
     return {
       createMigration: (migration) => local.createMigration(dir, migration),
       routeTree: () => local.routeTree(dir, say),
-      applyMigrations: async () => local.applyMigrations(dir, say),
+      applyMigrations: async (migration) => local.applyMigrations(dir, say, migration),
       verifyMigrations: async () => local.verifyMigrations(dir, say),
     };
   const worker = workerFor(dir);
@@ -228,7 +228,7 @@ export function stepsFor(dir: string, say: local.Say): Steps {
   return {
     createMigration: (migration) => ask("createMigration", migration),
     routeTree: async () => (await ask("routeTree")) === true,
-    applyMigrations: () => ask("applyMigrations"),
+    applyMigrations: (migration) => ask("applyMigrations", migration),
     verifyMigrations: () => ask("verifyMigrations"),
   };
 }
