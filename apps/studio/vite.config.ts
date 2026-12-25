@@ -2,6 +2,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { vadAssets } from "../../scripts/vad-assets.mjs";
+import { lookSize } from "./look-size";
 import { noKitTexts } from "./no-kit-texts";
 
 // The voice detector's files are fetched at run time, never bundled; Studio carries their hashes.
@@ -11,7 +12,7 @@ const vad = vadAssets();
 // takes changes only from its own page (the request's origin is the host it was sent to), so the
 // proxy keeps this page's host instead of putting Studio's there, as the short form would.
 export default defineConfig({
-  plugins: [react(), tailwindcss(), noKitTexts()],
+  plugins: [react(), tailwindcss(), noKitTexts(), lookSize()],
   // onnxruntime's build that leaves the WebAssembly file out (its default names it by URL, and
   // Vite would put 15 MB into Studio); src/speech/vad.ts hands it the checked file instead.
   resolve: {
