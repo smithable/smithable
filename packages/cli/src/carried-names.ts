@@ -12,6 +12,7 @@ import {
   endLeftLinksSql,
 } from "@smithable/adapter-tanstack";
 import { camel, type SpecIR } from "@smithable/core";
+import { git } from "./git.js";
 import { treeText } from "./secrets.js";
 
 type Tables = Record<string, { columns: Record<string, unknown> }>;
@@ -19,9 +20,15 @@ type Rename =
   | { at: number; kind: "model"; from: string; to: string }
   | { at: number; kind: "field"; table: string; from: string; to: string };
 
-/** The statements that carry what earlier renames left behind, and the names it cannot be known for. */
-export function leftBehind(dir: string, ir: SpecIR): { sql: string[]; unsure: string[] } {
-  const none = { sql: [], unsure: [] };
+/**
+ * The statements that carry what earlier renames left behind, the names they carry it to, and those
+ * it cannot be known for: each as "Client (once Customer)".
+ */
+export function leftBehind(
+  dir: string,
+  ir: SpecIR,
+): { sql: string[]; names: string[]; unsure: string[] } {
+  const none = { sql: [], names: [], unsure: [] };
   const meta = join(dir, "drizzle", "meta");
   if (!existsSync(join(meta, "_journal.json"))) return none;
   const { entries } = JSON.parse(treeText(join(meta, "_journal.json"))) as {
@@ -51,6 +58,7 @@ export function leftBehind(dir: string, ir: SpecIR): { sql: string[]; unsure: st
         table,
       );
   const sql: string[] = [];
+  const names: string[] = [];
   const unsure: string[] = [];
   const carried = new Set<string>();
   renames.forEach((r, i) => {
@@ -61,9 +69,11 @@ export function leftBehind(dir: string, ir: SpecIR): { sql: string[]; unsure: st
     // Renamed back since, or gone and with no rows to look up.
     if (now === r.from || !ir.models.some((m) => m.name === now)) return;
     const { table } = columnOf(r.from, "id");
+    const told = `${now} (once ${r.from})`;
     // The name has stood for another kind since.
-    if (tables.slice(r.at).some((t) => !t || table in t)) unsure.push(`${now} (once ${r.from})`);
+    if (tables.slice(r.at).some((t) => !t || table in t)) unsure.push(told);
     else {
+      names.push(told);
       sql.push(...carryModelSql(newest, r.from, now));
       carried.add(now);
     }
@@ -96,19 +106,49 @@ export function leftBehind(dir: string, ir: SpecIR): { sql: string[]; unsure: st
       !t || r.from in (t[name]?.columns ?? {});
     const again = tables.slice(r.at).some((t) => has(t, r.table) || has(t, table));
     const like = model.fields.some((f) => f.name.toLowerCase() === was.toLowerCase());
-    if (again || like) unsure.push(`${model.name}.${field.name} (once ${was})`);
-    else
+    const told = `${model.name}.${field.name} (once ${was})`;
+    if (again || like) unsure.push(told);
+    else {
+      names.push(told);
       sql.push(
         ...carryFieldSql(newest, model.name, was, field.name, {
           reference: reference(field),
           anyCase: true,
         }),
       );
+    }
   });
   return {
     sql: sql.map((line, i) => (i === 0 ? `${REPAIRED}\n${line}` : line)),
+    names: [...new Set(names)],
     unsure: [...new Set(unsure)],
   };
+}
+
+/** What an upgrade says of the names it left; Studio's release review says the same of `leftNames`. */
+export const LEFT_NAMES =
+  "What the app keeps beside the records from before a rename (activity, reviews, mail threads, number series) stays under the old name, because that name has stood for something else too. The records themselves are complete.";
+
+/** The names as an upgrade's record has them, beside what else it did. */
+export const namesRecord = ({ names, unsure }: { names: string[]; unsure: string[] }) => ({
+  ...(names.length ? { carried: names } : {}),
+  ...(unsure.length ? { left: unsure } : {}),
+});
+
+/**
+ * The names the last upgrade that left any could not carry. Read from its record and not worked out
+ * again: once an upgrade has carried the rest, a later one no longer looks at them.
+ */
+export function leftNames(dir: string): string[] {
+  const found = git(dir, ["log", "-1", "--format=%b", '--grep=^Smithable-Upgrade: .*"left":\\["']);
+  const text = found.ok && /^Smithable-Upgrade: (.+)$/m.exec(found.out)?.[1];
+  if (!text) return [];
+  try {
+    const { left } = JSON.parse(text) as { left?: unknown };
+    return Array.isArray(left) ? left.filter((name) => typeof name === "string") : [];
+  } catch {
+    return [];
+  }
 }
 
 /** The first line of the migration that carries them. */

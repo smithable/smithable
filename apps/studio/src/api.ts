@@ -103,6 +103,8 @@ export interface ReleaseReview {
   ownCode?: string[];
   /** The files the owner has taken as their own (`smithable own`): named, and never an open item. */
   ownFiles?: string[];
+  /** Names an upgrade could not carry what is kept beside the records to: "Client (once Customer)". */
+  leftNames?: string[];
   maintenance: {
     generatedEngine?: string;
     generatedProfile?: string;
