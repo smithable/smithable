@@ -6,7 +6,12 @@ const kit = (await import(path)) as {
   refusalText(
     error: unknown,
     fallback: string,
-    on?: { label?: string; fields?: { name: string; label: string }[]; timeZone?: string },
+    on?: {
+      label?: string;
+      fields?: { name: string; label: string }[];
+      timeZone?: string;
+      [more: string]: unknown;
+    },
   ): string;
   conflict(code: string): string;
 };
@@ -43,6 +48,18 @@ test("every surface says a refusal in words, never its code (T1010)", () => {
   );
   expect(kit.refusalText("no-right:Orders", "Try again.")).toMatch(/orders records are not yours/);
   expect(kit.refusalText(undefined, "Try again.")).toBe("Try again.");
+});
+
+test("codes a component used to read itself are said here too (T5170)", () => {
+  expect(said("sold-out:Fish soup")).toBe("Sold out: Fish soup");
+  expect(said("restore-root-first:Order:Acme")).toMatch(/Restore .*order.*Acme.* first/i);
+  expect(said("in-use:12", { label: "Order" })).toMatch(/^This order is still used/);
+  expect(said("in-use:12", { titleOf: (id: number) => `No ${id}` })).toMatch(/No 12/);
+  expect(said("full", { full: "The last one went." })).toBe("The last one went.");
+});
+
+test("a dropped connection is said in the app's words, not the browser's (T5170)", () => {
+  expect(kit.refusalText(new TypeError("Failed to fetch"), "Try again.")).toBe("Try again.");
 });
 
 test("a refused delete offers the trash only where a trash would help", () => {

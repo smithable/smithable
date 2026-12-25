@@ -31,6 +31,7 @@ import { displayValue, formatValue, numberText } from "./format";
 import { MoreOnScroll } from "./MoreOnScroll";
 import { type AppUi, editorMarker, type RecordFieldUi, type RecordUi, type Row } from "./model";
 import { PictureDialog } from "./PictureDialog";
+import { refusalText } from "./refusal";
 import { windowMark } from "./show-window";
 import { w } from "./words";
 
@@ -953,8 +954,10 @@ function ExportCsv<R extends Row>({
 }) {
   const [busy, setBusy] = useState(false);
   const [cut, setCut] = useState<string>();
+  const [failure, setFailure] = useState<string>();
   const save = async () => {
     setBusy(true);
+    setFailure(undefined);
     try {
       const got = await all();
       const rows = Array.isArray(got) ? got : got.rows;
@@ -966,6 +969,9 @@ function ExportCsv<R extends Row>({
         csvName(name, timeZone, cut ? { shown: rows.length, total } : undefined),
         csvOf(ui, rows, timeZone),
       );
+    } catch (error) {
+      setCut(undefined);
+      setFailure(refusalText(error, w.somethingWentWrong));
     } finally {
       setBusy(false);
     }
@@ -975,6 +981,11 @@ function ExportCsv<R extends Row>({
       {cut && (
         <span role="status" className="text-xs text-muted-foreground">
           {cut}
+        </span>
+      )}
+      {failure && (
+        <span role="alert" className="text-xs text-destructive">
+          {failure}
         </span>
       )}
       <Button variant="ghost" size="sm" disabled={busy} onClick={() => void save()}>

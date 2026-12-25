@@ -1,0 +1,8 @@
+id: mail-text-one-pass
+title: A mail that is only HTML could take long to read.
+severity: security
+exposure: An app that takes mail could have been slow to answer while it read such a mail.
+introduced: unknown
+affects:
+  features: [section:incoming]
+migration: none

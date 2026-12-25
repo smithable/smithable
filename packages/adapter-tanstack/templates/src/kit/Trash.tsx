@@ -27,13 +27,17 @@ export function rememberTrashed(model: string, id: number, title: string): void 
 /** "… is in the trash. Undo", once, on the list after a record was moved there. */
 export function TrashNotice({
   model,
+  ui = { label: w.record, fields: [] },
   onUndo,
 }: {
   model: string;
+  /** The model's words, for why an Undo was refused. */
+  ui?: Pick<ModelUi, "label" | "fields">;
   onUndo: (id: number) => Promise<unknown>;
 }) {
   const [moved, setMoved] = useState<{ id: number; title: string }>();
   const [stayed, setStayed] = useState<number>();
+  const [refused, setRefused] = useState<string>();
   useEffect(() => {
     const read = () => {
       try {
@@ -42,6 +46,7 @@ export function TrashNotice({
           sessionStorage.removeItem(NOTICE);
           setMoved({ id: kept.id, title: kept.title });
           setStayed(undefined);
+          setRefused(undefined);
         }
       } catch {
         // Nothing to say.
@@ -67,34 +72,32 @@ export function TrashNotice({
     <div
       role="status"
       data-part="trash-notice"
-      className="mb-4 flex items-center gap-3 rounded-md border bg-card px-4 py-2 text-sm"
+      className="mb-4 flex flex-wrap items-center gap-3 rounded-md border bg-card px-4 py-2 text-sm"
     >
       <span className="flex-1">{w.movedToTrash(moved.title)}</span>
       <Button
         variant="outline"
         size="sm"
         onClick={async () => {
-          const result = await onUndo(moved.id);
-          setMoved(undefined);
-          setStayed((result as { stayed?: number } | undefined)?.stayed || undefined);
+          setRefused(undefined);
+          try {
+            const result = await onUndo(moved.id);
+            setMoved(undefined);
+            setStayed((result as { stayed?: number } | undefined)?.stayed || undefined);
+          } catch (error) {
+            setRefused(refusalText(error, w.tryAgain, ui));
+          }
         }}
       >
         {w.undoIt}
       </Button>
+      {refused && (
+        <p role="alert" className="w-full text-destructive">
+          {refused}
+        </p>
+      )}
     </div>
   );
-}
-
-/**
- * Why a restore was refused, in the form's words: a live record has taken a unique value since
- * ("Another customer already has this email."), the record went to the trash with another that
- * is still there (docs/design/delete-together.md), or the app's own message.
- */
-export function restoreRefusal(ui: Pick<ModelUi, "label" | "fields">, error: unknown): string {
-  const message = error instanceof Error ? error.message : "";
-  const root = /^restore-root-first:([^:]+):(.*)$/.exec(message);
-  if (root) return w.restoreRootFirst(root[1] as string, root[2] as string);
-  return refusalText(error, w.tryAgain, ui);
 }
 
 /** On a trashed record's page: since when, by whom, when it goes for good or why it stays, and Restore. */
@@ -137,7 +140,7 @@ export function TrashedBanner({
       <Button
         variant="outline"
         size="sm"
-        onClick={() => onRestore().catch((error) => setRefused(restoreRefusal(ui, error)))}
+        onClick={() => onRestore().catch((error) => setRefused(refusalText(error, w.tryAgain, ui)))}
       >
         {w.restore}
       </Button>
@@ -263,7 +266,7 @@ export function TrashTable<R extends Trashed>({
             applies: chosen.length,
             run: async () => {
               const r = await restore(chosen.map((row) => row.id)).catch((error) => {
-                throw new Error(restoreRefusal(ui, error));
+                throw new Error(refusalText(error, w.tryAgain, ui));
               });
               return { changed: r.restored, skipped: r.skipped };
             },
@@ -297,7 +300,7 @@ export function TrashTable<R extends Trashed>({
                     setRefused(undefined);
                     await done();
                   } catch (error) {
-                    setRefused(restoreRefusal(ui, error));
+                    setRefused(refusalText(error, w.tryAgain, ui));
                   }
                 }}
               >

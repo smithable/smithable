@@ -7,6 +7,7 @@ import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { moneyText } from "./format";
 import type { PayLinkShown } from "./pay-link.server";
+import { refusalText } from "./refusal";
 import { w } from "./words";
 
 export function PayLink({ shown, pay }: { shown: PayLinkShown; pay: () => Promise<string> }) {
@@ -33,7 +34,7 @@ export function PayLink({ shown, pay }: { shown: PayLinkShown; pay: () => Promis
                 try {
                   window.location.assign(await pay());
                 } catch (error) {
-                  setProblem((error as Error).message);
+                  setProblem(refusalText(error, w.tryAgain));
                 }
               }}
             >

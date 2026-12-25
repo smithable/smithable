@@ -261,6 +261,22 @@ test("a renamed model of time away is followed, short and long", () => {
   }
 });
 
+test("setSchedule keeps both spans of a day, or a range of days, given twice", () => {
+  const set = (hours: string) =>
+    applyOperation({ spec: spec("", "") }, "setSchedule", { model: "Barber", hours });
+  const done = set("mon-fri 09:00-12:00, sat 10:00-14:00, mon-fri 13:00-17:00");
+  if (!done.ok) throw new Error(done.message);
+  const hours = validateSpec({ path: "smithable.yml", text: done.files.spec }).ir?.models[1]
+    ?.schedule?.hours;
+  expect(hours?.fri).toEqual([
+    [540, 720],
+    [780, 1020],
+  ]);
+  expect(hours?.sat).toEqual([[600, 840]]);
+  // Two that overlap are refused, as they are in the file.
+  expect(set("sat 10:00-14:00, sat 13:00-16:00")).toMatchObject({ ok: false });
+});
+
 test("setSchedule takes time away in the long form too", () => {
   const done = applyOperation({ spec: spec("", "") }, "setSchedule", {
     model: "Barber",

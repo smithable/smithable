@@ -76,6 +76,14 @@ test("of runs made together the cancelled one is passed over, whichever number i
   assert.match(said([run(9, 12, "cancelled")]).why, /9 ended cancelled/);
 });
 
+test("a run cancelled before it had a job is no result, however late it was made (T5469)", () => {
+  const of = (id) => (id === 9 ? { total_count: 0, jobs: [] } : jobs()());
+  assert.equal(said([run(8, 12, "success"), run(9, 14, "cancelled")], { of }).verdict, "pass");
+  assert.equal(said([run(8, 12, null), run(9, 14, "cancelled")], { of }).verdict, "wait");
+  // Alone it is as if no run had started.
+  assert.equal(said([run(9, 14, "cancelled")], { of }).verdict, "missing");
+});
+
 test("a failed run stands until a later one is green, and one still going is waited for", () => {
   for (const ended of ["failure", "timed_out", "startup_failure", "action_required"])
     assert.equal(said([run(1, 12, ended)]).verdict, "refuse", ended);

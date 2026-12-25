@@ -157,6 +157,8 @@ export function Keys({
   const [until, setUntil] = useState("");
   const [made, setMade] = useState<string>();
   const [failure, setFailure] = useState<string>();
+  // A key that could not be revoked still works: said on its own row.
+  const [kept, setKept] = useState<{ id: number; why: string }>();
   const label = (value: string) => roles.find((r) => r.value === value)?.label ?? value;
   const id = useId();
   const shownKey = useRef<HTMLElement>(null);
@@ -266,12 +268,23 @@ export function Keys({
                   type="button"
                   variant="outline"
                   className="ml-auto h-7"
-                  onClick={() => {
-                    if (confirm(w.revokeKey(k.name))) onRevoke(k.id);
+                  onClick={async () => {
+                    if (!confirm(w.revokeKey(k.name))) return;
+                    setKept(undefined);
+                    try {
+                      await onRevoke(k.id);
+                    } catch (error) {
+                      setKept({ id: k.id, why: refusalText(error, w.somethingWentWrong) });
+                    }
                   }}
                 >
                   {w.revoke}
                 </Button>
+              )}
+              {kept?.id === k.id && !k.revokedAt && (
+                <span role="alert" className="w-full text-destructive">
+                  {kept.why}
+                </span>
               )}
             </li>
           ))}

@@ -130,6 +130,19 @@ test("hours: days and ranges, lists of spans, and what is not one", () => {
   ]);
 });
 
+test("setOrder keeps both spans of a day given twice", () => {
+  for (const hours of [
+    "thu 11:00-20:00, fri 11:00-14:00, fri 17:00-22:00",
+    "thu 11:00-20:00, fri 11:00-14:00 17:00-22:00",
+  ]) {
+    const set = applyOperation({ spec: KIOSK }, "setOrder", { page: "menu", hours });
+    if (!set.ok) throw new Error(set.message);
+    const page = read(set.files.spec).ir?.pages.find((p) => p.id === "menu")
+      ?.pattern as PatternOf<"order">;
+    expect(hoursText(page.hours ?? {})).toBe("Thu 11:00–20:00, Fri 11:00–14:00, 17:00–22:00");
+  }
+});
+
 test("addOrderPage adds the page, and a renamed field asked for follows into ask", () => {
   const add = findOperation("addOrderPage");
   if (!add) throw new Error("no addOrderPage");
@@ -167,4 +180,20 @@ test("visitors must read what they choose, never the orders or their lines", () 
   expect(warnings("Dish").join()).not.toMatch(/may not read/);
   expect(warnings("").join()).toContain("may not read Dish");
   expect(warnings("").join()).not.toMatch(/may not read.*Order/);
+});
+
+test("a line that has to be paid for by itself is warned about: the order is what is paid", () => {
+  const kiosk = KIOSK.replace("      lines: OrderLine[]\n", "$&      total: money\n");
+  expect(errors(`${kiosk}payments:\n  pay: { on: Order, amount: total, when: created }\n`)).toEqual(
+    [],
+  );
+  const paid = (on: string, amount: string) =>
+    read(
+      `${kiosk}payments:\n  pay: { on: ${on}, amount: ${amount}, when: created }\n`,
+    ).diagnostics.filter((d) => d.code === "payment-blocks-order");
+  expect(paid("OrderLine", "unitPrice")).toMatchObject([
+    { severity: "warning", hint: expect.stringContaining("on Order,") },
+  ]);
+  expect(paid("OrderLine", "unitPrice")[0]?.message).toContain('the order page "menu"');
+  expect(paid("Order", "total")).toEqual([]);
 });

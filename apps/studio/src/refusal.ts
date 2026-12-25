@@ -31,8 +31,12 @@ export function ownerReason(message: string, file: string): string | undefined {
     return `The contact form cannot use “${humanize(model)}”: its field ${fields} links to another record, which a visitor would have to choose. Give the form its own kind of record, such as “Message” with a name, an email and a message.`;
   }
   const key = /^Unknown key "([^"]+)" in "([^"]+)"\.$/.exec(message);
-  if (key && /smithable\.content/.test(file))
-    return `The “${humanize(key[2]?.split(".").at(-1) ?? "")}” section has no “${humanize(key[1] ?? "").toLowerCase()}” text. Quote the words you want changed, or change them under Content.`;
+  if (key && /smithable\.content/.test(file)) {
+    // A nested path ("hero.settings") is said whole: its last part is no section.
+    const path = (key[2] ?? "").split(".").map(humanize);
+    const place = path.length > 1 ? `“${path.join(" › ")}”` : `The “${path[0]}” section`;
+    return `${place} has no “${humanize(key[1] ?? "").toLowerCase()}” text. Quote the words you want changed, or change them under Content.`;
+  }
   if (
     message ===
     "A section shows records, or is text, a calculator or custom, or of a kind: one of them."

@@ -144,6 +144,12 @@ export const SURFACE: readonly SurfaceEntry[] = [
   },
   {
     group: DRAWING,
+    module: "#/kit/AiMark",
+    names: ["AiMarked", "PictureKind"],
+    covered: [generator("ai-mark.test.ts")],
+  },
+  {
+    group: DRAWING,
     module: "#/kit/AppLink",
     names: ["AppLink"],
     covered: [cli("contact-href-runtime.test.ts")],

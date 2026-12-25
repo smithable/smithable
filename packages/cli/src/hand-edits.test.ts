@@ -1,0 +1,175 @@
+// A field or a model renamed or taken out in smithable.yml by hand: only its operation says what
+// becomes of the values, so generate and every operation stop before anything is written.
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { expect, test } from "vitest";
+import { databasePath } from "./database.js";
+import { generate } from "./generate.js";
+import { ensureRepository, git } from "./git.js";
+import { handEdits } from "./hand-edits.js";
+import { runOperation } from "./op.js";
+import { tempDir } from "./test-dir.js";
+import { captureIo } from "./test-io.js";
+import { loadSpec } from "./validate.js";
+
+const SPEC = `smithable: 0.1
+app: { name: Repairs }
+models:
+  Fault:
+    fields:
+      title: string!
+      place: string
+  Part:
+    fields:
+      name: string!
+      fault: Fault
+pages:
+  faults: { crud: Fault }
+  parts: { crud: Part }
+`;
+const RENAMED = SPEC.replace("place: string", "location: string");
+const REMOVED = SPEC.replace("      place: string\n", "");
+const MODEL_RENAMED = SPEC.replaceAll("Part", "Piece");
+const MODEL_REMOVED = SPEC.replace(/ {2}Part:[\s\S]*?(?=pages:)/, "").replace(
+  "  parts: { crud: Part }\n",
+  "",
+);
+
+const columns = (...names: string[]) =>
+  Object.fromEntries(
+    ["id", ...names, "created_at", "updated_at"].map((name) => [
+      name,
+      { name, type: "text", autoincrement: name === "id" },
+    ]),
+  );
+const SNAPSHOT = {
+  tables: {
+    faults: { name: "faults", columns: columns("title", "place", "owner_id", "deleted_at") },
+    parts: { name: "parts", columns: columns("name", "fault_id") },
+    // The kit's own: never named.
+    faults_favorites: { name: "faults_favorites", columns: { id: { autoincrement: true } } },
+    audit_log: { name: "audit_log", columns: { id: { autoincrement: true }, created_at: {} } },
+  },
+};
+
+/** A project whose newest migration is SPEC's, with this smithable.yml committed and one fault. */
+function project(text: string): string {
+  const dir = tempDir("smithable-hand-edits-");
+  const files: Record<string, string> = {
+    "smithable.yml": text,
+    "smithable.auth.yml": "smithableAuth: 0.1\nsignIn: none\n",
+    ".gitignore": "data/\n",
+    "drizzle/0000_start.sql": "",
+    "drizzle/meta/_journal.json": JSON.stringify({ entries: [{ idx: 0, tag: "0000_start" }] }),
+    "drizzle/meta/0000_snapshot.json": JSON.stringify(SNAPSHOT),
+  };
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), content);
+  }
+  mkdirSync(dirname(databasePath(dir)), { recursive: true });
+  const db = new DatabaseSync(databasePath(dir));
+  db.exec(
+    "CREATE TABLE faults (id INTEGER PRIMARY KEY, title TEXT, place TEXT); INSERT INTO faults VALUES (1, 'Lamp', 'Hall')",
+  );
+  db.close();
+  ensureRepository(dir);
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "By hand"]);
+  return dir;
+}
+const place = (dir: string) => {
+  const db = new DatabaseSync(databasePath(dir), { readOnly: true });
+  try {
+    return db.prepare("SELECT place FROM faults").get();
+  } finally {
+    db.close();
+  }
+};
+const untouched = (dir: string) => {
+  expect(git(dir, ["status", "--porcelain"]).out.trim()).toBe("");
+  expect(place(dir)).toEqual({ place: "Hall" });
+};
+
+const CASES: [string, string, string][] = [
+  ["a field renamed", RENAMED, "smithable op renameField Fault <old> <new>"],
+  ["a field taken out", REMOVED, "smithable op removeField Fault <field>"],
+  [
+    "a value made a reference",
+    SPEC.replace("place: string", "place: Part"),
+    "smithable op changeField Fault place <type>",
+  ],
+  [
+    "a reference made a list",
+    SPEC.replace("fault: Fault", "fault: Fault[]").replace("place: string", "place: Part"),
+    "smithable op changeField Part fault <type>",
+  ],
+  ["a model renamed", MODEL_RENAMED, "smithable op renameModel <old> <new>"],
+  ["a model taken out", MODEL_REMOVED, "smithable op editSpec"],
+];
+
+test.each(CASES)(
+  "%s by hand: generate names the operation and writes nothing",
+  async (_, text, op) => {
+    const dir = project(text);
+    const io = captureIo();
+    expect(await generate(dir, io, { tools: true, force: true })).toBe(1);
+    expect(io.stderr).toContain(op);
+    untouched(dir);
+  },
+);
+
+test.each(CASES)("%s by hand: the next operation does the same", async (_, text, op) => {
+  const dir = project(text);
+  const io = captureIo();
+  const args = { model: "Fault", field: "note", type: "string" };
+  expect(await runOperation(dir, io, "addField", args, { yes: true })).toBe(1);
+  expect(io.stderr).toContain(op);
+  untouched(dir);
+});
+
+test("without records of its own the project is refused too: a published app may have them", async () => {
+  const dir = project(RENAMED);
+  const live = tempDir("smithable-hand-edits-live-");
+  renameSync(join(dir, "data"), join(live, "data"));
+  const io = captureIo();
+  expect(await generate(dir, io, { tools: true, force: false })).toBe(1);
+  const args = { model: "Fault", field: "note", type: "string" };
+  expect(await runOperation(dir, io, "addField", args, { yes: true })).toBe(1);
+  expect(io.stderr.match(/changed by hand/g)).toHaveLength(2);
+  expect(git(dir, ["status", "--porcelain"]).out.trim()).toBe("");
+  expect(place(live)).toEqual({ place: "Hall" });
+});
+
+test("the way back is open: an operation that puts the old name in again, and no rename", async () => {
+  const dir = project(REMOVED);
+  const io = captureIo();
+  // Stopped where it would write: past the check, before the tools.
+  let asked = 0;
+  const flags = { yes: true, projectCheck: () => ++asked < 2 };
+  const again = { model: "Fault", field: "place", type: "string" };
+  expect(await runOperation(dir, io, "addField", again, flags)).toBe(1);
+  expect(io.stderr).toContain("before this request could write");
+  expect(io.stderr).not.toContain("changed by hand");
+  const renamed = project(RENAMED);
+  const said = captureIo();
+  const args = { model: "Fault", from: "location", to: "place" };
+  expect(await runOperation(renamed, said, "renameField", args, { yes: true })).toBe(1);
+  expect(said.stderr).toContain("changed by hand");
+  untouched(renamed);
+});
+
+test("what the spec still has, what is new, and a project without a migration are let through", () => {
+  const models = (dir: string) => loadSpec(dir, captureIo()).ir?.models ?? [];
+  const same = project(SPEC);
+  expect(models(same)).toHaveLength(2);
+  expect(handEdits(same, models(same))).toBeUndefined();
+  const more = project(
+    SPEC.replace("      place: string\n", "      place: string\n      note: text\n"),
+  );
+  expect(handEdits(more, models(more))).toBeUndefined();
+  const fresh = tempDir("smithable-hand-edits-");
+  expect(handEdits(fresh, models(more))).toBeUndefined();
+  expect(readFileSync(join(same, "smithable.yml"), "utf8")).toBe(SPEC);
+});

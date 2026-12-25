@@ -207,6 +207,8 @@ export interface Project {
   admin?: boolean;
   /** Where the project's publishing and settings live, when Studio is hosted. */
   home?: string;
+  /** What Studio's server had told its pages when this was read; its event stream opens with the same. */
+  at?: string;
   /** A message for the first to open Studio, e.g. why a description could not be used. */
   notice?: string;
   /** The description a starter came instead of, until something is sent to Smith. */
@@ -895,6 +897,7 @@ export const api = {
         | "changed"
         | "log"
         | "open"
+        | "at"
         | "disconnect"
         | "making"
         | "waiting"
@@ -926,6 +929,7 @@ export const api = {
         closed = true;
         timer = setTimeout(reopen, Math.min(2_000 * 2 ** tries++, 30_000));
       });
+      source.addEventListener("at", (e) => onEvent("at", (e as MessageEvent).data));
       source.addEventListener("changed", (e) =>
         onEvent("changed", JSON.parse((e as MessageEvent).data)),
       );
