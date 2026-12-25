@@ -68,14 +68,8 @@ export function SelectionBar({
   const confirm = useRef<HTMLDialogElement>(null);
   const counted = (done: number, skipped: number, verb: string) =>
     w.counted(done, noun[0], noun[1], verb, skipped);
-  // A refusal from the server: "in-use:12" names the record still in use.
-  const words = (error: unknown) => {
-    const text = error instanceof Error ? error.message : String(error);
-    const inUse = /^in-use:(\d+)$/.exec(text);
-    return inUse
-      ? w.stillInUse(titleOf(Number(inUse[1])))
-      : refusalText(error, text, { label: noun[0] });
-  };
+  const words = (error: unknown, changes = true) =>
+    refusalText(error, w.tryAgain, { label: noun[0], titleOf, changes });
   const remove = async (together?: boolean) => {
     setBusy(true);
     setFailure(undefined);
@@ -120,7 +114,7 @@ export function SelectionBar({
                       if (a.ask) throw new Error(words(error));
                       return setFailure(words(error));
                     }
-                    await onDone().catch((error) => setFailure(words(error)));
+                    await onDone().catch((error) => setFailure(words(error, false)));
                   }}
                 />
               ))}

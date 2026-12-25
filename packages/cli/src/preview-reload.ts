@@ -143,7 +143,8 @@ export function listPerRound(server: Pick<DevServer, "environments">) {
 }
 
 /**
- * Writes the dev server's watcher has not reported (T2369): a compiled file whose stamp moved.
+ * Writes the dev server has not taken in: its watcher has not reported them (T2369), or Vite still
+ * waits for a plugin before it drops its copies (T5297). They are the compiled files whose stamp moved.
  * Its modules are dropped in the browser's environments, and the server side starts again from
  * the files, so the reload that follows renders what is on disk.
  */

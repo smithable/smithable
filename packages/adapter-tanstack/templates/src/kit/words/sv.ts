@@ -571,6 +571,7 @@ export const w = {
   trashOf: (plural: string) => `${plural} i papperskorgen`,
   trashView: "Papperskorg",
   tryAgain: "Något gick fel. Försök igen.",
+  answerLost: "Inget svar kom, så det kan ha gått igenom. Titta efter innan du försöker igen.",
   tryItAs: "Prova som",
   undoIt: "Ångra",
   useAnotherAddress: "Använd en annan adress",
@@ -760,6 +761,8 @@ export const w = {
   cannotChangeNow: (label: string) => `${label} kan inte ändras nu.`,
   changedSinceShown:
     "Någon har ändrat posten sedan den visades för dig. Titta på den igen och försök sedan igen.",
+  rowNotSaved:
+    "En rad på sidan är inte sparad än. Se vad som står under den, rätta den och spara igen.",
   requiredNow: (label: string) => `${label} måste fyllas i nu.`,
   notThere: (label: string) => `${label}: det finns ingen sådan post. Ange id för en som finns.`,
   someNotThere: "En post den hänvisar till finns inte. Ange id för poster som finns.",
