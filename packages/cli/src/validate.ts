@@ -163,7 +163,7 @@ export function loadSpec(
     // On the hosted service at Strict: a sign-in provider the level does not allow.
     if (name === "smithable.auth.yml" && project.auth)
       print(levelWarnings(hostedLevel(), project.auth, { path: authPath, text: auth }));
-    if (name === "smithable.content.yml" && !errorsOnly)
+    if (name === "smithable.content.yml")
       for (const language of missing.splice(0))
         io.err(
           `${join(dir, translationPath(language))} is missing: the app is in ${language} ("languages"), and its texts show in the app's own language. smithable op addLanguage ${language} writes it.\n`,
