@@ -34,6 +34,7 @@ import { sayLongWork } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
 import { ProjectWrites, withProjectWrites } from "./project-writes.js";
 import { projectIndex } from "./rules.js";
+import { type UpdateFirst, updateFirst } from "./runtime-preflight.js";
 import {
   childOptions,
   reopenScratchForCleanup,
@@ -205,6 +206,8 @@ interface CoderTask {
   subject: string;
   /** The places for custom code it writes, for the commit and the estimates made from it. */
   places?: string[];
+  /** Given when Smithable's own part regenerates the app: it is updated before the coder starts. */
+  update?: UpdateFirst;
   /** Smithable's own part before the coder starts, in the draft alone. */
   prepare?: (draft: string) => Promise<void>;
   /**
@@ -262,6 +265,7 @@ export async function runCoderLocked(
     io.err(refused);
     return 1;
   }
+  if (task.update && !(await updateFirst(dir, io, task.update))) return 1;
   const started = Date.now();
   sayLongWork(
     dir,

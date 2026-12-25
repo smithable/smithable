@@ -15,9 +15,11 @@ import { generate } from "./generate.js";
 import { discardChanges, ensureRepository, git, ownRepository, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
 import { sampleFiles } from "./new.js";
+import { recoverRuntime } from "./op-recovery.js";
 import { creditsText, pictureWords, readRecords, recordsText } from "./picture-style.js";
 import { addLibraryPictures, type Fetch, type PlacedPicture } from "./pictures.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutation } from "./project-mutation.js";
+import { type UpdateFirst, updateFirst } from "./runtime-preflight.js";
 import { treeText } from "./secrets.js";
 import { changeTree, writeTreeFile } from "./tree-files.js";
 import { loadSpec } from "./validate.js";
@@ -99,6 +101,20 @@ function writeRefusal(dir: string, paths: string[]): string | undefined {
     : undefined;
 }
 
+/**
+ * An update of the app that was cut off is put back before anything looks for uncommitted edits,
+ * which its files would be taken for. False when it could not be, as said.
+ */
+async function recovered(dir: string, io: Io): Promise<boolean> {
+  try {
+    return await withProjectMutation(dir, async (root) => recoverRuntime(root, io));
+  } catch (error) {
+    if (!(error instanceof ProjectBusyError || error instanceof ProjectLockError)) throw error;
+    io.err(`${error.message}\n`);
+    return false;
+  }
+}
+
 const headOf = (dir: string) => git(dir, ["rev-parse", "HEAD"]).out.trim();
 
 /**
@@ -115,10 +131,12 @@ async function oneChange(
     write: () => void;
     description: string;
     regenerate?: (dir: string, io: Io) => Promise<number>;
+    update?: UpdateFirst;
   },
 ): Promise<boolean> {
   try {
     return await withProjectMutation(dir, async () => {
+      if (!recoverRuntime(dir, io)) return false;
       if (headOf(dir) !== change.head) {
         io.err("The project changed while the reload was asked. Nothing was changed: try again.\n");
         return false;
@@ -128,6 +146,8 @@ async function oneChange(
         io.err(refused);
         return false;
       }
+      // The app's own files are the same after it, so what was asked and prepared still fits.
+      if (!(await updateFirst(dir, io, change.update))) return false;
       // The tree was clean at the check: any failure from here puts it back, still under the lock.
       try {
         change.write();
@@ -214,7 +234,11 @@ export async function reloadPicture(
   dir: string,
   io: Io,
   file: string,
-  deps: { fetchFn?: Fetch; regenerate?: (dir: string, io: Io) => Promise<number> } = {},
+  deps: {
+    fetchFn?: Fetch;
+    regenerate?: (dir: string, io: Io) => Promise<number>;
+    update?: UpdateFirst;
+  } = {},
 ): Promise<number> {
   if (!SLOT.test(file) && !WEBSITE_PICTURE.test(file)) {
     io.err(`${file} is not a picture the library placed.\n`);
@@ -227,6 +251,7 @@ export async function reloadPicture(
     io.err("This project has no history yet, so a reload could not be undone.\n");
     return 1;
   }
+  if (!(await recovered(dir, io))) return 1;
   const refused = uncommittedRefusal(dir, "so the reload can be undone on its own");
   if (refused) {
     io.err(refused);
@@ -329,6 +354,7 @@ export async function reloadPicture(
     ],
     description,
     ...(deps.regenerate ? { regenerate: deps.regenerate } : {}),
+    ...(deps.update ? { update: deps.update } : {}),
     write: () => {
       if (managed && replacement) {
         const manifest = parseAssetManifest({
@@ -372,6 +398,7 @@ export async function reloadSamples(
   deps: {
     providers?: Provider[];
     regenerate?: (dir: string, io: Io) => Promise<number>;
+    update?: UpdateFirst;
   } = {},
 ): Promise<number> {
   if (!/^[A-Z][A-Za-z0-9]*$/.test(model) || !existsSync(join(dir, "samples", `${model}.yml`))) {
@@ -385,6 +412,7 @@ export async function reloadSamples(
     io.err("This project has no history yet, so a reload could not be undone.\n");
     return 1;
   }
+  if (!(await recovered(dir, io))) return 1;
   const refused = uncommittedRefusal(dir, "so the reload can be undone on its own");
   if (refused) {
     io.err(refused);
@@ -470,6 +498,7 @@ export async function reloadSamples(
     paths: [written.path, ...remapped.map((file) => file.path)],
     description,
     ...(deps.regenerate ? { regenerate: deps.regenerate } : {}),
+    ...(deps.update ? { update: deps.update } : {}),
     write: () => {
       for (const file of [written, ...remapped]) writeTreeFile(join(dir, file.path), file.text);
     },
