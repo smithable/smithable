@@ -428,6 +428,26 @@ test("a field made required lets a published app with empty values start (T5415)
   expect(due()).toEqual(["2026-12-25", null]);
 });
 
+test.each(["string!", "int!", "date!", "string! unique"])(
+  "a required field added (%s) lets a published app with records start (T5420)",
+  async (type) => {
+    const dir = await project();
+    cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+    // Only without records here is the change let through.
+    sql(databasePath(dir), "DELETE FROM dishes");
+    const op = { op: "addField", args: { model: "Dish", field: "code", type } };
+    await change(dir, { ...START, code: type }, op);
+    expect(publish(dir)).toBe("");
+    const rows = [{ id: 1, name: "Soup", allergens: "fish", code: null }];
+    expect(live(dir)).toEqual(rows);
+    // And at the next change, which builds the table again.
+    const free = { op: "changeField", args: { model: "Dish", field: "name", type: "string" } };
+    await change(dir, { ...START, name: "string", code: type }, free);
+    expect(publish(dir)).toBe("");
+    expect(live(dir)).toEqual(rows);
+  },
+);
+
 test("a unique required amount made a whole number lets a published app start (T5415)", async () => {
   const dir = await project({ name: "string!", price: "money! unique" });
   sql(databasePath(dir), "UPDATE dishes SET price = 200");

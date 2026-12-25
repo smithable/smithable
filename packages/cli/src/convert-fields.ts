@@ -95,9 +95,9 @@ export function conversionFills(
 /**
  * What the records without a value get in a field that is new and required, or is made required:
  * its default (T5414). The database's own default is not enough: a date and time has none (the
- * app's code gives it), and one made required copies the empty values as they are. Made required
- * without a default, it is refused here while a record is without; a published app may have such
- * records all the same, and must start: they stay without (T5415).
+ * app's code gives it), and one made required copies the empty values as they are. Without a
+ * default the change is refused here while a record would be without; a published app may have such
+ * records all the same, and must start: they stay without (T5415, T5420).
  */
 export function requiredFills(before: SpecIR, after: SpecIR, names: Names): ColumnFill[] {
   return after.models.flatMap((model) =>
@@ -110,7 +110,7 @@ export function requiredFills(before: SpecIR, after: SpecIR, names: Names): Colu
       const column = columnOf(model.name, field.name, storage === "reference");
       if (storage === "value" && hasFill(field))
         return [{ ...column, value: emptyValue(field, after.app.timezone) }];
-      return stays ? [column] : [];
+      return [column];
     }),
   );
 }
