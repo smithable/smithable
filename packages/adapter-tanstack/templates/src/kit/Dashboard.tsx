@@ -216,8 +216,7 @@ export function RecentChanges({
           {lines.map((line) => (
             <li key={line.id} className="flex items-baseline justify-between gap-3 py-2">
               <span className="min-w-0">
-                <span className="font-medium">{line.who}</span>{" "}
-                {line.action.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase()}
+                <span className="font-medium">{line.who}</span> {line.action}
                 {line.record ? <> {line.record}</> : null}
               </span>
               <time

@@ -157,6 +157,8 @@ export function landingRoute(
   framed: boolean | "parts" = true,
   /** The page's theme bands its sections (surfaces.sections: banded): every second one is muted. */
   banded = false,
+  /** The components of the project's own sections that have a load file (calculator.md §4). */
+  sectionLoads: readonly string[] = [],
 ): string {
   const text = (name: string) => t.section(page.id, name);
   const component = `${pascal(page.id)}Page`;
@@ -331,6 +333,21 @@ export function landingRoute(
     read.push(
       `${JSON.stringify(`${hero.name}Stage`)}: ${rowsOf(stagedModel, undefined, listOrder(ux, staged.id, modelNamed(ir, stagedModel), t), 6)}`,
     );
+  // What a section of the project's own loads, as the viewer; one refused is left out, as above.
+  const ownLoad = (section: LandingSection) =>
+    loads && section.component && sectionLoads.includes(section.component)
+      ? `load${section.component}`
+      : undefined;
+  for (const section of sections) {
+    const load = ownLoad(section);
+    if (!load) continue;
+    imports
+      .add(`#/custom/sections/${section.component}.load.server`, `load as ${load}`)
+      .add("#/kit/caller.server", "asCaller");
+    read.push(
+      `${JSON.stringify(section.name)}: await asCaller(viewer, async (caller) => ({ data: await ${load}(caller) })).catch(unlessRefused)`,
+    );
+  }
   // What the loader gives: the rows, and the charts under a key of their own.
   let rows: string | undefined;
   let charts: string | undefined;
@@ -848,10 +865,12 @@ ${values.join("\n")}
         const c = section.component;
         if (!c) return [];
         imports.add(`#/custom/sections/${c}`, c);
-        const element = `<${c}
+        const loaded = ownLoad(section) && `data[${JSON.stringify(section.name)}]`;
+        const drawn = `<${c}
           name=${attr(section.name)}
-          texts=${attr(`pages.${page.id}.${section.name}`)}${own.title ? `\n          title=${attr(own.title)}` : ""}${own.text ? `\n          text=${attr(own.text)}` : ""}
+          texts=${attr(`pages.${page.id}.${section.name}`)}${own.title ? `\n          title=${attr(own.title)}` : ""}${own.text ? `\n          text=${attr(own.text)}` : ""}${loaded ? `\n          data={${loaded}.data}` : ""}
         />`;
+        const element = loaded ? `{${loaded} && (\n        ${drawn}\n        )}` : drawn;
         // The project's own component takes no id: the part a button leads to is around it.
         return [
           ledTo.has(`${page.id}/${section.name}`)

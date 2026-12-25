@@ -6,13 +6,15 @@ import { Button } from "#/components/ui/button";
 import type { Forgotten } from "./audit.server";
 import { formatValue } from "./format";
 import type { AppUi } from "./model";
+import { refusalText } from "./refusal";
 import { w } from "./words";
 
 export interface ActivityLine {
   id: number;
   at: Date;
-  /** Who, by name: a user's, "visitor", "the app", or "a removed user (#7)". */
+  /** Who, by name: a user's, "visitor", "the app", or "a removed user (#7)", in the app's words. */
   who: string;
+  /** What was done, as `didText` says it. */
   action: string;
   /** The record, by its title now, or "a deleted customer (#42)". */
   record?: string;
@@ -26,9 +28,6 @@ export interface ActivityLine {
   /** An import of the viewer's own, less than a day old: "Undo the import" (A 238). */
   undo?: { model: string; id: number };
 }
-
-/** An action's name as its button reads it: markSent → mark sent. */
-const words = (action: string) => action.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
 
 export interface ActivityFilters {
   who?: string;
@@ -60,7 +59,7 @@ export function ActivityLog({
   filters?: ActivityFilters;
   people?: { id: string; name: string }[];
   models?: { name: string; label: string }[];
-  actions?: string[];
+  actions?: { name: string; label: string }[];
   /** The targets the app's outgoing calls go to: a filter for each one's deliveries. */
   targets?: string[];
   /** How many calls wait for the filtered target's address. */
@@ -71,7 +70,17 @@ export function ActivityLog({
   /** Takes an import back; says what was undone (or why not). */
   onUndoImport?: (line: { model: string; id: number }) => Promise<string>;
 }) {
-  const [undone, setUndone] = useState<{ id: number; text: string }>();
+  // What came of a line's button, on that line: an import undone, or why nothing was done.
+  const [said, setSaid] = useState<{ id: number; text: string; refused?: true }>();
+  const act = async (id: number, run: () => Promise<unknown>) => {
+    setSaid(undefined);
+    try {
+      const text = await run();
+      if (typeof text === "string") setSaid({ id, text });
+    } catch (error) {
+      setSaid({ id, text: refusalText(error, w.somethingWentWrong), refused: true });
+    }
+  };
   const set = (key: keyof ActivityFilters, value: string) =>
     onFilter?.({ ...filters, [key]: value || undefined });
   const select = "h-control rounded-md border border-input bg-background px-2 text-sm";
@@ -118,8 +127,8 @@ export function ActivityLog({
             >
               <option value="">{w.anything}</option>
               {actions?.map((a) => (
-                <option key={a} value={a}>
-                  {words(a)}
+                <option key={a.name} value={a.name}>
+                  {a.label}
                 </option>
               ))}
             </select>
@@ -181,21 +190,8 @@ export function ActivityLog({
                   app,
                 )}
               </time>
-              <span className="font-medium">
-                {line.who === "visitor" ? w.visitor : line.who === "the app" ? w.theApp : line.who}
-              </span>
-              <span>
-                {/* What the preview leaves undone, said as what a published app would do. */}
-                {line.action === "kept in the preview"
-                  ? w.keptInPreview
-                  : line.action === "skipped in the preview"
-                    ? w.skippedInPreview
-                    : line.action === "calls waiting"
-                      ? w.callsWaitForAddress
-                      : line.action === "mail to nobody"
-                        ? w.mailToNobody
-                        : words(line.action)}
-              </span>
+              <span className="font-medium">{line.who}</span>
+              <span>{line.action}</span>
               {line.record && <span className="font-medium">{line.record}</span>}
               {line.fields?.length ? (
                 <span className="text-muted-foreground">({line.fields.join(", ")})</span>
@@ -212,7 +208,7 @@ export function ActivityLog({
                   type="button"
                   variant="outline"
                   className="ml-auto h-7"
-                  onClick={() => line.resend && onResend(line.resend)}
+                  onClick={() => act(line.id, async () => line.resend && onResend(line.resend))}
                 >
                   {w.sendAgain}
                 </Button>
@@ -222,29 +218,28 @@ export function ActivityLog({
                   type="button"
                   variant="outline"
                   className="ml-auto h-7"
-                  onClick={async () => {
-                    if (!line.undo) return;
-                    const text = await onUndoImport(line.undo).catch((e: Error) => e.message);
-                    setUndone({ id: line.id, text });
-                  }}
+                  onClick={() => act(line.id, async () => line.undo && onUndoImport(line.undo))}
                 >
                   {w.importUndo}
                 </Button>
-              )}
-              {undone?.id === line.id && (
-                <span role="status" className="w-full text-muted-foreground">
-                  {undone.text}
-                </span>
               )}
               {line.forget && onForget && (
                 <Button
                   type="button"
                   variant="outline"
                   className="ml-auto h-7"
-                  onClick={() => line.forget && onForget(line.forget)}
+                  onClick={() => act(line.id, async () => line.forget && onForget(line.forget))}
                 >
                   {w.forgetInLog}
                 </Button>
+              )}
+              {said?.id === line.id && (
+                <span
+                  role={said.refused ? "alert" : "status"}
+                  className={`w-full ${said.refused ? "text-destructive" : "text-muted-foreground"}`}
+                >
+                  {said.text}
+                </span>
               )}
             </li>
           ))}

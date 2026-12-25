@@ -189,7 +189,10 @@ export interface CustomPageProps {
   subtitle?: string;
 }
 
-/** What a landing section of your own (src/custom/sections/) is given: its name and texts. */
+/**
+ * What a landing section of your own (src/custom/sections/) is given: its name and texts. One with
+ * a load file is given \`data\` too: \`CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }\`.
+ */
 export interface CustomSectionProps {
   /** The section's name on its page, e.g. repayment. */
   name: string;
@@ -224,7 +227,10 @@ export function ${component}({ page, title, subtitle }: CustomPageProps) {
 export const customSectionStub = (
   component: string,
 ) => `// Your landing section. Smithable created this file once and never changes it; its place on the
-// page and its texts come from smithable.yml and smithable.content.yml.
+// page and its texts come from smithable.yml and smithable.content.yml. To show records, export
+// \`async function load(caller: Caller | null)\` from ${component}.load.server.ts beside this file,
+// reading them with the functions in #/generated/use/<model>.server, and run smithable generate:
+// the page then gives this component what it returns, as \`data\`.
 import type { CustomSectionProps } from "#/generated/custom";
 import { Section } from "#/kit/Landing";
 
