@@ -1,9 +1,11 @@
+import { createHash, randomUUID } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { asProject } from "./as-project.js";
 import { type AppliedMigration, repeatedEnd } from "./repeated-migrations.js";
+import { projectMigrations, takenBack } from "./taken-back.js";
 
 /** The development database, as the app's src/db/index.ts opens it. */
 /**
@@ -73,6 +75,55 @@ export interface SnapshotRows {
   reshaped: string[];
 }
 
+/** The migrations a database lists as applied, in their order. */
+function appliedIn(path: string): AppliedMigration[] {
+  const db = new DatabaseSync(path, { readOnly: true, timeout: BUSY_MS });
+  try {
+    return db
+      .prepare("SELECT hash, created_at FROM __drizzle_migrations ORDER BY rowid")
+      .all() as unknown as AppliedMigration[];
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * The saved copy as the migrations that ran on the dev database since would have left it, as another
+ * file beside it, so what they wrote is not taken for somebody's edits. Undefined when none ran, or
+ * when they cannot be told or run again: the copy itself is then compared with.
+ */
+function migratedCopy(dir: string, id: string): string | undefined {
+  // Among the snapshots, so one left behind goes with those undo no longer reaches.
+  const path = snapshotPath(dir, `compare-${randomUUID()}`);
+  try {
+    const had = appliedIn(snapshotPath(dir, id));
+    const now = appliedIn(databasePath(dir));
+    if (now.length <= had.length || had.some((row, i) => row.hash !== now[i]?.hash))
+      return undefined;
+    const files = new Map(
+      projectMigrations(dir).map((f) => [createHash("sha256").update(f.sql).digest("hex"), f]),
+    );
+    const since = now.slice(had.length).map(({ hash }) => files.get(hash));
+    const ran = since.filter((f) => f !== undefined);
+    // One that is not in the project, or listed twice.
+    if (ran.length < since.length || new Set(ran).size < ran.length) return undefined;
+    copyFileSync(snapshotPath(dir, id), path);
+    const db = new DatabaseSync(path);
+    try {
+      db.exec("PRAGMA foreign_keys = OFF; PRAGMA trusted_schema = OFF; BEGIN");
+      // A change and its undo that came together were listed and not run.
+      for (const i of takenBack(ran).open) db.exec(ran[i]?.sql ?? "");
+      db.exec("COMMIT");
+    } finally {
+      db.close();
+    }
+    return path;
+  } catch {
+    rmSync(path, { force: true });
+    return undefined;
+  }
+}
+
 /** The records an import added: those in `table` added, and not changed since, at `at`. */
 export interface ImportedRows {
   table: string;
@@ -81,8 +132,9 @@ export interface ImportedRows {
 
 /**
  * Counts live primary keys absent from the saved copy, and live rows that were there with other
- * values, without returning any row values. The `imported` rows are the change's own, not
- * someone's work since: they are not counted, unless edited after the import.
+ * values, without returning any row values. What the change's own migration wrote and the
+ * `imported` rows are the change's, not someone's work since: they are not counted, unless edited
+ * after it.
  */
 function snapshotRowsHere(dir: string, id: string, imported?: ImportedRows): SnapshotRows {
   const result: SnapshotRows = { tables: [], unknown: [], reshaped: [] };
@@ -90,13 +142,14 @@ function snapshotRowsHere(dir: string, id: string, imported?: ImportedRows): Sna
   const snapshot = snapshotPath(dir, id);
   if (!existsSync(path) || !existsSync(snapshot)) return result;
 
+  const migrated = migratedCopy(dir, id);
   const db = new DatabaseSync(path, { readOnly: true, timeout: BUSY_MS });
   const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
   try {
     db.exec("PRAGMA query_only = ON; PRAGMA trusted_schema = OFF");
     // VACUUM INTO creates a self-contained snapshot. Never create or modify one during a check.
     db.prepare("ATTACH DATABASE ? AS past").run(
-      `${pathToFileURL(snapshot).href}?mode=ro&immutable=1`,
+      `${pathToFileURL(migrated ?? snapshot).href}?mode=ro&immutable=1`,
     );
     db.exec("BEGIN");
     const tableList = (schema: "main" | "past") =>
@@ -170,6 +223,7 @@ function snapshotRowsHere(dir: string, id: string, imported?: ImportedRows): Sna
     return result;
   } finally {
     db.close();
+    if (migrated) rmSync(migrated, { force: true });
   }
 }
 
@@ -180,19 +234,9 @@ function snapshotRowsHere(dir: string, id: string, imported?: ImportedRows): Sna
  * Reads both, changes neither.
  */
 function snapshotBeforeRepeatHere(dir: string, id: string, known: number): boolean {
-  const applied = (path: string) => {
-    const db = new DatabaseSync(path, { readOnly: true, timeout: BUSY_MS });
-    try {
-      return db
-        .prepare("SELECT hash, created_at FROM __drizzle_migrations ORDER BY rowid")
-        .all() as unknown as AppliedMigration[];
-    } finally {
-      db.close();
-    }
-  };
   try {
-    const now = applied(databasePath(dir));
-    const before = applied(snapshotPath(dir, id));
+    const now = appliedIn(databasePath(dir));
+    const before = appliedIn(snapshotPath(dir, id));
     const again = repeatedEnd(now);
     return (
       again !== undefined &&
