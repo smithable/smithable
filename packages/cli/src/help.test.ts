@@ -86,6 +86,7 @@ test("help is --help, for the list and for one command", async () => {
   expect(list).toBe(await said("--help"));
   expect(await said("help", "help")).toBe(list);
   expect(await said("help", "new")).toBe(await said("new", "--help"));
+  expect(await said("help", "new", "--")).toBe(await said("new", "--help"));
   expect(await said("help", "op", "addField")).toBe(await said("op", "addField", "--help"));
   expect(/^ {2}([a-z][\w-]*)/m.exec(list)?.[1]).toBe("new");
 });
