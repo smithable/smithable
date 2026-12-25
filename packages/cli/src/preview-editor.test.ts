@@ -1606,7 +1606,10 @@ test("a compiled file written without the watcher's word is taken in again at se
     });
     const server = {
       watcher: {
-        on: (_event: string, listener: (file: string) => void) => void watching.push(listener),
+        // A write to a file that is there is one word of the watcher's: "change".
+        on: (event: string, listener: (file: string) => void) => {
+          if (event === "change") watching.push(listener);
+        },
       },
       middlewares: {
         use: (path: unknown, handler: unknown) => {
@@ -1654,10 +1657,25 @@ test("a compiled file written without the watcher's word is taken in again at se
     taken();
     await waiting;
     expect(invalidated).toEqual([]);
+    // Two writes close together: the first one taken in does not end the wait for the second.
+    plugin.load(page);
+    for (const second of [7000, 8000]) {
+      writeFileSync(page, `<Hero layout="${second}" />\n`);
+      utimesSync(page, new Date(), new Date(Date.now() + second));
+      for (const listener of watching) listener(page);
+    }
+    const both = vi.fn();
+    const second = settled().then(both);
+    taken();
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(both).not.toHaveBeenCalled();
+    taken();
+    await second;
+    expect(invalidated).toEqual([]);
     // Vite takes longer than settled waits: the copies are dropped here, once.
     plugin.load(page);
     writeFileSync(page, '<Hero layout="banner" />\n');
-    utimesSync(page, new Date(), new Date(Date.now() + 7000));
+    utimesSync(page, new Date(), new Date(Date.now() + 9000));
     for (const listener of watching) listener(page);
     await settled();
     expect(invalidated).toEqual([`client:${page.replaceAll("\\", "/")}`, "ssr:all"]);

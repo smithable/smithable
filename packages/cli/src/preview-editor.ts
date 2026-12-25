@@ -127,8 +127,9 @@ export function smithableEditor(
   // stamp at settled is a write the watcher missed or Vite has not reached yet (T2369).
   // Paths with forward slashes, as Vite's module ids are.
   const compiled = new Map<string, string>();
-  // Those of them the watcher has reported and Vite is still taking in.
-  const taking = new Set<string>();
+  // The source files Vite is still taking in, each with how many of the watcher's reports of it:
+  // with two writes close together, the first taken in does not hide the second.
+  const taking = new Map<string, number>();
   // When the watcher last spoke, or Vite last took a file in.
   let changed = 0;
   const slashes = (path: string) => path.replaceAll("\\", "/");
@@ -157,9 +158,14 @@ export function smithableEditor(
       if (environment && !browser(environment.name, environment)) {
         // The browser's turn is before the server's: every copy is dropped now.
         const file = slashes(update.file);
-        compiled.delete(file);
+        const more = (taking.get(file) ?? 1) - 1;
         // The server's modules follow just after this hook: the quiet time starts again.
-        if (taking.delete(file)) changed = Date.now();
+        if (taking.has(file)) changed = Date.now();
+        if (more) taking.set(file, more);
+        else {
+          taking.delete(file);
+          compiled.delete(file);
+        }
         return undefined;
       }
       return options.holdUpdates &&
@@ -242,7 +248,8 @@ export function smithableEditor(
         server.watcher.on(event, (file) => {
           changed = Date.now();
           const path = slashes(resolve(dir, file));
-          if (compiled.has(path)) taking.add(path);
+          if (options.holdUpdates && path.startsWith(source))
+            taking.set(path, (taking.get(path) ?? 0) + 1);
           if (
             options.holdUpdates &&
             settling === 0 &&
