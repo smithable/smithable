@@ -663,7 +663,7 @@ function migrate(
     own = rest;
     // A trash that goes is emptied while its columns still say what is in it.
     const now = join(dir, "drizzle", "meta", `${tag.slice(0, 4)}_snapshot.json`);
-    const emptied = base ? emptyTrashSql(base, JSON.parse(treeText(now)), kinds) : [];
+    const emptied = was ? emptyTrashSql(was, JSON.parse(treeText(now)), kinds) : [];
     writeTreeFile(file, [...emptied, text].join("--> statement-breakpoint\n"));
   }
   // Records holding a choice value that goes get the new one: in the new migration, or in one of
