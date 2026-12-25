@@ -36,7 +36,7 @@ import {
   hasGenerationReceipt,
   startGeneration,
 } from "./generation-job.js";
-import { asMade, git, ownRepository } from "./git.js";
+import { asMade, git, ownRepository, standing } from "./git.js";
 import { hostedLevel } from "./hosted-level.js";
 import { improvements } from "./improvements.js";
 import { devServer, type Io, lapFrom, listening, portFault } from "./io.js";
@@ -310,7 +310,13 @@ export async function studio(
   let checkingRuntime = false;
   let runtimeProgress: { stage: RuntimeStage; startedAt: number } | null = null;
   const runtimeSnapshot = () => runtimeProgress && { ...runtimeProgress, observedAt: Date.now() };
+  // What the pages were last told of the project, as a number that only grows in this run: a project
+  // read and a stream's opening both carry it, so a page knows whether it missed any between them.
+  const run = randomUUID();
+  let told = 0;
+  const toldAt = () => `${run}.${told}`;
   const send = (event: string, data: unknown) => {
+    if (["changed", "making", "waiting", "beta"].includes(event)) told++;
     for (const client of clients)
       client.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
@@ -720,7 +726,10 @@ export async function studio(
     const { ir, auth, themes } = loadSpec(dir, quiet);
     const read = (f: string) => readTreeText(join(dir, f));
     const better = improvements(read(MARKS), auth);
+    // Read once for everything below that asks it of Git: each asking is a process of its own.
+    const history = standing(dir);
     return {
+      at: toldAt(),
       name: ir?.app.name ?? "",
       // The themes the ux file may name, each with its picture, for the Look tab's cards.
       themes: [...builtInThemes(), ...(themes ?? [])].map((t) => ({
@@ -751,14 +760,14 @@ export async function studio(
       // its module cache.
       plugins: tabPlugins(dir),
       concepts: ir && auth ? projectIndex(dir, ir, auth).concepts : [],
-      trace: trace(dir),
+      trace: trace(dir, history),
       // A new app opens with the look picker; one changed since it was made does not (T1163).
-      ...(asMade(dir) ? { asMade: true as const } : {}),
+      ...(asMade(dir, history.own) ? { asMade: true as const } : {}),
       // Made from a website: what was measured to be better (from-website-looks.md §3).
       ...(better ? { improvements: better } : {}),
-      revision: projectRevision(dir),
+      revision: projectRevision(dir, true, history),
       // Whether Redo has a change it can make again.
-      canRedo: canRedo(dir),
+      canRedo: canRedo(dir, history),
       // The Look entry shows only where its tickets can be minted: on a host, that needs a valid
       // STUDIO_ORIGIN for the parent origin.
       ...(lookOrigins.length ? { lookProject: ctx.lookProject } : {}),
@@ -1090,6 +1099,7 @@ export async function studio(
           Connection: "keep-alive",
         });
         res.write(": connected\n\n");
+        res.write(`event: at\ndata: ${toldAt()}\n\n`);
         res.write(`event: runtime\ndata: ${checkingRuntime}\n\n`);
         res.write(`event: runtime-progress\ndata: ${JSON.stringify(runtimeSnapshot())}\n\n`);
         clients.add(res);
@@ -1320,8 +1330,20 @@ export async function studio(
         res.writeHead(404, { "Content-Type": "text/plain" });
         return res.end("Not here.");
       }
-      if (!existsSync(file) || !statSync(file).isFile()) file = join(STUDIO, "index.html");
-      res.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" });
+      const page = join(STUDIO, "index.html");
+      if (!existsSync(file) || !statSync(file).isFile()) file = page;
+      // A built file's name carries a hash of its content, so the browser keeps it for good; the
+      // page names the files of the version that runs, so it is asked for each time. Decided on the
+      // file that is sent: a name from another version gets the page, which must not be kept.
+      const keep = file.startsWith(join(STUDIO, "assets/"))
+        ? "public, max-age=31536000, immutable"
+        : file === page
+          ? "no-cache"
+          : undefined;
+      res.writeHead(200, {
+        "Content-Type": TYPES[extname(file)] ?? "application/octet-stream",
+        ...(keep ? { "Cache-Control": keep } : {}),
+      });
       res.end(readFileSync(file));
     } catch (error) {
       // A body too large was not read to its end: the connection closes, so no unread bytes meet the next request.
