@@ -14555,6 +14555,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sr
   --ask-play: ask-colours;
   --primary-text: #4943d2;
   --wash-strength: 0.58;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --radius: 10px;
   --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -14680,6 +14681,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sr
   --ask-play: ask-colours;
   --primary-text: oklch(0.785298 0.104135 274.7134);
   --wash-strength: 0.62;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
@@ -15286,8 +15288,8 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/team/activity.tsx": "a6a210a5 generated",
   "src/routes/team/index.tsx": "c1b1e9fc generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "e834a0db kit",
-  "src/theme.css": "5c5fc6bd generated",
+  "src/styles.css": "1747e925 kit",
+  "src/theme.css": "a9b387a5 generated",
   "tests/smoke.spec.ts": "61ef02bf generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -23619,6 +23621,7 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
   --ask-play: ask-colours;
   --primary-text: #4943d2;
   --wash-strength: 0.58;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --radius: 10px;
   --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -23744,6 +23747,7 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
   --ask-play: ask-colours;
   --primary-text: oklch(0.785298 0.104135 274.7134);
   --wash-strength: 0.62;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
@@ -24241,7 +24245,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/Filters.tsx": "be95d9ee kit",
   "src/kit/ImportDialog.tsx": "b6d6a955 kit",
   "src/kit/InlineRows.tsx": "d0cf7710 kit",
-  "src/kit/Landing.tsx": "82a51194 kit",
+  "src/kit/Landing.tsx": "d3bb106c kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "fc49a177 kit",
   "src/kit/ModelForm.tsx": "5694063c kit",
@@ -24351,8 +24355,8 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/time-off/index.tsx": "84deb182 generated",
   "src/routes/time-off/new.tsx": "007c55c8 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "e834a0db kit",
-  "src/theme.css": "5c5fc6bd generated",
+  "src/styles.css": "1747e925 kit",
+  "src/theme.css": "a9b387a5 generated",
   "tests/smoke.spec.ts": "d97b1e87 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -40626,6 +40630,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
   --ask-play: ask-colours;
   --primary-text: #4943d2;
   --wash-strength: 0.58;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --radius: 10px;
   --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -40751,6 +40756,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
   --ask-play: ask-colours;
   --primary-text: oklch(0.785298 0.104135 274.7134);
   --wash-strength: 0.62;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
@@ -41374,7 +41380,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/ImportDialog.tsx": "b6d6a955 kit",
   "src/kit/InlineRows.tsx": "d0cf7710 kit",
   "src/kit/Inspector.tsx": "7dc8e92d kit",
-  "src/kit/Landing.tsx": "82a51194 kit",
+  "src/kit/Landing.tsx": "d3bb106c kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "fc49a177 kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
@@ -41532,8 +41538,8 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/sign-in.tsx": "64dbc342 generated",
   "src/routes/sitemap[.]xml.ts": "018df36b generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "e834a0db kit",
-  "src/theme.css": "5c5fc6bd generated",
+  "src/styles.css": "1747e925 kit",
+  "src/theme.css": "a9b387a5 generated",
   "tests/smoke.spec.ts": "ff37a25f generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -50256,6 +50262,7 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
   --ask-play: ask-colours;
   --primary-text: #4943d2;
   --wash-strength: 0.58;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --radius: 10px;
   --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -50381,6 +50388,7 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
   --ask-play: ask-colours;
   --primary-text: oklch(0.785298 0.104135 274.7134);
   --wash-strength: 0.62;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
@@ -50868,7 +50876,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/Filters.tsx": "be95d9ee kit",
   "src/kit/ImportDialog.tsx": "b6d6a955 kit",
   "src/kit/InlineRows.tsx": "d0cf7710 kit",
-  "src/kit/Landing.tsx": "82a51194 kit",
+  "src/kit/Landing.tsx": "d3bb106c kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/ModelForm.tsx": "5694063c kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
@@ -50976,8 +50984,8 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/team/activity.tsx": "defafbaf generated",
   "src/routes/team/index.tsx": "66862ce0 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "e834a0db kit",
-  "src/theme.css": "5c5fc6bd generated",
+  "src/styles.css": "1747e925 kit",
+  "src/theme.css": "a9b387a5 generated",
   "tests/smoke.spec.ts": "3b5f2511 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -56869,6 +56877,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   --ask-play: ask-colours;
   --primary-text: #4943d2;
   --wash-strength: 0.58;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --radius: 10px;
   --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -56994,6 +57003,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   --ask-play: ask-colours;
   --primary-text: oklch(0.785298 0.104135 274.7134);
   --wash-strength: 0.62;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
@@ -57426,7 +57436,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/Filters.tsx": "be95d9ee kit",
   "src/kit/ImportDialog.tsx": "b6d6a955 kit",
   "src/kit/InlineRows.tsx": "d0cf7710 kit",
-  "src/kit/Landing.tsx": "82a51194 kit",
+  "src/kit/Landing.tsx": "d3bb106c kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/ModelForm.tsx": "5694063c kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
@@ -57525,8 +57535,8 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/team/activity.tsx": "09e642eb generated",
   "src/routes/team/index.tsx": "19a15a14 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "e834a0db kit",
-  "src/theme.css": "5c5fc6bd generated",
+  "src/styles.css": "1747e925 kit",
+  "src/theme.css": "a9b387a5 generated",
   "tests/smoke.spec.ts": "e6fae9ee generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -67813,6 +67823,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > sr
   --ask-play: ask-colours;
   --primary-text: #4943d2;
   --wash-strength: 0.58;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --radius: 10px;
   --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -67938,6 +67949,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > sr
   --ask-play: ask-colours;
   --primary-text: oklch(0.785298 0.104135 274.7134);
   --wash-strength: 0.62;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
@@ -68428,7 +68440,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/ImportDialog.tsx": "b6d6a955 kit",
   "src/kit/InlineRows.tsx": "d0cf7710 kit",
   "src/kit/Inspector.tsx": "7dc8e92d kit",
-  "src/kit/Landing.tsx": "82a51194 kit",
+  "src/kit/Landing.tsx": "d3bb106c kit",
   "src/kit/MergeDialog.tsx": "86489966 kit",
   "src/kit/ModelForm.tsx": "5694063c kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
@@ -68541,8 +68553,8 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/team/index.tsx": "6349287f generated",
   "src/routes/team/trash.tsx": "bbce40d6 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "e834a0db kit",
-  "src/theme.css": "5c5fc6bd generated",
+  "src/styles.css": "1747e925 kit",
+  "src/theme.css": "a9b387a5 generated",
   "tests/smoke.spec.ts": "01561509 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -79304,6 +79316,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
   --ask-play: ask-colours;
   --primary-text: #4943d2;
   --wash-strength: 0.58;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --radius: 10px;
   --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -79429,6 +79442,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
   --ask-play: ask-colours;
   --primary-text: oklch(0.785298 0.104135 274.7134);
   --wash-strength: 0.62;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
@@ -79953,7 +79967,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/ImportDialog.tsx": "b6d6a955 kit",
   "src/kit/InlineRows.tsx": "d0cf7710 kit",
   "src/kit/Inspector.tsx": "7dc8e92d kit",
-  "src/kit/Landing.tsx": "82a51194 kit",
+  "src/kit/Landing.tsx": "d3bb106c kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "fc49a177 kit",
   "src/kit/ModelForm.tsx": "5694063c kit",
@@ -80074,8 +80088,8 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/sitemap[.]xml.ts": "5c8fa673 generated",
   "src/routes/welcome/index.tsx": "33815061 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "e834a0db kit",
-  "src/theme.css": "5c5fc6bd generated",
+  "src/styles.css": "1747e925 kit",
+  "src/theme.css": "a9b387a5 generated",
   "tests/smoke.spec.ts": "f5267721 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -92300,6 +92314,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
   --ask-play: ask-colours;
   --primary-text: #4943d2;
   --wash-strength: 0.58;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --radius: 10px;
   --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -92425,6 +92440,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
   --ask-play: ask-colours;
   --primary-text: oklch(0.785298 0.104135 274.7134);
   --wash-strength: 0.62;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
@@ -92967,7 +92983,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/Filters.tsx": "be95d9ee kit",
   "src/kit/ImportDialog.tsx": "b6d6a955 kit",
   "src/kit/InlineRows.tsx": "d0cf7710 kit",
-  "src/kit/Landing.tsx": "82a51194 kit",
+  "src/kit/Landing.tsx": "d3bb106c kit",
   "src/kit/Live.tsx": "fc49a177 kit",
   "src/kit/ModelForm.tsx": "5694063c kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
@@ -93085,8 +93101,8 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/team/index.tsx": "d0aa5bca generated",
   "src/routes/where/index.tsx": "7e80c6dc generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "e834a0db kit",
-  "src/theme.css": "5c5fc6bd generated",
+  "src/styles.css": "1747e925 kit",
+  "src/theme.css": "a9b387a5 generated",
   "tests/smoke.spec.ts": "d89ed0dd generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -98477,6 +98493,7 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
   --ask-play: ask-colours;
   --primary-text: #4943d2;
   --wash-strength: 0.58;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --radius: 10px;
   --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -98602,6 +98619,7 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
   --ask-play: ask-colours;
   --primary-text: oklch(0.785298 0.104135 274.7134);
   --wash-strength: 0.62;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
@@ -99040,7 +99058,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/ImportDialog.tsx": "b6d6a955 kit",
   "src/kit/InlineRows.tsx": "d0cf7710 kit",
   "src/kit/Inspector.tsx": "7dc8e92d kit",
-  "src/kit/Landing.tsx": "82a51194 kit",
+  "src/kit/Landing.tsx": "d3bb106c kit",
   "src/kit/ModelForm.tsx": "5694063c kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
@@ -99154,8 +99172,8 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/sitemap[.]xml.ts": "abb491ed generated",
   "src/routes/welcome/index.tsx": "77a187a4 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "e834a0db kit",
-  "src/theme.css": "5c5fc6bd generated",
+  "src/styles.css": "1747e925 kit",
+  "src/theme.css": "a9b387a5 generated",
   "tests/smoke.spec.ts": "3c810b32 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -106773,6 +106791,7 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
   --ask-play: ask-colours;
   --primary-text: #4943d2;
   --wash-strength: 0.58;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --radius: 10px;
   --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -106898,6 +106917,7 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
   --ask-play: ask-colours;
   --primary-text: oklch(0.785298 0.104135 274.7134);
   --wash-strength: 0.62;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
@@ -107369,7 +107389,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/Filters.tsx": "be95d9ee kit",
   "src/kit/ImportDialog.tsx": "b6d6a955 kit",
   "src/kit/InlineRows.tsx": "d0cf7710 kit",
-  "src/kit/Landing.tsx": "82a51194 kit",
+  "src/kit/Landing.tsx": "d3bb106c kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "fc49a177 kit",
   "src/kit/ModelForm.tsx": "5694063c kit",
@@ -107479,8 +107499,8 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/team/activity.tsx": "1dd280c5 generated",
   "src/routes/team/index.tsx": "a6bc2c30 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "e834a0db kit",
-  "src/theme.css": "5c5fc6bd generated",
+  "src/styles.css": "1747e925 kit",
+  "src/theme.css": "a9b387a5 generated",
   "tests/smoke.spec.ts": "d162a40e generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -108436,6 +108456,7 @@ exports[`../../../examples/product/smithable.yml > file list and generated code 
   --ask-play: ask-colours;
   --primary-text: #4943d2;
   --wash-strength: 0.58;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --radius: 10px;
   --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -108561,6 +108582,7 @@ exports[`../../../examples/product/smithable.yml > file list and generated code 
   --ask-play: ask-colours;
   --primary-text: oklch(0.785298 0.104135 274.7134);
   --wash-strength: 0.62;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
@@ -108800,7 +108822,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/FieldInput.tsx": "e8f24abe kit",
   "src/kit/ImportDialog.tsx": "b6d6a955 kit",
   "src/kit/InlineRows.tsx": "d0cf7710 kit",
-  "src/kit/Landing.tsx": "82a51194 kit",
+  "src/kit/Landing.tsx": "d3bb106c kit",
   "src/kit/ModelForm.tsx": "5694063c kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
@@ -108869,8 +108891,8 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/routes/sample/index.tsx": "2b0ef5ea generated",
   "src/routes/sitemap[.]xml.ts": "50b9a783 generated",
   "src/start.ts": "eeabe564 kit",
-  "src/styles.css": "e834a0db kit",
-  "src/theme.css": "5c5fc6bd generated",
+  "src/styles.css": "1747e925 kit",
+  "src/theme.css": "a9b387a5 generated",
   "tests/smoke.spec.ts": "2b88b7a9 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -113033,6 +113055,7 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
   --ask-play: ask-colours;
   --primary-text: #4943d2;
   --wash-strength: 0.58;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --radius: 10px;
   --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -113158,6 +113181,7 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
   --ask-play: ask-colours;
   --primary-text: oklch(0.785298 0.104135 274.7134);
   --wash-strength: 0.62;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
@@ -113552,7 +113576,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/ImportDialog.tsx": "b6d6a955 kit",
   "src/kit/InlineRows.tsx": "d0cf7710 kit",
   "src/kit/Inspector.tsx": "7dc8e92d kit",
-  "src/kit/Landing.tsx": "82a51194 kit",
+  "src/kit/Landing.tsx": "d3bb106c kit",
   "src/kit/ModelForm.tsx": "5694063c kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
@@ -113654,8 +113678,8 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/routes/sign-in.tsx": "563d1820 generated",
   "src/routes/sitemap[.]xml.ts": "8c1882fb generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "e834a0db kit",
-  "src/theme.css": "5c5fc6bd generated",
+  "src/styles.css": "1747e925 kit",
+  "src/theme.css": "a9b387a5 generated",
   "tests/smoke.spec.ts": "4a462b74 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -121425,6 +121449,7 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
   --ask-play: ask-colours;
   --primary-text: #4943d2;
   --wash-strength: 0.58;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --radius: 10px;
   --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -121550,6 +121575,7 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
   --ask-play: ask-colours;
   --primary-text: oklch(0.785298 0.104135 274.7134);
   --wash-strength: 0.62;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
@@ -122014,7 +122040,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/Filters.tsx": "be95d9ee kit",
   "src/kit/ImportDialog.tsx": "b6d6a955 kit",
   "src/kit/InlineRows.tsx": "d0cf7710 kit",
-  "src/kit/Landing.tsx": "82a51194 kit",
+  "src/kit/Landing.tsx": "d3bb106c kit",
   "src/kit/ModelForm.tsx": "5694063c kit",
   "src/kit/ModelTable.tsx": "3b203a11 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
@@ -122108,8 +122134,8 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/team/index.tsx": "9781ccd6 generated",
   "src/routes/venue/index.tsx": "5574d5f6 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "e834a0db kit",
-  "src/theme.css": "5c5fc6bd generated",
+  "src/styles.css": "1747e925 kit",
+  "src/theme.css": "a9b387a5 generated",
   "tests/smoke.spec.ts": "bf5e8c01 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -137180,6 +137206,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
   --ask-play: ask-colours;
   --primary-text: #4943d2;
   --wash-strength: 0.58;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --radius: 10px;
   --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -137305,6 +137332,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
   --ask-play: ask-colours;
   --primary-text: oklch(0.785298 0.104135 274.7134);
   --wash-strength: 0.62;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
@@ -137842,7 +137870,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/InlineRows.tsx": "d0cf7710 kit",
   "src/kit/Inspector.tsx": "7dc8e92d kit",
   "src/kit/Keys.tsx": "e5579ec3 kit",
-  "src/kit/Landing.tsx": "82a51194 kit",
+  "src/kit/Landing.tsx": "d3bb106c kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
   "src/kit/ModelForm.tsx": "5694063c kit",
@@ -137970,8 +137998,8 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/updates/index.tsx": "bb375f29 generated",
   "src/routes/updates/new.tsx": "ac78941b generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "e834a0db kit",
-  "src/theme.css": "5c5fc6bd generated",
+  "src/styles.css": "1747e925 kit",
+  "src/theme.css": "a9b387a5 generated",
   "tests/smoke.spec.ts": "59e275c0 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -146370,6 +146398,7 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
   --ask-play: ask-colours;
   --primary-text: #4943d2;
   --wash-strength: 0.58;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --radius: 10px;
   --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -146495,6 +146524,7 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
   --ask-play: ask-colours;
   --primary-text: oklch(0.785298 0.104135 274.7134);
   --wash-strength: 0.62;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
@@ -147052,8 +147082,8 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/team/activity.tsx": "3df01b84 generated",
   "src/routes/team/index.tsx": "b9305ec9 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "e834a0db kit",
-  "src/theme.css": "5c5fc6bd generated",
+  "src/styles.css": "1747e925 kit",
+  "src/theme.css": "a9b387a5 generated",
   "tests/smoke.spec.ts": "3b0b601f generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -187227,6 +187257,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
   --ask-play: ask-colours;
   --primary-text: #4943d2;
   --wash-strength: 0.58;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --radius: 10px;
   --font-body: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -187352,6 +187383,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
   --ask-play: ask-colours;
   --primary-text: oklch(0.785298 0.104135 274.7134);
   --wash-strength: 0.62;
+  --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
@@ -188368,7 +188400,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/InlineRows.tsx": "d0cf7710 kit",
   "src/kit/Inspector.tsx": "7dc8e92d kit",
   "src/kit/Keys.tsx": "e5579ec3 kit",
-  "src/kit/Landing.tsx": "82a51194 kit",
+  "src/kit/Landing.tsx": "d3bb106c kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "fc49a177 kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
@@ -188611,8 +188643,8 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/workshop-data/sessions/index.tsx": "11bceb66 generated",
   "src/routes/workshop-data/sessions/new.tsx": "a2c81174 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "e834a0db kit",
-  "src/theme.css": "5c5fc6bd generated",
+  "src/styles.css": "1747e925 kit",
+  "src/theme.css": "a9b387a5 generated",
   "tests/smoke.spec.ts": "d38294c2 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",

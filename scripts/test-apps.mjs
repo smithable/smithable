@@ -8437,7 +8437,7 @@ async function filmFlow(dir, base) {
 
     // Inset, then split: the picture is shown whole and its mark gives way while the film plays.
     for (const layout of ["inset", "split"]) {
-      if (layout !== "inset") change("setSectionLook", "home", "hero", "layout", layout);
+      change("setSectionLook", "home", "hero", "layout", layout);
       await until(
         `${base}/`,
         async () => (await hero.getAttribute("data-layout")) === layout && (await plays()),
