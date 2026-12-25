@@ -14,26 +14,14 @@ export type RelationNodes = Map<string, ParsedNode>;
  * (`customer: Customer!`), which holds the foreign key. A reference's column
  * (`customer` → `customerId`) must not clash with another field.
  */
-function checkRelations(ctx: ParseContext, models: ModelIR[], relationNodes: RelationNodes): void {
+function checkRelations(
+  ctx: ParseContext,
+  models: ModelIR[],
+  relationNodes: RelationNodes,
+  /** The models with a field that could not be read: it may be the reference that is missed. */
+  unread: ReadonlySet<string>,
+): void {
   for (const model of models) {
-    checkCapacity(ctx, models, model);
-    if (model.ownedBy !== undefined) {
-      const owner = model.fields.find((f) => f.name === model.ownedBy);
-      const shape = owner && ownerShape(owner, models);
-      if (shape && "kind" in shape) model.ownerKind = shape.kind;
-      else
-        ctx.error(
-          ctx.at(`ownedBy:${model.name}`),
-          "invalid-owner",
-          shape
-            ? `"ownedBy" of "${model.name}": ${shape.why}`
-            : `"ownedBy" of "${model.name}" must name one of its fields: a ${USER_MODEL} field, an email field, or a reference to a record with an owner.`,
-          didYouMean(
-            model.ownedBy,
-            model.fields.filter((f) => "kind" in ownerShape(f, models)).map((f) => f.name),
-          ),
-        );
-    }
     for (const field of model.fields) {
       if (field.type.kind !== "relation") continue;
       const at = relationNodes.get(`${model.name}.${field.name}`);
@@ -64,6 +52,7 @@ function checkRelations(ctx: ParseContext, models: ModelIR[], relationNodes: Rel
         (f) => f.type.kind === "relation" && !f.type.many && f.type.model === model.name,
       );
       if (back.length === 0) {
+        if (unread.has(target.name)) continue;
         const suggestion = model.name.charAt(0).toLowerCase() + model.name.slice(1);
         // Both sides listing each other (talks and attendees) need a record in between.
         const mutual = target.fields.some(
@@ -89,4 +78,27 @@ function checkRelations(ctx: ParseContext, models: ModelIR[], relationNodes: Rel
   }
 }
 
-export { checkRelations };
+/** A model's capacity and its owner, which may be one reference away. */
+function checkOwners(ctx: ParseContext, models: ModelIR[]): void {
+  for (const model of models) {
+    checkCapacity(ctx, models, model);
+    if (model.ownedBy === undefined) continue;
+    const owner = model.fields.find((f) => f.name === model.ownedBy);
+    const shape = owner && ownerShape(owner, models);
+    if (shape && "kind" in shape) model.ownerKind = shape.kind;
+    else
+      ctx.error(
+        ctx.at(`ownedBy:${model.name}`),
+        "invalid-owner",
+        shape
+          ? `"ownedBy" of "${model.name}": ${shape.why}`
+          : `"ownedBy" of "${model.name}" must name one of its fields: a ${USER_MODEL} field, an email field, or a reference to a record with an owner.`,
+        didYouMean(
+          model.ownedBy,
+          model.fields.filter((f) => "kind" in ownerShape(f, models)).map((f) => f.name),
+        ),
+      );
+  }
+}
+
+export { checkOwners, checkRelations };

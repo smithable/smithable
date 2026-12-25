@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { LineCounter, parseDocument } from "yaml";
 import { validateSpec } from "./spec.js";
 
 const valid = {
@@ -35,6 +36,45 @@ describe("invalid specs report each error on the line marked '# expect: <code>'"
     const actual = result.diagnostics.map((d) => `line ${d.line}: ${d.code}`).sort();
     expect(actual).toEqual(expectedDiagnostics(text));
   });
+});
+
+// Nothing else may speak of a field that is written: not that it is missing, nor that it is no date,
+// nor what follows from that. Every field of the examples in turn, since each is used in other ways.
+describe("a field whose type cannot be read is one error, on its own line", () => {
+  const examples = Object.entries(valid).filter(([path]) => path.includes("/examples/"));
+  test.each(examples)("%s", (path, text) => {
+    const { models = {} } = parseDocument(text).toJS() as {
+      models?: Record<string, { fields: object }>;
+    };
+    const wrong = Object.entries(models).flatMap(([model, { fields }]) =>
+      Object.keys(fields).flatMap((field) => {
+        const at = ["models", model, "fields", field];
+        const doc = parseDocument(text);
+        doc.setIn(at, 7);
+        const edited = doc.toString();
+        const lines = new LineCounter();
+        const value = parseDocument(edited, { lineCounter: lines }).getIn(at, true);
+        const { line } = lines.linePos((value as { range: [number] }).range[0]);
+        const said = validateSpec({ path, text: edited }).diagnostics;
+        const right =
+          said.length === 1 && said[0]?.line === line && said[0].code === "invalid-field";
+        return right ? [] : [{ field: `${model}.${field}`, line, said }];
+      }),
+    );
+    expect(wrong).toEqual([]);
+  });
+});
+
+test("booking's classType: 7 is said once, though a list, a name, filters and a mail use it", () => {
+  const text = valid["../../../examples/booking/smithable.yml"] as string;
+  const edited = text.replace(/classType: ClassType!/, "classType: 7");
+  expect(edited).not.toBe(text);
+  expect(validateSpec({ path: "smithable.yml", text: edited }).diagnostics).toMatchObject([
+    {
+      message: 'Field "Session.classType" needs a type, like "string" or "int!".',
+      line: edited.split("\n").findIndex((l) => l.includes("classType: 7")) + 1,
+    },
+  ]);
 });
 
 test("diagnostics carry a message, a column and the file path", () => {
