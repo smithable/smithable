@@ -8653,10 +8653,10 @@ export const noteData = {
   },
 
 
-  /** How many notes the viewer may read, for a data page's overview; none to read: null. */
-  count(viewer: Viewer | null): number | null {
+  /** How many notes the viewer may read, narrowed by \`where\`; none to read: null. */
+  count(viewer: Viewer | null, where?: SQL): number | null {
     if (readScope(noteAccess.read, viewer) === "none") return null;
-    return db.select({ n: count() }).from(schema.notes).where(noteData.readable(viewer)).get()?.n ?? 0;
+    return db.select({ n: count() }).from(schema.notes).where(and(noteData.readable(viewer), where)).get()?.n ?? 0;
   },
 
   async get(viewer: Viewer | null, id: number) {
@@ -9486,10 +9486,10 @@ export const projectData = {
   },
 
 
-  /** How many projects the viewer may read, for a data page's overview; none to read: null. */
-  count(viewer: Viewer | null): number | null {
+  /** How many projects the viewer may read, narrowed by \`where\`; none to read: null. */
+  count(viewer: Viewer | null, where?: SQL): number | null {
     if (readScope(projectAccess.read, viewer) === "none") return null;
-    return db.select({ n: count() }).from(schema.projects).where(projectData.readable(viewer)).get()?.n ?? 0;
+    return db.select({ n: count() }).from(schema.projects).where(and(projectData.readable(viewer), where)).get()?.n ?? 0;
   },
 
   async get(viewer: Viewer | null, id: number) {
@@ -10334,10 +10334,10 @@ export const taskData = {
   },
 
 
-  /** How many tasks the viewer may read, for a data page's overview; none to read: null. */
-  count(viewer: Viewer | null): number | null {
+  /** How many tasks the viewer may read, narrowed by \`where\`; none to read: null. */
+  count(viewer: Viewer | null, where?: SQL): number | null {
     if (readScope(taskAccess.read, viewer) === "none") return null;
-    return db.select({ n: count() }).from(schema.tasks).where(taskData.readable(viewer)).get()?.n ?? 0;
+    return db.select({ n: count() }).from(schema.tasks).where(and(taskData.readable(viewer), where)).get()?.n ?? 0;
   },
 
   async get(viewer: Viewer | null, id: number) {
@@ -15109,19 +15109,19 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/note.import.server.ts": "5540e4c1 generated",
   "src/generated/note.import.ts": "3e2b3aba generated",
   "src/generated/note.schema.ts": "258a040e generated",
-  "src/generated/note.server.ts": "e9540e27 generated",
+  "src/generated/note.server.ts": "d966085a generated",
   "src/generated/note.ts": "ddbffce8 generated",
   "src/generated/pages.ts": "3984a4bc generated",
   "src/generated/project.import.server.ts": "50723178 generated",
   "src/generated/project.import.ts": "11d441f5 generated",
   "src/generated/project.schema.ts": "b7c6c8ff generated",
-  "src/generated/project.server.ts": "e4c195ad generated",
+  "src/generated/project.server.ts": "83836670 generated",
   "src/generated/project.ts": "e4720b35 generated",
   "src/generated/roles.ts": "03e26a94 generated",
   "src/generated/task.import.server.ts": "bb24e601 generated",
   "src/generated/task.import.ts": "ddfa3fd1 generated",
   "src/generated/task.schema.ts": "777642e1 generated",
-  "src/generated/task.server.ts": "2eec9a4a generated",
+  "src/generated/task.server.ts": "c200ffd5 generated",
   "src/generated/task.ts": "591e4cb3 generated",
   "src/generated/uploads.ts": "359ac00d generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
@@ -22781,17 +22781,25 @@ import { rememberPerson } from "#/kit/time-text";
 import { LandingLayout, Hero, RecordCards, Contact } from "#/kit/Landing";
 import { w } from "#/kit/words";
 import { site } from "#/generated/site";
-import { listServices, serviceUi } from "#/generated/service";
+import { serviceData } from "#/generated/service.server";
+import { createServerFn } from "@tanstack/react-start";
+import { currentViewer } from "#/lib/viewer.server";
 import { app } from "#/generated/app";
 import { moneyText } from "#/kit/format";
+import { serviceUi } from "#/generated/service";
+
+/** What the page shows of its records: each section's own rows and no more, as the viewer may read them. */
+const getHomeRows = createServerFn().handler(async () => {
+  const viewer = await currentViewer();
+  return {
+    "services": await serviceData.list(viewer, undefined, 6),
+  };
+});
 
 export const Route = createFileRoute("/")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["home"], context.viewer, location.href),
   head: () => pageHead("home"),
-  loader: async () => {
-    const services = (await listServices()).rows;
-    return { "services": services.slice(0, 6) };
-  },
+  loader: () => getHomeRows(),
   component: HomePage,
 });
 
@@ -24310,7 +24318,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/health.ts": "0fd7a064 kit",
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
-  "src/routes/index.tsx": "6a31552f generated",
+  "src/routes/index.tsx": "9e06548d generated",
   "src/routes/privacy/index.tsx": "40726b4d generated",
   "src/routes/robots[.]txt.ts": "0270636b generated",
   "src/routes/services/$id.tsx": "ac9c1c3d generated",
@@ -27914,10 +27922,10 @@ export const bookingData = {
   },
 
 
-  /** How many bookings the viewer may read, for a data page's overview; none to read: null. */
-  count(viewer: Viewer | null): number | null {
+  /** How many bookings the viewer may read, narrowed by \`where\`; none to read: null. */
+  count(viewer: Viewer | null, where?: SQL): number | null {
     if (readScope(bookingAccess.read, viewer) === "none") return null;
-    return db.select({ n: count() }).from(schema.bookings).where(bookingData.readable(viewer)).get()?.n ?? 0;
+    return db.select({ n: count() }).from(schema.bookings).where(and(bookingData.readable(viewer), where)).get()?.n ?? 0;
   },
 
   /** How many of a session's places are taken, and how many it has: numbers only, never whose. */
@@ -28811,10 +28819,10 @@ export const classTypeData = {
   },
 
 
-  /** How many class types the viewer may read, for a data page's overview; none to read: null. */
-  count(viewer: Viewer | null): number | null {
+  /** How many class types the viewer may read, narrowed by \`where\`; none to read: null. */
+  count(viewer: Viewer | null, where?: SQL): number | null {
     if (readScope(classTypeAccess.read, viewer) === "none") return null;
-    return db.select({ n: count() }).from(schema.classTypes).where(classTypeData.readable(viewer)).get()?.n ?? 0;
+    return db.select({ n: count() }).from(schema.classTypes).where(and(classTypeData.readable(viewer), where)).get()?.n ?? 0;
   },
 
   async get(viewer: Viewer | null, id: number) {
@@ -30590,10 +30598,10 @@ export const instructorData = {
   },
 
 
-  /** How many instructors the viewer may read, for a data page's overview; none to read: null. */
-  count(viewer: Viewer | null): number | null {
+  /** How many instructors the viewer may read, narrowed by \`where\`; none to read: null. */
+  count(viewer: Viewer | null, where?: SQL): number | null {
     if (readScope(instructorAccess.read, viewer) === "none") return null;
-    return db.select({ n: count() }).from(schema.instructors).where(instructorData.readable(viewer)).get()?.n ?? 0;
+    return db.select({ n: count() }).from(schema.instructors).where(and(instructorData.readable(viewer), where)).get()?.n ?? 0;
   },
 
   async get(viewer: Viewer | null, id: number) {
@@ -31420,10 +31428,10 @@ export const messageData = {
   },
 
 
-  /** How many messages the viewer may read, for a data page's overview; none to read: null. */
-  count(viewer: Viewer | null): number | null {
+  /** How many messages the viewer may read, narrowed by \`where\`; none to read: null. */
+  count(viewer: Viewer | null, where?: SQL): number | null {
     if (readScope(messageAccess.read, viewer) === "none") return null;
-    return db.select({ n: count() }).from(schema.messages).where(messageData.readable(viewer)).get()?.n ?? 0;
+    return db.select({ n: count() }).from(schema.messages).where(and(messageData.readable(viewer), where)).get()?.n ?? 0;
   },
 
   async get(viewer: Viewer | null, id: number) {
@@ -32579,10 +32587,10 @@ export const postData = {
   },
 
 
-  /** How many posts the viewer may read, for a data page's overview; none to read: null. */
-  count(viewer: Viewer | null): number | null {
+  /** How many posts the viewer may read, narrowed by \`where\`; none to read: null. */
+  count(viewer: Viewer | null, where?: SQL): number | null {
     if (readScope(postAccess.read, viewer) === "none") return null;
-    return db.select({ n: count() }).from(schema.posts).where(postData.readable(viewer)).get()?.n ?? 0;
+    return db.select({ n: count() }).from(schema.posts).where(and(postData.readable(viewer), where)).get()?.n ?? 0;
   },
 
   async get(viewer: Viewer | null, id: number) {
@@ -33537,10 +33545,10 @@ export const sessionData = {
   },
 
 
-  /** How many sessions the viewer may read, for a data page's overview; none to read: null. */
-  count(viewer: Viewer | null): number | null {
+  /** How many sessions the viewer may read, narrowed by \`where\`; none to read: null. */
+  count(viewer: Viewer | null, where?: SQL): number | null {
     if (readScope(sessionAccess.read, viewer) === "none") return null;
-    return db.select({ n: count() }).from(schema.sessions).where(sessionData.readable(viewer)).get()?.n ?? 0;
+    return db.select({ n: count() }).from(schema.sessions).where(and(sessionData.readable(viewer), where)).get()?.n ?? 0;
   },
 
   async get(viewer: Viewer | null, id: number) {
@@ -36220,18 +36228,26 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
 import { createFileRoute } from "@tanstack/react-router";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { guardPage } from "#/kit/page-guard";
-import { listInstructors, instructorUi } from "#/generated/instructor";
+import { instructorData } from "#/generated/instructor.server";
+import { createServerFn } from "@tanstack/react-start";
+import { currentViewer } from "#/lib/viewer.server";
 import { RecordCards, CallToAction } from "#/kit/Landing";
 import { Users } from "lucide-react";
+import { instructorUi } from "#/generated/instructor";
 import { PageHeader } from "#/kit/AppShell";
+
+/** What the page shows of its records: each section's own rows and no more, as the viewer may read them. */
+const getAboutRows = createServerFn().handler(async () => {
+  const viewer = await currentViewer();
+  return {
+    "team": await instructorData.list(viewer, undefined, 6),
+  };
+});
 
 export const Route = createFileRoute("/about/")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["about"], context.viewer, location.href),
   head: () => pageHead("about"),
-  loader: async () => {
-    const instructors = (await listInstructors()).rows;
-    return { "team": instructors.slice(0, 6) };
-  },
+  loader: () => getAboutRows(),
   component: AboutPage,
 });
 
@@ -38603,24 +38619,33 @@ import { forgetAsked } from "#/kit/Ask";
 import { LandingLayout, Hero, RecordCards, Section, CallToAction, Contact } from "#/kit/Landing";
 import { w } from "#/kit/words";
 import { site } from "#/generated/site";
-import { listClassTypes, classTypeUi } from "#/generated/class-type";
-import { listPosts, postUi } from "#/generated/post";
+import { classTypeData } from "#/generated/class-type.server";
+import { postData } from "#/generated/post.server";
+import { createServerFn } from "@tanstack/react-start";
+import { currentViewer } from "#/lib/viewer.server";
+import { classTypeUi } from "#/generated/class-type";
 import { Calculator } from "#/kit/Calculator";
 import { homeEstimateCalculatorUi } from "#/generated/home-estimate-calculator";
 import { app } from "#/generated/app";
 import { BookOpen } from "lucide-react";
+import { postUi } from "#/generated/post";
 import { createMessage, messageUi } from "#/generated/message";
 import { messageSchema } from "#/generated/message.schema";
 import { ModelForm } from "#/kit/ModelForm";
 
+/** What the page shows of its records: each section's own rows and no more, as the viewer may read them. */
+const getHomeRows = createServerFn().handler(async () => {
+  const viewer = await currentViewer();
+  return {
+    "classes": await classTypeData.list(viewer, undefined, 6),
+    "news": await postData.list(viewer, undefined, 6),
+  };
+});
+
 export const Route = createFileRoute("/")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["home"], context.viewer, location.href),
   head: () => pageHead("home"),
-  loader: async () => {
-    const classTypes = (await listClassTypes()).rows;
-    const posts = (await listPosts()).rows;
-    return { "classes": classTypes.slice(0, 6), "news": posts.slice(0, 6) };
-  },
+  loader: () => getHomeRows(),
   component: HomePage,
 });
 
@@ -41239,12 +41264,12 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/booking.import.ts": "14147db7 generated",
   "src/generated/booking.name.ts": "aba5786c generated",
   "src/generated/booking.schema.ts": "de61c042 generated",
-  "src/generated/booking.server.ts": "650d75ad generated",
+  "src/generated/booking.server.ts": "9567a4dc generated",
   "src/generated/booking.ts": "c8e68fa2 generated",
   "src/generated/class-type.import.server.ts": "009fb685 generated",
   "src/generated/class-type.import.ts": "8b49796f generated",
   "src/generated/class-type.schema.ts": "c737b98d generated",
-  "src/generated/class-type.server.ts": "c6c321e8 generated",
+  "src/generated/class-type.server.ts": "ce61087f generated",
   "src/generated/class-type.ts": "bcd0e6ac generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "1afdb5ab generated",
@@ -41256,12 +41281,12 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/instructor.import.server.ts": "6844b9d4 generated",
   "src/generated/instructor.import.ts": "127741af generated",
   "src/generated/instructor.schema.ts": "8a3547d1 generated",
-  "src/generated/instructor.server.ts": "f7f4adb0 generated",
+  "src/generated/instructor.server.ts": "d9e46bdb generated",
   "src/generated/instructor.ts": "0f2b6dce generated",
   "src/generated/message.import.server.ts": "0f94b4e0 generated",
   "src/generated/message.import.ts": "ed18e31f generated",
   "src/generated/message.schema.ts": "3ae9ea6f generated",
-  "src/generated/message.server.ts": "fc9cb7c0 generated",
+  "src/generated/message.server.ts": "96d81319 generated",
   "src/generated/message.ts": "acdd8577 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "6101b636 generated",
@@ -41269,7 +41294,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/post.import.server.ts": "ed0b4560 generated",
   "src/generated/post.import.ts": "ecea506c generated",
   "src/generated/post.schema.ts": "ee860383 generated",
-  "src/generated/post.server.ts": "b1394b7e generated",
+  "src/generated/post.server.ts": "adf7fad1 generated",
   "src/generated/post.ts": "66309712 generated",
   "src/generated/roles.ts": "12ea3da4 generated",
   "src/generated/session.formulas.ts": "26cfcc26 generated",
@@ -41277,7 +41302,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/session.import.ts": "32d6ec90 generated",
   "src/generated/session.name.ts": "81a9b22f generated",
   "src/generated/session.schema.ts": "ea859e10 generated",
-  "src/generated/session.server.ts": "5f17889d generated",
+  "src/generated/session.server.ts": "3f03858a generated",
   "src/generated/session.ts": "0993355d generated",
   "src/generated/site.ts": "8c9e5581 generated",
   "src/generated/timers.server.ts": "c76e457a generated",
@@ -41409,7 +41434,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/[_dev]/clock.ts": "72446040 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
   "src/routes/__root.tsx": "200dee53 generated",
-  "src/routes/about/index.tsx": "d05feda9 generated",
+  "src/routes/about/index.tsx": "89c4dcc1 generated",
   "src/routes/admin/activity.tsx": "dc7f9a31 generated",
   "src/routes/admin/bookings/$id.tsx": "98314f48 generated",
   "src/routes/admin/bookings/index.tsx": "3cede361 generated",
@@ -41448,7 +41473,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/health.ts": "0fd7a064 kit",
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
-  "src/routes/index.tsx": "8141551e generated",
+  "src/routes/index.tsx": "6e0fa231 generated",
   "src/routes/instructors/$id.tsx": "8125c286 generated",
   "src/routes/instructors/index.tsx": "4b0b1ad7 generated",
   "src/routes/instructors/new.tsx": "8bd30440 generated",
@@ -48825,20 +48850,29 @@ import { rememberPerson } from "#/kit/time-text";
 import { LandingLayout, Hero, RecordCards, Contact } from "#/kit/Landing";
 import { w } from "#/kit/words";
 import { site } from "#/generated/site";
-import { listServices, serviceUi } from "#/generated/service";
-import { listProjects, projectUi } from "#/generated/project";
+import { serviceData } from "#/generated/service.server";
+import { projectData } from "#/generated/project.server";
+import { createServerFn } from "@tanstack/react-start";
+import { currentViewer } from "#/lib/viewer.server";
+import { serviceUi } from "#/generated/service";
 import { Briefcase } from "lucide-react";
+import { projectUi } from "#/generated/project";
 import { windowMark } from "#/kit/show-window";
 import { app } from "#/generated/app";
+
+/** What the page shows of its records: each section's own rows and no more, as the viewer may read them. */
+const getHomeRows = createServerFn().handler(async () => {
+  const viewer = await currentViewer();
+  return {
+    "services": await serviceData.list(viewer, serviceData.previewed(viewer), 6).then((rows) => serviceData.asVisitors(viewer, rows)),
+    "latest": await projectData.list(viewer, projectData.reading(viewer, true), undefined, 6).then((rows) => projectData.asVisitors(viewer, rows)),
+  };
+});
 
 export const Route = createFileRoute("/")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["home"], context.viewer, location.href),
   head: () => pageHead("home"),
-  loader: async () => {
-    const services = (await listServices({ data: { visitors: true } })).rows;
-    const projects = (await listProjects({ data: { reading: true, visitors: true } })).rows;
-    return { "services": services.slice(0, 6), "latest": projects.slice(0, 6) };
-  },
+  loader: () => getHomeRows(),
   component: HomePage,
 });
 
@@ -50854,7 +50888,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/health.ts": "0fd7a064 kit",
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
-  "src/routes/index.tsx": "9b0e63e8 generated",
+  "src/routes/index.tsx": "059ed289 generated",
   "src/routes/privacy/index.tsx": "6d5d532b generated",
   "src/routes/projects/$id.tsx": "6f15bf32 generated",
   "src/routes/projects/index.tsx": "6f0bd5e9 generated",
@@ -98101,18 +98135,28 @@ import { forgetAsked } from "#/kit/Ask";
 import { LandingLayout, Hero, RecordCards } from "#/kit/Landing";
 import { w } from "#/kit/words";
 import { site } from "#/generated/site";
-import { listItems, itemUi } from "#/generated/item";
+import { itemData } from "#/generated/item.server";
+import { createServerFn } from "@tanstack/react-start";
+import { currentViewer } from "#/lib/viewer.server";
+import * as schema from "#/db/schema";
+import { eq } from "drizzle-orm";
 import { app } from "#/generated/app";
 import { moneyText } from "#/kit/format";
 import { Package } from "lucide-react";
+import { itemUi } from "#/generated/item";
+
+/** What the page shows of its records: each section's own rows and no more, as the viewer may read them. */
+const getHomeRows = createServerFn().handler(async () => {
+  const viewer = await currentViewer();
+  return {
+    "latest": await itemData.list(viewer, eq(schema.items.condition, "likeNew"), undefined, 4),
+  };
+});
 
 export const Route = createFileRoute("/welcome/")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["home"], context.viewer, location.href),
   head: () => pageHead("home"),
-  loader: async () => {
-    const items = (await listItems()).rows;
-    return { "latest": items.filter((row) => row.condition === "likeNew").slice(0, 4) };
-  },
+  loader: () => getHomeRows(),
   component: HomePage,
 });
 
@@ -98893,7 +98937,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/saved/new.tsx": "6599de80 generated",
   "src/routes/sign-in.tsx": "563d1820 generated",
   "src/routes/sitemap[.]xml.ts": "abb491ed generated",
-  "src/routes/welcome/index.tsx": "427e81bc generated",
+  "src/routes/welcome/index.tsx": "5c6046fa generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "e834a0db kit",
   "src/theme.css": "5c5fc6bd generated",
@@ -105441,20 +105485,28 @@ import { rememberPerson } from "#/kit/time-text";
 import { LandingLayout, Hero, RecordCards, Contact } from "#/kit/Landing";
 import { w } from "#/kit/words";
 import { site } from "#/generated/site";
-import { listJobs, jobUi } from "#/generated/job";
+import { jobData } from "#/generated/job.server";
+import { createServerFn } from "@tanstack/react-start";
+import { currentViewer } from "#/lib/viewer.server";
 import { List } from "lucide-react";
+import { jobUi } from "#/generated/job";
 import { createEnquiry, enquiryUi } from "#/generated/enquiry";
 import { enquirySchema } from "#/generated/enquiry.schema";
 import { app } from "#/generated/app";
 import { ModelForm } from "#/kit/ModelForm";
 
+/** What the page shows of its records: each section's own rows and no more, as the viewer may read them. */
+const getHomeRows = createServerFn().handler(async () => {
+  const viewer = await currentViewer();
+  return {
+    "latest": await jobData.list(viewer, undefined, undefined, 6),
+  };
+});
+
 export const Route = createFileRoute("/")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["home"], context.viewer, location.href),
   head: () => pageHead("home"),
-  loader: async () => {
-    const jobs = (await listJobs()).rows;
-    return { "latest": jobs.slice(0, 6) };
-  },
+  loader: () => getHomeRows(),
   component: HomePage,
 });
 
@@ -107164,7 +107216,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/health.ts": "0fd7a064 kit",
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
-  "src/routes/index.tsx": "a010abf6 generated",
+  "src/routes/index.tsx": "f49e1afe generated",
   "src/routes/jobs/$id.tsx": "a53291ed generated",
   "src/routes/jobs/index.tsx": "920f1df2 generated",
   "src/routes/jobs/new.tsx": "2bba833f generated",
@@ -112149,17 +112201,25 @@ import { forgetAsked } from "#/kit/Ask";
 import { LandingLayout, Hero, RecordCards } from "#/kit/Landing";
 import { w } from "#/kit/words";
 import { site } from "#/generated/site";
-import { listItems, itemUi } from "#/generated/item";
+import { itemData } from "#/generated/item.server";
+import { createServerFn } from "@tanstack/react-start";
+import { currentViewer } from "#/lib/viewer.server";
 import { Package } from "lucide-react";
+import { itemUi } from "#/generated/item";
 import { app } from "#/generated/app";
+
+/** What the page shows of its records: each section's own rows and no more, as the viewer may read them. */
+const getHomeRows = createServerFn().handler(async () => {
+  const viewer = await currentViewer();
+  return {
+    "items": await itemData.list(viewer, undefined, 6),
+  };
+});
 
 export const Route = createFileRoute("/")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["home"], context.viewer, location.href),
   head: () => pageHead("home"),
-  loader: async () => {
-    const items = (await listItems()).rows;
-    return { "items": items.slice(0, 6) };
-  },
+  loader: () => getHomeRows(),
   component: HomePage,
 });
 
@@ -113322,7 +113382,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
-  "src/routes/index.tsx": "d1b8d3ba generated",
+  "src/routes/index.tsx": "7d92741a generated",
   "src/routes/items/$id.tsx": "90120f55 generated",
   "src/routes/items/index.tsx": "6196a873 generated",
   "src/routes/items/new.tsx": "a6974492 generated",
@@ -135585,21 +135645,34 @@ import { forgetAsked } from "#/kit/Ask";
 import { LandingLayout, RecordCards } from "#/kit/Landing";
 import { w, tx } from "#/kit/words";
 import { site } from "#/generated/site";
-import { listComponents, componentUi } from "#/generated/component";
-import { listIncidents, incidentUi } from "#/generated/incident";
-import { listMaintenances, maintenanceUi } from "#/generated/maintenance";
+import { componentData } from "#/generated/component.server";
+import { incidentData } from "#/generated/incident.server";
+import { maintenanceData } from "#/generated/maintenance.server";
+import { createServerFn } from "@tanstack/react-start";
+import { currentViewer } from "#/lib/viewer.server";
+import * as schema from "#/db/schema";
+import { eq, inArray } from "drizzle-orm";
+import { componentUi } from "#/generated/component";
 import { Uptime } from "#/custom/sections/Uptime";
+import { incidentUi } from "#/generated/incident";
+import { maintenanceUi } from "#/generated/maintenance";
 import { app } from "#/generated/app";
+
+/** What the page shows of its records: each section's own rows and no more, as the viewer may read them. */
+const getHomeRows = createServerFn().handler(async () => {
+  const viewer = await currentViewer();
+  return {
+    "services": await componentData.list(viewer, undefined, 6),
+    "open": await incidentData.list(viewer, inArray(schema.incidents.status, ["investigating","identified","monitoring"]), 6),
+    "recent": await incidentData.list(viewer, eq(schema.incidents.status, "resolved"), 5),
+    "planned": await maintenanceData.list(viewer, undefined, 3),
+  };
+});
 
 export const Route = createFileRoute("/")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["home"], context.viewer, location.href),
   head: () => pageHead("home"),
-  loader: async () => {
-    const components = (await listComponents()).rows;
-    const incidents = (await listIncidents()).rows;
-    const maintenances = (await listMaintenances()).rows;
-    return { "services": components.slice(0, 6), "open": incidents.filter((row) => ["investigating","identified","monitoring"].includes(row.status)).slice(0, 6), "recent": incidents.filter((row) => row.status === "resolved").slice(0, 5), "planned": maintenances.slice(0, 3) };
-  },
+  loader: () => getHomeRows(),
   component: HomePage,
 });
 
@@ -137568,7 +137641,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/incidents/index.tsx": "f27a0c49 generated",
   "src/routes/incidents/new.tsx": "a9f07576 generated",
   "src/routes/incoming/chatCommand.ts": "07df9545 generated",
-  "src/routes/index.tsx": "d3ea4725 generated",
+  "src/routes/index.tsx": "969ac070 generated",
   "src/routes/maintenance/$id.tsx": "3efcda28 generated",
   "src/routes/maintenance/index.tsx": "cdc5bb4e generated",
   "src/routes/maintenance/new.tsx": "569f7977 generated",
@@ -153845,10 +153918,10 @@ export const appointmentData = {
   },
 
 
-  /** How many appointments the viewer may read, for a data page's overview; none to read: null. */
-  count(viewer: Viewer | null): number | null {
+  /** How many appointments the viewer may read, narrowed by \`where\`; none to read: null. */
+  count(viewer: Viewer | null, where?: SQL): number | null {
     if (readScope(appointmentAccess.read, viewer) === "none") return null;
-    return db.select({ n: count() }).from(schema.appointments).where(appointmentData.readable(viewer)).get()?.n ?? 0;
+    return db.select({ n: count() }).from(schema.appointments).where(and(appointmentData.readable(viewer), where)).get()?.n ?? 0;
   },
 
   /**
@@ -156720,10 +156793,10 @@ export const benchData = {
   },
 
 
-  /** How many benches the viewer may read, for a data page's overview; none to read: null. */
-  count(viewer: Viewer | null): number | null {
+  /** How many benches the viewer may read, narrowed by \`where\`; none to read: null. */
+  count(viewer: Viewer | null, where?: SQL): number | null {
     if (readScope(benchAccess.read, viewer) === "none") return null;
-    return db.select({ n: count() }).from(schema.benches).where(benchData.readable(viewer)).get()?.n ?? 0;
+    return db.select({ n: count() }).from(schema.benches).where(and(benchData.readable(viewer), where)).get()?.n ?? 0;
   },
 
   async get(viewer: Viewer | null, id: number) {
@@ -157581,10 +157654,10 @@ export const benchMaintenanceData = {
   },
 
 
-  /** How many bench maintenances the viewer may read, for a data page's overview; none to read: null. */
-  count(viewer: Viewer | null): number | null {
+  /** How many bench maintenances the viewer may read, narrowed by \`where\`; none to read: null. */
+  count(viewer: Viewer | null, where?: SQL): number | null {
     if (readScope(benchMaintenanceAccess.read, viewer) === "none") return null;
-    return db.select({ n: count() }).from(schema.benchMaintenances).where(benchMaintenanceData.readable(viewer)).get()?.n ?? 0;
+    return db.select({ n: count() }).from(schema.benchMaintenances).where(and(benchMaintenanceData.readable(viewer), where)).get()?.n ?? 0;
   },
 
   async get(viewer: Viewer | null, id: number) {
@@ -158451,10 +158524,10 @@ export const bookingData = {
   },
 
 
-  /** How many bookings the viewer may read, for a data page's overview; none to read: null. */
-  count(viewer: Viewer | null): number | null {
+  /** How many bookings the viewer may read, narrowed by \`where\`; none to read: null. */
+  count(viewer: Viewer | null, where?: SQL): number | null {
     if (readScope(bookingAccess.read, viewer) === "none") return null;
-    return db.select({ n: count() }).from(schema.bookings).where(bookingData.readable(viewer)).get()?.n ?? 0;
+    return db.select({ n: count() }).from(schema.bookings).where(and(bookingData.readable(viewer), where)).get()?.n ?? 0;
   },
 
   /** How many of a session's places are taken, and how many it has: numbers only, never whose. */
@@ -161390,10 +161463,10 @@ export const employeeData = {
   },
 
 
-  /** How many employees the viewer may read, for a data page's overview; none to read: null. */
-  count(viewer: Viewer | null): number | null {
+  /** How many employees the viewer may read, narrowed by \`where\`; none to read: null. */
+  count(viewer: Viewer | null, where?: SQL): number | null {
     if (readScope(employeeAccess.read, viewer) === "none") return null;
-    return db.select({ n: count() }).from(schema.employees).where(employeeData.readable(viewer)).get()?.n ?? 0;
+    return db.select({ n: count() }).from(schema.employees).where(and(employeeData.readable(viewer), where)).get()?.n ?? 0;
   },
 
   async get(viewer: Viewer | null, id: number) {
@@ -162406,10 +162479,10 @@ export const guideData = {
   },
 
 
-  /** How many guides the viewer may read, for a data page's overview; none to read: null. */
-  count(viewer: Viewer | null): number | null {
+  /** How many guides the viewer may read, narrowed by \`where\`; none to read: null. */
+  count(viewer: Viewer | null, where?: SQL): number | null {
     if (readScope(guideAccess.read, viewer) === "none") return null;
-    return db.select({ n: count() }).from(schema.guides).where(guideData.readable(viewer)).get()?.n ?? 0;
+    return db.select({ n: count() }).from(schema.guides).where(and(guideData.readable(viewer), where)).get()?.n ?? 0;
   },
 
   async get(viewer: Viewer | null, id: number) {
@@ -163677,10 +163750,10 @@ export const kitLineData = {
   },
 
 
-  /** How many kit lines the viewer may read, for a data page's overview; none to read: null. */
-  count(viewer: Viewer | null): number | null {
+  /** How many kit lines the viewer may read, narrowed by \`where\`; none to read: null. */
+  count(viewer: Viewer | null, where?: SQL): number | null {
     if (readScope(kitLineAccess.read, viewer) === "none") return null;
-    return db.select({ n: count() }).from(schema.kitLines).where(kitLineData.readable(viewer)).get()?.n ?? 0;
+    return db.select({ n: count() }).from(schema.kitLines).where(and(kitLineData.readable(viewer), where)).get()?.n ?? 0;
   },
 
   async get(viewer: Viewer | null, id: number) {
@@ -164634,10 +164707,10 @@ export const kitOrderData = {
   },
 
 
-  /** How many kit orders the viewer may read, for a data page's overview; none to read: null. */
-  count(viewer: Viewer | null): number | null {
+  /** How many kit orders the viewer may read, narrowed by \`where\`; none to read: null. */
+  count(viewer: Viewer | null, where?: SQL): number | null {
     if (readScope(kitOrderAccess.read, viewer) === "none") return null;
-    return db.select({ n: count() }).from(schema.kitOrders).where(kitOrderData.readable(viewer)).get()?.n ?? 0;
+    return db.select({ n: count() }).from(schema.kitOrders).where(and(kitOrderData.readable(viewer), where)).get()?.n ?? 0;
   },
 
   async get(viewer: Viewer | null, id: number) {
@@ -166513,10 +166586,10 @@ export const memberProfileData = {
   },
 
 
-  /** How many member profiles the viewer may read, for a data page's overview; none to read: null. */
-  count(viewer: Viewer | null): number | null {
+  /** How many member profiles the viewer may read, narrowed by \`where\`; none to read: null. */
+  count(viewer: Viewer | null, where?: SQL): number | null {
     if (readScope(memberProfileAccess.read, viewer) === "none") return null;
-    return db.select({ n: count() }).from(schema.memberProfiles).where(memberProfileData.readable(viewer)).get()?.n ?? 0;
+    return db.select({ n: count() }).from(schema.memberProfiles).where(and(memberProfileData.readable(viewer), where)).get()?.n ?? 0;
   },
 
   async get(viewer: Viewer | null, id: number) {
@@ -167308,10 +167381,10 @@ export const messageData = {
   },
 
 
-  /** How many messages the viewer may read, for a data page's overview; none to read: null. */
-  count(viewer: Viewer | null): number | null {
+  /** How many messages the viewer may read, narrowed by \`where\`; none to read: null. */
+  count(viewer: Viewer | null, where?: SQL): number | null {
     if (readScope(messageAccess.read, viewer) === "none") return null;
-    return db.select({ n: count() }).from(schema.messages).where(messageData.readable(viewer)).get()?.n ?? 0;
+    return db.select({ n: count() }).from(schema.messages).where(and(messageData.readable(viewer), where)).get()?.n ?? 0;
   },
 
   async get(viewer: Viewer | null, id: number) {
@@ -168845,10 +168918,10 @@ export const repairData = {
   },
 
 
-  /** How many repairs the viewer may read, for a data page's overview; none to read: null. */
-  count(viewer: Viewer | null): number | null {
+  /** How many repairs the viewer may read, narrowed by \`where\`; none to read: null. */
+  count(viewer: Viewer | null, where?: SQL): number | null {
     if (readScope(repairAccess.read, viewer) === "none") return null;
-    return db.select({ n: count() }).from(schema.repairs).where(repairData.readable(viewer)).get()?.n ?? 0;
+    return db.select({ n: count() }).from(schema.repairs).where(and(repairData.readable(viewer), where)).get()?.n ?? 0;
   },
 
   async get(viewer: Viewer | null, id: number) {
@@ -169916,10 +169989,10 @@ export const repairKitData = {
   },
 
 
-  /** How many repair kits the viewer may read, for a data page's overview; none to read: null. */
-  count(viewer: Viewer | null): number | null {
+  /** How many repair kits the viewer may read, narrowed by \`where\`; none to read: null. */
+  count(viewer: Viewer | null, where?: SQL): number | null {
     if (readScope(repairKitAccess.read, viewer) === "none") return null;
-    return db.select({ n: count() }).from(schema.repairKits).where(repairKitData.readable(viewer)).get()?.n ?? 0;
+    return db.select({ n: count() }).from(schema.repairKits).where(and(repairKitData.readable(viewer), where)).get()?.n ?? 0;
   },
 
   async get(viewer: Viewer | null, id: number) {
@@ -170692,10 +170765,10 @@ export const repairUpdateData = {
   },
 
 
-  /** How many repair updates the viewer may read, for a data page's overview; none to read: null. */
-  count(viewer: Viewer | null): number | null {
+  /** How many repair updates the viewer may read, narrowed by \`where\`; none to read: null. */
+  count(viewer: Viewer | null, where?: SQL): number | null {
     if (readScope(repairUpdateAccess.read, viewer) === "none") return null;
-    return db.select({ n: count() }).from(schema.repairUpdates).where(repairUpdateData.readable(viewer)).get()?.n ?? 0;
+    return db.select({ n: count() }).from(schema.repairUpdates).where(and(repairUpdateData.readable(viewer), where)).get()?.n ?? 0;
   },
 
   async get(viewer: Viewer | null, id: number) {
@@ -171918,10 +171991,10 @@ export const sessionData = {
   },
 
 
-  /** How many sessions the viewer may read, for a data page's overview; none to read: null. */
-  count(viewer: Viewer | null): number | null {
+  /** How many sessions the viewer may read, narrowed by \`where\`; none to read: null. */
+  count(viewer: Viewer | null, where?: SQL): number | null {
     if (readScope(sessionAccess.read, viewer) === "none") return null;
-    return db.select({ n: count() }).from(schema.sessions).where(sessionData.readable(viewer)).get()?.n ?? 0;
+    return db.select({ n: count() }).from(schema.sessions).where(and(sessionData.readable(viewer), where)).get()?.n ?? 0;
   },
 
   async get(viewer: Viewer | null, id: number) {
@@ -179548,21 +179621,31 @@ import { forgetAsked } from "#/kit/Ask";
 import { LandingLayout, Hero, RecordCards, Contact, CallToAction } from "#/kit/Landing";
 import { w } from "#/kit/words";
 import { site } from "#/generated/site";
-import { listSessions, sessionUi } from "#/generated/session";
+import { sessionData } from "#/generated/session.server";
+import { createServerFn } from "@tanstack/react-start";
+import { currentViewer } from "#/lib/viewer.server";
+import * as schema from "#/db/schema";
+import { eq } from "drizzle-orm";
 import { Calendar, Users } from "lucide-react";
 import { sessionName } from "#/generated/session.name";
+import { sessionUi } from "#/generated/session";
 import { createMessage, messageUi } from "#/generated/message";
 import { messageSchema } from "#/generated/message.schema";
 import { app } from "#/generated/app";
 import { ModelForm } from "#/kit/ModelForm";
 
+/** What the page shows of its records: each section's own rows and no more, as the viewer may read them. */
+const getHomeRows = createServerFn().handler(async () => {
+  const viewer = await currentViewer();
+  return {
+    "nextClasses": await sessionData.list(viewer, eq(schema.sessions.listed, true), 3),
+  };
+});
+
 export const Route = createFileRoute("/")({
   beforeLoad: ({ context, location }) => guardPage(pageAccess["home"], context.viewer, location.href),
   head: () => pageHead("home"),
-  loader: async () => {
-    const sessions = (await listSessions()).rows;
-    return { "nextClasses": sessions.filter((row) => row.listed === true).slice(0, 3) };
-  },
+  loader: () => getHomeRows(),
   component: HomePage,
 });
 
@@ -187752,36 +187835,36 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/appointment.import.ts": "f0eeac85 generated",
   "src/generated/appointment.name.ts": "c4618f7a generated",
   "src/generated/appointment.schema.ts": "8064c91e generated",
-  "src/generated/appointment.server.ts": "301b7399 generated",
+  "src/generated/appointment.server.ts": "053fbe2c generated",
   "src/generated/appointment.ts": "24448fe6 generated",
   "src/generated/ask.server.ts": "b5854abc generated",
   "src/generated/bench-maintenance.import.server.ts": "45142018 generated",
   "src/generated/bench-maintenance.import.ts": "50d7fa84 generated",
   "src/generated/bench-maintenance.schema.ts": "a44415b1 generated",
-  "src/generated/bench-maintenance.server.ts": "e9904325 generated",
+  "src/generated/bench-maintenance.server.ts": "f256cbe0 generated",
   "src/generated/bench-maintenance.ts": "29f6834b generated",
   "src/generated/bench.import.server.ts": "9b4f9da3 generated",
   "src/generated/bench.import.ts": "d8e94cd2 generated",
   "src/generated/bench.schema.ts": "11632ca7 generated",
-  "src/generated/bench.server.ts": "629663e7 generated",
+  "src/generated/bench.server.ts": "25405d8e generated",
   "src/generated/bench.ts": "8bc1d6ba generated",
   "src/generated/booking.import.server.ts": "470b652d generated",
   "src/generated/booking.import.ts": "14147db7 generated",
   "src/generated/booking.name.ts": "aba5786c generated",
   "src/generated/booking.schema.ts": "0560a9bc generated",
-  "src/generated/booking.server.ts": "12dc9537 generated",
+  "src/generated/booking.server.ts": "e65daa90 generated",
   "src/generated/booking.ts": "eb65b6e9 generated",
   "src/generated/custom.ts": "5801b2b0 generated",
   "src/generated/dev-door.server.ts": "aecb18cf generated",
   "src/generated/employee.import.server.ts": "c62aa810 generated",
   "src/generated/employee.import.ts": "ed2d2356 generated",
   "src/generated/employee.schema.ts": "5b8c9b58 generated",
-  "src/generated/employee.server.ts": "fa92a705 generated",
+  "src/generated/employee.server.ts": "0f0c3f8c generated",
   "src/generated/employee.ts": "e8c4871a generated",
   "src/generated/guide.import.server.ts": "13cccaa7 generated",
   "src/generated/guide.import.ts": "8a3c3d34 generated",
   "src/generated/guide.schema.ts": "c89a58fa generated",
-  "src/generated/guide.server.ts": "b5a05bdc generated",
+  "src/generated/guide.server.ts": "4c205aab generated",
   "src/generated/guide.ts": "8a7d0f89 generated",
   "src/generated/hooks.ts": "2240eab8 generated",
   "src/generated/icons.png.ts": "a385cb28 generated",
@@ -187791,7 +187874,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/kit-line.formulas.ts": "652cdb0f generated",
   "src/generated/kit-line.name.ts": "238ba9f3 generated",
   "src/generated/kit-line.schema.ts": "16bd5dd1 generated",
-  "src/generated/kit-line.server.ts": "0391a565 generated",
+  "src/generated/kit-line.server.ts": "fff66906 generated",
   "src/generated/kit-line.ts": "4c5ad6cb generated",
   "src/generated/kit-order.document.server.ts": "78223889 generated",
   "src/generated/kit-order.formulas.ts": "faad7a2a generated",
@@ -187799,16 +187882,16 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/kit-order.import.ts": "e4ef0d37 generated",
   "src/generated/kit-order.name.ts": "d45391fb generated",
   "src/generated/kit-order.schema.ts": "ecc421eb generated",
-  "src/generated/kit-order.server.ts": "35ee1101 generated",
+  "src/generated/kit-order.server.ts": "914e494a generated",
   "src/generated/kit-order.ts": "fc014def generated",
   "src/generated/mcp.server.ts": "f593c242 generated",
   "src/generated/member-profile.schema.ts": "38da26ba generated",
-  "src/generated/member-profile.server.ts": "523198b9 generated",
+  "src/generated/member-profile.server.ts": "9e9e6f02 generated",
   "src/generated/member-profile.ts": "08c18b5a generated",
   "src/generated/message.import.server.ts": "0f94b4e0 generated",
   "src/generated/message.import.ts": "ed18e31f generated",
   "src/generated/message.schema.ts": "18dbd80b generated",
-  "src/generated/message.server.ts": "a36c7f70 generated",
+  "src/generated/message.server.ts": "4e3d0289 generated",
   "src/generated/message.ts": "3c91061e generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "f8c39f42 generated",
@@ -187821,10 +187904,10 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/repair-kit.import.server.ts": "c298f587 generated",
   "src/generated/repair-kit.import.ts": "9f7c34d8 generated",
   "src/generated/repair-kit.schema.ts": "30ae4452 generated",
-  "src/generated/repair-kit.server.ts": "eb6e392c generated",
+  "src/generated/repair-kit.server.ts": "f32233c3 generated",
   "src/generated/repair-kit.ts": "a5d477bd generated",
   "src/generated/repair-update.schema.ts": "187a6312 generated",
-  "src/generated/repair-update.server.ts": "1d958234 generated",
+  "src/generated/repair-update.server.ts": "bcca948b generated",
   "src/generated/repair-update.ts": "cd264125 generated",
   "src/generated/repair.document.server.ts": "0586d523 generated",
   "src/generated/repair.formulas.ts": "49bbd193 generated",
@@ -187832,7 +187915,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/repair.import.ts": "919aeb91 generated",
   "src/generated/repair.name.ts": "ef1376a9 generated",
   "src/generated/repair.schema.ts": "9dc40a82 generated",
-  "src/generated/repair.server.ts": "1ae03aa5 generated",
+  "src/generated/repair.server.ts": "6387b3e6 generated",
   "src/generated/repair.ts": "af5d5b81 generated",
   "src/generated/review.server.ts": "0b14deb2 generated",
   "src/generated/review.ts": "52d4fb9b generated",
@@ -187841,7 +187924,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/session.import.ts": "32d6ec90 generated",
   "src/generated/session.name.ts": "c02548a0 generated",
   "src/generated/session.schema.ts": "c5ae6d8a generated",
-  "src/generated/session.server.ts": "54f6a48f generated",
+  "src/generated/session.server.ts": "f1d0b95e generated",
   "src/generated/session.ts": "f31462ee generated",
   "src/generated/site.ts": "e02a0cbe generated",
   "src/generated/timers.server.ts": "87549336 generated",
@@ -188046,7 +188129,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
   "src/routes/incoming/partnerEnquiry.ts": "fe665dab generated",
   "src/routes/incoming/payments-fake.ts": "517bba58 generated",
-  "src/routes/index.tsx": "04b01fde generated",
+  "src/routes/index.tsx": "49725722 generated",
   "src/routes/kit-orders/$id.tsx": "fe48e651 generated",
   "src/routes/kit-orders/$id_.document.tsx": "68294d80 generated",
   "src/routes/kit-orders/index.tsx": "692fef23 generated",

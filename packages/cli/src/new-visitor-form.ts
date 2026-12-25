@@ -20,8 +20,10 @@ import {
 type Files = Record<string, string>;
 type Steps = Parameters<typeof applyOperations>[1];
 
-/** A record a visitor could write: where to answer them, room for words, and nobody to pick. */
-function isMessage({ fields }: ModelIR): boolean {
+/** A record a visitor could write: where to answer them, room for words, nobody to pick, and nobody's own. */
+function isMessage({ fields, ownedBy }: ModelIR): boolean {
+  // One that belongs to somebody would have no owner, or whoever the visitor named.
+  if (ownedBy) return false;
   const filled = fields.filter((f) => !f.byApp && !f.formula);
   const has = (...types: string[]) =>
     filled.some((f) => f.type.kind === "scalar" && types.includes(f.type.name));

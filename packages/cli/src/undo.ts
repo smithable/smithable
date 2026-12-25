@@ -51,7 +51,8 @@ import { projectRevision } from "./project-revision.js";
 import { mayBeAnother, undoneNames } from "./recorded-steps.js";
 import { reopenScratchForCleanup, scratchDir, sealScratch, treeText } from "./secrets.js";
 import { changeTree, copyCoderPackages, removeTree } from "./tree-files.js";
-import { carriesMigration, takenBack, undoMigration } from "./undo-forward.js";
+import { nothingBack, revertedPictures } from "./undo-files.js";
+import { carriesMigration, heldBeyond, takenBack, undoMigration } from "./undo-forward.js";
 import { undoLookFields } from "./undo-look-fields.js";
 import { installing } from "./vite-cache.js";
 
@@ -314,6 +315,28 @@ async function undoChangeLocked(
     return 1;
   }
   const files = reverted.files;
+  // The pictures an earlier style placed are in the sample records too, which no file holds.
+  if (target.op === "setPictureStyle") {
+    io.err(
+      `Cannot undo "${target.subject}": the sample records would keep its pictures. Choose the picture style you want again instead.\n`,
+    );
+    return 1;
+  }
+  const now = managedOnDisk(dir);
+  const texts = Object.values({ ...now, ...files }).filter((text) => text !== null);
+  const pictures = revertedPictures(dir, target.sha, texts);
+  if ("conflict" in pictures) {
+    io.err(
+      `Cannot undo "${target.subject}": a later change replaced the same picture (${pictures.conflict}). Undo that one first.\n`,
+    );
+    return 1;
+  }
+  const same = Object.entries(files).every(([path, text]) => (now[path] ?? null) === text);
+  if (same && !pictures.files.length && !flags.lookRevision) {
+    io.err(`Cannot undo "${target.subject}": ${nothingBack(dir, target)}\n`);
+    return 1;
+  }
+  for (const { path, bytes } of pictures.files) if (!bytes) files[path] = null;
   if (forward && target.lost)
     io.out(
       "The values deleted when this version was applied do not come back: the copy of the database from before it is gone.\n",
@@ -333,10 +356,10 @@ async function undoChangeLocked(
   const kept = keptAfter(dir, files, target.sha);
   if (kept !== undefined) files[SPEC_FILES.kept] = kept;
   const spec = files["smithable.yml"];
-  const { effects, lost } = recordsAfter(dir, target.sha, spec);
+  const { effects, lost, asks } = recordsAfter(dir, target.sha, spec);
   if (flags.check) {
     io.out(
-      `Safe to undo "${target.subject}".${lost.length ? ` It deletes the ${lost.join(", ")} ${lost.length === 1 ? "column" : "columns"} and the values in ${lost.length === 1 ? "it" : "them"}, so it asks first.` : ""}\n`,
+      `Safe to undo "${target.subject}".${lost.length ? ` It deletes the ${lost.join(", ")} ${lost.length === 1 ? "column" : "columns"} and the values in ${lost.length === 1 ? "it" : "them"}, so it asks first.` : ""}${asks.length ? ` It asks first: ${asks.map((a) => a.says).join(" Also ")}` : ""}\n`,
     );
     return 0;
   }
@@ -347,12 +370,17 @@ async function undoChangeLocked(
       files,
       effects,
       lost,
+      asks,
       subject: `Revert "smithable: ${target.subject}"`,
       body: `This reverts commit ${target.sha}.`,
       description: `Undid: ${target.subject}`,
       recorded: { op: "undo", args: { change: target.sha } },
     },
-    { yes: flags.yes === true, ...(flags.outcome ? { outcome: flags.outcome } : {}) },
+    {
+      yes: flags.yes === true,
+      files: pictures.files.flatMap(({ path, bytes }) => (bytes ? [{ path, bytes }] : [])),
+      ...(flags.outcome ? { outcome: flags.outcome } : {}),
+    },
     run,
   );
 }
@@ -453,8 +481,8 @@ function recordsAfter(
   dir: string,
   sha: string,
   text: string | null | undefined,
-): ReturnType<typeof takenBack> {
-  const none = { effects: [], lost: [] };
+): ReturnType<typeof takenBack> & Pick<ReturnType<typeof heldBeyond>, "asks"> {
+  const none = { effects: [], lost: [], asks: [] };
   if (text === undefined || text === null) return none;
   const plugins = loadPlugins(dir);
   const now = validateSpec(
@@ -462,7 +490,10 @@ function recordsAfter(
     { plugins },
   ).ir;
   const then = validateSpec({ path: "smithable.yml", text }, { plugins }).ir;
-  return now && then ? takenBack(dir, sha, now, then) : none;
+  if (!now || !then) return none;
+  const taken = takenBack(dir, sha, now, then);
+  const held = heldBeyond(dir, now, then, taken.effects);
+  return { effects: [...taken.effects, ...held.effects], lost: taken.lost, asks: held.asks };
 }
 
 /**

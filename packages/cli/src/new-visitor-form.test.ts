@@ -1,5 +1,5 @@
 import { A_FORM, describedWith, unkeptPromises, visitorsQuestion } from "@smithable/ai";
-import { validateAuth, validateContent, validateSpec } from "@smithable/core";
+import { modelAccess, validateAuth, validateContent, validateSpec } from "@smithable/core";
 import { expect, test } from "vitest";
 import { formAsAnswered } from "./new-visitor-form.js";
 
@@ -156,6 +156,42 @@ test("no record that fits, or more than one, opens nothing", () => {
     expect(unkeptPromises(files, said(SEND)).map((u) => u.what)).toContain(A_FORM);
     expect(formAsAnswered(files, said(SEND))).toEqual({ files });
   }
+});
+
+test("a record that belongs to somebody is no visitor's, whichever field says whose it is", () => {
+  const owned = (field: string, enquiry?: string) => {
+    const files = draft({ enquiry });
+    files["smithable.yml"] = files["smithable.yml"].replace(
+      "  Enquiry:\n",
+      `  Enquiry:\n    ownedBy: ${field}\n`,
+    );
+    return files;
+  };
+  // The person signed in, and whoever signs in with the address.
+  for (const files of [owned("keeper", "      keeper: User\n"), owned("email")]) {
+    expect(read(files).ir.models.find((m) => m.name === "Enquiry")?.ownedBy).toBeDefined();
+    expect(unkeptPromises(files, said(SEND)).map((u) => u.what)).toContain(A_FORM);
+    expect(formAsAnswered(files, said(SEND))).toEqual({ files });
+  }
+});
+
+test("where people see only their own records, what a visitor sends is the administrators' to read", () => {
+  const before = draft();
+  before["smithable.auth.yml"] = before["smithable.auth.yml"].replace(
+    "defaultAccess: shared",
+    "defaultAccess: private",
+  );
+  const { files, assumption } = formAsAnswered(before, said(SEND));
+  expect(assumption).toBeDefined();
+  const { ir, auth, codes } = read(files);
+  expect(auth.public).toMatchObject({ create: ["Enquiry"], read: [] });
+  const enquiry = ir.models.find((m) => m.name === "Enquiry");
+  expect(enquiry && modelAccess(enquiry, auth).read).toEqual({
+    public: false,
+    roles: ["admin"],
+    owner: true,
+  });
+  expect(codes).not.toContain("public-create-unseen");
 });
 
 test("a reference that may stay empty gives way to the form", () => {

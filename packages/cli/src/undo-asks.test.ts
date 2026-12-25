@@ -1,0 +1,175 @@
+// Undoing an earlier change asks about the values the records hold, as the change itself does going
+// forward: a choice in use that goes, and a type that goes back.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { columnOf } from "@smithable/adapter-tanstack";
+import { beforeEach, expect, test, vi } from "vitest";
+import { databasePath } from "./database.js";
+import { generate } from "./generate.js";
+import { ensureRepository, git } from "./git.js";
+import { runOperation } from "./op.js";
+import { tempDir } from "./test-dir.js";
+import { captureIo } from "./test-io.js";
+import { undoChange } from "./undo.js";
+import { specAt, takenBack } from "./undo-forward.js";
+
+vi.mock("./generate.js", async (actual) => ({
+  ...(await actual<typeof import("./generate.js")>()),
+  generate: vi.fn(async () => 0),
+}));
+beforeEach(() => vi.mocked(generate).mockClear());
+
+const spec = (level = "low | mid") => `smithable: 0.1
+app: { name: Shop }
+models:
+  Customer:
+    fields:
+      name: string!
+      score: int
+      level: ${level}
+pages:
+  customers: { crud: Customer }
+`;
+const AUTH = "smithableAuth: 0.1\nsignIn: none\n";
+
+/** A project whose database has these customers, in the table of `model`. */
+function project({ level = "low | mid", auth = AUTH } = {}): string {
+  const dir = tempDir("smithable-undo-asks-");
+  writeFileSync(join(dir, "smithable.yml"), spec(level));
+  writeFileSync(join(dir, "smithable.auth.yml"), auth);
+  writeFileSync(join(dir, ".gitignore"), "data/\n");
+  ensureRepository(dir);
+  return dir;
+}
+function records(dir: string, rows: [string, string | number, string][], model = "Customer") {
+  const path = databasePath(dir);
+  mkdirSync(dirname(path), { recursive: true });
+  const db = new DatabaseSync(path);
+  const { table } = columnOf(model, "id");
+  db.exec(`CREATE TABLE "${table}" (id INTEGER PRIMARY KEY, name TEXT, score, level TEXT)`);
+  const add = db.prepare(`INSERT INTO "${table}" (name, score, level) VALUES (?, ?, ?)`);
+  for (const row of rows) add.run(...row);
+  db.close();
+}
+/** Makes a change by its operation, and gives its commit. */
+async function op(dir: string, name: string, args: Record<string, unknown>): Promise<string> {
+  const io = captureIo();
+  expect(await runOperation(dir, io, name, args, { yes: true }), io.stderr).toBe(0);
+  return git(dir, ["rev-parse", "HEAD"]).out;
+}
+const later = (dir: string) => op(dir, "editSpec", { path: ["app", "name"], value: "Store" });
+/** What the undo tells the migration to do with the records' values. */
+const migrated = () => vi.mocked(generate).mock.calls.at(-1)?.[2]?.migration?.values;
+const type = (field: string, to: string) => ({ model: "Customer", field, type: to });
+
+test.each([
+  ["may be empty", "default: none", "is left empty", ""],
+  ["has a default", "default: mid", 'gets "mid"', "mid"],
+  ["is required without one", "default: none, required: true", 'gets "low"', "low"],
+])("a choice in use goes only after a yes, where the field %s", async (_, rest, says, to) => {
+  const dir = project({ level: `{ type: low | mid, ${rest} }` });
+  const change = await op(dir, "editSpec", {
+    path: ["models", "Customer", "fields", "level", "type"],
+    value: "low | mid | top",
+  });
+  await later(dir);
+  records(dir, [
+    ["Ada", 7, "top"],
+    ["Bo", 8, "low"],
+  ]);
+  const question = `this takes the choice "top" out of Customer.level; 1 record holds it and ${says}.`;
+  const check = captureIo();
+  expect(await undoChange(dir, check, change, { check: true })).toBe(0);
+  expect(check.stdout).toContain(question);
+  const text = readFileSync(join(dir, "smithable.yml"), "utf8");
+  const asked = captureIo();
+  expect(await undoChange(dir, asked, change)).toBe(1);
+  expect(asked.stderr).toContain(question);
+  expect(asked.stderr).toContain("--yes");
+  expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toBe(text);
+
+  const io = captureIo();
+  expect(await undoChange(dir, io, change, { yes: true }), io.stderr).toBe(0);
+  expect(readFileSync(join(dir, "smithable.yml"), "utf8")).not.toContain("top");
+  expect(migrated()).toEqual([{ model: "Customer", field: "level", from: "top", to }]);
+});
+
+test("a type goes back only after a yes, with the number of values", async () => {
+  const dir = project();
+  const change = await op(dir, "changeField", type("score", "string"));
+  await later(dir);
+  records(dir, [
+    ["Ada", "not a number", "low"],
+    ["Bo", "8", "low"],
+  ]);
+  const asked = captureIo();
+  expect(await undoChange(dir, asked, change)).toBe(1);
+  expect(asked.stderr).toContain(
+    "this converts Customer.score to a different type; values that do not fit are lost (2 of 2 customers have a value for it).",
+  );
+  const io = captureIo();
+  expect(await undoChange(dir, io, change, { yes: true }), io.stderr).toBe(0);
+  expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toContain("score: int");
+});
+
+test("nothing is asked when no record holds what goes", async () => {
+  const dir = project();
+  const change = await op(dir, "changeField", type("level", "low | mid | top"));
+  await later(dir);
+  records(dir, [["Ada", 7, "low"]]);
+  const io = captureIo();
+  expect(await undoChange(dir, io, change), io.stderr).toBe(0);
+  expect(migrated()).toEqual([]);
+});
+
+test("a value is found under the names of today, and changed under those it goes back to", async () => {
+  const dir = project();
+  const change = await op(dir, "batch", {
+    operations: [
+      { op: "renameModel", args: { from: "Customer", to: "Client" } },
+      { op: "renameField", args: { model: "Client", from: "level", to: "grade" } },
+      {
+        op: "changeField",
+        args: { model: "Client", field: "grade", type: "low | mid | top" },
+      },
+    ],
+  });
+  await later(dir);
+  records(dir, [["Ada", 7, "top"]], "Client");
+  const db = new DatabaseSync(databasePath(dir));
+  db.exec("ALTER TABLE clients RENAME COLUMN level TO grade");
+  db.close();
+  const asked = captureIo();
+  expect(await undoChange(dir, asked, change)).toBe(1);
+  expect(asked.stderr).toContain('this takes the choice "top" out of Client.grade; 1 record');
+  await undoChange(dir, captureIo(), change, { yes: true });
+  expect(migrated()).toEqual([{ model: "Customer", field: "level", from: "top", to: "low" }]);
+});
+
+test("a name that goes back to one of the app's own columns takes no column with it", () => {
+  const signIn = "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: private\n";
+  for (const auth of [signIn, AUTH]) {
+    // An app from before such a name was refused (core's names.ts), and the rename that mended it.
+    const dir = project({ auth });
+    const path = join(dir, "smithable.yml");
+    const commit = (field: string, message: string) => {
+      writeFileSync(path, spec().replace("score:", `${field}:`));
+      git(dir, ["add", "-A"]);
+      git(dir, ["commit", "-q", "-m", message]);
+      return git(dir, ["rev-parse", "HEAD"]).out;
+    };
+    commit("ownerId", "Before");
+    const args = { model: "Customer", from: "ownerId", to: "score" };
+    const sha = commit(
+      "score",
+      `smithable: Rename\n\nSmithable-Op: ${JSON.stringify({ op: "renameField", args })}`,
+    );
+    const [today, after] = [specAt(dir, sha), specAt(dir, `${sha}^`)];
+    if (!today || !after) throw new Error("the spec was not read");
+    const { effects, lost } = takenBack(dir, sha, today, after);
+    if (auth === signIn)
+      expect({ effects, lost }).toEqual({ effects: [], lost: ["Customer.score"] });
+    else expect(effects).toMatchObject([{ kind: "rename-field", from: "score", to: "ownerId" }]);
+  }
+});

@@ -87,6 +87,7 @@ export function Preview({
   version,
   quiet,
   onQuietReady,
+  onStuck,
   updating,
   checkingRuntime,
   runtimeProgress,
@@ -108,6 +109,8 @@ export function Preview({
   /** Keep already has its own waiting state, and the frame on screen has the tried theme. */
   quiet?: boolean;
   onQuietReady?: () => void;
+  /** The preview did not come after its tries (true), or came after all (false). */
+  onStuck?: (stuck: boolean) => void;
   /** A change went through and the preview is about to reload with it. */
   updating?: boolean;
   checkingRuntime?: boolean;
@@ -231,7 +234,8 @@ export function Preview({
       const until = Date.now() + 180_000;
       for (let wait = 250; !stopped; wait = Math.min(wait * 2, 4000)) {
         if (await answers()) return stopped || setAnswer({ key: frameKey, server: "up" });
-        if (Date.now() > until) return stopped || setAnswer({ key: frameKey, server: "down" });
+        // Said to be down, it is still asked: a server that comes back is shown by itself.
+        if (Date.now() > until && !stopped) setAnswer({ key: frameKey, server: "down" });
         await new Promise((r) => setTimeout(r, wait));
       }
     })();
@@ -245,6 +249,12 @@ export function Preview({
   // Error pages in a row: a request that arrived while the server rebuilt after a change gets
   // a 500 page, which answers but has no editor; it is loaded again, a few times.
   const errors = useRef(0);
+  // The page's editor spoke, if only to say that the app failed: then its script did start.
+  const spoke = useRef(false);
+  // A page whose script has not started after the tries (its route file answered 500 for longer,
+  // T5409) is said, and loaded again after longer and longer: on a busy machine it may only be slow,
+  // and starting the preview again would throw away what it has compiled.
+  const [silent, setSilent] = useState(false);
   // A page without its stylesheet is loaded again first: one asked for while the server was
   // still rebuilding the theme's CSS has it the second time (T1164: restarting at once took the
   // hosted preview away for seconds on every theme change). A second page without it starts the
@@ -268,16 +278,35 @@ export function Preview({
       if (isPreviewMessage(e) && e.data.type === "ready") {
         ready.current = true;
         errors.current = 0;
+        setSilent(false);
+        onStuck?.(false);
       }
+      if (isPreviewMessage(e) && (e.data.type === "ready" || e.data.type === "errored"))
+        spoke.current = true;
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, []);
+  }, [onStuck]);
+  useEffect(() => {
+    if (server === "down") onStuck?.(true);
+  }, [server, onStuck]);
   const loaded = () => {
     ready.current = false;
+    // Only for the frame that loaded: one made since has its own.
+    const still = () => !ready.current && now.current.frameKey === frameKey;
+    const again = () => {
+      spoke.current = false;
+      setAttempt((n) => n + 1);
+    };
     setTimeout(async () => {
-      if (ready.current) return;
-      if (!(await answers()) || errors.current++ < 3) setAttempt((n) => n + 1);
+      if (!still()) return;
+      if (!(await answers()) || errors.current++ < 3) return again();
+      if (!still()) return;
+      onStuck?.(true);
+      // The app's own failure is on the page, which tries again by itself.
+      if (spoke.current) return;
+      setSilent(true);
+      setTimeout(() => still() && again(), Math.min(15_000 * 2 ** (errors.current - 3), 240_000));
     }, 8000);
   };
   useEffect(() => {
@@ -749,6 +778,21 @@ export function Preview({
                   className={cx("absolute inset-0 h-full w-full border-0", stale && "opacity-0")}
                 />
               )}
+              {silent && server === "up" && (
+                <div
+                  role="status"
+                  data-preview-silent
+                  className="absolute inset-x-0 bottom-0 grid place-items-center border-t border-line bg-panel p-4 text-sm"
+                >
+                  <Stuck
+                    said="The preview's page has not started yet. Studio keeps trying."
+                    retry={() => {
+                      errors.current = 0;
+                      setAttempt((n) => n + 1);
+                    }}
+                  />
+                </div>
+              )}
               {(runtimeProgress || checkingRuntime || (stale && !quietlyReplacing)) && (
                 <p
                   role="status"
@@ -1097,7 +1141,13 @@ async function answers(): Promise<boolean> {
  * The preview did not answer within the wait: what Studio knows (its last log lines), starting
  * it again, and a report of it, offered as for a change that failed.
  */
-function Stuck({ retry }: { retry: () => void }) {
+function Stuck({
+  retry,
+  said = "The preview is not answering.",
+}: {
+  retry: () => void;
+  said?: string;
+}) {
   const [stuck, setStuck] = useState<{ log: string[]; report?: "offer" }>();
   const [reporting, setReporting] = useState(false);
   const [restarting, setRestarting] = useState(false);
@@ -1106,7 +1156,7 @@ function Stuck({ retry }: { retry: () => void }) {
   }, []);
   return (
     <div className="w-full max-w-xl space-y-3 text-center">
-      <p>The preview is not answering.</p>
+      <p>{said}</p>
       {stuck && stuck.log.length > 0 && (
         <pre
           title="The preview's last lines"
@@ -1121,6 +1171,7 @@ function Stuck({ retry }: { retry: () => void }) {
           onClick={async () => {
             setRestarting(true);
             await api.previewRestart().catch(() => undefined);
+            setRestarting(false);
             retry();
           }}
         >

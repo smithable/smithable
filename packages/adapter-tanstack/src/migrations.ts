@@ -1,4 +1,5 @@
 import { type FieldIR, plural, snake } from "@smithable/core";
+import { momentText } from "./moments.js";
 
 /**
  * The SQL table and column of a model's field, as the generated Drizzle schema names them.
@@ -63,11 +64,11 @@ export interface ColumnFill {
  * default, else an empty text, 0, no, an empty list. Undefined where nothing stands for "empty" (a date, a picture, a reference)
  * or two records may not hold the same: the column then lets records be without one.
  */
-export function emptyValue(field: FieldIR): string | undefined {
+export function emptyValue(field: FieldIR, timeZone?: string): string | undefined {
   if (field.type.kind === "relation" || field.unique || field.sequence) return undefined;
   const type = field.type.kind === "choice" ? "choice" : field.type.name;
   if (field.default !== undefined) {
-    if (type === "datetime") return String(Date.parse(String(field.default)));
+    if (type === "datetime") return String(Date.parse(momentText(String(field.default), timeZone)));
     if (type === "money") return String(Math.round(Number(field.default) * 100));
     return typeof field.default === "string"
       ? `'${field.default.replaceAll("'", "''")}'`

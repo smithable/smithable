@@ -48,6 +48,7 @@ import {
   reloadServer,
   unseen,
 } from "./preview-reload.js";
+import { keepRoutesListed } from "./preview-routes.js";
 import { BADGES_HIDDEN, RUNTIME } from "./preview-runtime.js";
 
 const ID = "virtual:smithable-editor";
@@ -211,6 +212,7 @@ export function smithableEditor(
       server.middlewares.use(picturesSandboxed);
       listPerRound(server);
       if (options.holdUpdates) holdFullReloads(server);
+      const routesListed = keepRoutesListed(server, dir);
       let changed = 0;
       let tree: string | undefined;
       let settling = 0;
@@ -245,6 +247,7 @@ export function smithableEditor(
           // The change may still be on its way to the watcher.
           while (changed < start - 1000 && Date.now() - start < 1000) await pause(25);
           while (Date.now() - changed < 300 && Date.now() - start < 3000) await pause(25);
+          await routesListed();
           if (options.holdUpdates) {
             fresh();
             unseen(server, compiled);
