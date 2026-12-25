@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({ places: undefined as unknown, first: true }));
 // The block's first state is its places: given here as already loaded.
 vi.mock("react", () => ({
   useEffect: () => {},
+  useRef: () => ({ current: null }),
   useState: (initial: unknown) => {
     const value = state.first ? state.places : initial;
     state.first = false;
