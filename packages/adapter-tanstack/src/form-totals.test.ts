@@ -51,7 +51,13 @@ const all = (node: unknown): Element[] => {
 };
 const text = (node: unknown): string => {
   if (Array.isArray(node)) return node.map(text).join(" ");
-  if (node && typeof node === "object") return text((node as Element).props?.children);
+  if (node && typeof node === "object") {
+    const { type, props } = node as Element;
+    // A value written in the reader's zone is a part of its own, drawn from the app it is given.
+    if (typeof type === "function" && typeof props.children === "function")
+      return text(type(props));
+    return text(props?.children);
+  }
   return typeof node === "string" || typeof node === "number" ? String(node) : "";
 };
 

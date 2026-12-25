@@ -28,7 +28,7 @@ import { PictureDialog } from "./PictureDialog";
 import { problemText, refusalText, wrongFields } from "./refusal";
 import { WINDOW_FIELDS, windowLine } from "./show-window";
 import { type InUse, inUseFacts, TogetherDialog } from "./Together";
-import { useTextApp } from "./text-zone";
+import { InTextZone } from "./text-zone";
 import { w } from "./words";
 
 /**
@@ -108,7 +108,6 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
     tells,
     pictures: picturesLook,
   } = props;
-  const textApp = useTextApp(app);
   const all = presented(props.ui, props);
   // A field the app fills is never in the form, only on the record's page (record-rules.md §1);
   // nor one the viewer may not fill (whose record it is, for someone who can only make their own).
@@ -430,14 +429,20 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
           </Label>
         )}
         {settled && initial ? (
-          <div id={id}>{shown(ui, field, { ...initial, ...computed }, textApp)}</div>
+          <div id={id}>
+            <InTextZone app={app}>
+              {(app) => shown(ui, field, { ...initial, ...computed }, app)}
+            </InTextZone>
+          </div>
         ) : field.computed ? (
           <p
             id={id}
             className="flex min-h-control items-center gap-2 rounded-md bg-muted px-3 text-sm font-semibold tabular-nums"
           >
             <Calculator aria-hidden className="size-5 text-muted-foreground" />
-            {formatValue(field, computed[field.name], textApp)}
+            <InTextZone app={app}>
+              {(app) => formatValue(field, computed[field.name], app)}
+            </InTextZone>
             <span className="sr-only">{w.calculated}</span>
           </p>
         ) : fixed?.includes(field.name) || locked(field) ? (
@@ -574,7 +579,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
                           field.kind === "money" && "text-xl font-semibold tabular-nums",
                         )}
                       >
-                        {shown(ui, field, record, textApp)}
+                        <InTextZone app={app}>{(app) => shown(ui, field, record, app)}</InTextZone>
                       </dd>
                     </div>
                   ))}
@@ -667,15 +672,19 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
               </div>
               {group.window && (
                 <p data-part="window-line" className="text-sm text-muted-foreground">
-                  {windowLine(
-                    ...(WINDOW_FIELDS.map((name) => {
-                      const field = group.fields.find((x) => x.name === name);
-                      return field
-                        ? (fromInput(field, inputs[name] ?? "", app.timeZone) as Date | null)
-                        : null;
-                    }) as [Date | null, Date | null]),
-                    textApp.timeZone,
-                  )}
+                  <InTextZone app={app}>
+                    {(shownIn) =>
+                      windowLine(
+                        ...(WINDOW_FIELDS.map((name) => {
+                          const field = group.fields.find((x) => x.name === name);
+                          return field
+                            ? (fromInput(field, inputs[name] ?? "", app.timeZone) as Date | null)
+                            : null;
+                        }) as [Date | null, Date | null]),
+                        shownIn.timeZone,
+                      )
+                    }
+                  </InTextZone>
                 </p>
               )}
             </div>
@@ -685,7 +694,11 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
               <p className="text-sm font-medium" data-part="label">
                 {field.label}
               </p>
-              <div>{shown(all, field, { ...initial, ...computed }, textApp)}</div>
+              <div>
+                <InTextZone app={app}>
+                  {(app) => shown(all, field, { ...initial, ...computed }, app)}
+                </InTextZone>
+              </div>
             </div>
           ))}
         </fieldset>
