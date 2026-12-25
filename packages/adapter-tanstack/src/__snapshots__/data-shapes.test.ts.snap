@@ -377,6 +377,7 @@ import { allows, type Rule } from "#/kit/access";
 import type { RecordUi } from "#/kit/model";
 import { customerAccess, customerData } from "./customer.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { asPerson } from "#/kit/person-time.server";
 import { customerSchema } from "./customer.schema";
@@ -448,7 +449,11 @@ export const customerOptions = createServerFn().handler(async () =>
 
 export const createCustomer = createServerFn({ method: "POST" })
   .validator(customerSchema)
-  .handler(async ({ data }) => customerData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create Customer", data, () => customerData.create(viewer, data), (id) => customerData.get(viewer, id));
+  });
 
 export const updateCustomer = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: customerSchema, seen: z.number().optional() }))
@@ -889,6 +894,7 @@ import type { RecordUi } from "#/kit/model";
 import { bookingAccess, bookingData } from "./booking.server";
 import { sessionData } from "./session.server";
 import { writeAllowed } from "#/kit/limit";
+import { once } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { bookingSchema, type BookingValues } from "./booking.schema";
 
@@ -971,10 +977,16 @@ export const getBooking = createServerFn()
 export const createBooking = createServerFn({ method: "POST" })
   .validator(bookingSchema)
   .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    let first: Awaited<ReturnType<typeof bookingData.create>> | undefined;
     // Paid to be created (payments.md §4.1): written held, then on to the provider's page.
-    const made = await bookingData.create(await writer(), data, true);
-    const { payFor } = await import("#/kit/payments.server");
-    return { ...made, pay: made.payHeldAt ? await payFor("bookingPayment", made.id) : undefined };
+    const { id, pay } = await once(viewer, "create Booking", data, async () => {
+      first = await bookingData.create(viewer, data, true);
+      const { payFor } = await import("#/kit/payments.server");
+      return { id: first.id, pay: first.payHeldAt ? await payFor("bookingPayment", first.id) : undefined };
+    });
+    return { ...(first ?? (await bookingData.get(viewer, id))), id, pay };
   });
 
 export const updateBooking = createServerFn({ method: "POST" })
@@ -1403,6 +1415,7 @@ import type { RecordUi } from "#/kit/model";
 import { sessionAccess, sessionData } from "./session.server";
 import { bookingAccess } from "./booking.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { asPerson } from "#/kit/person-time.server";
 import { sessionSchema } from "./session.schema";
@@ -1475,7 +1488,11 @@ export const sessionOptions = createServerFn().handler(async () =>
 
 export const createSession = createServerFn({ method: "POST" })
   .validator(sessionSchema)
-  .handler(async ({ data }) => sessionData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create Session", data, () => sessionData.create(viewer, data), (id) => sessionData.get(viewer, id));
+  });
 
 export const updateSession = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: sessionSchema, seen: z.number().optional() }))
@@ -1849,6 +1866,7 @@ import type { RecordUi } from "#/kit/model";
 import { orderDefaults, withOrderFormulas } from "./order.formulas";
 import { orderAccess, orderData } from "./order.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { orderSchema } from "./order.schema";
 
@@ -1925,7 +1943,11 @@ export const getOrder = createServerFn()
 
 export const createOrder = createServerFn({ method: "POST" })
   .validator(orderSchema)
-  .handler(async ({ data }) => orderData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create Order", data, () => orderData.create(viewer, data), (id) => orderData.get(viewer, id));
+  });
 
 export const updateOrder = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: orderSchema, seen: z.number().optional() }))
@@ -2360,6 +2382,7 @@ import type { RecordUi } from "#/kit/model";
 import { bindFiles } from "#/kit/FileInput";
 import { messageAccess, messageData } from "./message.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { messageSchema } from "./message.schema";
 
@@ -2459,7 +2482,11 @@ export const messageUserOptions = createServerFn().handler(async () => messageDa
 
 export const createMessage = createServerFn({ method: "POST" })
   .validator(messageSchema)
-  .handler(async ({ data }) => messageData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create Message", data, () => messageData.create(viewer, data), (id) => messageData.get(viewer, id));
+  });
 
 export const updateMessage = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: messageSchema, seen: z.number().optional() }))
@@ -2997,6 +3024,7 @@ import { bindFiles } from "#/kit/FileInput";
 import { supportCaseAccess, supportCaseData } from "./support-case.server";
 import { messageAccess } from "./message.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { asPerson } from "#/kit/person-time.server";
 import { supportCaseSchema } from "./support-case.schema";
@@ -3095,7 +3123,11 @@ export const supportCaseOptions = createServerFn().handler(async () =>
 
 export const createSupportCase = createServerFn({ method: "POST" })
   .validator(supportCaseSchema)
-  .handler(async ({ data }) => supportCaseData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create SupportCase", data, () => supportCaseData.create(viewer, data), (id) => supportCaseData.get(viewer, id));
+  });
 
 export const updateSupportCase = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: supportCaseSchema, seen: z.number().optional() }))
@@ -3499,6 +3531,7 @@ import { addressOwner, allows, type Rule } from "#/kit/access";
 import type { RecordUi } from "#/kit/model";
 import { visitAccess, visitData } from "./visit.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { visitSchema } from "./visit.schema";
 
@@ -3575,7 +3608,11 @@ export const visitOwnerOptions = createServerFn().handler(async () => {
 
 export const createVisit = createServerFn({ method: "POST" })
   .validator(visitSchema)
-  .handler(async ({ data }) => visitData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create Visit", data, () => visitData.create(viewer, data), (id) => visitData.get(viewer, id));
+  });
 
 export const updateVisit = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: visitSchema, seen: z.number().optional() }))
@@ -4182,6 +4219,7 @@ import { allows, type Rule } from "#/kit/access";
 import type { RecordUi } from "#/kit/model";
 import { businessProfileAccess, businessProfileData } from "./business-profile.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { businessProfileSchema } from "./business-profile.schema";
 
@@ -4295,7 +4333,11 @@ export const getBusinessProfile = createServerFn()
 
 export const createBusinessProfile = createServerFn({ method: "POST" })
   .validator(businessProfileSchema)
-  .handler(async ({ data }) => businessProfileData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create BusinessProfile", data, () => businessProfileData.create(viewer, data), (id) => businessProfileData.get(viewer, id));
+  });
 
 export const updateBusinessProfile = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: businessProfileSchema, seen: z.number().optional() }))
@@ -4966,6 +5008,7 @@ import type { RecordUi } from "#/kit/model";
 import { clientAccess, clientData } from "./client.server";
 import { invoiceAccess } from "./invoice.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { asPerson } from "#/kit/person-time.server";
 import { clientSchema } from "./client.schema";
@@ -5051,7 +5094,11 @@ export const clientOptions = createServerFn().handler(async () =>
 
 export const createClient = createServerFn({ method: "POST" })
   .validator(clientSchema)
-  .handler(async ({ data }) => clientData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create Client", data, () => clientData.create(viewer, data), (id) => clientData.get(viewer, id));
+  });
 
 export const updateClient = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: clientSchema, seen: z.number().optional() }))
@@ -5974,6 +6021,7 @@ import { bindFile } from "#/kit/FileInput";
 import { invoiceDefaults, withInvoiceFormulas } from "./invoice.formulas";
 import { invoiceAccess, invoiceData } from "./invoice.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { asPerson } from "#/kit/person-time.server";
 import { invoiceSchema } from "./invoice.schema";
@@ -6147,7 +6195,11 @@ export const invoiceOptions = createServerFn().handler(async () =>
 
 export const createInvoice = createServerFn({ method: "POST" })
   .validator(invoiceSchema)
-  .handler(async ({ data }) => invoiceData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create Invoice", data, () => invoiceData.create(viewer, data), (id) => invoiceData.get(viewer, id));
+  });
 
 export const updateInvoice = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: invoiceSchema, seen: z.number().optional() }))
@@ -6780,6 +6832,7 @@ import type { RecordUi } from "#/kit/model";
 import { invoiceLineDefaults, withInvoiceLineFormulas } from "./invoice-line.formulas";
 import { invoiceLineAccess, invoiceLineData } from "./invoice-line.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { invoiceLineSchema } from "./invoice-line.schema";
 
@@ -6892,7 +6945,11 @@ export const getInvoiceLine = createServerFn()
 
 export const createInvoiceLine = createServerFn({ method: "POST" })
   .validator(invoiceLineSchema)
-  .handler(async ({ data }) => invoiceLineData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create InvoiceLine", data, () => invoiceLineData.create(viewer, data), (id) => invoiceLineData.get(viewer, id));
+  });
 
 export const updateInvoiceLine = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: invoiceLineSchema, seen: z.number().optional() }))
@@ -7287,6 +7344,7 @@ import type { RecordUi } from "#/kit/model";
 import { authorAccess, authorData } from "./author.server";
 import { bookAccess } from "./book.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { asPerson } from "#/kit/person-time.server";
 import { authorSchema } from "./author.schema";
@@ -7351,7 +7409,11 @@ export const authorOptions = createServerFn().handler(async () =>
 
 export const createAuthor = createServerFn({ method: "POST" })
   .validator(authorSchema)
-  .handler(async ({ data }) => authorData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create Author", data, () => authorData.create(viewer, data), (id) => authorData.get(viewer, id));
+  });
 
 export const updateAuthor = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: authorSchema, seen: z.number().optional() }))
@@ -7863,6 +7925,7 @@ import { allows, type Rule } from "#/kit/access";
 import type { RecordUi } from "#/kit/model";
 import { bookAccess, bookData } from "./book.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { bookSchema } from "./book.schema";
 
@@ -7955,7 +8018,11 @@ export const getBook = createServerFn()
 
 export const createBook = createServerFn({ method: "POST" })
   .validator(bookSchema)
-  .handler(async ({ data }) => bookData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create Book", data, () => bookData.create(viewer, data), (id) => bookData.get(viewer, id));
+  });
 
 export const updateBook = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: bookSchema, seen: z.number().optional() }))
@@ -8359,6 +8426,7 @@ import { allows, type Rule } from "#/kit/access";
 import type { RecordUi } from "#/kit/model";
 import { orderAccess, orderData } from "./order.server";
 import { writeAllowed } from "#/kit/limit";
+import { once } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { orderSchema } from "./order.schema";
 
@@ -8439,10 +8507,16 @@ export const getOrder = createServerFn()
 export const createOrder = createServerFn({ method: "POST" })
   .validator(orderSchema)
   .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    let first: Awaited<ReturnType<typeof orderData.create>> | undefined;
     // Paid to be created (payments.md §4.1): written held, then on to the provider's page.
-    const made = await orderData.create(await writer(), data, true);
-    const { payFor } = await import("#/kit/payments.server");
-    return { ...made, pay: made.payHeldAt ? await payFor("orderPayment", made.id) : undefined };
+    const { id, pay } = await once(viewer, "create Order", data, async () => {
+      first = await orderData.create(viewer, data, true);
+      const { payFor } = await import("#/kit/payments.server");
+      return { id: first.id, pay: first.payHeldAt ? await payFor("orderPayment", first.id) : undefined };
+    });
+    return { ...(first ?? (await orderData.get(viewer, id))), id, pay };
   });
 
 export const updateOrder = createServerFn({ method: "POST" })
@@ -8831,6 +8905,7 @@ import { allows, type Rule } from "#/kit/access";
 import type { RecordUi } from "#/kit/model";
 import { requestAccess, requestData } from "./request.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { requestSchema } from "./request.schema";
 
@@ -8907,7 +8982,11 @@ export const requestUserOptions = createServerFn().handler(async () => requestDa
 
 export const createRequest = createServerFn({ method: "POST" })
   .validator(requestSchema)
-  .handler(async ({ data }) => requestData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create Request", data, () => requestData.create(viewer, data), (id) => requestData.get(viewer, id));
+  });
 
 export const updateRequest = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: requestSchema, seen: z.number().optional() }))
@@ -9291,6 +9370,7 @@ import { allows, type Rule } from "#/kit/access";
 import type { RecordUi } from "#/kit/model";
 import { taskAccess, taskData } from "./task.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { userChoices } from "./user-choices.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { taskSchema } from "./task.schema";
@@ -9371,7 +9451,11 @@ export const taskOwnerOptions = createServerFn().handler(async () => {
 
 export const createTask = createServerFn({ method: "POST" })
   .validator(taskSchema)
-  .handler(async ({ data }) => taskData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create Task", data, () => taskData.create(viewer, data), (id) => taskData.get(viewer, id));
+  });
 
 export const updateTask = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: taskSchema, seen: z.number().optional() }))
@@ -9851,6 +9935,7 @@ import type { RecordUi } from "#/kit/model";
 import { bindPicture } from "#/kit/PictureInput";
 import { listingAccess, listingData } from "./listing.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { listingSchema } from "./listing.schema";
 
@@ -9917,7 +10002,11 @@ export const getListing = createServerFn()
 
 export const createListing = createServerFn({ method: "POST" })
   .validator(listingSchema)
-  .handler(async ({ data }) => listingData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create Listing", data, () => listingData.create(viewer, data), (id) => listingData.get(viewer, id));
+  });
 
 export const updateListing = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: listingSchema, seen: z.number().optional() }))
@@ -10415,6 +10504,7 @@ import type { RecordUi } from "#/kit/model";
 import { bindFile } from "#/kit/FileInput";
 import { tenantAccess, tenantData } from "./tenant.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { tenantSchema } from "./tenant.schema";
 
@@ -10481,7 +10571,11 @@ export const getTenant = createServerFn()
 
 export const createTenant = createServerFn({ method: "POST" })
   .validator(tenantSchema)
-  .handler(async ({ data }) => tenantData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create Tenant", data, () => tenantData.create(viewer, data), (id) => tenantData.get(viewer, id));
+  });
 
 export const updateTenant = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: tenantSchema, seen: z.number().optional() }))
@@ -10880,6 +10974,7 @@ import { allows, type Rule } from "#/kit/access";
 import type { RecordUi } from "#/kit/model";
 import { messageAccess, messageData } from "./message.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { messageSchema } from "./message.schema";
 
@@ -10987,7 +11082,11 @@ export const messageUserOptions = createServerFn().handler(async () => messageDa
 
 export const createMessage = createServerFn({ method: "POST" })
   .validator(messageSchema)
-  .handler(async ({ data }) => messageData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create Message", data, () => messageData.create(viewer, data), (id) => messageData.get(viewer, id));
+  });
 
 export const updateMessage = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: messageSchema, seen: z.number().optional() }))
@@ -11441,6 +11540,7 @@ import type { RecordUi } from "#/kit/model";
 import { supportCaseAccess, supportCaseData } from "./support-case.server";
 import { messageAccess } from "./message.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { asPerson } from "#/kit/person-time.server";
 import { supportCaseSchema } from "./support-case.schema";
@@ -11507,7 +11607,11 @@ export const supportCaseOptions = createServerFn().handler(async () =>
 
 export const createSupportCase = createServerFn({ method: "POST" })
   .validator(supportCaseSchema)
-  .handler(async ({ data }) => supportCaseData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create SupportCase", data, () => supportCaseData.create(viewer, data), (id) => supportCaseData.get(viewer, id));
+  });
 
 export const updateSupportCase = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: supportCaseSchema, seen: z.number().optional() }))
