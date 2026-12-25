@@ -45,7 +45,7 @@ test("a page of sections draws its chart from numbers the server works out", () 
   expect(route).toContain(
     '"methods": samplesCharted === null ? null : aggregate(samplesCharted, "sum", (row) => row.volume, { by: "choice", choice: (row) => row.method, values: ["spin", "drip", "soak"] }),',
   );
-  expect(route).toContain("const charts = await getReportCharts();");
+  expect(route).toContain("charts: await getReportCharts() }),");
   // Under a key of their own: a chart's name never meets another section's rows.
   expect(route).not.toContain("...charts");
   expect(route).toContain('{data.charts["intake"] && (');
