@@ -205,7 +205,12 @@ test.each([
   expect(saved(list)).not.toHaveBeenCalled();
   expect(list.field(part, "product").props.value).toBe("Table");
   pressEnter(list.field(part, "product"));
-  expect(saved(list)).toHaveBeenCalledExactlyOnceWith(...by, { quantity: 3, product: 2 });
+  expect(saved(list)).toHaveBeenCalledExactlyOnceWith(
+    ...by,
+    { quantity: 3, product: 2 },
+    // A new row also names its submission (once.ts).
+    ...(part === "new-row" ? [expect.anything()] : []),
+  );
 });
 
 test("Enter on the remove button removes the row and saves nothing", async () => {
@@ -367,6 +372,13 @@ test("a new line whose save got no answer is sent again only by the person", asy
   pressEnter(page.field("new-row", "quantity"));
   await vi.waitFor(() => expect(page.field("new-row", "quantity").props.value).toBe(""));
   expect(page.create).toHaveBeenCalledTimes(2);
+  // Both are the same submission to the server (once.ts); the next line is another.
+  page.type("new-row", "quantity", "3");
+  page.leaveRow("new-row");
+  await vi.waitFor(() => expect(page.create).toHaveBeenCalledTimes(3));
+  const [lost, again, next] = page.create.mock.calls.map((call) => (call as unknown[])[1]);
+  expect(again).toEqual(lost);
+  expect(next).not.toEqual(lost);
 });
 
 test("leaving the page waits for a line being saved, and saves it once", async () => {

@@ -1,5 +1,5 @@
 import type { SpecIR, StandardActionIR } from "@smithable/core";
-import { actionNames, askedFields, askOptions } from "../../actions.js";
+import { actionNames, askedFields, askOptions, makesRecords } from "../../actions.js";
 import { attr, join, type Texts } from "../../shared.js";
 
 /** A standard action's button on a record: it acts at once, or asks first in a dialog. */
@@ -16,6 +16,8 @@ export function actionButton(
     ? `await navigate({ to: ${JSON.stringify(join(route, "$id"))}, params: { id: String(copy) } });`
     : "await router.invalidate();";
   const help = t.actionHelp(action);
+  // One that makes a record is told what is sent twice (kit/once.ts).
+  const makes = makesRecords(action);
   const question = t.actionConfirm(action);
   return `<ActionButton
                 label=${attr(t.action(action))}${help ? `\n                help=${attr(help)}` : ""}
@@ -30,8 +32,8 @@ export function actionButton(
                 confirm={{ ${question ? `text: ${JSON.stringify(question)}, ` : ""}load: () => ${actionNames(action).questionFn}({ data: ${row}.id }) }}`
                     : ""
                 }
-                onRun={async (${asks ? "values" : ""}) => {
-                  ${action.copy ? "const copy = " : ""}await ${action.name}({ data: ${asks ? `{ id: ${row}.id, values: values as never }` : `${row}.id`} });
+                onRun={async (${makes ? `${asks ? "values" : "_"}, once` : asks ? "values" : ""}) => {
+                  ${action.copy ? "const copy = " : ""}await ${action.name}({ data: ${asks ? `{ id: ${row}.id, values: values as never }` : `${row}.id`}${makes ? ", headers: once" : ""} });
                   ${after}
                 }}
               />`;

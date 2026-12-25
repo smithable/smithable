@@ -16,6 +16,8 @@ const H = 160;
 const PAD = 12;
 /** Room under a line for its periods' names. */
 const LABELS = 18;
+/** Room for a line more, the year of the periods of another year. */
+const YEARS = 12;
 /** Characters narrower than most, in a common sans font at 10px: at most 6 units, or 8. */
 const NARROW = /[a-ln-vx-z .,:;'"!?|()[\]\-_/]/;
 const MIDDLE = /[A-LN-VX-Z0-9#&+=*$]/;
@@ -115,7 +117,7 @@ export function Chart({
     }));
     const bars = buckets.map((b) => ({
       key: b.key,
-      name: bucketName(b.key, period, labels),
+      ...bucketName(b.key, period, labels, app.timeZone),
       parts: b.parts ?? {},
     }));
     const shown = (value: number | null) => formatNumber(kind, value, app);
@@ -180,7 +182,7 @@ export function Chart({
   }
   const rows = buckets.map((b) => ({
     key: b.key,
-    name: bucketName(b.key, period, labels),
+    ...bucketName(b.key, period, labels, app.timeZone),
     value: b.value,
   }));
   const shown = (value: number | null) => formatNumber(kind, value, app);
@@ -222,7 +224,34 @@ export function Chart({
   );
 }
 
-type Row = { key: string; name: string; value: number | null };
+/** The names under a drawing's marks, and on a line under them the year of those of another year. */
+function AxisNames({
+  names,
+  x,
+  space,
+}: {
+  names: Named[];
+  x: (i: number) => number;
+  space: number;
+}) {
+  return [names.map((n) => n.short), names.map((n) => n.year ?? "")].map((line, row) =>
+    axisLabels(line, x, space).map((l) => (
+      <text
+        key={`${names[l.i]?.key}-${row}`}
+        aria-hidden
+        x={l.at}
+        y={H + LABELS - 4 + row * YEARS}
+        textAnchor="middle"
+        className="fill-muted-foreground text-[10px]"
+      >
+        {l.text}
+      </text>
+    )),
+  );
+}
+
+type Named = { key: string; name: string; short: string; year?: string };
+type Row = Named & { value: number | null };
 
 /** The line: a point per period, broken where a period has no number, its names under it; below
  * zero too, with the zero line drawn. */
@@ -245,7 +274,7 @@ function LineMarks({ rows, shown }: { rows: Row[]; shown: (v: number | null) => 
   return (
     <div className="mt-6">
       <svg
-        viewBox={`0 0 ${W} ${H + LABELS}`}
+        viewBox={`0 0 ${W} ${H + LABELS + (rows.some((r) => r.year) ? YEARS : 0)}`}
         className="w-full"
         role="img"
         aria-label={rows.map((r) => `${r.name}: ${shown(r.value)}`).join(", ")}
@@ -260,29 +289,18 @@ function LineMarks({ rows, shown }: { rows: Row[]; shown: (v: number | null) => 
           ),
         )}
         {/* Each period's name under its own point, whatever the card's width. */}
-        {axisLabels(
-          rows.map((r) => r.name),
-          x,
-          rows.length > 1 ? (W - 2 * PAD) / (rows.length - 1) : W - 2 * PAD,
-        ).map((l) => (
-          <text
-            key={rows[l.i]?.key}
-            aria-hidden
-            x={l.at}
-            y={H + LABELS - 4}
-            textAnchor="middle"
-            className="fill-muted-foreground text-[10px]"
-          >
-            {l.text}
-          </text>
-        ))}
+        <AxisNames
+          names={rows}
+          x={x}
+          space={rows.length > 1 ? (W - 2 * PAD) / (rows.length - 1) : W - 2 * PAD}
+        />
       </svg>
     </div>
   );
 }
 
 type Part = { key: string; name: string; slot: number };
-type SplitBar = { key: string; name: string; parts: Record<string, number | null> };
+type SplitBar = Named & { parts: Record<string, number | null> };
 
 /**
  * Bars split by a series: side by side, one bar a value (a 0, or an average with no number,
@@ -321,7 +339,7 @@ function SplitBars({
   return (
     <div className="mt-6">
       <svg
-        viewBox={`0 0 ${W} ${H + LABELS}`}
+        viewBox={`0 0 ${W} ${H + LABELS + (bars.some((b) => b.year) ? YEARS : 0)}`}
         className="w-full"
         role="img"
         aria-label={bars
@@ -353,22 +371,7 @@ function SplitBars({
           }),
         )}
         <line x1={PAD} x2={W - PAD} y1={y(0)} y2={y(0)} className="stroke-border" />
-        {axisLabels(
-          bars.map((b) => b.name),
-          (i) => PAD + i * band + band / 2,
-          band,
-        ).map((l) => (
-          <text
-            key={bars[l.i]?.key}
-            aria-hidden
-            x={l.at}
-            y={H + LABELS - 4}
-            textAnchor="middle"
-            className="fill-muted-foreground text-[10px]"
-          >
-            {l.text}
-          </text>
-        ))}
+        <AxisNames names={bars} x={(i) => PAD + i * band + band / 2} space={band} />
       </svg>
     </div>
   );

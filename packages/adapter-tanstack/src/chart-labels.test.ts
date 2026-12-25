@@ -1,4 +1,4 @@
-import { expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 // A tiny JSX runtime: the kit's chart, rendered to a tree of plain elements, with no React here.
 type El = { type: string; props: Record<string, unknown> };
@@ -23,6 +23,17 @@ const kit = (await import(path)) as {
   ) => { i: number; at: number; text: string }[];
 };
 
+const barsPath: string = "../templates/src/kit/Dashboard.tsx";
+const { BarChart } = (await import(barsPath)) as {
+  BarChart: (props: Record<string, unknown>) => El;
+};
+
+// This year is the charts' own, whenever the tests run.
+beforeEach(
+  () => void vi.useFakeTimers({ now: new Date("2026-04-15T12:00:00Z"), toFake: ["Date"] }),
+);
+afterEach(() => void vi.useRealTimers());
+
 /** Every element of a rendered tree with this tag, in order. */
 const all = (node: unknown, type: string): El[] => {
   if (Array.isArray(node)) return node.flatMap((n) => all(n, type));
@@ -41,9 +52,11 @@ const text = (node: unknown): string =>
 
 const app = { currency: "EUR" };
 const W = 320;
-/** The names under the drawing: where each sits and what it says. */
-const labels = (chart: El) =>
-  all(chart, "text").map((t) => ({ at: Number(t.props.x), text: text(t.props.children) }));
+/** The names under the drawing, or the years on the line under them: where each sits, what it says. */
+const labels = (chart: El, line: "names" | "years" = "names") =>
+  all(chart, "text")
+    .filter((t) => Number(t.props.y) > 180 === (line === "years"))
+    .map((t) => ({ at: Number(t.props.x), text: text(t.props.children) }));
 /** None reaches past the drawing's edges or into the next one, at the width the kit allows. */
 const apart = (shown: { at: number; text: string }[]) => {
   const spans = shown.map((l) => {
@@ -330,4 +343,56 @@ test("a line beside a very small slice leaves the slice to be seen", () => {
     expect((first + second) / 2).toBeLessThanOrEqual(arc / 2 + 1e-9);
     expect(third).toBe(1.5);
   }
+});
+
+test("a week or a month of another year says its year, on a line of its own under the marks", () => {
+  const months = ["2025-11", "2025-12", "2026-01"].map((key, i) => ({ key, value: i + 1 }));
+  const line = kit.Chart({
+    view: "line",
+    label: "Monthly",
+    kind: "int",
+    app,
+    buckets: months,
+    period: "month",
+  });
+  expect(labels(line).map((l) => l.text)).toEqual(["Nov", "Dec", "Jan"]);
+  expect(labels(line, "years").map((l) => l.text)).toEqual(["2025", "2025"]);
+  expect(all(line, "svg")[0]?.props.viewBox).toBe("0 0 320 190");
+  // The whole name on hover and in the table.
+  expect(all(line, "title").map((t) => text(t.props.children))).toEqual([
+    "Nov 2025: 1",
+    "Dec 2025: 2",
+    "Jan: 3",
+  ]);
+  expect(all(line, "th").map((t) => text(t.props.children))).toEqual([
+    "Nov 2025",
+    "Dec 2025",
+    "Jan",
+  ]);
+  // Eight weeks, the narrowest: the year is whole under each, and the names are as they were.
+  const weeks = [16, 23, 30].map((day) => ({ key: `2027-08-${day}`, value: 1, parts: { a: 1 } }));
+  const split = kit.Chart({
+    view: "stackedBar",
+    label: "Weekly",
+    kind: "int",
+    app,
+    buckets: [
+      ...weeks,
+      ...["06", "13", "20", "27"].map((d) => ({ ...weeks[0], key: `2027-09-${d}` })),
+    ],
+    period: "week",
+    series: ["a"],
+    seriesLabels: { a: "Small" },
+  });
+  expect(labels(split, "years").map((l) => l.text)).toEqual(Array(7).fill("2027"));
+  apart(labels(split, "years"));
+  expect(all(split, "title").map((t) => text(t.props.children))[0]).toBe("16 Aug 2027, Small: 1");
+  // Bars: every one has the line when one does, so all stand on the same height.
+  const under = (bars: { key: string; value: number }[], period: string) =>
+    all(BarChart({ label: "Bars", kind: "int", app, bars, period }), "li").map((li) =>
+      text(all(li, "span").at(2)?.props.children),
+    );
+  expect(under(months, "month")).toEqual(["Nov2025", "Dec2025", "Jan\u00a0"]);
+  expect(under(months.slice(2), "month")).toEqual(["Jan"]);
+  expect(under([{ key: "2025-Q4", value: 1 }], "quarter")).toEqual(["Q4 2025"]);
 });

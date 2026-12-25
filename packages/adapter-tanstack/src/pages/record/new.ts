@@ -96,9 +96,9 @@ export function newRoute(
     : "values";
   const create = payToCreate(ir, model)
     ? // Paid to be created (payments.md §4.1): on to the provider's page.
-      `const made = await ${n.create}({ data: ${sent} });
+      `const made = await ${n.create}({ data: ${sent}, headers: once });
           if (made.pay) return window.location.assign(made.pay);`
-    : `await ${n.create}({ data: ${sent} });`;
+    : `await ${n.create}({ data: ${sent}, headers: once });`;
   return `${HEADER}import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { app } from "#/generated/app";
 import { pageAccess } from "#/generated/pages";
@@ -125,7 +125,7 @@ ${options ? "  const { options } = Route.useLoaderData();\n" : ""}${searched.len
         app={app}
         schema={${n.schema}}${order}${preset}${fixed}
 ${options ? "        options={options}\n" : ""}        submitLabel={w.createOne(${JSON.stringify(n.label.toLowerCase())})}
-        onSubmit={async (values) => {
+        onSubmit={async (values, once) => {
           ${create}
           await back();
         }}
