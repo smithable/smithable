@@ -135,7 +135,7 @@ test("setFieldRules closes a list by a condition and opens it again, never from 
   expect(closed).toMatch(/lines:\s*\{? ?\n?\s*type: "?Line\[\]"?/);
   expect(closed).toMatch(/locked:/);
   expect(apply("setFieldRules", { ...lines, locked: {} }, closed)).toContain(
-    "      lines: Line[]\n",
+    '      lines: "Line[]"\n',
   );
   const result = applyOperation({ spec: listed }, "setFieldRules", { ...lines, once: true });
   expect(result.ok ? undefined : result.message).toBe(
@@ -144,7 +144,7 @@ test("setFieldRules closes a list by a condition and opens it again, never from 
   // A renamed value is followed, as in a field's lock.
   const renamed = apply(
     "changeField",
-    { model: "Order", field: "status", type: "draft | posted | paid", renames: { sent: "posted" } },
+    { model: "Order", field: "status", type: "draft | posted | paid", renames: ["sent=posted"] },
     closed,
   );
   expect(renamed).toContain("posted");

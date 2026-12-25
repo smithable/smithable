@@ -306,10 +306,11 @@ describe("advice: notes with the operation that does what they say", () => {
         [
           "note",
           "action-adds-to-closed",
-          18,
+          16,
           expect.stringContaining(
             "addDay adds to the days of Week also while they are closed (status is approved).",
           ),
+          undefined,
         ],
       ]);
       expect(add("    when: { status: draft }\n")).toEqual([]);
