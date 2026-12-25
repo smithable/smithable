@@ -24,7 +24,7 @@ import {
   textMarker,
 } from "./model";
 import { PictureDialog } from "./PictureDialog";
-import { refusalText } from "./refusal";
+import { refusalText, takenField } from "./refusal";
 import { WINDOW_FIELDS, windowLine } from "./show-window";
 import { type InUse, inUseFacts, TogetherDialog } from "./Together";
 import { w } from "./words";
@@ -297,7 +297,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
       if (facts) setInUse(facts);
       else setFailure(failureMessage(ui, error, app.timeZone));
       // A value another record has: its field says so too, as a required one left empty does.
-      const taken = takenField(ui, error);
+      const taken = takenField(ui.fields, error);
       if (taken) {
         setErrors((before) => ({ ...before, [taken.name]: w.alreadyHas(ui.label, taken.label) }));
         document.getElementById(`${formId}field-${taken.name}`)?.focus();
@@ -834,12 +834,6 @@ function friendly(field: FieldUi, issue: z.core.$ZodIssue, value: unknown): stri
     default:
       return issue.message;
   }
-}
-
-/** The field whose value another record has, from a "taken:<column>" refusal. */
-function takenField(ui: ModelUi, error: unknown) {
-  const column = /^taken:(\w+)$/.exec(error instanceof Error ? error.message : "")?.[1];
-  return ui.fields.find((f) => f.name.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`) === column);
 }
 
 /** Explains server errors (refusal.ts): a unique field taken, a record in use, a booking full. */

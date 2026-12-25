@@ -10,6 +10,7 @@ import { Input } from "#/components/ui/input";
 import { AppLink } from "./AppLink";
 import type { Answer, Step } from "./assistant.server";
 import { dayText, instantText } from "./format";
+import { refusalText } from "./refusal";
 import { SoundControls } from "./SoundControls";
 import { w } from "./words";
 
@@ -42,10 +43,7 @@ export function Inspector({
       setAsked((list) => [{ question: q, role, answer }, ...list]);
       setQuestion("");
     } catch (error) {
-      setAsked((list) => [
-        { question: q, role, failed: error instanceof Error ? error.message : String(error) },
-        ...list,
-      ]);
+      setAsked((list) => [{ question: q, role, failed: refusalText(error, w.tryAgain) }, ...list]);
     } finally {
       setBusy(false);
     }
@@ -253,7 +251,7 @@ function Proposal({
                 await confirm(step.proposal as string);
                 setState("done");
               } catch (error) {
-                setFailed(error instanceof Error ? error.message : String(error));
+                setFailed(refusalText(error, w.tryAgain));
                 setState("declined");
               }
             }}
