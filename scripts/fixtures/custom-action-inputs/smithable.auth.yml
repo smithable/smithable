@@ -4,3 +4,6 @@ defaultAccess: shared
 roles:
   admin: {}
   member: { pages: all }
+
+# Ask may propose changes, so the types of its cards and of the kinds it changes are checked here.
+assistant: { for: signed-in, may: change }
