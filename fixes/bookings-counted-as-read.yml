@@ -1,0 +1,8 @@
+id: bookings-counted-as-read
+title: The number of bookings a time away is laid over is given for the calendars the person may open.
+severity: fix
+exposure: A number of bookings, nothing else about them.
+introduced: 76f267c87
+affects:
+  kit: [src/kit/Slots.tsx]
+migration: none
