@@ -104,6 +104,9 @@ function write(dir: string, files: Record<string, string>): void {
 
 const STORED: Record<string, string> = { int: "integer", money: "integer", decimal: "real" };
 
+/** The column a field is stored in: a reference to a kind of record is that name with `_id`. */
+const stored = (name: string, type = "") => (/^[A-Z]/.test(type) ? `${name}_id` : name);
+
 /** The spec and the schema of an app with one kind of record. */
 const app = (fields: Fields) => ({
   "smithable.yml": `smithable: 0.1\napp: { name: Menu }\nmodels:\n  Dish:\n    fields:\n${Object.entries(
@@ -116,9 +119,9 @@ const app = (fields: Fields) => ({
       name: "dishes",
       columns: Object.fromEntries(
         [["id", ""], ...Object.entries(fields)].map(([name, type]) => [
-          name,
+          stored(name as string, type),
           {
-            name,
+            name: stored(name as string, type),
             type: STORED[type?.replace(/!.*/, "") ?? ""] ?? "text",
             notNull: type?.includes("!"),
           },
@@ -428,7 +431,7 @@ test("a field made required lets a published app with empty values start (T5415)
   expect(due()).toEqual(["2026-12-25", null]);
 });
 
-test.each(["string!", "int!", "date!", "string! unique"])(
+test.each(["string!", "int!", "date!", "string! unique", "Dish!"])(
   "a required field added (%s) lets a published app with records start (T5420)",
   async (type) => {
     const dir = await project();
@@ -438,7 +441,7 @@ test.each(["string!", "int!", "date!", "string! unique"])(
     const op = { op: "addField", args: { model: "Dish", field: "code", type } };
     await change(dir, { ...START, code: type }, op);
     expect(publish(dir)).toBe("");
-    const rows = [{ id: 1, name: "Soup", allergens: "fish", code: null }];
+    const rows = [{ id: 1, name: "Soup", allergens: "fish", [stored("code", type)]: null }];
     expect(live(dir)).toEqual(rows);
     // And at the next change, which builds the table again.
     const free = { op: "changeField", args: { model: "Dish", field: "name", type: "string" } };
