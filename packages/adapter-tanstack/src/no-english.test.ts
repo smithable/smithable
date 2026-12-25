@@ -100,6 +100,8 @@ const LEFT = new Set([
   // Refusals of a request no page makes.
   "No such role.",
   "The range is not a week or a month.",
+  // For who runs the app, in its log.
+  "Set BETTER_AUTH_SECRET and BETTER_AUTH_URL: in production the app does not start without them.",
   // The mail to a record's owner (outgoing mail has its own words).
   "About “…”",
   "wrote about “…”:",
@@ -172,6 +174,17 @@ test.each(
       parse(code, { sourceType: "module", plugins: ["typescript", "jsx"] })
         .program as unknown as Node,
     );
+  // Why someone is not let in, and what the team page and the keys refuse, reach the screen as
+  // they are thrown.
+  const refusals = files.filter((f) =>
+    /^src\/(lib\/auth|generated\/(users|keys)\.server)\.ts$/.test(f.path),
+  );
+  expect(refusals.length > 0).toBe(auth.signIn !== "none");
+  for (const { path, content: code } of refusals)
+    for (const [, , text] of code.matchAll(
+      /(?:Error\(|return |[?:] )(["`])(\p{Lu}[^"`]* [^"`]*)\1/gu,
+    ))
+      if (!LEFT.has(text as string)) found.push(`${path}: ${text}`);
   expect(found).toEqual([]);
 });
 

@@ -391,6 +391,33 @@ export const w = {
           : `Den tas bort för gott ${until}.`
     }`,
   invitationExpired: "Inbjudan har gått ut",
+  /** Varför en adress inte släpps in, på inloggningssidan. */
+  notLetIn: {
+    otherDomain: (domains: string[]) => `Bara konton på ${domains.join(" och ")} kan logga in.`,
+    expired: "Din inbjudan har gått ut. Be en administratör om en ny.",
+    notInvited: (app: string) =>
+      `Bara den som är inbjuden kan logga in i ${app}. Be en administratör om en inbjudan.`,
+    unconfirmed: "Tjänsten du loggar in med har inte bekräftat adressen.",
+  },
+  /** Vad teamsidan nekar, och varför. */
+  teamRefused: {
+    hasAccess: (address: string) => `${address} har redan tillgång.`,
+    invitationGone: "Inbjudan finns inte längre.",
+    ownRole: "Du kan inte ändra din egen roll.",
+    userGone: "Användaren finns inte längre.",
+    unconfirmed: (name: string) =>
+      `Adressen för ${name} är inte bekräftad än. En annan roll går att ge när personen har loggat in med en kod som skickats dit.`,
+    roleChanged: "Rollen ändrades under tiden: titta igen och välj.",
+    lastAdminStays: "Den sista administratören förblir administratör.",
+    yourself: "Du kan inte ta bort dig själv.",
+    chooseHeir: "Välj en annan användare att ge dem till.",
+    lastAdmin: "Den sista administratören kan inte tas bort.",
+    stillNamed: (name: string) => `${name} står fortfarande i poster: välj någon att ge dem till.`,
+    twice: (name: string, records: string) =>
+      `${name} kan inte ta över ${records}: ett värde som måste vara unikt skulle finnas två gånger. Välj någon annan, eller ändra det först.`,
+  },
+  confirmAddressFirst: "Bekräfta din adress först: logga in med en kod som skickas till den.",
+  endDatePast: "Slutdatumet har redan passerat.",
   invitationLinkCopied: "Inbjudningslänken är kopierad.",
   invitations: "inbjudningar",
   invitedNameLater:

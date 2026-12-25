@@ -240,7 +240,7 @@ export async function invite(
   mayGrant(by, role);
   const address = email.trim().toLowerCase();
   if (db.select({ id: user.id }).from(user).where(eq(user.email, address)).get())
-    throw new Error(\`\${address} already has access.\`);
+    throw new Error(w.teamRefused.hasAccess(address));
   // A new invitation replaces an open one to the address: that one must be the manager's to take.
   const replaced = db.select({ role: invitation.role }).from(invitation).where(eq(invitation.email, address)).get();
   if (replaced) mayGrant(by, replaced.role);
@@ -285,7 +285,7 @@ export async function resendInvitation(
       audit(tx, by, { action: "invitation sent again", model: "User", details: { email: sent.email, role: sent.role } });
     return sent;
   });
-  if (!renewed) throw new Error("This invitation no longer exists.");
+  if (!renewed) throw new Error(w.teamRefused.invitationGone);
   await sendInvitation(by, row(renewed, origin));
 }
 
@@ -303,23 +303,23 @@ export async function withdrawInvitation(viewer: Viewer | null, invitationId: st
 /** Gives a user another role; never your own, and the last administrator stays one. */
 export async function setRole(viewer: Viewer | null, userId: string, role: Role): Promise<void> {
   const by = manager(viewer);
-  if (userId === by.id) throw new Error("You cannot change your own role.");
+  if (userId === by.id) throw new Error(w.teamRefused.ownRole);
   const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
-  if (!target) throw new Error("This user no longer exists.");
+  if (!target) throw new Error(w.teamRefused.userGone);
   // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
   if (!target.verified && role !== ${JSON.stringify(auth.defaultRole)})
-    throw new Error(\`\${target.name}'s address is not confirmed yet: they get another role once they sign in with a code sent to it.\`);
+    throw new Error(w.teamRefused.unconfirmed(target.name));
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
   db.transaction((tx) => {
     // The role as it is in this transaction: a change made meanwhile is what this one replaces.
     const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
-    if (!was) throw new Error("This user no longer exists.");
-    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    if (!was) throw new Error(w.teamRefused.userGone);
+    if (was.role !== target.role) throw new Error(w.teamRefused.roleChanged);
     // Counted in the same transaction, so two demotions at once cannot leave none.
     if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
-      throw new Error("The last administrator stays an administrator.");
+      throw new Error(w.teamRefused.lastAdminStays);
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
@@ -377,12 +377,12 @@ ${uses
  */
 export async function removeUser(viewer: Viewer | null, userId: string, heirId?: string): Promise<void> {
   const by = manager(viewer);
-  if (userId === by.id) throw new Error("You cannot remove yourself.");
+  if (userId === by.id) throw new Error(w.teamRefused.yourself);
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
   const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
-  if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
+  if (heirId && (!heir || heirId === userId)) throw new Error(w.teamRefused.chooseHeir);
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
     .from(user)
@@ -391,7 +391,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   if (!target) return;
   mayGrant(by, target.role);
   if (target.role === "admin" && admins() === 1)
-    throw new Error("The last administrator cannot be removed.");
+    throw new Error(w.teamRefused.lastAdmin);
   ${heldOnce(ir, auth, t) ? 'let giving = "";\n  ' : ""}try {
     db.transaction((tx) => {${
       hasKeys(ir, auth)
@@ -409,7 +409,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
       held.length
         ? `
       if (!heir && ${held.length > 1 ? `(${held.map((h) => h.code("tx")).join(" ||\n        ")})` : held[0]?.code("tx")})
-        throw new Error(\`\${target.name} is still named in records: choose someone to give them to.\`);`
+        throw new Error(w.teamRefused.stillNamed(target.name));`
         : ""
     }
 ${uses
@@ -429,11 +429,11 @@ ${uses
     });
   } catch (error) {
     if (error instanceof Error && error.message.includes("FOREIGN KEY constraint failed"))
-      throw new Error(\`\${target.name} is still named in records: choose someone to give them to.\`);${
+      throw new Error(w.teamRefused.stillNamed(target.name));${
         heldOnce(ir, auth, t)
           ? `
     if (heir && error instanceof Error && error.message.includes("UNIQUE constraint failed"))
-      throw new Error(\`\${heir.name} cannot take over the \${giving}: a value that must be unique would be there twice. Choose someone else, or change it first.\`);`
+      throw new Error(w.teamRefused.twice(heir.name, giving));`
           : ""
       }
     throw error;

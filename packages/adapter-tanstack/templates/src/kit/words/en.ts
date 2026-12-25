@@ -390,6 +390,34 @@ export const w = {
           : `It is removed for good on ${until}.`
     }`,
   invitationExpired: "Invitation expired",
+  /** Why an address is not let in, said on the sign-in page. */
+  notLetIn: {
+    otherDomain: (domains: string[]) => `Only ${domains.join(" and ")} accounts can sign in.`,
+    expired: "Your invitation has expired. Ask an administrator for a new one.",
+    notInvited: (app: string) =>
+      `Only invited people can sign in to ${app}. Ask an administrator for an invitation.`,
+    unconfirmed: "Your sign-in provider has not confirmed this address.",
+  },
+  /** What the team page refuses, and why. */
+  teamRefused: {
+    hasAccess: (address: string) => `${address} already has access.`,
+    invitationGone: "This invitation no longer exists.",
+    ownRole: "You cannot change your own role.",
+    userGone: "This user no longer exists.",
+    unconfirmed: (name: string) =>
+      `${name}'s address is not confirmed yet: they get another role once they sign in with a code sent to it.`,
+    roleChanged: "Their role changed meanwhile: look again and choose.",
+    lastAdminStays: "The last administrator stays an administrator.",
+    yourself: "You cannot remove yourself.",
+    chooseHeir: "Choose someone on the team to give them to.",
+    lastAdmin: "The last administrator cannot be removed.",
+    stillNamed: (name: string) =>
+      `${name} is still named in records: choose someone to give them to.`,
+    twice: (name: string, records: string) =>
+      `${name} cannot take over the ${records}: a value that must be unique would be there twice. Choose someone else, or change it first.`,
+  },
+  confirmAddressFirst: "Confirm your address first: sign in with a code sent to it.",
+  endDatePast: "The end date is in the past.",
   invitationLinkCopied: "Invitation link copied.",
   invitations: "invitations",
   invitedNameLater:

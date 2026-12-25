@@ -36,6 +36,7 @@ import { db } from "#/db";
 import { apiKey, user } from "#/db/schema";
 import { AccessDenied, personOf, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
+import { w } from "#/kit/words";
 
 export const KEY_ROLES = ${literal(auth.roles.map((r) => r.name))} as const;
 
@@ -76,10 +77,10 @@ export function makeKey(
   const by = admin(viewer);
   // A key outlives its maker's sign-in: none from an address its owner has not confirmed.
   if (db.select({ verified: user.emailVerified }).from(user).where(eq(user.id, by.id)).get()?.verified === false)
-    throw new Error("Confirm your address first: sign in with a code sent to it.");
+    throw new Error(w.confirmAddressFirst);
   // Its own check, not only the route's: a key stands for a role the app has.
   if (!(KEY_ROLES as readonly string[]).includes(role)) throw new Error("No such role.");
-  if (until && until.getTime() < Date.now()) throw new Error("The end date is in the past.");
+  if (until && until.getTime() < Date.now()) throw new Error(w.endDatePast);
   const key = \`smk_\${randomBytes(24).toString("base64url")}\`;
   db.transaction((tx) => {
     tx.insert(apiKey)

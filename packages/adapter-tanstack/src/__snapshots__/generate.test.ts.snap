@@ -6880,6 +6880,7 @@ import { db } from "#/db";
 import { apiKey, user } from "#/db/schema";
 import { AccessDenied, personOf, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
+import { w } from "#/kit/words";
 
 export const KEY_ROLES = ["admin", "member", "assistant"] as const;
 
@@ -6920,10 +6921,10 @@ export function makeKey(
   const by = admin(viewer);
   // A key outlives its maker's sign-in: none from an address its owner has not confirmed.
   if (db.select({ verified: user.emailVerified }).from(user).where(eq(user.id, by.id)).get()?.verified === false)
-    throw new Error("Confirm your address first: sign in with a code sent to it.");
+    throw new Error(w.confirmAddressFirst);
   // Its own check, not only the route's: a key stands for a role the app has.
   if (!(KEY_ROLES as readonly string[]).includes(role)) throw new Error("No such role.");
-  if (until && until.getTime() < Date.now()) throw new Error("The end date is in the past.");
+  if (until && until.getTime() < Date.now()) throw new Error(w.endDatePast);
   const key = \`smk_\${randomBytes(24).toString("base64url")}\`;
   db.transaction((tx) => {
     tx.insert(apiKey)
@@ -11189,7 +11190,7 @@ export async function invite(
   mayGrant(by, role);
   const address = email.trim().toLowerCase();
   if (db.select({ id: user.id }).from(user).where(eq(user.email, address)).get())
-    throw new Error(\`\${address} already has access.\`);
+    throw new Error(w.teamRefused.hasAccess(address));
   // A new invitation replaces an open one to the address: that one must be the manager's to take.
   const replaced = db.select({ role: invitation.role }).from(invitation).where(eq(invitation.email, address)).get();
   if (replaced) mayGrant(by, replaced.role);
@@ -11234,7 +11235,7 @@ export async function resendInvitation(
       audit(tx, by, { action: "invitation sent again", model: "User", details: { email: sent.email, role: sent.role } });
     return sent;
   });
-  if (!renewed) throw new Error("This invitation no longer exists.");
+  if (!renewed) throw new Error(w.teamRefused.invitationGone);
   await sendInvitation(by, row(renewed, origin));
 }
 
@@ -11252,23 +11253,23 @@ export async function withdrawInvitation(viewer: Viewer | null, invitationId: st
 /** Gives a user another role; never your own, and the last administrator stays one. */
 export async function setRole(viewer: Viewer | null, userId: string, role: Role): Promise<void> {
   const by = manager(viewer);
-  if (userId === by.id) throw new Error("You cannot change your own role.");
+  if (userId === by.id) throw new Error(w.teamRefused.ownRole);
   const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
-  if (!target) throw new Error("This user no longer exists.");
+  if (!target) throw new Error(w.teamRefused.userGone);
   // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
   if (!target.verified && role !== "member")
-    throw new Error(\`\${target.name}'s address is not confirmed yet: they get another role once they sign in with a code sent to it.\`);
+    throw new Error(w.teamRefused.unconfirmed(target.name));
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
   db.transaction((tx) => {
     // The role as it is in this transaction: a change made meanwhile is what this one replaces.
     const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
-    if (!was) throw new Error("This user no longer exists.");
-    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    if (!was) throw new Error(w.teamRefused.userGone);
+    if (was.role !== target.role) throw new Error(w.teamRefused.roleChanged);
     // Counted in the same transaction, so two demotions at once cannot leave none.
     if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
-      throw new Error("The last administrator stays an administrator.");
+      throw new Error(w.teamRefused.lastAdminStays);
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
@@ -11320,12 +11321,12 @@ export function usesOf(viewer: Viewer | null, userId: string): UserUse[] {
  */
 export async function removeUser(viewer: Viewer | null, userId: string, heirId?: string): Promise<void> {
   const by = manager(viewer);
-  if (userId === by.id) throw new Error("You cannot remove yourself.");
+  if (userId === by.id) throw new Error(w.teamRefused.yourself);
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
   const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
-  if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
+  if (heirId && (!heir || heirId === userId)) throw new Error(w.teamRefused.chooseHeir);
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
     .from(user)
@@ -11334,7 +11335,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   if (!target) return;
   mayGrant(by, target.role);
   if (target.role === "admin" && admins() === 1)
-    throw new Error("The last administrator cannot be removed.");
+    throw new Error(w.teamRefused.lastAdmin);
   try {
     db.transaction((tx) => {
       // Their keys go with them: a key outlives nobody who made it.
@@ -11370,7 +11371,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
     });
   } catch (error) {
     if (error instanceof Error && error.message.includes("FOREIGN KEY constraint failed"))
-      throw new Error(\`\${target.name} is still named in records: choose someone to give them to.\`);
+      throw new Error(w.teamRefused.stillNamed(target.name));
     throw error;
   }
 }
@@ -11905,8 +11906,8 @@ function joinRefusal(email: string): string | undefined {
     !(demoSignIn && email.startsWith("demo-"))
   )
     return invited
-      ? "Your invitation has expired. Ask an administrator for a new one."
-      : \`Only invited people can sign in to \${app.name}. Ask an administrator for an invitation.\`;
+      ? w.notLetIn.expired
+      : w.notLetIn.notInvited(app.name);
   return undefined;
 }
 
@@ -11996,7 +11997,7 @@ export const auth = betterAuth({
           // A provider's sign-in proves the address only when the provider confirmed it (a code by
           // mail proves it by itself): unconfirmed, it gets no role beyond the default.
           const proven = !unconfirmed(ctx?.path, newUser.emailVerified);
-          const refused = proven ? joinRefusal(email) : "Your sign-in provider has not confirmed this address.";
+          const refused = proven ? joinRefusal(email) : w.notLetIn.unconfirmed;
           if (refused) {
             // The same address refused again and again is slowed down (its mails, its audit lines).
             count(\`refused:\${email}\`, { max: 5, seconds: 300 }, "attempts");
@@ -15112,7 +15113,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/dev-door.server.ts": "4ab97120 generated",
   "src/generated/hooks.ts": "304d6935 generated",
   "src/generated/icons.png.ts": "9e5d0269 generated",
-  "src/generated/keys.server.ts": "7482852c generated",
+  "src/generated/keys.server.ts": "b247de5f generated",
   "src/generated/keys.test.ts": "7ca89ff5 generated",
   "src/generated/mcp.server.ts": "ab3f2169 generated",
   "src/generated/my-time.ts": "c315432b generated",
@@ -15140,7 +15141,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/use/task.server.ts": "bf6d0425 generated",
   "src/generated/use/together.server.ts": "2d3d121c generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "430996fd generated",
+  "src/generated/users.server.ts": "c1511f0a generated",
   "src/generated/users.test.ts": "2daeb644 generated",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
@@ -15228,12 +15229,12 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1620a1ea kit",
+  "src/kit/words/en.ts": "66124f76 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "9b4d94be generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "f817db2f generated",
+  "src/lib/auth.ts": "87b1bc2f generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
@@ -24320,7 +24321,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1620a1ea kit",
+  "src/kit/words/en.ts": "66124f76 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "5ed656f4 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -41479,7 +41480,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1620a1ea kit",
+  "src/kit/words/en.ts": "66124f76 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "72496fa8 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -47161,7 +47162,7 @@ export async function invite(
   mayGrant(by, role);
   const address = email.trim().toLowerCase();
   if (db.select({ id: user.id }).from(user).where(eq(user.email, address)).get())
-    throw new Error(\`\${address} already has access.\`);
+    throw new Error(w.teamRefused.hasAccess(address));
   // A new invitation replaces an open one to the address: that one must be the manager's to take.
   const replaced = db.select({ role: invitation.role }).from(invitation).where(eq(invitation.email, address)).get();
   if (replaced) mayGrant(by, replaced.role);
@@ -47206,7 +47207,7 @@ export async function resendInvitation(
       audit(tx, by, { action: "invitation sent again", model: "User", details: { email: sent.email, role: sent.role } });
     return sent;
   });
-  if (!renewed) throw new Error("This invitation no longer exists.");
+  if (!renewed) throw new Error(w.teamRefused.invitationGone);
   await sendInvitation(by, row(renewed, origin));
 }
 
@@ -47224,23 +47225,23 @@ export async function withdrawInvitation(viewer: Viewer | null, invitationId: st
 /** Gives a user another role; never your own, and the last administrator stays one. */
 export async function setRole(viewer: Viewer | null, userId: string, role: Role): Promise<void> {
   const by = manager(viewer);
-  if (userId === by.id) throw new Error("You cannot change your own role.");
+  if (userId === by.id) throw new Error(w.teamRefused.ownRole);
   const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
-  if (!target) throw new Error("This user no longer exists.");
+  if (!target) throw new Error(w.teamRefused.userGone);
   // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
   if (!target.verified && role !== "crew")
-    throw new Error(\`\${target.name}'s address is not confirmed yet: they get another role once they sign in with a code sent to it.\`);
+    throw new Error(w.teamRefused.unconfirmed(target.name));
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
   db.transaction((tx) => {
     // The role as it is in this transaction: a change made meanwhile is what this one replaces.
     const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
-    if (!was) throw new Error("This user no longer exists.");
-    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    if (!was) throw new Error(w.teamRefused.userGone);
+    if (was.role !== target.role) throw new Error(w.teamRefused.roleChanged);
     // Counted in the same transaction, so two demotions at once cannot leave none.
     if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
-      throw new Error("The last administrator stays an administrator.");
+      throw new Error(w.teamRefused.lastAdminStays);
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
@@ -47282,12 +47283,12 @@ export function usesOf(viewer: Viewer | null, userId: string): UserUse[] {
  */
 export async function removeUser(viewer: Viewer | null, userId: string, heirId?: string): Promise<void> {
   const by = manager(viewer);
-  if (userId === by.id) throw new Error("You cannot remove yourself.");
+  if (userId === by.id) throw new Error(w.teamRefused.yourself);
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
   const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
-  if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
+  if (heirId && (!heir || heirId === userId)) throw new Error(w.teamRefused.chooseHeir);
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
     .from(user)
@@ -47296,7 +47297,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   if (!target) return;
   mayGrant(by, target.role);
   if (target.role === "admin" && admins() === 1)
-    throw new Error("The last administrator cannot be removed.");
+    throw new Error(w.teamRefused.lastAdmin);
   try {
     db.transaction((tx) => {
 
@@ -47320,7 +47321,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
     });
   } catch (error) {
     if (error instanceof Error && error.message.includes("FOREIGN KEY constraint failed"))
-      throw new Error(\`\${target.name} is still named in records: choose someone to give them to.\`);
+      throw new Error(w.teamRefused.stillNamed(target.name));
     throw error;
   }
 }
@@ -47900,8 +47901,8 @@ function joinRefusal(email: string): string | undefined {
     !(demoSignIn && email.startsWith("demo-"))
   )
     return invited
-      ? "Your invitation has expired. Ask an administrator for a new one."
-      : \`Only invited people can sign in to \${app.name}. Ask an administrator for an invitation.\`;
+      ? w.notLetIn.expired
+      : w.notLetIn.notInvited(app.name);
   return undefined;
 }
 
@@ -47991,7 +47992,7 @@ export const auth = betterAuth({
           // A provider's sign-in proves the address only when the provider confirmed it (a code by
           // mail proves it by itself): unconfirmed, it gets no role beyond the default.
           const proven = !unconfirmed(ctx?.path, newUser.emailVerified);
-          const refused = proven ? joinRefusal(email) : "Your sign-in provider has not confirmed this address.";
+          const refused = proven ? joinRefusal(email) : w.notLetIn.unconfirmed;
           if (refused) {
             // The same address refused again and again is slowed down (its mails, its audit lines).
             count(\`refused:\${email}\`, { max: 5, seconds: 300 }, "attempts");
@@ -50874,7 +50875,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/use/project.server.ts": "f3606912 generated",
   "src/generated/use/service.server.ts": "4342fd09 generated",
   "src/generated/use/together.server.ts": "a57401cf generated",
-  "src/generated/users.server.ts": "d10cf8fd generated",
+  "src/generated/users.server.ts": "09e22f26 generated",
   "src/generated/users.test.ts": "b83987f5 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
@@ -50960,12 +50961,12 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1620a1ea kit",
+  "src/kit/words/en.ts": "66124f76 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f5223564 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "7d911095 generated",
+  "src/lib/auth.ts": "12fe76b3 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
@@ -54397,7 +54398,7 @@ export async function invite(
   mayGrant(by, role);
   const address = email.trim().toLowerCase();
   if (db.select({ id: user.id }).from(user).where(eq(user.email, address)).get())
-    throw new Error(\`\${address} already has access.\`);
+    throw new Error(w.teamRefused.hasAccess(address));
   // A new invitation replaces an open one to the address: that one must be the manager's to take.
   const replaced = db.select({ role: invitation.role }).from(invitation).where(eq(invitation.email, address)).get();
   if (replaced) mayGrant(by, replaced.role);
@@ -54442,7 +54443,7 @@ export async function resendInvitation(
       audit(tx, by, { action: "invitation sent again", model: "User", details: { email: sent.email, role: sent.role } });
     return sent;
   });
-  if (!renewed) throw new Error("This invitation no longer exists.");
+  if (!renewed) throw new Error(w.teamRefused.invitationGone);
   await sendInvitation(by, row(renewed, origin));
 }
 
@@ -54460,23 +54461,23 @@ export async function withdrawInvitation(viewer: Viewer | null, invitationId: st
 /** Gives a user another role; never your own, and the last administrator stays one. */
 export async function setRole(viewer: Viewer | null, userId: string, role: Role): Promise<void> {
   const by = manager(viewer);
-  if (userId === by.id) throw new Error("You cannot change your own role.");
+  if (userId === by.id) throw new Error(w.teamRefused.ownRole);
   const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
-  if (!target) throw new Error("This user no longer exists.");
+  if (!target) throw new Error(w.teamRefused.userGone);
   // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
   if (!target.verified && role !== "staff")
-    throw new Error(\`\${target.name}'s address is not confirmed yet: they get another role once they sign in with a code sent to it.\`);
+    throw new Error(w.teamRefused.unconfirmed(target.name));
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
   db.transaction((tx) => {
     // The role as it is in this transaction: a change made meanwhile is what this one replaces.
     const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
-    if (!was) throw new Error("This user no longer exists.");
-    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    if (!was) throw new Error(w.teamRefused.userGone);
+    if (was.role !== target.role) throw new Error(w.teamRefused.roleChanged);
     // Counted in the same transaction, so two demotions at once cannot leave none.
     if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
-      throw new Error("The last administrator stays an administrator.");
+      throw new Error(w.teamRefused.lastAdminStays);
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
@@ -54517,12 +54518,12 @@ export function usesOf(viewer: Viewer | null, userId: string): UserUse[] {
  */
 export async function removeUser(viewer: Viewer | null, userId: string, heirId?: string): Promise<void> {
   const by = manager(viewer);
-  if (userId === by.id) throw new Error("You cannot remove yourself.");
+  if (userId === by.id) throw new Error(w.teamRefused.yourself);
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
   const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
-  if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
+  if (heirId && (!heir || heirId === userId)) throw new Error(w.teamRefused.chooseHeir);
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
     .from(user)
@@ -54531,7 +54532,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   if (!target) return;
   mayGrant(by, target.role);
   if (target.role === "admin" && admins() === 1)
-    throw new Error("The last administrator cannot be removed.");
+    throw new Error(w.teamRefused.lastAdmin);
   try {
     db.transaction((tx) => {
 
@@ -54551,7 +54552,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
     });
   } catch (error) {
     if (error instanceof Error && error.message.includes("FOREIGN KEY constraint failed"))
-      throw new Error(\`\${target.name} is still named in records: choose someone to give them to.\`);
+      throw new Error(w.teamRefused.stillNamed(target.name));
     throw error;
   }
 }
@@ -55020,8 +55021,8 @@ function joinRefusal(email: string): string | undefined {
     !(demoSignIn && email.startsWith("demo-"))
   )
     return invited
-      ? "Your invitation has expired. Ask an administrator for a new one."
-      : \`Only invited people can sign in to \${app.name}. Ask an administrator for an invitation.\`;
+      ? w.notLetIn.expired
+      : w.notLetIn.notInvited(app.name);
   return undefined;
 }
 
@@ -55111,7 +55112,7 @@ export const auth = betterAuth({
           // A provider's sign-in proves the address only when the provider confirmed it (a code by
           // mail proves it by itself): unconfirmed, it gets no role beyond the default.
           const proven = !unconfirmed(ctx?.path, newUser.emailVerified);
-          const refused = proven ? joinRefusal(email) : "Your sign-in provider has not confirmed this address.";
+          const refused = proven ? joinRefusal(email) : w.notLetIn.unconfirmed;
           if (refused) {
             // The same address refused again and again is slowed down (its mails, its audit lines).
             count(\`refused:\${email}\`, { max: 5, seconds: 300 }, "attempts");
@@ -57432,7 +57433,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/use/employee.server.ts": "98493ad7 generated",
   "src/generated/use/message.server.ts": "13f8ebcd generated",
   "src/generated/use/together.server.ts": "43ab12b6 generated",
-  "src/generated/users.server.ts": "ec12fba5 generated",
+  "src/generated/users.server.ts": "d0f6411a generated",
   "src/generated/users.test.ts": "9337f2cf generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
@@ -57509,12 +57510,12 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1620a1ea kit",
+  "src/kit/words/en.ts": "66124f76 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "c893d5b5 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "a634a096 generated",
+  "src/lib/auth.ts": "52ef2bea generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
@@ -64608,7 +64609,7 @@ export async function invite(
   mayGrant(by, role);
   const address = email.trim().toLowerCase();
   if (db.select({ id: user.id }).from(user).where(eq(user.email, address)).get())
-    throw new Error(\`\${address} already has access.\`);
+    throw new Error(w.teamRefused.hasAccess(address));
   // A new invitation replaces an open one to the address: that one must be the manager's to take.
   const replaced = db.select({ role: invitation.role }).from(invitation).where(eq(invitation.email, address)).get();
   if (replaced) mayGrant(by, replaced.role);
@@ -64653,7 +64654,7 @@ export async function resendInvitation(
       audit(tx, by, { action: "invitation sent again", model: "User", details: { email: sent.email, role: sent.role } });
     return sent;
   });
-  if (!renewed) throw new Error("This invitation no longer exists.");
+  if (!renewed) throw new Error(w.teamRefused.invitationGone);
   await sendInvitation(by, row(renewed, origin));
 }
 
@@ -64671,23 +64672,23 @@ export async function withdrawInvitation(viewer: Viewer | null, invitationId: st
 /** Gives a user another role; never your own, and the last administrator stays one. */
 export async function setRole(viewer: Viewer | null, userId: string, role: Role): Promise<void> {
   const by = manager(viewer);
-  if (userId === by.id) throw new Error("You cannot change your own role.");
+  if (userId === by.id) throw new Error(w.teamRefused.ownRole);
   const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
-  if (!target) throw new Error("This user no longer exists.");
+  if (!target) throw new Error(w.teamRefused.userGone);
   // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
   if (!target.verified && role !== "sales")
-    throw new Error(\`\${target.name}'s address is not confirmed yet: they get another role once they sign in with a code sent to it.\`);
+    throw new Error(w.teamRefused.unconfirmed(target.name));
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
   db.transaction((tx) => {
     // The role as it is in this transaction: a change made meanwhile is what this one replaces.
     const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
-    if (!was) throw new Error("This user no longer exists.");
-    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    if (!was) throw new Error(w.teamRefused.userGone);
+    if (was.role !== target.role) throw new Error(w.teamRefused.roleChanged);
     // Counted in the same transaction, so two demotions at once cannot leave none.
     if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
-      throw new Error("The last administrator stays an administrator.");
+      throw new Error(w.teamRefused.lastAdminStays);
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
@@ -64729,12 +64730,12 @@ export function usesOf(viewer: Viewer | null, userId: string): UserUse[] {
  */
 export async function removeUser(viewer: Viewer | null, userId: string, heirId?: string): Promise<void> {
   const by = manager(viewer);
-  if (userId === by.id) throw new Error("You cannot remove yourself.");
+  if (userId === by.id) throw new Error(w.teamRefused.yourself);
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
   const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
-  if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
+  if (heirId && (!heir || heirId === userId)) throw new Error(w.teamRefused.chooseHeir);
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
     .from(user)
@@ -64743,7 +64744,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   if (!target) return;
   mayGrant(by, target.role);
   if (target.role === "admin" && admins() === 1)
-    throw new Error("The last administrator cannot be removed.");
+    throw new Error(w.teamRefused.lastAdmin);
   let giving = "";
   try {
     db.transaction((tx) => {
@@ -64771,9 +64772,9 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
     });
   } catch (error) {
     if (error instanceof Error && error.message.includes("FOREIGN KEY constraint failed"))
-      throw new Error(\`\${target.name} is still named in records: choose someone to give them to.\`);
+      throw new Error(w.teamRefused.stillNamed(target.name));
     if (heir && error instanceof Error && error.message.includes("UNIQUE constraint failed"))
-      throw new Error(\`\${heir.name} cannot take over the \${giving}: a value that must be unique would be there twice. Choose someone else, or change it first.\`);
+      throw new Error(w.teamRefused.twice(heir.name, giving));
     throw error;
   }
 }
@@ -65327,7 +65328,7 @@ function joinRefusal(email: string): string | undefined {
   // The admins may always sign in, whatever the domains or the invitations say.
   if (ADMINS.includes(email)) return undefined;
   if (!ALLOWED_DOMAINS.includes(email.split("@")[1] ?? ""))
-    return \`Only \${ALLOWED_DOMAINS.join(" and ")} accounts can sign in.\`;
+    return w.notLetIn.otherDomain(ALLOWED_DOMAINS);
   const invited = invitationOf(email);
   if (
     !(invited && invited.expiresAt.getTime() > Date.now()) &&
@@ -65336,8 +65337,8 @@ function joinRefusal(email: string): string | undefined {
     !(demoSignIn && email.startsWith("demo-"))
   )
     return invited
-      ? "Your invitation has expired. Ask an administrator for a new one."
-      : \`Only invited people can sign in to \${app.name}. Ask an administrator for an invitation.\`;
+      ? w.notLetIn.expired
+      : w.notLetIn.notInvited(app.name);
   return undefined;
 }
 
@@ -65427,7 +65428,7 @@ export const auth = betterAuth({
           // A provider's sign-in proves the address only when the provider confirmed it (a code by
           // mail proves it by itself): unconfirmed, it gets no role beyond the default.
           const proven = !unconfirmed(ctx?.path, newUser.emailVerified);
-          const refused = proven ? joinRefusal(email) : "Your sign-in provider has not confirmed this address.";
+          const refused = proven ? joinRefusal(email) : w.notLetIn.unconfirmed;
           if (refused) {
             // The same address refused again and again is slowed down (its mails, its audit lines).
             count(\`refused:\${email}\`, { max: 5, seconds: 300 }, "attempts");
@@ -68424,7 +68425,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/use/order.server.ts": "a48e1617 generated",
   "src/generated/use/together.server.ts": "c70188c7 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "a3e1c122 generated",
+  "src/generated/users.server.ts": "75c33daf generated",
   "src/generated/users.test.ts": "737c730c generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
@@ -68515,12 +68516,12 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1620a1ea kit",
+  "src/kit/words/en.ts": "66124f76 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "a5f24452 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "c398c5d4 generated",
+  "src/lib/auth.ts": "57be6567 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
@@ -80046,7 +80047,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1620a1ea kit",
+  "src/kit/words/en.ts": "66124f76 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "b135197f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -88578,7 +88579,7 @@ export async function invite(
   mayGrant(by, role);
   const address = email.trim().toLowerCase();
   if (db.select({ id: user.id }).from(user).where(eq(user.email, address)).get())
-    throw new Error(\`\${address} already has access.\`);
+    throw new Error(w.teamRefused.hasAccess(address));
   // A new invitation replaces an open one to the address: that one must be the manager's to take.
   const replaced = db.select({ role: invitation.role }).from(invitation).where(eq(invitation.email, address)).get();
   if (replaced) mayGrant(by, replaced.role);
@@ -88623,7 +88624,7 @@ export async function resendInvitation(
       audit(tx, by, { action: "invitation sent again", model: "User", details: { email: sent.email, role: sent.role } });
     return sent;
   });
-  if (!renewed) throw new Error("This invitation no longer exists.");
+  if (!renewed) throw new Error(w.teamRefused.invitationGone);
   await sendInvitation(by, row(renewed, origin));
 }
 
@@ -88641,23 +88642,23 @@ export async function withdrawInvitation(viewer: Viewer | null, invitationId: st
 /** Gives a user another role; never your own, and the last administrator stays one. */
 export async function setRole(viewer: Viewer | null, userId: string, role: Role): Promise<void> {
   const by = manager(viewer);
-  if (userId === by.id) throw new Error("You cannot change your own role.");
+  if (userId === by.id) throw new Error(w.teamRefused.ownRole);
   const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
-  if (!target) throw new Error("This user no longer exists.");
+  if (!target) throw new Error(w.teamRefused.userGone);
   // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
   if (!target.verified && role !== "staff")
-    throw new Error(\`\${target.name}'s address is not confirmed yet: they get another role once they sign in with a code sent to it.\`);
+    throw new Error(w.teamRefused.unconfirmed(target.name));
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
   db.transaction((tx) => {
     // The role as it is in this transaction: a change made meanwhile is what this one replaces.
     const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
-    if (!was) throw new Error("This user no longer exists.");
-    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    if (!was) throw new Error(w.teamRefused.userGone);
+    if (was.role !== target.role) throw new Error(w.teamRefused.roleChanged);
     // Counted in the same transaction, so two demotions at once cannot leave none.
     if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
-      throw new Error("The last administrator stays an administrator.");
+      throw new Error(w.teamRefused.lastAdminStays);
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
@@ -88701,12 +88702,12 @@ export function usesOf(viewer: Viewer | null, userId: string): UserUse[] {
  */
 export async function removeUser(viewer: Viewer | null, userId: string, heirId?: string): Promise<void> {
   const by = manager(viewer);
-  if (userId === by.id) throw new Error("You cannot remove yourself.");
+  if (userId === by.id) throw new Error(w.teamRefused.yourself);
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
   const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
-  if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
+  if (heirId && (!heir || heirId === userId)) throw new Error(w.teamRefused.chooseHeir);
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
     .from(user)
@@ -88715,7 +88716,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   if (!target) return;
   mayGrant(by, target.role);
   if (target.role === "admin" && admins() === 1)
-    throw new Error("The last administrator cannot be removed.");
+    throw new Error(w.teamRefused.lastAdmin);
   let giving = "";
   try {
     db.transaction((tx) => {
@@ -88753,9 +88754,9 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
     });
   } catch (error) {
     if (error instanceof Error && error.message.includes("FOREIGN KEY constraint failed"))
-      throw new Error(\`\${target.name} is still named in records: choose someone to give them to.\`);
+      throw new Error(w.teamRefused.stillNamed(target.name));
     if (heir && error instanceof Error && error.message.includes("UNIQUE constraint failed"))
-      throw new Error(\`\${heir.name} cannot take over the \${giving}: a value that must be unique would be there twice. Choose someone else, or change it first.\`);
+      throw new Error(w.teamRefused.twice(heir.name, giving));
     throw error;
   }
 }
@@ -89513,8 +89514,8 @@ function joinRefusal(email: string): string | undefined {
     !(demoSignIn && email.startsWith("demo-"))
   )
     return invited
-      ? "Your invitation has expired. Ask an administrator for a new one."
-      : \`Only invited people can sign in to \${app.name}. Ask an administrator for an invitation.\`;
+      ? w.notLetIn.expired
+      : w.notLetIn.notInvited(app.name);
   return undefined;
 }
 
@@ -89604,7 +89605,7 @@ export const auth = betterAuth({
           // A provider's sign-in proves the address only when the provider confirmed it (a code by
           // mail proves it by itself): unconfirmed, it gets no role beyond the default.
           const proven = !unconfirmed(ctx?.path, newUser.emailVerified);
-          const refused = proven ? joinRefusal(email) : "Your sign-in provider has not confirmed this address.";
+          const refused = proven ? joinRefusal(email) : w.notLetIn.unconfirmed;
           if (refused) {
             // The same address refused again and again is slowed down (its mails, its audit lines).
             count(\`refused:\${email}\`, { max: 5, seconds: 300 }, "attempts");
@@ -92964,7 +92965,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/use/order.server.ts": "ed0d187a generated",
   "src/generated/use/stop.server.ts": "eb7ff757 generated",
   "src/generated/use/together.server.ts": "c7b1a180 generated",
-  "src/generated/users.server.ts": "68623151 generated",
+  "src/generated/users.server.ts": "736356ba generated",
   "src/generated/users.test.ts": "ab76eb69 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
@@ -93054,12 +93055,12 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1620a1ea kit",
+  "src/kit/words/en.ts": "66124f76 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "75666ed2 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "15e797d9 generated",
+  "src/lib/auth.ts": "29b4ad97 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
@@ -99131,7 +99132,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1620a1ea kit",
+  "src/kit/words/en.ts": "66124f76 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f87d436f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -103945,7 +103946,7 @@ export async function invite(
   mayGrant(by, role);
   const address = email.trim().toLowerCase();
   if (db.select({ id: user.id }).from(user).where(eq(user.email, address)).get())
-    throw new Error(\`\${address} already has access.\`);
+    throw new Error(w.teamRefused.hasAccess(address));
   // A new invitation replaces an open one to the address: that one must be the manager's to take.
   const replaced = db.select({ role: invitation.role }).from(invitation).where(eq(invitation.email, address)).get();
   if (replaced) mayGrant(by, replaced.role);
@@ -103990,7 +103991,7 @@ export async function resendInvitation(
       audit(tx, by, { action: "invitation sent again", model: "User", details: { email: sent.email, role: sent.role } });
     return sent;
   });
-  if (!renewed) throw new Error("This invitation no longer exists.");
+  if (!renewed) throw new Error(w.teamRefused.invitationGone);
   await sendInvitation(by, row(renewed, origin));
 }
 
@@ -104008,23 +104009,23 @@ export async function withdrawInvitation(viewer: Viewer | null, invitationId: st
 /** Gives a user another role; never your own, and the last administrator stays one. */
 export async function setRole(viewer: Viewer | null, userId: string, role: Role): Promise<void> {
   const by = manager(viewer);
-  if (userId === by.id) throw new Error("You cannot change your own role.");
+  if (userId === by.id) throw new Error(w.teamRefused.ownRole);
   const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
-  if (!target) throw new Error("This user no longer exists.");
+  if (!target) throw new Error(w.teamRefused.userGone);
   // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
   if (!target.verified && role !== "crew")
-    throw new Error(\`\${target.name}'s address is not confirmed yet: they get another role once they sign in with a code sent to it.\`);
+    throw new Error(w.teamRefused.unconfirmed(target.name));
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
   db.transaction((tx) => {
     // The role as it is in this transaction: a change made meanwhile is what this one replaces.
     const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
-    if (!was) throw new Error("This user no longer exists.");
-    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    if (!was) throw new Error(w.teamRefused.userGone);
+    if (was.role !== target.role) throw new Error(w.teamRefused.roleChanged);
     // Counted in the same transaction, so two demotions at once cannot leave none.
     if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
-      throw new Error("The last administrator stays an administrator.");
+      throw new Error(w.teamRefused.lastAdminStays);
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
@@ -104065,12 +104066,12 @@ export function usesOf(viewer: Viewer | null, userId: string): UserUse[] {
  */
 export async function removeUser(viewer: Viewer | null, userId: string, heirId?: string): Promise<void> {
   const by = manager(viewer);
-  if (userId === by.id) throw new Error("You cannot remove yourself.");
+  if (userId === by.id) throw new Error(w.teamRefused.yourself);
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
   const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
-  if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
+  if (heirId && (!heir || heirId === userId)) throw new Error(w.teamRefused.chooseHeir);
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
     .from(user)
@@ -104079,7 +104080,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   if (!target) return;
   mayGrant(by, target.role);
   if (target.role === "admin" && admins() === 1)
-    throw new Error("The last administrator cannot be removed.");
+    throw new Error(w.teamRefused.lastAdmin);
   try {
     db.transaction((tx) => {
 
@@ -104099,7 +104100,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
     });
   } catch (error) {
     if (error instanceof Error && error.message.includes("FOREIGN KEY constraint failed"))
-      throw new Error(\`\${target.name} is still named in records: choose someone to give them to.\`);
+      throw new Error(w.teamRefused.stillNamed(target.name));
     throw error;
   }
 }
@@ -104645,8 +104646,8 @@ function joinRefusal(email: string): string | undefined {
     !(demoSignIn && email.startsWith("demo-"))
   )
     return invited
-      ? "Your invitation has expired. Ask an administrator for a new one."
-      : \`Only invited people can sign in to \${app.name}. Ask an administrator for an invitation.\`;
+      ? w.notLetIn.expired
+      : w.notLetIn.notInvited(app.name);
   return undefined;
 }
 
@@ -104736,7 +104737,7 @@ export const auth = betterAuth({
           // A provider's sign-in proves the address only when the provider confirmed it (a code by
           // mail proves it by itself): unconfirmed, it gets no role beyond the default.
           const proven = !unconfirmed(ctx?.path, newUser.emailVerified);
-          const refused = proven ? joinRefusal(email) : "Your sign-in provider has not confirmed this address.";
+          const refused = proven ? joinRefusal(email) : w.notLetIn.unconfirmed;
           if (refused) {
             // The same address refused again and again is slowed down (its mails, its audit lines).
             count(\`refused:\${email}\`, { max: 5, seconds: 300 }, "attempts");
@@ -107363,7 +107364,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/use/enquiry.server.ts": "7c212464 generated",
   "src/generated/use/job.server.ts": "e10821b2 generated",
   "src/generated/use/together.server.ts": "755d886f generated",
-  "src/generated/users.server.ts": "c2757d41 generated",
+  "src/generated/users.server.ts": "270f9e2c generated",
   "src/generated/users.test.ts": "b3d4acf9 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
@@ -107453,12 +107454,12 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1620a1ea kit",
+  "src/kit/words/en.ts": "66124f76 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "99098064 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "629809c9 generated",
+  "src/lib/auth.ts": "d23e4797 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
@@ -108863,7 +108864,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1620a1ea kit",
+  "src/kit/words/en.ts": "66124f76 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "481d8250 generated",
@@ -113638,7 +113639,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1620a1ea kit",
+  "src/kit/words/en.ts": "66124f76 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "851ce62b generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -118190,7 +118191,7 @@ export async function invite(
   mayGrant(by, role);
   const address = email.trim().toLowerCase();
   if (db.select({ id: user.id }).from(user).where(eq(user.email, address)).get())
-    throw new Error(\`\${address} already has access.\`);
+    throw new Error(w.teamRefused.hasAccess(address));
   // A new invitation replaces an open one to the address: that one must be the manager's to take.
   const replaced = db.select({ role: invitation.role }).from(invitation).where(eq(invitation.email, address)).get();
   if (replaced) mayGrant(by, replaced.role);
@@ -118235,7 +118236,7 @@ export async function resendInvitation(
       audit(tx, by, { action: "invitation sent again", model: "User", details: { email: sent.email, role: sent.role } });
     return sent;
   });
-  if (!renewed) throw new Error("This invitation no longer exists.");
+  if (!renewed) throw new Error(w.teamRefused.invitationGone);
   await sendInvitation(by, row(renewed, origin));
 }
 
@@ -118253,23 +118254,23 @@ export async function withdrawInvitation(viewer: Viewer | null, invitationId: st
 /** Gives a user another role; never your own, and the last administrator stays one. */
 export async function setRole(viewer: Viewer | null, userId: string, role: Role): Promise<void> {
   const by = manager(viewer);
-  if (userId === by.id) throw new Error("You cannot change your own role.");
+  if (userId === by.id) throw new Error(w.teamRefused.ownRole);
   const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
-  if (!target) throw new Error("This user no longer exists.");
+  if (!target) throw new Error(w.teamRefused.userGone);
   // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
   if (!target.verified && role !== "staff")
-    throw new Error(\`\${target.name}'s address is not confirmed yet: they get another role once they sign in with a code sent to it.\`);
+    throw new Error(w.teamRefused.unconfirmed(target.name));
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
   db.transaction((tx) => {
     // The role as it is in this transaction: a change made meanwhile is what this one replaces.
     const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
-    if (!was) throw new Error("This user no longer exists.");
-    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    if (!was) throw new Error(w.teamRefused.userGone);
+    if (was.role !== target.role) throw new Error(w.teamRefused.roleChanged);
     // Counted in the same transaction, so two demotions at once cannot leave none.
     if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
-      throw new Error("The last administrator stays an administrator.");
+      throw new Error(w.teamRefused.lastAdminStays);
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
@@ -118312,12 +118313,12 @@ export function usesOf(viewer: Viewer | null, userId: string): UserUse[] {
  */
 export async function removeUser(viewer: Viewer | null, userId: string, heirId?: string): Promise<void> {
   const by = manager(viewer);
-  if (userId === by.id) throw new Error("You cannot remove yourself.");
+  if (userId === by.id) throw new Error(w.teamRefused.yourself);
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
   const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
-  if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
+  if (heirId && (!heir || heirId === userId)) throw new Error(w.teamRefused.chooseHeir);
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
     .from(user)
@@ -118326,7 +118327,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   if (!target) return;
   mayGrant(by, target.role);
   if (target.role === "admin" && admins() === 1)
-    throw new Error("The last administrator cannot be removed.");
+    throw new Error(w.teamRefused.lastAdmin);
   let giving = "";
   try {
     db.transaction((tx) => {
@@ -118359,9 +118360,9 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
     });
   } catch (error) {
     if (error instanceof Error && error.message.includes("FOREIGN KEY constraint failed"))
-      throw new Error(\`\${target.name} is still named in records: choose someone to give them to.\`);
+      throw new Error(w.teamRefused.stillNamed(target.name));
     if (heir && error instanceof Error && error.message.includes("UNIQUE constraint failed"))
-      throw new Error(\`\${heir.name} cannot take over the \${giving}: a value that must be unique would be there twice. Choose someone else, or change it first.\`);
+      throw new Error(w.teamRefused.twice(heir.name, giving));
     throw error;
   }
 }
@@ -119345,8 +119346,8 @@ function joinRefusal(email: string): string | undefined {
     !(demoSignIn && email.startsWith("demo-"))
   )
     return invited
-      ? "Your invitation has expired. Ask an administrator for a new one."
-      : \`Only invited people can sign in to \${app.name}. Ask an administrator for an invitation.\`;
+      ? w.notLetIn.expired
+      : w.notLetIn.notInvited(app.name);
   return undefined;
 }
 
@@ -119436,7 +119437,7 @@ export const auth = betterAuth({
           // A provider's sign-in proves the address only when the provider confirmed it (a code by
           // mail proves it by itself): unconfirmed, it gets no role beyond the default.
           const proven = !unconfirmed(ctx?.path, newUser.emailVerified);
-          const refused = proven ? joinRefusal(email) : "Your sign-in provider has not confirmed this address.";
+          const refused = proven ? joinRefusal(email) : w.notLetIn.unconfirmed;
           if (refused) {
             // The same address refused again and again is slowed down (its mails, its audit lines).
             count(\`refused:\${email}\`, { max: 5, seconds: 300 }, "attempts");
@@ -122021,7 +122022,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/use/service-hour.server.ts": "50900706 generated",
   "src/generated/use/together.server.ts": "1bca6022 generated",
   "src/generated/use/venue.server.ts": "87dfb2f2 generated",
-  "src/generated/users.server.ts": "2576458a generated",
+  "src/generated/users.server.ts": "fcb8f96d generated",
   "src/generated/users.test.ts": "7be2015f generated",
   "src/generated/venue.schema.ts": "14b2684a generated",
   "src/generated/venue.server.ts": "5c2d0fa1 generated",
@@ -122096,12 +122097,12 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1620a1ea kit",
+  "src/kit/words/en.ts": "66124f76 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "617e4fd1 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "31fe98c9 generated",
+  "src/lib/auth.ts": "13996027 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
@@ -130519,6 +130520,7 @@ import { db } from "#/db";
 import { apiKey, user } from "#/db/schema";
 import { AccessDenied, personOf, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
+import { w } from "#/kit/words";
 
 export const KEY_ROLES = ["admin", "staff"] as const;
 
@@ -130559,10 +130561,10 @@ export function makeKey(
   const by = admin(viewer);
   // A key outlives its maker's sign-in: none from an address its owner has not confirmed.
   if (db.select({ verified: user.emailVerified }).from(user).where(eq(user.id, by.id)).get()?.verified === false)
-    throw new Error("Confirm your address first: sign in with a code sent to it.");
+    throw new Error(w.confirmAddressFirst);
   // Its own check, not only the route's: a key stands for a role the app has.
   if (!(KEY_ROLES as readonly string[]).includes(role)) throw new Error("No such role.");
-  if (until && until.getTime() < Date.now()) throw new Error("The end date is in the past.");
+  if (until && until.getTime() < Date.now()) throw new Error(w.endDatePast);
   const key = \`smk_\${randomBytes(24).toString("base64url")}\`;
   db.transaction((tx) => {
     tx.insert(apiKey)
@@ -133042,7 +133044,7 @@ export async function invite(
   mayGrant(by, role);
   const address = email.trim().toLowerCase();
   if (db.select({ id: user.id }).from(user).where(eq(user.email, address)).get())
-    throw new Error(\`\${address} already has access.\`);
+    throw new Error(w.teamRefused.hasAccess(address));
   // A new invitation replaces an open one to the address: that one must be the manager's to take.
   const replaced = db.select({ role: invitation.role }).from(invitation).where(eq(invitation.email, address)).get();
   if (replaced) mayGrant(by, replaced.role);
@@ -133087,7 +133089,7 @@ export async function resendInvitation(
       audit(tx, by, { action: "invitation sent again", model: "User", details: { email: sent.email, role: sent.role } });
     return sent;
   });
-  if (!renewed) throw new Error("This invitation no longer exists.");
+  if (!renewed) throw new Error(w.teamRefused.invitationGone);
   await sendInvitation(by, row(renewed, origin));
 }
 
@@ -133105,23 +133107,23 @@ export async function withdrawInvitation(viewer: Viewer | null, invitationId: st
 /** Gives a user another role; never your own, and the last administrator stays one. */
 export async function setRole(viewer: Viewer | null, userId: string, role: Role): Promise<void> {
   const by = manager(viewer);
-  if (userId === by.id) throw new Error("You cannot change your own role.");
+  if (userId === by.id) throw new Error(w.teamRefused.ownRole);
   const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
-  if (!target) throw new Error("This user no longer exists.");
+  if (!target) throw new Error(w.teamRefused.userGone);
   // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
   if (!target.verified && role !== "staff")
-    throw new Error(\`\${target.name}'s address is not confirmed yet: they get another role once they sign in with a code sent to it.\`);
+    throw new Error(w.teamRefused.unconfirmed(target.name));
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
   db.transaction((tx) => {
     // The role as it is in this transaction: a change made meanwhile is what this one replaces.
     const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
-    if (!was) throw new Error("This user no longer exists.");
-    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    if (!was) throw new Error(w.teamRefused.userGone);
+    if (was.role !== target.role) throw new Error(w.teamRefused.roleChanged);
     // Counted in the same transaction, so two demotions at once cannot leave none.
     if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
-      throw new Error("The last administrator stays an administrator.");
+      throw new Error(w.teamRefused.lastAdminStays);
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
@@ -133173,12 +133175,12 @@ export function usesOf(viewer: Viewer | null, userId: string): UserUse[] {
  */
 export async function removeUser(viewer: Viewer | null, userId: string, heirId?: string): Promise<void> {
   const by = manager(viewer);
-  if (userId === by.id) throw new Error("You cannot remove yourself.");
+  if (userId === by.id) throw new Error(w.teamRefused.yourself);
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
   const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
-  if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
+  if (heirId && (!heir || heirId === userId)) throw new Error(w.teamRefused.chooseHeir);
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
     .from(user)
@@ -133187,7 +133189,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   if (!target) return;
   mayGrant(by, target.role);
   if (target.role === "admin" && admins() === 1)
-    throw new Error("The last administrator cannot be removed.");
+    throw new Error(w.teamRefused.lastAdmin);
   try {
     db.transaction((tx) => {
       // Their keys go with them: a key outlives nobody who made it.
@@ -133223,7 +133225,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
     });
   } catch (error) {
     if (error instanceof Error && error.message.includes("FOREIGN KEY constraint failed"))
-      throw new Error(\`\${target.name} is still named in records: choose someone to give them to.\`);
+      throw new Error(w.teamRefused.stillNamed(target.name));
     throw error;
   }
 }
@@ -133891,8 +133893,8 @@ function joinRefusal(email: string): string | undefined {
     !(demoSignIn && email.startsWith("demo-"))
   )
     return invited
-      ? "Your invitation has expired. Ask an administrator for a new one."
-      : \`Only invited people can sign in to \${app.name}. Ask an administrator for an invitation.\`;
+      ? w.notLetIn.expired
+      : w.notLetIn.notInvited(app.name);
   return undefined;
 }
 
@@ -133982,7 +133984,7 @@ export const auth = betterAuth({
           // A provider's sign-in proves the address only when the provider confirmed it (a code by
           // mail proves it by itself): unconfirmed, it gets no role beyond the default.
           const proven = !unconfirmed(ctx?.path, newUser.emailVerified);
-          const refused = proven ? joinRefusal(email) : "Your sign-in provider has not confirmed this address.";
+          const refused = proven ? joinRefusal(email) : w.notLetIn.unconfirmed;
           if (refused) {
             // The same address refused again and again is slowed down (its mails, its audit lines).
             count(\`refused:\${email}\`, { max: 5, seconds: 300 }, "attempts");
@@ -137838,7 +137840,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/incident.schema.ts": "45d7d984 generated",
   "src/generated/incident.server.ts": "d8b5c770 generated",
   "src/generated/incident.ts": "6092aa90 generated",
-  "src/generated/keys.server.ts": "1ace9914 generated",
+  "src/generated/keys.server.ts": "1155d143 generated",
   "src/generated/keys.test.ts": "238ec175 generated",
   "src/generated/maintenance.import.server.ts": "75685111 generated",
   "src/generated/maintenance.import.ts": "ee42e48b generated",
@@ -137856,7 +137858,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/use/incident.server.ts": "4d153006 generated",
   "src/generated/use/maintenance.server.ts": "050c81cd generated",
   "src/generated/use/together.server.ts": "bde0a7f7 generated",
-  "src/generated/users.server.ts": "1ae9bc8b generated",
+  "src/generated/users.server.ts": "918420d6 generated",
   "src/generated/users.test.ts": "6481f6f8 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
@@ -137951,12 +137953,12 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1620a1ea kit",
+  "src/kit/words/en.ts": "66124f76 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "944abfcc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "0eff72e7 generated",
+  "src/lib/auth.ts": "6aa6f8e9 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
@@ -143704,7 +143706,7 @@ export async function invite(
   mayGrant(by, role);
   const address = email.trim().toLowerCase();
   if (db.select({ id: user.id }).from(user).where(eq(user.email, address)).get())
-    throw new Error(\`\${address} already has access.\`);
+    throw new Error(w.teamRefused.hasAccess(address));
   // A new invitation replaces an open one to the address: that one must be the manager's to take.
   const replaced = db.select({ role: invitation.role }).from(invitation).where(eq(invitation.email, address)).get();
   if (replaced) mayGrant(by, replaced.role);
@@ -143749,7 +143751,7 @@ export async function resendInvitation(
       audit(tx, by, { action: "invitation sent again", model: "User", details: { email: sent.email, role: sent.role } });
     return sent;
   });
-  if (!renewed) throw new Error("This invitation no longer exists.");
+  if (!renewed) throw new Error(w.teamRefused.invitationGone);
   await sendInvitation(by, row(renewed, origin));
 }
 
@@ -143767,23 +143769,23 @@ export async function withdrawInvitation(viewer: Viewer | null, invitationId: st
 /** Gives a user another role; never your own, and the last administrator stays one. */
 export async function setRole(viewer: Viewer | null, userId: string, role: Role): Promise<void> {
   const by = manager(viewer);
-  if (userId === by.id) throw new Error("You cannot change your own role.");
+  if (userId === by.id) throw new Error(w.teamRefused.ownRole);
   const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
-  if (!target) throw new Error("This user no longer exists.");
+  if (!target) throw new Error(w.teamRefused.userGone);
   // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
   if (!target.verified && role !== "agent")
-    throw new Error(\`\${target.name}'s address is not confirmed yet: they get another role once they sign in with a code sent to it.\`);
+    throw new Error(w.teamRefused.unconfirmed(target.name));
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
   db.transaction((tx) => {
     // The role as it is in this transaction: a change made meanwhile is what this one replaces.
     const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
-    if (!was) throw new Error("This user no longer exists.");
-    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    if (!was) throw new Error(w.teamRefused.userGone);
+    if (was.role !== target.role) throw new Error(w.teamRefused.roleChanged);
     // Counted in the same transaction, so two demotions at once cannot leave none.
     if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
-      throw new Error("The last administrator stays an administrator.");
+      throw new Error(w.teamRefused.lastAdminStays);
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
@@ -143827,12 +143829,12 @@ export function usesOf(viewer: Viewer | null, userId: string): UserUse[] {
  */
 export async function removeUser(viewer: Viewer | null, userId: string, heirId?: string): Promise<void> {
   const by = manager(viewer);
-  if (userId === by.id) throw new Error("You cannot remove yourself.");
+  if (userId === by.id) throw new Error(w.teamRefused.yourself);
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
   const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
-  if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
+  if (heirId && (!heir || heirId === userId)) throw new Error(w.teamRefused.chooseHeir);
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
     .from(user)
@@ -143841,11 +143843,11 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   if (!target) return;
   mayGrant(by, target.role);
   if (target.role === "admin" && admins() === 1)
-    throw new Error("The last administrator cannot be removed.");
+    throw new Error(w.teamRefused.lastAdmin);
   try {
     db.transaction((tx) => {
       if (!heir && tx.query.supportCases.findMany({ where: (t, { eq }) => eq(t.assigneeId, userId) }).sync().some((r) => fits({ status: ["inProgress", "closed"] }, r)))
-        throw new Error(\`\${target.name} is still named in records: choose someone to give them to.\`);
+        throw new Error(w.teamRefused.stillNamed(target.name));
 
       {
         const moved = tx.update(schema.supportCases).set({ assigneeId: heir?.id ?? null }).where(eq(schema.supportCases.assigneeId, userId)).returning({ id: schema.supportCases.id }).all();
@@ -143871,7 +143873,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
     });
   } catch (error) {
     if (error instanceof Error && error.message.includes("FOREIGN KEY constraint failed"))
-      throw new Error(\`\${target.name} is still named in records: choose someone to give them to.\`);
+      throw new Error(w.teamRefused.stillNamed(target.name));
     throw error;
   }
 }
@@ -144445,8 +144447,8 @@ function joinRefusal(email: string): string | undefined {
     !(demoSignIn && email.startsWith("demo-"))
   )
     return invited
-      ? "Your invitation has expired. Ask an administrator for a new one."
-      : \`Only invited people can sign in to \${app.name}. Ask an administrator for an invitation.\`;
+      ? w.notLetIn.expired
+      : w.notLetIn.notInvited(app.name);
   return undefined;
 }
 
@@ -144536,7 +144538,7 @@ export const auth = betterAuth({
           // A provider's sign-in proves the address only when the provider confirmed it (a code by
           // mail proves it by itself): unconfirmed, it gets no role beyond the default.
           const proven = !unconfirmed(ctx?.path, newUser.emailVerified);
-          const refused = proven ? joinRefusal(email) : "Your sign-in provider has not confirmed this address.";
+          const refused = proven ? joinRefusal(email) : w.notLetIn.unconfirmed;
           if (refused) {
             // The same address refused again and again is slowed down (its mails, its audit lines).
             count(\`refused:\${email}\`, { max: 5, seconds: 300 }, "attempts");
@@ -146955,7 +146957,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/use/support-case.server.ts": "df484f3f generated",
   "src/generated/use/together.server.ts": "b446c2f7 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "3680833f generated",
+  "src/generated/users.server.ts": "b766fe9e generated",
   "src/generated/users.test.ts": "606fe125 generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
@@ -147051,12 +147053,12 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1620a1ea kit",
+  "src/kit/words/en.ts": "66124f76 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "eb1c3b3c generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "d666d5a2 generated",
+  "src/lib/auth.ts": "dcd160a0 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
@@ -163544,6 +163546,7 @@ import { db } from "#/db";
 import { apiKey, user } from "#/db/schema";
 import { AccessDenied, personOf, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
+import { w } from "#/kit/words";
 
 export const KEY_ROLES = ["admin", "staff", "mentor", "member"] as const;
 
@@ -163584,10 +163587,10 @@ export function makeKey(
   const by = admin(viewer);
   // A key outlives its maker's sign-in: none from an address its owner has not confirmed.
   if (db.select({ verified: user.emailVerified }).from(user).where(eq(user.id, by.id)).get()?.verified === false)
-    throw new Error("Confirm your address first: sign in with a code sent to it.");
+    throw new Error(w.confirmAddressFirst);
   // Its own check, not only the route's: a key stands for a role the app has.
   if (!(KEY_ROLES as readonly string[]).includes(role)) throw new Error("No such role.");
-  if (until && until.getTime() < Date.now()) throw new Error("The end date is in the past.");
+  if (until && until.getTime() < Date.now()) throw new Error(w.endDatePast);
   const key = \`smk_\${randomBytes(24).toString("base64url")}\`;
   db.transaction((tx) => {
     tx.insert(apiKey)
@@ -174839,7 +174842,7 @@ export async function invite(
   mayGrant(by, role);
   const address = email.trim().toLowerCase();
   if (db.select({ id: user.id }).from(user).where(eq(user.email, address)).get())
-    throw new Error(\`\${address} already has access.\`);
+    throw new Error(w.teamRefused.hasAccess(address));
   // A new invitation replaces an open one to the address: that one must be the manager's to take.
   const replaced = db.select({ role: invitation.role }).from(invitation).where(eq(invitation.email, address)).get();
   if (replaced) mayGrant(by, replaced.role);
@@ -174884,7 +174887,7 @@ export async function resendInvitation(
       audit(tx, by, { action: "invitation sent again", model: "User", details: { email: sent.email, role: sent.role } });
     return sent;
   });
-  if (!renewed) throw new Error("This invitation no longer exists.");
+  if (!renewed) throw new Error(w.teamRefused.invitationGone);
   await sendInvitation(by, row(renewed, origin));
 }
 
@@ -174902,23 +174905,23 @@ export async function withdrawInvitation(viewer: Viewer | null, invitationId: st
 /** Gives a user another role; never your own, and the last administrator stays one. */
 export async function setRole(viewer: Viewer | null, userId: string, role: Role): Promise<void> {
   const by = manager(viewer);
-  if (userId === by.id) throw new Error("You cannot change your own role.");
+  if (userId === by.id) throw new Error(w.teamRefused.ownRole);
   const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
-  if (!target) throw new Error("This user no longer exists.");
+  if (!target) throw new Error(w.teamRefused.userGone);
   // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
   if (!target.verified && role !== "member")
-    throw new Error(\`\${target.name}'s address is not confirmed yet: they get another role once they sign in with a code sent to it.\`);
+    throw new Error(w.teamRefused.unconfirmed(target.name));
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
   db.transaction((tx) => {
     // The role as it is in this transaction: a change made meanwhile is what this one replaces.
     const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
-    if (!was) throw new Error("This user no longer exists.");
-    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    if (!was) throw new Error(w.teamRefused.userGone);
+    if (was.role !== target.role) throw new Error(w.teamRefused.roleChanged);
     // Counted in the same transaction, so two demotions at once cannot leave none.
     if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
-      throw new Error("The last administrator stays an administrator.");
+      throw new Error(w.teamRefused.lastAdminStays);
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
@@ -174980,12 +174983,12 @@ export function usesOf(viewer: Viewer | null, userId: string): UserUse[] {
  */
 export async function removeUser(viewer: Viewer | null, userId: string, heirId?: string): Promise<void> {
   const by = manager(viewer);
-  if (userId === by.id) throw new Error("You cannot remove yourself.");
+  if (userId === by.id) throw new Error(w.teamRefused.yourself);
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
   const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
-  if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
+  if (heirId && (!heir || heirId === userId)) throw new Error(w.teamRefused.chooseHeir);
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
     .from(user)
@@ -174994,7 +174997,7 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   if (!target) return;
   mayGrant(by, target.role);
   if (target.role === "admin" && admins() === 1)
-    throw new Error("The last administrator cannot be removed.");
+    throw new Error(w.teamRefused.lastAdmin);
   let giving = "";
   try {
     db.transaction((tx) => {
@@ -175085,9 +175088,9 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
     });
   } catch (error) {
     if (error instanceof Error && error.message.includes("FOREIGN KEY constraint failed"))
-      throw new Error(\`\${target.name} is still named in records: choose someone to give them to.\`);
+      throw new Error(w.teamRefused.stillNamed(target.name));
     if (heir && error instanceof Error && error.message.includes("UNIQUE constraint failed"))
-      throw new Error(\`\${heir.name} cannot take over the \${giving}: a value that must be unique would be there twice. Choose someone else, or change it first.\`);
+      throw new Error(w.teamRefused.twice(heir.name, giving));
     throw error;
   }
 }
@@ -176668,8 +176671,8 @@ function joinRefusal(email: string): string | undefined {
     !(demoSignIn && email.startsWith("demo-"))
   )
     return invited
-      ? "Your invitation has expired. Ask an administrator for a new one."
-      : \`Only invited people can sign in to \${app.name}. Ask an administrator for an invitation.\`;
+      ? w.notLetIn.expired
+      : w.notLetIn.notInvited(app.name);
   return undefined;
 }
 
@@ -176759,7 +176762,7 @@ export const auth = betterAuth({
           // A provider's sign-in proves the address only when the provider confirmed it (a code by
           // mail proves it by itself): unconfirmed, it gets no role beyond the default.
           const proven = !unconfirmed(ctx?.path, newUser.emailVerified);
-          const refused = proven ? joinRefusal(email) : "Your sign-in provider has not confirmed this address.";
+          const refused = proven ? joinRefusal(email) : w.notLetIn.unconfirmed;
           if (refused) {
             // The same address refused again and again is slowed down (its mails, its audit lines).
             count(\`refused:\${email}\`, { max: 5, seconds: 300 }, "attempts");
@@ -188287,7 +188290,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/guide.ts": "8a7d0f89 generated",
   "src/generated/hooks.ts": "2240eab8 generated",
   "src/generated/icons.png.ts": "a385cb28 generated",
-  "src/generated/keys.server.ts": "a02384e5 generated",
+  "src/generated/keys.server.ts": "e8cf9ee4 generated",
   "src/generated/keys.test.ts": "238ec175 generated",
   "src/generated/kit-line.formulas.test.ts": "e8272786 generated",
   "src/generated/kit-line.formulas.ts": "652cdb0f generated",
@@ -188367,7 +188370,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/use/session.server.ts": "4f9eb5a5 generated",
   "src/generated/use/together.server.ts": "4a2ef53d generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "daa481b1 generated",
+  "src/generated/users.server.ts": "00acef2a generated",
   "src/generated/users.test.ts": "b6c9c34b generated",
   "src/kit/ActionButton.tsx": "6a3b0c0a kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
@@ -188494,12 +188497,12 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "1620a1ea kit",
+  "src/kit/words/en.ts": "66124f76 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "cca83dfb generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "b19fab11 generated",
+  "src/lib/auth.ts": "fc43946d generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
