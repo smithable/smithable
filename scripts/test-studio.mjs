@@ -359,6 +359,32 @@ try {
     ).json();
     if (!answer.ok) throw new Error(`${name}: ${answer.output}`);
   };
+  /**
+   * The mark for "the preview was not started again" (T5235): Studio is asked to start it once, by
+   * the road its page takes for a page without its stylesheet, and the log's lines about starts come
+   * back once that start is done. Each start says itself that the preview answers, also one that
+   * another overtook, and the warm-up ends seconds after that: a start that should not have been,
+   * a late one too, is a line more. `since` cuts the log to what the check is about.
+   */
+  const UNSTYLED = "The preview's page came without its stylesheet";
+  const startsWithOneMore = async (studio, since = (lines) => lines) => {
+    const asked = await fetch(`${studio}/api/preview/restart`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-smithable": "1" },
+      body: JSON.stringify({ why: "unstyled" }),
+    });
+    if (!asked.ok) throw new Error(`starting the preview again answered ${asked.status}`);
+    for (const deadline = Date.now() + 120000 * P; ; ) {
+      const lines = since(await (await fetch(`${studio}/api/logs`)).json());
+      const own = lines.slice(lines.findLastIndex((l) => l.startsWith(UNSTYLED)));
+      const up = own.findIndex((l) => l.startsWith("The preview answers"));
+      if (up > 0 && own.slice(up).some((l) => l.startsWith("The preview is warmed up")))
+        return lines.filter((l) => /The preview (answers|stopped|has not answered)/.test(l));
+      if (Date.now() > deadline)
+        throw new Error(`the preview started for the check did not come up: ${own.join(" | ")}`);
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  };
   // A change made through the API does not tell the preview to expect a reload, as one made in
   // Studio does: the walk listens to the daemon's "changed" events from before its changes, and
   // opens the preview only once one names the commit the project is at now (on a slower runner
@@ -1329,20 +1355,32 @@ try {
         await fresh.evaluate(() => document.activeElement?.blur());
         await fresh.keyboard.press("Escape");
         await card.waitFor({ state: "detached" });
+        // Smith's question for the browser, on screen: his panel is opened when it is closed.
+        const asked = async (question) => {
+          const waiting = fresh
+            .locator("[data-studio-header]")
+            .getByRole("button", { name: "Smith, a question is waiting", exact: true });
+          await question
+            .or(waiting)
+            .first()
+            .waitFor({ timeout: 60000 * P });
+          if (!(await question.isVisible())) await waiting.click();
+          await question.waitFor();
+        };
         await fresh.reload();
         await fresh.getByRole("region", { name: "Code" }).waitFor();
-        await fresh.waitForTimeout(1000);
+        // After the guide the app's time zone is asked about once in this browser, and the
+        // answer is remembered. The question comes when neither the overlay nor the guide is due,
+        // and the guide starts once the preview's page is up: with both there, they have not come.
+        const zone = fresh.locator('[data-part="time-zone-check"]');
+        await fresh
+          .frameLocator('iframe[title="App preview"]')
+          .locator("body[data-hydrated=true]")
+          .waitFor({ timeout: 120000 * P });
+        await asked(zone);
         if (await card.count()) throw new Error("the guide came back after a reload");
         if (await fresh.getByRole("dialog", { name: /^Smith presents / }).count())
           throw new Error("the overlay came back after a reload");
-        // After the guide the app's time zone is asked about once in this browser, and the
-        // answer is remembered.
-        const zone = fresh.locator('[data-part="time-zone-check"]');
-        if (!(await zone.isVisible()))
-          await fresh
-            .locator("[data-studio-header]")
-            .getByRole("button", { name: /^Smith(?:, a question is waiting)?$/ })
-            .click();
         await zone.getByRole("button", { name: /^(Keep|Not now)/ }).click();
         await zone.waitFor({ state: "detached", timeout: 5000 * P });
         // Then who runs the app: the owner's address goes to the administrators.
@@ -1351,11 +1389,25 @@ try {
         await owner.getByLabel("The owner's email address").fill("owner@shop.se");
         await owner.getByRole("button", { name: "Make them the administrator" }).click();
         await owner.waitFor({ state: "detached", timeout: 15000 * P });
+        // One question at a time, in order: the starter's made-up firm is asked about only when
+        // the two before it are not. The page gets such a firm, so that question must come.
+        const withFirm = async (route) => {
+          const response = await route.fetch({ maxRetries: 1 });
+          const body = await response.json();
+          body.files.content = `${body.files.content ?? "smithableContent: 0.1"}\nbusiness: { name: Made-up Firm, email: hello@firm.example }\n`;
+          await route.fulfill({ response, json: body });
+        };
+        await fresh.route("**/api/project", withFirm);
         await fresh.reload();
-        await (await toolbarAction(fresh, "Help")).waitFor();
-        await fresh.waitForTimeout(1000);
+        const firm = fresh.locator('[data-part="firm-check"]');
+        await asked(firm);
         if (await zone.count()) throw new Error("the time zone was asked about again");
         if (await owner.count()) throw new Error("who runs the app was asked about again");
+        await firm.getByRole("button", { name: "Not now", exact: true }).click();
+        await firm.waitFor({ state: "detached" });
+        await fresh.unroute("**/api/project", withFirm);
+        await fresh.reload();
+        await (await toolbarAction(fresh, "Help")).waitFor();
         // Present the app again: in Smith's thread, without the overlay (smith-first.md §12.6).
         await (await toolbarAction(fresh, "Help")).click();
         await fresh.getByRole("button", { name: "Present the app again", exact: true }).click();
@@ -2370,9 +2422,8 @@ try {
     "a page that comes without its stylesheet is loaded again, then starts the preview again, once for each change (finding 3, T1164)",
     async () => {
       const unstyled = async () =>
-        (await (await fetch(`${base}/api/logs`)).json()).filter((l) =>
-          l.startsWith("The preview's page came without its stylesheet"),
-        ).length;
+        (await (await fetch(`${base}/api/logs`)).json()).filter((l) => l.startsWith(UNSTYLED))
+          .length;
       const before = await unstyled();
       // A page that had its stylesheet never said otherwise before this step.
       if (before) throw new Error(`the preview was started again ${before} times for no reason`);
@@ -2441,10 +2492,25 @@ try {
       // It comes back as a new page; said again without a change in between, it is not started
       // again.
       await freshPage("the restarted preview did not come back");
+      // Studio asks for a start as it hears a page say it: once it has heard both, the check's own
+      // start is asked for after any of theirs.
+      await page.evaluate(() => {
+        window.smHeard = 0;
+        window.addEventListener("message", (e) => {
+          if (e.data?.source === "smithable-preview" && e.data.type === "unstyled")
+            window.smHeard++;
+        });
+      });
       await say();
       await say();
-      await new Promise((r) => setTimeout(r, 2000));
-      if ((await unstyled()) !== before + 1) throw new Error("the preview was started again twice");
+      await page.waitForFunction(() => window.smHeard === 2, undefined, { timeout: 30000 * P });
+      await inPage(() => {
+        window.smOldPage = true;
+      }, "the preview could not be marked");
+      await startsWithOneMore(base);
+      if ((await unstyled()) !== before + 2)
+        throw new Error("the preview was started again twice for one change");
+      await freshPage("the preview started for the check did not come back");
     },
   );
   await step(
@@ -3017,13 +3083,17 @@ try {
   // A start is 15 s in a hosted workspace: after an undo the preview opens the database that
   // was put back, in the process it runs in, and is not started again.
   await step("an undo does not start the preview again", async () => {
-    await new Promise((r) => setTimeout(r, 3000));
-    const lines = await (await fetch(`${base}/api/logs`)).json();
-    const since = lines.slice(lines.lastIndexOf(beforeUndo) + 1);
-    const started = since.filter((l) => /The preview (answers|stopped)/.test(l));
-    if (started.length) throw new Error(`the preview was started again: ${started[0]}`);
-    if (!(await fetch(`http://localhost:${port + 1}/health`)).ok)
-      throw new Error("the preview does not answer after the undo");
+    const up = await fetch(`http://localhost:${port + 1}/health`).then(
+      (r) => r.ok,
+      () => false,
+    );
+    if (!up) throw new Error("the preview does not answer after the undo");
+    const starts = await startsWithOneMore(base, (lines) =>
+      lines.slice(lines.lastIndexOf(beforeUndo) + 1),
+    );
+    if (starts.length !== 1)
+      throw new Error(`the undo started the preview again: ${starts.join(" | ")}`);
+    await preview.locator("body[data-hydrated=true]").waitFor({ timeout: 120000 * P });
   });
   await step("Redo makes again the change undone, and then has nothing left to redo", async () => {
     const redo = page.getByRole("button", { name: "Redo", exact: true });
@@ -4360,10 +4430,49 @@ try {
       await page.getByRole("list", { name: "Problems" }).getByText("No problems.").waitFor();
       const rows = await page.getByRole("list", { name: "Problems" }).getByRole("listitem").count();
       if (rows !== 1) throw new Error(`the problems list has ${rows} rows beside "No problems."`);
-      // Valid, it is not saved on a pause, only when the editor is left: one change.
-      await new Promise((r) => setTimeout(r, 2500));
-      if (readFileSync(join(dir, "smithable.yml"), "utf8").includes("      fax: phone\n"))
-        throw new Error("the edit was saved on a pause");
+      // Valid, it is not saved on a pause, only when the editor is left. A page of its own lets a
+      // minute of its clock pass after one edit, then edits again and leaves: the one save that
+      // must come has the second edit too. Its saves stop there and never reach the project.
+      const pausing = await lookSeen.newPage({ viewport: { width: 1920, height: 1000 } });
+      try {
+        await pausing.clock.install();
+        const saves = [];
+        await pausing.route("**/api/op", (route) => {
+          saves.push(route.request().postDataJSON());
+          return route.fulfill({ json: { ok: false, output: "Kept by the check." } });
+        });
+        await pausing.goto(`${base}/?guide=off`);
+        await codeModeOnIn(pausing);
+        await pausing.getByRole("tab", { name: "Code", exact: true }).click();
+        const paused = pausing.getByLabel("smithable.yml", { exact: true });
+        await paused.waitFor({ timeout: 60000 * P });
+        const type = (lines) =>
+          paused.evaluate(
+            (e, value) => {
+              e.value = value;
+            },
+            text.replace("      notes: text\n", `      notes: text\n${lines}`),
+          );
+        await type("      fax: phone\n");
+        await pausing
+          .getByText("Edited: it saves when you leave the editor", { exact: true })
+          .waitFor({ timeout: 10000 * P });
+        await pausing.clock.runFor(60_000);
+        await type("      fax: phone\n      telex: phone\n");
+        await paused.focus();
+        await pausing
+          .locator("header")
+          .first()
+          .click({ position: { x: 800, y: 10 } });
+        for (let i = 0; i < 100 * P && !saves.some((s) => s.args.text.includes("telex")); i++)
+          await new Promise((r) => setTimeout(r, 100));
+        if (!saves.at(-1)?.args.text.includes("      telex: phone\n"))
+          throw new Error("leaving the editor after a pause did not save the edit");
+        if (saves.length !== 1) throw new Error("the edit was saved on a pause");
+      } finally {
+        await pausing.close();
+      }
+      // Left here, it is one change.
       await leave();
       await settled();
       if (!readFileSync(join(dir, "smithable.yml"), "utf8").includes("      fax: phone\n"))
@@ -5195,20 +5304,44 @@ try {
     },
   );
   await step("a message from a window other than the preview is ignored", async () => {
+    await page.goto(`${base}/?guide=off`);
+    await preview.locator("body[data-hydrated=true]").waitFor({ timeout: 120000 * P });
     const before = (await project()).files.content;
-    // Studio's own window, not the preview frame, pretending to be the preview.
-    await page.evaluate(() =>
-      window.postMessage(
-        {
-          source: "smithable-preview",
-          type: "text",
-          path: "pages.customers.title",
-          text: "Hacked",
-        },
-        "*",
-      ),
-    );
-    await page.waitForTimeout(2000);
+    const texts = [];
+    const onRequest = (request) => {
+      if (new URL(request.url()).pathname === "/api/op") texts.push(request.postDataJSON().args);
+    };
+    const message = (path, text) => ({ source: "smithable-preview", type: "text", path, text });
+    page.on("request", onRequest);
+    try {
+      // Studio's own window, not the preview frame, pretending to be the preview.
+      await page.evaluate(
+        (m) => window.postMessage(m, "*"),
+        message("pages.customers.title", "Hacked"),
+      );
+      // Then the preview itself, with a text for a page the app does not have: Studio takes it up
+      // and the operation refuses it. Messages are heard in order, so had the first been acted on,
+      // its text would have been asked for before this one.
+      const heard = page
+        .waitForResponse((r) => r.request().postDataJSON()?.args?.text === "From the preview", {
+          timeout: 60000 * P,
+        })
+        .then((r) => r.json())
+        .catch((error) => ({ error }));
+      await preview
+        .locator("body")
+        .evaluate(
+          (_, m) => window.parent.postMessage(m, "*"),
+          message("pages.nowhere.title", "From the preview"),
+        );
+      const answer = await heard;
+      if (texts.some((t) => t.text !== "From the preview"))
+        throw new Error(`the message was acted on: ${JSON.stringify(texts)}`);
+      if (answer.error) throw answer.error;
+      if (answer.ok) throw new Error("a page the app does not have was given a text");
+    } finally {
+      page.off("request", onRequest);
+    }
     if ((await project()).files.content !== before) throw new Error("the message was acted on");
   });
   await step(
@@ -5305,10 +5438,9 @@ try {
       }
       await new Promise((r) => setTimeout(r, 250));
     }
-    await new Promise((r) => setTimeout(r, 2000));
-    const lines = await (await fetch(`${studio}/api/logs`)).json();
-    const started = lines.filter((l) => /The preview (answers|stopped|has not answered)/.test(l));
-    if (started.length) throw new Error(`the preview was started again: ${started[0]}`);
+    const starts = await startsWithOneMore(studio);
+    if (starts.length !== 1)
+      throw new Error(`the preview was started again: ${starts.join(" | ")}`);
   };
   const finished = join(root, "finished-booking");
   await step("a project that Studio was not started to replace refuses, untouched", async () => {
