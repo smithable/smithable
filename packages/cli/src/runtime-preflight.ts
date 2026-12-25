@@ -16,6 +16,7 @@ import {
   type RuntimeDependencies,
   runtimeDependencyBackup,
 } from "./op-recovery.js";
+import { sayLongWork } from "./project-mutation.js";
 import { projectRevision, revisionAt } from "./project-revision.js";
 import { ProjectWrites } from "./project-writes.js";
 import {
@@ -97,7 +98,11 @@ export async function updateFirst(
       dir,
       io,
       false,
-      runtimeChecking,
+      (checking) => {
+        // It runs the app's own tests, which may never end: nobody waits behind them without a word.
+        if (checking) sayLongWork(dir, "The app has been updating to this version of Smithable");
+        runtimeChecking?.(checking);
+      },
       runtimeProgress,
       candidate,
     );

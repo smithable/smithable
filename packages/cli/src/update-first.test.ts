@@ -13,6 +13,7 @@ import type { RuntimeStage } from "./op-flags.js";
 import { beginOp } from "./op-recovery.js";
 import { type LibraryVersion, sha256, type VersionEntry } from "./picture-style.js";
 import { libraryBase } from "./pictures.js";
+import { withProjectMutationSync } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
 import { reloadPicture } from "./proposal.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
@@ -260,6 +261,25 @@ test.each([
     "public/images/hero.webp",
   );
   expect(text(dir, "public/images/hero.webp")).toBe("roof-b");
+});
+
+test("a change that meets the update is told so, not left waiting", async () => {
+  const dir = await oldApp();
+  const io = captureIo();
+  let told = "";
+  const runtimeProgress = (stage: RuntimeStage | null) => {
+    if (stage !== "dependencies") return;
+    try {
+      withProjectMutationSync(dir, () => {});
+    } catch (error) {
+      told = String(error);
+    }
+  };
+  const update = { runtimeProgress };
+  expect(await reloadPicture(dir, io, "hero.webp", { fetchFn: library(), update }), io.stderr).toBe(
+    0,
+  );
+  expect(told).toContain("The app has been updating to this version of Smithable");
 });
 
 test("what someone saves while the update runs is neither in the reload nor thrown away", async () => {

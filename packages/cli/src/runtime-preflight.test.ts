@@ -316,7 +316,7 @@ test("an index the last commit left behind is brought along, or its lock named, 
   const dir = fixture();
   const before = head(dir);
   writeFileSync(join(dir, "generated.txt"), "a later change\n");
-  expect(git(dir, ["commit", "-qam", "a later change"]).ok).toBe(true);
+  expect(git(dir, ["commit", "-qam", "smithable: a later change"]).ok).toBe(true);
   expect(git(dir, ["read-tree", before]).ok).toBe(true);
   const lockFile = join(dir, ".git/index.lock");
   writeFileSync(lockFile, "");

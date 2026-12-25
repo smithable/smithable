@@ -231,6 +231,17 @@ test("killed between the commit and the index: the next change brings the index 
   expect(status()).toEqual([]);
 });
 
+test("after a person's own commit, the version from before it stays staged", async () => {
+  const before = out("show", `HEAD:${A}`);
+  write(A, "committed by hand\n");
+  git(dir, ["commit", "-qam", "By hand"]);
+  git(dir, ["reset", "-q", "HEAD^", "--", A]);
+  write(A, "and on\n");
+  expect(await addFax(captureIo())).toBe(1);
+  expect(out("show", `:${A}`)).toBe(before);
+  expect(read(A)).toBe("and on\n");
+});
+
 test("an index left behind is brought along under a person's own edits, which stay and are listed alone", async () => {
   const base = out("rev-parse", "HEAD");
   expect(await addPhone(captureIo())).toBe(0);

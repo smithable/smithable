@@ -221,7 +221,8 @@ export function indexFollows(dir: string, names: string[]): string | undefined {
 /**
  * The files whose index entry the last commit left behind (its index was locked, or it was killed
  * before the index followed): still as before that commit, while the file itself is not. That
- * version is in the history, so nothing is lost with it; any other one staged is someone's own.
+ * version is in the history, so nothing is lost with it; any other one staged is someone's own. So
+ * is every one after a commit that is not Smithable's: Git itself brought the index along then.
  */
 function leftBehind(dir: string): string[] {
   const status = gitRead(dir, [
@@ -238,6 +239,8 @@ function leftBehind(dir: string): string[] {
     .filter((e) => !" ?".includes(e[0] ?? "") && differs.has(e.slice(3)))
     .map((e) => e.slice(3));
   if (!status.ok || !staged.length || !ownRepository(dir)) return [];
+  const last = gitRead(dir, ["log", "-1", "--format=%B"]).out;
+  if (!/^(Revert ")?smithable: |^Smithable-/m.test(last)) return [];
   const before = gitRead(dir, ["diff", "--cached", "--name-only", "--no-renames", "-z", "HEAD^"]);
   const others = new Set(before.out.split("\0"));
   return before.ok ? staged.filter((name) => !others.has(name)) : [];
