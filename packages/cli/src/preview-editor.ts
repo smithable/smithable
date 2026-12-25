@@ -127,9 +127,11 @@ export function smithableEditor(
   // stamp at settled is a write the watcher missed or Vite has not reached yet (T2369).
   // Paths with forward slashes, as Vite's module ids are.
   const compiled = new Map<string, string>();
-  // The source files Vite is still taking in, each with how many of the watcher's reports of it:
-  // with two writes close together, the first taken in does not hide the second.
-  const taking = new Map<string, number>();
+  // The source files Vite is still taking in, each with the times of the watcher's reports of it.
+  // Vite answers each report once and in order, so a late answer to one never passes for a newer.
+  const taking = new Map<string, number[]>();
+  // Reports up to here have had their full wait at settled, which waits for them no more.
+  let given = 0;
   // When the watcher last spoke, or Vite last took a file in.
   let changed = 0;
   const slashes = (path: string) => path.replaceAll("\\", "/");
@@ -158,10 +160,10 @@ export function smithableEditor(
       if (environment && !browser(environment.name, environment)) {
         // The browser's turn is before the server's: every copy is dropped now.
         const file = slashes(update.file);
-        const more = (taking.get(file) ?? 1) - 1;
+        const left = taking.get(file)?.slice(1);
         // The server's modules follow just after this hook: the quiet time starts again.
-        if (taking.has(file)) changed = Date.now();
-        if (more) taking.set(file, more);
+        if (left) changed = Date.now();
+        if (left?.length) taking.set(file, left);
         else {
           taking.delete(file);
           compiled.delete(file);
@@ -248,8 +250,12 @@ export function smithableEditor(
         server.watcher.on(event, (file) => {
           changed = Date.now();
           const path = slashes(resolve(dir, file));
+          // One that Vite has not answered in a minute, it never will.
           if (options.holdUpdates && path.startsWith(source))
-            taking.set(path, (taking.get(path) ?? 0) + 1);
+            taking.set(path, [
+              ...(taking.get(path) ?? []).filter((at) => changed - at < 60_000),
+              changed,
+            ]);
           if (
             options.holdUpdates &&
             settling === 0 &&
@@ -264,17 +270,18 @@ export function smithableEditor(
       server.middlewares.use("/__smithable/settled", async (_req, res) => {
         const start = Date.now();
         const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+        const waiting = () => [...taking.values()].some((times) => (times.at(-1) ?? 0) > given);
         settling++;
         try {
           // The change may still be on its way to the watcher.
           while (changed < start - 1000 && Date.now() - start < 1000) await pause(25);
-          while ((Date.now() - changed < 300 || taking.size) && Date.now() - start < 3000)
+          while ((Date.now() - changed < 300 || waiting()) && Date.now() - start < 3000)
             await pause(25);
           await routesListed();
           if (options.holdUpdates) {
             fresh();
+            given = Math.max(given, start);
             unseen(server, compiled);
-            taking.clear();
           }
         } finally {
           settling--;

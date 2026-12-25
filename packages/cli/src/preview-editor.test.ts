@@ -1683,6 +1683,19 @@ test("a compiled file written without the watcher's word is taken in again at se
     expect(invalidated).toHaveLength(2);
     invalidated.length = 0;
     cleared.length = 0;
+    // Its late answer to that write is not taken for the answer to the next one.
+    plugin.load(page);
+    writeFileSync(page, '<Hero layout="tall" />\n');
+    utimesSync(page, new Date(), new Date(Date.now() + 9500));
+    for (const listener of watching) listener(page);
+    const next = vi.fn();
+    const late = settled().then(next);
+    taken();
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(next).not.toHaveBeenCalled();
+    taken();
+    await late;
+    expect(invalidated).toEqual([]);
     // Loaded again, then written with no word from the watcher, and a variant loaded after the
     // write (the server's): the first load's stamp stays, so the browser's module and the server
     // side are dropped, once.
