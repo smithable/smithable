@@ -21,7 +21,13 @@ import {
   type SpecIR,
 } from "../../ir.js";
 import { capitalize } from "../../naming.js";
-import { type FieldShorthand, parseDefault, parseFieldShorthand } from "../field-type.js";
+import {
+  type FieldShorthand,
+  needsType,
+  parseDefault,
+  parseFieldShorthand,
+  typeMeant,
+} from "../field-type.js";
 import { FIELD_NAME_PATTERN, nameRule } from "../names.js";
 import { readSemanticText, TEXT_KEYS } from "../text.js";
 import { readExamples, readFormula } from "./formulas.js";
@@ -57,7 +63,7 @@ export function readField(
     );
     return undefined;
   }
-  if (isScalar(value) && typeof value.value === "string") {
+  if (isScalar(value) && typeof value.value === "string" && value.value.trim() !== "") {
     const shorthand = parseFieldShorthand(value.value);
     if (!shorthand.ok) {
       ctx.error(
@@ -70,15 +76,11 @@ export function readField(
     }
     // The model a relation names, at the type itself, for a rename to follow.
     if (shorthand.value.type.kind === "relation")
-      ctx.reference("model", shorthand.value.type.model, value);
+      ctx.reference("model", shorthand.value.type.model, value, typeMeant(shorthand.value.type));
     return buildField(ctx, name, shorthand.value, value, where);
   }
   if (isMap(value)) return readLongField(ctx, name, value, where, pending);
-  ctx.error(
-    value ?? keyNode,
-    "invalid-field",
-    `${capitalize(where)} needs a type, like "string" or "int!".`,
-  );
+  ctx.error(value ?? keyNode, "invalid-field", needsType(capitalize(where)));
   return undefined;
 }
 
@@ -121,7 +123,7 @@ function readLongField(
     return undefined;
   }
   if (parsed.value.type.kind === "relation")
-    ctx.reference("model", parsed.value.type.model, typeEntry.value);
+    ctx.reference("model", parsed.value.type.model, typeEntry.value, typeMeant(parsed.value.type));
   if (parsed.value.defaultText !== undefined) {
     ctx.error(
       typeEntry.value,
