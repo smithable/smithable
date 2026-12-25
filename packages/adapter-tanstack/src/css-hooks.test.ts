@@ -62,6 +62,17 @@ test("Ask floats: no lane in the body, the shell a full screen, local clearance 
   expect(css).toMatch(/\[data-part="consent"\]\) \[data-chat="panel"\] \{\s*z-index: 52;/);
 });
 
+test("bars that stay on the screen leave what has the focus clear", () => {
+  const css = TEMPLATES["src/styles.css"] ?? "";
+  // A margin on the controls under the top bars and over the foot's (focus-bars-browser.test.mjs).
+  expect(css).toMatch(/scroll-margin-top: calc\(\s*var\(--clear-notice/);
+  expect(css).toMatch(/scroll-margin-bottom: calc\(var\(--clear-consent/);
+  // The page ends clear of the question about cookies, so its last links can be scrolled above it.
+  expect(css).toMatch(
+    /\[data-part="consent"\]\) body \{\s*padding-bottom: var\(--clear-consent\);/,
+  );
+});
+
 test("a brand face fits the sidebar's name: whole words, its size stepped down by the face's widths (T3180)", () => {
   const shell = TEMPLATES["src/kit/AppShell.tsx"] ?? "";
   // The sidebar's and the menu drawer's name, each with its longest word's letters.

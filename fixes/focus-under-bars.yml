@@ -1,0 +1,8 @@
+id: focus-under-bars
+title: A bar that stays on the screen could cover the link or field that had the keyboard's focus.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/styles.css, src/kit/Consent.tsx, src/kit/Live.tsx, src/kit/SelectionBar.tsx, src/kit/measure.ts]
+migration: none

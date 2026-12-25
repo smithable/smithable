@@ -341,6 +341,53 @@
     scroll-padding-bottom: 6rem;
   }
 
+  /* A bar that stays on the screen never covers what has the focus: each control outside the bars
+     keeps the bar's height as its scroll margin, so Tab and Shift+Tab stop clear of it. A margin on
+     the control, not padding on the window: padding scrolls the page when a control in the bar
+     itself takes the focus. */
+  :is(a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"]):not(
+    :is(header[data-part="header"], [data-kit="selection-bar"], [data-kit="live-notice"]) *,
+    :is(
+        [data-kit="order-total"],
+        [data-part="consent"],
+        [data-kit="model-form"] [data-part="actions"]
+      )
+      *
+  ) {
+    scroll-margin-top: calc(
+      var(--clear-notice, 0px) +
+      var(--clear-header, 0px) +
+      var(--clear-selection, 0px)
+    );
+    scroll-margin-bottom: calc(var(--clear-consent, 0px) + var(--clear-order, 0px));
+  }
+  /* The app's header: below lg, or at every width with the menu at the top. */
+  html:has(header[data-navigation]:not([data-navigation="sidebar"])) {
+    --clear-header: calc(4.5rem + 1px);
+  }
+  @media (width < 64rem) {
+    html:has(header[data-navigation="sidebar"]) {
+      --clear-header: calc(4.5rem + 1px);
+    }
+  }
+  /* A landing page's bar, unless it scrolls away with the page; its height is measured. */
+  [data-kit="landing"]:has(> header[data-part="header"]:not([data-position="scrolling"])) > * {
+    --clear-header: var(--landing-anchor-margin, 5rem);
+  }
+  html:has([data-kit="selection-bar"]) {
+    --clear-selection: var(--selection-height, 4rem);
+  }
+  html:has([data-kit="live-notice"]) {
+    --clear-notice: var(--notice-height, 3rem);
+  }
+  html:has([data-kit="order-total"]) {
+    --clear-order: 5rem;
+  }
+  /* The question about cookies lies over the foot of the window until it is answered. */
+  html:has([data-part="consent"]) {
+    --clear-consent: var(--consent-height, 12rem);
+  }
+
   /* A landing section's band (its own, or a banded theme's): the section on a
      surface of the theme. The band's two colors are taken on the section (--band-surface, its
      text --band-text), and its children read the theme's tokens as the band's, so the text,
@@ -587,6 +634,37 @@
   --chat-theirs: var(--muted);
   --chat-mine: color-mix(in oklch, var(--primary) 14%, var(--card));
   --chat-mine-fg: var(--card-foreground);
+}
+
+/* The bars that stay on the screen stand beside one another, and lists and windows that scroll by
+   themselves keep no room for them. Outside the layers: these go over the kit's own utilities. */
+@media screen {
+  /* The notice is over the top of the window: the top bars stand under it. */
+  header[data-part="header"]:not([data-position="scrolling"]) {
+    top: var(--clear-notice, 0px);
+  }
+  html [data-kit="selection-bar"] {
+    top: calc(var(--clear-notice, 0px) + var(--clear-header, 0px));
+  }
+  /* The question about cookies: the page ends that much later, so its last links can be scrolled
+     above it, and the other bars at the foot stand on it. */
+  html:has([data-part="consent"]) body {
+    padding-bottom: var(--clear-consent);
+  }
+  html:has([data-part="consent"]) [data-kit="model-form"] [data-part="actions"].sticky,
+  html:has([data-part="consent"]) [data-kit="order-total"] {
+    bottom: var(--clear-consent);
+  }
+  dialog,
+  [popover],
+  [role="listbox"],
+  [data-kit="app-shell"] > aside {
+    --clear-notice: 0px;
+    --clear-header: 0px;
+    --clear-selection: 0px;
+    --clear-order: 0px;
+    --clear-consent: 0px;
+  }
 }
 
 /* Ask's button floats (T3978): the page keeps no strip for it, and a control the button would
