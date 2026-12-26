@@ -133,9 +133,15 @@ test("a file both have changed since main as the green run had it is refused", (
   );
 });
 
-test("Markdown, snapshots and generated files are left out; a renamed file counts under both names", () => {
-  const names = ["docs/spec/v0.1.md", "src/fixes.gen.ts", "src/__snapshots__/a.test.ts.snap"];
+test("Markdown and embedded files are left out, a snapshot is not; a renamed file counts under both names", () => {
+  const names = ["docs/spec/v0.1.md", "src/fixes.gen.ts"];
   assert.equal(said({ own: names, since: { [FORKED]: names } }).ok, true);
+  // smithable#2513 (T5778): main's new examples stood in the snapshot under the names the pull request took away.
+  const snapshot = [...names, "src/__snapshots__/a.test.ts.snap"];
+  assert.match(
+    said({ own: snapshot, since: { [FORKED]: snapshot } }).why,
+    /^both sides changed src\/__snapshots__\/a\.test\.ts\.snap: /,
+  );
   assert.deepEqual(
     shared([{ filename: "new.ts", previous_filename: "old.ts" }], [{ filename: "old.ts" }]),
     ["old.ts"],

@@ -2641,6 +2641,26 @@ async function barbersFlow(dir, base) {
     await form();
     if ((await times.first().textContent()) === earliest)
       throw new Error(`${earliest} is still offered after it was booked`);
+    // Two weeks on and back again, to the same weekday; not back past today.
+    const strip = page.locator('[data-kit="slots"] fieldset').first().getByRole("button");
+    const turn = (name) => page.locator('[data-kit="slots"]').getByRole("button", { name });
+    const shownDays = async () => ({
+      first: await strip.first().textContent(),
+      pressed: await strip.evaluateAll((all) =>
+        all.findIndex((day) => day.getAttribute("aria-pressed") === "true"),
+      ),
+    });
+    const now = await shownDays();
+    if (!(await turn("Previous").isDisabled()))
+      throw new Error("the free times go back past today");
+    await turn("Next").click();
+    const next = await shownDays();
+    await turn("Previous").click();
+    const back = await shownDays();
+    if (next.first === now.first || next.pressed !== now.pressed || now.pressed < 0)
+      throw new Error(`Next shows ${JSON.stringify(next)} after ${JSON.stringify(now)}`);
+    if (JSON.stringify(back) !== JSON.stringify(now))
+      throw new Error(`Previous shows ${JSON.stringify(back)}, not ${JSON.stringify(now)}`);
     // Further ahead, the third day shown: cancelled online, inside the window.
     await page.locator('[data-kit="slots"] fieldset').first().getByRole("button").nth(2).click();
     await times.first().waitFor({ timeout: 20000 * P });
@@ -5160,6 +5180,9 @@ async function marketplaceFlow(dir, base) {
     // Photos are required and reviewed (reviewFlow tests the review): one, approved at once.
     await page.locator("body[data-hydrated]").waitFor({ timeout: 30000 * P });
     const samples = join(dir, "public", "images", "samples");
+    const refusedNow = [];
+    const onRefused = (m) => m.type() === "error" && refusedNow.push(m.text());
+    page.on("console", onRefused);
     await page
       .locator('[data-kit="model-form"] input[type="file"][accept="image/*"]')
       .first()
@@ -5173,10 +5196,18 @@ async function marketplaceFlow(dir, base) {
           ),
         ),
       });
-    await page
-      .locator('[data-kit="model-form"] [data-part="picture"]')
-      .first()
-      .waitFor({ timeout: 20000 * P });
+    const chosen = page.locator('[data-kit="model-form"] [data-part="picture"]').first();
+    await chosen.waitFor({ timeout: 20000 * P });
+    // It is drawn before the item is saved, under the built app's own policy (T5484).
+    const drawn = await chosen.locator("img").evaluate(async (img) => {
+      await img.decode().catch(() => {});
+      return { width: img.naturalWidth, from: img.currentSrc.slice(0, 11) };
+    });
+    page.off("console", onRefused);
+    if (!drawn.width || drawn.from !== "data:image/" || refusedNow.length)
+      throw new Error(
+        `the photo just chosen is not drawn: ${JSON.stringify(drawn)} ${refusedNow.join(" ")}`,
+      );
     await page.getByRole("button", { name: "Create item" }).click();
     await page.waitForURL(`${base}/`);
     write(dir, "update file_reviews set state = 'approved', decided_at = 0");
@@ -6374,6 +6405,123 @@ async function statusFlow(base) {
 }
 
 /**
+ * A model renamed once its records hold a picture and a file: they are saved as before, by an
+ * outside program and by the form, their files where they were. A file sent for another model is
+ * still refused in one of its records.
+ */
+async function renamedFilesFlow(dir, base) {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  const op = (...args) => {
+    const done = smithable(dir, "op", ...args);
+    if (done.code !== 0) throw new Error(`${args.join(" ")}: ${done.out}`);
+  };
+  const undo = [];
+  try {
+    await signInAs(page, base, "admin");
+    await open(page, `${base}/team`);
+    const keys = page.locator('[data-kit="keys"]');
+    await keys.getByLabel("What it is for").fill("Renamed files");
+    await keys.getByLabel("Role").selectOption("admin");
+    await keys.getByRole("button", { name: "Make a key" }).click();
+    const key = await keys.locator('[data-part="key"]').textContent({ timeout: 10000 * P });
+    const api = (path, init = {}) =>
+      fetch(`${base}/api/v1${path}`, {
+        ...init,
+        headers: {
+          authorization: `Bearer ${key}`,
+          "content-type": "application/json",
+          ...init.headers,
+        },
+      });
+    // The app takes an operation up while it runs: asked again until it has.
+    const once = async (path, init) => {
+      let answer;
+      for (let i = 0; i < 60 * P; i++) {
+        answer = await api(path, init);
+        if (answer.status !== 404) break;
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      if (answer.status !== 200)
+        throw new Error(`${path} gave ${answer.status}: ${await answer.text()}`);
+      return answer.json();
+    };
+    op("addField", "Note", "photo", "picture");
+    undo.unshift(["removeField", "Note", "photo", "--yes"]);
+    op("addField", "Project", "brief", "file");
+    undo.unshift(["removeField", "Project", "brief", "--yes"]);
+    const { id, project } = (await (await api("/notes")).json()).items[0];
+    const pdf = (text) => Buffer.from(`%PDF-1.4\n% ${text}\n%%EOF\n`);
+    const send = (path, type, body) =>
+      once(path, {
+        method: "PUT",
+        headers: { "content-type": type, "x-file-name": "A.pdf" },
+        body,
+      });
+    const photo = await send(
+      `/notes/${id}/photo`,
+      "image/webp",
+      Buffer.from("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA", "base64"),
+    );
+    const attachment = await send(`/notes/${id}/attachment`, "application/pdf", pdf("a note's"));
+    const brief = await send(`/projects/${project}/brief`, "application/pdf", pdf("a project's"));
+
+    op("renameModel", "Note", "Memo");
+    undo.unshift(["renameModel", "Memo", "Note"]);
+    const kept = () => {
+      const [row] = query(dir, `select title, photo, attachment from memos where id = ${id}`);
+      const files = [row.photo, row.attachment].map((f) => JSON.parse(f).file);
+      if (files.join() !== [photo.file, attachment.file].join())
+        throw new Error(`the renamed record's files are ${files.join(", ")}`);
+      return row.title;
+    };
+    await once(`/memos/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ title: "Saved by a program" }),
+    });
+    if (kept() !== "Saved by a program") throw new Error(`a program's change left "${kept()}"`);
+
+    const save = async (title) => {
+      await open(page, `${base}/admin/memos/${id}`);
+      const form = page.locator('[data-kit="model-form"]');
+      await form.getByLabel(/^Title/).fill(title);
+      await form.getByRole("button", { name: "Save changes" }).click();
+      return form;
+    };
+    await save("Saved by the form");
+    await page.waitForURL((url) => !url.pathname.endsWith(`/${id}`), { timeout: 15000 * P });
+    if (kept() !== "Saved by the form") throw new Error(`the form's change left "${kept()}"`);
+
+    // The same form, its file's name changed on the way to one that was sent for a project.
+    let swapped = false;
+    await page.route(/\/_serverFn\//, (route) => {
+      const body = route.request().postData();
+      if (!body?.includes(attachment.file)) return route.continue();
+      swapped = true;
+      return route.continue({ postData: body.replaceAll(attachment.file, brief.file) });
+    });
+    const form = await save("With another's file");
+    await form
+      .getByRole("alert")
+      .first()
+      .waitFor({ timeout: 15000 * P });
+    if (!swapped) throw new Error("the form's request did not name its file");
+    if (kept() !== "Saved by the form") throw new Error("another model's file was taken");
+    console.log(
+      "  ✓ browser: a renamed model's records with a picture and a file are saved by a program and by the form, and another model's file is refused",
+    );
+  } catch (error) {
+    console.log(
+      `  ✗ browser: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
+    );
+    failures.push("renamed files flow");
+  } finally {
+    await browser.close();
+    for (const args of undo) smithable(dir, "op", ...args);
+  }
+}
+
+/**
  * The app for programs and assistants (docs/design/api-only.md §4): an admin makes a key with the
  * assistant role in the browser; with it a program lists, adds, changes and completes a task, is
  * refused a delete, and an assistant reads the tools' list.
@@ -6696,7 +6844,7 @@ async function picturesFlow(dir, base) {
       await page.waitForFunction(
         (before) => {
           const src = document.querySelector('[data-part="picture"] img')?.getAttribute("src");
-          return src?.startsWith("blob:") && src !== before;
+          return src?.startsWith("data:image/") && src !== before;
         },
         old,
         { timeout: 20000 * P },
@@ -6762,8 +6910,11 @@ async function pictureFlow(dir, base) {
     const chooser = page.waitForEvent("filechooser");
     await page.getByRole("button", { name: "Replace" }).click();
     await (await chooser).setFiles(join(dir, "public", "images", "hero.webp"));
-    // Uploaded: the form shows the browser's copy of the new picture.
-    await page.locator('img[src^="blob:"]').waitFor({ timeout: 15000 * P });
+    // Uploaded: the form shows the browser's copy of the new picture, from a data: address, which
+    // the built app's own policy lets in (T5484).
+    await page
+      .locator('[data-kit="model-form"] img[src^="data:image/"]')
+      .waitFor({ timeout: 15000 * P });
     await page.getByLabel("Description (for those who cannot see it)").fill("Emma at the studio");
     await page.getByRole("button", { name: "Save changes" }).click();
     await page.waitForURL(/\/instructors$/);
@@ -10865,7 +11016,7 @@ async function recordDocumentFlow(dir, base) {
     const id = (number) => query(dir, `select id from invoices where number = '${number}'`)[0].id;
     await open(page, `${base}/invoices/${id("DOC-001")}`);
     await hydrated(page);
-    // Duplicate was installed earlier in this app test, so Print is in the overflow.
+    // An invoice has several actions, so Print is in the overflow.
     await page
       .locator("summary")
       .filter({ hasText: /^More$/ })
@@ -11022,9 +11173,9 @@ function ownEdits(dir) {
   commitIn(dir, ["-q", "-m", "test: the developer's own edits"], { check: false });
 }
 
-// The project folder for every command but new, which takes it as its argument and refuses
-// options it does not know (#1344).
-const dirOption = (args, dir) => (args[0] === "new" ? [] : ["--dir", dir]);
+// The project folder for every command but new, which takes it as its argument, and clarify, which
+// asks about an app not made yet: a command refuses an option that is not its own (#1344, T5754).
+const dirOption = (args, dir) => (["new", "clarify"].includes(args[0]) ? [] : ["--dir", dir]);
 
 /** Runs the CLI without blocking, so a stand-in model in this process can answer it. */
 function smithableAsync(dir, env, ...args) {
@@ -13045,16 +13196,16 @@ for (const [index, example] of examples.entries()) {
           );
         },
       );
-    // A copy (actions.md §8): duplicate an invoice with its lines, asking for its own number.
+    // A copy (actions.md §8) beside the example's own Duplicate, which copyFlow uses.
     if (example === "invoicing")
       step(
-        "op addAction --copy gives invoices a duplicate action that takes their lines along",
+        "op addAction --copy gives invoices a second copy action that takes their lines along",
         () => {
           const added = smithable(
             dir,
             "op",
             "addAction",
-            "duplicate",
+            "copyAsDraft",
             "--on",
             "Invoice",
             "--copy",
@@ -13834,6 +13985,7 @@ test("the session cookie's name and attributes", async () => {
       if (receiver) await incomingFlow(dir, base);
       if (example === "api") await apiFlow(base);
       if (example === "api") await apiTrashFlow(base);
+      if (example === "api") await renamedFilesFlow(dir, base);
       if (example === "api") await askPanelFlow(dir, base);
       if (example === "api") await checkAskDictation(dir);
       if (example === "invoicing") {
@@ -13910,8 +14062,20 @@ test("the session cookie's name and attributes", async () => {
           const done = importing(imported);
           if (done.code !== 0 || customers() !== before + 2)
             throw new Error(`the import: ${done.out}`);
-          const undone = smithable(dir, "undo", "--yes");
+          // Undone while the app's own driver has the database open: that connection reads what was
+          // put back, and what it writes next is there for the one that opens after it (T5515).
+          const held = `const D=require("better-sqlite3"),{spawnSync}=require("node:child_process");
+            const app=new D("data/db/app.db"),n=(db)=>db.prepare("select count(*) n from customers").get().n;
+            const undo=spawnSync(process.execPath,[process.argv[1],"undo","--yes"],{encoding:"utf8"});
+            const seen=n(app),first=app.prepare("select min(id) id, name from customers").get();
+            app.prepare("update customers set name=? where id=?").run("Held",first.id);
+            const after=new D("data/db/app.db").prepare("select name from customers where id=?").get(first.id).name;
+            app.prepare("update customers set name=? where id=?").run(first.name,first.id);
+            console.log(JSON.stringify({code:undo.status,out:undo.stdout+undo.stderr,seen,after}));`;
+          const undone = JSON.parse(run("node", ["-e", held, cli], dir));
           if (undone.code !== 0 || customers() !== before) throw new Error(`undo: ${undone.out}`);
+          if (undone.seen !== before || undone.after !== "Held")
+            throw new Error(`an open connection after the undo: ${JSON.stringify(undone)}`);
           rmSync(files, { recursive: true });
           rmSync(join(dir, imported));
         },

@@ -46,6 +46,19 @@ function toWebp(bitmap: ImageBitmap, width: number, height: number): Promise<Blo
 }
 
 /**
+ * A picture as the address it is shown from until its record is saved, and never stored or sent: a
+ * data: one, which the app's policy lets in (src/kit/security.ts); a blob: one it does not.
+ */
+function shownAt(webp: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error(w.pictureNotRead));
+    reader.readAsDataURL(webp);
+  });
+}
+
+/**
  * Sends a chosen picture for a field: scaled down to at most MAX_SIDE on the long side, then a copy
  * at each of WIDTHS narrower than that, under the receipt the picture was given. A copy that fails
  * is left out; the picture is then shown at its own size.
@@ -54,8 +67,10 @@ async function sendPicture(
   model: string,
   field: string,
   file: File,
-): Promise<{ stored: Omit<PictureValue, "alt">; webp: Blob }> {
-  const bitmap = await createImageBitmap(file);
+): Promise<{ stored: Omit<PictureValue, "alt">; shown: string }> {
+  const bitmap = await createImageBitmap(file).catch(() => {
+    throw new Error(w.pictureNotRead);
+  });
   try {
     const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
     const webp = await toWebp(
@@ -91,7 +106,7 @@ async function sendPicture(
         // Left out: the picture is shown at its own size.
       }
     }
-    return { stored: smaller.length ? { ...stored, smaller } : stored, webp };
+    return { stored: smaller.length ? { ...stored, smaller } : stored, shown: await shownAt(webp) };
   } finally {
     bitmap.close();
   }
@@ -144,14 +159,13 @@ export function PictureInput({
     setFailure(undefined);
     const described = parse(latest.current)?.alt;
     try {
-      const { stored, webp } = await sendPicture(model, field, file);
-      if (preview) URL.revokeObjectURL(preview);
-      setPreview(URL.createObjectURL(webp));
+      const { stored, shown } = await sendPicture(model, field, file);
+      setPreview(shown);
       // The old picture's description is not the new one's; one typed meanwhile is.
       const alt = parse(latest.current)?.alt ?? "";
       set(JSON.stringify({ ...stored, alt: alt === described ? "" : alt }));
     } catch (error) {
-      setFailure(refusalText(error, w.pictureNotAdded));
+      setFailure(`${file.name}: ${refusalText(error, w.pictureNotAdded)}`);
     } finally {
       setBusy(false);
       working?.(false);
@@ -338,8 +352,8 @@ export function PicturesInput({
           break;
         }
         try {
-          const { stored: saved, webp } = await sendPicture(model, field, file);
-          previews.set(saved.file, URL.createObjectURL(webp));
+          const { stored: saved, shown } = await sendPicture(model, field, file);
+          previews.set(saved.file, shown);
           set([...latest.current, { ...saved, alt: "" }]);
         } catch (error) {
           // The others go on; the ones left out are named.
@@ -364,15 +378,15 @@ export function PicturesInput({
     setFailure(undefined);
     const described = latest.current.find((p) => p.file === old)?.alt;
     try {
-      const { stored: saved, webp } = await sendPicture(model, field, file);
-      previews.set(saved.file, URL.createObjectURL(webp));
+      const { stored: saved, shown } = await sendPicture(model, field, file);
+      previews.set(saved.file, shown);
       set(
         latest.current.map((p) =>
           p.file === old ? { ...saved, alt: p.alt === described ? "" : p.alt } : p,
         ),
       );
     } catch (error) {
-      setFailure(refusalText(error, w.pictureNotAdded));
+      setFailure(`${file.name}: ${refusalText(error, w.pictureNotAdded)}`);
     } finally {
       setBusy(false);
       working?.(false);

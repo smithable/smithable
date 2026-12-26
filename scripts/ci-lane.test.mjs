@@ -322,3 +322,26 @@ test("check asks for the site and Studio's smoke test outside the lane, and not 
   assert.equal(report("check", ran, ordered), false);
   assert.equal(report("check", ran, { ...ordered, fork: "true" }), false);
 });
+
+// Johan, 2026-12-26: a release of smithable.ai is started by hand only (docs/ci.md), so no workflow or script here
+// asks another repository for one, a green full check of main included.
+test("nothing in this repository starts a release of smithable.ai", () => {
+  const root = new URL("..", import.meta.url);
+  const files = execFileSync("git", ["ls-files", ".github", "scripts"], {
+    cwd: root,
+    encoding: "utf8",
+  })
+    .split("\n")
+    .filter((f) => /\.(ya?ml|sh|mjs|js|ts)$/.test(f) && !/\.test\./.test(f));
+  assert.ok(files.includes(".github/workflows/ci.yml") && files.includes("scripts/merge-green.sh"));
+  const starts =
+    /CLOUD_RELEASE_TOKEN|\bimages\.yml\b|repository_dispatch|repos\/[^\s"'`]*\/dispatches/;
+  const lines = files.flatMap((f) =>
+    text(f)
+      .split("\n")
+      .filter((line) => starts.test(line))
+      .map((line) => `${f}: ${line.trim()}`),
+  );
+  assert.deepEqual(lines, []);
+  assert.match("gh workflow run images.yml --repo smithable/smithable-cloud --ref main", starts);
+});

@@ -1,5 +1,6 @@
 // The reading view (docs/design/reading-view.md §3), one screen at a time: a record's parts
 // (`record.read`), or a list's records (`table.read`). What a screen shows, and how they turn.
+
 import { isScalar, type ParsedNode } from "yaml";
 import type { AuthIR } from "../auth.js";
 import {
@@ -12,6 +13,7 @@ import {
 } from "../context.js";
 import type { FieldIR, ModelIR, ScalarType, SpecIR } from "../ir.js";
 import { article } from "../naming.js";
+import { missingIn, plainly, plainMissingIn } from "../plain.js";
 import { didYouMean } from "../suggest.js";
 
 export const READ_KEYS = [
@@ -159,19 +161,17 @@ function readShown(
       if (isScalar(node) && node.value === false) return undefined;
       const name = isScalar(node) && typeof node.value === "string" ? node.value : undefined;
       const found = fields[key].may.find((f) => f.name === name);
+      const there = target.fields.some((f) => f.name === name);
+      const may = fields[key].may.map((f) => f.name);
       if (!found)
         ctx.error(
           node,
-          name !== undefined && !target.fields.some((f) => f.name === name)
-            ? "unknown-field"
-            : "invalid-value",
+          name !== undefined && !there ? "unknown-field" : "invalid-value",
           `"${key}" of ${what} is a ${types} field of ${target.name}, or false for no ${key}.`,
-          name === undefined
+          name === undefined ? undefined : didYouMean(name, may),
+          name === undefined || there
             ? undefined
-            : didYouMean(
-                name,
-                fields[key].may.map((f) => f.name),
-              ),
+            : plainly(plainMissingIn(target.name, "field", name, may)),
         );
       return found?.name;
     }
@@ -257,7 +257,9 @@ export function readReading(
       partsAt,
       "unknown-field",
       `${model?.name ?? where} has no list or pictures field named "${parts}" to read one at a time.`,
-      didYouMean(
+      ...missingIn(
+        model?.name ?? "The page",
+        "list",
         parts,
         lists.map((f) => f.name),
       ),

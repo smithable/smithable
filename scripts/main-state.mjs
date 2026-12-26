@@ -5,8 +5,8 @@
 // "mend", as in `gh variable set MAIN_BROKEN --body "mend #2424: the cli does not build"`.
 // And two changes that git merges without a clash can still break each other: when main has changed a file that the
 // pull request changes too, since the commit of main its green run was built with, main is brought in and checked
-// first. Markdown, snapshots and generated files are left out: about every second merge shares one of those or
-// another file with main, every fourth another. With --docs (plain documents) only the first is asked.
+// first. Markdown and the embedded *.gen.ts are left out. A snapshot counts (T5778): git merges two changes of one
+// without a clash, and it can then hold neither's output. With --docs (plain documents) only the first is asked.
 // Exit 0: it may. 1: it may not, with the reason; also whenever GitHub's answer cannot be read.
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
@@ -15,7 +15,7 @@ const WORKFLOW = ".github/workflows/ci.yml";
 const SHORT = ["scope", "secrets", "policy", "lint", "build", "units"];
 /** The name ci.yml gives the first step of `check`: the commit of main the run was built with. */
 const BUILT = /^Built with main ([0-9a-f]{40})$/;
-const LEFT_OUT = /(\.md|\.gen\.ts|\.snap)$/;
+const LEFT_OUT = /(\.md|\.gen\.ts)$/;
 /** How many of main's runs are looked through for one with finished short checks. */
 const RUNS = 40;
 

@@ -1,0 +1,8 @@
+id: timer-action-twice
+title: A custom action on a clock timer could run twice when the app stopped before its run was written down, and a timer's run that was cut off was not mentioned in Activity.
+severity: fix
+exposure: none
+introduced: 9c7c4677d
+affects:
+  features: [section:timers]
+migration: none

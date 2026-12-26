@@ -14,8 +14,8 @@ import { readHours } from "../hours.js";
 import type { FieldIR, ModelIR, PatternOf, SpecIR } from "../ir.js";
 import { capitalize } from "../naming.js";
 import type { PagePattern } from "../patterns.js";
+import { missingIn } from "../plain.js";
 import { orderOperations } from "../sections/page-operations.js";
-import { didYouMean } from "../suggest.js";
 import { fieldEffect } from "./shared.js";
 
 /** The order page's keys besides from and into (docs/design/orders.md §2). */
@@ -218,7 +218,9 @@ function readOrder(
           entry.value,
           "unknown-field",
           `${model.name} has no field named "${name}".`,
-          didYouMean(
+          ...missingIn(
+            model.name,
+            "field",
             name,
             model.fields.map((x) => x.name),
           ),
@@ -306,7 +308,9 @@ function readOrder(
           at,
           "unknown-field",
           `${into.name} has no field named "${name}".`,
-          didYouMean(
+          ...missingIn(
+            into.name,
+            "field",
             name,
             intoModel.fields.map((x) => x.name),
           ),

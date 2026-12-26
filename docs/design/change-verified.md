@@ -156,7 +156,9 @@ interface Consequence {
 - **custom-code**: the files in `src/custom/**` that use what changes (`customUsers`, widened
   from three operations to every effect through the index's `findImplementation`).
 - **outside**: what undo cannot take back: mail or calls that start or stop firing, a timer
-  newly due, an integration's settings; always `undo: none`.
+  newly due, an integration's settings; always `undo: none`. What a mail or a call carries is
+  named when a change alters it, though the entry itself is untouched (a field added, renamed,
+  given another type or removed): "The mail bookingMade to the record's owner will list Note."
 - **media**: each place that loses a stored file (media-storage.md §2), from the operation's
   `lostMedia`: the photo library keeps the file, so `undo: full`.
 
@@ -181,7 +183,10 @@ grew, the confirmation is asked again. This is A 232.
 2. **Studio.** One line under the preview, in a fixed order: applied or not; data; then a failed
    or inconclusive check if any, else the deepest check not run, leaving `outside` out unless
    something would fire: "Change applied. Data preserved. Browser flow not tested." The line
-   opens the details (each check with state, reason and evidence; the consequences). The
+   opens the details (each check with state, reason and evidence; the consequences). Those are
+   Code mode's words. Without it the same is said to an owner, by what a check finds and never
+   by its name, a file or a command: "Saved. Your records were kept. The app has not been
+   tested after this change.", and "Not checked: whether the app's own tests pass." The
    proposal preview shows the consequences above Apply, and a stale plan as §4.1. "Test it"
    runs the next depth on the same revision.
 3. **MCP.** The same object as the tool result's structured content, the text beside it as now,

@@ -1,11 +1,22 @@
+import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import type { SignInRows } from "@smithable/adapter-tanstack";
 import { asProject } from "./as-project.js";
 import { type AppliedMigration, repeatedEnd } from "./repeated-migrations.js";
+import { childOptions } from "./secrets.js";
 import { projectMigrations, takenBack } from "./taken-back.js";
 
 /** The development database, as the app's src/db/index.ts opens it. */
@@ -22,6 +33,12 @@ export function databasePath(dir: string): string {
 function snapshotPath(dir: string, id: string): string {
   return join(dir, "data", ".smithable", "snapshots", `${id}.db`);
 }
+
+/** The copies a person was told of by name: as a cut-off change left the database, and from before one that failed. */
+const TOLD = /^(cut-off|failed)-/;
+/** The newest of them stay, for this long at most. */
+const TOLD_KEPT = 5;
+const TOLD_DAYS = 30;
 
 /** Whether the copy of the dev database a change saved is still there. */
 export function hasSnapshot(dir: string, id: string): boolean {
@@ -122,6 +139,33 @@ function migratedCopy(dir: string, id: string): string | undefined {
   } catch {
     rmSync(path, { force: true });
     return undefined;
+  }
+}
+
+/**
+ * Whether a migration ran on the dev database since the snapshot `id`, by its tables and its list of
+ * applied ones. A migration that fails takes itself back and leaves both as they were. True when it
+ * cannot be told.
+ */
+function migratedSinceHere(dir: string, id: string): boolean {
+  const shape = (path: string) => {
+    const db = new DatabaseSync(path, { readOnly: true, timeout: BUSY_MS });
+    try {
+      const tables = db
+        .prepare(
+          "SELECT type, name, sql FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' ORDER BY type, name",
+        )
+        .all();
+      const listed = tables.some((t) => t.name === "__drizzle_migrations");
+      return JSON.stringify([tables, listed ? appliedIn(path) : []]);
+    } finally {
+      db.close();
+    }
+  };
+  try {
+    return shape(databasePath(dir)) !== shape(snapshotPath(dir, id));
+  } catch {
+    return true;
   }
 }
 
@@ -336,6 +380,35 @@ function dropEndedSessions(dir: string, path: string, { snapshot, signIn }: Toda
 }
 
 /**
+ * SQLite's own backup of one database into another, tried until it has the lock: `from`, `to` and
+ * for how many milliseconds. node:sqlite has it as a promise only, so it runs in a child.
+ */
+const COPY_INTO = `const { DatabaseSync, backup } = require("node:sqlite");
+const [from, to, ms] = process.argv.slice(1);
+const source = new DatabaseSync(from, { readOnly: true });
+const end = Date.now() + Number(ms);
+const copy = () => backup(source, to, { rate: 0x7fffffff }).then(
+  () => process.exit(0),
+  () => (Date.now() < end ? setTimeout(copy, 50) : process.exit(1)),
+);
+copy();`;
+
+/** Whether a file can be read as a database: one that cannot is of no use to who has it open. */
+function isDatabase(path: string): boolean {
+  let db: DatabaseSync | undefined;
+  try {
+    db = new DatabaseSync(path, { timeout: BUSY_MS });
+    db.prepare("SELECT count(*) FROM sqlite_master").get();
+    return true;
+  } catch (error) {
+    // SQLITE_CORRUPT and SQLITE_NOTADB; anything else (a lock) says nothing of the file.
+    return ![11, 26].includes((error as { errcode?: number }).errcode ?? 0);
+  } finally {
+    db?.close();
+  }
+}
+
+/**
  * Puts a snapshot back as the dev database. Returns whether the snapshot existed. For an undo,
  * `today` is the database it takes the place of: who is no longer signed in there is not here either.
  */
@@ -343,17 +416,27 @@ function restoreDatabaseHere(dir: string, id: string, today?: Today): boolean {
   const source = snapshotPath(dir, id);
   if (!existsSync(source)) return false;
   const target = databasePath(dir);
-  // As another file that takes the old one's place, not written over it: a preview that has the
-  // database open keeps reading the one it opened, whole, until it opens this one.
-  copyFileSync(source, `${target}.incoming`);
+  const incoming = `${target}.incoming`;
+  copyFileSync(source, incoming);
   try {
-    if (today) dropEndedSessions(dir, `${target}.incoming`, today);
-  } catch (error) {
-    rmSync(`${target}.incoming`, { force: true });
-    throw error;
+    if (today) dropEndedSessions(dir, incoming, today);
+    if (existsSync(target) && isDatabase(target)) {
+      // Into the file that is there, in one transaction: an app that has it open reads the copy at
+      // its next query, and what it writes from then on is in the file its next start opens.
+      const run = spawnSync(
+        process.execPath,
+        ["-e", COPY_INTO, incoming, target, String(BUSY_MS)],
+        { ...childOptions(), stdio: "ignore" },
+      );
+      if (run.error) throw run.error;
+      if (run.status !== 0) throw new Error("database is locked");
+    } else {
+      for (const suffix of ["-wal", "-shm"]) rmSync(`${target}${suffix}`, { force: true });
+      renameSync(incoming, target);
+    }
+  } finally {
+    rmSync(incoming, { force: true });
   }
-  for (const suffix of ["-wal", "-shm"]) rmSync(`${target}${suffix}`, { force: true });
-  renameSync(`${target}.incoming`, target);
   return true;
 }
 
@@ -384,18 +467,21 @@ function signInsGoneHere(dir: string, id: string, signIn: SignInRows): number {
   }
 }
 
-/** How many records of a snapshot have a value in each of these columns, or are in a table that goes. */
+/** How many records of a snapshot have a value (or this one) in each of these columns, or are in a table that goes. */
 function countInSnapshotHere(
   dir: string,
   id: string,
-  gone: { table: string; column?: string }[],
+  gone: { table: string; column?: string; value?: string }[],
 ): number[] {
   const db = new DatabaseSync(snapshotPath(dir, id), { readOnly: true, timeout: BUSY_MS });
   try {
-    return gone.map(({ table, column }) => {
+    return gone.map(({ table, column, value }) => {
       try {
         const what = column === undefined ? "*" : `"${column}"`;
-        const row = db.prepare(`SELECT count(${what}) AS n FROM "${table}"`).get();
+        const where = value === undefined ? "" : ` WHERE ${what} = ?`;
+        const row = db
+          .prepare(`SELECT count(${what}) AS n FROM "${table}"${where}`)
+          .get(...(value === undefined ? [] : [value]));
         return Number((row as { n: number }).n);
       } catch {
         // Not in the copy, which may be from before the migration that made it.
@@ -429,16 +515,45 @@ function endSessionsHere(dir: string, users: string[]): number {
 }
 
 /**
+ * Keeps the copy `id` for the person a message names it to, under a name `pruneSnapshots` spares.
+ * Returns the name to say: `id` itself when that could not be done.
+ */
+function keepForPersonHere(dir: string, id: string): string {
+  const name = `failed-${id}`;
+  const [from, to] = [snapshotPath(dir, id), snapshotPath(dir, name)];
+  try {
+    if (existsSync(to)) return name;
+    try {
+      // The same file under a second name: it takes no room, and a copy is never written to.
+      linkSync(from, to);
+    } catch {
+      copyFileSync(from, to);
+    }
+    return name;
+  } catch {
+    rmSync(to, { force: true });
+    return id;
+  }
+}
+
+/**
  * Deletes the snapshots undo can no longer reach: all but those `keep` names (the snapshots of
  * the latest changes). The one kept while a held fix is open (fix-open.ts) is never one of them:
- * it is what the dev data goes back to. Returns how many it deleted.
+ * it is what the dev data goes back to. Those a message named to a person (TOLD) stay within their
+ * limit. Returns how many it deleted.
  */
 function pruneSnapshotsHere(dir: string, keep: Set<string>): number {
   const folder = join(dir, "data", ".smithable", "snapshots");
   if (!existsSync(folder)) return 0;
-  const old = readdirSync(folder).filter(
-    (f) => f.endsWith(".db") && !keep.has(f.slice(0, -3)) && !f.startsWith("fix-open-"),
-  );
+  const files = readdirSync(folder).filter((f) => f.endsWith(".db") && !f.startsWith("fix-open-"));
+  const told = files
+    .filter((f) => TOLD.test(f))
+    .map((f) => ({ f, at: statSync(join(folder, f)).mtimeMs }))
+    .filter(({ at }) => at > Date.now() - TOLD_DAYS * 86_400_000)
+    .sort((a, b) => b.at - a.at)
+    .slice(0, TOLD_KEPT)
+    .map(({ f }) => f);
+  const old = files.filter((f) => !keep.has(f.slice(0, -3)) && !told.includes(f));
   for (const f of old) rmSync(join(folder, f), { force: true });
   return old.length;
 }
@@ -553,11 +668,13 @@ export function importedThere(dir: string, { table, at }: ImportedRows): boolean
 export const roleHolders = asProject("roleHolders", roleHoldersHere);
 export const snapshotDatabase = asProject("snapshotDatabase", snapshotDatabaseHere);
 export const snapshotRows = asProject("snapshotRows", snapshotRowsHere);
+export const migratedSince = asProject("migratedSince", migratedSinceHere);
 export const snapshotBeforeRepeat = asProject("snapshotBeforeRepeat", snapshotBeforeRepeatHere);
 export const restoreDatabase = asProject("restoreDatabase", restoreDatabaseHere);
 export const signInsGone = asProject("signInsGone", signInsGoneHere);
 export const countInSnapshot = asProject("countInSnapshot", countInSnapshotHere);
 export const endSessions = asProject("endSessions", endSessionsHere);
+export const keepForPerson = asProject("keepForPerson", keepForPersonHere);
 export const pruneSnapshots = asProject("pruneSnapshots", pruneSnapshotsHere);
 export const countValue = asProject("countValue", countValueHere);
 export const countValues = asProject("countValues", countValuesHere);

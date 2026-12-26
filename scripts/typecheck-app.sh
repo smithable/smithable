@@ -9,8 +9,8 @@
 #                                         generated tests must follow) and product (without sign-in)
 #                                         when none is named
 #   scripts/typecheck-app.sh --lock-only [example]   booking when none is named; no type check
-# The first example's lockfile (everything its install pulled in) is read against the registry's
-# release times (stack-release-age.mjs --lock, T2118): a version under a day old fails an install.
+# Last, after every app, the first example's lockfile (everything its install pulled in) is read against
+# the registry's release times (stack-release-age.mjs --lock, T2118): a version under a day old fails an install.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 dir=$(mktemp -d)
@@ -34,8 +34,7 @@ for example; do
   fi
   [ $lock_only = yes ] || (cd "$dir/$example" && pnpm typecheck)
   if [ $lock_only = no ] && [[ $example =~ ^(custom-code|recipes|access-rules)$ ]]; then (cd "$dir/$example" && pnpm test); fi
-  if [ "$example" = "$first" ]; then
-    [ -f "$dir/$example/pnpm-lock.yaml" ] || { echo "typecheck-app: $example has no pnpm-lock.yaml to read." >&2; exit 1; }
-    node "$repo/scripts/stack-release-age.mjs" --lock "$dir/$example/pnpm-lock.yaml"
-  fi
 done
+# After the apps (T5784): a slow registry or an unread time then costs no app its type check.
+[ -f "$dir/$first/pnpm-lock.yaml" ] || { echo "typecheck-app: $first has no pnpm-lock.yaml to read." >&2; exit 1; }
+node "$repo/scripts/stack-release-age.mjs" --lock "$dir/$first/pnpm-lock.yaml"

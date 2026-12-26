@@ -119,12 +119,13 @@ export function textBounds(field: FieldIR, visitors = false): string {
 
 /**
  * Zod refinements that go beyond the column types: formats, required text, bounds. A picture or
- * document is one stored in this model's own folder (`folder`, as src/kit/uploads.ts names it),
- * never a path the browser made up or another model's file.
+ * document has a stored file's name (as src/kit/uploads.ts writes them), never a path that leads
+ * elsewhere. Its folder is the model's name when it was sent, which a renamed model's records keep;
+ * whose file it is, the upload's receipt says (checkFiles).
  */
-export function refinement(field: FieldIR, visitors = false, folder = ""): string | undefined {
+export function refinement(field: FieldIR, visitors = false): string | undefined {
   const optional = field.required ? "" : ".nullish()";
-  const stored = (ext: string) => `z.string().regex(/^${folder}\\/[a-f0-9]{24}\\.${ext}$/)`;
+  const stored = (ext: string) => `z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.${ext}$/)`;
   if (field.type.kind !== "scalar") return undefined;
   const bounds = (scale: number) =>
     `${field.min !== undefined ? `.min(${field.min * scale})` : ""}${field.max !== undefined ? `.max(${field.max * scale})` : ""}`;

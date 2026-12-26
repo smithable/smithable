@@ -15,7 +15,7 @@ export interface CardCell {
 interface CardSent {
   name: string;
   to: string;
-  fields: string[] | "none" | "all" | "list";
+  fields: string[] | "none" | "action" | "list";
   text: string;
 }
 
@@ -152,8 +152,8 @@ export function AppCard({ cards, main }: { cards: Record<string, CardFacts>; mai
       ? ""
       : fields === "none"
         ? ` ${c.sentNone}`
-        : fields === "all"
-          ? ` ${c.sentAll}`
+        : fields === "action"
+          ? ` ${c.sentAction}`
           : ` ${c.sentFields(list(fields))}`;
   const cell = (cells: [string, CardCell][]) => {
     const said = cells.flatMap(([verb, x]) => {

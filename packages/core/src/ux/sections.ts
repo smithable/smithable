@@ -1,5 +1,6 @@
 // A landing page's looks in the ux file (../ux.ts): its header's, and each of its sections' by
 // the section's kind, with the list page a stage hero shows.
+
 import { isScalar, isSeq, type ParsedNode } from "yaml";
 import type { AuthIR } from "../auth.js";
 import { checkKeys, mapEntries, type ParseContext, readNameList, readString } from "../context.js";
@@ -7,8 +8,8 @@ import { UxDefaultContext } from "../default-context.js";
 import type { PageIR, SpecIR } from "../ir.js";
 import { fieldOnlyOn } from "../look-plugins.js";
 import { pageModel } from "../patterns.js";
+import { missingIn, missingName } from "../plain.js";
 import { drawsCards, HERO_ACROSS, SECTION_LOOKS } from "../section-looks.js";
-import { didYouMean } from "../suggest.js";
 import type { HeaderLook, PageUx, SectionLook } from "../ux.js";
 import { HEADER_LOOKS } from "../ux-capabilities.js";
 import type { BandAt, FieldAt } from "./contrast.js";
@@ -165,7 +166,9 @@ export function readSectionLooks(
         entry.keyNode,
         "unknown-section",
         `${page.id} has no section named "${entry.key}".`,
-        didYouMean(
+        ...missingIn(
+          page.id,
+          "section",
           entry.key,
           sections.map((s) => s.name),
         ),
@@ -209,7 +212,8 @@ export function readSectionLooks(
               modelAt,
               "unknown-model",
               `There is no model named "${name}".`,
-              didYouMean(
+              ...missingName(
+                "model",
                 name,
                 ir.models.map((m) => m.name),
               ),

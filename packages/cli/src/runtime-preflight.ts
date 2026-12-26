@@ -8,6 +8,14 @@ import { generate, readRecord } from "./generate.js";
 import { git, gitRead, indexRefusal, ownRepository, trailer } from "./git.js";
 import type { Io } from "./io.js";
 import { runtimeDrift, runtimeUpgradeInstruction } from "./maintenance.js";
+import {
+  hasOlderRules,
+  RULE_PATHS,
+  ruleChanges,
+  rulesSaid,
+  ruleTexts,
+  writeRules,
+} from "./older-rules.js";
 import type { OpFlags, RuntimeStage } from "./op-flags.js";
 import {
   beginOp,
@@ -28,6 +36,7 @@ import {
   treeText,
 } from "./secrets.js";
 import { changeTree, copyCoderPackages, removeTree, type TreeChange } from "./tree-files.js";
+import { loadSpec } from "./validate.js";
 
 const PACKAGE_INPUTS = ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"];
 
@@ -63,7 +72,18 @@ function clean(dir: string): boolean {
 export function runtimeContinues(dir: string, revision: string): boolean {
   if (!runtimeMatches(dir, revision) || !clean(dir)) return false;
   const parent = git(dir, ["rev-parse", "HEAD^"]);
-  return parent.ok && revisionAt(dir, parent.out) === revision;
+  return parent.ok && revisionAt(dir, parent.out, writtenByUpdate(dir)) === revision;
+}
+
+/** The project's own files that the update at HEAD wrote its rules in, as they were before it; undefined for one it made. */
+export function writtenByUpdate(dir: string): Record<string, string | undefined> {
+  return Object.fromEntries(
+    RULE_PATHS.flatMap((name) => {
+      if (!git(dir, ["diff", "--name-only", "HEAD^", "HEAD", "--", name]).out) return [];
+      const before = gitRead(dir, ["show", `HEAD^:./${name}`]);
+      return [[name, before.ok ? before.out : undefined]];
+    }),
+  );
 }
 
 export function runtimeMatches(dir: string, revision: string): boolean {
@@ -175,12 +195,22 @@ export async function runtimePreflight(
     prepare?.(app);
     const previous = readRecord(app).files;
     const staged = new ProjectWrites(app);
+    // What the app has from a rule that has changed since is said in its own files first, as an
+    // upgrade does. Not in a prepared copy, whose spec is not the project's.
+    const texts = ruleTexts(app);
+    const rules =
+      !prepare && hasOlderRules(dir)
+        ? writeRules(dir, texts, loadSpec(app, { out() {}, err() {} }))
+        : undefined;
+    const ruled = rules ? ruleChanges(app, texts, rules) : [];
+    if (ruled.length) staged.change(ruled);
     if (await generate(app, io, { tools: false, force: false, keep, writes: staged }))
       throw new Error("generation failed.");
     const allowed = new Set([
       ...Object.keys(previous ?? {}),
       ...Object.keys(readRecord(app).files ?? {}),
       ...PACKAGE_INPUTS,
+      ...(rules ? RULE_PATHS : []),
       ".smithable/files.json",
       ".smithable/custom-code.json",
       "src/routeTree.gen.ts",
@@ -265,6 +295,7 @@ export async function runtimePreflight(
         "the project changed during the checks. Review the current project before retrying.",
       );
 
+    const said = rules ? rulesSaid(rules) : "";
     const dependencies: RuntimeDependencies = lstatSync(modules, { throwIfNoEntry: false })
       ? paths.some(resolvesAgain)
         ? "present"
@@ -291,7 +322,7 @@ export async function runtimePreflight(
       // Other writers can bypass the mutation lock. Stage only our recorded outputs, and also
       // refuse to advance a queued edit across unrelated changes made during publication.
       const published = writes.commit(
-        `smithable: Update app runtime\n\nSmithable-Runtime: ${base}`,
+        `smithable: Update app runtime\n\n${said ? `${said}\n` : ""}Smithable-Runtime: ${base}`,
       );
       if (!published.ok) throw new Error(`could not commit the runtime (${published.out}).`);
     } catch (error) {
@@ -305,7 +336,7 @@ export async function runtimePreflight(
       throw error;
     }
     const commit = git(dir, ["rev-parse", "HEAD"]).out;
-    io.out(`Updated the app runtime (${commit.slice(0, 7)}).\n`);
+    io.out(`Updated the app runtime (${commit.slice(0, 7)}).\n${said}`);
     try {
       finishRuntimeDependencies(dir, dependencies, true);
       endOp(dir);

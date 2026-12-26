@@ -1,6 +1,8 @@
 // The ux file's form operations (../ux-operations.ts): a form's field order, controls, groups and
 // columns, and where a calculator's results sit.
+
 import { type Operation, OperationError, refTo } from "../../operation.js";
+import { noSuch } from "../../plain.js";
 import { CONTROLS } from "../../ux.js";
 import { pageNamed } from "./shared.js";
 
@@ -24,8 +26,7 @@ export const setFieldOrder: Operation<{ page: string; fields?: string[] }> = {
       : `Use the spec's field order in the ${page} form`,
   destructive: () => false,
   apply(editors, { page, fields }, ir) {
-    if (!ir.pages.some((p) => p.id === page))
-      throw new OperationError(`There is no page named "${page}".`);
+    if (!ir.pages.some((p) => p.id === page)) throw noSuch("page", page, ir);
     editors.ux.put(["pages", page, "form", "fieldOrder"], fields?.length ? fields : undefined, {
       prune: 0,
     });
