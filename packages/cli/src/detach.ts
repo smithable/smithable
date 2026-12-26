@@ -30,8 +30,12 @@ export const detachedText = (text: string) =>
   text
     .replace(GENERATED_HEADER, "")
     .replace(KIT_PREFIX, (_, comment: string, first: string) => `${comment} ${first.toUpperCase()}`)
-    .replace('"smithable:notice-sound"', '"app:notice-sound"')
-    .replace('process.env.SMITHABLE_HOSTED_LEVEL === "strict" ? [] : ', "");
+    // Match declarations only. A label or other text of the app can have the same value.
+    .replace(/^const SOUND = "smithable:notice-sound";$/m, 'const SOUND = "app:notice-sound";')
+    .replace(
+      /^ {2}const mine = process\.env\.SMITHABLE_HOSTED_LEVEL === "strict" \? \[\] : offered\(viewer\);$/m,
+      "  const mine = offered(viewer);",
+    );
 
 /**
  * `smithable detach`: turns the project into an ordinary one (ARCHITECTURE §6.8). Removes the
