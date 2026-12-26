@@ -53,3 +53,14 @@ test("a label's marks are text in a Markdown sample, not a link or formatting", 
   const row = job && sampleRows({ ...job, fields: job.fields.slice(-1) }, marked)[0];
   expect(row?.beskrivning).toContain("**i\\[Visit\\](https://example.com) 1**");
 });
+
+test("a character reference in a label stays as written in a Markdown sample, a plain & as it is", () => {
+  const job = ir.models.find((m) => m.name === "Jobb");
+  const sample = (label: string) => {
+    const text = `smithableContent: 0.1\nmodels:\n  Jobb: { label: ${JSON.stringify(label)}, fields: {} }\n`;
+    const { content } = validateContent({ path: "smithable.content.yml", text }, ir);
+    return job && sampleRows({ ...job, fields: job.fields.slice(-1) }, content)[0]?.beskrivning;
+  };
+  expect(sample("A&copy; &#169; &#xA9;")).toContain("**A\\&copy; \\&#169; \\&#xA9; 1**");
+  expect(sample("Mat & dryck")).toContain("**Mat & dryck 1**");
+});
