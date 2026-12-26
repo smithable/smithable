@@ -45,7 +45,7 @@ export SMITHABLE_MODEL_PRICE=0.1/0.3        # euros per million input/output tok
 export SMITHABLE_MODEL_LOCATION=eu          # or elsewhere, if the endpoint is not in the EU
 ```
 
-`SMITHABLE_MODEL_LOCATION` is `eu` or `elsewhere`. Not set, or any other word, means unknown, and a model whose location is unknown is used only under `best-available` ([Policy](#policy)); otherwise the refusal names the setting. One address needs no word: `https://api.eu.mistral.ai`, Mistral's [regional endpoint](https://docs.mistral.ai/studio-api/regional-inference) for processing in the EU, at a somewhat higher price. For its global endpoint, `api.mistral.ai`, Mistral commits to no location, so that one is `elsewhere`.
+`SMITHABLE_MODEL_LOCATION` is `eu` or `elsewhere`. Not set, or any other word, means unknown, and a model whose location is unknown is used only under `best-available` ([Policy](#policy)); otherwise the refusal names the setting. One address needs no word: `https://api.eu.mistral.ai`, Mistral's [regional endpoint](https://docs.mistral.ai/studio-api/regional-inference) for processing in the EU, at a somewhat higher price. For its global endpoint, `api.mistral.ai`, Mistral commits to no location, so set `elsewhere` for that one.
 
 A gateway of your own may have a stronger model behind the same address: Smithable sends the header `X-Smithable-Repair: 1` when an answer could not be used. Say which model that is and where it runs, and a request the first model gives up on is asked there once more:
 
