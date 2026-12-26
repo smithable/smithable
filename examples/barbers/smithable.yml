@@ -125,6 +125,8 @@ pages:
     crud: Barber
   time-off:
     crud: TimeOff
+  team:                                 # who works here: the owner gives a barber the staff role
+    users: manage
   privacy:
     route: /privacy
     legal: privacy

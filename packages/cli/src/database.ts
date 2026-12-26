@@ -452,18 +452,21 @@ function signInsGoneHere(dir: string, id: string, signIn: SignInRows): number {
   }
 }
 
-/** How many records of a snapshot have a value in each of these columns, or are in a table that goes. */
+/** How many records of a snapshot have a value (or this one) in each of these columns, or are in a table that goes. */
 function countInSnapshotHere(
   dir: string,
   id: string,
-  gone: { table: string; column?: string }[],
+  gone: { table: string; column?: string; value?: string }[],
 ): number[] {
   const db = new DatabaseSync(snapshotPath(dir, id), { readOnly: true, timeout: BUSY_MS });
   try {
-    return gone.map(({ table, column }) => {
+    return gone.map(({ table, column, value }) => {
       try {
         const what = column === undefined ? "*" : `"${column}"`;
-        const row = db.prepare(`SELECT count(${what}) AS n FROM "${table}"`).get();
+        const where = value === undefined ? "" : ` WHERE ${what} = ?`;
+        const row = db
+          .prepare(`SELECT count(${what}) AS n FROM "${table}"${where}`)
+          .get(...(value === undefined ? [] : [value]));
         return Number((row as { n: number }).n);
       } catch {
         // Not in the copy, which may be from before the migration that made it.

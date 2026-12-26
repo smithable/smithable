@@ -41,6 +41,8 @@ export {
   ownerExpr,
   ownerInsert,
   ownerKey,
+  ownerNamed,
+  ownerNamedBySome,
   ownerOf,
   withOwner,
 } from "./owners.js";
@@ -208,6 +210,8 @@ export function texts(content: ContentIR) {
       (section
         ? content.pages[page]?.sections?.[section]?.fields?.[field]
         : content.pages[page]?.fields?.[field]) ?? {},
+    /** A menu's label as its author wrote it; menuLabel makes one of its name without. */
+    ownMenuLabel: (name: string) => content.menus[name]?.label,
     menuLabel: (name: string) =>
       content.menus[name]?.label ?? (name === "main" ? undefined : humanize(name)),
   };

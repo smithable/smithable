@@ -30,11 +30,12 @@ models:
   Enquiry:
     description: A visitor's request for an estimate, about a project like one shown.
     fields:
-      project: Project                  # the project the visitor asked from, filled from its page
-      name: string!
-      email: email!
-      phone: phone
-      message: text!
+      project: { type: Project, locked: true }   # the project the visitor asked from, filled from its page
+      # The visitor's words stay as they wrote them.
+      name: { type: string!, locked: true }
+      email: { type: email!, locked: true }
+      phone: { type: phone, locked: true }
+      message: { type: text!, locked: true }
       # The builder's own: moved on by the actions below, never asked of the visitor.
       status: { type: new | contacted | visited | quoted | won | lost, default: new, by: app }
       followUpOn: { type: date, default: TODAY(), by: app }   # when to get back to them next

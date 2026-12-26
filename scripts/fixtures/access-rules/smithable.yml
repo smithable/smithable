@@ -34,6 +34,7 @@ actions:
   approve: { on: Sheet, when: { status: draft, worker: not ME() }, set: { status: approved } }
   withdraw: { on: Sheet, when: { worker: ME(), status: draft }, set: { note: Withdrawn }, add: { Remark: { body: Withdrawn } } }
   take: { on: Sheet, when: { worker: none, status: draft }, set: { worker: ME() } }
+  handOver: { on: Sheet, when: { status: draft }, set: { worker: } }
   settle: { on: Sheet, when: { status: draft, worker: any }, set: { status: approved } }
   check: { on: Sheet, when: { checker: none }, set: { checker: ME() } }
   passOn: { on: Sheet, when: { checker: ME() }, set: { status: approved } }
