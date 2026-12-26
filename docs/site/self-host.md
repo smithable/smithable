@@ -173,7 +173,7 @@ Wrote compose.yaml and .env.compose.local. Set BETTER_AUTH_URL in .env.compose.l
   docker compose up -d
 ```
 
-It writes `compose.yaml` (the app, its port and its data volume) and `.env.compose.local` (the session secret and the address). The app gets every setting in that file and in `.env`, where your mail settings and Google keys go; where both name one, `.env.compose.local` wins. `smithable run` reads `.env` alone, so the public address and the session secret stay out of development. `.gitignore` keeps both files out of Git, and a value you have set in either is never replaced. After setting `BETTER_AUTH_URL` in `.env.compose.local`:
+It writes `compose.yaml` (the app, its port and its data volume) and `.env.compose.local` (the session secret and the address). The app gets every setting in that file and in `.env`, where your mail settings and Google keys go; where both name one, `.env.compose.local` wins. `smithable run` reads `.env` alone, so the public address and the session secret stay out of development. `.gitignore` keeps both files out of Git, and a value you have set in either is never replaced. Before it writes the secret into a `.env.compose.local` that other users of the machine can read, it makes the file yours alone. After setting `BETTER_AUTH_URL` in `.env.compose.local`:
 
 ```console
 $ docker compose up -d

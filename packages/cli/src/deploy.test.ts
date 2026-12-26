@@ -1,6 +1,6 @@
-import { chmodSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   deploy,
   incomingWarnings,
@@ -11,6 +11,17 @@ import {
 } from "./deploy.js";
 import type { Io } from "./io.js";
 import { tempDir } from "./test-dir.js";
+
+// A file whose mode this user may not change, or a disk that keeps the old one: neither can be made here.
+const chmod = vi.hoisted(() => ({ as: undefined as (() => void) | undefined }));
+vi.mock("node:fs", async (original) => {
+  const fs = await original<typeof import("node:fs")>();
+  return {
+    ...fs,
+    chmodSync: (...args: Parameters<typeof fs.chmodSync>) =>
+      chmod.as ? chmod.as() : fs.chmodSync(...args),
+  };
+});
 
 test("deploying an app with email sign-in and no mail settings warns that no code reaches anyone", () => {
   const dir = tempDir("deploy-");
@@ -204,3 +215,47 @@ test.skipIf(process.platform === "win32")(
     expect(statSync(envPath).mode & 0o777).toBe(0o644);
   },
 );
+
+test.skipIf(process.platform === "win32")(
+  "the file is made its owner's alone before the secret is written into it",
+  async () => {
+    const { ownPath, run, files, said } = await composed("", "SMTP_URL=smtp://x\n");
+    writeFileSync(ownPath, "SMTP_URL=smtp://x\n");
+    chmodSync(ownPath, 0o644);
+    expect(await run()).toBe(0);
+    expect(statSync(ownPath).mode & 0o777).toBe(0o600);
+    expect(files().own).toMatch(SECRET);
+    expect(said()).toContain(".env.compose.local was open to other users of this machine.");
+    expect(said()).not.toContain("Warning");
+    // With nothing to write, its mode is the owner's to choose, and the warning stays.
+    chmodSync(ownPath, 0o640);
+    expect(await run()).toBe(0);
+    expect(statSync(ownPath).mode & 0o777).toBe(0o640);
+    expect(said()).toContain("may read or change .env.compose.local, which holds");
+  },
+);
+
+test.skipIf(process.platform === "win32").each([
+  [
+    "may not be changed",
+    () => {
+      throw Object.assign(new Error("EPERM"), { code: "EPERM" });
+    },
+  ],
+  ["stays as it was", () => {}],
+])("nothing is written where the file's mode %s", async (_, as) => {
+  const { dir, ownPath, run, files, said } = await composed("", "SMTP_URL=smtp://x\n");
+  writeFileSync(ownPath, "SMTP_URL=smtp://x\n");
+  chmodSync(ownPath, 0o644);
+  rmSync(join(dir, "compose.yaml"));
+  chmod.as = as;
+  try {
+    expect(await run()).toBe(1);
+  } finally {
+    chmod.as = undefined;
+  }
+  expect(files().own).toBe("SMTP_URL=smtp://x\n");
+  expect(existsSync(join(dir, "compose.yaml"))).toBe(false);
+  expect(said()).toContain("its mode cannot be changed, so nothing was written");
+  expect(said()).toContain("put BETTER_AUTH_SECRET and BETTER_AUTH_URL in it yourself");
+});
