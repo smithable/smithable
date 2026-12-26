@@ -15267,7 +15267,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "dd8a915f kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "9b4d94be generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -24457,7 +24457,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "dd8a915f kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "5ed656f4 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -34245,8 +34245,11 @@ export class NotOurs extends Conflict {}
 /** The check a timer's write makes first, inside its own transaction. */
 type Owned = (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void;
 
+/** Runs a custom action once: it is code of its own, with no one write that could take the claim. */
+type Once = (action: () => Promise<unknown>) => Promise<void>;
+
 /** Runs one due thing once; a failure is tried again next tick, then given up with a line in Activity. Exported for the app's own tests (T2274). */
-export async function attempt(run: Due, model: string | undefined, work: (owned: Owned) => Promise<string>) {
+export async function attempt(run: Due, model: string | undefined, work: (owned: Owned, once: Once) => Promise<string>) {
   const claimed = take(run, model);
   if (!claimed) return;
   // This attempt's row: a run taken over since (left running past STALE) is no longer its to end.
@@ -34257,8 +34260,19 @@ export async function attempt(run: Due, model: string | undefined, work: (owned:
   const owned: Owned = (tx) => {
     if (tx.update(runs).set({ outcome: "acting" }).where(mine).run().changes === 0) throw new NotOurs();
   };
+  // Marked acting before the action is called: a process that stops anywhere in it does not run it again.
+  // Only an action that failed itself is tried again (T5799).
+  const once: Once = async (action) => {
+    db.transaction(owned);
+    try {
+      await action();
+    } catch (error) {
+      db.update(runs).set({ outcome: "running" }).where(mine).run();
+      throw error;
+    }
+  };
   try {
-    const outcome = await work(owned);
+    const outcome = await work(owned, once);
     if (db.update(runs).set({ outcome, ranAt: new Date() }).where(mine).run().changes === 0)
       log.warn("A timer's run ended after another took it over", { ...run, outcome });
   } catch (error) {
@@ -34285,6 +34299,21 @@ export async function attempt(run: Due, model: string | undefined, work: (owned:
         details: { error: error instanceof Error ? error.message : String(error) },
       });
   }
+}
+
+/** The runs a stopped process left acting: never run again, and Activity says which. Exported for the app's own tests (T5799). */
+export function leftActing(timer: string, model?: string): void {
+  const left = and(eq(runs.timer, timer), eq(runs.outcome, "acting"), lt(runs.ranAt, new Date(Date.now() - STALE)));
+  for (const run of db.select().from(runs).where(left).all())
+    db.transaction((tx) => {
+      if (tx.update(runs).set({ outcome: "given up" }).where(and(eq(runs.id, run.id), left)).run().changes === 0) return;
+      audit(tx, as(timer), {
+        action: "timer given up",
+        model,
+        record: run.record || undefined,
+        details: { ...(run.record ? {} : { due: run.due.replace("T", " ") }), error: "started, but the app stopped: it may not have finished" },
+      });
+    });
 }
 
 /** When a timer was first seen, written then: a new timer never runs for a time before it. */
@@ -34417,6 +34446,11 @@ const RECORD_TIMERS: Record<string, RecordTimer> = {
 const CLOCK_TIMERS: Record<string, ClockTimer> = {
   "morning": morningTimer,
 };
+/** The model of each timer that runs for records. */
+const MODELS: Record<string, string> = {
+  "remind": "Booking",
+  "publish": "Post",
+};
 
 /** The last tick, kept as the row of timer "": a server down for a while catches up from it. */
 const LAST = { timer: "", record: 0, due: "tick" };
@@ -34426,6 +34460,7 @@ export async function tick(now = clockNow()): Promise<void> {
   const last = db.select({ ranAt: runs.ranAt }).from(runs).where(at(LAST)).get()?.ranAt.getTime() ?? now.getTime();
   for (const [name, timer] of Object.entries(RECORD_TIMERS)) {
     try {
+      leftActing(name, MODELS[name]);
       const first = seen(name, now);
       // Due within the last day runs late; older is skipped, said once per tick.
       const missed = await timer(now, Math.max(first, now.getTime() - DAY), Math.max(first, last - DAY));
@@ -34436,6 +34471,7 @@ export async function tick(now = clockNow()): Promise<void> {
   }
   for (const [name, timer] of Object.entries(CLOCK_TIMERS)) {
     try {
+      leftActing(name, MODELS[name]);
       const since = Math.max(seen(name, now), last);
       const due = latestDue(timer.clock, new Date(since), now, app.timeZone);
       if (due) await timer.run(due);
@@ -34487,8 +34523,8 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { db } from "#/db";
-import { timerRuns } from "#/db/schema";
-import { attempt, NotOurs } from "./timers.server";
+import { auditLog, timerRuns } from "#/db/schema";
+import { attempt, leftActing, NotOurs } from "./timers.server";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const TIMER = "app test", EFFECT = "app test effect";
@@ -34532,6 +34568,33 @@ test("a timer's write committed and then interrupted is given up, its effect onc
   expect(calls).toBe(1);
   expect(effects(due)).toBe(1);
   expect(outcome(due)).toBe("acting");
+});
+
+test("a timer's custom action that a stopped process left is never run again, and Activity says so; one that fails is tried three times (T5799)", async () => {
+  const left = \`t5799-left-\${RUN}\`;
+  let calls = 0;
+  const seen: (string | undefined)[] = [];
+  await attempt(runOf(left), undefined, async (_owned, once) => {
+    await once(async () => { calls++; seen.push(outcome(left)); });
+    return "done";
+  });
+  // Marked before the action began: a process that stopped in it left the run so.
+  expect(seen).toEqual(["acting"]);
+  db.update(timerRuns).set({ outcome: "acting", ranAt: new Date(Date.now() - 24 * 60 * 60 * 1000) }).where(at(left)).run();
+  leftActing(TIMER);
+  leftActing(TIMER);
+  await attempt(runOf(left), undefined, async (_owned, once) => { await once(async () => { calls++; }); return "done"; });
+  expect(calls).toBe(1);
+  expect(outcome(left)).toBe("given up");
+  const lines = db.select().from(auditLog).where(and(eq(auditLog.action, "timer given up"), eq(auditLog.who, \`timer:\${TIMER}\`))).all();
+  expect(lines.filter((line) => line.recordId === 1 && JSON.stringify(line.details).includes("may not have finished")).length).toBeGreaterThan(0);
+
+  const fails = \`t5799-fails-\${RUN}\`;
+  let tried = 0;
+  for (let tick = 0; tick < 5; tick++)
+    await attempt(runOf(fails), undefined, async (_owned, once) => { await once(async () => { tried++; throw new Error("no answer"); }); return "done"; });
+  expect(tried).toBe(3);
+  expect(outcome(fails)).toBe("given up");
 });
 "
 `;
@@ -41595,8 +41658,8 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/session.server.ts": "9623ec33 generated",
   "src/generated/session.ts": "d4fd9c8a generated",
   "src/generated/site.ts": "8c9e5581 generated",
-  "src/generated/timers.server.ts": "cd3971fc generated",
-  "src/generated/timers.test.ts": "c7381a0c generated",
+  "src/generated/timers.server.ts": "74f1c759 generated",
+  "src/generated/timers.test.ts": "a245be55 generated",
   "src/generated/uploads.ts": "91fca544 generated",
   "src/generated/use/booking.server.ts": "3da2c741 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
@@ -41713,7 +41776,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "dd8a915f kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "72496fa8 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -51236,7 +51299,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "dd8a915f kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f5223564 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -57817,7 +57880,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "dd8a915f kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "c893d5b5 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -64739,8 +64802,11 @@ export class NotOurs extends Conflict {}
 /** The check a timer's write makes first, inside its own transaction. */
 type Owned = (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void;
 
+/** Runs a custom action once: it is code of its own, with no one write that could take the claim. */
+type Once = (action: () => Promise<unknown>) => Promise<void>;
+
 /** Runs one due thing once; a failure is tried again next tick, then given up with a line in Activity. Exported for the app's own tests (T2274). */
-export async function attempt(run: Due, model: string | undefined, work: (owned: Owned) => Promise<string>) {
+export async function attempt(run: Due, model: string | undefined, work: (owned: Owned, once: Once) => Promise<string>) {
   const claimed = take(run, model);
   if (!claimed) return;
   // This attempt's row: a run taken over since (left running past STALE) is no longer its to end.
@@ -64751,8 +64817,19 @@ export async function attempt(run: Due, model: string | undefined, work: (owned:
   const owned: Owned = (tx) => {
     if (tx.update(runs).set({ outcome: "acting" }).where(mine).run().changes === 0) throw new NotOurs();
   };
+  // Marked acting before the action is called: a process that stops anywhere in it does not run it again.
+  // Only an action that failed itself is tried again (T5799).
+  const once: Once = async (action) => {
+    db.transaction(owned);
+    try {
+      await action();
+    } catch (error) {
+      db.update(runs).set({ outcome: "running" }).where(mine).run();
+      throw error;
+    }
+  };
   try {
-    const outcome = await work(owned);
+    const outcome = await work(owned, once);
     if (db.update(runs).set({ outcome, ranAt: new Date() }).where(mine).run().changes === 0)
       log.warn("A timer's run ended after another took it over", { ...run, outcome });
   } catch (error) {
@@ -64779,6 +64856,21 @@ export async function attempt(run: Due, model: string | undefined, work: (owned:
         details: { error: error instanceof Error ? error.message : String(error) },
       });
   }
+}
+
+/** The runs a stopped process left acting: never run again, and Activity says which. Exported for the app's own tests (T5799). */
+export function leftActing(timer: string, model?: string): void {
+  const left = and(eq(runs.timer, timer), eq(runs.outcome, "acting"), lt(runs.ranAt, new Date(Date.now() - STALE)));
+  for (const run of db.select().from(runs).where(left).all())
+    db.transaction((tx) => {
+      if (tx.update(runs).set({ outcome: "given up" }).where(and(eq(runs.id, run.id), left)).run().changes === 0) return;
+      audit(tx, as(timer), {
+        action: "timer given up",
+        model,
+        record: run.record || undefined,
+        details: { ...(run.record ? {} : { due: run.due.replace("T", " ") }), error: "started, but the app stopped: it may not have finished" },
+      });
+    });
 }
 
 /** When a timer was first seen, written then: a new timer never runs for a time before it. */
@@ -64809,6 +64901,9 @@ const RECORD_TIMERS: Record<string, RecordTimer> = {
 const CLOCK_TIMERS: Record<string, ClockTimer> = {
   "mondaySummary": mondaySummaryTimer,
 };
+/** The model of each timer that runs for records. */
+const MODELS: Record<string, string> = {
+};
 
 /** The last tick, kept as the row of timer "": a server down for a while catches up from it. */
 const LAST = { timer: "", record: 0, due: "tick" };
@@ -64818,6 +64913,7 @@ export async function tick(now = clockNow()): Promise<void> {
   const last = db.select({ ranAt: runs.ranAt }).from(runs).where(at(LAST)).get()?.ranAt.getTime() ?? now.getTime();
   for (const [name, timer] of Object.entries(RECORD_TIMERS)) {
     try {
+      leftActing(name, MODELS[name]);
       const first = seen(name, now);
       // Due within the last day runs late; older is skipped, said once per tick.
       const missed = await timer(now, Math.max(first, now.getTime() - DAY), Math.max(first, last - DAY));
@@ -64828,6 +64924,7 @@ export async function tick(now = clockNow()): Promise<void> {
   }
   for (const [name, timer] of Object.entries(CLOCK_TIMERS)) {
     try {
+      leftActing(name, MODELS[name]);
       const since = Math.max(seen(name, now), last);
       const due = latestDue(timer.clock, new Date(since), now, app.timeZone);
       if (due) await timer.run(due);
@@ -64879,8 +64976,8 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > sr
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { db } from "#/db";
-import { timerRuns } from "#/db/schema";
-import { attempt, NotOurs } from "./timers.server";
+import { auditLog, timerRuns } from "#/db/schema";
+import { attempt, leftActing, NotOurs } from "./timers.server";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const TIMER = "app test", EFFECT = "app test effect";
@@ -64924,6 +65021,33 @@ test("a timer's write committed and then interrupted is given up, its effect onc
   expect(calls).toBe(1);
   expect(effects(due)).toBe(1);
   expect(outcome(due)).toBe("acting");
+});
+
+test("a timer's custom action that a stopped process left is never run again, and Activity says so; one that fails is tried three times (T5799)", async () => {
+  const left = \`t5799-left-\${RUN}\`;
+  let calls = 0;
+  const seen: (string | undefined)[] = [];
+  await attempt(runOf(left), undefined, async (_owned, once) => {
+    await once(async () => { calls++; seen.push(outcome(left)); });
+    return "done";
+  });
+  // Marked before the action began: a process that stopped in it left the run so.
+  expect(seen).toEqual(["acting"]);
+  db.update(timerRuns).set({ outcome: "acting", ranAt: new Date(Date.now() - 24 * 60 * 60 * 1000) }).where(at(left)).run();
+  leftActing(TIMER);
+  leftActing(TIMER);
+  await attempt(runOf(left), undefined, async (_owned, once) => { await once(async () => { calls++; }); return "done"; });
+  expect(calls).toBe(1);
+  expect(outcome(left)).toBe("given up");
+  const lines = db.select().from(auditLog).where(and(eq(auditLog.action, "timer given up"), eq(auditLog.who, \`timer:\${TIMER}\`))).all();
+  expect(lines.filter((line) => line.recordId === 1 && JSON.stringify(line.details).includes("may not have finished")).length).toBeGreaterThan(0);
+
+  const fails = \`t5799-fails-\${RUN}\`;
+  let tried = 0;
+  for (let tick = 0; tick < 5; tick++)
+    await attempt(runOf(fails), undefined, async (_owned, once) => { await once(async () => { tried++; throw new Error("no answer"); }); return "done"; });
+  expect(tried).toBe(3);
+  expect(outcome(fails)).toBe("given up");
 });
 "
 `;
@@ -69318,8 +69442,8 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/pages.ts": "93284445 generated",
   "src/generated/queries/quiet-customers.ts": "59f35754 generated",
   "src/generated/roles.ts": "1cc6979a generated",
-  "src/generated/timers.server.ts": "4886c7a4 generated",
-  "src/generated/timers.test.ts": "c7381a0c generated",
+  "src/generated/timers.server.ts": "00f04bc4 generated",
+  "src/generated/timers.test.ts": "a245be55 generated",
   "src/generated/trash.server.ts": "bd5ac85e generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
   "src/generated/use/customer.server.ts": "15a9bba9 generated",
@@ -69427,7 +69551,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "dd8a915f kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "d501619d generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -77324,8 +77448,11 @@ export class NotOurs extends Conflict {}
 /** The check a timer's write makes first, inside its own transaction. */
 type Owned = (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void;
 
+/** Runs a custom action once: it is code of its own, with no one write that could take the claim. */
+type Once = (action: () => Promise<unknown>) => Promise<void>;
+
 /** Runs one due thing once; a failure is tried again next tick, then given up with a line in Activity. Exported for the app's own tests (T2274). */
-export async function attempt(run: Due, model: string | undefined, work: (owned: Owned) => Promise<string>) {
+export async function attempt(run: Due, model: string | undefined, work: (owned: Owned, once: Once) => Promise<string>) {
   const claimed = take(run, model);
   if (!claimed) return;
   // This attempt's row: a run taken over since (left running past STALE) is no longer its to end.
@@ -77336,8 +77463,19 @@ export async function attempt(run: Due, model: string | undefined, work: (owned:
   const owned: Owned = (tx) => {
     if (tx.update(runs).set({ outcome: "acting" }).where(mine).run().changes === 0) throw new NotOurs();
   };
+  // Marked acting before the action is called: a process that stops anywhere in it does not run it again.
+  // Only an action that failed itself is tried again (T5799).
+  const once: Once = async (action) => {
+    db.transaction(owned);
+    try {
+      await action();
+    } catch (error) {
+      db.update(runs).set({ outcome: "running" }).where(mine).run();
+      throw error;
+    }
+  };
   try {
-    const outcome = await work(owned);
+    const outcome = await work(owned, once);
     if (db.update(runs).set({ outcome, ranAt: new Date() }).where(mine).run().changes === 0)
       log.warn("A timer's run ended after another took it over", { ...run, outcome });
   } catch (error) {
@@ -77364,6 +77502,21 @@ export async function attempt(run: Due, model: string | undefined, work: (owned:
         details: { error: error instanceof Error ? error.message : String(error) },
       });
   }
+}
+
+/** The runs a stopped process left acting: never run again, and Activity says which. Exported for the app's own tests (T5799). */
+export function leftActing(timer: string, model?: string): void {
+  const left = and(eq(runs.timer, timer), eq(runs.outcome, "acting"), lt(runs.ranAt, new Date(Date.now() - STALE)));
+  for (const run of db.select().from(runs).where(left).all())
+    db.transaction((tx) => {
+      if (tx.update(runs).set({ outcome: "given up" }).where(and(eq(runs.id, run.id), left)).run().changes === 0) return;
+      audit(tx, as(timer), {
+        action: "timer given up",
+        model,
+        record: run.record || undefined,
+        details: { ...(run.record ? {} : { due: run.due.replace("T", " ") }), error: "started, but the app stopped: it may not have finished" },
+      });
+    });
 }
 
 /** When a timer was first seen, written then: a new timer never runs for a time before it. */
@@ -77432,6 +77585,10 @@ const RECORD_TIMERS: Record<string, RecordTimer> = {
 };
 const CLOCK_TIMERS: Record<string, ClockTimer> = {
 };
+/** The model of each timer that runs for records. */
+const MODELS: Record<string, string> = {
+  "markOverdue": "Invoice",
+};
 
 /** The last tick, kept as the row of timer "": a server down for a while catches up from it. */
 const LAST = { timer: "", record: 0, due: "tick" };
@@ -77441,6 +77598,7 @@ export async function tick(now = clockNow()): Promise<void> {
   const last = db.select({ ranAt: runs.ranAt }).from(runs).where(at(LAST)).get()?.ranAt.getTime() ?? now.getTime();
   for (const [name, timer] of Object.entries(RECORD_TIMERS)) {
     try {
+      leftActing(name, MODELS[name]);
       const first = seen(name, now);
       // Due within the last day runs late; older is skipped, said once per tick.
       const missed = await timer(now, Math.max(first, now.getTime() - DAY), Math.max(first, last - DAY));
@@ -77451,6 +77609,7 @@ export async function tick(now = clockNow()): Promise<void> {
   }
   for (const [name, timer] of Object.entries(CLOCK_TIMERS)) {
     try {
+      leftActing(name, MODELS[name]);
       const since = Math.max(seen(name, now), last);
       const due = latestDue(timer.clock, new Date(since), now, app.timeZone);
       if (due) await timer.run(due);
@@ -77502,8 +77661,8 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { db } from "#/db";
-import { timerRuns } from "#/db/schema";
-import { attempt, NotOurs } from "./timers.server";
+import { auditLog, timerRuns } from "#/db/schema";
+import { attempt, leftActing, NotOurs } from "./timers.server";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const TIMER = "app test", EFFECT = "app test effect";
@@ -77547,6 +77706,33 @@ test("a timer's write committed and then interrupted is given up, its effect onc
   expect(calls).toBe(1);
   expect(effects(due)).toBe(1);
   expect(outcome(due)).toBe("acting");
+});
+
+test("a timer's custom action that a stopped process left is never run again, and Activity says so; one that fails is tried three times (T5799)", async () => {
+  const left = \`t5799-left-\${RUN}\`;
+  let calls = 0;
+  const seen: (string | undefined)[] = [];
+  await attempt(runOf(left), undefined, async (_owned, once) => {
+    await once(async () => { calls++; seen.push(outcome(left)); });
+    return "done";
+  });
+  // Marked before the action began: a process that stopped in it left the run so.
+  expect(seen).toEqual(["acting"]);
+  db.update(timerRuns).set({ outcome: "acting", ranAt: new Date(Date.now() - 24 * 60 * 60 * 1000) }).where(at(left)).run();
+  leftActing(TIMER);
+  leftActing(TIMER);
+  await attempt(runOf(left), undefined, async (_owned, once) => { await once(async () => { calls++; }); return "done"; });
+  expect(calls).toBe(1);
+  expect(outcome(left)).toBe("given up");
+  const lines = db.select().from(auditLog).where(and(eq(auditLog.action, "timer given up"), eq(auditLog.who, \`timer:\${TIMER}\`))).all();
+  expect(lines.filter((line) => line.recordId === 1 && JSON.stringify(line.details).includes("may not have finished")).length).toBeGreaterThan(0);
+
+  const fails = \`t5799-fails-\${RUN}\`;
+  let tried = 0;
+  for (let tick = 0; tick < 5; tick++)
+    await attempt(runOf(fails), undefined, async (_owned, once) => { await once(async () => { tried++; throw new Error("no answer"); }); return "done"; });
+  expect(tried).toBe(3);
+  expect(outcome(fails)).toBe("given up");
 });
 "
 `;
@@ -81189,8 +81375,8 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/pages.ts": "97850e87 generated",
   "src/generated/roles.ts": "d284ad2a generated",
   "src/generated/site.ts": "97fb8041 generated",
-  "src/generated/timers.server.ts": "142c42ef generated",
-  "src/generated/timers.test.ts": "c7381a0c generated",
+  "src/generated/timers.server.ts": "a538db63 generated",
+  "src/generated/timers.test.ts": "a245be55 generated",
   "src/generated/uploads.ts": "18d8ccdd generated",
   "src/generated/use/business-profile.server.ts": "e988ad95 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
@@ -81302,7 +81488,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "dd8a915f kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "fca1a984 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -94395,7 +94581,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "dd8a915f kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "75666ed2 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -100491,7 +100677,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "dd8a915f kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f87d436f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -108845,7 +109031,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "dd8a915f kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "99098064 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -110265,7 +110451,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "dd8a915f kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "481d8250 generated",
@@ -115059,7 +115245,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "dd8a915f kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "851ce62b generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -123563,7 +123749,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "dd8a915f kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "617e4fd1 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -139496,7 +139682,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "dd8a915f kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "944abfcc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -148696,7 +148882,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "dd8a915f kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "4315e0ff generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -174802,8 +174988,11 @@ export class NotOurs extends Conflict {}
 /** The check a timer's write makes first, inside its own transaction. */
 type Owned = (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void;
 
+/** Runs a custom action once: it is code of its own, with no one write that could take the claim. */
+type Once = (action: () => Promise<unknown>) => Promise<void>;
+
 /** Runs one due thing once; a failure is tried again next tick, then given up with a line in Activity. Exported for the app's own tests (T2274). */
-export async function attempt(run: Due, model: string | undefined, work: (owned: Owned) => Promise<string>) {
+export async function attempt(run: Due, model: string | undefined, work: (owned: Owned, once: Once) => Promise<string>) {
   const claimed = take(run, model);
   if (!claimed) return;
   // This attempt's row: a run taken over since (left running past STALE) is no longer its to end.
@@ -174814,8 +175003,19 @@ export async function attempt(run: Due, model: string | undefined, work: (owned:
   const owned: Owned = (tx) => {
     if (tx.update(runs).set({ outcome: "acting" }).where(mine).run().changes === 0) throw new NotOurs();
   };
+  // Marked acting before the action is called: a process that stops anywhere in it does not run it again.
+  // Only an action that failed itself is tried again (T5799).
+  const once: Once = async (action) => {
+    db.transaction(owned);
+    try {
+      await action();
+    } catch (error) {
+      db.update(runs).set({ outcome: "running" }).where(mine).run();
+      throw error;
+    }
+  };
   try {
-    const outcome = await work(owned);
+    const outcome = await work(owned, once);
     if (db.update(runs).set({ outcome, ranAt: new Date() }).where(mine).run().changes === 0)
       log.warn("A timer's run ended after another took it over", { ...run, outcome });
   } catch (error) {
@@ -174842,6 +175042,21 @@ export async function attempt(run: Due, model: string | undefined, work: (owned:
         details: { error: error instanceof Error ? error.message : String(error) },
       });
   }
+}
+
+/** The runs a stopped process left acting: never run again, and Activity says which. Exported for the app's own tests (T5799). */
+export function leftActing(timer: string, model?: string): void {
+  const left = and(eq(runs.timer, timer), eq(runs.outcome, "acting"), lt(runs.ranAt, new Date(Date.now() - STALE)));
+  for (const run of db.select().from(runs).where(left).all())
+    db.transaction((tx) => {
+      if (tx.update(runs).set({ outcome: "given up" }).where(and(eq(runs.id, run.id), left)).run().changes === 0) return;
+      audit(tx, as(timer), {
+        action: "timer given up",
+        model,
+        record: run.record || undefined,
+        details: { ...(run.record ? {} : { due: run.due.replace("T", " ") }), error: "started, but the app stopped: it may not have finished" },
+      });
+    });
 }
 
 /** When a timer was first seen, written then: a new timer never runs for a time before it. */
@@ -174903,6 +175118,10 @@ const RECORD_TIMERS: Record<string, RecordTimer> = {
 };
 const CLOCK_TIMERS: Record<string, ClockTimer> = {
 };
+/** The model of each timer that runs for records. */
+const MODELS: Record<string, string> = {
+  "remindBeforeClass": "Booking",
+};
 
 /** The last tick, kept as the row of timer "": a server down for a while catches up from it. */
 const LAST = { timer: "", record: 0, due: "tick" };
@@ -174912,6 +175131,7 @@ export async function tick(now = clockNow()): Promise<void> {
   const last = db.select({ ranAt: runs.ranAt }).from(runs).where(at(LAST)).get()?.ranAt.getTime() ?? now.getTime();
   for (const [name, timer] of Object.entries(RECORD_TIMERS)) {
     try {
+      leftActing(name, MODELS[name]);
       const first = seen(name, now);
       // Due within the last day runs late; older is skipped, said once per tick.
       const missed = await timer(now, Math.max(first, now.getTime() - DAY), Math.max(first, last - DAY));
@@ -174922,6 +175142,7 @@ export async function tick(now = clockNow()): Promise<void> {
   }
   for (const [name, timer] of Object.entries(CLOCK_TIMERS)) {
     try {
+      leftActing(name, MODELS[name]);
       const since = Math.max(seen(name, now), last);
       const due = latestDue(timer.clock, new Date(since), now, app.timeZone);
       if (due) await timer.run(due);
@@ -174973,8 +175194,8 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { db } from "#/db";
-import { timerRuns } from "#/db/schema";
-import { attempt, NotOurs } from "./timers.server";
+import { auditLog, timerRuns } from "#/db/schema";
+import { attempt, leftActing, NotOurs } from "./timers.server";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const TIMER = "app test", EFFECT = "app test effect";
@@ -175018,6 +175239,33 @@ test("a timer's write committed and then interrupted is given up, its effect onc
   expect(calls).toBe(1);
   expect(effects(due)).toBe(1);
   expect(outcome(due)).toBe("acting");
+});
+
+test("a timer's custom action that a stopped process left is never run again, and Activity says so; one that fails is tried three times (T5799)", async () => {
+  const left = \`t5799-left-\${RUN}\`;
+  let calls = 0;
+  const seen: (string | undefined)[] = [];
+  await attempt(runOf(left), undefined, async (_owned, once) => {
+    await once(async () => { calls++; seen.push(outcome(left)); });
+    return "done";
+  });
+  // Marked before the action began: a process that stopped in it left the run so.
+  expect(seen).toEqual(["acting"]);
+  db.update(timerRuns).set({ outcome: "acting", ranAt: new Date(Date.now() - 24 * 60 * 60 * 1000) }).where(at(left)).run();
+  leftActing(TIMER);
+  leftActing(TIMER);
+  await attempt(runOf(left), undefined, async (_owned, once) => { await once(async () => { calls++; }); return "done"; });
+  expect(calls).toBe(1);
+  expect(outcome(left)).toBe("given up");
+  const lines = db.select().from(auditLog).where(and(eq(auditLog.action, "timer given up"), eq(auditLog.who, \`timer:\${TIMER}\`))).all();
+  expect(lines.filter((line) => line.recordId === 1 && JSON.stringify(line.details).includes("may not have finished")).length).toBeGreaterThan(0);
+
+  const fails = \`t5799-fails-\${RUN}\`;
+  let tried = 0;
+  for (let tick = 0; tick < 5; tick++)
+    await attempt(runOf(fails), undefined, async (_owned, once) => { await once(async () => { tried++; throw new Error("no answer"); }); return "done"; });
+  expect(tried).toBe(3);
+  expect(outcome(fails)).toBe("given up");
 });
 "
 `;
@@ -190253,8 +190501,8 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/session.server.ts": "c659b6a9 generated",
   "src/generated/session.ts": "97c52987 generated",
   "src/generated/site.ts": "e02a0cbe generated",
-  "src/generated/timers.server.ts": "185ca31e generated",
-  "src/generated/timers.test.ts": "c7381a0c generated",
+  "src/generated/timers.server.ts": "2494a40b generated",
+  "src/generated/timers.test.ts": "a245be55 generated",
   "src/generated/trash.server.ts": "431ca16b generated",
   "src/generated/uploads.ts": "6b461a2d generated",
   "src/generated/use/appointment.server.ts": "39806e8a generated",
@@ -190405,7 +190653,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "25d15cc1 kit",
+  "src/kit/words/en.ts": "dd8a915f kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "cca83dfb generated",
   "src/lib/app-card.ts": "93f0b476 generated",
