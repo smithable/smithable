@@ -63,6 +63,7 @@ import {
   carriesMigration,
   goesBetween,
   heldBeyond,
+  saysStay,
   takenBack,
   undoMigration,
 } from "./undo-forward.js";
@@ -382,18 +383,20 @@ async function undoChangeLocked(
   const kept = keptAfter(dir, files, target.sha);
   if (kept !== undefined) files[SPEC_FILES.kept] = kept;
   const spec = files["smithable.yml"];
-  const { effects, lost, asks } = recordsAfter(
+  const { effects, lost, stay, asks } = recordsAfter(
     dir,
     target.sha,
     spec,
     { ...now, ...files }[SPEC_FILES.auth],
   );
+  const stays = existsSync(databasePath(dir)) ? saysStay(stay) : undefined;
   if (flags.check) {
     io.out(
-      `Safe to undo "${target.subject}".${lost.length ? ` It deletes the ${lost.join(", ")} ${lost.length === 1 ? "column" : "columns"} and the values in ${lost.length === 1 ? "it" : "them"}, so it asks first.` : ""}${asks.length ? ` It asks first: ${asks.map((a) => a.says).join(" Also ")}` : ""}\n`,
+      `Safe to undo "${target.subject}".${stays ? ` ${stays}` : ""}${lost.length ? ` It deletes the ${lost.join(", ")} ${lost.length === 1 ? "column" : "columns"} and the values in ${lost.length === 1 ? "it" : "them"}, so it asks first.` : ""}${asks.length ? ` It asks first: ${asks.map((a) => a.says).join(" Also ")}` : ""}\n`,
     );
     return 0;
   }
+  if (stays) io.out(`${stays}\n`);
   return runFilesChange(
     dir,
     io,
@@ -515,7 +518,7 @@ function recordsAfter(
   text: string | null | undefined,
   auth: string | null | undefined,
 ): ReturnType<typeof takenBack> & Pick<ReturnType<typeof heldBeyond>, "asks"> {
-  const none = { effects: [], lost: [], asks: [] };
+  const none = { effects: [], lost: [], stay: [], asks: [] };
   if (text === undefined || text === null) return none;
   const plugins = loadPlugins(dir);
   const today = managedOnDisk(dir);
@@ -528,7 +531,7 @@ function recordsAfter(
   if (!now || !then) return none;
   const taken = takenBack(dir, sha, now, then);
   const held = heldBeyond(dir, now, then, taken.effects);
-  return { effects: [...taken.effects, ...held.effects], lost: taken.lost, asks: held.asks };
+  return { ...taken, effects: [...taken.effects, ...held.effects], asks: held.asks };
 }
 
 /**
@@ -644,13 +647,15 @@ async function undoLocked(
     return 1;
   }
   let preview: UndoPreview | undefined;
+  // What does not come back, in words, where another migration stands after the change.
+  let gone: string | undefined;
   try {
     const rows = target.snapshot
       ? snapshotRows(dir, target.snapshot, target.imported, SIGN_IN_ROWS)
       : undefined;
     // A table whose columns changed asks nothing by itself (adding a field does that): it is
     // only named beside records that are counted.
-    const gone =
+    gone =
       rows && target.snapshot && !target.runtime
         ? goesBetween(dir, target.sha, target.snapshot)
         : undefined;
@@ -736,13 +741,13 @@ async function undoLocked(
   const touched = git(dir, ["show", "--name-only", "--format=", target.sha]).out.split("\n");
   const forward = !target.runtime && carriesMigration(dir, target.sha);
   const packages = touched.includes("package.json") || touched.includes("pnpm-lock.yaml");
-  let gone = 0;
+  let ended = 0;
   if (target.runtime && (packages || touched.includes("pnpm-workspace.yaml"))) {
     if (!undoRuntimePackages(dir, io, target)) return 1;
   } else {
     const reverted = await revertNewest(dir, io, target, touched.filter(Boolean), forward);
     if (!reverted) return 1;
-    gone = reverted.signInsGone;
+    ended = reverted.signInsGone;
     // A change that swapped packages (e.g. a theme's font) removed some from node_modules.
     if (!forward && packages && installing(dir, () => exec("pnpm", ["install", "--silent"], dir)))
       io.err("Reinstalling the packages failed: run pnpm install.\n");
@@ -752,10 +757,11 @@ async function undoLocked(
   if (flags.outcome)
     Object.assign(flags.outcome, {
       summary: `Undid: ${target.subject}.`,
-      ...(gone ? { signInsGone: gone } : {}),
+      ...(ended ? { signInsGone: ended } : {}),
     });
+  const records = gone ? ` ${gone}` : restored ? " The dev database is back as it was before." : "";
   io.out(
-    `Undid: ${target.subject}.${restored ? " The dev database is back as it was before." : ""}${signInsGoneText(gone)}\n` +
+    `Undid: ${target.subject}.${records}${signInsGoneText(ended)}\n` +
       (restored ? "Restart the dev server if it is running.\n" : ""),
   );
   return 0;

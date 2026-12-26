@@ -1125,6 +1125,63 @@ pages:
   );
 });
 
+test("a role given an action it can never complete, for whose record it is, is said (T5810)", () => {
+  const warned = (action: string, grants: string, owner = "worker: User") => {
+    const { ir, diagnostics } = validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1
+app: { name: Shifts }
+models:
+  Sheet:
+    ownedBy: ${owner.split(":")[0]}
+    fields: { title: string!, second: email, ${owner} }
+pages:
+  sheets: { crud: Sheet, actions: [run] }
+actions:
+  run: { on: Sheet, ${action} }
+`,
+    });
+    if (!ir) throw new Error(diagnostics.map((d) => d.message).join());
+    return validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: `smithableAuth: 0.1
+signIn: { providers: [google] }
+defaultAccess: private
+defaultRole: helper
+roles:
+  admin: all
+  helper: { pages: all, ${grants} }
+`,
+      },
+      ir,
+    )
+      .diagnostics.filter((d) => ["owner-not-to-give", "action-never-fits"].includes(d.code))
+      .map((d) => `${d.code}: ${d.message}`);
+  };
+  const take = "when: { worker: none }, set: { worker: ME() }";
+  expect(warned(take, "read: all, actions: all")).toEqual([]);
+  expect(warned(take, "actions: all")).toEqual([
+    'action-never-fits: helper may run "run" only on a Sheet nobody owns (worker: none), and may not read one: it can never run it.',
+  ]);
+  // Not given the action, nothing is said of it.
+  expect(warned(take, "create: all")).toEqual([]);
+  const mail = "email: email";
+  const refused =
+    "but only a role that may change everyone's Sheet records may give it to someone else: it is refused.";
+  expect(warned("set: { email: }", "read: all, actions: all", mail)).toEqual([
+    `owner-not-to-give: helper may run "run", which asks whose the Sheet is (email), ${refused}`,
+  ]);
+  expect(warned("set: { email: (second) }", "read: all, actions: all", mail)).toEqual([
+    `owner-not-to-give: helper may run "run", which works out whose the Sheet is (email), ${refused}`,
+  ]);
+  expect(warned("set: { email: a@example.com }", "read: all, actions: all", mail)).toEqual([]);
+  // Left as it is, or empty for a copy, the rest is done.
+  expect(warned("set: { email: , title: }", "read: all, actions: all", mail)).toEqual([]);
+  expect(warned("copy: { email: }", "read: all, create: all, actions: all", mail)).toEqual([]);
+  expect(warned("set: { email: }", "read: all, write: all, actions: all", mail)).toEqual([]);
+});
+
 test("a role that adds records, or runs an action, needing a person it may not choose is said", () => {
   const warned = (foreman: string, roles: string, owned = "") => {
     const { ir, diagnostics } = validateSpec({

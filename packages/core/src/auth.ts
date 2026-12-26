@@ -5,6 +5,7 @@ import {
   formForVisitors,
   listReaderProblem,
   modelAccess,
+  readAccess,
   uniqueScope,
 } from "./access.js";
 import { readCondition } from "./condition.js";
@@ -29,6 +30,7 @@ import {
   type ModelIR,
   type PageIR,
   type SpecIR,
+  type StandardActionIR,
   USER_MODEL,
 } from "./ir.js";
 import { rejectUnsafeText } from "./text-safety.js";
@@ -606,7 +608,57 @@ function checkPeopleToChoose(
           "take the action from it",
         );
     }
+    checkOwnerToGive(ctx, auth, ir, action, at);
   }
+}
+
+/**
+ * An action a role is given and can never complete, for whose record it is (docs/design/actions.md,
+ * Whose record it is after): it gives the record another owner by a formula, or asks only for the
+ * address, which only a role that may change everyone's records may choose (a person asked for is
+ * said above); or it runs only on records nobody owns, which the role may not read.
+ */
+function checkOwnerToGive(
+  ctx: ParseContext,
+  auth: AuthIR,
+  ir: SpecIR,
+  action: StandardActionIR,
+  at: (role: string) => At,
+): void {
+  const { roles } = actionAccess(action, auth, ir.models);
+  const named = [
+    { on: action.on, values: action.set },
+    { on: action.on, values: action.copy ?? [] },
+    ...(action.add ?? []).map((a) => ({ on: a.model, values: a.values })),
+  ];
+  const asked = action.set.filter((v) => "asked" in v).length + (action.asksRequired?.length ?? 0);
+  for (const { on, values } of named) {
+    const model = ir.models.find((m) => m.name === on);
+    const given = values.find((v) => v.field === model?.ownedBy);
+    if (model?.ownerKind !== "address" || !given) continue;
+    // Asked for beside other things, or for a new record, it may be left as it is and the rest is done.
+    const only = values === action.set && !action.add && asked === 1;
+    if (!("formula" in given) && !("asked" in given && only)) continue;
+    const write = modelAccess(model, auth).write.roles;
+    for (const role of roles.filter((r) => !write.includes(r)))
+      ctx.warning(
+        at(role),
+        "owner-not-to-give",
+        `${role} may run "${action.name}", which ${"asked" in given ? "asks" : "works out"} whose the ${model.name} is (${given.field}), but only a role that may change everyone's ${model.name} records may give it to someone else: it is refused.`,
+        `Grant ${role} "write" on ${model.name}, write the address itself in the action, or take the action from it.`,
+      );
+  }
+  const model = ir.models.find((m) => m.name === action.on);
+  if (!model?.ownedBy || action.when?.[model.ownedBy] !== "none") return;
+  const read = readAccess(model, ir.models, auth);
+  if (read.public || read.through) return;
+  for (const role of roles.filter((r) => !read.roles.includes(r)))
+    ctx.warning(
+      at(role),
+      "action-never-fits",
+      `${role} may run "${action.name}" only on a ${model.name} nobody owns (${model.ownedBy}: none), and may not read one: it can never run it.`,
+      `Grant ${role} "read" on ${model.name}, or take the action from it.`,
+    );
 }
 
 /** An example's `as` names a role written here (docs/design/intents.md §6). */
