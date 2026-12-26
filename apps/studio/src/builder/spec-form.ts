@@ -332,15 +332,17 @@ export function semanticDraftReady(schema: JsonSchema, value: unknown, original:
 
 /**
  * Alternatives that are one word or a list (a grant: all, or the names): the word and the list's
- * schema, so the form shows one check for the word and the list's chips otherwise.
+ * schema, so the form shows one check for the word and the list's chips otherwise. Of several
+ * words the first is the check's (a role's actions: all, none, or the names).
  */
 export function wordOrList(options: JsonSchema[]): { word: string; list: JsonSchema } | undefined {
   const rest = options.filter((o) => !(types(o).length === 1 && types(o)[0] === "null"));
   const list = rest.find((o) => types(o).includes("array"));
-  const word = (
-    rest.find((o) => Array.isArray(o.enum) && o.enum.length === 1)?.enum as unknown[]
-  )?.[0];
-  return rest.length === 2 && list && typeof word === "string" ? { word, list } : undefined;
+  const words = rest.flatMap((o) => (Array.isArray(o.enum) && o.enum.length === 1 ? o.enum : []));
+  const word: unknown = words[0];
+  return rest.length === words.length + 1 && list && typeof word === "string"
+    ? { word, list }
+    : undefined;
 }
 
 /** A new entry of a named map, as the form's Add writes it: an empty map. */

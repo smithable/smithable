@@ -140,8 +140,10 @@ test("a role's grants go through grant", () => {
 });
 
 test("a grant is all or a list of names, offering the app's pages, kinds of record or actions", () => {
-  const grant = [{ enum: ["all"] }, { type: "array", items: { type: "string" } }];
-  expect(wordOrList(grant)).toEqual({ word: "all", list: grant[1] });
+  const list = { type: "array", items: { type: "string" } };
+  expect(wordOrList([{ enum: ["all"] }, list])).toEqual({ word: "all", list });
+  // A role's actions may be none too: the check stays the one for all.
+  expect(wordOrList([{ enum: ["all"] }, { enum: ["none"] }, list])).toEqual({ word: "all", list });
   expect(wordOrList([{ type: "string" }, { type: "object" }])).toBeUndefined();
   const spec = { models: { Customer: {} }, pages: { home: {} }, actions: { close: {} } };
   const auth = "smithable.auth.yml";
