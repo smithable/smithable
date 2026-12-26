@@ -181,7 +181,10 @@ grew, the confirmation is asked again. This is A 232.
 2. **Studio.** One line under the preview, in a fixed order: applied or not; data; then a failed
    or inconclusive check if any, else the deepest check not run, leaving `outside` out unless
    something would fire: "Change applied. Data preserved. Browser flow not tested." The line
-   opens the details (each check with state, reason and evidence; the consequences). The
+   opens the details (each check with state, reason and evidence; the consequences). Those are
+   Code mode's words. Without it the same is said to an owner, by what a check finds and never
+   by its name, a file or a command: "Saved. Your records were kept. The app has not been
+   tested after this change.", and "Not checked: whether the app's own tests pass." The
    proposal preview shows the consequences above Apply, and a stale plan as §4.1. "Test it"
    runs the next depth on the same revision.
 3. **MCP.** The same object as the tool result's structured content, the text beside it as now,
