@@ -2641,6 +2641,26 @@ async function barbersFlow(dir, base) {
     await form();
     if ((await times.first().textContent()) === earliest)
       throw new Error(`${earliest} is still offered after it was booked`);
+    // Two weeks on and back again, to the same weekday; not back past today.
+    const strip = page.locator('[data-kit="slots"] fieldset').first().getByRole("button");
+    const turn = (name) => page.locator('[data-kit="slots"]').getByRole("button", { name });
+    const shownDays = async () => ({
+      first: await strip.first().textContent(),
+      pressed: await strip.evaluateAll((all) =>
+        all.findIndex((day) => day.getAttribute("aria-pressed") === "true"),
+      ),
+    });
+    const now = await shownDays();
+    if (!(await turn("Previous").isDisabled()))
+      throw new Error("the free times go back past today");
+    await turn("Next").click();
+    const next = await shownDays();
+    await turn("Previous").click();
+    const back = await shownDays();
+    if (next.first === now.first || next.pressed !== now.pressed || now.pressed < 0)
+      throw new Error(`Next shows ${JSON.stringify(next)} after ${JSON.stringify(now)}`);
+    if (JSON.stringify(back) !== JSON.stringify(now))
+      throw new Error(`Previous shows ${JSON.stringify(back)}, not ${JSON.stringify(now)}`);
     // Further ahead, the third day shown: cancelled online, inside the window.
     await page.locator('[data-kit="slots"] fieldset').first().getByRole("button").nth(2).click();
     await times.first().waitFor({ timeout: 20000 * P });

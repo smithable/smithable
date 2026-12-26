@@ -1,7 +1,7 @@
 // Smithable app kit: an app in several languages (docs/design/languages.md §3): each public
-// page tells search engines of its other versions, and a switch goes to the same page in
-// another language, its search and filters kept; on a signed-in page it keeps the choice, with
-// the person when signed in, and shows the page again.
+// page tells search engines of its other versions, and a switch to another keeps the page and
+// its search; on a signed-in page it keeps the choice, with the person when signed in, and
+// shows the page again.
 import { useRouterState } from "@tanstack/react-router";
 import { OFFERED } from "#/generated/languages";
 import { saveLanguage } from "#/generated/my-language";
