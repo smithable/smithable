@@ -7,7 +7,7 @@ import { LANGUAGES, type Language, textPaths, textsToTranslate } from "@smithabl
 import { pausedText, providersFor, unsaidLocations } from "./ask.js";
 import type { Io } from "./io.js";
 import { withOperationMutation } from "./op.js";
-import { loadSpec } from "./validate.js";
+import { askSpec } from "./validate.js";
 
 const WHY: Record<Untranslated, string> = {
   "cut-off": "the model's answer was cut off",
@@ -35,7 +35,7 @@ export async function translate(
     io.err(`translate needs one of the app's other languages, like: smithable translate sv\n`);
     return 2;
   }
-  const { ir, content } = loadSpec(dir, io);
+  const { ir, content } = askSpec(dir, io);
   if (!ir || !content) return 1;
   const translation = content.translations?.[language as Language];
   if (!content.languages?.includes(language as Language) || !translation) {
@@ -86,7 +86,7 @@ export async function translate(
     currency: last?.currency,
   })}`;
   return withOperationMutation(dir, io, async (root, run) => {
-    const now = loadSpec(root, io);
+    const now = askSpec(root, io);
     if (!now.ir || !now.content) return 1;
     const target = now.content.translations?.[language as Language];
     if (

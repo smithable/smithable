@@ -15,7 +15,7 @@ import {
 import "./database.js";
 import "./generate.js";
 import { HistoryError } from "./git.js";
-import { unknownOperation } from "./help.js";
+import { seeHelp, unknownOperation } from "./help.js";
 import "./import.js";
 import "./io.js";
 import type { Io } from "./io.js";
@@ -130,7 +130,14 @@ export function op(
       );
     });
   }
-  return runOperation(dir, io, operation.name, args, flags);
+  const code = runOperation(dir, io, operation.name, args, flags);
+  const required = (operation.schema.required as string[] | undefined) ?? [];
+  if (required.every((key) => args[key] !== undefined)) return code;
+  // An argument left out: after the operation's refusal, where its arguments are listed.
+  return code.then((ended) => {
+    if (ended !== 0) io.err(seeHelp(`op ${operation.name}`));
+    return ended;
+  });
 }
 
 export async function runFilesChange(

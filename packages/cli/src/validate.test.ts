@@ -43,7 +43,9 @@ test("validate explains a missing spec", async () => {
   const dir = tempDir("smithable-");
   const io = captureIo();
   expect(await run(["validate", dir], io)).toBe(1);
-  expect(io.stderr).toBe(`No spec found at ${join(dir, "smithable.yml")}.\n`);
+  expect(io.stderr).toBe(
+    `No spec found at ${join(dir, "smithable.yml")}.\nRun this in a project's folder, or make a project with smithable new my-app.\n`,
+  );
 });
 
 test("validate requires smithable.auth.yml and checks it against the spec", async () => {

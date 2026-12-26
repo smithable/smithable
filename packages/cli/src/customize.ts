@@ -13,7 +13,7 @@ import { projectCommand } from "./project-command.js";
 import { withProjectWrites } from "./project-writes.js";
 import { type UpdateFirst, updateFirst } from "./runtime-preflight.js";
 import { treeText } from "./secrets.js";
-import { loadSpec } from "./validate.js";
+import { askSpec } from "./validate.js";
 
 /**
  * `smithable customize page:<page>`: gives a page its own component in src/custom/pages/,
@@ -42,7 +42,7 @@ async function customizeLocked(
     io.err("customize needs a page, like: smithable customize page:customers\n");
     return 2;
   }
-  const { ir, auth, content, ux } = loadSpec(dir, io);
+  const { ir, auth, content, ux } = askSpec(dir, io);
   if (!ir || !auth) return 1;
   const page = ir.pages.find((p) => p.id === pageId);
   if (!page) {

@@ -646,7 +646,25 @@ test("lint runs the slow tests of the scripts only for a change to scripts, work
     assert.equal(r.status, 0, r.err);
     return r.calls.find((c) => c.startsWith("ran "));
   };
-  assert.equal(ran("packages/cli/src/thing.ts"), "ran scripts/a.test.mjs scripts/z.test.mjs");
-  for (const changed of ["scripts/thing.sh", ".github/workflows/x.yml", ".githooks/pre-push"])
-    assert.equal(ran(changed), `ran ${files}`, changed);
+  // Studio's walk, its checks and the fixtures are none of what the three drive (T5676).
+  for (const changed of [
+    "packages/cli/src/thing.ts",
+    "scripts/test-studio.mjs",
+    "scripts/studio-look-checks.mjs",
+    "scripts/fixtures/custom-code/smithable.yml",
+  ])
+    assert.equal(ran(changed), "ran scripts/a.test.mjs scripts/z.test.mjs", changed);
+  for (const changed of [
+    "scripts/thing.sh",
+    "scripts/new-thing.mjs",
+    "scripts/release-checks.mjs",
+    "scripts/test-studio-helper.mjs",
+    "scripts/merge-green.sh",
+    "scripts/verify.test.mjs",
+    ".github/workflows/x.yml",
+    ".githooks/pre-push",
+    // One script they drive beside the walk is enough.
+    ["scripts/test-studio.mjs", "scripts/merge-green.sh"],
+  ])
+    assert.equal(ran(changed), `ran ${files}`, String(changed));
 });

@@ -1,6 +1,7 @@
 import { type AuthIR, validateAuth, validateSpec } from "@smithable/core";
 import { expect, test } from "vitest";
 import { generateApp } from "./generate.js";
+import { SIGN_IN_LINES, SIGN_IN_ROWS } from "./sign-in-rows.js";
 
 const spec = import.meta.glob("../../../examples/crm/smithable.yml", {
   query: "?raw",
@@ -35,6 +36,29 @@ test("the sign-in tables and their credential columns keep their names", () => {
   expect(schema).toMatch(/"verification",[\s\S]*?value: text\(\)\.notNull\(\)/);
   for (const column of ["accessToken", "refreshToken", "idToken", "password"])
     expect(schema).toMatch(new RegExp(`"account",[\\s\\S]*?${column}: text\\(\\)`));
+});
+
+// Undo tells a sign-in's own rows by these (docs/design/undo-sign-in.md §2): one that is not in the
+// app any more would make it ask again, or leave an ended session in.
+test("what an undo knows of a sign-in's rows is what the app makes and writes", () => {
+  const file = crm();
+  const schema = file("src/db/schema.ts");
+  const camel = (column: string) => column.replace(/_(.)/g, (_, c: string) => c.toUpperCase());
+  for (const [table, row] of Object.entries(SIGN_IN_ROWS)) {
+    const made = new RegExp(`sqliteTable\\(\\s*"${table}",[\\s\\S]*?\\n(?=export |$)`).exec(
+      schema,
+    )?.[0];
+    expect(made, table).toBeDefined();
+    for (const column of [...row.columns, ...("told" in row ? row.told : [])])
+      expect(made, `${table}.${column}`).toMatch(new RegExp(`\\b${camel(column)}: `));
+  }
+  // Every line the sign-in code writes is one of them, but for a role it changes: that is asked about.
+  const lines = [...file("src/lib/auth.ts").matchAll(/audit\(.*?action: "([^"]+)"/g)].map(
+    (m) => m[1],
+  );
+  expect([...new Set(lines)].sort()).toEqual(
+    [...Object.values(SIGN_IN_LINES), "role changed"].sort(),
+  );
 });
 
 test("a provider's tokens are never stored: the account hooks null them on create and update", () => {
