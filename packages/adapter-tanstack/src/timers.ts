@@ -16,6 +16,7 @@ import { askedFields } from "./actions/asked.js";
 import { actionNames } from "./actions.js";
 import { wantedCode, wantedSql } from "./data/helpers.js";
 import {
+  allOf,
   dataKey,
   HEADER,
   modelNamed,
@@ -23,6 +24,7 @@ import {
   SCHEMA_IMPORT,
   type Texts,
   tableRef,
+  there,
 } from "./shared.js";
 
 /**
@@ -553,8 +555,9 @@ function recordQuery(
   if (bounds.length) drizzle.add("gt").add("lte");
   const conditions = [
     `only === undefined ? undefined : eq(${table}.id, only)`,
-    ...(model.trash ? [`isNull(${table}.deletedAt)`] : []),
-    ...(ref && target.trash ? [`isNull(${targetTable}.deletedAt)`] : []),
+    // One that waits for its payment is not claimed: its run comes once it is paid (payments.md §3.2).
+    ...there(model, table),
+    ...(ref ? there(target, targetTable) : []),
     ...bounds,
     ...conditionCode(timer.where, model, table, drizzle),
   ];
@@ -685,14 +688,15 @@ function listRun(
   if (!second)
     return `
       const ${name} = (await ${n.data}.list(as(${JSON.stringify(timer)}), ${inside(model, first)})).sort((a, b) => earlier(a.${first}, b.${first}));`;
-  // One reference away: the records it names that fall inside, none in the trash, in their order.
+  // One reference away: the records it names that fall inside and are there, in their order.
   const ref = model.fields.find((f) => f.name === first) as FieldIR;
   const target = modelNamed(ir, (ref.type as { model: string }).model);
   const far = tableRef(target);
-  for (const name of ["inArray", ...(target.trash ? ["and", "isNull"] : [])]) drizzle.add(name);
+  const live = there(target, far);
+  for (const name of ["inArray", ...(live.length ? ["and", "isNull"] : [])]) drizzle.add(name);
   const key = dataKey(ref);
   const at = `${name}_at`;
   return `
-      const ${at} = new Map(db.select({ id: ${far}.id, at: ${far}.${second} }).from(${far}).where(${target.trash ? `and(${inside(target, second)}, isNull(${far}.deletedAt))` : inside(target, second)}).all().map((r) => [r.id, r.at]));
+      const ${at} = new Map(db.select({ id: ${far}.id, at: ${far}.${second} }).from(${far}).where(${allOf([inside(target, second), ...live])}).all().map((r) => [r.id, r.at]));
       const ${name} = (await ${n.data}.list(as(${JSON.stringify(timer)}), inArray(${tableRef(model)}.${key}, [...${at}.keys()]))).sort((a, b) => earlier(${at}.get(a.${key} as number), ${at}.get(b.${key} as number)));`;
 }
