@@ -11116,6 +11116,7 @@ import { asc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { user } from "#/db/schema";
 import { lookedFor, namesHolding } from "#/kit/people-match";
+import { w } from "#/kit/words";
 import { BadInput } from "#/kit/refusal";
 
 /** Everyone who can be chosen in a User field, by name. */
@@ -11133,7 +11134,7 @@ export const personName = (id: string): string | undefined =>
 
 export function peopleNamed(words: string): { id: string; name: string }[] {
   const text = lookedFor(words);
-  if (!text) throw new BadInput("Give two letters or more of the name.");
+  if (!text) throw new BadInput(w.twoLetters);
   return namesHolding(
     db.select({ id: user.id, name: user.name }).from(user).orderBy(asc(user.name)).all(),
     text,
@@ -12348,7 +12349,7 @@ import { turnsOf } from "#/kit/ask";
 import { field } from "#/kit/params";
 import { ask, asks } from "#/generated/ask.server";
 import { aiFacts } from "#/kit/assistant.server";
-import { isRefusal } from "#/kit/access";
+import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
@@ -12446,12 +12447,7 @@ export const Route = createRootRoute({
   }),
   shellComponent: RootDocument,
   // A refusal (a page the role may not open, reached by its address) is said as one, not as a crash.
-  errorComponent: ({ error }) =>
-    isRefusal(error) ? (
-      <ErrorNotice kind="denied" title={w.notAllowedTitle} message={error instanceof Error ? error.message : undefined} />
-    ) : (
-      <ErrorNotice title={w.errorTitle} message={error instanceof Error ? error.message : undefined} hint={w.routeErrorNextStep} />
-    ),
+  errorComponent: ({ error }) => <ErrorNotice {...routeError(error)} />,
   notFoundComponent: () => (
     <ErrorNotice kind="not-found" title={w.notFound} message={w.notFoundNote} />
   ),
@@ -15225,7 +15221,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/use/project.server.ts": "bf10d9da generated",
   "src/generated/use/task.server.ts": "bf6d0425 generated",
   "src/generated/use/together.server.ts": "2d3d121c generated",
-  "src/generated/user-choices.server.ts": "d953aad5 generated",
+  "src/generated/user-choices.server.ts": "39beb099 generated",
   "src/generated/users.server.ts": "96b9d7be generated",
   "src/generated/users.test.ts": "09ab57a5 generated",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
@@ -15257,7 +15253,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
   "src/kit/Users.tsx": "723f005a kit",
-  "src/kit/access.ts": "0cf5b6cc kit",
+  "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/api.server.ts": "3dcef74d kit",
   "src/kit/app-name.ts": "2b69e977 kit",
@@ -15318,7 +15314,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "853a4842 kit",
+  "src/kit/words/en.ts": "a40a5edd kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "9b4d94be generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -15332,7 +15328,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/[_dev]/ask.ts": "bf4a5d88 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "7e92bb8a generated",
+  "src/routes/__root.tsx": "72d84148 generated",
   "src/routes/admin/activity.tsx": "1018d75c generated",
   "src/routes/admin/ask.tsx": "884ec7d8 generated",
   "src/routes/admin/index.tsx": "91240e86 generated",
@@ -22547,7 +22543,7 @@ import { APPEARANCE_SCRIPT } from "#/kit/appearance";
 import { AppShell, ErrorNotice, type MenuUi } from "#/kit/AppShell";
 import { LandingLayout } from "#/kit/Landing";
 import { site } from "#/generated/site";
-import { isRefusal } from "#/kit/access";
+import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
 import { Live, NoticeSound } from "#/kit/Live";
@@ -22680,12 +22676,7 @@ export const Route = createRootRoute({
   }),
   shellComponent: RootDocument,
   // A refusal (a page the role may not open, reached by its address) is said as one, not as a crash.
-  errorComponent: ({ error }) =>
-    isRefusal(error) ? (
-      <ErrorNotice kind="denied" title={w.notAllowedTitle} message={error instanceof Error ? error.message : undefined} />
-    ) : (
-      <ErrorNotice title={w.errorTitle} message={error instanceof Error ? error.message : undefined} hint={w.routeErrorNextStep} />
-    ),
+  errorComponent: ({ error }) => <ErrorNotice {...routeError(error)} />,
   notFoundComponent: () => (
     <ErrorNotice kind="not-found" title={w.notFound} message={w.notFoundNote} />
   ),
@@ -25360,7 +25351,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/Slots.tsx": "7862f039 kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
   "src/kit/Users.tsx": "723f005a kit",
-  "src/kit/access.ts": "0cf5b6cc kit",
+  "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
@@ -25416,7 +25407,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "853a4842 kit",
+  "src/kit/words/en.ts": "a40a5edd kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "fc73bb90 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -25429,7 +25420,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "042850f7 generated",
+  "src/routes/__root.tsx": "81a0d37b generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/live.ts": "9bcbdcee generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
@@ -30023,7 +30014,7 @@ export const classTypeData = {
    */
   pick(viewer: Viewer | null, text: string, ids?: number[]): { value: string; label: string }[] {
     if (readScope(classTypeAccess.read, viewer) === "none" || ids?.length === 0) return [];
-    if (ids && ids.length > 100) throw new BadInput("Choose at most 100 related records.");
+    if (ids && ids.length > 100) throw new BadInput(w.relatedLimit(100));
     return db
       .select({ id: schema.classTypes.id, title: schema.classTypes.name })
       .from(schema.classTypes)
@@ -31786,7 +31777,7 @@ export const instructorData = {
    */
   pick(viewer: Viewer | null, text: string, ids?: number[]): { value: string; label: string }[] {
     if (readScope(instructorAccess.read, viewer) === "none" || ids?.length === 0) return [];
-    if (ids && ids.length > 100) throw new BadInput("Choose at most 100 related records.");
+    if (ids && ids.length > 100) throw new BadInput(w.relatedLimit(100));
     return db
       .select({ id: schema.instructors.id, title: schema.instructors.name })
       .from(schema.instructors)
@@ -36252,6 +36243,7 @@ import { asc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { user } from "#/db/schema";
 import { lookedFor, namesHolding } from "#/kit/people-match";
+import { w } from "#/kit/words";
 import { BadInput } from "#/kit/refusal";
 
 /** Everyone who can be chosen in a User field, by name. */
@@ -36269,7 +36261,7 @@ export const personName = (id: string): string | undefined =>
 
 export function peopleNamed(words: string): { id: string; name: string }[] {
   const text = lookedFor(words);
-  if (!text) throw new BadInput("Give two letters or more of the name.");
+  if (!text) throw new BadInput(w.twoLetters);
   return namesHolding(
     db.select({ id: user.id, name: user.name }).from(user).orderBy(asc(user.name)).all(),
     text,
@@ -37811,7 +37803,7 @@ import { ask, asks } from "#/generated/ask.server";
 import { aiFacts } from "#/kit/assistant.server";
 import { LandingLayout } from "#/kit/Landing";
 import { site } from "#/generated/site";
-import { isRefusal } from "#/kit/access";
+import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
 import { Live, NoticeSound } from "#/kit/Live";
@@ -38034,12 +38026,7 @@ export const Route = createRootRoute({
   }),
   shellComponent: RootDocument,
   // A refusal (a page the role may not open, reached by its address) is said as one, not as a crash.
-  errorComponent: ({ error }) =>
-    isRefusal(error) ? (
-      <ErrorNotice kind="denied" title={w.notAllowedTitle} message={error instanceof Error ? error.message : undefined} />
-    ) : (
-      <ErrorNotice title={w.errorTitle} message={error instanceof Error ? error.message : undefined} hint={w.routeErrorNextStep} />
-    ),
+  errorComponent: ({ error }) => <ErrorNotice {...routeError(error)} />,
   notFoundComponent: () => (
     <ErrorNotice kind="not-found" title={w.notFound} message={w.notFoundNote} />
   ),
@@ -43488,7 +43475,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/class-type.import.server.ts": "009fb685 generated",
   "src/generated/class-type.import.ts": "8b49796f generated",
   "src/generated/class-type.schema.ts": "c737b98d generated",
-  "src/generated/class-type.server.ts": "bec480e2 generated",
+  "src/generated/class-type.server.ts": "50e684f8 generated",
   "src/generated/class-type.ts": "1890f51b generated",
   "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "1d265a3c generated",
@@ -43500,7 +43487,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/instructor.import.server.ts": "6844b9d4 generated",
   "src/generated/instructor.import.ts": "127741af generated",
   "src/generated/instructor.schema.ts": "d817e2cd generated",
-  "src/generated/instructor.server.ts": "a29eda63 generated",
+  "src/generated/instructor.server.ts": "f7ff14c1 generated",
   "src/generated/instructor.ts": "045d7583 generated",
   "src/generated/message.import.server.ts": "0f94b4e0 generated",
   "src/generated/message.import.ts": "ed18e31f generated",
@@ -43535,7 +43522,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/use/post.server.ts": "d9b5decf generated",
   "src/generated/use/session.server.ts": "0f1c095b generated",
   "src/generated/use/together.server.ts": "291624d7 generated",
-  "src/generated/user-choices.server.ts": "d953aad5 generated",
+  "src/generated/user-choices.server.ts": "39beb099 generated",
   "src/generated/users.server.ts": "80e200b1 generated",
   "src/generated/users.test.ts": "c504f29b generated",
   "src/kit/ActionButton.tsx": "64069e67 kit",
@@ -43578,7 +43565,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
   "src/kit/Users.tsx": "723f005a kit",
-  "src/kit/access.ts": "0cf5b6cc kit",
+  "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
@@ -43645,7 +43632,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "853a4842 kit",
+  "src/kit/words/en.ts": "a40a5edd kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "83e01f2d generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -43659,7 +43646,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/[_dev]/ask.ts": "66ce855e generated",
   "src/routes/[_dev]/clock.ts": "72446040 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "ce32f26f generated",
+  "src/routes/__root.tsx": "8f01d0c9 generated",
   "src/routes/about/index.tsx": "16cbea16 generated",
   "src/routes/admin/activity.tsx": "fff22b82 generated",
   "src/routes/admin/bookings/$id.tsx": "98314f48 generated",
@@ -48502,7 +48489,7 @@ export const serviceData = {
    */
   pick(viewer: Viewer | null, text: string, ids?: number[]): { value: string; label: string }[] {
     if (readScope(serviceAccess.read, viewer) === "none" || ids?.length === 0) return [];
-    if (ids && ids.length > 100) throw new BadInput("Choose at most 100 related records.");
+    if (ids && ids.length > 100) throw new BadInput(w.relatedLimit(100));
     return db
       .select({ id: schema.services.id, title: schema.services.name })
       .from(schema.services)
@@ -50410,7 +50397,7 @@ import { APPEARANCE_SCRIPT } from "#/kit/appearance";
 import { AppShell, ErrorNotice, type MenuUi } from "#/kit/AppShell";
 import { LandingLayout } from "#/kit/Landing";
 import { site } from "#/generated/site";
-import { isRefusal } from "#/kit/access";
+import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
 import { LookAtChoice, LookBar, SeesAllChoice } from "#/kit/ShowWindow";
@@ -50531,12 +50518,7 @@ export const Route = createRootRoute({
   }),
   shellComponent: RootDocument,
   // A refusal (a page the role may not open, reached by its address) is said as one, not as a crash.
-  errorComponent: ({ error }) =>
-    isRefusal(error) ? (
-      <ErrorNotice kind="denied" title={w.notAllowedTitle} message={error instanceof Error ? error.message : undefined} />
-    ) : (
-      <ErrorNotice title={w.errorTitle} message={error instanceof Error ? error.message : undefined} hint={w.routeErrorNextStep} />
-    ),
+  errorComponent: ({ error }) => <ErrorNotice {...routeError(error)} />,
   notFoundComponent: () => (
     <ErrorNotice kind="not-found" title={w.notFound} message={w.notFoundNote} />
   ),
@@ -53055,7 +53037,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/service.import.server.ts": "4db7b00c generated",
   "src/generated/service.import.ts": "a3c0ed9f generated",
   "src/generated/service.schema.ts": "73f0d11e generated",
-  "src/generated/service.server.ts": "e365994e generated",
+  "src/generated/service.server.ts": "b1072168 generated",
   "src/generated/service.ts": "a67857c9 generated",
   "src/generated/site.ts": "6c048661 generated",
   "src/generated/uploads.ts": "2c8f4f4e generated",
@@ -53098,7 +53080,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
   "src/kit/Users.tsx": "723f005a kit",
-  "src/kit/access.ts": "0cf5b6cc kit",
+  "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "85b79042 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
@@ -53154,7 +53136,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "853a4842 kit",
+  "src/kit/words/en.ts": "a40a5edd kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f5223564 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -53167,7 +53149,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "a7e96920 generated",
+  "src/routes/__root.tsx": "98a6400e generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
@@ -57562,7 +57544,7 @@ import { APPEARANCE_SCRIPT } from "#/kit/appearance";
 import { AppShell, ErrorNotice, type MenuUi } from "#/kit/AppShell";
 import { LandingLayout } from "#/kit/Landing";
 import { site } from "#/generated/site";
-import { isRefusal } from "#/kit/access";
+import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
@@ -57664,12 +57646,7 @@ export const Route = createRootRoute({
   }),
   shellComponent: RootDocument,
   // A refusal (a page the role may not open, reached by its address) is said as one, not as a crash.
-  errorComponent: ({ error }) =>
-    isRefusal(error) ? (
-      <ErrorNotice kind="denied" title={w.notAllowedTitle} message={error instanceof Error ? error.message : undefined} />
-    ) : (
-      <ErrorNotice title={w.errorTitle} message={error instanceof Error ? error.message : undefined} hint={w.routeErrorNextStep} />
-    ),
+  errorComponent: ({ error }) => <ErrorNotice {...routeError(error)} />,
   notFoundComponent: () => (
     <ErrorNotice kind="not-found" title={w.notFound} message={w.notFoundNote} />
   ),
@@ -59685,7 +59662,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
   "src/kit/Users.tsx": "723f005a kit",
-  "src/kit/access.ts": "0cf5b6cc kit",
+  "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
@@ -59735,7 +59712,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "853a4842 kit",
+  "src/kit/words/en.ts": "a40a5edd kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "c893d5b5 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -59748,7 +59725,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "bc459faf generated",
+  "src/routes/__root.tsx": "621080b1 generated",
   "src/routes/about/index.tsx": "2c7bf54d generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
@@ -67325,6 +67302,7 @@ import { asc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { user } from "#/db/schema";
 import { lookedFor, namesHolding } from "#/kit/people-match";
+import { w } from "#/kit/words";
 import { BadInput } from "#/kit/refusal";
 
 /** Everyone who can be chosen in a User field, by name. */
@@ -67342,7 +67320,7 @@ export const personName = (id: string): string | undefined =>
 
 export function peopleNamed(words: string): { id: string; name: string }[] {
   const text = lookedFor(words);
-  if (!text) throw new BadInput("Give two letters or more of the name.");
+  if (!text) throw new BadInput(w.twoLetters);
   return namesHolding(
     db.select({ id: user.id, name: user.name }).from(user).orderBy(asc(user.name)).all(),
     text,
@@ -68580,7 +68558,7 @@ import { turnsOf } from "#/kit/ask";
 import { field } from "#/kit/params";
 import { ask, asks } from "#/generated/ask.server";
 import { aiFacts } from "#/kit/assistant.server";
-import { isRefusal } from "#/kit/access";
+import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
@@ -68711,12 +68689,7 @@ export const Route = createRootRoute({
   }),
   shellComponent: RootDocument,
   // A refusal (a page the role may not open, reached by its address) is said as one, not as a crash.
-  errorComponent: ({ error }) =>
-    isRefusal(error) ? (
-      <ErrorNotice kind="denied" title={w.notAllowedTitle} message={error instanceof Error ? error.message : undefined} />
-    ) : (
-      <ErrorNotice title={w.errorTitle} message={error instanceof Error ? error.message : undefined} hint={w.routeErrorNextStep} />
-    ),
+  errorComponent: ({ error }) => <ErrorNotice {...routeError(error)} />,
   notFoundComponent: () => (
     <ErrorNotice kind="not-found" title={w.notFound} message={w.notFoundNote} />
   ),
@@ -71329,7 +71302,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/use/follow-up.server.ts": "5c55a6ec generated",
   "src/generated/use/order.server.ts": "a48e1617 generated",
   "src/generated/use/together.server.ts": "c70188c7 generated",
-  "src/generated/user-choices.server.ts": "d953aad5 generated",
+  "src/generated/user-choices.server.ts": "39beb099 generated",
   "src/generated/users.server.ts": "d73875c5 generated",
   "src/generated/users.test.ts": "ad189aa9 generated",
   "src/kit/ActionButton.tsx": "64069e67 kit",
@@ -71365,7 +71338,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/Together.tsx": "13e2ad1b kit",
   "src/kit/Trash.tsx": "46c42240 kit",
   "src/kit/Users.tsx": "723f005a kit",
-  "src/kit/access.ts": "0cf5b6cc kit",
+  "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "85b79042 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
@@ -71430,7 +71403,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "853a4842 kit",
+  "src/kit/words/en.ts": "a40a5edd kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "d501619d generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -71445,7 +71418,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/[_dev]/ask.ts": "3e066e2e generated",
   "src/routes/[_dev]/clock.ts": "72446040 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "37984b72 generated",
+  "src/routes/__root.tsx": "a437564a generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
@@ -75872,7 +75845,7 @@ export const clientData = {
    */
   pick(viewer: Viewer | null, text: string, ids?: number[]): { value: string; label: string }[] {
     if (readScope(clientAccess.read, viewer) === "none" || ids?.length === 0) return [];
-    if (ids && ids.length > 100) throw new BadInput("Choose at most 100 related records.");
+    if (ids && ids.length > 100) throw new BadInput(w.relatedLimit(100));
     return db
       .select({ id: schema.clients.id, title: schema.clients.name })
       .from(schema.clients)
@@ -80945,7 +80918,7 @@ import { ask, asks } from "#/generated/ask.server";
 import { aiFacts } from "#/kit/assistant.server";
 import { LandingLayout } from "#/kit/Landing";
 import { site } from "#/generated/site";
-import { isRefusal } from "#/kit/access";
+import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
 import { Live, NoticeSound } from "#/kit/Live";
@@ -81061,12 +81034,7 @@ export const Route = createRootRoute({
   }),
   shellComponent: RootDocument,
   // A refusal (a page the role may not open, reached by its address) is said as one, not as a crash.
-  errorComponent: ({ error }) =>
-    isRefusal(error) ? (
-      <ErrorNotice kind="denied" title={w.notAllowedTitle} message={error instanceof Error ? error.message : undefined} />
-    ) : (
-      <ErrorNotice title={w.errorTitle} message={error instanceof Error ? error.message : undefined} hint={w.routeErrorNextStep} />
-    ),
+  errorComponent: ({ error }) => <ErrorNotice {...routeError(error)} />,
   notFoundComponent: () => (
     <ErrorNotice kind="not-found" title={w.notFound} message={w.notFoundNote} />
   ),
@@ -83229,7 +83197,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/client.import.server.ts": "88c127e4 generated",
   "src/generated/client.import.ts": "a34abacb generated",
   "src/generated/client.schema.ts": "45fa8d56 generated",
-  "src/generated/client.server.ts": "1e227813 generated",
+  "src/generated/client.server.ts": "84e78b69 generated",
   "src/generated/client.ts": "b54244c1 generated",
   "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "c150aebe generated",
@@ -83297,7 +83265,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
-  "src/kit/access.ts": "0cf5b6cc kit",
+  "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "85b79042 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
@@ -83365,7 +83333,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "853a4842 kit",
+  "src/kit/words/en.ts": "a40a5edd kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "1e94b5dc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -83379,7 +83347,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/[_dev]/ask.ts": "7678e5fc generated",
   "src/routes/[_dev]/clock.ts": "72446040 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "41764d9e generated",
+  "src/routes/__root.tsx": "219a43b2 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/live.ts": "88f06afe generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
@@ -93193,7 +93161,7 @@ import { APPEARANCE_SCRIPT } from "#/kit/appearance";
 import { AppShell, ErrorNotice, type MenuUi } from "#/kit/AppShell";
 import { LandingLayout } from "#/kit/Landing";
 import { site } from "#/generated/site";
-import { isRefusal } from "#/kit/access";
+import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
 import { Live, NoticeSound } from "#/kit/Live";
@@ -93319,12 +93287,7 @@ export const Route = createRootRoute({
   }),
   shellComponent: RootDocument,
   // A refusal (a page the role may not open, reached by its address) is said as one, not as a crash.
-  errorComponent: ({ error }) =>
-    isRefusal(error) ? (
-      <ErrorNotice kind="denied" title={w.notAllowedTitle} message={error instanceof Error ? error.message : undefined} />
-    ) : (
-      <ErrorNotice title={w.errorTitle} message={error instanceof Error ? error.message : undefined} hint={w.routeErrorNextStep} />
-    ),
+  errorComponent: ({ error }) => <ErrorNotice {...routeError(error)} />,
   notFoundComponent: () => (
     <ErrorNotice kind="not-found" title={w.notFound} message={w.notFoundNote} />
   ),
@@ -96383,7 +96346,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
   "src/kit/Users.tsx": "723f005a kit",
-  "src/kit/access.ts": "0cf5b6cc kit",
+  "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
@@ -96444,7 +96407,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "853a4842 kit",
+  "src/kit/words/en.ts": "a40a5edd kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "160eee7a generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -96457,7 +96420,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "496fa336 generated",
+  "src/routes/__root.tsx": "6bd5776a generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/live.ts": "50b79166 generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
@@ -100516,7 +100479,7 @@ import { ask, asks } from "#/generated/ask.server";
 import { aiFacts } from "#/kit/assistant.server";
 import { LandingLayout } from "#/kit/Landing";
 import { site } from "#/generated/site";
-import { isRefusal } from "#/kit/access";
+import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
@@ -100628,12 +100591,7 @@ export const Route = createRootRoute({
   }),
   shellComponent: RootDocument,
   // A refusal (a page the role may not open, reached by its address) is said as one, not as a crash.
-  errorComponent: ({ error }) =>
-    isRefusal(error) ? (
-      <ErrorNotice kind="denied" title={w.notAllowedTitle} message={error instanceof Error ? error.message : undefined} />
-    ) : (
-      <ErrorNotice title={w.errorTitle} message={error instanceof Error ? error.message : undefined} hint={w.routeErrorNextStep} />
-    ),
+  errorComponent: ({ error }) => <ErrorNotice {...routeError(error)} />,
   notFoundComponent: () => (
     <ErrorNotice kind="not-found" title={w.notFound} message={w.notFoundNote} />
   ),
@@ -102492,7 +102450,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
-  "src/kit/access.ts": "0cf5b6cc kit",
+  "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
@@ -102556,7 +102514,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "853a4842 kit",
+  "src/kit/words/en.ts": "a40a5edd kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f87d436f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -102571,7 +102529,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/[_dev]/ask.ts": "7678e5fc generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "32f1fd3f generated",
+  "src/routes/__root.tsx": "b188006f generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
@@ -108422,7 +108380,7 @@ import { APPEARANCE_SCRIPT } from "#/kit/appearance";
 import { AppShell, ErrorNotice, type MenuUi } from "#/kit/AppShell";
 import { LandingLayout } from "#/kit/Landing";
 import { site } from "#/generated/site";
-import { isRefusal } from "#/kit/access";
+import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
 import { Live, NoticeSound } from "#/kit/Live";
@@ -108534,12 +108492,7 @@ export const Route = createRootRoute({
   }),
   shellComponent: RootDocument,
   // A refusal (a page the role may not open, reached by its address) is said as one, not as a crash.
-  errorComponent: ({ error }) =>
-    isRefusal(error) ? (
-      <ErrorNotice kind="denied" title={w.notAllowedTitle} message={error instanceof Error ? error.message : undefined} />
-    ) : (
-      <ErrorNotice title={w.errorTitle} message={error instanceof Error ? error.message : undefined} hint={w.routeErrorNextStep} />
-    ),
+  errorComponent: ({ error }) => <ErrorNotice {...routeError(error)} />,
   notFoundComponent: () => (
     <ErrorNotice kind="not-found" title={w.notFound} message={w.notFoundNote} />
   ),
@@ -110854,7 +110807,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
   "src/kit/Users.tsx": "723f005a kit",
-  "src/kit/access.ts": "0cf5b6cc kit",
+  "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "85b79042 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
@@ -110914,7 +110867,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "853a4842 kit",
+  "src/kit/words/en.ts": "a40a5edd kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "894dd5ff generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -110927,7 +110880,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "447065f3 generated",
+  "src/routes/__root.tsx": "2f8b49bd generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/live.ts": "3a17477e generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
@@ -111588,7 +111541,7 @@ import { pageAccess, pageUi } from "#/generated/pages";
 import { currentViewer } from "#/lib/viewer.server";
 import { APPEARANCE_SCRIPT } from "#/kit/appearance";
 import { AppShell, ErrorNotice, type MenuUi } from "#/kit/AppShell";
-import { isRefusal } from "#/kit/access";
+import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
 import { clockFrom } from "#/kit/time-text";
@@ -111659,12 +111612,7 @@ export const Route = createRootRoute({
   }),
   shellComponent: RootDocument,
   // A refusal (a page the role may not open, reached by its address) is said as one, not as a crash.
-  errorComponent: ({ error }) =>
-    isRefusal(error) ? (
-      <ErrorNotice kind="denied" title={w.notAllowedTitle} message={error instanceof Error ? error.message : undefined} />
-    ) : (
-      <ErrorNotice title={w.errorTitle} message={error instanceof Error ? error.message : undefined} hint={w.routeErrorNextStep} />
-    ),
+  errorComponent: ({ error }) => <ErrorNotice {...routeError(error)} />,
   notFoundComponent: () => (
     <ErrorNotice kind="not-found" title={w.notFound} message={w.notFoundNote} />
   ),
@@ -112289,7 +112237,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/RecordSummary.tsx": "3fee5945 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
-  "src/kit/access.ts": "0cf5b6cc kit",
+  "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
@@ -112334,7 +112282,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "853a4842 kit",
+  "src/kit/words/en.ts": "a40a5edd kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "481d8250 generated",
@@ -112343,7 +112291,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "bd8cbc5b generated",
+  "src/routes/__root.tsx": "5c441151 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
@@ -115751,7 +115699,7 @@ import { ask, asks } from "#/generated/ask.server";
 import { aiFacts } from "#/kit/assistant.server";
 import { LandingLayout } from "#/kit/Landing";
 import { site } from "#/generated/site";
-import { isRefusal } from "#/kit/access";
+import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
@@ -115834,12 +115782,7 @@ export const Route = createRootRoute({
   }),
   shellComponent: RootDocument,
   // A refusal (a page the role may not open, reached by its address) is said as one, not as a crash.
-  errorComponent: ({ error }) =>
-    isRefusal(error) ? (
-      <ErrorNotice kind="denied" title={w.notAllowedTitle} message={error instanceof Error ? error.message : undefined} />
-    ) : (
-      <ErrorNotice title={w.errorTitle} message={error instanceof Error ? error.message : undefined} hint={w.routeErrorNextStep} />
-    ),
+  errorComponent: ({ error }) => <ErrorNotice {...routeError(error)} />,
   notFoundComponent: () => (
     <ErrorNotice kind="not-found" title={w.notFound} message={w.notFoundNote} />
   ),
@@ -117083,7 +117026,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
-  "src/kit/access.ts": "0cf5b6cc kit",
+  "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
@@ -117144,7 +117087,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "853a4842 kit",
+  "src/kit/words/en.ts": "a40a5edd kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "851ce62b generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -117158,7 +117101,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/routes/[_dev]/ask.ts": "7678e5fc generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "c66b1061 generated",
+  "src/routes/__root.tsx": "b9691fe7 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
@@ -120103,7 +120046,7 @@ export const menuData = {
    */
   pick(viewer: Viewer | null, text: string, ids?: number[]): { value: string; label: string }[] {
     if (readScope(menuAccess.read, viewer) === "none" || ids?.length === 0) return [];
-    if (ids && ids.length > 100) throw new BadInput("Choose at most 100 related records.");
+    if (ids && ids.length > 100) throw new BadInput(w.relatedLimit(100));
     return db
       .select({ id: schema.menus.id, title: schema.menus.name })
       .from(schema.menus)
@@ -123221,7 +123164,7 @@ import { APPEARANCE_SCRIPT } from "#/kit/appearance";
 import { AppShell, ErrorNotice, type MenuUi } from "#/kit/AppShell";
 import { LandingLayout } from "#/kit/Landing";
 import { site } from "#/generated/site";
-import { isRefusal } from "#/kit/access";
+import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
@@ -123344,12 +123287,7 @@ export const Route = createRootRoute({
   }),
   shellComponent: RootDocument,
   // A refusal (a page the role may not open, reached by its address) is said as one, not as a crash.
-  errorComponent: ({ error }) =>
-    isRefusal(error) ? (
-      <ErrorNotice kind="denied" title={w.notAllowedTitle} message={error instanceof Error ? error.message : undefined} />
-    ) : (
-      <ErrorNotice title={w.errorTitle} message={error instanceof Error ? error.message : undefined} hint={w.routeErrorNextStep} />
-    ),
+  errorComponent: ({ error }) => <ErrorNotice {...routeError(error)} />,
   notFoundComponent: () => (
     <ErrorNotice kind="not-found" title={w.notFound} message={w.notFoundNote} />
   ),
@@ -125555,7 +125493,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/menu.import.server.ts": "73d38a4c generated",
   "src/generated/menu.import.ts": "dee34d2f generated",
   "src/generated/menu.schema.ts": "018a735f generated",
-  "src/generated/menu.server.ts": "1e9d1633 generated",
+  "src/generated/menu.server.ts": "9afe9ec9 generated",
   "src/generated/menu.ts": "542a219b generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/pages.ts": "b1c929dd generated",
@@ -125604,7 +125542,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
   "src/kit/Users.tsx": "723f005a kit",
-  "src/kit/access.ts": "0cf5b6cc kit",
+  "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
@@ -125652,7 +125590,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "853a4842 kit",
+  "src/kit/words/en.ts": "a40a5edd kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "617e4fd1 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -125665,7 +125603,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "e49fd4c5 generated",
+  "src/routes/__root.tsx": "33c04ae9 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
@@ -138518,7 +138456,7 @@ import { ask, asks } from "#/generated/ask.server";
 import { aiFacts } from "#/kit/assistant.server";
 import { LandingLayout } from "#/kit/Landing";
 import { site } from "#/generated/site";
-import { isRefusal } from "#/kit/access";
+import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
@@ -138659,12 +138597,7 @@ export const Route = createRootRoute({
   }),
   shellComponent: RootDocument,
   // A refusal (a page the role may not open, reached by its address) is said as one, not as a crash.
-  errorComponent: ({ error }) =>
-    isRefusal(error) ? (
-      <ErrorNotice kind="denied" title={w.notAllowedTitle} message={error instanceof Error ? error.message : undefined} />
-    ) : (
-      <ErrorNotice title={w.errorTitle} message={error instanceof Error ? error.message : undefined} hint={w.routeErrorNextStep} />
-    ),
+  errorComponent: ({ error }) => <ErrorNotice {...routeError(error)} />,
   notFoundComponent: () => (
     <ErrorNotice kind="not-found" title={w.notFound} message={w.notFoundNote} />
   ),
@@ -142191,7 +142124,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
   "src/kit/Users.tsx": "723f005a kit",
-  "src/kit/access.ts": "0cf5b6cc kit",
+  "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "85b79042 kit",
   "src/kit/api.server.ts": "3dcef74d kit",
@@ -142258,7 +142191,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "853a4842 kit",
+  "src/kit/words/en.ts": "a40a5edd kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "e0249b77 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -142272,7 +142205,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/[_dev]/ask.ts": "df6443c8 generated",
   "src/routes/[_dev]/clock.ts": "72446040 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "128aa79f generated",
+  "src/routes/__root.tsx": "2e9b194f generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/v1/components/$id.ts": "55b0d883 generated",
   "src/routes/api/v1/components/imports.$id.ts": "3f0d0d7b generated",
@@ -147968,6 +147901,7 @@ import { asc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { user } from "#/db/schema";
 import { lookedFor, namesHolding } from "#/kit/people-match";
+import { w } from "#/kit/words";
 import { BadInput } from "#/kit/refusal";
 
 /** Everyone who can be chosen in a User field, by name. */
@@ -147985,7 +147919,7 @@ export const personName = (id: string): string | undefined =>
 
 export function peopleNamed(words: string): { id: string; name: string }[] {
   const text = lookedFor(words);
-  if (!text) throw new BadInput("Give two letters or more of the name.");
+  if (!text) throw new BadInput(w.twoLetters);
   return namesHolding(
     db.select({ id: user.id, name: user.name }).from(user).orderBy(asc(user.name)).all(),
     text,
@@ -149229,7 +149163,7 @@ import { turnsOf } from "#/kit/ask";
 import { field } from "#/kit/params";
 import { ask, asks } from "#/generated/ask.server";
 import { aiFacts } from "#/kit/assistant.server";
-import { isRefusal } from "#/kit/access";
+import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
 import { Live, NoticeSound } from "#/kit/Live";
@@ -149331,12 +149265,7 @@ export const Route = createRootRoute({
   }),
   shellComponent: RootDocument,
   // A refusal (a page the role may not open, reached by its address) is said as one, not as a crash.
-  errorComponent: ({ error }) =>
-    isRefusal(error) ? (
-      <ErrorNotice kind="denied" title={w.notAllowedTitle} message={error instanceof Error ? error.message : undefined} />
-    ) : (
-      <ErrorNotice title={w.errorTitle} message={error instanceof Error ? error.message : undefined} hint={w.routeErrorNextStep} />
-    ),
+  errorComponent: ({ error }) => <ErrorNotice {...routeError(error)} />,
   notFoundComponent: () => (
     <ErrorNotice kind="not-found" title={w.notFound} message={w.notFoundNote} />
   ),
@@ -151372,7 +151301,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/use/message.server.ts": "adbb5e6d generated",
   "src/generated/use/support-case.server.ts": "df484f3f generated",
   "src/generated/use/together.server.ts": "b446c2f7 generated",
-  "src/generated/user-choices.server.ts": "d953aad5 generated",
+  "src/generated/user-choices.server.ts": "39beb099 generated",
   "src/generated/users.server.ts": "b46cd4a2 generated",
   "src/generated/users.test.ts": "e6444a3e generated",
   "src/kit/ActionButton.tsx": "64069e67 kit",
@@ -151407,7 +151336,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
   "src/kit/Users.tsx": "723f005a kit",
-  "src/kit/access.ts": "0cf5b6cc kit",
+  "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
@@ -151473,7 +151402,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "853a4842 kit",
+  "src/kit/words/en.ts": "a40a5edd kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "a7e25420 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -151487,7 +151416,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/[_dev]/ask.ts": "f3d7d06d generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "1642562a generated",
+  "src/routes/__root.tsx": "9e4a2080 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/live.ts": "56fd632f generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
@@ -161679,7 +161608,7 @@ export const benchData = {
    */
   pick(viewer: Viewer | null, text: string, ids?: number[]): { value: string; label: string }[] {
     if (readScope(benchAccess.read, viewer) === "none" || ids?.length === 0) return [];
-    if (ids && ids.length > 100) throw new BadInput("Choose at most 100 related records.");
+    if (ids && ids.length > 100) throw new BadInput(w.relatedLimit(100));
     return db
       .select({ id: schema.benches.id, title: schema.benches.name })
       .from(schema.benches)
@@ -166360,7 +166289,7 @@ export const employeeData = {
    */
   pick(viewer: Viewer | null, text: string, ids?: number[]): { value: string; label: string }[] {
     if (readScope(employeeAccess.read, viewer) === "none" || ids?.length === 0) return [];
-    if (ids && ids.length > 100) throw new BadInput("Choose at most 100 related records.");
+    if (ids && ids.length > 100) throw new BadInput(w.relatedLimit(100));
     return db
       .select({ id: schema.employees.id, title: schema.employees.name })
       .from(schema.employees)
@@ -173510,12 +173439,12 @@ function ownerFor(viewer: Viewer | null, given: string | null | undefined): stri
   // A visitor's form and a chooser give it as written (a chooser leaving it out is their own, clearing it is none); anyone else is their own.
   const owner = !viewer ? asAddress(given) : chooses(viewer) ? (given === undefined ? addressOf(viewer) : asAddress(given)) : addressOf(viewer);
   if (viewer && !chooses(viewer) && owner && !viewer.proven)
-    throw new AccessDenied(true, "Prove your address first: sign in with a code sent to it, or with a provider that has confirmed it.");
+    throw new AccessDenied(true, w.confirmAddressFirst);
   // The record must have one: a key or a timer, who is no person, cannot be it; a chooser names it.
   if (!owner)
     throw new AccessDenied(
       viewer !== null,
-      viewer ? (personOf(viewer) ? \`Name the member email (memberEmail).\` : \`A \${viewer.system ? "timer" : "key"} owns nothing: name the member email (memberEmail).\`) : undefined,
+      viewer ? (personOf(viewer) ? w.nameOwner("member email") : viewer.system ? w.ownerForTimer("member email") : w.ownerForKey("member email")) : undefined,
     );
   return owner;
 }
@@ -173529,7 +173458,7 @@ function ownerLike(viewer: Viewer | null, given: string | null | undefined, from
   // as ownerFor gives it (the proof, the key's refusal), never a value they supplied.
   if (viewer && chooses(viewer) && given !== undefined) {
     const owner = asAddress(given);
-    if (!owner) throw new AccessDenied(true, \`Name the member email (memberEmail).\`);
+    if (!owner) throw new AccessDenied(true, w.nameOwner("member email"));
     return owner;
   }
   return asAddress(from) ?? ownerFor(viewer, undefined);
@@ -179381,6 +179310,7 @@ import { asc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { user } from "#/db/schema";
 import { lookedFor, namesHolding } from "#/kit/people-match";
+import { w } from "#/kit/words";
 import { BadInput } from "#/kit/refusal";
 
 /** Everyone who can be chosen in a User field, by name. */
@@ -179398,7 +179328,7 @@ export const personName = (id: string): string | undefined =>
 
 export function peopleNamed(words: string): { id: string; name: string }[] {
   const text = lookedFor(words);
-  if (!text) throw new BadInput("Give two letters or more of the name.");
+  if (!text) throw new BadInput(w.twoLetters);
   return namesHolding(
     db.select({ id: user.id, name: user.name }).from(user).orderBy(asc(user.name)).all(),
     text,
@@ -181732,7 +181662,7 @@ import { ask, asks } from "#/generated/ask.server";
 import { aiFacts } from "#/kit/assistant.server";
 import { LandingLayout } from "#/kit/Landing";
 import { site } from "#/generated/site";
-import { isRefusal } from "#/kit/access";
+import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
 import { Live, NoticeSound } from "#/kit/Live";
@@ -182029,12 +181959,7 @@ export const Route = createRootRoute({
   }),
   shellComponent: RootDocument,
   // A refusal (a page the role may not open, reached by its address) is said as one, not as a crash.
-  errorComponent: ({ error }) =>
-    isRefusal(error) ? (
-      <ErrorNotice kind="denied" title={w.notAllowedTitle} message={error instanceof Error ? error.message : undefined} />
-    ) : (
-      <ErrorNotice title={w.errorTitle} message={error instanceof Error ? error.message : undefined} hint={w.routeErrorNextStep} />
-    ),
+  errorComponent: ({ error }) => <ErrorNotice {...routeError(error)} />,
   notFoundComponent: () => (
     <ErrorNotice kind="not-found" title={w.notFound} message={w.notFoundNote} />
   ),
@@ -193000,7 +192925,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/bench.import.server.ts": "9b4f9da3 generated",
   "src/generated/bench.import.ts": "d8e94cd2 generated",
   "src/generated/bench.schema.ts": "11632ca7 generated",
-  "src/generated/bench.server.ts": "493ea19d generated",
+  "src/generated/bench.server.ts": "b64311b7 generated",
   "src/generated/bench.ts": "ae0692e7 generated",
   "src/generated/booking.import.server.ts": "339357a5 generated",
   "src/generated/booking.import.ts": "14147db7 generated",
@@ -193013,7 +192938,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/employee.import.server.ts": "c62aa810 generated",
   "src/generated/employee.import.ts": "ed2d2356 generated",
   "src/generated/employee.schema.ts": "fe7a3ec4 generated",
-  "src/generated/employee.server.ts": "2a7e7f24 generated",
+  "src/generated/employee.server.ts": "5c81ced6 generated",
   "src/generated/employee.ts": "fd903011 generated",
   "src/generated/guide.import.server.ts": "13cccaa7 generated",
   "src/generated/guide.import.ts": "8a3c3d34 generated",
@@ -193070,7 +192995,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/repair.import.ts": "919aeb91 generated",
   "src/generated/repair.name.ts": "ef1376a9 generated",
   "src/generated/repair.schema.ts": "5488665a generated",
-  "src/generated/repair.server.ts": "182c2fad generated",
+  "src/generated/repair.server.ts": "4caeb0c5 generated",
   "src/generated/repair.ts": "18e2545c generated",
   "src/generated/review.server.ts": "0b14deb2 generated",
   "src/generated/review.ts": "52d4fb9b generated",
@@ -193102,7 +193027,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/use/repair.server.ts": "fd567615 generated",
   "src/generated/use/session.server.ts": "4f9eb5a5 generated",
   "src/generated/use/together.server.ts": "4a2ef53d generated",
-  "src/generated/user-choices.server.ts": "d953aad5 generated",
+  "src/generated/user-choices.server.ts": "39beb099 generated",
   "src/generated/users.server.ts": "87476166 generated",
   "src/generated/users.test.ts": "3e7800ac generated",
   "src/kit/ActionButton.tsx": "64069e67 kit",
@@ -193158,7 +193083,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/Together.tsx": "13e2ad1b kit",
   "src/kit/Trash.tsx": "46c42240 kit",
   "src/kit/Users.tsx": "723f005a kit",
-  "src/kit/access.ts": "0cf5b6cc kit",
+  "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "85b79042 kit",
   "src/kit/api.server.ts": "3dcef74d kit",
@@ -193234,7 +193159,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "853a4842 kit",
+  "src/kit/words/en.ts": "a40a5edd kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "cca83dfb generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -193248,7 +193173,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/[_dev]/ask.ts": "020e3bd9 generated",
   "src/routes/[_dev]/clock.ts": "72446040 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "e48ce103 generated",
+  "src/routes/__root.tsx": "c4b9ab1d generated",
   "src/routes/about/index.tsx": "81a3abdb generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/live.ts": "3ed45cce generated",

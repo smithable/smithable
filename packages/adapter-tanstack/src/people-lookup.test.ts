@@ -33,9 +33,7 @@ test("the lookup gives id and name only, at most ten, and asks for two letters",
   const choices = of("src/generated/user-choices.server.ts") ?? "";
   expect(choices).toContain(".select({ id: user.id, name: user.name })");
   expect(choices).toContain("return namesHolding(");
-  expect(choices).toContain(
-    'if (!text) throw new BadInput("Give two letters or more of the name.");',
-  );
+  expect(choices).toContain("if (!text) throw new BadInput(w.twoLetters);");
   // Never an address: the lookup selects no other column.
   const lookup = choices.slice(choices.indexOf("export function peopleNamed"));
   expect(lookup).not.toMatch(/email|phone|role/);

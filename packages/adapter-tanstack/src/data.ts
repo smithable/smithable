@@ -1495,6 +1495,8 @@ interface OwnersBlock extends DataBlock {
 function ownersAndReferences(c: OwnersBlock): string {
   const { model, n, signedIn, ir, t, ownerField, ownerRequired, ownerLabel, uploadFields, refs } =
     c;
+  const label = JSON.stringify(ownerLabel);
+  const missingOwner = `viewer.system ? w.ownerForTimer(${label}) : w.ownerForKey(${label})`;
   const referenceChecks = refs.map(
     (ref) =>
       `  if (values.${ref.name}Id != null && values.${ref.name}Id !== before?.${ref.name}Id && !${names(modelNamed(ir, ref.type.model), t).data}.canRead(viewer, values.${ref.name}Id))
@@ -1518,14 +1520,14 @@ function ownerFor(viewer: Viewer | null, given: string | null | undefined): stri
   // A visitor's form and a chooser give it as written (a chooser leaving it out is their own, clearing it is none); anyone else is their own.
   const owner = !viewer ? asAddress(given) : chooses(viewer) ? (given === undefined ? addressOf(viewer) : asAddress(given)) : addressOf(viewer);
   if (viewer && !chooses(viewer) && owner && !viewer.proven)
-    throw new AccessDenied(true, "Prove your address first: sign in with a code sent to it, or with a provider that has confirmed it.");${
+    throw new AccessDenied(true, w.confirmAddressFirst);${
       ownerRequired
         ? `
   // The record must have one: a key or a timer, who is no person, cannot be it; a chooser names it.
   if (!owner)
     throw new AccessDenied(
       viewer !== null,
-      viewer ? (personOf(viewer) ? \`Name the ${templateText(ownerLabel)} (${model.ownedBy}).\` : \`A \${viewer.system ? "timer" : "key"} owns nothing: name the ${templateText(ownerLabel)} (${model.ownedBy}).\`) : undefined,
+      viewer ? (personOf(viewer) ? w.nameOwner(${label}) : ${missingOwner}) : undefined,
     );`
         : ""
     }
@@ -1543,7 +1545,7 @@ function ownerLike(viewer: Viewer | null, given: string | null | undefined, from
     const owner = asAddress(given);${
       ownerRequired
         ? `
-    if (!owner) throw new AccessDenied(true, \`Name the ${templateText(ownerLabel)} (${model.ownedBy}).\`);`
+    if (!owner) throw new AccessDenied(true, w.nameOwner(${label}));`
         : ""
     }
     return owner;
@@ -1565,7 +1567,7 @@ ${
   if (!owner)
     throw new AccessDenied(
       viewer !== null,
-      viewer ? \`A \${viewer.system ? "timer" : "key"} owns nothing: name the ${templateText(ownerLabel)} (${model.ownedBy}).\` : undefined,
+      viewer ? ${missingOwner} : undefined,
     );
   return owner;
 }`
@@ -2170,7 +2172,7 @@ function pickFunctions(c: PickBlock): string {
    */
   pick(viewer: Viewer | null, text: string, ids?: number[]): { value: string; label: string }[] {
     if (readScope(${n.access}.read, viewer) === "none" || ids?.length === 0) return [];
-    if (ids && ids.length > 100) throw new BadInput("Choose at most 100 related records.");
+    if (ids && ids.length > 100) throw new BadInput(w.relatedLimit(100));
 ${
   composedName(model)
     ? `    // Names are computed only after hiding references the viewer cannot read.

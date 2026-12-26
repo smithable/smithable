@@ -423,7 +423,15 @@ export const w = {
     twice: (name: string, records: string) =>
       `${name} kan inte ta över ${records}: ett värde som måste vara unikt skulle finnas två gånger. Välj någon annan, eller ändra det först.`,
   },
-  confirmAddressFirst: "Bekräfta din adress först: logga in med en kod som skickas till den.",
+  confirmAddressFirst:
+    "Bekräfta din adress först. Logga in med en kod som skickas till adressen eller med en tjänst som har bekräftat den.",
+  nameOwner: (label: string) => `Fyll i ”${label}” för att ange vem som äger posten.`,
+  ownerForKey: (label: string) =>
+    `En API-nyckel kan inte äga en post. Fyll i ”${label}” för att ange ägaren.`,
+  ownerForTimer: (label: string) =>
+    `En timer kan inte äga en post. Fyll i ”${label}” för att ange ägaren.`,
+  relatedLimit: (limit: number) => `Välj högst ${limit} relaterade poster.`,
+  twoLetters: "Ange minst två bokstäver i namnet.",
   endDatePast: "Slutdatumet har redan passerat.",
   invitationLinkCopied: "Inbjudningslänken är kopierad.",
   invitations: "inbjudningar",

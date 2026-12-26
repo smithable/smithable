@@ -321,7 +321,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
 ${icons.length ? `import { ${icons.join(", ")} } from "lucide-react";\n` : ""}import { app } from "#/generated/app";
 ${ir.pages.length ? 'import { pageAccess } from "#/generated/pages";\n' : ""}import { currentViewer } from "#/lib/viewer.server";
-${hasAppearance(modes) ? 'import { APPEARANCE_SCRIPT } from "#/kit/appearance";\n' : ""}import { AppShell, ErrorNotice, type MenuUi } from "#/kit/AppShell";${asking ? `\nimport { Ask, forgetAsked } from "#/kit/Ask";\nimport { turnsOf } from "#/kit/ask";\nimport { field } from "#/kit/params";\nimport { ask, asks${confirming ? ", confirm" : ""} } from "#/generated/ask.server";\nimport { aiFacts } from "#/kit/assistant.server";` : ""}${confirming ? '\nimport { getRequestHeaders } from "@tanstack/react-start/server";' : ""}${visitorPages.length || sitePages.length ? '\nimport { LandingLayout } from "#/kit/Landing";\nimport { site } from "#/generated/site";' : ""}\nimport { ${workspace.length ? "allows, " : ""}isRefusal } from "#/kit/access";
+${hasAppearance(modes) ? 'import { APPEARANCE_SCRIPT } from "#/kit/appearance";\n' : ""}import { AppShell, ErrorNotice, type MenuUi } from "#/kit/AppShell";${asking ? `\nimport { Ask, forgetAsked } from "#/kit/Ask";\nimport { turnsOf } from "#/kit/ask";\nimport { field } from "#/kit/params";\nimport { ask, asks${confirming ? ", confirm" : ""} } from "#/generated/ask.server";\nimport { aiFacts } from "#/kit/assistant.server";` : ""}${confirming ? '\nimport { getRequestHeaders } from "@tanstack/react-start/server";' : ""}${visitorPages.length || sitePages.length ? '\nimport { LandingLayout } from "#/kit/Landing";\nimport { site } from "#/generated/site";' : ""}\nimport { ${workspace.length ? "allows, " : ""}routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";${live ? '\nimport { Live, NoticeSound } from "#/kit/Live";' : ""}${pushing ? '\nimport { forgetThisBrowser, PushChoices } from "#/kit/PushChoices";\nimport { forgetPushBrowser, pushNotifications, setPushNotification } from "#/generated/push";' : ""}${windowed.length ? '\nimport { LookAtChoice, LookBar, SeesAllChoice } from "#/kit/ShowWindow";\nimport { mySeesAll, saveMySeesAll } from "#/generated/sees-all";' : ""}${texting ? '\nimport { SmsChoices } from "#/kit/SmsChoices";\nimport { confirmSmsCode, removeSmsPhone, sendSmsCode, setSmsNotification, smsNotifications } from "#/generated/sms";' : ""}
 ${signIn ? 'import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";\nimport { saveMyTime } from "#/generated/my-time";\n' : 'import { clockFrom } from "#/kit/time-text";\n'}${analytics ? 'import { type Analytics, startAnalytics } from "#/kit/consent";\n' : ""}import { pageHeaders } from "#/kit/security";${reviews.length ? '\nimport { waitingCount } from "#/generated/review.server";' : ""}
@@ -425,12 +425,7 @@ export const Route = createRootRoute({
   }),
   shellComponent: RootDocument,
   // A refusal (a page the role may not open, reached by its address) is said as one, not as a crash.
-  errorComponent: ({ error }) =>
-    isRefusal(error) ? (
-      <ErrorNotice kind="denied" title={w.notAllowedTitle} message={error instanceof Error ? error.message : undefined} />
-    ) : (
-      <ErrorNotice title={w.errorTitle} message={error instanceof Error ? error.message : undefined} hint={w.routeErrorNextStep} />
-    ),
+  errorComponent: ({ error }) => <ErrorNotice {...routeError(error)} />,
   notFoundComponent: () => (
     <ErrorNotice kind="not-found" title={w.notFound} message={w.notFoundNote} />
   ),

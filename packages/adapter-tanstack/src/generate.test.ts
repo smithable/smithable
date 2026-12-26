@@ -38,7 +38,7 @@ const noSignIn = authOf(
 );
 const options = { smithableVersion: "0.0.0", auth: noSignIn };
 
-test("only generic generated route errors offer guidance alongside the server message", () => {
+test("the error page gives guidance without exposing an unknown message", async () => {
   const root = generateApp(
     ir(
       "smithable.yml",
@@ -46,16 +46,28 @@ test("only generic generated route errors offer guidance alongside the server me
     ),
     options,
   ).find((file) => file.path === "src/routes/__root.tsx")?.content;
-  expect(root).toContain(
-    "<ErrorNotice title={w.errorTitle} message={error instanceof Error ? error.message : undefined} hint={w.routeErrorNextStep} />",
-  );
-  expect(root).toContain(
-    '<ErrorNotice kind="denied" title={w.notAllowedTitle} message={error instanceof Error ? error.message : undefined} />',
+  expect(root).toContain("errorComponent: ({ error }) => <ErrorNotice {...routeError(error)} />");
+  const access: string = "../templates/src/kit/access.ts";
+  const words: string = "../templates/src/kit/words.ts";
+  const { routeError, AccessDenied } = await import(access);
+  const { w } = await import(words);
+  const unknown = 'Unexpected {"field":"internalColumn"}';
+  expect(routeError(new Error(unknown))).toEqual({
+    title: w.errorTitle,
+    hint: w.routeErrorNextStep,
+  });
+  expect(routeError(new AccessDenied(true, unknown))).toEqual({
+    kind: "denied",
+    title: w.notAllowedTitle,
+    message: w.notAllowed,
+  });
+  expect(routeError(new AccessDenied(false)).message).toBe(w.signInFirst);
+  expect(routeError(new AccessDenied(true, w.confirmAddressFirst)).message).toBe(
+    w.confirmAddressFirst,
   );
   expect(root).toContain(
     '<ErrorNotice kind="not-found" title={w.notFound} message={w.notFoundNote} />',
   );
-  expect(root?.match(/hint=\{w\.routeErrorNextStep\}/g)).toHaveLength(1);
 });
 
 describe.each(Object.entries(examples))("%s", (path, text) => {

@@ -13771,7 +13771,7 @@ import { postingData } from "./generated/posting.server";
 
 test("a key adding a posting names its poster, or is told to", async () => {
   const key = { id: "key:1", name: "A key", email: "", role: "admin" };
-  await expect(postingData.create(key, { title: "By a key" } as never)).rejects.toThrow("A key owns nothing: name the poster");
+  await expect(postingData.create(key, { title: "By a key" } as never)).rejects.toThrow("An API key cannot own a record. Fill in “poster” to name the owner.");
   db.insert(user).values({ id: "poster-1", name: "Poster", email: "poster@example.com", role: "admin" }).run();
   const made = await postingData.create(key, { title: "By a key, named", posterId: "poster-1" } as never);
   expect(made.posterId).toBe("poster-1");
