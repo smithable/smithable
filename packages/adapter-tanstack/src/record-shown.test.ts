@@ -131,3 +131,34 @@ test.each([
   expect(offered("rent")).toEqual(["Groceries", "Rent"]);
   expect(offered("")).toEqual(["Groceries", "Rent"]);
 });
+
+test("a time the change to summer time skips is saved as another, and the field says which", async () => {
+  const { FieldInput } = await kit("FieldInput.tsx");
+  const says = (value: string, timeZone = "Europe/Mariehamn") => {
+    const drawn = FieldInput?.({
+      field: { name: "at", label: "At", kind: "datetime" },
+      id: "at",
+      value,
+      invalid: false,
+      timeZone,
+      onChange: vi.fn(),
+    }) as Element;
+    const input = all(drawn).find((e) => e.type === "input");
+    const note = all(drawn).find((e) => e.props.id === "at-skipped");
+    expect(input?.props["aria-describedby"]).toBe(note && "at-skipped");
+    return text(note);
+  };
+  expect(says("2027-03-28T03:30")).toBe(
+    "The clocks go forward then, so there is no such time: 28 Mar 2027, 04:30 is saved.",
+  );
+  // Each side of it, a time that comes twice, another zone, and a year still being typed.
+  for (const at of [
+    "2027-03-28T02:59",
+    "2027-03-28T04:00",
+    "2027-10-31T03:30",
+    "0202-03-28T03:30",
+    "",
+  ])
+    expect(says(at), at).toBe("");
+  expect(says("2027-03-28T03:30", "UTC")).toBe("");
+});

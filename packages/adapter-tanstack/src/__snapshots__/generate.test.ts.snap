@@ -8347,9 +8347,9 @@ function checkFiles<V extends Partial<NoteSettable>>(viewer: Viewer | null, valu
   };
 }
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<NoteSettable>): void {
-  if (values.projectId != null && !projectData.canRead(viewer, values.projectId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<NoteSettable>, before?: typeof schema.notes.$inferSelect): void {
+  if (values.projectId != null && values.projectId !== before?.projectId && !projectData.canRead(viewer, values.projectId))
     throw new AccessDenied(viewer !== null);
 }
 
@@ -8404,7 +8404,7 @@ export const noteData = {
    */
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<NoteSettable>, before: typeof schema.notes.$inferSelect): Partial<NoteSettable> {
     const updated = checkFiles(viewer, given, before);
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
 
     valueGiven(updated, REQUIRED, before);
     return updated;
@@ -10052,9 +10052,9 @@ function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown
 const BY: string[] = ["project","status","dueDate","assignee"];
 
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<TaskSettable>): void {
-  if (values.projectId != null && !projectData.canRead(viewer, values.projectId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<TaskSettable>, before?: typeof schema.tasks.$inferSelect): void {
+  if (values.projectId != null && values.projectId !== before?.projectId && !projectData.canRead(viewer, values.projectId))
     throw new AccessDenied(viewer !== null);
 }
 
@@ -10103,7 +10103,7 @@ export const taskData = {
    */
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<TaskSettable>, before: typeof schema.tasks.$inferSelect): Partial<TaskSettable> {
     const updated = given;
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
 
     valueGiven(updated, REQUIRED, before);
     return updated;
@@ -10550,7 +10550,7 @@ export const taskData = {
   },
 
   /**
-   * The people its User fields can hold (an assignee), for a viewer who may change everyone's
+   * The people its User fields can hold, for a viewer who may change everyone's
    * tasks and whose address is proven; null for anyone else, who gets no names (T3261).
    */
   people(viewer: Viewer | null) {
@@ -15154,7 +15154,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/note.import.server.ts": "5540e4c1 generated",
   "src/generated/note.import.ts": "3e2b3aba generated",
   "src/generated/note.schema.ts": "258a040e generated",
-  "src/generated/note.server.ts": "a541ef75 generated",
+  "src/generated/note.server.ts": "c2269170 generated",
   "src/generated/note.ts": "a6a43669 generated",
   "src/generated/pages.ts": "3984a4bc generated",
   "src/generated/project.import.server.ts": "50723178 generated",
@@ -15166,7 +15166,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/task.import.server.ts": "bb24e601 generated",
   "src/generated/task.import.ts": "ddfa3fd1 generated",
   "src/generated/task.schema.ts": "777642e1 generated",
-  "src/generated/task.server.ts": "08a8d455 generated",
+  "src/generated/task.server.ts": "f77c3720 generated",
   "src/generated/task.ts": "5adbbbe4 generated",
   "src/generated/uploads.ts": "359ac00d generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
@@ -15188,13 +15188,13 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/Combobox.tsx": "e0819eef kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c34f965d kit",
-  "src/kit/FieldInput.tsx": "0a488be2 kit",
+  "src/kit/FieldInput.tsx": "d2e02dde kit",
   "src/kit/FileInput.tsx": "396ef28e kit",
   "src/kit/ImportDialog.tsx": "39e84f0e kit",
   "src/kit/InlineRows.tsx": "c1f874ee kit",
   "src/kit/Inspector.tsx": "7dc8e92d kit",
   "src/kit/Keys.tsx": "e5579ec3 kit",
-  "src/kit/ModelForm.tsx": "d5b42930 kit",
+  "src/kit/ModelForm.tsx": "05e0a5d6 kit",
   "src/kit/ModelTable.tsx": "8e6a1774 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
@@ -15267,7 +15267,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e16480c6 kit",
+  "src/kit/words/en.ts": "25d15cc1 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "9b4d94be generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -16583,8 +16583,8 @@ describe("Appointment takes its barber's time", () => {
     const barberId = insertBarber(viewer.id).id;
     const { startsAt } = await appointmentData.create(viewer, { ...appointmentValues(viewer.id), barberId });
     const hours = (n: number) => new Date(startsAt.getTime() + n * 3_600_000);
-    expect(appointmentData.bookedUnder(barberId, hours(-1), hours(1))).toBe(1);
-    expect(appointmentData.bookedUnder(barberId, hours(1), hours(2))).toBe(0);
+    expect(appointmentData.bookedUnder(viewer, barberId, hours(-1), hours(1))).toBe(1);
+    expect(appointmentData.bookedUnder(viewer, barberId, hours(1), hours(2))).toBe(0);
   });
 });
 
@@ -17311,11 +17311,11 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<AppointmentSettable>): void {
-  if (values.serviceId != null && !serviceData.canRead(viewer, values.serviceId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<AppointmentSettable>, before?: typeof schema.appointments.$inferSelect): void {
+  if (values.serviceId != null && values.serviceId !== before?.serviceId && !serviceData.canRead(viewer, values.serviceId))
     throw new AccessDenied(viewer !== null);
-  if (values.barberId != null && !barberData.canRead(viewer, values.barberId))
+  if (values.barberId != null && values.barberId !== before?.barberId && !barberData.canRead(viewer, values.barberId))
     throw new AccessDenied(viewer !== null);
 }
 
@@ -17377,7 +17377,7 @@ export const appointmentData = {
       ];
       if (!holdsTime(after) || JSON.stringify(held(after)) !== JSON.stringify(held(before))) throw new Conflict("change-closed");
     }
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
 
     // A change that moves the time it takes (or takes time again) is checked like a new one.
     const moving: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
@@ -17496,8 +17496,9 @@ export const appointmentData = {
     return { date: input.date, times: [] };
   },
 
-  /** How many bookings of a barber lie in a time away, for its form to say before it is saved. */
-  bookedUnder(resource: number, from: Date, until: Date): number {
+  /** How many bookings of a barber lie in a time away, for its form to say before it is saved: none of one the viewer may not read. */
+  bookedUnder(viewer: Viewer | null, resource: number, from: Date, until: Date): number {
+    if (!barberData.canRead(viewer, resource)) return 0;
     // A booking lasts a day at most, so one from the day before may still reach into it.
     return takenOf(db, resource, new Date(from.getTime() - 86_400_000), until).filter((t) => !t.away && t.until > from.getTime()).length;
   },
@@ -20218,9 +20219,9 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<TimeOffSettable>): void {
-  if (values.barberId != null && !barberData.canRead(viewer, values.barberId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<TimeOffSettable>, before?: typeof schema.timeOffs.$inferSelect): void {
+  if (values.barberId != null && values.barberId !== before?.barberId && !barberData.canRead(viewer, values.barberId))
     throw new AccessDenied(viewer !== null);
 }
 
@@ -20273,7 +20274,7 @@ export const timeOffData = {
    */
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<TimeOffSettable>, before: typeof schema.timeOffs.$inferSelect): Partial<TimeOffSettable> {
     const updated = given;
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
 
     {
       const [from, until] = [updated.from ?? before.from, updated.until ?? before.until];
@@ -20578,7 +20579,7 @@ export const timeOffBooked = createServerFn()
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!allows(timeOffAccess.create, viewer) && !allows(timeOffAccess.write, viewer)) return 0;
-    return appointmentData.bookedUnder(data.resource, data.from, data.until);
+    return appointmentData.bookedUnder(viewer, data.resource, data.from, data.until);
   });
 
 export const timeOffUi: RecordUi<TimeOffRow> = {
@@ -24325,7 +24326,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/db/index.ts": "5d7dbd46 kit",
   "src/db/schema.ts": "f39ae818 generated",
   "src/db/seed.ts": "aeda6345 generated",
-  "src/generated/access.test.ts": "5ddce13b generated",
+  "src/generated/access.test.ts": "de811753 generated",
   "src/generated/actions/cancel.server.ts": "84050df5 generated",
   "src/generated/actions/cancel.ts": "8d8449b3 generated",
   "src/generated/actions/confirm.server.ts": "ed86a3c1 generated",
@@ -24336,7 +24337,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/appointment.import.server.ts": "1abcc278 generated",
   "src/generated/appointment.import.ts": "f0eeac85 generated",
   "src/generated/appointment.schema.ts": "bf958be1 generated",
-  "src/generated/appointment.server.ts": "5fed355f generated",
+  "src/generated/appointment.server.ts": "74d47058 generated",
   "src/generated/appointment.ts": "93faaeb5 generated",
   "src/generated/barber.import.server.ts": "81979e64 generated",
   "src/generated/barber.import.ts": "01285ddc generated",
@@ -24360,8 +24361,8 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/time-off.import.server.ts": "c86689c0 generated",
   "src/generated/time-off.import.ts": "48ac1dd9 generated",
   "src/generated/time-off.schema.ts": "3c90c7ca generated",
-  "src/generated/time-off.server.ts": "c90f7124 generated",
-  "src/generated/time-off.ts": "1d21d63d generated",
+  "src/generated/time-off.server.ts": "83f6a193 generated",
+  "src/generated/time-off.ts": "cab5666b generated",
   "src/generated/uploads.ts": "c804f71f generated",
   "src/generated/use/appointment.server.ts": "856f8a55 generated",
   "src/generated/use/barber.server.ts": "f68436c8 generated",
@@ -24369,7 +24370,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/use/service.server.ts": "142b4479 generated",
   "src/generated/use/time-off.server.ts": "4958c749 generated",
   "src/generated/use/together.server.ts": "ed353d31 generated",
-  "src/kit/ActionButton.tsx": "bde5dde2 kit",
+  "src/kit/ActionButton.tsx": "2597d611 kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
@@ -24380,7 +24381,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/Combobox.tsx": "e0819eef kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c34f965d kit",
-  "src/kit/FieldInput.tsx": "0a488be2 kit",
+  "src/kit/FieldInput.tsx": "d2e02dde kit",
   "src/kit/FileInput.tsx": "396ef28e kit",
   "src/kit/Filters.tsx": "632dc46b kit",
   "src/kit/ImportDialog.tsx": "39e84f0e kit",
@@ -24388,7 +24389,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/Landing.tsx": "220febd8 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
-  "src/kit/ModelForm.tsx": "d5b42930 kit",
+  "src/kit/ModelForm.tsx": "05e0a5d6 kit",
   "src/kit/ModelTable.tsx": "8e6a1774 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
@@ -24456,7 +24457,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e16480c6 kit",
+  "src/kit/words/en.ts": "25d15cc1 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "5ed656f4 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -25744,6 +25745,15 @@ describe("Booking", () => {
       deleteOthers: false,
       deleteOwn: false,
     });
+  });
+
+  test("only who may change everyone's bookings is given the people's names", () => {
+    expect(bookingData.people(signedIn("admin"))?.map((p) => p.value)).toContain(stranger.id);
+    expect(bookingData.people({ ...signedIn("admin"), proven: false })).toBeNull();
+    expect(bookingData.people(signedIn("staff"))?.map((p) => p.value)).toContain(stranger.id);
+    expect(bookingData.people({ ...signedIn("staff"), proven: false })).toBeNull();
+    expect(bookingData.people(signedIn("member"))).toBeNull();
+    expect(bookingData.people(null)).toBeNull();
   });
 
   test("a capacity: at most 1 per session, and the number cannot go below what is taken", async () => {
@@ -27700,6 +27710,7 @@ import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { now } from "#/kit/now";
+import { userChoices } from "./user-choices.server";
 import { afterChange, afterDelete } from "./hooks";
 import { sessionData } from "./session.server";
 import { classTypeData } from "./class-type.server";
@@ -27762,9 +27773,9 @@ function ownerFor(viewer: Viewer | null, given: string | null | undefined): stri
   return personOf(viewer);
 }
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<BookingSettable>): void {
-  if (values.sessionId != null && !sessionData.canRead(viewer, values.sessionId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<BookingSettable>, before?: typeof schema.bookings.$inferSelect): void {
+  if (values.sessionId != null && values.sessionId !== before?.sessionId && !sessionData.canRead(viewer, values.sessionId))
     throw new AccessDenied(viewer !== null);
 }
 
@@ -27824,7 +27835,7 @@ export const bookingData = {
    */
   checkUpdate(tx: Tx, viewer: Viewer | null, id: number, given: Partial<BookingSettable>, before: typeof schema.bookings.$inferSelect, granted: boolean): Partial<BookingSettable> {
     const updated = given;
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
     const values = updated;
       {
         const counted = (_r: Record<string, unknown>) => true;
@@ -28121,9 +28132,10 @@ export const bookingData = {
     return { taken, max: (db.select({ n: schema.sessions.capacity }).from(schema.sessions).where(eq(schema.sessions.id, sessionId)).get()?.n ?? 0), closesAt: (() => { const at = db.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, sessionId)).get()?.t; return at ? new Date(at.getTime() - 0) : undefined; })(), cancelUntilAt: (() => { const at = db.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, sessionId)).get()?.t; return at ? new Date(at.getTime() - 0) : undefined; })() };
   },
 
-  /** The viewer's own booking for a session, if they have one. */
-  mine(viewer: Viewer, sessionId: number): number | undefined {
-    return db.select({ id: schema.bookings.id }).from(schema.bookings).where(and(eq(schema.bookings.sessionId, sessionId), eq(schema.bookings.attendeeId, viewer.id))).get()?.id;
+  /** The viewer's own bookings for a session, the first made first, each with what tells it from the others. */
+  async ownFor(viewer: Viewer, sessionId: number): Promise<{ id: number; name: string }[]> {
+    const rows = await db.query.bookings.findMany({ where: and(eq(schema.bookings.sessionId, sessionId), eq(schema.bookings.attendeeId, viewer.id)), with: { session: { columns: { id: true, startsAt: true }, with: { classType: { columns: { id: true, name: true } } } }, attendee: { columns: { id: true, name: true } } } });
+    return bookingData.shownRefs(viewer, rows).sort((a, b) => a.id - b.id).map((row) => ({ id: row.id, name: bookingName(row) }));
   },
 
   async get(viewer: Viewer | null, id: number) {
@@ -28317,6 +28329,14 @@ export const bookingData = {
     }
     return { deleted: rows.length, skipped: new Set(ids).size - rows.length };
   },
+
+  /**
+   * The people its User fields can hold, for a viewer who may change everyone's
+   * bookings and whose address is proven; null for anyone else, who gets no names (T3261).
+   */
+  people(viewer: Viewer | null) {
+    return allows(bookingAccess.write, viewer) && !!(viewer?.system || viewer?.proven) ? userChoices() : null;
+  },
 };
 "
 `;
@@ -28445,6 +28465,7 @@ export const bookingPlaces = createServerFn()
   .handler(async ({ data: id }) => {
     const viewer = await currentViewer();
     if (!sessionData.canRead(viewer, id)) return null;
+    const own = viewer ? await bookingData.ownFor(viewer, id) : [];
     const { taken, max, closesAt, cancelUntilAt } = bookingData.places(id);
     return {
       left: Math.max(0, max - taken),
@@ -28452,7 +28473,9 @@ export const bookingPlaces = createServerFn()
       // The deadlines (docs/design/booking.md §6), for the block's words; null without one.
       closesAt: closesAt?.toISOString() ?? null,
       cancelUntilAt: cancelUntilAt?.toISOString() ?? null,
-      mine: viewer ? bookingData.mine(viewer, id) : undefined,
+      own,
+      // The first of them, for an app's own copy of the block from before it had them all.
+      mine: own[0]?.id,
       canBook: allows(bookingAccess.create, viewer),
       signedIn: viewer !== null,
     };
@@ -33439,11 +33462,11 @@ function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown
 const BY: string[] = ["classType","instructor","startsAt"];
 
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<SessionSettable>): void {
-  if (values.classTypeId != null && !classTypeData.canRead(viewer, values.classTypeId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<SessionSettable>, before?: typeof schema.sessions.$inferSelect): void {
+  if (values.classTypeId != null && values.classTypeId !== before?.classTypeId && !classTypeData.canRead(viewer, values.classTypeId))
     throw new AccessDenied(viewer !== null);
-  if (values.instructorId != null && !instructorData.canRead(viewer, values.instructorId))
+  if (values.instructorId != null && values.instructorId !== before?.instructorId && !instructorData.canRead(viewer, values.instructorId))
     throw new AccessDenied(viewer !== null);
 }
 
@@ -33497,7 +33520,7 @@ export const sessionData = {
    */
   checkUpdate(tx: Tx, viewer: Viewer | null, id: number, given: Partial<SessionSettable>, before: typeof schema.sessions.$inferSelect): Partial<SessionSettable> {
     const updated = given;
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
     const values = updated;
     if (values.capacity != null) {
       const booked = tx.select({ n: count() }).from(schema.bookings).where(and(eq(schema.bookings.sessionId, id))).get()?.n ?? 0;
@@ -34432,17 +34455,21 @@ export async function tick(now = clockNow()): Promise<void> {
 
 /**
  * Runs one timer as if its time had come (\`smithable timers run\`): a record timer for what fell
- * due in the day before \`now\`, a clock timer once, keyed by \`now\`'s minute.
+ * due in the day before \`now\`, a clock timer once, keyed by \`now\`'s minute. Returns how many of
+ * its runs failed, each said in the log.
  */
-export async function runTimer(name: string, now = clockNow()): Promise<void> {
+export async function runTimer(name: string, now = clockNow()): Promise<number> {
+  const began = new Date();
   const record = RECORD_TIMERS[name];
-  if (record) {
-    await record(now, now.getTime() - DAY, now.getTime() - DAY);
-    return;
-  }
   const clock = CLOCK_TIMERS[name];
-  if (!clock) throw new Error(\`There is no timer \${name}.\`);
-  await clock.run(wallTime(now, app.timeZone));
+  if (record) await record(now, now.getTime() - DAY, now.getTime() - DAY);
+  else if (clock) await clock.run(wallTime(now, app.timeZone));
+  else throw new Error(\`There is no timer \${name}.\`);
+  return db
+    .select({ id: runs.id })
+    .from(runs)
+    .where(and(eq(runs.timer, name), inArray(runs.outcome, ["failed", "given up"]), gte(runs.ranAt, began)))
+    .all().length;
 }
 
 // Every minute in production, from a second past the minute.
@@ -41516,7 +41543,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/db/index.ts": "5d7dbd46 kit",
   "src/db/schema.ts": "ee00e875 generated",
   "src/db/seed.ts": "64b9d0a4 generated",
-  "src/generated/access.test.ts": "48fcd49a generated",
+  "src/generated/access.test.ts": "77a582da generated",
   "src/generated/actions/publish.server.ts": "921f0c4a generated",
   "src/generated/actions/publish.ts": "21bb5fc0 generated",
   "src/generated/activity.server.ts": "953789a3 generated",
@@ -41526,8 +41553,8 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/booking.import.ts": "14147db7 generated",
   "src/generated/booking.name.ts": "aba5786c generated",
   "src/generated/booking.schema.ts": "de61c042 generated",
-  "src/generated/booking.server.ts": "e62d5a81 generated",
-  "src/generated/booking.ts": "e2b54907 generated",
+  "src/generated/booking.server.ts": "91256d20 generated",
+  "src/generated/booking.ts": "03f23317 generated",
   "src/generated/class-type.import.server.ts": "009fb685 generated",
   "src/generated/class-type.import.ts": "8b49796f generated",
   "src/generated/class-type.schema.ts": "c737b98d generated",
@@ -41564,10 +41591,10 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/session.import.ts": "32d6ec90 generated",
   "src/generated/session.name.ts": "81a9b22f generated",
   "src/generated/session.schema.ts": "ea859e10 generated",
-  "src/generated/session.server.ts": "c5187531 generated",
+  "src/generated/session.server.ts": "9623ec33 generated",
   "src/generated/session.ts": "d4fd9c8a generated",
   "src/generated/site.ts": "8c9e5581 generated",
-  "src/generated/timers.server.ts": "2cc48da4 generated",
+  "src/generated/timers.server.ts": "6e638e74 generated",
   "src/generated/timers.test.ts": "8ca4c71c generated",
   "src/generated/uploads.ts": "91fca544 generated",
   "src/generated/use/booking.server.ts": "3da2c741 generated",
@@ -41579,7 +41606,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/use/session.server.ts": "0f1c095b generated",
   "src/generated/use/together.server.ts": "291624d7 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/kit/ActionButton.tsx": "bde5dde2 kit",
+  "src/kit/ActionButton.tsx": "2597d611 kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
@@ -41594,7 +41621,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/Combobox.tsx": "e0819eef kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c34f965d kit",
-  "src/kit/FieldInput.tsx": "0a488be2 kit",
+  "src/kit/FieldInput.tsx": "d2e02dde kit",
   "src/kit/FileInput.tsx": "396ef28e kit",
   "src/kit/Filters.tsx": "632dc46b kit",
   "src/kit/ImportDialog.tsx": "39e84f0e kit",
@@ -41605,14 +41632,14 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/Live.tsx": "3c1f05f2 kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
-  "src/kit/ModelForm.tsx": "d5b42930 kit",
+  "src/kit/ModelForm.tsx": "05e0a5d6 kit",
   "src/kit/ModelTable.tsx": "8e6a1774 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
   "src/kit/PictureDialog.tsx": "01b520d3 kit",
   "src/kit/PictureInput.tsx": "26fb43d3 kit",
   "src/kit/RecordSummary.tsx": "3fee5945 kit",
-  "src/kit/Reserve.tsx": "44b1a379 kit",
+  "src/kit/Reserve.tsx": "666c8d4a kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
   "src/kit/SelectionBar.tsx": "f266e367 kit",
   "src/kit/SignIn.tsx": "c3aa9fec kit",
@@ -41685,7 +41712,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e16480c6 kit",
+  "src/kit/words/en.ts": "25d15cc1 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "72496fa8 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -44638,9 +44665,9 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<EnquirySettable>): void {
-  if (values.projectId != null && !projectData.canRead(viewer, values.projectId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<EnquirySettable>, before?: typeof schema.enquiries.$inferSelect): void {
+  if (values.projectId != null && values.projectId !== before?.projectId && !projectData.canRead(viewer, values.projectId))
     throw new AccessDenied(viewer !== null);
 }
 
@@ -44689,7 +44716,7 @@ export const enquiryData = {
    */
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<EnquirySettable>, before: typeof schema.enquiries.$inferSelect): Partial<EnquirySettable> {
     const updated = given;
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
 
     valueGiven(updated, REQUIRED, before);
     return updated;
@@ -45577,9 +45604,9 @@ function checkFiles<V extends Partial<ProjectSettable>>(viewer: Viewer | null, v
   };
 }
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<ProjectSettable>): void {
-  if (values.serviceId != null && !serviceData.canRead(viewer, values.serviceId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<ProjectSettable>, before?: typeof schema.projects.$inferSelect): void {
+  if (values.serviceId != null && values.serviceId !== before?.serviceId && !serviceData.canRead(viewer, values.serviceId))
     throw new AccessDenied(viewer !== null);
 }
 
@@ -45634,7 +45661,7 @@ export const projectData = {
    */
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<ProjectSettable>, before: typeof schema.projects.$inferSelect): Partial<ProjectSettable> {
     const updated = checkFiles(viewer, given, before);
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
 
     valueGiven(updated, REQUIRED, before);
     return updated;
@@ -51093,7 +51120,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/enquiry.import.server.ts": "f4ca0948 generated",
   "src/generated/enquiry.import.ts": "f07dd5b3 generated",
   "src/generated/enquiry.schema.ts": "0fcaedbc generated",
-  "src/generated/enquiry.server.ts": "0f3702dd generated",
+  "src/generated/enquiry.server.ts": "4db09c92 generated",
   "src/generated/enquiry.ts": "28aa774a generated",
   "src/generated/hooks.ts": "26144930 generated",
   "src/generated/icons.png.ts": "2649cb6c generated",
@@ -51102,7 +51129,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/project.import.server.ts": "8b54e651 generated",
   "src/generated/project.import.ts": "11d441f5 generated",
   "src/generated/project.schema.ts": "8d736d38 generated",
-  "src/generated/project.server.ts": "6f746b9d generated",
+  "src/generated/project.server.ts": "a3b514e3 generated",
   "src/generated/project.ts": "8098d352 generated",
   "src/generated/roles.ts": "2040923c generated",
   "src/generated/sees-all.ts": "c557e7dd generated",
@@ -51120,7 +51147,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/use/together.server.ts": "a57401cf generated",
   "src/generated/users.server.ts": "09e22f26 generated",
   "src/generated/users.test.ts": "ff856b96 generated",
-  "src/kit/ActionButton.tsx": "bde5dde2 kit",
+  "src/kit/ActionButton.tsx": "2597d611 kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
@@ -51132,14 +51159,14 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/ContactOwner.tsx": "70553bab kit",
   "src/kit/Dashboard.tsx": "6ce480a4 kit",
-  "src/kit/FieldInput.tsx": "0a488be2 kit",
+  "src/kit/FieldInput.tsx": "d2e02dde kit",
   "src/kit/FileInput.tsx": "396ef28e kit",
   "src/kit/Filters.tsx": "632dc46b kit",
   "src/kit/ImportDialog.tsx": "39e84f0e kit",
   "src/kit/InlineRows.tsx": "c1f874ee kit",
   "src/kit/Landing.tsx": "220febd8 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
-  "src/kit/ModelForm.tsx": "d5b42930 kit",
+  "src/kit/ModelForm.tsx": "05e0a5d6 kit",
   "src/kit/ModelTable.tsx": "8e6a1774 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
@@ -51208,7 +51235,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e16480c6 kit",
+  "src/kit/words/en.ts": "25d15cc1 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f5223564 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -57710,7 +57737,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/use/together.server.ts": "43ab12b6 generated",
   "src/generated/users.server.ts": "d0f6411a generated",
   "src/generated/users.test.ts": "1617b3ba generated",
-  "src/kit/ActionButton.tsx": "bde5dde2 kit",
+  "src/kit/ActionButton.tsx": "2597d611 kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
@@ -57720,14 +57747,14 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/Combobox.tsx": "e0819eef kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c34f965d kit",
-  "src/kit/FieldInput.tsx": "0a488be2 kit",
+  "src/kit/FieldInput.tsx": "d2e02dde kit",
   "src/kit/FileInput.tsx": "396ef28e kit",
   "src/kit/Filters.tsx": "632dc46b kit",
   "src/kit/ImportDialog.tsx": "39e84f0e kit",
   "src/kit/InlineRows.tsx": "c1f874ee kit",
   "src/kit/Landing.tsx": "220febd8 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
-  "src/kit/ModelForm.tsx": "d5b42930 kit",
+  "src/kit/ModelForm.tsx": "05e0a5d6 kit",
   "src/kit/ModelTable.tsx": "8e6a1774 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
@@ -57789,7 +57816,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e16480c6 kit",
+  "src/kit/words/en.ts": "25d15cc1 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "c893d5b5 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -58534,6 +58561,14 @@ describe("Customer", () => {
       deleteOthers: false,
       deleteOwn: false,
     });
+  });
+
+  test("only who may change everyone's customers is given the people's names", () => {
+    expect(customerData.people(signedIn("admin"))?.map((p) => p.value)).toContain(stranger.id);
+    expect(customerData.people({ ...signedIn("admin"), proven: false })).toBeNull();
+    expect(customerData.people(signedIn("sales"))?.map((p) => p.value)).toContain(stranger.id);
+    expect(customerData.people({ ...signedIn("sales"), proven: false })).toBeNull();
+    expect(customerData.people(null)).toBeNull();
   });
 });
 
@@ -60341,6 +60376,7 @@ import { contains } from "#/kit/search";
 import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
+import { userChoices } from "./user-choices.server";
 import { afterChange, afterDelete } from "./hooks";
 import { orderAccess } from "./order.server";
 import { followUpAccess } from "./follow-up.server";
@@ -61222,6 +61258,14 @@ export const customerData = {
       .where(customerData.readable(viewer))
       .orderBy(asc(schema.customers.name))
       .all();
+  },
+
+  /**
+   * The people its User fields can hold, for a viewer who may change everyone's
+   * customers and whose address is proven; null for anyone else, who gets no names (T3261).
+   */
+  people(viewer: Viewer | null) {
+    return allows(customerAccess.write, viewer) && !!(viewer?.system || viewer?.proven) ? userChoices() : null;
   },
 };
 "
@@ -62154,9 +62198,9 @@ function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown
 const BY: string[] = ["customer","dueOn","done"];
 
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<FollowUpSettable>): void {
-  if (values.customerId != null && !customerData.canRead(viewer, values.customerId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<FollowUpSettable>, before?: typeof schema.followUps.$inferSelect): void {
+  if (values.customerId != null && values.customerId !== before?.customerId && !customerData.canRead(viewer, values.customerId))
     throw new AccessDenied(viewer !== null);
 }
 
@@ -62208,7 +62252,7 @@ export const followUpData = {
    */
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<FollowUpSettable>, before: typeof schema.followUps.$inferSelect): Partial<FollowUpSettable> {
     const updated = (Object.fromEntries(Object.entries(given).filter(([key]) => !["deletedAt","deletedBy","deletedWith"].includes(key))) as typeof given);
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
 
     valueGiven(updated, REQUIRED, before);
     return updated;
@@ -63460,9 +63504,9 @@ function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown
 const BY: string[] = ["customer","status","shippingMethod","placedAt"];
 
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<OrderSettable>): void {
-  if (values.customerId != null && !customerData.canRead(viewer, values.customerId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<OrderSettable>, before?: typeof schema.orders.$inferSelect): void {
+  if (values.customerId != null && values.customerId !== before?.customerId && !customerData.canRead(viewer, values.customerId))
     throw new AccessDenied(viewer !== null);
 }
 
@@ -63514,7 +63558,7 @@ export const orderData = {
    */
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<OrderSettable>, before: typeof schema.orders.$inferSelect): Partial<OrderSettable> {
     const updated = (Object.fromEntries(Object.entries(given).filter(([key]) => !["deletedAt","deletedBy","deletedWith"].includes(key))) as typeof given);
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
 
     valueGiven(updated, REQUIRED, before);
     return updated;
@@ -68696,7 +68740,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/db/index.ts": "5d7dbd46 kit",
   "src/db/schema.ts": "53da9b50 generated",
   "src/db/seed.ts": "e89f9b47 generated",
-  "src/generated/access.test.ts": "37db50a4 generated",
+  "src/generated/access.test.ts": "01f38674 generated",
   "src/generated/actions/merge-customers.server.ts": "dedbb075 generated",
   "src/generated/actions/merge-customers.ts": "68575f8a generated",
   "src/generated/actions/schedule-follow-ups.input.ts": "5ecb6336 generated",
@@ -68709,14 +68753,14 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/customer.import.server.ts": "205e9c05 generated",
   "src/generated/customer.import.ts": "14b32ff6 generated",
   "src/generated/customer.schema.ts": "e6ad7cbe generated",
-  "src/generated/customer.server.ts": "52d41b87 generated",
+  "src/generated/customer.server.ts": "0be85bc8 generated",
   "src/generated/customer.ts": "44483d3e generated",
   "src/generated/dev-door.server.ts": "2011c475 generated",
   "src/generated/follow-up.formulas.ts": "464cc51b generated",
   "src/generated/follow-up.import.server.ts": "2733d3b3 generated",
   "src/generated/follow-up.import.ts": "4e37c3a3 generated",
   "src/generated/follow-up.schema.ts": "385016c4 generated",
-  "src/generated/follow-up.server.ts": "7f24c69e generated",
+  "src/generated/follow-up.server.ts": "21867d57 generated",
   "src/generated/follow-up.ts": "ed1a8f23 generated",
   "src/generated/hooks.ts": "9838f33f generated",
   "src/generated/icons.png.ts": "862ea077 generated",
@@ -68726,7 +68770,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/order.import.server.ts": "b4f64f0e generated",
   "src/generated/order.import.ts": "3cda78a8 generated",
   "src/generated/order.schema.ts": "0a39b791 generated",
-  "src/generated/order.server.ts": "e0af4505 generated",
+  "src/generated/order.server.ts": "96c542aa generated",
   "src/generated/order.ts": "d675dabc generated",
   "src/generated/pages.ts": "93284445 generated",
   "src/generated/roles.ts": "1cc6979a generated",
@@ -68739,7 +68783,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/generated/users.server.ts": "75c33daf generated",
   "src/generated/users.test.ts": "ad189aa9 generated",
-  "src/kit/ActionButton.tsx": "bde5dde2 kit",
+  "src/kit/ActionButton.tsx": "2597d611 kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
@@ -68752,14 +68796,14 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/Dashboard.tsx": "6ce480a4 kit",
-  "src/kit/FieldInput.tsx": "0a488be2 kit",
+  "src/kit/FieldInput.tsx": "d2e02dde kit",
   "src/kit/Filters.tsx": "632dc46b kit",
   "src/kit/ImportDialog.tsx": "39e84f0e kit",
   "src/kit/InlineRows.tsx": "c1f874ee kit",
   "src/kit/Inspector.tsx": "7dc8e92d kit",
   "src/kit/Landing.tsx": "220febd8 kit",
   "src/kit/MergeDialog.tsx": "9d8210a3 kit",
-  "src/kit/ModelForm.tsx": "d5b42930 kit",
+  "src/kit/ModelForm.tsx": "05e0a5d6 kit",
   "src/kit/ModelTable.tsx": "8e6a1774 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
@@ -68832,7 +68876,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e16480c6 kit",
+  "src/kit/words/en.ts": "25d15cc1 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "a5f24452 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -69922,6 +69966,15 @@ describe("InvoiceLine", () => {
       deleteOwn: false,
     });
   });
+
+  test("a invoice line keeps a invoice its owner may not read, and is not given another", async () => {
+    const viewer = signedIn("member");
+    const kept = insertInvoice(stranger.id);
+    const other = insertInvoice(stranger.id);
+    const row = insertInvoiceLine(viewer.id, { invoiceId: kept.id });
+    expect((await invoiceLines.update(viewer, row.id, { invoiceId: kept.id })).invoiceId).toBe(kept.id);
+    await expect(invoiceLines.update(viewer, row.id, { invoiceId: other.id })).rejects.toThrow(AccessDenied);
+  });
 });
 
 describe("the sendInvoice action", () => {
@@ -70614,7 +70667,6 @@ import { app } from "#/generated/app";
 import { formatValue } from "#/kit/format";
 import type { RecordFieldUi } from "#/kit/model";
 import { invoiceUi } from "#/generated/invoice";
-import { clientUi } from "#/generated/client";
 import { clientData } from "#/generated/client.server";
 
 type Row = NonNullable<Awaited<ReturnType<typeof invoiceData.get>>>;
@@ -74202,9 +74254,6 @@ type Found = { id: number } & Record<string, unknown>;
 type Value = string | number | boolean | null | Date | Value[] | { [key: string]: Value };
 type Picked = { id: number } & { [key: string]: Value };
 
-const READ = { refused: "read" as const };
-const SETTINGS = { refused: "settings" as const };
-
 /** The named fields of a part, and nothing else. */
 function pick(row: Found, keys: string[]): Picked {
   return { id: row.id, ...Object.fromEntries(keys.map((k) => [k, (row[k] ?? null) as Value])) };
@@ -74223,7 +74272,7 @@ export function readInvoiceDocument(q: Pick<typeof db, "query">, viewer: Viewer 
   // Who it is for, by their own read rule.
   const toId = record.clientId;
   const to: Found | null = toId == null ? null : clientData.getIn(q, viewer, Number(toId));
-  if (toId != null && !to) return READ;
+  if (toId != null && !to) return { refused: "read" as const };
   // Each live line by its own read rule: one the person may not read refuses the document.
   const listed = q.query.invoices
     .findFirst({
@@ -74235,7 +74284,7 @@ export function readInvoiceDocument(q: Pick<typeof db, "query">, viewer: Viewer 
   const lines: Found[] = [];
   for (const line of listed?.lines ?? []) {
     const read = invoiceLineData.getIn(q, viewer, line.id);
-    if (!read) return READ;
+    if (!read) return { refused: "read" as const };
     lines.push(read);
   }
   // Who it is from: the business details on the settings page.
@@ -74256,17 +74305,17 @@ export function readInvoiceDocument(q: Pick<typeof db, "query">, viewer: Viewer 
               orderBy: (t, { asc }) => [asc(t.id)],
             })
             .sync();
-    if (!theirs) return SETTINGS;
+    if (!theirs) return { refused: "settings" as const };
     from = businessProfileData.getIn(q, viewer, theirs.id);
-    if (!from) return READ;
+    if (!from) return { refused: "read" as const };
   } else {
     try {
       from = businessProfileData.firstIn(q, viewer);
     } catch (error) {
-      if (error instanceof AccessDenied) return READ;
+      if (error instanceof AccessDenied) return { refused: "read" as const };
       throw error;
     }
-    if (!from) return SETTINGS;
+    if (!from) return { refused: "settings" as const };
   }
   const label = missing(record, [["netTotal", "Net total"], ["vatTotal", "Vat total"], ["total", "Total"]]) ?? lines.map((line) => missing(line, [["amount", "Amount"], ["vatAmount", "Vat amount"]])).find(Boolean);
   if (label) return { refused: "missing" as const, label };
@@ -74587,9 +74636,9 @@ function checkFiles<V extends Partial<InvoiceSettable>>(viewer: Viewer | null, v
   };
 }
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<InvoiceSettable>): void {
-  if (values.clientId != null && !clientData.canRead(viewer, values.clientId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<InvoiceSettable>, before?: typeof schema.invoices.$inferSelect): void {
+  if (values.clientId != null && values.clientId !== before?.clientId && !clientData.canRead(viewer, values.clientId))
     throw new AccessDenied(viewer !== null);
 }
 
@@ -74644,7 +74693,7 @@ export const invoiceData = {
    */
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<InvoiceSettable>, before: typeof schema.invoices.$inferSelect, what = "changed", frees: readonly string[] = []): Partial<InvoiceSettable> {
     const updated = checkFiles(viewer, given, before);
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
 
       if (before) {
         const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
@@ -75530,9 +75579,9 @@ function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown
 const BY: string[] = ["invoice"];
 
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<InvoiceLineSettable>): void {
-  if (values.invoiceId != null && !invoiceData.canRead(viewer, values.invoiceId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<InvoiceLineSettable>, before?: typeof schema.invoiceLines.$inferSelect): void {
+  if (values.invoiceId != null && values.invoiceId !== before?.invoiceId && !invoiceData.canRead(viewer, values.invoiceId))
     throw new AccessDenied(viewer !== null);
 }
 
@@ -75581,7 +75630,7 @@ export const invoiceLineData = {
    */
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<InvoiceLineSettable>, before: typeof schema.invoiceLines.$inferSelect): Partial<InvoiceLineSettable> {
     const updated = given;
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
 
     valueGiven(updated, REQUIRED, before);
     return updated;
@@ -76626,17 +76675,21 @@ export async function tick(now = clockNow()): Promise<void> {
 
 /**
  * Runs one timer as if its time had come (\`smithable timers run\`): a record timer for what fell
- * due in the day before \`now\`, a clock timer once, keyed by \`now\`'s minute.
+ * due in the day before \`now\`, a clock timer once, keyed by \`now\`'s minute. Returns how many of
+ * its runs failed, each said in the log.
  */
-export async function runTimer(name: string, now = clockNow()): Promise<void> {
+export async function runTimer(name: string, now = clockNow()): Promise<number> {
+  const began = new Date();
   const record = RECORD_TIMERS[name];
-  if (record) {
-    await record(now, now.getTime() - DAY, now.getTime() - DAY);
-    return;
-  }
   const clock = CLOCK_TIMERS[name];
-  if (!clock) throw new Error(\`There is no timer \${name}.\`);
-  await clock.run(wallTime(now, app.timeZone));
+  if (record) await record(now, now.getTime() - DAY, now.getTime() - DAY);
+  else if (clock) await clock.run(wallTime(now, app.timeZone));
+  else throw new Error(\`There is no timer \${name}.\`);
+  return db
+    .select({ id: runs.id })
+    .from(runs)
+    .where(and(eq(runs.timer, name), inArray(runs.outcome, ["failed", "given up"]), gte(runs.ranAt, began)))
+    .all().length;
 }
 
 // Every minute in production, from a second past the minute.
@@ -80261,14 +80314,14 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/db/index.ts": "5d7dbd46 kit",
   "src/db/schema.ts": "f2084aa0 generated",
   "src/db/seed.ts": "f2caa039 generated",
-  "src/generated/access.test.ts": "d65cdd4a generated",
+  "src/generated/access.test.ts": "8d978420 generated",
   "src/generated/actions/mark-overdue.server.ts": "f50317d2 generated",
   "src/generated/actions/mark-overdue.ts": "0a89cc21 generated",
   "src/generated/actions/mark-paid.server.ts": "0d3507ba generated",
   "src/generated/actions/mark-paid.ts": "9047ea54 generated",
   "src/generated/actions/mark-sent.server.ts": "f650d11f generated",
   "src/generated/actions/mark-sent.ts": "ca912866 generated",
-  "src/generated/actions/send-invoice.server.ts": "584dd369 generated",
+  "src/generated/actions/send-invoice.server.ts": "d5dcab9b generated",
   "src/generated/actions/send-invoice.ts": "2efd6b21 generated",
   "src/generated/activity.server.ts": "22c86b16 generated",
   "src/generated/app.ts": "74f19a10 generated",
@@ -80288,21 +80341,21 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/invoice-line.formulas.test.ts": "f67cb44c generated",
   "src/generated/invoice-line.formulas.ts": "9a593ba5 generated",
   "src/generated/invoice-line.schema.ts": "a1a621b7 generated",
-  "src/generated/invoice-line.server.ts": "7c779e94 generated",
+  "src/generated/invoice-line.server.ts": "1d2feac8 generated",
   "src/generated/invoice-line.ts": "0a5d8b73 generated",
-  "src/generated/invoice.document.server.ts": "8b530637 generated",
+  "src/generated/invoice.document.server.ts": "20f0578f generated",
   "src/generated/invoice.formulas.ts": "ac175676 generated",
   "src/generated/invoice.import.server.ts": "6b9f8ed3 generated",
   "src/generated/invoice.import.ts": "972b2177 generated",
   "src/generated/invoice.schema.ts": "ba34c143 generated",
-  "src/generated/invoice.server.ts": "88be78f9 generated",
+  "src/generated/invoice.server.ts": "2a8c106b generated",
   "src/generated/invoice.ts": "24cdbbdb generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "8a4f3007 generated",
   "src/generated/pages.ts": "97850e87 generated",
   "src/generated/roles.ts": "d284ad2a generated",
   "src/generated/site.ts": "97fb8041 generated",
-  "src/generated/timers.server.ts": "d6a8d2d7 generated",
+  "src/generated/timers.server.ts": "a0ec070b generated",
   "src/generated/timers.test.ts": "8ca4c71c generated",
   "src/generated/uploads.ts": "18d8ccdd generated",
   "src/generated/use/business-profile.server.ts": "e988ad95 generated",
@@ -80311,7 +80364,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/use/invoice-line.server.ts": "fa2149c0 generated",
   "src/generated/use/invoice.server.ts": "506447d7 generated",
   "src/generated/use/together.server.ts": "7af68b6e generated",
-  "src/kit/ActionButton.tsx": "bde5dde2 kit",
+  "src/kit/ActionButton.tsx": "2597d611 kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
@@ -80325,7 +80378,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/Dashboard.tsx": "6ce480a4 kit",
   "src/kit/Document.tsx": "697cd7bc kit",
-  "src/kit/FieldInput.tsx": "0a488be2 kit",
+  "src/kit/FieldInput.tsx": "d2e02dde kit",
   "src/kit/FileInput.tsx": "396ef28e kit",
   "src/kit/Filters.tsx": "632dc46b kit",
   "src/kit/ImportDialog.tsx": "39e84f0e kit",
@@ -80334,7 +80387,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/Landing.tsx": "220febd8 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
-  "src/kit/ModelForm.tsx": "d5b42930 kit",
+  "src/kit/ModelForm.tsx": "05e0a5d6 kit",
   "src/kit/ModelTable.tsx": "8e6a1774 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Onboarding.tsx": "b68216f0 kit",
@@ -80415,7 +80468,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e16480c6 kit",
+  "src/kit/words/en.ts": "25d15cc1 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "b135197f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -86900,11 +86953,11 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<OrderLineSettable>): void {
-  if (values.orderId != null && !orderData.canRead(viewer, values.orderId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<OrderLineSettable>, before?: typeof schema.orderLines.$inferSelect): void {
+  if (values.orderId != null && values.orderId !== before?.orderId && !orderData.canRead(viewer, values.orderId))
     throw new AccessDenied(viewer !== null);
-  if (values.dishId != null && !dishData.canRead(viewer, values.dishId))
+  if (values.dishId != null && values.dishId !== before?.dishId && !dishData.canRead(viewer, values.dishId))
     throw new AccessDenied(viewer !== null);
 }
 
@@ -86953,7 +87006,7 @@ export const orderLineData = {
    */
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<OrderLineSettable>, before: typeof schema.orderLines.$inferSelect): Partial<OrderLineSettable> {
     const updated = given;
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
 
     valueGiven(updated, REQUIRED, before);
     return updated;
@@ -93388,7 +93441,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/order-line.formulas.ts": "4cf8a58f generated",
   "src/generated/order-line.schema.ts": "2cf71e78 generated",
-  "src/generated/order-line.server.ts": "4899a688 generated",
+  "src/generated/order-line.server.ts": "ebc1c82e generated",
   "src/generated/order-line.ts": "b6bd3fd5 generated",
   "src/generated/order.formulas.ts": "53904802 generated",
   "src/generated/order.import.server.ts": "aaf4e686 generated",
@@ -93416,7 +93469,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/use/together.server.ts": "c7b1a180 generated",
   "src/generated/users.server.ts": "736356ba generated",
   "src/generated/users.test.ts": "b1630110 generated",
-  "src/kit/ActionButton.tsx": "bde5dde2 kit",
+  "src/kit/ActionButton.tsx": "2597d611 kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
@@ -93426,14 +93479,14 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/Combobox.tsx": "e0819eef kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c34f965d kit",
-  "src/kit/FieldInput.tsx": "0a488be2 kit",
+  "src/kit/FieldInput.tsx": "d2e02dde kit",
   "src/kit/FileInput.tsx": "396ef28e kit",
   "src/kit/Filters.tsx": "632dc46b kit",
   "src/kit/ImportDialog.tsx": "39e84f0e kit",
   "src/kit/InlineRows.tsx": "c1f874ee kit",
   "src/kit/Landing.tsx": "220febd8 kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
-  "src/kit/ModelForm.tsx": "d5b42930 kit",
+  "src/kit/ModelForm.tsx": "05e0a5d6 kit",
   "src/kit/ModelTable.tsx": "8e6a1774 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/OrderPage.tsx": "c6257340 kit",
@@ -93508,7 +93561,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e16480c6 kit",
+  "src/kit/words/en.ts": "25d15cc1 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "75666ed2 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -99507,7 +99560,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
   "src/generated/use/item.server.ts": "80bf1187 generated",
   "src/generated/use/together.server.ts": "17654a7e generated",
-  "src/kit/ActionButton.tsx": "bde5dde2 kit",
+  "src/kit/ActionButton.tsx": "2597d611 kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
@@ -99520,14 +99573,14 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/ContactOwner.tsx": "70553bab kit",
-  "src/kit/FieldInput.tsx": "0a488be2 kit",
+  "src/kit/FieldInput.tsx": "d2e02dde kit",
   "src/kit/FileInput.tsx": "396ef28e kit",
   "src/kit/Filters.tsx": "632dc46b kit",
   "src/kit/ImportDialog.tsx": "39e84f0e kit",
   "src/kit/InlineRows.tsx": "c1f874ee kit",
   "src/kit/Inspector.tsx": "7dc8e92d kit",
   "src/kit/Landing.tsx": "220febd8 kit",
-  "src/kit/ModelForm.tsx": "d5b42930 kit",
+  "src/kit/ModelForm.tsx": "05e0a5d6 kit",
   "src/kit/ModelTable.tsx": "8e6a1774 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
@@ -99604,7 +99657,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e16480c6 kit",
+  "src/kit/words/en.ts": "25d15cc1 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "f87d436f generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -102458,9 +102511,9 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<EnquirySettable>): void {
-  if (values.jobId != null && !jobData.canRead(viewer, values.jobId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<EnquirySettable>, before?: typeof schema.enquiries.$inferSelect): void {
+  if (values.jobId != null && values.jobId !== before?.jobId && !jobData.canRead(viewer, values.jobId))
     throw new AccessDenied(viewer !== null);
 }
 
@@ -102509,7 +102562,7 @@ export const enquiryData = {
    */
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<EnquirySettable>, before: typeof schema.enquiries.$inferSelect, what = "changed", frees: readonly string[] = []): Partial<EnquirySettable> {
     const updated = given;
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
 
       if (before) {
         const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
@@ -107845,7 +107898,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/enquiry.import.server.ts": "d8694334 generated",
   "src/generated/enquiry.import.ts": "f07dd5b3 generated",
   "src/generated/enquiry.schema.ts": "6f9d158b generated",
-  "src/generated/enquiry.server.ts": "38c71919 generated",
+  "src/generated/enquiry.server.ts": "b5807682 generated",
   "src/generated/enquiry.ts": "a32778aa generated",
   "src/generated/hooks.ts": "bc42fa22 generated",
   "src/generated/icons.png.ts": "bffd6657 generated",
@@ -107866,7 +107919,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/use/together.server.ts": "755d886f generated",
   "src/generated/users.server.ts": "270f9e2c generated",
   "src/generated/users.test.ts": "2f8230c6 generated",
-  "src/kit/ActionButton.tsx": "bde5dde2 kit",
+  "src/kit/ActionButton.tsx": "2597d611 kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
@@ -107878,7 +107931,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/ContactOwner.tsx": "70553bab kit",
   "src/kit/Dashboard.tsx": "6ce480a4 kit",
-  "src/kit/FieldInput.tsx": "0a488be2 kit",
+  "src/kit/FieldInput.tsx": "d2e02dde kit",
   "src/kit/FileInput.tsx": "396ef28e kit",
   "src/kit/Filters.tsx": "632dc46b kit",
   "src/kit/ImportDialog.tsx": "39e84f0e kit",
@@ -107886,7 +107939,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/Landing.tsx": "220febd8 kit",
   "src/kit/LegalPage.tsx": "fdc0232b kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
-  "src/kit/ModelForm.tsx": "d5b42930 kit",
+  "src/kit/ModelForm.tsx": "05e0a5d6 kit",
   "src/kit/ModelTable.tsx": "8e6a1774 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
@@ -107958,7 +108011,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/uploads.ts": "9e4da095 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e16480c6 kit",
+  "src/kit/words/en.ts": "25d15cc1 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "99098064 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -109321,11 +109374,11 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/Combobox.tsx": "e0819eef kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c34f965d kit",
-  "src/kit/FieldInput.tsx": "0a488be2 kit",
+  "src/kit/FieldInput.tsx": "d2e02dde kit",
   "src/kit/ImportDialog.tsx": "39e84f0e kit",
   "src/kit/InlineRows.tsx": "c1f874ee kit",
   "src/kit/Landing.tsx": "220febd8 kit",
-  "src/kit/ModelForm.tsx": "d5b42930 kit",
+  "src/kit/ModelForm.tsx": "05e0a5d6 kit",
   "src/kit/ModelTable.tsx": "8e6a1774 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
@@ -109378,7 +109431,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e16480c6 kit",
+  "src/kit/words/en.ts": "25d15cc1 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "481d8250 generated",
@@ -114080,7 +114133,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
   "src/generated/use/item.server.ts": "194959f7 generated",
   "src/generated/use/together.server.ts": "17654a7e generated",
-  "src/kit/ActionButton.tsx": "bde5dde2 kit",
+  "src/kit/ActionButton.tsx": "2597d611 kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
@@ -114092,14 +114145,14 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/Combobox.tsx": "e0819eef kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c34f965d kit",
-  "src/kit/FieldInput.tsx": "0a488be2 kit",
+  "src/kit/FieldInput.tsx": "d2e02dde kit",
   "src/kit/FileInput.tsx": "396ef28e kit",
   "src/kit/Filters.tsx": "632dc46b kit",
   "src/kit/ImportDialog.tsx": "39e84f0e kit",
   "src/kit/InlineRows.tsx": "c1f874ee kit",
   "src/kit/Inspector.tsx": "7dc8e92d kit",
   "src/kit/Landing.tsx": "220febd8 kit",
-  "src/kit/ModelForm.tsx": "d5b42930 kit",
+  "src/kit/ModelForm.tsx": "05e0a5d6 kit",
   "src/kit/ModelTable.tsx": "8e6a1774 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
@@ -114172,7 +114225,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e16480c6 kit",
+  "src/kit/words/en.ts": "25d15cc1 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "851ce62b generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -116201,9 +116254,9 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<DishSettable>): void {
-  if (values.menuId != null && !menuData.canRead(viewer, values.menuId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<DishSettable>, before?: typeof schema.dishes.$inferSelect): void {
+  if (values.menuId != null && values.menuId !== before?.menuId && !menuData.canRead(viewer, values.menuId))
     throw new AccessDenied(viewer !== null);
 }
 
@@ -116252,7 +116305,7 @@ export const dishData = {
    */
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<DishSettable>, before: typeof schema.dishes.$inferSelect): Partial<DishSettable> {
     const updated = given;
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
 
     valueGiven(updated, REQUIRED, before);
     return updated;
@@ -122572,7 +122625,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/dish.import.server.ts": "5f15766a generated",
   "src/generated/dish.import.ts": "d6c594d4 generated",
   "src/generated/dish.schema.ts": "bbb03cb1 generated",
-  "src/generated/dish.server.ts": "41039770 generated",
+  "src/generated/dish.server.ts": "81ee60ac generated",
   "src/generated/dish.ts": "4e79df8d generated",
   "src/generated/hooks.ts": "5b6ec26a generated",
   "src/generated/icons.png.ts": "d6f42d2a generated",
@@ -122602,7 +122655,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/venue.schema.ts": "14b2684a generated",
   "src/generated/venue.server.ts": "7f0da8f4 generated",
   "src/generated/venue.ts": "8df1923a generated",
-  "src/kit/ActionButton.tsx": "bde5dde2 kit",
+  "src/kit/ActionButton.tsx": "2597d611 kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
@@ -122612,12 +122665,12 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/Combobox.tsx": "e0819eef kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c34f965d kit",
-  "src/kit/FieldInput.tsx": "0a488be2 kit",
+  "src/kit/FieldInput.tsx": "d2e02dde kit",
   "src/kit/Filters.tsx": "632dc46b kit",
   "src/kit/ImportDialog.tsx": "39e84f0e kit",
   "src/kit/InlineRows.tsx": "c1f874ee kit",
   "src/kit/Landing.tsx": "220febd8 kit",
-  "src/kit/ModelForm.tsx": "d5b42930 kit",
+  "src/kit/ModelForm.tsx": "05e0a5d6 kit",
   "src/kit/ModelTable.tsx": "8e6a1774 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
@@ -122676,7 +122729,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e16480c6 kit",
+  "src/kit/words/en.ts": "25d15cc1 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "617e4fd1 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -129552,9 +129605,9 @@ function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown
 const BY: string[] = ["status","component","detectedAt","resolvedAt"];
 
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<IncidentSettable>): void {
-  if (values.componentId != null && !componentData.canRead(viewer, values.componentId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<IncidentSettable>, before?: typeof schema.incidents.$inferSelect): void {
+  if (values.componentId != null && values.componentId !== before?.componentId && !componentData.canRead(viewer, values.componentId))
     throw new AccessDenied(viewer !== null);
 }
 
@@ -129603,7 +129656,7 @@ export const incidentData = {
    */
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<IncidentSettable>, before: typeof schema.incidents.$inferSelect): Partial<IncidentSettable> {
     const updated = given;
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
 
     valueGiven(updated, REQUIRED, before);
     return updated;
@@ -130512,9 +130565,9 @@ function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown
 const BY: string[] = ["incident","at","status"];
 
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<IncidentUpdateSettable>): void {
-  if (values.incidentId != null && !incidentData.canRead(viewer, values.incidentId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<IncidentUpdateSettable>, before?: typeof schema.incidentUpdates.$inferSelect): void {
+  if (values.incidentId != null && values.incidentId !== before?.incidentId && !incidentData.canRead(viewer, values.incidentId))
     throw new AccessDenied(viewer !== null);
 }
 
@@ -130563,7 +130616,7 @@ export const incidentUpdateData = {
    */
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<IncidentUpdateSettable>, before: typeof schema.incidentUpdates.$inferSelect): Partial<IncidentUpdateSettable> {
     const updated = given;
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
 
     valueGiven(updated, REQUIRED, before);
     return updated;
@@ -131543,9 +131596,9 @@ function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown
 const BY: string[] = ["component","startsAt","endsAt"];
 
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<MaintenanceSettable>): void {
-  if (values.componentId != null && !componentData.canRead(viewer, values.componentId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<MaintenanceSettable>, before?: typeof schema.maintenances.$inferSelect): void {
+  if (values.componentId != null && values.componentId !== before?.componentId && !componentData.canRead(viewer, values.componentId))
     throw new AccessDenied(viewer !== null);
 }
 
@@ -131594,7 +131647,7 @@ export const maintenanceData = {
    */
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<MaintenanceSettable>, before: typeof schema.maintenances.$inferSelect): Partial<MaintenanceSettable> {
     const updated = given;
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
 
     valueGiven(updated, REQUIRED, before);
     return updated;
@@ -138485,19 +138538,19 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/incident-update.import.server.ts": "15fefd94 generated",
   "src/generated/incident-update.import.ts": "536b0158 generated",
   "src/generated/incident-update.schema.ts": "cc47d218 generated",
-  "src/generated/incident-update.server.ts": "2efa479c generated",
+  "src/generated/incident-update.server.ts": "f5f5f952 generated",
   "src/generated/incident-update.ts": "c5ab1dd3 generated",
   "src/generated/incident.import.server.ts": "ff19c0ad generated",
   "src/generated/incident.import.ts": "ee487d68 generated",
   "src/generated/incident.schema.ts": "45d7d984 generated",
-  "src/generated/incident.server.ts": "4ea87c4b generated",
+  "src/generated/incident.server.ts": "fac68f8c generated",
   "src/generated/incident.ts": "280b07e3 generated",
   "src/generated/keys.server.ts": "1155d143 generated",
   "src/generated/keys.test.ts": "b988ff14 generated",
   "src/generated/maintenance.import.server.ts": "75685111 generated",
   "src/generated/maintenance.import.ts": "ee42e48b generated",
   "src/generated/maintenance.schema.ts": "80ec6842 generated",
-  "src/generated/maintenance.server.ts": "77c2d4af generated",
+  "src/generated/maintenance.server.ts": "d13797b7 generated",
   "src/generated/maintenance.ts": "4e61a934 generated",
   "src/generated/mcp.server.ts": "2cc736d9 generated",
   "src/generated/my-time.ts": "c315432b generated",
@@ -138512,7 +138565,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/use/together.server.ts": "bde0a7f7 generated",
   "src/generated/users.server.ts": "918420d6 generated",
   "src/generated/users.test.ts": "9447efe3 generated",
-  "src/kit/ActionButton.tsx": "bde5dde2 kit",
+  "src/kit/ActionButton.tsx": "2597d611 kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
@@ -138526,7 +138579,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c34f965d kit",
   "src/kit/Dashboard.tsx": "6ce480a4 kit",
-  "src/kit/FieldInput.tsx": "0a488be2 kit",
+  "src/kit/FieldInput.tsx": "d2e02dde kit",
   "src/kit/Filters.tsx": "632dc46b kit",
   "src/kit/ImportDialog.tsx": "39e84f0e kit",
   "src/kit/InlineRows.tsx": "c1f874ee kit",
@@ -138535,7 +138588,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/Landing.tsx": "220febd8 kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
-  "src/kit/ModelForm.tsx": "d5b42930 kit",
+  "src/kit/ModelForm.tsx": "05e0a5d6 kit",
   "src/kit/ModelTable.tsx": "8e6a1774 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
@@ -138609,7 +138662,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e16480c6 kit",
+  "src/kit/words/en.ts": "25d15cc1 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "944abfcc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -139500,8 +139553,8 @@ describe("Message", () => {
 describe("the assignToMe action", () => {
   test("admin", async () => {
     const viewer = signedIn("admin");
-    const others = insertSupportCase(stranger.id, {"assignee":"not ME()"});
-    const own = insertSupportCase(viewer.id, {"assignee":"not ME()"});
+    const others = insertSupportCase(stranger.id, { "assigneeId": stranger.id });
+    const own = insertSupportCase(viewer.id, { "assigneeId": stranger.id });
     expect({
       others: await can(() => runAssignToMe(viewer, others.id)),
       own: await can(() => runAssignToMe(viewer, own.id)),
@@ -139510,8 +139563,8 @@ describe("the assignToMe action", () => {
 
   test("agent", async () => {
     const viewer = signedIn("agent");
-    const others = insertSupportCase(stranger.id, {"assignee":"not ME()"});
-    const own = insertSupportCase(viewer.id, {"assignee":"not ME()"});
+    const others = insertSupportCase(stranger.id, { "assigneeId": stranger.id });
+    const own = insertSupportCase(viewer.id, { "assigneeId": stranger.id });
     expect({
       others: await can(() => runAssignToMe(viewer, others.id)),
       own: await can(() => runAssignToMe(viewer, own.id)),
@@ -139520,7 +139573,7 @@ describe("the assignToMe action", () => {
 
   test("a visitor who has not signed in", async () => {
     const viewer = null;
-    const others = insertSupportCase(stranger.id, {"assignee":"not ME()"});
+    const others = insertSupportCase(stranger.id, { "assigneeId": stranger.id });
     const othersBefore = JSON.stringify(db.select().from(schema.supportCases).where(eq(schema.supportCases.id, others.id)).get());
     expect({
       others: await can(() => runAssignToMe(viewer, others.id)),
@@ -142050,9 +142103,9 @@ function checkFiles<V extends Partial<MessageSettable>>(viewer: Viewer | null, v
   };
 }
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<MessageSettable>): void {
-  if (values.supportCaseId != null && !supportCaseData.canRead(viewer, values.supportCaseId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<MessageSettable>, before?: typeof schema.messages.$inferSelect): void {
+  if (values.supportCaseId != null && values.supportCaseId !== before?.supportCaseId && !supportCaseData.canRead(viewer, values.supportCaseId))
     throw new AccessDenied(viewer !== null);
 }
 
@@ -142110,7 +142163,7 @@ export const messageData = {
    */
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<MessageSettable>, before: typeof schema.messages.$inferSelect): Partial<MessageSettable> {
     const updated = checkFiles(viewer, given, before);
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
     // The side of the thread (conversation.md §2): anyone else writes on the other side, and never over ours.
     if (!ours(viewer)) {
       if (before.sender === "agent") throw new AccessDenied(viewer !== null);
@@ -142569,7 +142622,7 @@ export const messageData = {
   },
 
   /**
-   * The people its User fields can hold (an assignee), for a viewer who may change everyone's
+   * The people its User fields can hold, for a viewer who may change everyone's
    * messages and whose address is proven; null for anyone else, who gets no names (T3261).
    */
   people(viewer: Viewer | null) {
@@ -143781,7 +143834,7 @@ export const supportCaseData = {
   },
 
   /**
-   * The people its User fields can hold (an assignee), for a viewer who may change everyone's
+   * The people its User fields can hold, for a viewer who may change everyone's
    * support cases and whose address is proven; null for anyone else, who gets no names (T3261).
    */
   people(viewer: Viewer | null) {
@@ -147601,7 +147654,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/db/index.ts": "5d7dbd46 kit",
   "src/db/schema.ts": "f7e7e706 generated",
   "src/db/seed.ts": "59920618 generated",
-  "src/generated/access.test.ts": "2aada3aa generated",
+  "src/generated/access.test.ts": "c9ec934e generated",
   "src/generated/actions/assign-to-me.server.ts": "53216508 generated",
   "src/generated/actions/assign-to-me.ts": "7f1c30db generated",
   "src/generated/actions/assign-to.server.ts": "8962ad88 generated",
@@ -147620,7 +147673,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/hooks.ts": "aa34203b generated",
   "src/generated/icons.png.ts": "b2347c4b generated",
   "src/generated/message.schema.ts": "4261619c generated",
-  "src/generated/message.server.ts": "dfd2e0a2 generated",
+  "src/generated/message.server.ts": "caa930d1 generated",
   "src/generated/message.ts": "89adb449 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "c2c3f44b generated",
@@ -147629,7 +147682,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/support-case.import.server.ts": "bdc78941 generated",
   "src/generated/support-case.import.ts": "739c0ebe generated",
   "src/generated/support-case.schema.ts": "da32d7c9 generated",
-  "src/generated/support-case.server.ts": "871fe0fa generated",
+  "src/generated/support-case.server.ts": "7667e56d generated",
   "src/generated/support-case.ts": "33dadf52 generated",
   "src/generated/uploads.ts": "6450cbe6 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
@@ -147639,7 +147692,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/generated/users.server.ts": "b766fe9e generated",
   "src/generated/users.test.ts": "e6444a3e generated",
-  "src/kit/ActionButton.tsx": "bde5dde2 kit",
+  "src/kit/ActionButton.tsx": "2597d611 kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
@@ -147651,14 +147704,14 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/Combobox.tsx": "e0819eef kit",
   "src/kit/ConfirmDialog.tsx": "b03b30a6 kit",
   "src/kit/Consent.tsx": "c34f965d kit",
-  "src/kit/FieldInput.tsx": "0a488be2 kit",
+  "src/kit/FieldInput.tsx": "d2e02dde kit",
   "src/kit/FileInput.tsx": "396ef28e kit",
   "src/kit/Filters.tsx": "632dc46b kit",
   "src/kit/ImportDialog.tsx": "39e84f0e kit",
   "src/kit/InlineRows.tsx": "c1f874ee kit",
   "src/kit/Inspector.tsx": "7dc8e92d kit",
   "src/kit/Live.tsx": "3c1f05f2 kit",
-  "src/kit/ModelForm.tsx": "d5b42930 kit",
+  "src/kit/ModelForm.tsx": "05e0a5d6 kit",
   "src/kit/ModelTable.tsx": "8e6a1774 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Overflow.tsx": "02a8e3c2 kit",
@@ -147737,7 +147790,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e16480c6 kit",
+  "src/kit/words/en.ts": "25d15cc1 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "eb1c3b3c generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -147825,7 +147878,7 @@ Sign-up is closed (see \`selfSignUp\` under \`signIn\` in \`smithable.auth.yml\`
 
 Hooks (\`src/custom/hooks.ts\`) and custom code send mail with \`sendMail\` from \`src/kit/mail.ts\`. It reads SMTP settings from the environment: \`SMTP_URL\` (\`smtp://user:password@host:587\`, or \`smtps://\` for TLS from the start) or \`SMTP_HOST\`, \`SMTP_PORT\`, \`SMTP_USER\` and \`SMTP_PASSWORD\`, plus \`MAIL_FROM\` (the sender). Any provider works; give its SPF, DKIM and DMARC records to the sender's domain so the mail arrives. Without settings nothing is sent: mails are written to \`data/mail/outbox\` as \`.eml\` files, which is what development and tests look at. \`MAIL_MODE=outbox\` keeps them there with settings too; started with \`MAIL_MODE\` (\`outbox\`, \`testers\` where the mail server lets only testers through, or \`all\`), the app says on Import what happens to the addresses in a file.
 
-Payments are made on the payment provider's own page (\`payments: { provider: … }\` in \`smithable.context.yml\`). Its keys are settings, never in a file of the project: \`PAYMENTS_SECRET_KEY\`, \`PAYMENTS_WEBHOOK_SECRET\` (where the provider signs its calls with a secret of its own) and \`PAYMENTS_PUBLIC_KEY\` (where it has one). The provider calls the app at \`/incoming/payments-<provider>\`, and sends the payer back to the app's own address (\`BETTER_AUTH_URL\`). With Stripe, add that address as a webhook endpoint with the events \`checkout.session.completed\`, \`checkout.session.async_payment_succeeded\`, \`checkout.session.async_payment_failed\`, \`checkout.session.expired\`, \`charge.refunded\`, \`refund.updated\`, \`refund.failed\` and \`charge.dispute.created\`, and set its signing secret (\`whsec_…\`) as \`PAYMENTS_WEBHOOK_SECRET\`. With Mollie, nothing is to set there: each payment names the address itself, which must be reachable on the internet (https). \`PAYMENTS_HOLD_MINUTES\` (30 unless set) is how long a place paid to be made waits for its payment. In development the fake provider stands in, with a page of the app's own and no money; outside development it runs only with \`PAYMENTS_FAKE=on\` (a preview, where it also stands in for Stripe or Mollie while their keys are not set), never in a release that takes real payments.
+Payments are made on the payment provider's own page (\`payments: { provider: … }\` in \`smithable.context.yml\`). Its keys are settings, never in a file of the project: \`PAYMENTS_SECRET_KEY\` and \`PAYMENTS_WEBHOOK_SECRET\` (where the provider signs its calls with a secret of its own). The provider calls the app at \`/incoming/payments-<provider>\`, and sends the payer back to the app's own address (\`BETTER_AUTH_URL\`). With Stripe, add that address as a webhook endpoint with the events \`checkout.session.completed\`, \`checkout.session.async_payment_succeeded\`, \`checkout.session.async_payment_failed\`, \`checkout.session.expired\`, \`charge.refunded\`, \`refund.updated\`, \`refund.failed\` and \`charge.dispute.created\`, and set its signing secret (\`whsec_…\`) as \`PAYMENTS_WEBHOOK_SECRET\`. With Mollie, nothing is to set there: each payment names the address itself, which must be reachable on the internet (https). \`PAYMENTS_HOLD_MINUTES\` (30 unless set) is how long a place paid to be made waits for its payment. In development the fake provider stands in, with a page of the app's own and no money; outside development it runs only with \`PAYMENTS_FAKE=on\` (a preview, where it also stands in for Stripe or Mollie while their keys are not set), never in a release that takes real payments.
 
 ## Limits
 
@@ -150847,6 +150900,15 @@ describe("KitLine", () => {
       deleteOwn: false,
     });
   });
+
+  test("a kit line keeps a order its owner may not read, and is not given another", async () => {
+    const viewer = signedIn("mentor");
+    const kept = insertKitOrder(stranger.id);
+    const other = insertKitOrder(stranger.id);
+    const row = insertKitLine(viewer.id, { orderId: kept.id });
+    expect((await kitLines.update(viewer, row.id, { orderId: kept.id })).orderId).toBe(kept.id);
+    await expect(kitLines.update(viewer, row.id, { orderId: other.id })).rejects.toThrow(AccessDenied);
+  });
 });
 
 describe("Guide: what the app keeps itself", () => {
@@ -151393,8 +151455,8 @@ describe("Appointment takes its bench's time", () => {
     const benchId = insertBench(viewer.id).id;
     const { startsAt } = await appointmentData.create(viewer, { ...appointmentValues(viewer.id), benchId });
     const hours = (n: number) => new Date(startsAt.getTime() + n * 3_600_000);
-    expect(appointmentData.bookedUnder(benchId, hours(-1), hours(1))).toBe(1);
-    expect(appointmentData.bookedUnder(benchId, hours(1), hours(2))).toBe(0);
+    expect(appointmentData.bookedUnder(viewer, benchId, hours(-1), hours(1))).toBe(1);
+    expect(appointmentData.bookedUnder(viewer, benchId, hours(1), hours(2))).toBe(0);
   });
 });
 "
@@ -154682,9 +154744,9 @@ function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown
 const BY: string[] = ["bench","startsAt","status"];
 
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<AppointmentSettable>): void {
-  if (values.benchId != null && !benchData.canRead(viewer, values.benchId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<AppointmentSettable>, before?: typeof schema.appointments.$inferSelect): void {
+  if (values.benchId != null && values.benchId !== before?.benchId && !benchData.canRead(viewer, values.benchId))
     throw new AccessDenied(viewer !== null);
 }
 
@@ -154742,7 +154804,7 @@ export const appointmentData = {
    */
   checkUpdate(tx: Tx, viewer: Viewer | null, id: number, given: Partial<AppointmentSettable>, before: typeof schema.appointments.$inferSelect, what = "changed", frees: readonly string[] = []): Partial<AppointmentSettable> {
     const updated = given;
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
 
       if (before) {
         const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
@@ -155072,8 +155134,9 @@ export const appointmentData = {
     return { date: input.date, times: [] };
   },
 
-  /** How many bookings of a bench lie in a time away, for its form to say before it is saved. */
-  bookedUnder(resource: number, from: Date, until: Date): number {
+  /** How many bookings of a bench lie in a time away, for its form to say before it is saved: none of one the viewer may not read. */
+  bookedUnder(viewer: Viewer | null, resource: number, from: Date, until: Date): number {
+    if (!benchData.canRead(viewer, resource)) return 0;
     // A booking lasts a day at most, so one from the day before may still reach into it.
     return takenOf(db, resource, new Date(from.getTime() - 86_400_000), until).filter((t) => !t.away && t.until > from.getTime()).length;
   },
@@ -158466,9 +158529,9 @@ function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown
 const BY: string[] = ["bench","startsAt","endsAt"];
 
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<BenchMaintenanceSettable>): void {
-  if (values.benchId != null && !benchData.canRead(viewer, values.benchId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<BenchMaintenanceSettable>, before?: typeof schema.benchMaintenances.$inferSelect): void {
+  if (values.benchId != null && values.benchId !== before?.benchId && !benchData.canRead(viewer, values.benchId))
     throw new AccessDenied(viewer !== null);
 }
 
@@ -158521,7 +158584,7 @@ export const benchMaintenanceData = {
    */
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<BenchMaintenanceSettable>, before: typeof schema.benchMaintenances.$inferSelect): Partial<BenchMaintenanceSettable> {
     const updated = given;
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
 
     {
       const [from, until] = [updated.startsAt ?? before.startsAt, updated.endsAt ?? before.endsAt];
@@ -159030,7 +159093,7 @@ export const benchMaintenanceBooked = createServerFn()
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!allows(benchMaintenanceAccess.create, viewer) && !allows(benchMaintenanceAccess.write, viewer)) return 0;
-    return appointmentData.bookedUnder(data.resource, data.from, data.until);
+    return appointmentData.bookedUnder(viewer, data.resource, data.from, data.until);
   });
 
 export const benchMaintenanceUi: RecordUi<BenchMaintenanceRow> = {
@@ -159353,9 +159416,9 @@ function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown
 const BY: string[] = ["session","status"];
 
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<BookingSettable>): void {
-  if (values.sessionId != null && !sessionData.canRead(viewer, values.sessionId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<BookingSettable>, before?: typeof schema.bookings.$inferSelect): void {
+  if (values.sessionId != null && values.sessionId !== before?.sessionId && !sessionData.canRead(viewer, values.sessionId))
     throw new AccessDenied(viewer !== null);
 }
 
@@ -159418,7 +159481,7 @@ export const bookingData = {
    */
   checkUpdate(tx: Tx, viewer: Viewer | null, id: number, given: Partial<BookingSettable>, before: typeof schema.bookings.$inferSelect, what = "changed", frees: readonly string[] = []): Partial<BookingSettable> {
     const updated = given;
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
     const values = updated;
       {
         const counted = (r: Record<string, unknown>) => r.status === "confirmed";
@@ -159716,9 +159779,10 @@ export const bookingData = {
     return { taken, max: (db.select({ n: schema.sessions.seats }).from(schema.sessions).where(eq(schema.sessions.id, sessionId)).get()?.n ?? 0), closesAt: (() => { const at = db.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, sessionId)).get()?.t; return at ? new Date(at.getTime() - 7200000) : undefined; })(), cancelUntilAt: (() => { const at = db.select({ t: schema.sessions.startsAt }).from(schema.sessions).where(eq(schema.sessions.id, sessionId)).get()?.t; return at ? new Date(at.getTime() - 86400000) : undefined; })() };
   },
 
-  /** The viewer's own booking for a session, if they have one. */
-  mine(viewer: Viewer, sessionId: number): number | undefined {
-    return db.select({ id: schema.bookings.id }).from(schema.bookings).where(and(eq(schema.bookings.sessionId, sessionId), eq(schema.bookings.ownerId, viewer.id))).get()?.id;
+  /** The viewer's own bookings for a session, the first made first, each with what tells it from the others. */
+  async ownFor(viewer: Viewer, sessionId: number): Promise<{ id: number; name: string }[]> {
+    const rows = await db.query.bookings.findMany({ where: and(eq(schema.bookings.sessionId, sessionId), eq(schema.bookings.ownerId, viewer.id)), with: { session: { columns: { id: true, title: true, startsAt: true } } } });
+    return bookingData.shownRefs(viewer, rows).sort((a, b) => a.id - b.id).map((row) => ({ id: row.id, name: bookingName(row) }));
   },
 
   async get(viewer: Viewer | null, id: number) {
@@ -160022,6 +160086,7 @@ export const bookingPlaces = createServerFn()
   .handler(async ({ data: id }) => {
     const viewer = await currentViewer();
     if (!sessionData.canRead(viewer, id)) return null;
+    const own = viewer ? await bookingData.ownFor(viewer, id) : [];
     const { taken, max, closesAt, cancelUntilAt } = bookingData.places(id);
     return {
       left: Math.max(0, max - taken),
@@ -160029,7 +160094,9 @@ export const bookingPlaces = createServerFn()
       // The deadlines (docs/design/booking.md §6), for the block's words; null without one.
       closesAt: closesAt?.toISOString() ?? null,
       cancelUntilAt: cancelUntilAt?.toISOString() ?? null,
-      mine: viewer ? bookingData.mine(viewer, id) : undefined,
+      own,
+      // The first of them, for an app's own copy of the block from before it had them all.
+      mine: own[0]?.id,
       canBook: allows(bookingAccess.create, viewer),
       signedIn: viewer !== null,
     };
@@ -164661,11 +164728,11 @@ function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown
 const BY: string[] = ["order","kit"];
 
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<KitLineSettable>): void {
-  if (values.orderId != null && !kitOrderData.canRead(viewer, values.orderId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<KitLineSettable>, before?: typeof schema.kitLines.$inferSelect): void {
+  if (values.orderId != null && values.orderId !== before?.orderId && !kitOrderData.canRead(viewer, values.orderId))
     throw new AccessDenied(viewer !== null);
-  if (values.kitId != null && !repairKitData.canRead(viewer, values.kitId))
+  if (values.kitId != null && values.kitId !== before?.kitId && !repairKitData.canRead(viewer, values.kitId))
     throw new AccessDenied(viewer !== null);
 }
 
@@ -164719,7 +164786,7 @@ export const kitLineData = {
    */
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<KitLineSettable>, before: typeof schema.kitLines.$inferSelect): Partial<KitLineSettable> {
     const updated = given;
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
 
     valueGiven(updated, REQUIRED, before);
     return updated;
@@ -165291,8 +165358,6 @@ type Found = { id: number } & Record<string, unknown>;
 type Value = string | number | boolean | null | Date | Value[] | { [key: string]: Value };
 type Picked = { id: number } & { [key: string]: Value };
 
-const READ = { refused: "read" as const };
-
 /** The named fields of a part, and nothing else. */
 function pick(row: Found, keys: string[]): Picked {
   return { id: row.id, ...Object.fromEntries(keys.map((k) => [k, (row[k] ?? null) as Value])) };
@@ -165319,7 +165384,7 @@ export function readKitOrderDocument(q: Pick<typeof db, "query">, viewer: Viewer
   const lines: Found[] = [];
   for (const line of listed?.lines ?? []) {
     const read = kitLineData.getIn(q, viewer, line.id);
-    if (!read) return READ;
+    if (!read) return { refused: "read" as const };
     lines.push(read);
   }
   const label = missing(record, [["total", "Total"]]) ?? lines.map((line) => missing(line, [["total", "Total"]])).find(Boolean);
@@ -169361,7 +169426,6 @@ type Found = { id: number } & Record<string, unknown>;
 type Value = string | number | boolean | null | Date | Value[] | { [key: string]: Value };
 type Picked = { id: number } & { [key: string]: Value };
 
-
 /** The named fields of a part, and nothing else. */
 function pick(row: Found, keys: string[]): Picked {
   return { id: row.id, ...Object.fromEntries(keys.map((k) => [k, (row[k] ?? null) as Value])) };
@@ -170410,7 +170474,7 @@ export const repairData = {
   },
 
   /**
-   * The people its User fields can hold (an assignee), for a viewer who may change everyone's
+   * The people its User fields can hold, for a viewer who may change everyone's
    * repairs and whose address is proven; null for anyone else, who gets no names (T3261).
    */
   people(viewer: Viewer | null) {
@@ -171712,9 +171776,9 @@ function checkFiles<V extends Partial<RepairUpdateSettable>>(viewer: Viewer | nu
   };
 }
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<RepairUpdateSettable>): void {
-  if (values.repairId != null && !repairData.canRead(viewer, values.repairId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<RepairUpdateSettable>, before?: typeof schema.repairUpdates.$inferSelect): void {
+  if (values.repairId != null && values.repairId !== before?.repairId && !repairData.canRead(viewer, values.repairId))
     throw new AccessDenied(viewer !== null);
 }
 
@@ -171774,7 +171838,7 @@ export const repairUpdateData = {
    */
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<RepairUpdateSettable>, before: typeof schema.repairUpdates.$inferSelect, what = "changed", frees: readonly string[] = []): Partial<RepairUpdateSettable> {
     const updated = checkFiles(viewer, given, before);
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
 
       if (before) {
         const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
@@ -171796,6 +171860,11 @@ export const repairUpdateData = {
   /** The repair updates the viewer reads as their own: those they made, and those of the repairs they may read (support-portal-path.md §2: owning through a reference is reading). */
   own(viewer: Viewer): SQL {
     return or(eq(schema.repairUpdates.ownerId, viewer.id), inArray(schema.repairUpdates.repairId, db.select({ id: schema.repairs.id }).from(schema.repairs).where(repairData.readable(viewer)))) as SQL;
+  },
+
+  /** The repair updates that belong to the viewer: those of the repairs that are their own, whoever made them. */
+  belongTo(viewer: Viewer): SQL {
+    return inArray(schema.repairUpdates.repairId, db.select({ id: schema.repairs.id }).from(schema.repairs).where(repairData.own(viewer)));
   },
 
   canRead(viewer: Viewer | null, id: number): boolean {
@@ -172041,7 +172110,7 @@ export const repairUpdateData = {
   fitting(viewer: Viewer | null, where?: unknown, search?: string) {
     return and(
       repairUpdateData.readable(viewer),
-      whereOf(FILTERABLE, where, viewer ? eq(schema.repairUpdates.ownerId, viewer.id) : undefined, viewer?.id, {repair: { find: (text: string) => repairData.named(viewer, text), titles: () => repairData.titles(viewer) }}),
+      whereOf(FILTERABLE, where, viewer ? repairUpdateData.belongTo(viewer) : undefined, viewer?.id, {repair: { find: (text: string) => repairData.named(viewer, text), titles: () => repairData.titles(viewer) }}),
       // Every word somewhere in the texts ("ship lamp" finds "ship's lamp").
       ...wordsOf(search).map((word) => contains([schema.repairUpdates.note], word)),
     );
@@ -172911,9 +172980,9 @@ function checkFiles<V extends Partial<SessionSettable>>(viewer: Viewer | null, v
   };
 }
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<SessionSettable>): void {
-  if (values.mentorId != null && !employeeData.canRead(viewer, values.mentorId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<SessionSettable>, before?: typeof schema.sessions.$inferSelect): void {
+  if (values.mentorId != null && values.mentorId !== before?.mentorId && !employeeData.canRead(viewer, values.mentorId))
     throw new AccessDenied(viewer !== null);
 }
 
@@ -172973,7 +173042,7 @@ export const sessionData = {
    */
   checkUpdate(tx: Tx, viewer: Viewer | null, id: number, given: Partial<SessionSettable>, before: typeof schema.sessions.$inferSelect): Partial<SessionSettable> {
     const updated = checkFiles(viewer, given, before);
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
     const values = updated;
     if (values.seats != null) {
       const booked = tx.select({ n: count() }).from(schema.bookings).where(and(eq(schema.bookings.sessionId, id), eq(schema.bookings.status, "confirmed"))).get()?.n ?? 0;
@@ -173955,17 +174024,21 @@ export async function tick(now = clockNow()): Promise<void> {
 
 /**
  * Runs one timer as if its time had come (\`smithable timers run\`): a record timer for what fell
- * due in the day before \`now\`, a clock timer once, keyed by \`now\`'s minute.
+ * due in the day before \`now\`, a clock timer once, keyed by \`now\`'s minute. Returns how many of
+ * its runs failed, each said in the log.
  */
-export async function runTimer(name: string, now = clockNow()): Promise<void> {
+export async function runTimer(name: string, now = clockNow()): Promise<number> {
+  const began = new Date();
   const record = RECORD_TIMERS[name];
-  if (record) {
-    await record(now, now.getTime() - DAY, now.getTime() - DAY);
-    return;
-  }
   const clock = CLOCK_TIMERS[name];
-  if (!clock) throw new Error(\`There is no timer \${name}.\`);
-  await clock.run(wallTime(now, app.timeZone));
+  if (record) await record(now, now.getTime() - DAY, now.getTime() - DAY);
+  else if (clock) await clock.run(wallTime(now, app.timeZone));
+  else throw new Error(\`There is no timer \${name}.\`);
+  return db
+    .select({ id: runs.id })
+    .from(runs)
+    .where(and(eq(runs.timer, name), inArray(runs.outcome, ["failed", "given up"]), gte(runs.ranAt, began)))
+    .all().length;
 }
 
 // Every minute in production, from a second past the minute.
@@ -189129,7 +189202,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "b168a5e6 generated",
+  "README.md": "30a5e5c4 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "c146f6ae generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -189148,7 +189221,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/db/index.ts": "5d7dbd46 kit",
   "src/db/schema.ts": "ec52ce98 generated",
   "src/db/seed.ts": "b9098af1 generated",
-  "src/generated/access.test.ts": "e796fe82 generated",
+  "src/generated/access.test.ts": "930e1d3a generated",
   "src/generated/actions/answered.server.ts": "dbbce8c1 generated",
   "src/generated/actions/answered.ts": "b5d24732 generated",
   "src/generated/actions/begin-repair.server.ts": "6094aa94 generated",
@@ -189168,14 +189241,14 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/appointment.import.ts": "f0eeac85 generated",
   "src/generated/appointment.name.ts": "c4618f7a generated",
   "src/generated/appointment.schema.ts": "8064c91e generated",
-  "src/generated/appointment.server.ts": "56daadf1 generated",
+  "src/generated/appointment.server.ts": "6f3ed5b5 generated",
   "src/generated/appointment.ts": "c15a5441 generated",
   "src/generated/ask.server.ts": "7733cb3f generated",
   "src/generated/bench-maintenance.import.server.ts": "45142018 generated",
   "src/generated/bench-maintenance.import.ts": "50d7fa84 generated",
   "src/generated/bench-maintenance.schema.ts": "a44415b1 generated",
-  "src/generated/bench-maintenance.server.ts": "d5cf9829 generated",
-  "src/generated/bench-maintenance.ts": "61f04820 generated",
+  "src/generated/bench-maintenance.server.ts": "b0e46591 generated",
+  "src/generated/bench-maintenance.ts": "50fc4bce generated",
   "src/generated/bench.import.server.ts": "9b4f9da3 generated",
   "src/generated/bench.import.ts": "d8e94cd2 generated",
   "src/generated/bench.schema.ts": "11632ca7 generated",
@@ -189185,8 +189258,8 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/booking.import.ts": "14147db7 generated",
   "src/generated/booking.name.ts": "aba5786c generated",
   "src/generated/booking.schema.ts": "0560a9bc generated",
-  "src/generated/booking.server.ts": "6d6fb925 generated",
-  "src/generated/booking.ts": "6b4e427c generated",
+  "src/generated/booking.server.ts": "a2c86e5b generated",
+  "src/generated/booking.ts": "b5141cac generated",
   "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "aecb18cf generated",
   "src/generated/employee.import.server.ts": "c62aa810 generated",
@@ -189207,9 +189280,9 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/kit-line.formulas.ts": "652cdb0f generated",
   "src/generated/kit-line.name.ts": "238ba9f3 generated",
   "src/generated/kit-line.schema.ts": "16bd5dd1 generated",
-  "src/generated/kit-line.server.ts": "627b2b19 generated",
+  "src/generated/kit-line.server.ts": "f05fbf47 generated",
   "src/generated/kit-line.ts": "7844359e generated",
-  "src/generated/kit-order.document.server.ts": "78223889 generated",
+  "src/generated/kit-order.document.server.ts": "9db54b3a generated",
   "src/generated/kit-order.formulas.ts": "faad7a2a generated",
   "src/generated/kit-order.import.server.ts": "7938bd37 generated",
   "src/generated/kit-order.import.ts": "e4ef0d37 generated",
@@ -189240,15 +189313,15 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/repair-kit.server.ts": "ece84ad1 generated",
   "src/generated/repair-kit.ts": "138c3e8a generated",
   "src/generated/repair-update.schema.ts": "187a6312 generated",
-  "src/generated/repair-update.server.ts": "922982f1 generated",
+  "src/generated/repair-update.server.ts": "87b3a2bf generated",
   "src/generated/repair-update.ts": "c8f6663e generated",
-  "src/generated/repair.document.server.ts": "0586d523 generated",
+  "src/generated/repair.document.server.ts": "ee21183b generated",
   "src/generated/repair.formulas.ts": "49bbd193 generated",
   "src/generated/repair.import.server.ts": "ea5dbcc4 generated",
   "src/generated/repair.import.ts": "919aeb91 generated",
   "src/generated/repair.name.ts": "ef1376a9 generated",
   "src/generated/repair.schema.ts": "9dc40a82 generated",
-  "src/generated/repair.server.ts": "eedc6358 generated",
+  "src/generated/repair.server.ts": "182c2fad generated",
   "src/generated/repair.ts": "18e2545c generated",
   "src/generated/review.server.ts": "0b14deb2 generated",
   "src/generated/review.ts": "52d4fb9b generated",
@@ -189257,10 +189330,10 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/session.import.ts": "32d6ec90 generated",
   "src/generated/session.name.ts": "c02548a0 generated",
   "src/generated/session.schema.ts": "c5ae6d8a generated",
-  "src/generated/session.server.ts": "8dfbb144 generated",
+  "src/generated/session.server.ts": "c659b6a9 generated",
   "src/generated/session.ts": "97c52987 generated",
   "src/generated/site.ts": "e02a0cbe generated",
-  "src/generated/timers.server.ts": "87549336 generated",
+  "src/generated/timers.server.ts": "38e3005a generated",
   "src/generated/timers.test.ts": "8ca4c71c generated",
   "src/generated/trash.server.ts": "431ca16b generated",
   "src/generated/uploads.ts": "6b461a2d generated",
@@ -189283,7 +189356,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/user-choices.server.ts": "d953aad5 generated",
   "src/generated/users.server.ts": "00acef2a generated",
   "src/generated/users.test.ts": "3e7800ac generated",
-  "src/kit/ActionButton.tsx": "bde5dde2 kit",
+  "src/kit/ActionButton.tsx": "2597d611 kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "753210c2 kit",
@@ -189301,7 +189374,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/Dashboard.tsx": "6ce480a4 kit",
   "src/kit/Document.tsx": "697cd7bc kit",
   "src/kit/FakeCheckout.tsx": "7a713fd7 kit",
-  "src/kit/FieldInput.tsx": "0a488be2 kit",
+  "src/kit/FieldInput.tsx": "d2e02dde kit",
   "src/kit/FileInput.tsx": "396ef28e kit",
   "src/kit/Filters.tsx": "632dc46b kit",
   "src/kit/ImportDialog.tsx": "39e84f0e kit",
@@ -189313,7 +189386,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/Live.tsx": "3c1f05f2 kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "300ef9a1 kit",
-  "src/kit/ModelForm.tsx": "d5b42930 kit",
+  "src/kit/ModelForm.tsx": "05e0a5d6 kit",
   "src/kit/ModelTable.tsx": "8e6a1774 kit",
   "src/kit/MoreOnScroll.tsx": "e8964e55 kit",
   "src/kit/Onboarding.tsx": "b68216f0 kit",
@@ -189325,7 +189398,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/PictureInput.tsx": "26fb43d3 kit",
   "src/kit/RecordPayments.tsx": "330dcbb2 kit",
   "src/kit/RecordSummary.tsx": "3fee5945 kit",
-  "src/kit/Reserve.tsx": "44b1a379 kit",
+  "src/kit/Reserve.tsx": "666c8d4a kit",
   "src/kit/Review.tsx": "3dc198b3 kit",
   "src/kit/SearchBox.tsx": "044824dc kit",
   "src/kit/SelectionBar.tsx": "f266e367 kit",
@@ -189412,7 +189485,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "df2fcafb kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "e16480c6 kit",
+  "src/kit/words/en.ts": "25d15cc1 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "cca83dfb generated",
   "src/lib/app-card.ts": "93f0b476 generated",

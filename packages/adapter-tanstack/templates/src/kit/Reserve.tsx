@@ -2,6 +2,7 @@
 // person books one in a step, sees that they are booked, and cancels; visitors are asked to
 // sign in. The places are checked again where the booking is written: two people cannot both
 // take the last one. To change it, copy this file into src/custom/components/ and edit the copy.
+import { useRouter } from "@tanstack/react-router";
 import { CircleAlert, CircleCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button, buttonVariants } from "#/components/ui/button";
@@ -14,8 +15,8 @@ import { w } from "./words";
 export interface Places {
   left: number;
   max: number;
-  /** The viewer's own booking, if they have one. */
-  mine?: number;
+  /** The viewer's own bookings, each with what tells it from the others (a guest's name). */
+  own: { id: number; name: string }[];
   canBook: boolean;
   signedIn: boolean;
   /** When booking closes and when cancelling does (ISO times), where the capacity says so. */
@@ -74,16 +75,20 @@ export function Reserve({
 }) {
   const [places, setPlaces] = useState<Places | null>();
   const [busy, setBusy] = useState(false);
-  const [asking, setAsking] = useState(false);
+  // The booking whose cancelling is asked about.
+  const [asking, setAsking] = useState<number>();
   const [failure, setFailure] = useState<string>();
   // The button and its question replace each other, and the focus goes along: to the answer that
   // changes nothing, so Enter pressed twice cancels nothing, and back.
-  const cancelButton = useRef<HTMLButtonElement>(null);
+  const cancelButtons = useRef(new Map<number, HTMLButtonElement | null>());
   const keepButton = useRef<HTMLButtonElement>(null);
-  const ask = (on: boolean) => {
-    setAsking(on);
-    requestAnimationFrame(() => (on ? keepButton : cancelButton).current?.focus());
+  const ask = (booking: number, on: boolean) => {
+    setAsking(on ? booking : undefined);
+    requestAnimationFrame(() =>
+      (on ? keepButton.current : cancelButtons.current.get(booking))?.focus(),
+    );
   };
+  const router = useRouter();
   useEffect(() => {
     load({ data: id }).then(setPlaces, () => setPlaces(null));
   }, [id, load]);
@@ -99,9 +104,11 @@ export function Reserve({
     } catch (error) {
       setFailure(refusalText(error, w.tryAgain, { full: w.lastPlaceTaken, changes: true }));
     } finally {
-      setAsking(false);
+      setAsking(undefined);
       setPlaces(await load({ data: id }).catch(() => null));
       setBusy(false);
+      // What the page around the block shows of the bookings, too.
+      void router.invalidate();
     }
   };
   // Back to this page after signing in.
@@ -109,6 +116,8 @@ export function Reserve({
     typeof window === "undefined" ? "/" : window.location.pathname + window.location.search;
   const signIn = `/sign-in?redirect=${encodeURIComponent(here)}`;
   const full = places.left === 0;
+  // More than one of the person's own: each is named, and cancelled by itself.
+  const several = places.own.length > 1;
   // The capacity's deadlines (the booking starter: until the class starts): said before them,
   // and past them the button goes and the sentence says when it closed.
   const past = (iso?: string | null) => Boolean(iso && Date.parse(iso) <= Date.now());
@@ -122,7 +131,7 @@ export function Reserve({
       <p className="font-semibold tabular-nums">
         {full ? <span {...mark("full")}>{fullLabel}</span> : w.placesLeft(places.left, places.max)}
       </p>
-      {places.mine !== undefined ? (
+      {places.own.length ? (
         <div className="space-y-3">
           <p className="flex items-center gap-2 text-success">
             <CircleCheck aria-hidden className="size-5 shrink-0" />
@@ -130,32 +139,54 @@ export function Reserve({
           </p>
           {cancellingClosed && places.cancelUntilAt ? (
             note(w.cancellingClosedAt(deadline(places.cancelUntilAt, timeZone)))
-          ) : asking ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <span>{w.cancelYourBooking}</span>
-              <Button
-                type="button"
-                variant="destructive"
-                disabled={busy}
-                onClick={() => run(() => cancel({ data: { id: places.mine as number } }))}
-              >
-                {w.yesCancelIt}
-              </Button>
-              <Button
-                ref={keepButton}
-                type="button"
-                variant="outline"
-                disabled={busy}
-                onClick={() => ask(false)}
-              >
-                {w.keepIt}
-              </Button>
-            </div>
           ) : (
             <>
-              <Button ref={cancelButton} type="button" variant="outline" onClick={() => ask(true)}>
-                <span {...mark("cancel")}>{cancelLabel}</span>
-              </Button>
+              {places.own.map((booking) => (
+                <div
+                  key={booking.id}
+                  data-part="booking"
+                  className="flex flex-wrap items-center gap-2"
+                >
+                  {asking === booking.id ? (
+                    <>
+                      <span>{several ? w.cancelBookingOf(booking.name) : w.cancelYourBooking}</span>
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        disabled={busy}
+                        onClick={() => run(() => cancel({ data: { id: booking.id } }))}
+                      >
+                        {w.yesCancelIt}
+                      </Button>
+                      <Button
+                        ref={keepButton}
+                        type="button"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => ask(booking.id, false)}
+                      >
+                        {w.keepIt}
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      {several && <span className="min-w-0 break-words">{booking.name}</span>}
+                      <Button
+                        ref={(button) => {
+                          cancelButtons.current.set(booking.id, button);
+                        }}
+                        type="button"
+                        variant="outline"
+                        disabled={busy}
+                        aria-label={several ? `${cancelLabel}: ${booking.name}` : undefined}
+                        onClick={() => ask(booking.id, true)}
+                      >
+                        <span {...mark("cancel")}>{cancelLabel}</span>
+                      </Button>
+                    </>
+                  )}
+                </div>
+              ))}
               {places.cancelUntilAt &&
                 note(w.cancelUntil(deadline(places.cancelUntilAt, timeZone)))}
             </>

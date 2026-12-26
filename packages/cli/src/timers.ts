@@ -44,7 +44,12 @@ const server = await createServer({
 });
 try {
   const timers = await server.ssrLoadModule("/src/generated/timers.server.ts");
-  await timers.runTimer(${JSON.stringify(timer.name)}, new Date(${JSON.stringify(when.toISOString())}));
+  // How many of its runs failed; an app generated before it was counted says nothing.
+  const failed = await timers.runTimer(${JSON.stringify(timer.name)}, new Date(${JSON.stringify(when.toISOString())}));
+  if (failed) {
+    console.error(${JSON.stringify(`The timer ${timer.name} failed: `)} + (failed === 1 ? "one run" : failed + " runs") + " did not go through, as said above.");
+    process.exitCode = 1;
+  }
 } finally {
   await server.close();
 }`;
