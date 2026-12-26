@@ -49,4 +49,8 @@ test("what a file takes from an action has a name no spec can give", () => {
   const timers = files.find((f) => f.path === "src/generated/timers.server.ts")?.content ?? "";
   expect(timers).toContain("runTimer as timer_run");
   expect(timers).toContain("export async function runTimer(");
+  // An action named w: its file imports the kit's words, also w, only where it says one.
+  const own = files.find((f) => f.path === "src/generated/actions/w.ts")?.content ?? "";
+  expect(own).toContain("export const w_action = createServerFn(");
+  expect(own).not.toContain("#/kit/words");
 });
