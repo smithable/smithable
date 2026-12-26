@@ -118,10 +118,36 @@ export const DESCRIBED = join("data", ".smithable", "described.txt");
  * fixed sentences of the policy, the allowance and the time limit, never from a guess.
  */
 export function draftFailure(said: string): string {
-  if (said.includes("No model is available")) return "no AI model is available";
-  if (/allowance( \([^)\n]*\))? is used up|allowance cannot admit this call/i.test(said))
+  const lines = said.trimEnd().split(/\r?\n/);
+  const messages = lines.map((line) => {
+    const reply = /^[^:\r\n]+ answered 402: (.+)$/.exec(line)?.[1];
+    if (!reply) return line;
+    try {
+      const { error } = JSON.parse(reply) as { error?: { message?: unknown } };
+      return typeof error?.message === "string" ? error.message : line;
+    } catch {
+      return line;
+    }
+  });
+  if (messages.includes("No model is available under the AI policy."))
+    return "no AI model is available";
+  if (messages.includes("The provider allowance cannot admit this call."))
+    return "the AI allowance cannot cover this request";
+  if (
+    messages.some((line) =>
+      /^(?:This AI allowance(?: \([^)\r\n]+\))?|The (?:account|provider) model allowance) is used up\.$/.test(
+        line,
+      ),
+    )
+  )
     return "the AI allowance is used up";
-  if (/\) (sent nothing for|did not finish its answer within) \d/.test(said))
+  if (
+    messages.some((line) =>
+      /^[^\r\n]+ \([^)\r\n]+\) (?:sent nothing for|did not finish its answer within) \d+ (?:minutes|seconds) and was stopped\.$/.test(
+        line,
+      ),
+    )
+  )
     return "the AI model did not answer in time";
   return "the AI model did not produce a working app from it";
 }

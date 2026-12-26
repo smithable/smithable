@@ -99,14 +99,23 @@ test("the reason is named only from the fixed sentences", () => {
   for (const said of [
     "This AI allowance (€5.00) is used up.",
     "The account model allowance is used up.",
-    "The provider allowance cannot admit this call.",
   ])
     expect(draftFailure(said)).toBe("the AI allowance is used up");
+  const refusal = "The provider allowance cannot admit this call.";
+  expect(draftFailure(refusal)).toBe("the AI allowance cannot cover this request");
+  expect(
+    draftFailure(
+      `No model drafted a valid project.\nsmithable answered 402: ${JSON.stringify({ error: { message: refusal } })}\n`,
+    ),
+  ).toBe("the AI allowance cannot cover this request");
   expect(draftFailure("Large (some-model) sent nothing for 2 minutes and was stopped.")).toBe(
     "the AI model did not answer in time",
   );
   // A description's own words about an allowance are no reason.
   expect(draftFailure("Unknown field allowance in the model Leave allowance.")).toBe(
+    "the AI model did not produce a working app from it",
+  );
+  expect(draftFailure(`The description said “${refusal}”`)).toBe(
     "the AI model did not produce a working app from it",
   );
 });
