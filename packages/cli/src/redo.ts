@@ -12,7 +12,7 @@ import type { Io } from "./io.js";
 import { hostRecord, type MediaSource } from "./media-cache.js";
 import { type LockedOperation, type Outcome, withOperationMutation } from "./op.js";
 import type { OpFlags } from "./op-flags.js";
-import { recoverCutOff, stillCutOff } from "./op-recovery.js";
+import { recoverOrAsk, stillCutOff } from "./op-recovery.js";
 import { sha256 } from "./picture-style.js";
 import { projectRevision } from "./project-revision.js";
 import { restore } from "./restore.js";
@@ -26,6 +26,7 @@ interface RedoFlags {
   mcp?: boolean;
   plan?: string;
   outcome?: Outcome;
+  cutOffApart?: boolean;
   /**
    * The hosted service's source, for a stored picture put back: its sizes and origin are read from
    * the service's record again, never taken from the change's own, so a picture the service no longer
@@ -57,8 +58,8 @@ async function redoLocked(
     return 1;
   }
   // A change that was cut off goes back first, as before any other change.
-  const cutOff = recoverCutOff(dir, flags.outcome);
-  if (cutOff) io.err(cutOff);
+  // Not offered to an agent, so no plan is spent here.
+  if (recoverOrAsk(dir, io, flags) === "stop") return 1;
   if (stillCutOff(dir)) return 1;
   const refused = uncommittedRefusal(dir);
   if (refused) {

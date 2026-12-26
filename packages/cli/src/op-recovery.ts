@@ -1,19 +1,23 @@
 // A change cut off mid-way (the process killed between its first write and its commit, T1996):
 // the next change, holding the project's lock, puts the project back as before it, as the cut-off
 // change's own rollback would have, and keeps what it put back reachable.
+import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { SIGN_IN_ROWS } from "@smithable/adapter-tanstack";
 import {
   databasePath,
   hasSnapshot,
   migratedSince,
   restoreDatabase,
   snapshotDatabase,
+  snapshotRows,
 } from "./database.js";
 import { discardChanges, git, indexLock, ownRepository, trailer, uncommitted } from "./git.js";
 import { dropImport } from "./import.js";
 import type { Io } from "./io.js";
-import type { Outcome } from "./op-flags.js";
+import { agentQuestion, type CutOffQuestion, type OpFlags, type Outcome } from "./op-flags.js";
+import { withProjectMutation } from "./project-mutation.js";
 import { changeTree, removeTree } from "./tree-files.js";
 
 export type RuntimeDependencies = "keep" | "present" | "missing";
@@ -336,4 +340,86 @@ export function recoverCutOff(dir: string, outcome?: Outcome): string | undefine
   if (outcome && said.length)
     outcome.recovered = `An earlier change was interrupted, so the app first went back to before it.${copy ? ` Its records as they were are kept in the copy ${copy}.` : ""}`;
   return said.length ? `${said.join("\n")}\n` : undefined;
+}
+
+/**
+ * What a person is asked before a cut-off change goes back: records entered since go with the
+ * database. Nothing to ask when none were, or when the database stays as it is.
+ */
+export function cutOffQuestion(dir: string): CutOffQuestion | undefined {
+  if (!ownRepository(dir)) return undefined;
+  const path = markerPath(dir);
+  const marker = path && existsSync(path) ? readMarker(path) : undefined;
+  if (!marker?.snapshot || marker.runtime || !existsSync(databasePath(dir))) return undefined;
+  if (git(dir, ["rev-parse", "HEAD"]).out !== marker.base || branchOf(dir) !== marker.branch)
+    return undefined;
+  if (!hasSnapshot(dir, marker.id)) return undefined;
+  let since = "anything added or changed in the app since goes";
+  let counted: unknown;
+  try {
+    if (marker.wrote === false && !migratedSince(dir, marker.id)) return undefined;
+    const rows = snapshotRows(dir, marker.id, undefined, SIGN_IN_ROWS);
+    counted = rows;
+    const n = rows.tables.reduce((sum, t) => sum + t.added + t.changed, 0);
+    const unsure = rows.unknown.length > 0 || rows.reshaped.length > 0;
+    if (!n && !unsure) return undefined;
+    // Rows the change wrote itself, beside its migration, would be counted as someone's.
+    if (!unsure && marker.wrote === false && !marker.importing)
+      since = `${n} ${n === 1 ? "record" : "records"} added or changed in the app since ${n === 1 ? "goes" : "go"}`;
+  } catch {
+    // Not to be told: said as something that may be.
+  }
+  return {
+    digest: createHash("sha256")
+      .update(JSON.stringify([marker.id, counted ?? null]))
+      .digest("hex")
+      .slice(0, 12),
+    question: `An earlier change was interrupted. To go on, the app first goes back to before it, and ${since} with it. A copy is kept: cut-off-${marker.id}.`,
+  };
+}
+
+/**
+ * Puts back a change that was cut off, before another starts. Where that takes records with it, a
+ * person or an agent is asked first and the project stays as it is until then; a run that sets a
+ * project up has nobody to ask, so it goes back and says so. `stop`: the caller stops here. `answered`: an agent's plan was the answer to
+ * this question, so it is none to what the change itself may ask.
+ */
+export function recoverOrAsk(
+  dir: string,
+  io: Io,
+  flags: Partial<Pick<OpFlags, "yes" | "mcp" | "setup" | "cutOffApart" | "outcome">> & {
+    plan?: string;
+  },
+): "go" | "stop" | "answered" {
+  const asked = flags.setup ? undefined : cutOffQuestion(dir);
+  if (asked) {
+    const { digest, question } = asked;
+    const agreed = !flags.cutOffApart && flags.yes && (!flags.mcp || flags.plan === digest);
+    if (!agreed) {
+      if (flags.outcome) flags.outcome.cutOff = asked;
+      io.err(
+        flags.mcp
+          ? agentQuestion(question, digest, flags.plan, "go back and continue")
+          : `${question} Nothing was changed.\n${flags.cutOffApart ? "" : "Run again with --yes to go back and continue.\n"}`,
+      );
+      return "stop";
+    }
+  }
+  const recovered = recoverCutOff(dir, flags.outcome);
+  if (recovered) io.err(recovered);
+  return asked && flags.mcp ? "answered" : "go";
+}
+
+/** Studio's answer: goes back when `digest` is still what would be asked, else asks again. */
+export async function goBack(dir: string, io: Io, digest: string, outcome: Outcome) {
+  return withProjectMutation(dir, async (root) => {
+    const asked = cutOffQuestion(root);
+    if (asked && asked.digest !== digest) {
+      outcome.cutOff = asked;
+      return 1;
+    }
+    const recovered = recoverCutOff(root, outcome);
+    if (recovered) io.err(recovered);
+    return stillCutOff(root) ? 1 : 0;
+  });
 }

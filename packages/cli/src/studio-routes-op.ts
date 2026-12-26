@@ -328,6 +328,7 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
           ...(typeof requestId === "string" ? { requestId } : {}),
           reportLater: true,
           outcome,
+          cutOffApart: true,
           runtimeChecking: ctx.runtimeChecking,
           runtimeProgress: ctx.runtimeProgress,
           where: "studio",

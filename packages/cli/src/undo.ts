@@ -47,7 +47,7 @@ import {
   endOp,
   finishRuntimeDependencies,
   markWrite,
-  recoverCutOff,
+  recoverOrAsk,
   recoverRuntime,
   runtimeDependencyBackup,
   stillCutOff,
@@ -114,6 +114,7 @@ interface UndoFlags {
   /** Why the change that would be undone may not be, asked once the project is held. */
   refuses?: (dir: string, change: string) => string | undefined;
   outcome?: Outcome;
+  cutOffApart?: boolean;
   /** Look Cancel after a standalone removal reverses owned fields without rewinding history. */
   lookRevision?: { expected: string; onResult: (revision: string) => void };
 }
@@ -287,8 +288,12 @@ async function undoChangeLocked(
     return 1;
   }
   // A change that was cut off goes back first, as before any other change.
-  const cutOff = recoverCutOff(dir, flags.outcome);
-  if (cutOff) io.err(cutOff);
+  const went = recoverOrAsk(dir, io, { ...flags, plan: flags.confirmation });
+  if (went === "stop") return 1;
+  if (went === "answered") {
+    const { confirmation: _, ...unanswered } = flags;
+    flags = { ...unanswered, yes: false };
+  }
   if (stillCutOff(dir)) return 1;
   const refused = uncommittedRefusal(dir);
   if (refused) {
@@ -619,8 +624,12 @@ async function undoLocked(
     return 1;
   }
   // A change that was cut off goes back first, as before any other change.
-  const cutOff = recoverCutOff(dir, flags.outcome);
-  if (cutOff) io.err(cutOff);
+  const went = recoverOrAsk(dir, io, { ...flags, plan: flags.confirmation });
+  if (went === "stop") return 1;
+  if (went === "answered") {
+    const { confirmation: _, ...unanswered } = flags;
+    flags = { ...unanswered, yes: false };
+  }
   if (stillCutOff(dir)) return 1;
   const refused = uncommittedRefusal(dir);
   if (refused) {
