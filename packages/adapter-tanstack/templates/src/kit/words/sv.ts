@@ -841,6 +841,9 @@ export const w = {
   importUndoneAlready: "Den här importen är redan tagen tillbaka.",
   importListEmpty: "En tom lista lägger inte till något: ge en post, eller en lista av dem.",
   importUndoLate: "En import kan tas tillbaka i ett dygn; den här är äldre.",
+  importUndoClosed: (closed: number, all: number, records: string) =>
+    `${closed} av ${all} importerade ${records} kan inte ändras nu, så importen togs inte tillbaka.`,
+  listClosed: (list: string) => `Listan ”${list}” kan inte ändras nu.`,
   yourNameHelp: "Namnet andra ser i appen.",
   alreadyHas: (_label: string, field: string) =>
     `Det finns redan en post med samma ${field.toLowerCase()}.`,

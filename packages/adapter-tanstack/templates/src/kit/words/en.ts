@@ -879,6 +879,11 @@ export const w = {
   importUndoneAlready: "This import was taken back already.",
   importListEmpty: "An empty list adds nothing: give one record, or a list of them.",
   importUndoLate: "An import can be taken back for a day; this one is older.",
+  importUndoClosed: (closed: number, all: number, records: string) =>
+    `${closed} of the ${all} imported ${records} cannot be changed now, so the import was not undone.`,
+  /** A list its record has closed (a sent invoice's lines). */
+  listClosed: (list: string, record: string) =>
+    `The ${list.toLowerCase()} of this ${record.toLowerCase()} cannot be changed now.`,
   yourNameHelp: "The name others see in this app.",
   /** A unique field's value taken. */
   alreadyHas: (label: string, field: string) =>

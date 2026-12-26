@@ -120,6 +120,13 @@ describe("a list closed by its record", () => {
     expect(file("product.server.ts")).toContain("keepMoves(tx, {");
   });
 
+  test("the undo of an import looks at all its lines before the first part goes", () => {
+    expect(file("invoice-line.import.server.ts")).toContain(
+      'closed: (ids) => inClosedList(db, "InvoiceLine", ids),',
+    );
+    expect(file("invoice.import.server.ts")).not.toContain("inClosedList");
+  });
+
   test("a condition on a computed field reads the record as its page has it", () => {
     const closed = generate(", locked: { large: true }")("closed.server.ts");
     expect(closed).toMatch(/with: \{ lines: /);
@@ -130,7 +137,7 @@ describe("a list closed by its record", () => {
     const open = generate("");
     expect(open("closed.server.ts")).toBe("");
     expect(open("needed.server.ts")).toBe("");
-    for (const path of ["invoice", "invoice-line", "product"])
+    for (const path of ["invoice", "invoice-line", "invoice-line.import", "product"])
       expect(open(`${path}.server.ts`)).not.toMatch(/closed\.server|keep(Open|Whole|Listed|Moves)/);
   });
 });

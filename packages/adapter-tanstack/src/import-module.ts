@@ -10,6 +10,7 @@ import {
   type SpecIR,
   USER_MODEL,
 } from "@smithable/core";
+import { closedBy } from "./data.js";
 import { dataKey, HEADER, inert, modelNamed, names, SCHEMA_IMPORT, type Texts } from "./shared.js";
 
 /**
@@ -46,6 +47,7 @@ export function importModule(ir: SpecIR, model: ModelIR, t: Texts): string {
   const n = names(model, t);
   const i = importNames(model);
   const refs = model.fields.filter(referenced);
+  const closes = closedBy(ir, model).length > 0;
   const targets = [...new Set(refs.map((f) => (f.type as { model: string }).model))]
     .filter((m) => m !== model.name)
     .map((m) => modelNamed(ir, m));
@@ -59,7 +61,7 @@ import { importRows, undoImport } from "#/kit/import.server";
 import { ${n.ui} } from "./${kebab(model.name)}";
 import { ${n.access}, ${n.data} } from "./${kebab(model.name)}.server";
 import { ${n.schema} } from "./${kebab(model.name)}.schema";
-${targets.map((m) => `import { ${names(m, t).data} } from "./${kebab(m.name)}.server";\n`).join("")}
+${closes ? 'import { inClosedList } from "./closed.server";\n' : ""}${targets.map((m) => `import { ${names(m, t).data} } from "./${kebab(m.name)}.server";\n`).join("")}
 ${
   refs.length
     ? `/** A referenced record's id by its title, among those the viewer may read. */
@@ -131,7 +133,7 @@ export function ${i.undoRows}(viewer: Viewer | null, id: number) {
           updatedAt: r.updatedAt,
           title: String((r as Record<string, unknown>)[${n.ui}.titleField] ?? \`#\${r.id}\`),
         })),
-    removeMany: (who, ids) => ${n.data}.removeMany(who, ids),
+${closes ? `    closed: (ids) => inClosedList(db, ${JSON.stringify(model.name)}, ids),\n` : ""}    removeMany: (who, ids) => ${n.data}.removeMany(who, ids),
   });
 }
 

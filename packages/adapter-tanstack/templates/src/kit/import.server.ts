@@ -174,6 +174,8 @@ export async function undoImport(o: {
   trash: boolean;
   /** The import's records still there (not in the trash): when made and last changed, the title. */
   rows: (ids: number[]) => { id: number; createdAt: Date; updatedAt: Date; title: string }[];
+  /** Which of the records are in a list their record has closed; left out when no list closes. */
+  closed?: (ids: number[]) => number[];
   removeMany: (viewer: Viewer | null, ids: number[]) => Promise<unknown>;
 }): Promise<{ undone: number; changed: number; kept: string[] }> {
   const line = db
@@ -208,6 +210,12 @@ export async function undoImport(o: {
   // Changed since it was imported: a second after it was made, or later.
   const changed = rows.filter((r) => r.updatedAt.getTime() - r.createdAt.getTime() > 1000);
   const gone = o.trash ? rows : rows.filter((r) => !changed.includes(r));
+  // Each part is a transaction of its own, so all are looked at before the first one goes.
+  const closed = new Set(o.closed?.(gone.map((r) => r.id)));
+  if (closed.size)
+    throw new BadInput(
+      w.importUndoClosed(closed.size, gone.length, o.ui.pluralLabel.toLowerCase()),
+    );
   let undone = 0;
   for (const ids of parts(gone.map((r) => r.id))) {
     const result = (await o.removeMany(o.viewer, ids)) as { deleted?: number } | undefined;
