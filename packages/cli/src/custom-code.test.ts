@@ -148,6 +148,46 @@ test("verify fails the check, validate warns, and the release review says why it
   expect(releaseReview(dir).ownCode).toEqual([]);
 });
 
+test("what the checks say of a page and a function of its own: nothing yet (T5871)", async () => {
+  const dir = await app();
+  put(dir, PLAN, GOOD);
+  put(
+    dir,
+    "src/routes/added.ts",
+    `import { createFileRoute } from "@tanstack/react-router";
+export const Route = createFileRoute("/added")({
+  server: { handlers: { GET: () => new Response("added") } },
+});
+`,
+  );
+  put(
+    dir,
+    "src/custom/sections/Added.tsx",
+    `import { createServerFn } from "@tanstack/react-start";
+export const addedNow = createServerFn().handler(async () => "added");
+export function Added() {
+  return <button type="button" onClick={() => addedNow()}>Added</button>;
+}
+`,
+  );
+  // Generating leaves both, and none of the checks names either: recorded as it is today.
+  const made = captureIo();
+  expect(await generate(dir, made, { tools: false, force: false })).toBe(0);
+  expect(existsSync(join(dir, "src/routes/added.ts"))).toBe(true);
+  plainScripts(dir);
+  const checked = captureIo();
+  expect(validate(dir, checked)).toBe(0);
+  const custom = captureIo();
+  expect(await run(["custom-code", dir], custom)).toBe(0);
+  const verified = captureIo();
+  verify(dir, verified, { depth: "tests", json: true });
+  expect(checkOf(JSON.parse(verified.stdout) as Verification, "surface")?.state).toBe("passed");
+  const review = releaseReview(dir);
+  expect(review.ownCode).toEqual([]);
+  const said = [made, checked, custom, verified].map((io) => io.stdout + io.stderr).join("\n");
+  expect(said + JSON.stringify(review)).not.toMatch(/added\.ts|Added\.tsx|addedNow/);
+});
+
 test("smithable custom-code is the check alone, with an exit code for a hook", async () => {
   const dir = await app();
   const call = async (target = dir) => {
