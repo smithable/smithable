@@ -385,6 +385,29 @@ describe("other wordings", () => {
   });
 });
 
+// The search rule is core's: what the phrases propose, the validator takes.
+test("search: formatted text is searched; a worked-out total is left to a model", () => {
+  const text = `smithable: 0.1
+app: { name: News }
+models:
+  Article:
+    fields:
+      title: string!
+      body: markdown
+      price: money
+      total: { type: money, formula: price * 2 }
+pages:
+  articles: { crud: Article }
+`;
+  const { ir: spec, diagnostics } = validateSpec({ path: "smithable.yml", text }, { roles: ROLES });
+  if (!spec) throw new Error(diagnostics.map((d) => d.message).join("\n"));
+  const found = matchRequest(spec, "Articles should be searchable by body", ROLES)?.operations;
+  expect(found).toEqual([{ op: "setSearch", args: { page: "articles", fields: ["body"] } }]);
+  const [first] = found as PhraseOperation[];
+  expect(applyOperation({ spec: text }, "setSearch", first?.args ?? {}).ok).toBe(true);
+  expect(matchRequest(spec, "Articles should be searchable by total", ROLES)).toBeUndefined();
+});
+
 describe("what it leaves to a model", () => {
   test.each([
     "Make the app feel friendlier",

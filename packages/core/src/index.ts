@@ -341,6 +341,8 @@ export {
   humanize,
   identifier,
   kebab,
+  listed,
+  lowerLabel,
   pascal,
   plural,
   snake,
@@ -610,7 +612,6 @@ export { type VisitorChoiceRead, visitorChoiceReads } from "./visitor-choices.js
 export {
   type ClosedRecords,
   closedRecords,
-  namesOf,
   VISITOR_WARNINGS,
   visitorWarnings,
 } from "./visitor-warnings.js";

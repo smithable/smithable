@@ -1,5 +1,16 @@
 import { expect, test } from "vitest";
-import { camel, humanize, kebab, pascal, plural, snake, words } from "./naming.js";
+import {
+  article,
+  camel,
+  humanize,
+  kebab,
+  listed,
+  lowerLabel,
+  pascal,
+  plural,
+  snake,
+  words,
+} from "./naming.js";
 
 test.each([
   ["creditLimit", ["credit", "limit"]],
@@ -30,4 +41,28 @@ test.each([
   ["Match", "Matches"],
 ])("plural(%s)", (input, expected) => {
   expect(plural(input)).toBe(expected);
+});
+
+// Words as a person reads them. The last row is today's: `plural` names tables in apps that
+// exist, so it stays as it is.
+test.each([
+  [article, "unit", "a unit"],
+  [article, "hour", "an hour"],
+  [article, "honest answer", "an honest answer"],
+  [article, "usage", "a usage"],
+  [article, "usher", "an usher"],
+  [lowerLabel, "VAT rate", "VAT rate"],
+  [lowerLabel, "Vat rate", "VAT rate"],
+  [lowerLabel, "Credit limit", "credit limit"],
+  [plural, "quiz", "quizes"],
+])("%o of %s", (helper, input, expected) => {
+  expect(helper(input)).toBe(expected);
+});
+
+test("listed", () => {
+  expect(listed([])).toBe("");
+  expect(listed(["a"])).toBe("a");
+  expect(listed(["a", "b"])).toBe("a and b");
+  expect(listed(["a", "b", "c"])).toBe("a, b and c");
+  expect(listed(["a", "b", "c"], "or")).toBe("a, b or c");
 });

@@ -1,12 +1,14 @@
 // An edit of smithable.yml that takes out a kind of record something still names (T5401). The
 // checks see the names that are left, each as a kind that does not exist, and what follows from
 // it; the person took one thing out, and needs to know what still uses it.
+
 import { isPair, LineCounter, parseDocument, visit } from "yaml";
 import { validateAuth } from "./auth.js";
 import type { NameReference } from "./context.js";
 import { type Diagnostic, hasErrors } from "./diagnostics.js";
 import { EditError, YamlEditor, type YamlValue } from "./edit.js";
 import type { SpecIR } from "./ir.js";
+import { listed } from "./naming.js";
 import { type ValidateOptions, validateSpec } from "./spec.js";
 
 const SPEC = "smithable.yml";
@@ -50,9 +52,6 @@ function uses(text: string, references: NameReference[]) {
       return { kind: r.name, path: paths.get(r.start) ?? [], line, column: col };
     });
 }
-
-const inWords = (items: string[]) =>
-  items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 
 /**
  * The problems of an edited spec that no longer has some of the kinds it had, when something still
@@ -106,7 +105,7 @@ export function kindsStillUsed(
         {
           severity: "error",
           code: "kind-still-used",
-          message: `${kind} is still used by ${inWords([...new Set(by.map((u) => u.place))])}.`,
+          message: `${kind} is still used by ${listed([...new Set(by.map((u) => u.place))])}.`,
           hint: `Change or remove ${by.length > 1 ? "those" : "that"} first, or keep ${kind}.`,
           file: at.file,
           line: at.line,

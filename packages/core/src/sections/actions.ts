@@ -5,7 +5,7 @@ import { checkKeys, mapEntries, type ParseContext, readBoolean, TAKEN_NAME } fro
 import { fieldsUsed, renameInFormula, renameTextInFormula } from "../formula.js";
 import "../ir.js";
 import type { ActionIR, ModelIR, SpecIR, StandardActionIR } from "../ir.js";
-import { capitalize } from "../naming.js";
+import { capitalize, uncapitalize } from "../naming.js";
 import type { JsonSchema, SpecSection } from "../section.js";
 import "../suggest.js";
 import { actionOperations } from "./action-operations.js";
@@ -416,8 +416,7 @@ export const actionsSection: SpecSection<"actions"> = {
 export function checkActionNames(ctx: ParseContext, parsed: Partial<SpecIR>): void {
   const models = parsed.models ?? [];
   const actions = parsed.actions ?? [];
-  const lower = (name: string) => name.charAt(0).toLowerCase() + name.slice(1);
-  const modelNamed = (name: string) => models.find((m) => lower(m.name) === name)?.name;
+  const modelNamed = (name: string) => models.find((m) => uncapitalize(m.name) === name)?.name;
   for (const action of actions) {
     const clash = modelNamed(action.name);
     const why = clash
