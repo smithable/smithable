@@ -86,11 +86,19 @@ test("a dashboard leaves out what visitors may not read, and never shows it as n
   expect(figures).toContain("const visits = await visitData.tally(viewer);");
   expect(figures).toContain("const bills = await billData.tally(viewer).catch(unlessRefused);");
   expect(figures).toContain("visits: visitData.count(viewer) ?? 0,");
-  expect(figures).toContain(
-    "billed: bills && (await billData.tally(viewer, { value: schema.bills.amount }).then(([all]) => all?.total ?? 0)),",
+  // Who signs in reads their own bills and may not make one: without any, no tile either (T5506).
+  expect(figures).toMatch(
+    /const noBills = \[.*\]\.includes\(viewer\?\.role \?\? ""\) && bills\?\.\[0\]\?\.records === 0;/,
   );
-  expect(figures).toContain("latestBills: bills && (await billData.list(viewer, undefined, 3)),");
-  expect(figures).toContain("perMonth: bills && (await billData.tally(viewer, { key: ");
+  expect(figures).toContain(
+    "billed: noBills ? undefined : (bills && (await billData.tally(viewer, { value: schema.bills.amount }).then(([all]) => all?.total ?? 0))),",
+  );
+  expect(figures).toContain(
+    "latestBills: noBills ? undefined : (bills && (await billData.list(viewer, undefined, 3))),",
+  );
+  expect(figures).toContain(
+    "perMonth: noBills ? undefined : (bills && (await billData.tally(viewer, { key: ",
+  );
   for (const tile of ["billed", "latestBills", "perMonth"])
     expect(figures).toContain(`{data.${tile} !== undefined && (`);
   expect(figures).not.toContain("data.visits !== undefined");

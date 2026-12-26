@@ -733,12 +733,12 @@ export function column(field: FieldIR, timeZone?: string): { expr: string; uses:
  * A model's rows for the seed: its sample file's (samples/<Model>.yml) when it has one, with a
  * date and time read as written, or generated ones.
  */
-function seedRows(model: ModelIR, options: Pick<GenerateOptions, "samples">) {
+function seedRows(model: ModelIR, options: Pick<GenerateOptions, "samples" | "content">) {
   const own = options.samples?.[model.name];
   // A generated reference points at one of the related model's rows: a sample file may have
   // fewer than the generated ones (a starter's four clients).
   if (!own)
-    return sampleRows(model).map((row) => {
+    return sampleRows(model, options.content).map((row) => {
       for (const field of model.fields) {
         const rows = field.type.kind === "relation" && options.samples?.[field.type.model];
         const id = row[field.name];
@@ -767,7 +767,7 @@ function seedRows(model: ModelIR, options: Pick<GenerateOptions, "samples">) {
 export function seedModule(
   ir: SpecIR,
   options: Pick<GenerateOptions, "samples" | "people"> &
-    Partial<Pick<GenerateOptions, "auth">> = {},
+    Partial<Pick<GenerateOptions, "auth" | "content">> = {},
 ): string {
   // A record that must refer to a user cannot be invented, nor can records that need it; nor
   // a person's place (a model with a capacity): every place stays free. Nor bookings of someone's

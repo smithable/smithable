@@ -29,12 +29,14 @@ import { momentText } from "./moments.js";
 import { addressOwned, addressOwnedForm, closedToVisitors, ownerKey } from "./owners.js";
 
 export {
+  activityRule,
   addressFrom,
   addressOwned,
   addressOwnedForm,
   closedToVisitors,
   creatorOwned,
   guard,
+  makesNone,
   mineCondition,
   ownCondition,
   ownerArg,
