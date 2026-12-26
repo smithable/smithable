@@ -22,7 +22,7 @@ export interface MapNode {
   /** Its records are their maker's (sign-in, no ownedBy): said in the box, not by an arrow. */
   madeBy?: boolean;
   /** Each field as a name and what it holds: a kind of value, a choice, or the record it refers to. */
-  fields: { name: string; holds: string }[];
+  fields: { id: string; name: string; holds: string }[];
   /**
    * A kind no arrow reaches (A 164): where its records come from (a contact form, the page that
    * adds them), the pages that show them and the actions on them, read from the pages.
@@ -135,7 +135,7 @@ export function mapOf(
       title: name(m.name),
       ...(madeBy(m.name) ? { madeBy: true } : {}),
       ...(linked.has(m.name) ? {} : { alone: alone(m.name) }),
-      fields: m.fields.map((f) => ({ name: name(f.name), holds: holds(f, codeMode) })),
+      fields: m.fields.map((f) => ({ id: f.name, name: name(f.name), holds: holds(f, codeMode) })),
     })),
     ...(people && !ir.models.some((m) => m.name === PEOPLE)
       ? [{ id: PEOPLE, title: name(PEOPLE), fields: [] }]

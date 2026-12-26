@@ -741,9 +741,6 @@ ${values.join("\n")}
         // A name made of parts (record-names.md) by its function, as the record page has it (T2586).
         const named = composedName(model);
         if (named) imports.add(`${n.module}.name`, nameFunction(model));
-        const summary = model.fields.find(
-          (f) => f.type.kind === "scalar" && f.type.name === "text",
-        );
         const firstChoice = model.fields.find((f) => f.type.kind === "choice");
         // A badge tells the cards apart: none where the section's own condition fixes its value and
         // its title says what they are ("Recently resolved"); without a title, only the badge does.
@@ -759,7 +756,11 @@ ${values.join("\n")}
         const sectionLook = ux.pages[page.id]?.looks?.[section.name];
         const dayField = sectionLook?.layout === "week" ? weekBy(model, sectionLook.by) : undefined;
         // The second line the ux file names (T1945).
-        const line = lineCode(model, cardLine(model, sectionLook?.line), n, imports);
+        const lineFields = cardLine(model, sectionLook?.line);
+        const line = lineCode(model, lineFields, n, imports);
+        // The first text under it, unless the line already says it (T5841).
+        const text = model.fields.find((f) => f.type.kind === "scalar" && f.type.name === "text");
+        const summary = text && lineFields?.includes(text) ? undefined : text;
         if (dayField?.type.kind === "scalar" && dayField.type.name === "datetime")
           imports.add("#/kit/zoned", "wallTime").add("#/generated/app", "app");
         if (money) imports.add("#/generated/app", "app").add("#/kit/format", "moneyText");
@@ -1325,8 +1326,9 @@ export function listOrder(ux: UxIR, pageId: string | undefined, model: ModelIR, 
 }
 
 /**
- * A card's second line from its row: a choice by its label, a date after its field's label, a start
- * and an end as a range, else the value as text.
+ * A card's second line from its row: a choice by its label, a date or a number after its field's
+ * label, a start and an end as a range, else the value as text. A whole number is not grouped: it
+ * may be a year.
  */
 function lineCode(
   model: ModelIR,
@@ -1343,6 +1345,13 @@ function lineCode(
     return `${own}?.choices?.find((c) => c.value === ${value})?.label`;
   }
   const type = field.type.kind === "scalar" ? field.type.name : undefined;
+  const labelled = (said: string) =>
+    `${value} == null ? undefined : [${own}?.label, ${said}].filter(Boolean).join(" ")`;
+  if (type === "int" || type === "decimal") {
+    imports.add(n.module, n.ui);
+    if (type === "decimal") imports.add("#/kit/format", "numberText");
+    return labelled(type === "int" ? `String(${value})` : `numberText(${value})`);
+  }
   if (type !== "date" && type !== "datetime")
     return `${value} == null ? undefined : String(${value})`;
   if (end) {
@@ -1352,8 +1361,7 @@ function lineCode(
   }
   imports.add(n.module, n.ui).add("#/kit/format", type === "date" ? "dayText" : "instantText");
   if (type === "datetime") imports.add("#/generated/app", "app");
-  const when = type === "date" ? `dayText(${value})` : `instantText(${value}, app.timeZone)`;
-  return `${value} == null ? undefined : [${own}?.label, ${when}].filter(Boolean).join(" ")`;
+  return labelled(type === "date" ? `dayText(${value})` : `instantText(${value}, app.timeZone)`);
 }
 
 /** Whether the parts read the viewer (a shortcut shown only to those who may open its page). */

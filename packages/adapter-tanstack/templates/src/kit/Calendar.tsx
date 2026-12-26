@@ -179,7 +179,7 @@ const heading = (shown: Parameters<typeof dateText>[1], text: string) =>
 export function calendarRange(
   search: CalendarSearch,
   appZone?: string,
-  /** The page's own view (smithable.ux.yml): week unless agenda or days. */
+  /** The page's own view (the look file): week unless agenda or days. */
   own: "week" | "agenda" | "days" = "week",
 ) {
   const timeZone = shownZone(appZone);
@@ -358,7 +358,7 @@ export function Calendar({
   lanes?: { id: number; title: string }[];
   /** How a block's places left show (the ux file's calendar capacity look). */
   places?: "number" | "pips" | "bar";
-  /** The page's own view (smithable.ux.yml): week unless agenda or days. */
+  /** The page's own view (the look file): week unless agenda or days. */
   view?: "week" | "agenda" | "days";
   /** Morning, afternoon and evening as chips over the records (the calendar's own filter). */
   timeOfDay?: boolean;
@@ -474,7 +474,7 @@ export function Calendar({
         <Button type="button" variant="outline" aria-label={w.next} onClick={() => go("next")}>
           <ChevronRight aria-hidden className="size-4" />
         </Button>
-        <h2 aria-live="polite" className="mx-2 text-lg font-semibold">
+        <h2 aria-live="polite" className="mx-2 text-lg">
           {range.label}
         </h2>
         {lanes && range.view === "week" && (
@@ -708,7 +708,7 @@ export function Calendar({
       >
         {shown ? (
           <>
-            <h2 id="calendar-record" className="text-lg font-semibold">
+            <h2 id="calendar-record" className="text-lg">
               {shown.title}
             </h2>
             {shown.badge && (

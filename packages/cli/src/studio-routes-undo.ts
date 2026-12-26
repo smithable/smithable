@@ -1,13 +1,44 @@
 import { during } from "./change-timing.js";
 import type { Outcome } from "./op.js";
+import { goBack } from "./op-recovery.js";
 import { redo } from "./redo.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
-import { type UndoPreview, undo, undoChange, undoLatest } from "./undo.js";
+import { type StudioUndoWords, type UndoPreview, undo, undoChange, undoLatest } from "./undo.js";
+
+function showUndo(
+  result: { ok: boolean; output: string },
+  words: StudioUndoWords,
+  preview = false,
+) {
+  const warning = words.warning;
+  return {
+    ...result,
+    output:
+      words.output ??
+      (warning ? `The change was undone. ${warning}` : undefined) ??
+      (preview ? words.preview : undefined) ??
+      result.output,
+    ...(warning ? { undoWarning: warning } : {}),
+  };
+}
 
 /** Redo (POST /api/redo): the change undone last, made again. True when it answered. */
 export async function redoRoute(ctx: StudioContext, x: Exchange): Promise<boolean> {
   const { req, url, json, body } = x;
   const { dir, installed, timeChange, capture, restored, mediaSource } = ctx;
+  // The answer to the question about an interrupted change: it goes back, and the page sends its own
+  // change again.
+  if (req.method === "POST" && url.pathname === "/api/recover") {
+    const packages = installed();
+    const timing = timeChange("undo");
+    const outcome: Outcome = {};
+    const { digest } = await body();
+    const result = await during(timing, () =>
+      capture((io) => goBack(dir, io, String(digest), outcome)),
+    );
+    if (result.ok) restored(packages, timing);
+    return json({ ...result, ...outcome });
+  }
   if (req.method === "POST" && url.pathname === "/api/redo") {
     // As an operation: the app regenerates and the preview follows.
     const packages = installed();
@@ -19,6 +50,7 @@ export async function redoRoute(ctx: StudioContext, x: Exchange): Promise<boolea
       capture((io) =>
         redo(dir, io, {
           outcome,
+          cutOffApart: true,
           confirmation: {
             project: ctx.lookProject,
             digest: typeof confirmationDigest === "string" ? confirmationDigest : undefined,
@@ -68,11 +100,16 @@ export async function undoRoute(ctx: StudioContext, x: Exchange): Promise<boolea
       const packages = installed();
       let revision: string | undefined;
       let lost: UndoPreview | undefined;
+      const outcome: Outcome = {};
+      const studio: StudioUndoWords = {};
       const timing = timeChange("undo");
       const result = await undoing(timing, () =>
         capture((io) => {
           if (keepNewerLook === true)
             return undoChange(dir, io, expectedChange, {
+              outcome,
+              studio,
+              cutOffApart: true,
               lookRevision: {
                 expected: expectedRevision,
                 onResult: (value) => {
@@ -93,6 +130,9 @@ export async function undoRoute(ctx: StudioContext, x: Exchange): Promise<boolea
             // Records added or edited since would be lost: Look does not drop them unasked,
             // it says so and leaves the choice to Changes, where it can be confirmed (T2846).
             {
+              outcome,
+              studio,
+              cutOffApart: true,
               requirePreview: true,
               onPreview: (value: UndoPreview) => {
                 lost = value;
@@ -112,7 +152,11 @@ export async function undoRoute(ctx: StudioContext, x: Exchange): Promise<boolea
           ok: false,
           output: `${lost.warning} Look left its changes in place: undo them from Changes to confirm.`,
         });
-      return json({ ...result, revision });
+      return json({
+        ...showUndo(result, studio),
+        revision,
+        ...(outcome.cutOff ? { cutOff: outcome.cutOff } : {}),
+      });
     }
     if (newest !== undefined && (typeof newest !== "string" || !/^[a-f0-9]{40}$/.test(newest)))
       return json({ ok: false, output: "That is not a change's id." }, 400);
@@ -120,9 +164,12 @@ export async function undoRoute(ctx: StudioContext, x: Exchange): Promise<boolea
     let undoPreview: UndoPreview | undefined;
     let restoredSnapshot = false;
     const outcome: Outcome = {};
+    const studio: StudioUndoWords = {};
     const flags = {
       check: check === true,
       outcome,
+      studio,
+      cutOffApart: true,
       requirePreview: true,
       ...(typeof undoConfirmation === "string" ? { confirmation: undoConfirmation } : {}),
       onPreview: (value: UndoPreview) => {
@@ -151,7 +198,7 @@ export async function undoRoute(ctx: StudioContext, x: Exchange): Promise<boolea
           : changed({ description: result.output }, timing),
       );
     return json({
-      ...result,
+      ...showUndo(result, studio, check === true || outcome.needsConfirm === true),
       ...outcome,
       needsConfirm: outcome.needsConfirm === true,
       undoPreview,

@@ -5,6 +5,7 @@ export {
   formForVisitors,
   importOffer,
   modelAccess,
+  neverImported,
   ownedThrough,
   pageAccess,
   readAccess,
@@ -27,6 +28,7 @@ export {
   operationsSetting,
   type ParseWordsOptions,
   parseOperationArgs,
+  plainReason,
   setsKey,
   specBefore,
   translationPath,
@@ -86,6 +88,7 @@ export type {
 } from "./card.js";
 export { appCard, CARD_VERSION, cardHash, personalFields } from "./card.js";
 export { renderCard } from "./card-render.js";
+export { writeCardTexts } from "./card-text.js";
 export {
   clamp,
   contrast,
@@ -169,6 +172,7 @@ export {
   paymentsProviderNote,
   validateContext,
 } from "./context-file.js";
+export { finder, type Named } from "./csv.js";
 export { THREE_DECIMAL_CURRENCIES } from "./currencies.js";
 export { cutoutFindings, cutoutLayout } from "./cutout.js";
 export { type DiffTable, dataDiffSql, restoreOrder } from "./data-diff.js";
@@ -399,6 +403,7 @@ export {
   type SummaryPart,
   summaryEligible,
 } from "./record-emphasis.js";
+export { recordNames, type StoredRow } from "./record-name.js";
 export {
   IMPORT_MAX,
   type ImportRecords,
@@ -449,7 +454,7 @@ export {
   RESERVED_WORDS,
 } from "./sections/names.js";
 export { recipientText } from "./sections/outgoing/recipients.js";
-export { notSendable, outgoingText } from "./sections/outgoing.js";
+export { carriesExplained, notSendable, outgoingText, sendable } from "./sections/outgoing.js";
 export { searchableFields } from "./sections/pages.js";
 export {
   PAYMENT_MODEL,
@@ -535,6 +540,8 @@ export {
   CONTROLS,
   cardCover,
   cardLine,
+  cardText,
+  cardTexts,
   controlUnfit,
   emptyUx,
   FONTS,
@@ -546,6 +553,7 @@ export {
   LANDING_WIDTHS,
   type LandingWidth,
   LIST_READ_KEYS,
+  modelCardText,
   orderOnly,
   pageIcon,
   pageTokens,

@@ -110,13 +110,13 @@ export function NavMap({
     const lines: Edge[] = [
       ...nav.menus.map((_, i) => ({ id: `app-menu:${i}`, source: "app", target: `menu:${i}` })),
       ...nav.pages.map((page) => {
-        const menu = page.menu === undefined ? -1 : nav.menus.indexOf(page.menu);
+        const linked = page.menu === undefined;
         return {
           id: `to:${page.id}`,
-          source: menu >= 0 ? `menu:${menu}` : "app",
+          source: linked ? "app" : `menu:${page.menu}`,
           target: `page:${page.id}`,
           // A page in no menu is reached by a link only.
-          ...(menu < 0 ? { style: { strokeDasharray: "6 4" }, label: "a link only" } : {}),
+          ...(linked ? { style: { strokeDasharray: "6 4" }, label: "a link only" } : {}),
         };
       }),
     ].map((e) => ({

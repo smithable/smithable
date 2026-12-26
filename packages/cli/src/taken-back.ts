@@ -57,6 +57,17 @@ export function tablesAt(dir: string, place: number): Tables | undefined {
 }
 type Tables = Record<string, { name: string; columns: Record<string, { name: string }> }>;
 
+/**
+ * The one statement of an undo's migration that has nothing to do: the change only gave records
+ * other values. It is written all the same, since its first line is what keeps the change's own from
+ * running on the values from before it. It touches no record; a migration needs a statement.
+ */
+export function nothingSql(tables: unknown): string[] {
+  const [table] = Object.values(tables as Tables);
+  const column = table && Object.values(table.columns)[0]?.name;
+  return column ? [`UPDATE \`${table.name}\` SET \`${column}\` = \`${column}\` WHERE 0;\n`] : [];
+}
+
 /** The same whatever order the keys were written in. */
 const inOrder = (value: unknown): string =>
   JSON.stringify(value, (_, v) =>

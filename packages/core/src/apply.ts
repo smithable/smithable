@@ -141,7 +141,15 @@ export type OperationResult =
       /** What the change will do and what was verified (verification.ts); the host fills it. */
       verification?: Verification;
     }
-  | { ok: false; message: string; diagnostics: Diagnostic[]; verification?: Verification };
+  | {
+      ok: false;
+      message: string;
+      /** What to do about it, and the refusal in plain words, when the operation said them. */
+      hint?: string;
+      plain?: string;
+      diagnostics: Diagnostic[];
+      verification?: Verification;
+    };
 
 /**
  * The operations of a project: the built-in ones and its plugins'. A plugin operation whose name
@@ -283,6 +291,25 @@ export function applyOperation(
   return applyStep(files, name, args, files);
 }
 
+/**
+ * A refusal as a person who does not read the spec is told it: the operation's own plain words, or
+ * the errors' the change would have made, each once. An error that has none says its message and
+ * hint; when none of them has any, nothing: whoever shows it has the message.
+ */
+export function plainReason(refused: Refusal): string | undefined {
+  if (refused.plain !== undefined) return refused.plain;
+  // Wrong before the change: none of these errors is a reason why this change was refused.
+  if (
+    refused.message === SPEC_HAS_ERRORS ||
+    refused.diagnostics.some((d) => refused.message === hadErrors(d.file))
+  )
+    return undefined;
+  const errors = refused.diagnostics.filter((d) => d.severity === "error");
+  if (!errors.some((d) => d.plain)) return undefined;
+  const said = errors.map((d) => d.plain?.message ?? [d.message, d.hint].filter(Boolean).join(" "));
+  return [...new Set(said)].join("\n");
+}
+
 /** One operation on the files as they are; `disk` is what they were before the whole change. */
 function applyStep(
   files: ProjectFiles,
@@ -347,6 +374,7 @@ const fail = (message: string, diagnostics: Diagnostic[] = []): Refusal => ({
 
 /** What a file with errors of its own refuses a change with. */
 const hadErrors = (file: string) => `${file} had errors before this change; fix them first.`;
+const SPEC_HAS_ERRORS = "smithable.yml has errors; fix them before applying operations.";
 
 const languageTexts = (texts: Iterable<[string, string]>): Texts =>
   Object.fromEntries([...texts].map(([language, text]) => [translationPath(language), text]));
@@ -467,11 +495,7 @@ function readSpec(files: ProjectFiles, mend?: string) {
       ),
     );
   }
-  if (!before.ir)
-    return fail(
-      "smithable.yml has errors; fix them before applying operations.",
-      before.diagnostics,
-    );
+  if (!before.ir) return fail(SPEC_HAS_ERRORS, before.diagnostics);
   return {
     ir: before.ir,
     text: files.spec,
@@ -640,7 +664,15 @@ function runOperation(
     }
   } catch (error) {
     // An edit the files cannot take is the operation failing too, not a crash.
-    if (error instanceof OperationError || error instanceof EditError) return fail(error.message);
+    if (error instanceof OperationError) {
+      const { hint, plain } = error;
+      return {
+        ...fail(error.message),
+        ...(hint === undefined ? {} : { hint }),
+        ...(plain === undefined ? {} : { plain }),
+      };
+    }
+    if (error instanceof EditError) return fail(error.message);
     throw error;
   }
   return { effects, notes, lost, followedPlugins };

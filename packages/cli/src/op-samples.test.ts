@@ -43,9 +43,9 @@ const cars = `# The cars of the demo.
 `;
 
 /** A garage with these sample cars, and a database whose one car has this paint. */
-function project(samples = cars, paint: string | null = "blue") {
+function project(samples = cars, paint: string | null = "blue", text = spec) {
   const dir = tempDir("smithable-op-samples-");
-  writeFileSync(join(dir, "smithable.yml"), spec);
+  writeFileSync(join(dir, "smithable.yml"), text);
   writeFileSync(join(dir, "smithable.auth.yml"), "smithableAuth: 0.1\nsignIn: none\n");
   writeFileSync(join(dir, ".gitignore"), "data/\n");
   mkdirSync(join(dir, "samples"));
@@ -179,4 +179,18 @@ test("the samples are asked as a list of changes leaves them", async () => {
   expect(code, said).toBe(0);
   expect(read(dir, "samples/Vehicle.yml")).toBe("- { plate: ABC 123, colour: red, hue: green }\n");
   expect(() => read(dir)).toThrow();
+});
+
+test("the samples holding a choice value that goes are left empty where the choice may be (T5766)", async () => {
+  const dir = project(
+    "- { plate: ABC 123, paint: red }\n- { plate: DEF 456, paint: blue }\n",
+    "red",
+    spec.replace("paint: string", "paint: { type: red | blue, default: none }"),
+  );
+  const args = { model: "Car", field: "paint", type: "blue | green" };
+  // The refusal says that they may be left empty, and saying so is then taken.
+  expect((await run(dir, "changeField", args)).said).toContain("red= to leave them empty");
+  const { code, said } = await run(dir, "changeField", { ...args, renames: ["red="] });
+  expect(code, said).toBe(0);
+  expect(read(dir)).toBe("- { plate: ABC 123 }\n- { plate: DEF 456, paint: blue }\n");
 });

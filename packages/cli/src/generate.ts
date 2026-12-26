@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   type ColumnConversion,
@@ -39,10 +39,16 @@ import { projectCommand } from "./project-command.js";
 import { stepsFor } from "./project-worker.js";
 import type { ProjectWrites } from "./project-writes.js";
 import { REPEATED_MIGRATIONS } from "./repeated-migrations.js";
-import { treeText } from "./secrets.js";
-import { sayTakenBack } from "./taken-back.js";
+import { readTreeText, treeText } from "./secrets.js";
+import { nothingSql, sayTakenBack, tablesAt, takesBackLine } from "./taken-back.js";
 import { valueSql } from "./tool-steps.js";
-import { changeTree, type TreeChange, writeTreeFile } from "./tree-files.js";
+import {
+  changeTree,
+  copyCoderPackages,
+  removeTree,
+  type TreeChange,
+  writeTreeFile,
+} from "./tree-files.js";
 import { loadSpec } from "./validate.js";
 import { installing } from "./vite-cache.js";
 
@@ -182,6 +188,12 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
     ...(samples ? { samples } : {}),
     ...(people?.length ? { people } : {}),
   });
+  // Without the record nobody can tell an edit from what Smithable wrote: nothing is written then.
+  const lost = flags.force ? undefined : lostRecord(dir);
+  if (lost) {
+    io.err(lost);
+    return 1;
+  }
   const previous = readRecord(dir);
 
   // Never overwrite or delete a Smithable-owned file that was edited by hand. A file that is
@@ -212,6 +224,25 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
               : [];
           })
           .join(""),
+    );
+    return 1;
+  }
+
+  // Nor a file of the project's own where Smithable now makes one of the same name: no record
+  // says that Smithable wrote it. One that is already what is written now loses nothing.
+  const own = files
+    .filter(({ path, zone, content }) => {
+      if (zone === "scaffold" || zone === "custom" || Object.hasOwn(previous.files, path))
+        return false;
+      if (flags.overwrite?.includes(path)) return false;
+      const stat = statSync(join(dir, path), { throwIfNoEntry: false });
+      return stat && !(stat.isFile() && readFileSync(join(dir, path), "utf8") === content);
+    })
+    .map((f) => f.path);
+  if (own.length > 0 && !flags.force) {
+    io.err(
+      `These files are the project's own, and Smithable now makes files with the same names:\n${own.map((p) => `  ${p}\n`).join("")}` +
+        "Nothing was written. Give yours another name (code of your own belongs in src/custom/), or run with --force to replace them.\n",
     );
     return 1;
   }
@@ -490,17 +521,23 @@ export async function runTools(
       if (migration) migration.kinds = kinds;
       const made = await steps.createMigration(migration);
       if (made === undefined) {
-        if (!migrate(dir, migration, run, carried, kinds)) return 1;
-        // drizzle-kit stamps the clock, which may have been put back since the last migration.
-        try {
-          raiseJournalTimes(journal, known);
-        } catch (error) {
-          io.err(
-            `The new migrations' times could not be set (${errorText(error)}); the change is stopped.\n`,
-          );
-          return 1;
-        }
-        sayTakenBack(dir, known, migration?.takesBack);
+        const whole = stagedMigrations(dir, (stage) => {
+          const out = ["--out", `${STAGE}/drizzle`, ...KIT];
+          const kit = (args: string[]) => run(["exec", "drizzle-kit", "generate", ...out, ...args]);
+          if (!migrate(stage, migration, kit, carried, kinds)) return false;
+          // drizzle-kit stamps the clock, which may have been put back since the last migration.
+          try {
+            raiseJournalTimes(join(stage, "drizzle", "meta", "_journal.json"), known);
+          } catch (error) {
+            io.err(
+              `The new migrations' times could not be set (${errorText(error)}); the change is stopped.\n`,
+            );
+            return false;
+          }
+          sayTakenBack(stage, known, migration?.takesBack);
+          return true;
+        });
+        if (!whole) return 1;
       }
     } finally {
       finish?.();
@@ -591,6 +628,55 @@ function migrationOutputs(dir: string, journal: string): string[] {
   }
 }
 
+/** Where drizzle-kit's command line writes, and what it is told of the app, as createMigration has it. */
+const STAGE = "data/.smithable/migrating";
+const KIT = ["--dialect", "sqlite", "--schema", "./src/db/schema.ts", "--casing", "snake_case"];
+
+/**
+ * Has migrations made in a copy of the project's own, and moves in what is new, the journal last.
+ * drizzle-kit lists a migration before it is whole (a rename is written into an empty one), and the
+ * app's server may start at any moment and apply what is listed (T5788). The journal is renamed into
+ * place, never read half; where the move stops before that, what it brought goes again (T5796).
+ */
+function stagedMigrations(dir: string, make: (stage: string) => boolean): boolean {
+  const [stage, own] = [join(dir, STAGE), join(dir, "drizzle")];
+  const made = join(stage, "drizzle");
+  removeTree(stage);
+  try {
+    if (existsSync(own)) copyCoderPackages(own, made);
+    if (!make(stage)) return false;
+    const files = existsSync(made)
+      ? readdirSync(made, { recursive: true, encoding: "utf8" }).filter((f) =>
+          /\.(sql|json)$/.test(f),
+        )
+      : [];
+    const journal = join("meta", "_journal.json");
+    const beside = join(own, `${journal}.new`);
+    const changes = [...files.filter((f) => f !== journal), journal].flatMap((file) => {
+      const [path, data] = [join(own, file), readTreeText(join(made, file))];
+      if (data === undefined || data === readTreeText(path)) return [];
+      return file === journal
+        ? [
+            { path: beside, data },
+            { path, from: beside },
+          ]
+        : [{ path, data }];
+    });
+    const fresh = changes.map(({ path }) => path).filter((path) => !existsSync(path));
+    try {
+      changeTree(changes);
+    } catch (error) {
+      // Not when the journal is in place and lists them: the child that moved them can end badly after.
+      if (readTreeText(join(own, journal)) !== readTreeText(join(made, journal)))
+        changeTree([...fresh, beside].map((path) => ({ path, data: null })));
+      throw error;
+    }
+    return true;
+  } finally {
+    removeTree(stage);
+  }
+}
+
 /**
  * Creates the migration for a schema change: drizzle-kit, with renames as custom SQL, when
  * drizzle-kit's API does not load here (tool-steps' createMigration does it in this process).
@@ -600,13 +686,13 @@ function migrationOutputs(dir: string, journal: string): string[] {
 function migrate(
   dir: string,
   migration: MigrationPlan | undefined,
-  run: (args: string[]) => boolean,
+  /** drizzle-kit's `generate`, with these options. */
+  kit: (args: string[]) => boolean,
   carried: string[] = [],
   kinds: Record<string, string[]> = {},
 ): boolean {
   if (carried.length) {
-    if (!run(["exec", "drizzle-kit", "generate", "--custom", "--name", "carry_names"]))
-      return false;
+    if (!kit(["--custom", "--name", "carry_names"])) return false;
     writeTreeFile(
       join(dir, "drizzle", `${latestMigration(dir)}.sql`),
       carried.join("\n--> statement-breakpoint\n"),
@@ -616,10 +702,7 @@ function migrate(
   // new names), the snapshot describing the renamed tables, so drizzle-kit never sees a dropped
   // table and a new one.
   for (const renamed of inTurn(migration?.models ?? [])) {
-    if (
-      !run(["exec", "drizzle-kit", "generate", "--custom", "--name", migration?.name ?? "rename"])
-    )
-      return false;
+    if (!kit(["--custom", "--name", migration?.name ?? "rename"])) return false;
     const tag = latestMigration(dir);
     const snapshot = join(dir, "drizzle", "meta", `${tag.slice(0, 4)}_snapshot.json`);
     // A newer model on the name goes first (an older version applied).
@@ -636,10 +719,7 @@ function migrate(
   // A rename becomes a custom migration with RENAME COLUMN, so drizzle-kit never sees a
   // drop plus an add (which it would ask about) and the data is kept.
   for (const rename of inTurn(migration?.renames ?? [], (r) => r.model)) {
-    if (
-      !run(["exec", "drizzle-kit", "generate", "--custom", "--name", migration?.name ?? "rename"])
-    )
-      return false;
+    if (!kit(["--custom", "--name", migration?.name ?? "rename"])) return false;
     const tag = latestMigration(dir);
     const snapshot = join(dir, "drizzle", "meta", `${tag.slice(0, 4)}_snapshot.json`);
     // A rename back onto a name a newer column has taken drops that column first.
@@ -673,7 +753,7 @@ function migrate(
   const last = before && join(dir, "drizzle", "meta", `${before.slice(0, 4)}_snapshot.json`);
   const was = last && existsSync(last) ? treeText(last) : undefined;
   if (last && was) writeTreeFile(last, rebuiltFor(was, migration?.converts));
-  const ran = run(["exec", "drizzle-kit", "generate", ...name]);
+  const ran = kit(name);
   if (last && was) writeTreeFile(last, was);
   if (!ran) return false;
   let tag = newest();
@@ -699,9 +779,16 @@ function migrate(
   // Records holding a choice value that goes get the new one: in the new migration, or in one of
   // its own when the schema did not change (a choice is stored as text).
   const updates = [...own, ...valueSql(migration)];
+  // An undo with nothing to write is written all the same (nothingSql).
+  if (!updates.length && before && tag === before) {
+    const place = journalTags(dir).length;
+    const tables = tablesAt(dir, place - 1);
+    if (tables && takesBackLine(dir, place, migration?.takesBack, tables))
+      updates.push(...nothingSql(tables));
+  }
   if (updates.length) {
     if (!tag || tag === before) {
-      if (!run(["exec", "drizzle-kit", "generate", "--custom", ...name])) return false;
+      if (!kit(["--custom", ...name])) return false;
       tag = newest();
     }
     const file = join(dir, "drizzle", `${tag}.sql`);
@@ -769,24 +856,54 @@ export const appCard = createServerFn().handler(async () => {
 });
 `;
 
+/**
+ * Why the record of what Smithable wrote cannot be used in a project that must have one, or
+ * undefined: it is there but cannot be read (Git's marks of a merge in it), or it is gone from a
+ * project that was generated before, as its lock says, readable or not.
+ */
+function lostRecord(dir: string): string | undefined {
+  const there = existsSync(join(dir, RECORD));
+  if (there ? savedRecord(dir) : !existsSync(join(dir, "smithable.lock"))) return undefined;
+  return (
+    `${RECORD} ${there ? "cannot be read" : "is missing"}: it says which files Smithable wrote, and without it your edits of them cannot be told from Smithable's own text. Nothing was written.\n` +
+    `Get it back from Git (git checkout HEAD -- ${RECORD}), or run with --force to write every file of Smithable's anew.\n`
+  );
+}
+
 export function readRecord(dir: string): FileRecord {
+  return savedRecord(dir) ?? { files: {} };
+}
+
+/** The record as saved; undefined when there is none, or any part of it is not what one holds. */
+function savedRecord(dir: string): FileRecord | undefined {
   try {
-    const saved = JSON.parse(treeText(join(dir, RECORD))) as {
-      files: Record<string, string> | { path: string; sha256: string }[];
-      contractStubs?: { path: string; sha256: string }[];
-    };
-    // A list of { path, sha256 }; records written before 2026-09-28 map paths to hashes.
-    return {
-      files: Array.isArray(saved.files)
-        ? Object.fromEntries(saved.files.map((f) => [f.path, f.sha256]))
-        : saved.files,
-      ...(Array.isArray(saved.contractStubs)
-        ? { contractStubs: Object.fromEntries(saved.contractStubs.map((f) => [f.path, f.sha256])) }
-        : {}),
-    };
+    const saved = JSON.parse(treeText(join(dir, RECORD)));
+    const files = hashes(saved?.files);
+    const contractStubs = saved?.contractStubs && hashes(saved.contractStubs);
+    if (!files || (saved.contractStubs !== undefined && !contractStubs)) return undefined;
+    return { files, ...(contractStubs ? { contractStubs } : {}) };
   } catch {
-    return { files: {} };
+    return undefined;
   }
+}
+
+/**
+ * Paths and their hashes: a list of { path, sha256 }; records written before 2026-09-28 map paths
+ * to hashes. Undefined when an entry is neither.
+ */
+function hashes(saved: unknown): Record<string, string> | undefined {
+  if (!saved || typeof saved !== "object") return undefined;
+  const entries: unknown[][] = Array.isArray(saved)
+    ? saved.map((f) => [f?.path, f?.sha256])
+    : Object.entries(saved);
+  const whole = entries.every(
+    ([path, sha256]) =>
+      typeof path === "string" &&
+      path !== "" &&
+      typeof sha256 === "string" &&
+      /^[a-f0-9]{64}$/.test(sha256),
+  );
+  return whole ? Object.fromEntries(entries) : undefined;
 }
 
 /**

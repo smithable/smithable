@@ -1,0 +1,25 @@
+Entry	Example	Test in scripts/test-apps.mjs	Assertion
+smithable.auth.yml.roles	booking	bookingsListFlow	if (await member.locator('[data-kit="filters"]').count()) throw new Error("a member opens the staff's bookings");
+smithable.auth.yml.roles.*.pages	booking	bookingsListFlow	if (await member.locator('[data-kit="filters"]').count()) throw new Error("a member opens the staff's bookings");
+smithable.content.yml.languages	booking	languagesFlow	if (!/<html lang="sv"/.test(html)) throw new Error("/sv is not lang=sv");
+smithable.content.yml.languages[]=sv	booking	languagesFlow	if (!/<html lang="sv"/.test(html)) throw new Error("/sv is not lang=sv");
+smithable.content.yml.pages	booking	languagesFlow	if (!html.includes("Hitta ditt lugn")) throw new Error("/sv does not show the Swedish hero");
+smithable.content.yml.pages.*.*.title	booking	languagesFlow	if (!html.includes("Hitta ditt lugn")) throw new Error("/sv does not show the Swedish hero");
+smithable.ux.yml.pages	booking	calendarFlow	if ((await page.locator('[data-kit="calendar"] section').count()) !== 7) throw new Error("the days view does not show seven days");
+smithable.ux.yml.pages.*.calendar	booking	calendarFlow	if ((await page.locator('[data-kit="calendar"] section').count()) !== 7) throw new Error("the days view does not show seven days");
+smithable.ux.yml.pages.*.calendar.capacity	booking	calendarFlow	if (!/^\d+ of \d+ places? left$/.test((await pips.getAttribute("aria-label")) ?? "")) throw new Error("a block shows no places left");
+smithable.ux.yml.pages.*.calendar.colorBy	booking	calendarFlow	if (!(await page.locator('section ol button[style*="color-mix"]').count())) throw new Error("the blocks have no colour of their level");
+smithable.ux.yml.pages.*.calendar.filters	booking	calendarFlow	if (!page.url().includes("time=morning")) throw new Error("Next dropped the time of day");
+smithable.ux.yml.pages.*.calendar.filters[]=timeOfDay	booking	calendarFlow	if (!page.url().includes("time=morning")) throw new Error("Next dropped the time of day");
+smithable.ux.yml.pages.*.calendar.view	booking	calendarFlow	if ((await page.locator('[data-kit="calendar"] section').count()) !== 7) throw new Error("the days view does not show seven days");
+smithable.ux.yml.pages.*.calendar.view=days	booking	calendarFlow	if ((await page.locator('[data-kit="calendar"] section').count()) !== 7) throw new Error("the days view does not show seven days");
+smithable.ux.yml.pages.*.filters	booking	sessionsListFlow	if (await page.getByRole("button", { name: /^Instructor/ }).count()) throw new Error("the instructor filter is not behind the icon");
+smithable.ux.yml.pages.*.filters.look	booking	sessionsListFlow	if (!(await emma.locator("img").count())) throw new Error("the instructor's chip has no portrait");
+smithable.ux.yml.pages.*.filters.look=chips	booking	sessionsListFlow	if (!(await emma.locator("img").count())) throw new Error("the instructor's chip has no portrait");
+smithable.ux.yml.pages.*.filters.shown	booking	sessionsListFlow	if (await page.getByRole("button", { name: /^Instructor/ }).count()) throw new Error("the instructor filter is not behind the icon");
+smithable.yml.pages	booking	calendarFlow	if ((await page.locator('[data-kit="calendar"] section').count()) !== 7) throw new Error("the days view does not show seven days");
+smithable.yml.pages.*.calendar	booking	calendarFlow	if ((await page.locator('[data-kit="calendar"] section').count()) !== 7) throw new Error("the days view does not show seven days");
+smithable.yml.pages.*.filters	booking	calendarFlow	if (new URL(page.url()).searchParams.get("classType") !== kind) throw new Error("Next dropped the class type");
+smithable.yml.payments	invoicing	invoicePaymentFlow	if (await page.getByRole("button", { name: /^Pay / }).count()) throw new Error("a draft invoice offers Pay");
+smithable.yml.payments.*.amount	kiosk	kioskPaymentFlow	if (orderOf(wrong)?.id) throw new Error("an order paid the wrong amount stays");
+smithable.yml.payments.*.when	invoicing	invoicePaymentFlow	if (await page.getByRole("button", { name: /^Pay / }).count()) throw new Error("a draft invoice offers Pay");

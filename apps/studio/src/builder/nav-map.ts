@@ -10,8 +10,8 @@ export interface NavPage {
   id: string;
   /** Its name as it is shown; the id is the files' own. */
   title: string;
-  /** The menu that lists it; none for a page reached only by a link. */
-  menu?: string;
+  /** Which of the menus lists it, by its place; none for a page reached only by a link. */
+  menu?: number;
   /** Whether the role may open it; without sign-in everyone may. */
   open: Verdict;
   /** The kind of record it shows, and whether the role may read those records. */
@@ -27,9 +27,9 @@ export function navOf(
 ): { menus: string[]; pages: NavPage[] } {
   const signIn = Boolean(auth && auth.signIn !== "none");
   const name = shownName(codeMode);
-  const menuOf = new Map<string, string>();
-  for (const menu of ir.navigation)
-    for (const page of menu.pages) if (!menuOf.has(page)) menuOf.set(page, name(menu.name));
+  const menuOf = new Map<string, number>();
+  for (const [i, menu] of ir.navigation.entries())
+    for (const page of menu.pages) if (!menuOf.has(page)) menuOf.set(page, i);
   const verdict = (ask: () => { verdict: Verdict }): Verdict =>
     signIn && auth ? ask().verdict : "allowed";
   return {

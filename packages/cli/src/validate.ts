@@ -8,6 +8,9 @@ import {
   BUSINESS_TEXTS,
   type ContentIR,
   cardCover,
+  cardText,
+  cardTexts,
+  carriesExplained,
   type Diagnostic,
   DUE_WITHIN,
   deadlineText,
@@ -603,6 +606,8 @@ export function explainSpec(
       `${action.name}${action.custom ? "" : ` (on ${action.on})`}: run by ${who.length ? who.join(", ") : "nobody"}`,
     );
   }
+  // What each mail and call carries (outgoing-templates.md §2).
+  lines.push(...carriesExplained(ir));
   // A contact block's kept copy: its reference to the record, filled by the server (marketplace.md §2.4).
   for (const page of ir.pages) {
     const c = page.contact;
@@ -719,7 +724,7 @@ export function explainSpec(
             ? offer.roles.join(", ")
             : "nobody";
       lines.push(
-        `${page.id} import: offered to ${who} (${offer.byRule ? "by rule: the roles that may add one and see everyone's records in the list; say it with import" : "import"})`,
+        `${page.id} import: offered to ${who} (${"needs" in offer && offer.needs ? `every ${humanize(model.name).toLowerCase()} needs ${offer.needs.map((f) => f.name).join(" and ")}, which no file can give` : offer.byRule ? "by rule: the roles that may add one and see everyone's records in the list; say it with import" : "import"})`,
       );
     }
     // The cards' cover: the ux file's, else the model's first picture field.
@@ -729,6 +734,13 @@ export function explainSpec(
       lines.push(
         `${page.id} cards: cover ${cover.field.name} (${cover.byRule ? "by rule: the model's first picture field; say it with cover" : "cover"})${look?.open === "picture" ? "; a card's picture opens whole (open: picture)" : ""}`,
       );
+    // The text under a card's title, for a model with a long text to say: a phone's cards too.
+    if (model && page.pattern.kind === "crud" && cardTexts(model).length) {
+      const text = cardText(model, look);
+      lines.push(
+        `${page.id} cards: ${text.field ? `text ${text.field.name}` : "no text"} (${text.byRule ? "by rule: the model's first required long text; say it with text" : "text"})`,
+      );
+    }
     const sorter = model && orderOnly(model, look);
     if (sorter)
       lines.push(

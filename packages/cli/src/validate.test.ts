@@ -105,6 +105,14 @@ test("validate --explain says where a form's message goes, and that a hero leads
   );
 });
 
+test("validate --explain names what each mail carries, and what settled it", async () => {
+  const io = captureIo();
+  expect(await run(["validate", join(examples, "invoicing"), "--explain"], io)).toBe(0);
+  expect(io.stdout).toMatch(
+    /^outgoing \w+: mails .*, with .+ \((show|by rule: every field .*)\)$/m,
+  );
+});
+
 test("validate --explain says which of the firm's details each part takes from business", async () => {
   const io = captureIo();
   const dir = tempDir("smithable-business-");
@@ -131,6 +139,15 @@ test("validate --explain says what each articles page reads, none for a part lef
   expect(await run(["validate", join(examples, "status"), "--explain"], io)).toBe(0);
   expect(io.stdout).toContain(
     "history articles of Incident: title title, body summary, picture none, date detectedAt, address none, summary none, author none",
+  );
+});
+
+test("validate --explain says what each list's cards say under the title (T5736)", async () => {
+  const io = captureIo();
+  expect(await run(["validate", join(examples, "painter"), "--explain"], io)).toBe(0);
+  expect(io.stdout).toContain("jobs cards: text summary (text)");
+  expect(io.stdout).toContain(
+    "enquiries cards: text message (by rule: the model's first required long text; say it with text)",
   );
 });
 

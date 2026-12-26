@@ -8,7 +8,8 @@ const WORDS_IMPORT = 'import { w } from "#/kit/words";\n';
  */
 export function wordsIfUsed(content: string): string {
   if (!content.includes(WORDS_IMPORT)) return content;
-  return /\bw\./.test(content.replace(WORDS_IMPORT, ""))
+  // Not the file of an action or a model called w ("./w.server").
+  return /(?<!\/)\bw\./.test(content.replace(WORDS_IMPORT, ""))
     ? content
     : content.replace(WORDS_IMPORT, "");
 }

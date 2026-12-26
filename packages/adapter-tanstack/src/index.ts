@@ -1,4 +1,5 @@
 export { humanize, kebab, plural } from "@smithable/core";
+export { earlierActionName } from "./actions.js";
 export { convertedValue } from "./convert-values.js";
 export { type SampleUser, samplePeople } from "./dev-door.js";
 export { FONT_ASSET_VERSION, FONT_ASSETS, fontImportRuntime, fontImportUrls } from "./fonts.js";
@@ -18,6 +19,7 @@ export { implementationIndex } from "./implementation.js";
 export {
   fieldColumn,
   insertRecord,
+  nextNumbers,
   recordTable,
   type StoredValue,
   storedValue,

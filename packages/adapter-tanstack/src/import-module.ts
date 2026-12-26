@@ -10,7 +10,17 @@ import {
   type SpecIR,
   USER_MODEL,
 } from "@smithable/core";
-import { dataKey, HEADER, inert, modelNamed, names, SCHEMA_IMPORT, type Texts } from "./shared.js";
+import {
+  composedName,
+  dataKey,
+  HEADER,
+  inert,
+  modelNamed,
+  names,
+  SCHEMA_IMPORT,
+  type Texts,
+  titleField,
+} from "./shared.js";
 
 /**
  * The models records can be imported into: those with a list page (its Import), and those the API
@@ -55,31 +65,41 @@ import { db } from "#/db";
 ${SCHEMA_IMPORT}
 import { app } from "#/generated/app";
 import type { Viewer } from "#/kit/access";
-import { importRows, undoImport } from "#/kit/import.server";
+${refs.length ? 'import { finder } from "#/kit/csv-read";\n' : ""}import { importRows, undoImport } from "#/kit/import.server";
 import { ${n.ui} } from "./${kebab(model.name)}";
 import { ${n.access}, ${n.data} } from "./${kebab(model.name)}.server";
 import { ${n.schema} } from "./${kebab(model.name)}.schema";
 ${targets.map((m) => `import { ${names(m, t).data} } from "./${kebab(m.name)}.server";\n`).join("")}
 ${
   refs.length
-    ? `/** A referenced record's id by its title, among those the viewer may read. */
+    ? `/** A referenced record's id by its name, or its title alone, among those the viewer may read. */
 async function lookup(viewer: Viewer | null) {
-  const titles: Record<string, Map<string, number | "several">> = {};
-  const add = (field: string, options: { value: number; label: string }[]) => {
-    const found = new Map<string, number | "several">();
-    for (const o of options) {
-      const key = o.label.trim().toLowerCase();
-      found.set(key, found.has(key) ? "several" : o.value);
-    }
-    titles[field] = found;
+  const named: Record<string, (name: string) => number[]> = {};
+  const add = (
+    field: string,
+    options: { value: number; label: string }[],
+    titles: { id: number; title: string | null }[] = [],
+  ) => {
+    const title = new Map(titles.map((t) => [t.id, t.title]));
+    named[field] = finder(options.map((o) => ({ id: o.value, name: o.label, title: title.get(o.value) })));
   };
 ${refs
-  .map(
-    (f) =>
-      `  add(${JSON.stringify(dataKey(f))}, await ${names(modelNamed(ir, (f.type as { model: string }).model), t).data}.options(viewer));`,
-  )
+  .map((f) => {
+    const target = modelNamed(ir, (f.type as { model: string }).model);
+    const to = names(target, t);
+    const title = titleField(target);
+    // A name of parts leaves the title alone to be read beside it.
+    const titles =
+      title !== "id" && composedName(target)
+        ? `, db.select({ id: ${to.table}.id, title: ${to.table}.${title} }).from(${to.table}).where(${to.data}.readable(viewer)).all()`
+        : "";
+    return `  add(${JSON.stringify(dataKey(f))}, await ${to.data}.options(viewer)${titles});`;
+  })
   .join("\n")}
-  return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
+  return (field: string, name: string) => {
+    const [id, ...others] = named[field]?.(name) ?? [];
+    return others.length ? "several" : id;
+  };
 }`
     : `/** No references: nothing to look up. */
 const lookup = async () => () => undefined;`
@@ -102,7 +122,7 @@ export function ${i.rows}(
     access: ${n.access}.create,
     remove: ${n.access}.delete,
     schema: ${n.schema},
-    create: (who, values) => ${n.data}.create(who, values),
+    create: (who, values) => ${n.data}.createNow(who, values),
     lookup,
     file,
     rows,

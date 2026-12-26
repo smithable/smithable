@@ -3,7 +3,7 @@
 // no option is marked and Enter is the form's, so passing through never changes the choice. With `search`, the choices
 // are found on the server as the person types (too many records to list, A 208).
 import { ChevronDown, X } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { fieldClassName } from "#/components/ui/input";
 import { cn } from "#/lib/utils";
 import { w } from "./words";
@@ -25,6 +25,8 @@ interface ComboboxProps {
   search?: (text: string) => Promise<{ value: string | number; label: string }[]>;
 }
 
+const never = () => () => {};
+
 export function Combobox({
   id,
   value,
@@ -37,6 +39,12 @@ export function Combobox({
   search,
 }: ComboboxProps) {
   const list = useId();
+  // What is typed is no choice until one is made, which takes a page that is ready.
+  const ready = useSyncExternalStore(
+    never,
+    () => true,
+    () => false,
+  );
   // Keep the last rows for resolving a selected label, even when the next search fails.
   const [found, setFound] = useState<{
     query: string | null;
@@ -168,6 +176,7 @@ export function Combobox({
         aria-required={asked}
         aria-describedby={describedBy}
         autoComplete="off"
+        readOnly={!ready}
         placeholder={w.search}
         className={cn(fieldClassName, "h-control pr-18")}
         value={text}

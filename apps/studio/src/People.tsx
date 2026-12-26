@@ -88,13 +88,14 @@ export function PeoplePanel({
     mutate(async () => {
       const result = await api.operation(name, args);
       if (!result.ok) {
-        setFailure(plainRefusal(result.output));
+        setFailure(plainRefusal(result));
         return false;
       }
       // A failed refresh must not turn a successful write into a retry of the operation.
       await api
         .people()
         .then(onState, () => setFailure("Saved. Sample users could not be refreshed."));
+      if (result.recovered) setFailure(result.recovered);
       return true;
     });
   const add = async () => {

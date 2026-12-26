@@ -22,6 +22,7 @@ import {
   stripeProvider,
 } from "./payments-providers.server";
 import { BadInput } from "./refusal";
+import { outsideTrace } from "./trace.server";
 import { w } from "./words";
 
 export { ProviderRefused };
@@ -950,9 +951,12 @@ if (import.meta.env.SSR) {
     MINUTE,
     Math.max(1_000, (Number(process.env.PAYMENTS_HOLD_CHECK_SECONDS) || 60) * 1000),
   );
-  state.appPaymentsTimer = setInterval(() => {
-    releaseExpired().catch((error) => log.error("The hold timer failed", { error }));
-  }, every);
+  // Part of no request, also when one loaded this module.
+  state.appPaymentsTimer = outsideTrace(() =>
+    setInterval(() => {
+      releaseExpired().catch((error) => log.error("The hold timer failed", { error }));
+    }, every),
+  );
   state.appPaymentsTimer.unref?.();
 }
 

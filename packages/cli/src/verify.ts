@@ -320,6 +320,15 @@ export function countConsequences(
 }
 
 /**
+ * The counts said of a change that is made: it may have emptied some of those counted (T5800). Only
+ * then: a question or a refusal hands the same consequences on with nothing changed.
+ */
+export function countsSaidAfter(consequences: Consequence[]): void {
+  for (const c of consequences)
+    if (c.about === "records") c.says = c.says.replace(/ have a value\.$/, " had a value before.");
+}
+
+/**
  * The data check (§3.1): the values per touched column, counted before and after, equal apart
  * from what the change set out to remove: a column the spec no longer has is not compared, and
  * `mayLose` are those a confirmed change may empty (a type conversion, a choice value emptied,

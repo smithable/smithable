@@ -101,7 +101,7 @@ function Box({ data }: NodeProps<Node<BoxData>>) {
       {open && (
         <ul className="border-t border-line px-2 py-1" style={{ lineHeight: `${ROW}px` }}>
           {box.fields.map((f) => (
-            <li key={f.name} className="flex justify-between gap-2">
+            <li key={f.id} className="flex justify-between gap-2">
               <span>{f.name}</span>
               <span className="text-muted">{f.holds}</span>
             </li>

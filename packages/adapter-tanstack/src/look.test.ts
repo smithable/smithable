@@ -97,12 +97,12 @@ test("without any of it the routes are as before", () => {
 test("linked card images share a clipped, input-aware motion default", () => {
   const styles = file("src/styles.css");
   expect(styles).toMatch(
-    /@media \(prefers-reduced-motion: no-preference\) and \(any-hover: hover\) and \(any-pointer: fine\)\s*\{\s*\[data-link-card\] \[data-link-card-image\] \{\s*transition: scale 300ms ease;/,
+    /@media \(prefers-reduced-motion: no-preference\) and \(any-hover: hover\) and \(any-pointer: fine\)\s*\{\s*\[data-link-card\] \[data-link-card-image\] \{\s*transition: scale var\(--motion-slow\) var\(--motion-ease\);/,
   );
   expect(styles).toContain(
     "[data-link-card]:is(:hover, :focus-visible, :has(a:focus-visible)) [data-link-card-image]",
   );
-  expect(styles).toContain("scale: 1.04");
+  expect(styles).toContain("scale: var(--picture-grow, 1);");
 
   const landing = TEMPLATES["src/kit/Landing.tsx"];
   expect(landing).toContain('data-link-card={s.image ? "" : undefined}');

@@ -14,6 +14,7 @@ import {
   pascal,
   recordSummary,
   type SpecIR,
+  sendable,
   USER_MODEL,
   type UxIR,
 } from "@smithable/core";
@@ -24,7 +25,6 @@ import { hasKeys } from "../keys.js";
 import { nameFunction } from "../names.js";
 import { actionGivesUp, byRole, closing, keepsPlace, movingKeys } from "../occupies.js";
 import "../payments.js";
-import { sendable } from "../outgoing.js";
 import {
   addable,
   addressOwnedForm,
@@ -243,7 +243,7 @@ ${options ? "  const { options } = Route.useLoaderData();\n" : ""}  const naviga
             setStep(step + 1);
             return;
           }
-          // Every required field is asked for in some step (smithable validate checks it).
+          // Every required field is asked for in some step (the spec's check sees to it).
           await ${n.create}({ data: all as ${n.values}, headers: once });
           await navigate({ to: ${JSON.stringify(start)} });
         }}${"\n        onCancel={step > 0 ? () => setStep(step - 1) : undefined}\n        cancelLabel={w.back}"}
@@ -335,10 +335,10 @@ export function detailRoute(
   const offered = within ? [] : standardActions(page, ir);
   for (const action of offered)
     imports.set(`#/generated/actions/${kebab(action.name)}`, [
-      action.name,
-      `${action.name}Access`,
-      `${action.name}Fits`,
-      ...(askedFields(action).length ? [`${action.name}AskUi`, `${action.name}Asks`] : []),
+      actionNames(action).call,
+      actionNames(action).access,
+      actionNames(action).fits,
+      ...(askedFields(action).length ? [actionNames(action).askUi, actionNames(action).asks] : []),
       ...(askOptions(action, ir, t) ? [actionNames(action).askOptions] : []),
       ...(action.confirm ? [actionNames(action).questionFn] : []),
     ]);
@@ -349,7 +349,7 @@ export function detailRoute(
     !within && ir.actions.some((a) => !a.custom && a.merge?.into === "new" && a.on === model.name);
   for (const action of merges)
     imports.set(`#/generated/actions/${kebab(action.name)}`, [
-      action.name,
+      actionNames(action).call,
       actionNames(action).access,
       actionNames(action).keep,
       actionNames(action).previewFn,
@@ -370,7 +370,7 @@ export function detailRoute(
         .slice(0, 1);
   for (const action of splits)
     imports.set(`#/generated/actions/${kebab(action.name)}`, [
-      action.name,
+      actionNames(action).call,
       actionNames(action).access,
       ...(model.trash ? [actionNames(action).undoFn] : []),
     ]);
@@ -525,7 +525,7 @@ export function detailRoute(
       const lead = ux.pages[page.id]?.recordFirst === "thread";
       const markup = `      <section className="${lead ? "mb-10" : "mt-10"}">
         <div className="mb-3 flex items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold">{${JSON.stringify(label)}}</h2>
+          <h2 className="text-lg">{${JSON.stringify(label)}}</h2>
           ${add?.route && !thread.replies ? `{${button}}` : ""}
         </div>
         <Thread
@@ -583,7 +583,7 @@ export function detailRoute(
                 }
               : undefined`;
       return `      <section className="mt-10">
-        <h2 className="mb-3 text-lg font-semibold">{${JSON.stringify(label)}}</h2>
+        <h2 className="mb-3 text-lg">{${JSON.stringify(label)}}</h2>
         <InlineRows
           ui={${tn.ui}}
           app={app}
@@ -605,7 +605,7 @@ export function detailRoute(
     tables = true;
     return `      <section className="mt-10">
         <div className="mb-3 flex items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold">{${JSON.stringify(label)}}</h2>
+          <h2 className="text-lg">{${JSON.stringify(label)}}</h2>
           ${add ? `{row.${field.name}.length > 0 && ${button}}` : ""}
         </div>
         <ModelTable
@@ -683,7 +683,7 @@ export function detailRoute(
     ...(reading ? [reading] : []),
     ...offered.map(
       (a) =>
-        `{allows(${a.name}Access, viewer${ownerArg(Boolean(auth && hasSignIn(auth)), model, n)}) && ${a.name}Fits(row, viewer)${keeps && actionGivesUp(a, model) ? ` && !(closed && !${byRole(`${a.name}Access`)})` : ""} && (
+        `{allows(${actionNames(a).access}, viewer${ownerArg(Boolean(auth && hasSignIn(auth)), model, n)}) && ${actionNames(a).fits}(row, viewer)${keeps && actionGivesUp(a, model) ? ` && !(closed && !${byRole(actionNames(a).access)})` : ""} && (
               ${actionButton(a, "row", page.route, t, ir)}
             )}`,
     ),
@@ -698,7 +698,7 @@ export function detailRoute(
                 mode={${actionNames(a).keep}}
                 into={{ record: { id: row.id, title: String(${heading}) }, loadOptions: ${n.options} as never }}
                 preview={(ids) => ${actionNames(a).previewFn}({ data: { ids } })}
-                run={(ids, choices) => ${a.name}({ data: { ids, choices } })}
+                run={(ids, choices) => ${actionNames(a).call}({ data: { ids, choices } })}
                 onDone={async (merged) => {${model.trash ? `\n                  const [other] = merged.others;\n                  if (merged.goes === "trash" && other) rememberTrashed(${JSON.stringify(model.name)}, other.id, other.title);` : ""}
                   await navigate({ to: ${JSON.stringify(join(page.route, "$id"))}, params: { id: String(merged.kept.id) } });
                 }}
@@ -715,7 +715,7 @@ export function detailRoute(
                 title={String(${heading})}
                 plural={${names(child, t).ui}.pluralLabel}
                 children={(row.${list.name} ?? []).map((item: { id: number } & Record<string, unknown>) => ({ id: item.id, title: String(item[${JSON.stringify(titleKey)}] ?? item.id) }))}
-                run={(picked) => ${a.name}({ data: { id: row.id, picked } })}
+                run={(picked) => ${actionNames(a).call}({ data: { id: row.id, picked } })}
                 onDone={(id) => navigate({ to: ${JSON.stringify(join(page.route, "$id"))}, params: { id: String(id) } })}
               />
             )}`;
@@ -995,7 +995,7 @@ ${
     ? `
       {history && history.length > 0 && (
         <section className="mt-10 max-w-3xl">
-          <h2 className="mb-3 text-lg font-semibold">{w.history}</h2>
+          <h2 className="mb-3 text-lg">{w.history}</h2>
           <ActivityLog lines={history} app={app} />
         </section>
       )}`

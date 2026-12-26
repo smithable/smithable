@@ -185,6 +185,19 @@ pages:
     expect(planning).toContain('{data["week"] && (');
   });
 
+  test("a landing page draws both views as a page of sections does", () => {
+    const planning = page(
+      spec.replace("    sections:\n      story: { text: }\n", "    landing:\n      hero:\n"),
+    )(route);
+    expect(planning).toContain("LandingLayout");
+    expect(planning).toContain('{data["types"].length > 0 && (\n            <ModelTable');
+    expect(planning).toContain('items={data["week"].items}');
+    expect(planning).toContain('"later.week": shaped(s["later.week"], /^\\d{4}-W\\d{2}$/)');
+    expect(planning).not.toContain('"week": await sessionData.list');
+    // In the section's own frame and heading, with no card.
+    expect(planning).not.toContain("cards={");
+  });
+
   test("the kit's calendar is in an app that draws one, and in no other", () => {
     expect(page()("src/kit/Calendar.tsx")).not.toBe("");
     expect(page(spec.replaceAll("view: calendar", "view: cards"))("src/kit/Calendar.tsx")).toBe("");

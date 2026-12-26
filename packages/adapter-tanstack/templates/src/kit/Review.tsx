@@ -53,7 +53,7 @@ export function Review({
       )}
       {decided.length > 0 && (
         <section className="space-y-2">
-          <h2 className="text-lg font-semibold">{w.reviewDecided}</h2>
+          <h2 className="text-lg">{w.reviewDecided}</h2>
           <ul className="divide-y rounded-md border text-sm">
             {decided.map((item) => (
               <li key={item.id} data-part="decided" className="flex flex-wrap gap-x-3 px-4 py-2">

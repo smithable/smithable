@@ -1,9 +1,11 @@
 // Shared source edits for theme operations and read-only drafts of a validated project IR.
+
 import type { AuthIR } from "./auth.js";
 import { YamlEditor } from "./edit.js";
 import type { SpecIR } from "./ir.js";
 import type { LookReset } from "./look.js";
 import { OperationError } from "./operation.js";
+import { noLandingPage } from "./plain.js";
 import type { ThemeIR } from "./theme.js";
 import { validateUx } from "./ux.js";
 
@@ -28,9 +30,7 @@ export function writeThemeSettings(
     );
   // A landing page's own theme lives under the page, with the same keys as the app's.
   if (page !== undefined && ir.pages.find((p) => p.id === page)?.pattern.kind !== "landing")
-    throw new OperationError(
-      `Only a landing page has a theme of its own; there is no landing page "${page}".`,
-    );
+    throw noLandingPage(page, ir);
   const at = page === undefined ? ["theme"] : ["pages", page, "theme"];
   if (page === undefined && args.density === "none")
     throw new OperationError(
@@ -63,9 +63,7 @@ export function writeThemeSettings(
 
 export function resetThemeSetting(ux: YamlEditor, { key, page }: LookReset, ir: SpecIR): void {
   if (page !== undefined && ir.pages.find((p) => p.id === page)?.pattern.kind !== "landing")
-    throw new OperationError(
-      `Only a landing page has a theme of its own; there is no landing page "${page}".`,
-    );
+    throw noLandingPage(page, ir);
   const at = page === undefined ? [] : ["pages", page];
   ux.put(
     [...at, "theme", ...(["primary", "background", "font"].includes(key) ? ["brand", key] : [key])],

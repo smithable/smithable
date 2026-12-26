@@ -4,11 +4,13 @@ import {
   type AuthIR,
   type CustomActionIR,
   cardCover,
+  cardText,
   formForVisitors,
   humanize,
   importOffer,
   kebab,
   type ModelIR,
+  modelCardText,
   orderOnly,
   type PageIR,
   pageIcon,
@@ -167,6 +169,11 @@ export function listParts(
   const presentation = within ? undefined : ux.pages[page.id];
   const columns = presentation?.columns?.map((name) => keyOf(model, name));
   const key = (name: string) => keyOf(model, name);
+  const phone = presentation?.phone;
+  const phoneProps = phone && {
+    ...(phone.fields && { fields: phone.fields.map(key) }),
+    ...(phone.mark && { mark: phone.mark }),
+  };
   const below = Object.entries(presentation?.below ?? {}).map(([c, f]) => [key(c), key(f)]);
   // The list's order until someone sorts it, and cards instead of a table on wide screens. A list
   // with a reading view shows its rows as they come: the order is the server's, for both.
@@ -185,6 +192,9 @@ export function listParts(
   // card's picture opens whole.
   const cover = cards ? cardCover(model, presentation) : undefined;
   const opens = cards && presentation?.open === "picture";
+  // The text under a card's title, where this page says another than the model's cards elsewhere.
+  const text = cardText(model, presentation).field;
+  const ownText = text === modelCardText(ir, ux, model) ? undefined : text ? text.name : false;
   // A mark before each title, and every row action in a menu (the ux file's table, look-gap §4).
   const mark = presentation?.mark;
   const menu = presentation?.rowActions === "menu";
@@ -250,7 +260,7 @@ export function listParts(
   for (const a of offered)
     view.add(
       actionNames(a).module,
-      a.name,
+      actionNames(a).call,
       actionNames(a).access,
       actionNames(a).fits,
       ...(askedFields(a).length ? [actionNames(a).askUi, actionNames(a).asks] : []),
@@ -303,7 +313,7 @@ export function listParts(
       view
         .add(
           actionNames(a).module,
-          a.name,
+          actionNames(a).call,
           actionNames(a).access,
           actionNames(a).keep,
           actionNames(a).previewFn,
@@ -314,7 +324,7 @@ export function listParts(
     for (const a of onRows)
       view.add(
         actionNames(a).module,
-        a.name,
+        actionNames(a).call,
         actionNames(a).access,
         ...(a.input.length > 1 ? [actionNames(a).askUi, actionNames(a).asks] : []),
       );
@@ -467,7 +477,7 @@ ${actions.length || offered.length || importRoles || selecting || filtering?.min
   }${actions
     .map(
       (a) => `
-  const ${a.name}Button = allows(${actionNames(a).access}, viewer) && (
+  const ${actionNames(a).button} = allows(${actionNames(a).access}, viewer) && (
     <Link to=${attr(join(page.route, `actions/${kebab(a.name)}`))}${t.actionHelp(a) ? ` title=${attr(t.actionHelp(a) as string)}` : ""} className={buttonVariants({ variant: "outline" })}>
       {${JSON.stringify(t.action(a))}}
     </Link>
@@ -478,7 +488,7 @@ ${actions.length || offered.length || importRoles || selecting || filtering?.min
     <>
       <PageHeader${within ? "" : `\n        page=${attr(page.id)}`}
         ${within ? `title={${n.ui}.pluralLabel}` : t.pageHeader(page.id)}
-        actions={${actions.length || !within ? `<>${actions.map((a) => `{${a.name}Button}`).join("")}${importing ? "{importButton}" : ""}${reading}{newButton}</>` : "newButton"}}
+        actions={${actions.length || !within ? `<>${actions.map((a) => `{${actionNames(a).button}}`).join("")}${importing ? "{importButton}" : ""}${reading}{newButton}</>` : "newButton"}}
       />
 ${
   favorites === "all"
@@ -537,7 +547,7 @@ ${
               // Run once on every row picked, by whoever may run it.
               applies: allows(${actionNames(a).access}, viewer) ? chosen.length : 0,${a.input.length > 1 ? `\n              ask: { ui: ${actionNames(a).askUi}, schema: ${actionNames(a).asks} },` : ""}
               run: async (${a.input.length > 1 ? "values" : ""}) => {
-                await ${a.name}({ data: { ${a.input.length > 1 ? "...(values as object), " : ""}${a.rows?.field}: chosen.map((row) => row.id) } as never });
+                await ${actionNames(a).call}({ data: { ${a.input.length > 1 ? "...(values as object), " : ""}${a.rows?.field}: chosen.map((row) => row.id) } as never });
                 return { changed: chosen.length, skipped: 0 };
               },
             },`,
@@ -560,7 +570,7 @@ ${merges.length ? "          extra={\n            <>\n" : ""}${merges
                 mode={${actionNames(a).keep}}
                 sides={chosen.slice(0, 50).map((row) => ({ id: row.id, title: String(${shownTitle(model, `row.${titleField(model) === "id" ? "id" : keyOf(model, titleField(model))}`)}) }))}
                 preview={(ids) => ${actionNames(a).previewFn}({ data: { ids } })}
-                run={(ids, choices${a.merge?.into === "new" ? ", remove" : ""}) => ${a.name}({ data: { ids, choices${a.merge?.into === "new" ? ", remove" : ""} } })}
+                run={(ids, choices${a.merge?.into === "new" ? ", remove" : ""}) => ${actionNames(a).call}({ data: { ids, choices${a.merge?.into === "new" ? ", remove" : ""} } })}
                 onDone={async (${a.merge?.into === "new" || model.trash ? "merged" : ""}) => {
                   setSelected(new Set());${
                     a.merge?.into === "new"
@@ -610,7 +620,7 @@ ${
     : ""
 }      <ModelTable
         ui={${n.ui}}${totalled ? `\n        totals={totals && { count: totals.count, sums: Object.fromEntries(Object.entries(totals.sums).filter(([key]) => ${literal(own)}.includes(key))) }}` : ""}${within ? "" : `\n        page=${attr(page.id)}\n        ${scrolling ? "more={{ total, load: loadMore }}" : `paging={{ page: at, size, total, to: (next) => navigate({ to: ${JSON.stringify(page.route)}, search: (prev) => ({ ...prev, page: next > 1 ? next : undefined${read ? ", _read: undefined" : ""} }) }) }}`}`}${columns ? `\n        columns={${literal(columns)}}` : ""}${below.length ? `\n        below={${literal(Object.fromEntries(below))}}` : ""}
-        app={app}${
+        app={app}${phoneProps ? `\n        phone={${literal(phoneProps)}}` : ""}${
           within || capped || owned || page.export === false || cards
             ? ""
             : `
@@ -634,7 +644,7 @@ ${
           filtering && Object.keys(filtering.headers).length
             ? `\n        sorting={{ keys: ${literal(filtering.headers)}, value: ${period ? "sort ?? byPeriod" : "sort"}, onChange: (next) => navigate({ to: ${JSON.stringify(page.route)}, search: (prev) => ({ ...prev, sort: next, ${again} }), replace: true, resetScroll: false }) }}`
             : ""
-        }${cards ? '\n        view="cards"' : ""}${orderedBy ? `\n        orderedBy=${attr(orderedBy)}` : ""}${cover ? `\n        cover=${attr(key(cover.field.name))}` : ""}${opens ? '\n        opens="picture"' : ""}${mark ? `\n        mark=${attr(mark)}` : ""}${icon ? `\n        icon={${icon}}` : ""}${favorites ? "\n        saved={{ ids: saved, onToggle: toggleSaved }}" : ""}${threadField ? `\n        thread={{ label: ${JSON.stringify(t.field(model, threadField).label ?? humanize(threadField.name))}, counts: threads }}` : ""}${selecting ? "\n        selection={selectable ? { ids: selected, onChange: setSelected } : undefined}" : ""}${
+        }${cards ? '\n        view="cards"' : ""}${orderedBy ? `\n        orderedBy=${attr(orderedBy)}` : ""}${cover ? `\n        cover=${attr(key(cover.field.name))}` : ""}${ownText === undefined ? "" : `\n        text=${ownText === false ? "{false}" : attr(ownText)}`}${opens ? '\n        opens="picture"' : ""}${mark ? `\n        mark=${attr(mark)}` : ""}${icon ? `\n        icon={${icon}}` : ""}${favorites ? "\n        saved={{ ids: saved, onToggle: toggleSaved }}" : ""}${threadField ? `\n        thread={{ label: ${JSON.stringify(t.field(model, threadField).label ?? humanize(threadField.name))}, counts: threads }}` : ""}${selecting ? "\n        selection={selectable ? { ids: selected, onChange: setSelected } : undefined}" : ""}${
           offered.length
             ? `
         rowActions={(row) => (
