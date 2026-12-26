@@ -613,6 +613,16 @@ if (typeof window !== "undefined" && window.parent !== window) {
     post({ type: "columns", page: target.dataset.smPage, columns: order.map(fieldOf) });
     dragged = null;
   });
+  // That the person clicks or types here, and no more than that: Smith offers an idea unasked only
+  // after a while of it, and never in the middle.
+  let toldUse = 0;
+  const used = (event) => {
+    if (designOnly() || !event.isTrusted || Date.now() - toldUse < 1000) return;
+    toldUse = Date.now();
+    post({ type: "used" });
+  };
+  document.addEventListener("pointerdown", used, true);
+  document.addEventListener("keydown", used, true);
   // Ctrl+Z (Cmd+Z) outside a text field undoes the last change, as it does in Studio. Heard as
   // the key goes down to the page, so a page that stops a key on its way back up never hides it.
   document.addEventListener("keydown", (event) => {

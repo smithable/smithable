@@ -1,5 +1,5 @@
 import type { Check, PictureKind, ThemeIR, Verification } from "@smithable/core";
-import type { ConceptInfo } from "@smithable/index";
+import type { ConceptInfo, Idea, IdeaId } from "@smithable/index";
 import type { Start } from "@smithable/look-editor";
 import { showCosts } from "./receipt";
 
@@ -160,6 +160,14 @@ export interface ModelUsage {
     kind: "change" | "question" | "first build" | "assistant" | "other";
     cost: number;
   }[];
+}
+
+/** An idea for the app, or why there is none. */
+export interface IdeaAnswer {
+  idea?: Idea;
+  /** It was put away before. */
+  passed?: true;
+  none?: "guest" | "errors" | "no more" | "not now" | "has it";
 }
 
 export interface Project {
@@ -916,6 +924,12 @@ export const api = {
   /** The answers to the making's questions, in their order ("" for one skipped). */
   answerMaking: (answers: string[]) => call<{ ok: boolean }>("/api/making/answer", { answers }),
   /** Keeps a request for when the app is in place, or takes one back. */
+  /** Smith's ideas: one asked for, one unasked when its time has come, one as the app is now. */
+  idea: (ask: { do: "ask"; seen: IdeaId[] } | { do: "offer" } | { do: "show"; id: IdeaId }) =>
+    call<IdeaAnswer>("/api/ideas", ask),
+  /** What became of an idea, kept with the project and sent nowhere. */
+  ideaDid: (did: "offered" | "added" | "passed", id: IdeaId) =>
+    call<{ ok: boolean }>("/api/ideas", { do: did, id }),
   waiting: (change: { add: string } | { remove: number }) =>
     call<{ ok: boolean; waiting: string[] }>("/api/waiting", change),
   events(
