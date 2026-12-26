@@ -49,6 +49,7 @@ import {
 import { StyleBar, styleApplied } from "./builder/StyleBar";
 import { SummaryTab } from "./builder/SummaryTab";
 import { ASK_SMITH } from "./builder/Wizard";
+import { CutOffQuestion } from "./CutOffQuestion";
 import { anyway, type Pending, useChanges } from "./changes";
 import { closerStore } from "./closer";
 import { type CodeJump, CodeModeContext, SHOW_CODE } from "./code-jump";
@@ -135,6 +136,7 @@ import { useStudioQuestion } from "./studio-questions";
 import { Toolbar, ToolbarButton } from "./Toolbar";
 import { TroubleshootDialog } from "./Troubleshoot";
 import { Button, cx, Panel, Tabs, useMedia } from "./ui";
+import { useIdeas } from "./useIdeas";
 import { VersionHistory } from "./VersionHistory";
 import { type PresentedDiagnostic, ValidationNotice } from "./validation-notice";
 import {
@@ -1795,6 +1797,20 @@ export function App() {
     pauseGuide();
     setChangesView("details");
   };
+  const ideas = useIdeas({
+    identity,
+    change: project?.trace[0]?.id,
+    run,
+    taken:
+      !project ||
+      guideBlocked ||
+      guiding ||
+      busy ||
+      checkingRuntime ||
+      Boolean(old || fixLine || feedback !== undefined || project.beta?.limit) ||
+      project.beta?.release?.staging === "failed" ||
+      document.querySelector("dialog[open]") !== null,
+  });
   if (!project)
     return (
       <Opening
@@ -1939,6 +1955,8 @@ export function App() {
         onBeginChange={pauseGuide}
         studioQuestion={studioQuestion}
         questionVisible={stage === "overlay" || smithVisible}
+        // A sandbox's guest is not the app's owner.
+        {...(project.beta?.until ? {} : { ideas })}
         ready={{
           sections,
           parts,
@@ -2184,7 +2202,7 @@ export function App() {
           const named = await api
             .milestone(id, name)
             .catch((e: Error) => ({ ok: false, output: e.message }));
-          if (!named.ok) setMessage({ ok: false, text: plainRefusal(named.output) });
+          if (!named.ok) setMessage({ ok: false, text: plainRefusal(named) });
           await refresh();
         }}
       />
@@ -3216,6 +3234,7 @@ export function App() {
         </main>
       )}
       {!welcome.visible && workspace}
+      <CutOffQuestion />
     </>
   );
 }

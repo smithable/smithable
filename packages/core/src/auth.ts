@@ -5,6 +5,8 @@ import {
   formForVisitors,
   listReaderProblem,
   modelAccess,
+  readAccess,
+  runnerIn,
   uniqueScope,
 } from "./access.js";
 import { readCondition } from "./condition.js";
@@ -29,8 +31,10 @@ import {
   type ModelIR,
   type PageIR,
   type SpecIR,
+  type StandardActionIR,
   USER_MODEL,
 } from "./ir.js";
+import { missingName } from "./plain.js";
 import { rejectUnsafeText } from "./text-safety.js";
 
 export type { Condition } from "./ir.js";
@@ -130,7 +134,8 @@ export function apiOffers(auth: AuthIR, ir: SpecIR): ApiOffers {
       ? known.filter((m) => !api.except.includes(m))
       : api.models.filter((m) => known.includes(m));
   // A merge or a split goes with its model like any standard action (docs/design/intents.md §3, §4).
-  const standard = ir.actions.filter((a) => !a.custom && models.includes(a.on));
+  // One that says who runs it is a person's to run, never a key's.
+  const standard = ir.actions.filter((a) => !a.custom && models.includes(a.on) && !runnerIn(a));
   const actions =
     api.actions === "all"
       ? standard.map((a) => a.name)
@@ -376,7 +381,7 @@ export function validateAuth(
         defaultRole.value,
         "unknown-role",
         `There is no role named "${name}".`,
-        didYouMean(name, roleNames),
+        ...missingName("role", name, roleNames),
       );
     } else if (name === "admin") {
       ctx.error(
@@ -606,7 +611,57 @@ function checkPeopleToChoose(
           "take the action from it",
         );
     }
+    checkOwnerToGive(ctx, auth, ir, action, at);
   }
+}
+
+/**
+ * An action a role is given and can never complete, for whose record it is (docs/design/actions.md,
+ * Whose record it is after): it gives the record another owner by a formula, or asks only for the
+ * address, which only a role that may change everyone's records may choose (a person asked for is
+ * said above); or it runs only on records nobody owns, which the role may not read.
+ */
+function checkOwnerToGive(
+  ctx: ParseContext,
+  auth: AuthIR,
+  ir: SpecIR,
+  action: StandardActionIR,
+  at: (role: string) => At,
+): void {
+  const { roles } = actionAccess(action, auth, ir.models);
+  const named = [
+    { on: action.on, values: action.set },
+    { on: action.on, values: action.copy ?? [] },
+    ...(action.add ?? []).map((a) => ({ on: a.model, values: a.values })),
+  ];
+  const asked = action.set.filter((v) => "asked" in v).length + (action.asksRequired?.length ?? 0);
+  for (const { on, values } of named) {
+    const model = ir.models.find((m) => m.name === on);
+    const given = values.find((v) => v.field === model?.ownedBy);
+    if (model?.ownerKind !== "address" || !given) continue;
+    // Asked for beside other things, or for a new record, it may be left as it is and the rest is done.
+    const only = values === action.set && !action.add && asked === 1;
+    if (!("formula" in given) && !("asked" in given && only)) continue;
+    const write = modelAccess(model, auth).write.roles;
+    for (const role of roles.filter((r) => !write.includes(r)))
+      ctx.warning(
+        at(role),
+        "owner-not-to-give",
+        `${role} may run "${action.name}", which ${"asked" in given ? "asks" : "works out"} whose the ${model.name} is (${given.field}), but only a role that may change everyone's ${model.name} records may give it to someone else: it is refused.`,
+        `Grant ${role} "write" on ${model.name}, write the address itself in the action, or take the action from it.`,
+      );
+  }
+  const model = ir.models.find((m) => m.name === action.on);
+  if (!model?.ownedBy || action.when?.[model.ownedBy] !== "none") return;
+  const read = readAccess(model, ir.models, auth);
+  if (read.public || read.through) return;
+  for (const role of roles.filter((r) => !read.roles.includes(r)))
+    ctx.warning(
+      at(role),
+      "action-never-fits",
+      `${role} may run "${action.name}" only on a ${model.name} nobody owns (${model.ownedBy}: none), and may not read one: it can never run it.`,
+      `Grant ${role} "read" on ${model.name}, or take the action from it.`,
+    );
 }
 
 /** An example's `as` names a role written here (docs/design/intents.md §6). */
@@ -693,7 +748,7 @@ function readAssistant(ctx: ParseContext, entry: Entry, auth: AuthIR, roleNames:
           at,
           "unknown-role",
           `There is no role named "${name}".`,
-          didYouMean(name, roleNames),
+          ...missingName("role", name, roleNames),
         );
     if (roles.length === 0) return;
     whom = roles.map((r) => r.name);
@@ -805,7 +860,7 @@ function checkApi(ctx: ParseContext, auth: AuthIR, ir: SpecIR, nodes: ApiNodes):
         at,
         "unknown-model",
         `There is no model named "${name}" in smithable.yml.`,
-        didYouMean(name, known),
+        ...missingName("model", name, known),
       );
   const there = auth.api?.assistants && ir.pages.find((p) => p.route === "/mcp");
   if (there && nodes.assistantsAt)
@@ -823,7 +878,8 @@ function checkApi(ctx: ParseContext, auth: AuthIR, ir: SpecIR, nodes: ApiNodes):
         at,
         "unknown-action",
         `There is no action named "${name}" in smithable.yml.`,
-        didYouMean(
+        ...missingName(
+          "action",
           name,
           ir.actions.map((a) => a.name),
         ),
@@ -846,6 +902,25 @@ function checkApi(ctx: ParseContext, auth: AuthIR, ir: SpecIR, nodes: ApiNodes):
         "invalid-api",
         `"${name}" changes ${article(action.on)}, which "api" does not offer: add ${action.on} to "models".`,
       );
+  }
+  // A key is a role and no person: an action that says who runs it is not offered to one.
+  for (const action of ir.actions) {
+    const runner = runnerIn(action);
+    if (!runner || action.custom || !offered.includes(action.on)) continue;
+    const named = nodes.actionNames.find((a) => a.name === action.name);
+    if (!named && auth.api?.actions !== "all") continue;
+    const says = [
+      ...(runner.when.length ? [`its "when" has ${runner.when.join(" and ")}`] : []),
+      ...(runner.sets.length ? [`it puts ME() in ${runner.sets.join(" and ")}`] : []),
+    ];
+    ctx.warning(
+      named?.at ?? nodes.models,
+      "key-no-person",
+      `"${action.name}" is not offered to other programs: ${says.join(", and ")}, so a person must run it, and a key is no person.`,
+      named
+        ? `Leave "${action.name}" out of "actions" in "api"; people run it in the app.`
+        : 'People run it in the app; "actions" in "api" may also name the ones offered.',
+    );
   }
   // A key with a role that may read the model reads its personal data too.
   for (const name of offered) {
@@ -1062,7 +1137,7 @@ function checkGrants(
         itemAt,
         `unknown-${kind.replace(" ", "-")}`,
         `There is no ${kind} named "${name}" in smithable.yml.`,
-        didYouMean(name, names),
+        ...missingName(kind, name, names),
       );
     }
     // With private access a role reads only its own records unless granted "read", so "write" or
@@ -1091,6 +1166,21 @@ function checkGrants(
       );
   }
   if (auth.signIn === "none") return;
+  // Only the users page gives a person, or a key, a role: without it nobody gets any but the
+  // default one and the admins'. (Closed sign-up without the page is an error of its own, and so is
+  // a default role that is missing or wrong, which leaves "admin" here.)
+  const ungiven = auth.roles
+    .map((r) => r.name)
+    .filter((name) => name !== "admin" && name !== auth.defaultRole);
+  const [first] = ungiven;
+  const known = auth.signIn.selfSignUp && auth.defaultRole !== "admin";
+  if (first && known && !ir.pages.some((p) => p.pattern.kind === "users"))
+    ctx.warning(
+      roleNodes.get(first) ?? at,
+      "role-never-given",
+      `Nobody can be given the role${ungiven.length > 1 ? "s" : ""} ${ungiven.join(", ")}: new users get ${auth.defaultRole}, and no page changes a person's role.`,
+      "Add a users page, where an administrator gives roles: smithable op addUsersPage.",
+    );
   const closed = ir.pages.filter((p) => !auth.public.pages.includes(p.id));
   // A role for keys: with an api block, a role granted something on a model the API offers is
   // used through the API (docs/design/integrations.md §2) and needs no page.
@@ -1212,7 +1302,7 @@ function checkAgainstSpec(
           at,
           `unknown-${kind}`,
           `There is no ${kind} named "${name}" in smithable.yml.`,
-          didYouMean(name, names),
+          ...missingName(kind, name, names),
         );
         continue;
       }
@@ -1324,7 +1414,8 @@ function checkAgainstSpec(
         accessAt,
         "unknown-role",
         `Incoming call "${i.name}" acts as "${i.as}", which is no role in smithable.auth.yml.`,
-        didYouMean(
+        ...missingName(
+          "role",
           i.as,
           auth.roles.map((r) => r.name),
         ),

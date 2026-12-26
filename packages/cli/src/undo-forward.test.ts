@@ -42,9 +42,31 @@ vi.mock(import("./tool-steps.js"), async (original) => {
   };
 });
 
+/** What a test does at each moment another process can see: a file half written, whole, or renamed. */
+let seen: (() => void) | undefined;
+/** What a test does before a file is renamed to this path. */
+let renaming: ((to: string) => void) | undefined;
+vi.mock("node:fs", async (original) => {
+  const fs = await original<typeof import("node:fs")>();
+  const writeFileSync: typeof fs.writeFileSync = (file, data, options) => {
+    if (seen && typeof data === "string" && !(options as { flag?: string } | undefined)?.flag) {
+      fs.writeFileSync(file, data.slice(0, data.length / 2), options);
+      seen();
+    }
+    fs.writeFileSync(file, data, options);
+    seen?.();
+  };
+  const renameSync: typeof fs.renameSync = (from, to) => {
+    renaming?.(String(to));
+    fs.renameSync(from, to);
+    seen?.();
+  };
+  return { ...fs, writeFileSync, renameSync, default: { ...fs, writeFileSync, renameSync } };
+});
+
 const roots: string[] = [];
 afterEach(() => {
-  listed = undefined;
+  listed = seen = renaming = undefined;
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
@@ -731,6 +753,94 @@ test("the app's own start as soon as drizzle-kit's command line lists a rename f
     { id: 1, name: "Soup", contents: "fish" },
   ]);
   expect(existsSync(join(dir, "data/.smithable/migrating"))).toBe(false);
+});
+
+/** An app whose migrations drizzle-kit's API makes, or its command line. */
+async function madeBy(commandLine: boolean): Promise<string> {
+  const dir = await project();
+  write(dir, { "node_modules/.bin/drizzle-kit": COMMAND_LINE });
+  chmodSync(join(dir, "node_modules/.bin/drizzle-kit"), 0o755);
+  if (commandLine) rmSync(join(dir, "node_modules/drizzle-kit/api.js"));
+  return dir;
+}
+
+test.each([
+  ["API", false],
+  ["command line", true],
+])(
+  "with drizzle-kit's %s the journal is whole at every moment, and so is all it lists (T5796)",
+  async (_, commandLine) => {
+    const dir = await madeBy(commandLine);
+    const meta = join(dir, "drizzle/meta");
+    const found = new Set<string>();
+    seen = () => {
+      try {
+        const { entries } = JSON.parse(readFileSync(join(meta, "_journal.json"), "utf8"));
+        for (const { idx, tag } of entries.slice(1)) {
+          JSON.parse(readFileSync(join(meta, `000${idx}_snapshot.json`), "utf8"));
+          if (!readFileSync(join(dir, "drizzle", `${tag}.sql`), "utf8").includes("RENAME COLUMN"))
+            throw new Error(`${tag} is not whole`);
+        }
+        found.add(`${entries.length} listed`);
+      } catch (error) {
+        found.add(String(error));
+      }
+    };
+    await change(dir, { name: "string!", contents: "string" }, renamed, asRename);
+    seen = undefined;
+    expect([...found]).toEqual(["1 listed", "2 listed"]);
+    expect(readdirSync(meta).sort()).toEqual([
+      "0000_snapshot.json",
+      "0001_snapshot.json",
+      "_journal.json",
+    ]);
+  },
+);
+
+test.each([
+  ["API, and then its command line,", false],
+  ["command line", true],
+])(
+  "where the journal cannot be put in place, what drizzle-kit's %s made is taken away again (T5796)",
+  async (_, commandLine) => {
+    const dir = await madeBy(commandLine);
+    let tries = 0;
+    renaming = (to) => {
+      if (!to.endsWith("_journal.json")) return;
+      tries++;
+      throw new Error("no room");
+    };
+    write(dir, app({ name: "string!", contents: "string" }));
+    const plan = { name: "renameField", renames: asRename, apply: true };
+    const files = ["smithable.yml", "src/db/schema.ts"];
+    await expect(runTools(dir, captureIo(), plan, files)).rejects.toThrow("no room");
+    expect(tries).toBe(commandLine ? 1 : 2);
+    expect(git(dir, ["status", "--porcelain", "--", "drizzle"]).out).toBe("");
+    // Tried again, it goes through.
+    renaming = undefined;
+    const io = captureIo();
+    expect(await runTools(dir, io, plan, files), io.stderr).toBe(0);
+    expect(publish(dir, "data")).toBe("");
+  },
+);
+
+test("a move that fails once the journal is in place leaves what it lists (T5796)", async () => {
+  const dir = await madeBy(true);
+  renaming = (to) => {
+    if (!to.endsWith("_journal.json")) return;
+    cpSync(`${to}.new`, to);
+    throw new Error("ended badly");
+  };
+  write(dir, app({ name: "string!", contents: "string" }));
+  const plan = { name: "renameField", renames: asRename, apply: true };
+  await expect(
+    runTools(dir, captureIo(), plan, ["smithable.yml", "src/db/schema.ts"]),
+  ).rejects.toThrow("ended badly");
+  renaming = undefined;
+  expect(publish(dir, "data")).toBe("");
+  expect(sql(databasePath(dir), "SELECT * FROM dishes")).toEqual([
+    { id: 1, name: "Soup", contents: "fish" },
+  ]);
 });
 
 test("an undo whose migration fails leaves the files, the history and the database as they were", async () => {

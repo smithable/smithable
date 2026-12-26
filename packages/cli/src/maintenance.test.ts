@@ -95,6 +95,11 @@ test("a legacy lock records the current pins on generation and reports a later d
   writeFileSync(lock, JSON.stringify({ stackProfile: STACK_PROFILE.id, stackPinsHash: "unknown" }));
   expect(maintenanceInfo(dir).generatedPins).toBeUndefined();
   expect(maintenanceInfo(dir).pinsNotice).toBeUndefined();
+  mkdirSync(join(dir, ".smithable"));
+  writeFileSync(
+    join(dir, ".smithable/files.json"),
+    JSON.stringify({ files: [{ path: "smithable.lock", sha256: hashFile(lock) }] }),
+  );
   const legacy = captureIo();
   expect(await generate(dir, legacy, { tools: false, force: false })).toBe(0);
   expect(legacy.stdout).not.toContain("Stack pins changed");

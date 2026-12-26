@@ -17,8 +17,11 @@ const raw = import.meta.glob("../../../examples/invoicing/smithable*.yml", {
 }) as Record<string, string>;
 const at = (file: string) => raw[`../../../examples/invoicing/${file}`] as string;
 
-function route(spec: string, signIn?: AuthIR["signIn"]): string | undefined {
-  const ir = validateSpec({ path: "smithable.yml", text: spec }).ir as SpecIR;
+function route(spec: string | SpecIR, signIn?: AuthIR["signIn"]): string | undefined {
+  const ir =
+    typeof spec === "string"
+      ? (validateSpec({ path: "smithable.yml", text: spec }).ir as SpecIR)
+      : spec;
   const read = validateAuth({ path: "smithable.auth.yml", text: at("smithable.auth.yml") }, ir)
     .auth as AuthIR;
   const auth = signIn ? { ...read, signIn } : read;
@@ -102,6 +105,26 @@ test("a line in the trash is not on the document, so it refuses nothing", () => 
   const spec = at("smithable.yml").replace("  InvoiceLine:\n", "  InvoiceLine:\n    trash: true\n");
   expect(route(spec)).toContain("where: (t, { isNull }) => isNull(t.deletedAt),");
   expect(route(at("smithable.yml"))).not.toContain("isNull(t.deletedAt)");
+});
+
+test("a line that waits for its payment is not on the document either", () => {
+  const paid = (text: string) => {
+    const ir = validateSpec({ path: "smithable.yml", text }).ir as SpecIR;
+    return {
+      ...ir,
+      models: ir.models.map((m) => (m.name === "InvoiceLine" ? { ...m, heldByPayment: true } : m)),
+    } as SpecIR;
+  };
+  expect(route(paid(at("smithable.yml")))).toContain(
+    "where: (t, { isNull }) => isNull(t.payHeldAt),",
+  );
+  const trash = at("smithable.yml").replace(
+    "  InvoiceLine:\n",
+    "  InvoiceLine:\n    trash: true\n",
+  );
+  expect(route(paid(trash))).toContain(
+    "where: (t, { and, isNull }) => and(isNull(t.deletedAt), isNull(t.payHeldAt)),",
+  );
 });
 
 test("without sign-in the business details are the app's, not an owner's", () => {

@@ -23,14 +23,6 @@ type Texts = Record<string, string[]>;
 
 /** Known, each group to be mended by a change of its own, which takes its lines away here. */
 const LEFTOVERS: Record<string, Texts> = {
-  "an upload refused, and its limit known by its English words": {
-    "src/routes/files/$model.$field.ts": [
-      "Too many",
-      "The picture could not be stored.",
-      "You are not allowed to do this.",
-      "Please sign in first.",
-    ],
-  },
   "a payment's note, shown to the staff as it is stored": {
     "src/kit/payments.server.ts": [
       "paid after the hold",

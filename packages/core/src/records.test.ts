@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { validateContent } from "./content.js";
-import { guarded } from "./csv.js";
+import { finder, guarded } from "./csv.js";
 import { parseCsv, readRecords } from "./records.js";
 import { validateSpec } from "./spec.js";
 
@@ -241,4 +241,47 @@ models:
       "company;1234567-8;100;500;2026-02-28;2026-02-28 23:59;anna@example.com;https://example.com/a b;+358 40 123;Hello",
     ),
   ).toEqual([]);
+});
+
+test("a column the app fills itself is left out and said; a number counting up is asked of nobody", () => {
+  const fault = validateSpec({
+    path: "smithable.yml",
+    text: "smithable: 0.1\napp: { name: Flats }\nmodels:\n  Fault:\n    fields: { number: { type: int!, sequence: true }, title: string!, cost: money, twice: { type: money, formula: cost * 2 }, at: datetime, urgent: bool }\n",
+  }).ir?.models[0];
+  if (!fault) throw new Error("no model");
+  expect(readRecords("Title\nTap\n", fault).refusals).toEqual([]);
+  const own = readRecords(
+    "Number,Title,Cost,Twice,At,Urgent\n4,Tap,12.50,25.00,2026-11-05T14:30:00+02:00,Ja\n",
+    fault,
+  );
+  expect(own).toMatchObject({ refusals: [], ignored: [], workedOut: ["Number", "Twice"] });
+  expect(own.rows).toEqual([
+    { title: "Tap", cost: 1250, at: "2026-11-05T14:30:00+02:00", urgent: true },
+  ]);
+  // Named for it, the file's own numbers are kept, and an empty cell is the app's to number.
+  const kept = readRecords("No,Title\n40,Tap\n,Door\n", fault, undefined, { No: "number" });
+  expect(kept.refusals).toEqual([]);
+  expect(kept.rows).toEqual([{ number: 40, title: "Tap" }, { title: "Door" }]);
+  // A calculated field is not filled, named for it or not.
+  expect(readRecords("T,Title\n1,Tap\n", fault, undefined, { T: "twice" }).refusals).toHaveLength(
+    1,
+  );
+  expect(readRecords("Title,At\nTap,2026-13-05T14:30:00Z\n", fault).refusals).toEqual([
+    { line: 2, column: "At", message: '"2026-13-05T14:30:00Z" is not a date and time.' },
+  ]);
+});
+
+test("a name is found whole before the title alone, as written before any case, and by all who have it", () => {
+  const find = finder([
+    { id: 1, name: "North · 1101", title: "1101" },
+    { id: 2, name: "South · 1101", title: "1101" },
+    { id: 3, name: "1101", title: "x" },
+    { id: 4, name: "Anna", title: null },
+    { id: 5, name: "anna" },
+    { id: 6, name: "", title: " Bo " },
+  ]);
+  expect(find("south · 1101 ")).toEqual([2]);
+  expect(find("1101")).toEqual([3]);
+  expect([find("Anna"), find("anna"), find("ANNA")]).toEqual([[4], [5], [4, 5]]);
+  expect([find("bo"), find("Cy"), find("")]).toEqual([[6], [], []]);
 });
