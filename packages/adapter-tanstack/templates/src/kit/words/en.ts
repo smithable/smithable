@@ -1273,6 +1273,7 @@ export const w = {
     question: (label: string, title?: string) => (title ? `${label} "${title}"?` : `${label}?`),
     noRecipient:
       "Its message would reach nobody: this record has no address to send it to. Add one first.",
+    toldNobody: "Nobody is told of it: this record names nobody to send its message to.",
     close: "Close",
   },
   /** A record as a document (record-documents.md §4.2): the words the maker did not give. */

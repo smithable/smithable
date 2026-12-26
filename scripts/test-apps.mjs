@@ -5160,6 +5160,9 @@ async function marketplaceFlow(dir, base) {
     // Photos are required and reviewed (reviewFlow tests the review): one, approved at once.
     await page.locator("body[data-hydrated]").waitFor({ timeout: 30000 * P });
     const samples = join(dir, "public", "images", "samples");
+    const refusedNow = [];
+    const onRefused = (m) => m.type() === "error" && refusedNow.push(m.text());
+    page.on("console", onRefused);
     await page
       .locator('[data-kit="model-form"] input[type="file"][accept="image/*"]')
       .first()
@@ -5173,10 +5176,18 @@ async function marketplaceFlow(dir, base) {
           ),
         ),
       });
-    await page
-      .locator('[data-kit="model-form"] [data-part="picture"]')
-      .first()
-      .waitFor({ timeout: 20000 * P });
+    const chosen = page.locator('[data-kit="model-form"] [data-part="picture"]').first();
+    await chosen.waitFor({ timeout: 20000 * P });
+    // It is drawn before the item is saved, under the built app's own policy (T5484).
+    const drawn = await chosen.locator("img").evaluate(async (img) => {
+      await img.decode().catch(() => {});
+      return { width: img.naturalWidth, from: img.currentSrc.slice(0, 11) };
+    });
+    page.off("console", onRefused);
+    if (!drawn.width || drawn.from !== "data:image/" || refusedNow.length)
+      throw new Error(
+        `the photo just chosen is not drawn: ${JSON.stringify(drawn)} ${refusedNow.join(" ")}`,
+      );
     await page.getByRole("button", { name: "Create item" }).click();
     await page.waitForURL(`${base}/`);
     write(dir, "update file_reviews set state = 'approved', decided_at = 0");

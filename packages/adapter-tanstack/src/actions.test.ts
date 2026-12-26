@@ -197,6 +197,37 @@ test("a standard action asks for app-filled values with the same field validator
   );
 });
 
+test("a key is nobody to an action: no record is its own, any is somebody else's, and ME() puts in no one", async () => {
+  const fits = (name: string, when: string) => {
+    const module = generate(
+      name,
+      `{ on: Task, when: { assignee: ${when} }, set: { assignee: ME() } }`,
+      emptyContent(),
+      "assignee: User",
+    );
+    expect(module(`src/generated/actions/${name}.server.ts`)).toContain(
+      "assigneeId: personOf(viewer),",
+    );
+    const code = /return (.*);\n\}/.exec(module(`src/generated/actions/${name}.ts`))?.[1];
+    return new Function("row", "viewer", `return ${code};`) as (
+      row: object,
+      viewer: object,
+    ) => boolean;
+  };
+  const key = { id: "key:1", role: "admin" };
+  const [mine, others] = [fits("release", "ME()"), fits("take", "not ME()")];
+  for (const row of [{ assigneeId: "u1" }, { assigneeId: null }]) {
+    expect(mine(row, key)).toBe(false);
+    expect(others(row, key)).toBe(true);
+  }
+  expect(others({ assigneeId: "u1" }, { id: "u1", role: "admin" })).toBe(false);
+  // The kit's own word for who a viewer is: a key and a timer are nobody.
+  const access: string = "../templates/src/kit/access.ts";
+  const { personOf } = (await import(access)) as { personOf(viewer: object | null): string | null };
+  expect(personOf(key)).toBeNull();
+  expect(personOf({ id: "u1", role: "admin" })).toBe("u1");
+});
+
 test("an action's condition on a reference reads the stored key and the viewer: not ME() is anyone's but theirs, or nobody's", () => {
   const take = generate(
     "assignToMe",
