@@ -148,7 +148,8 @@ interface Consequence {
 - **access**: who gains or loses what, from the access rules before and after (the reading
   `explain-access.md` and `answerQuestion` use): "Members can no longer see invoices". A public
   condition that changed is said with both conditions, and records that are given a value it names
-  are said by the value they had.
+  are said by the value they had. A line that lets visitors read records they did not (`asks`)
+  is in the question before the change, as a loss is: on the command line, to an agent and in Studio.
 - **kept**: a rule the owner keeps checked ([keep-checking.md](keep-checking.md) §6) that the
   change turns an answer of, moves to a moment nobody answered, or can no longer be checked; it
   names the `rule`.

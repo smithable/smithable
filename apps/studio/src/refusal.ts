@@ -50,15 +50,16 @@ export function refusalReason({ message, hint, file }: Diagnostic): string {
   return ownerReason(message, file) ?? (hint ? `${message}\n${hint}` : message);
 }
 
-/** Smith's "nothing worked" answer, in plain words when its whole reason is one known here. */
+/** Smith's "nothing worked" answer: that nothing was changed, and why, without the operation's and the file's name. */
 export function plainFailure(message: string): string {
-  // propose.ts: the operation's name, its refusal, then the problems, all on one line.
+  // propose.ts: the operation's name, its refusal, then the problems.
   const parts =
-    /^No model found a change that applies\. (?:\w+: )?(?:\w+ would make (\S+) invalid\. )?(.*)$/.exec(
+    /^No model found a change that applies\. (?:[a-z]+[A-Z]\w*: )?(?:\w+ would make (\S+) invalid\. )?(.*)$/s.exec(
       message,
     );
-  const reason = parts ? ownerReason(parts[2] ?? "", parts[1] ?? "") : undefined;
-  return reason ? `I could not make that change, so nothing was changed. ${reason}` : message;
+  if (!parts) return message;
+  const reason = parts[2] ?? "";
+  return `I could not make that change, so nothing was changed. ${ownerReason(reason, parts[1] ?? "") ?? reason}`.trim();
 }
 
 /** Where a problem is, as formatDiagnostic writes it: the file, its line, and in which text. */

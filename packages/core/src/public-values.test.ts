@@ -156,3 +156,28 @@ test("a public condition edited by hand is named: another value, none, one where
   // Written another way, it is the same condition.
   expect(edited(booking, rule, "- Post: { where: { status: [published] } }")).toEqual([]);
 });
+
+test("what lets visitors read more asks; what only narrows or renames does not", () => {
+  const asks = (files: ProjectFiles, result: ReturnType<typeof applyOperation>) => {
+    if (!result.ok) throw new Error(result.message);
+    return verificationBefore(files, result, context)
+      .consequences.filter((c) => c.asks)
+      .map((c) => c.says);
+  };
+  const where = (files: ProjectFiles, status: string) => {
+    const result = applyOperation(files, "setPublicWhere", { model: "Post", where: { status } });
+    if (!result.ok) throw new Error(result.message);
+    return result;
+  };
+  const both = where(booking, "published | draft");
+  expect(asks(booking, both)).toHaveLength(1);
+  expect(asks(both.files, where(both.files, "published"))).toEqual([]);
+  // Another value in its place: what was closed opens.
+  expect(asks(booking, where(booking, "draft"))).toHaveLength(1);
+  const change = (type: string, ...renames: string[]) =>
+    asks(booking, applyOperation(booking, "changeField", values(type, ...renames)));
+  expect(change("draft | live", "published=live")).toEqual([]);
+  expect(change("published | archived", "draft=published")).toEqual([
+    "Visitors can now read the Post records whose status was draft.",
+  ]);
+});
