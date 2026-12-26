@@ -1,6 +1,7 @@
 // A crud page's record as a document (docs/design/record-documents.md §4): blocks that each name
 // their fields, printed on /<page>/<id>/document. Nothing is taken over from another page's
 // columns or a model's title, so the document holds exactly the named fields.
+
 import type { ParsedNode } from "yaml";
 import {
   type At,
@@ -13,7 +14,7 @@ import {
 import type { YamlEditor } from "../edit.js";
 import type { DocumentIR, ModelIR, PageIR, SpecIR } from "../ir.js";
 import type { Refusal } from "../operation.js";
-import { didYouMean } from "../suggest.js";
+import { missingIn } from "../plain.js";
 import { notSendable, workedOutFrom } from "./outgoing/body.js";
 
 /** The blocks, in the order a document prints them. */
@@ -83,7 +84,9 @@ function checkFields(
         at,
         "invalid-document",
         `${what}: ${model.name} has no field named "${name}".`,
-        didYouMean(
+        ...missingIn(
+          model.name,
+          "field",
           name,
           model.fields.map((x) => x.name),
         ),
@@ -151,29 +154,33 @@ export function readDocument(
   if (note) {
     const name = readString(ctx, note.value, `"note" of ${where}`);
     const f = name === undefined ? undefined : model.fields.find((x) => x.name === name);
-    if (
-      name !== undefined &&
-      (f?.type.kind !== "scalar" || !["string", "text", "markdown"].includes(f.type.name))
+    if (name !== undefined && !f)
+      ctx.error(
+        note.value,
+        "invalid-document",
+        `"note" of ${where}: ${model.name} has no field named "${name}".`,
+        ...missingIn(
+          model.name,
+          "field",
+          name,
+          model.fields.map((x) => x.name),
+        ),
+      );
+    else if (
+      f &&
+      (f.type.kind !== "scalar" || !["string", "text", "markdown"].includes(f.type.name))
     )
       ctx.error(
         note.value,
         "invalid-document",
-        f
-          ? `"note" of ${where} is one text field of ${model.name}; ${name} is not text.`
-          : `"note" of ${where}: ${model.name} has no field named "${name}".`,
-        f
-          ? undefined
-          : didYouMean(
-              name,
-              model.fields.map((x) => x.name),
-            ),
+        `"note" of ${where} is one text field of ${model.name}; ${f.name} is not text.`,
       );
     else if (
-      name !== undefined &&
       f &&
-      checkFields(ctx, [{ name, at: note.value }], model, models, `"note" of ${where}`).length
+      checkFields(ctx, [{ name: f.name, at: note.value }], model, models, `"note" of ${where}`)
+        .length
     )
-      doc.note = name;
+      doc.note = f.name;
   }
   const to = byKey.get("to");
   if (to) {

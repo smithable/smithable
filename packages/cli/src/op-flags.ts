@@ -30,6 +30,8 @@ export interface Outcome {
   needsConfirm?: boolean;
   /** What it did, or what it asks about, without the command to run next. */
   summary?: string;
+  /** Why it was refused, for a person who does not read the spec; none when nobody wrote it. */
+  plain?: string;
   /** An undo: how many who signed in to the preview since the change are signed out by it. */
   signInsGone?: number;
   /** A change cut off earlier went back first: that, in plain words, and the copy that is kept. */

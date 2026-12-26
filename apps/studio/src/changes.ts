@@ -194,7 +194,7 @@ export function useChanges({
               .filter((l) => l.trim())
               .at(-1) ??
             "Done.")
-          : plainRefusal(result.output, name === "renameAction" || name === "renameQuery");
+          : plainRefusal(result, name === "renameAction" || name === "renameQuery");
         // Said in the words the Changes window uses.
         const plain =
           result.ok && !result.unchanged && spec.ir
@@ -251,7 +251,7 @@ export function useChanges({
     say({
       ok: result.ok,
       text: !result.ok
-        ? plainRefusal(result.output)
+        ? plainRefusal(result)
         : entry
           ? `Undid: ${said(entry)}${result.signInsGone ? "." : ""}${signInsGoneText(result.signInsGone)}`
           : `${result.summary ?? "Undid the change."}${signInsGoneText(result.signInsGone)}`,
@@ -297,7 +297,7 @@ export function useChanges({
           break;
         }
         if (!result.ok) {
-          refused = plainRefusal(result.output);
+          refused = plainRefusal(result);
           ok = false;
           setPending(undefined);
           break;
@@ -338,7 +338,7 @@ export function useChanges({
       ok: result.ok,
       text: result.ok
         ? `Redid: ${result.summary ?? result.output.split("\n")[0] ?? ""}`
-        : plainRefusal(result.output),
+        : plainRefusal(result),
     });
   });
 

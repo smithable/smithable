@@ -18,6 +18,7 @@ import {
   type OperationArgs,
   type OperationResult,
   PEOPLE_PATH,
+  plainReason,
   refusedArgs,
   resolveLook,
   type SpecIR,
@@ -89,7 +90,12 @@ import { loadPlugins } from "./plugins.js";
 import { projectRevision, sourceDigests } from "./project-revision.js";
 import { ProjectWrites } from "./project-writes.js";
 import { RULE_BASELINE, recordRules } from "./rules.js";
-import { runtimeContinues, runtimeMatches, runtimePreflight } from "./runtime-preflight.js";
+import {
+  runtimeContinues,
+  runtimeMatches,
+  runtimePreflight,
+  writtenByUpdate,
+} from "./runtime-preflight.js";
 import { specOf, specOptions } from "./spec-of.js";
 import { migrationsOf } from "./taken-back.js";
 import { themeTransaction } from "./theme-transaction.js";
@@ -146,9 +152,9 @@ export async function applyAndCheckpoint(
   }
   const wholeFile = (op: string, input: OperationArgs) =>
     op === "editSpec" && typeof input?.text === "string";
-  const replacesFile =
-    !!flags.confirmation &&
-    (wholeFile(name, args) || !!batch?.some((step) => wholeFile(step?.op, step?.args)));
+  const replacesSpec =
+    wholeFile(name, args) || !!batch?.some((step) => wholeFile(step?.op, step?.args));
+  const replacesFile = !!flags.confirmation && replacesSpec;
   if (replacesFile && !flags.expectedRevision) {
     io.err("Saving a whole file requires the project revision the draft was opened on.\n");
     return 1;
@@ -279,6 +285,16 @@ export async function applyAndCheckpoint(
     return FAILED;
   }
   if (runtime.update || resumedRuntime) {
+    // A whole file as it was before the update would take out again what the update wrote there.
+    const stale = Object.keys(writtenByUpdate(dir)).find(
+      (file) => plan?.files[file] !== undefined || (replacesSpec && file === "smithable.yml"),
+    );
+    if (stale) {
+      io.err(
+        `The app's update wrote in ${stale} what was left to a rule before. Your change was not made: reload, then make it again.\n`,
+      );
+      return 1;
+    }
     const revision = projectRevision(dir);
     if (
       (flags.projectCheck && !flags.projectCheck()) ||
@@ -374,7 +390,9 @@ export async function applyAndCheckpoint(
   out.r = result;
   if (!result.ok) {
     result.verification = verifyBefore();
-    io.err(`${result.message}\n`);
+    io.err(`${result.message}\n${result.hint ? `    hint: ${result.hint}\n` : ""}`);
+    const plain = plainReason(result);
+    if (plain && flags.outcome) flags.outcome.plain = plain;
     for (const d of result.diagnostics) io.err(`${formatDiagnostic(d)}\n`);
     // A refusal, said in words: not a failure to report (only what throws below is one).
     return 1;

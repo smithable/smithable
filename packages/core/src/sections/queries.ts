@@ -1,6 +1,7 @@
 import { checkKeys, mapEntries, readBoolean, readString } from "../context.js";
 import type { QueryIR } from "../ir.js";
 import { type Operation, OperationError, refTo } from "../operation.js";
+import { noSuch, taken } from "../plain.js";
 import type { SpecSection } from "../section.js";
 import { FIELD_NAME_PATTERN, nameRule } from "./names.js";
 import { readSemanticText, TEXT_KEYS } from "./text.js";
@@ -41,11 +42,9 @@ const addQuery: Operation<{ query: string; returns: string; intent?: string }> =
   apply({ spec }, { query, returns, intent }, ir) {
     if (!FIELD_NAME_PATTERN.test(query))
       throw new OperationError(`Query name "${query}" must be camelCase, like "churnRisk".`);
-    if (ir.queries.some((q) => q.name === query))
-      throw new OperationError(`Query "${query}" already exists.`);
+    if (ir.queries.some((q) => q.name === query)) throw taken("query", query);
     const model = returns.replace(/\[\]$/, "");
-    if (!ir.models.some((m) => m.name === model))
-      throw new OperationError(`There is no model named "${model}".`);
+    if (!ir.models.some((m) => m.name === model)) throw noSuch("model", model, ir);
     const value = { custom: true, returns: `${model}[]`, ...(intent ? { intent } : {}) };
     if (spec.has(["queries"])) spec.add(["queries"], query, value);
     else spec.add([], "queries", { [query]: value });
@@ -68,8 +67,7 @@ const removeQuery: Operation<{ query: string }> = {
   describe: ({ query }) => `Remove query ${query}`,
   destructive: () => false,
   apply({ spec, written }, { query }, ir) {
-    if (!ir.queries.some((q) => q.name === query))
-      throw new OperationError(`There is no query named "${query}".`);
+    if (!ir.queries.some((q) => q.name === query)) throw noSuch("query", query, ir);
     for (const { id, pattern } of ir.pages) {
       const tile =
         pattern.kind === "dashboard" ? pattern.items.find((i) => i.query === query) : undefined;
