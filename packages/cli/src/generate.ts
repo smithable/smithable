@@ -40,7 +40,7 @@ import { stepsFor } from "./project-worker.js";
 import type { ProjectWrites } from "./project-writes.js";
 import { REPEATED_MIGRATIONS } from "./repeated-migrations.js";
 import { treeText } from "./secrets.js";
-import { sayTakenBack } from "./taken-back.js";
+import { nothingSql, sayTakenBack, tablesAt, takesBackLine } from "./taken-back.js";
 import { valueSql } from "./tool-steps.js";
 import { changeTree, type TreeChange, writeTreeFile } from "./tree-files.js";
 import { loadSpec } from "./validate.js";
@@ -699,6 +699,13 @@ function migrate(
   // Records holding a choice value that goes get the new one: in the new migration, or in one of
   // its own when the schema did not change (a choice is stored as text).
   const updates = [...own, ...valueSql(migration)];
+  // An undo with nothing to write is written all the same (nothingSql).
+  if (!updates.length && before && tag === before) {
+    const place = journalTags(dir).length;
+    const tables = tablesAt(dir, place - 1);
+    if (tables && takesBackLine(dir, place, migration?.takesBack, tables))
+      updates.push(...nothingSql(tables));
+  }
   if (updates.length) {
     if (!tag || tag === before) {
       if (!run(["exec", "drizzle-kit", "generate", "--custom", ...name])) return false;

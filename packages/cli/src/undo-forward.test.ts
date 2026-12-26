@@ -240,10 +240,17 @@ async function change(
       ? [...conversionFills(today, next, names), ...requiredFills(today, next, names)]
       : [];
   const io = captureIo();
-  const plan = { name: recorded.op, renames, converts, fill, takesBack, apply: true };
+  const pairs = (recorded.args.renames ?? []) as string[];
+  const values = pairs.map((pair) => {
+    const [from = "", to = ""] = pair.split("=");
+    return { model: String(recorded.args.model), field: String(recorded.args.field), from, to };
+  });
+  const plan = { name: recorded.op, renames, values, converts, fill, takesBack, apply: true };
   // As an operation says it: the files that changed.
   const same = readFileSync(join(dir, "src/db/schema.ts"), "utf8") === schema;
-  const files = ["smithable.yml", ...(same ? [] : ["src/db/schema.ts"])];
+  // A real schema.ts lists a choice's values, so it changes with them.
+  const schemaToo = !same || values.length > 0;
+  const files = ["smithable.yml", ...(schemaToo ? ["src/db/schema.ts"] : [])];
   expect(await runTools(dir, io, plan, files), io.stderr).toBe(0);
   git(dir, ["add", "-A"]);
   git(dir, [
@@ -312,6 +319,12 @@ const LOSING: [string, Fields, { op: string; args: Record<string, unknown> }][] 
     "a type narrowed",
     { name: "string!", allergens: "int" },
     { op: "changeField", args: { model: "Dish", field: "allergens", type: "int" } },
+  ],
+  [
+    // The same column: only the values change, and nothing is there to write back.
+    "a text made a date",
+    { name: "string!", allergens: "date" },
+    { op: "changeField", args: { model: "Dish", field: "allergens", type: "date" } },
   ],
 ];
 
@@ -737,4 +750,109 @@ test("an app whose undo of before took the migration away says at its start what
   expect(publish(dir)).toBe("");
   expect(git(dir, ["revert", "--no-edit", "HEAD"]).ok).toBe(true);
   expect(publish(dir)).toContain("no longer has dishes.allergens, which this version reads");
+});
+
+const COURSES: Fields = {
+  name: "string!",
+  course: "{ type: starter | main | dessert, default: none }",
+};
+/** What the desserts get instead, and what a published app that ran it holds after the undo. */
+const VALUES: [string, string, string | null][] = [
+  ["another value there is", "main", "main"],
+  ["nothing", "", null],
+  ["a new name", "sweet", "dessert"],
+];
+const courses = (file: string) =>
+  sql<{ v: unknown }>(file, "SELECT course AS v FROM dishes ORDER BY id").map((r) => r.v);
+/** An app with a dessert and a main, a copy of its database, and the change that takes dessert out. */
+async function withCourses(to: string) {
+  const dir = await project(COURSES);
+  const db = new DatabaseSync(databasePath(dir));
+  db.exec("UPDATE dishes SET course = 'dessert'; INSERT INTO dishes VALUES (2, 'Stew', 'main')");
+  db.close();
+  cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+  const type = `starter | main${to === "sweet" ? " | sweet" : ""}`;
+  const fields = { name: "string!", course: `{ type: ${type}, default: none }` };
+  const args = { model: "Dish", field: "course", type, renames: [`dessert=${to}`] };
+  const make = () => change(dir, fields, { op: "changeField", args });
+  return { dir, make, here: databasePath(dir), there: join(dir, "live/db/app.db") };
+}
+
+test.each(VALUES)(
+  "a choice value whose records get %s: undone, they hold it again (T5801)",
+  async (_, to, kept) => {
+    const { dir, make, here, there } = await withCourses(to);
+    await make();
+    expect(courses(here)).toEqual([to || null, "main"]);
+    expect(publish(dir)).toBe("");
+    const io = captureIo();
+    expect(await undoLatest(dir, io), io.stderr).toBe(0);
+    expect(io.stdout).toContain("The dev database is back as it was before.");
+    expect(courses(here)).toEqual(["dessert", "main"]);
+    // A published app that ran the change has only what the records hold.
+    expect(publish(dir)).toBe("");
+    expect(courses(there)).toEqual([kept, "main"]);
+    // Both go on from there.
+    await note(dir, COURSES);
+    expect([publish(dir), publish(dir, "data")]).toEqual(["", ""]);
+    expect(courses(here)).toEqual(["dessert", "main"]);
+  },
+);
+
+test.each(VALUES)(
+  "a choice value whose records get %s, undone before anything is published, loses nothing there",
+  async (_, to) => {
+    const { dir, make, here, there } = await withCourses(to);
+    await make();
+    expect(await undoLatest(dir, captureIo())).toBe(0);
+    expect(publish(dir)).toBe("");
+    expect(courses(there)).toEqual(["dessert", "main"]);
+    // The same change made again, and undone again.
+    await make();
+    expect(courses(here)).toEqual([to || null, "main"]);
+    expect(await undoLatest(dir, captureIo())).toBe(0);
+    expect(publish(dir)).toBe("");
+    expect([courses(here), courses(there)]).toEqual([
+      ["dessert", "main"],
+      ["dessert", "main"],
+    ]);
+  },
+);
+
+test("a choice value whose records cannot get it back is named by the undo, which claims nothing more", async () => {
+  // Somebody else's migration stands after the change: the change's own runs again.
+  const { dir, make, here } = await withCourses("main");
+  await make();
+  await pulled(dir, {
+    place: "string",
+    name: "string!",
+    course: "{ type: starter | main, default: none }",
+  });
+  const says =
+    'Records that held these values before the change keep what it gave them: Dish.course "dessert" (now "main").';
+  const io = captureIo();
+  expect(await undoLatest(dir, io)).toBe(1);
+  expect(io.stderr).toContain(`Another migration was written after this change. ${says}`);
+  const yes = captureIo();
+  expect(await undoLatest(dir, yes, { yes: true }), yes.stderr).toBe(0);
+  expect(yes.stdout).toContain(says);
+  expect(yes.stdout).not.toContain("back as it was before");
+  expect(courses(here)).toEqual(["main", "main"]);
+});
+
+test("an earlier change of a choice's values says, before it is undone, what the records keep", async () => {
+  const { dir, make } = await withCourses("");
+  const sha = await make();
+  const placed = {
+    place: "string",
+    name: "string!",
+    course: "{ type: starter | main, default: none }",
+  };
+  await change(dir, placed, {
+    op: "addField",
+    args: { model: "Dish", field: "place", type: "string" },
+  });
+  const io = captureIo();
+  expect(await undoChange(dir, io, sha, { check: true }), io.stderr).toBe(0);
+  expect(io.stdout).toContain('keep what it gave them: Dish.course "dessert" (now empty).');
 });
