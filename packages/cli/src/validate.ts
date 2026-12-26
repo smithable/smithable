@@ -75,6 +75,8 @@ export function loadSpec(
   extraPlugins: string[] = [],
   /** When given, every finding is collected here as well (`validate --json`). */
   found?: Diagnostic[],
+  /** For a command that answers a question: its answer comes first, so only errors are said. */
+  errorsOnly = false,
 ): {
   ir?: SpecIR;
   auth?: AuthIR;
@@ -103,7 +105,9 @@ export function loadSpec(
   // `smithable validate` alone, from `found`, never by every command that loads the spec.
   const print = (diagnostics: Diagnostic[]) => {
     found?.push(...diagnostics);
-    for (const d of diagnostics) if (d.severity !== "note") io.err(`${formatDiagnostic(d)}\n`);
+    for (const d of diagnostics)
+      if (d.severity === "error" || (d.severity !== "note" && !errorsOnly))
+        io.err(`${formatDiagnostic(d)}\n`);
   };
   const failed = (file: string, diagnostics: Diagnostic[]) => {
     const errors = diagnostics.filter((d) => d.severity === "error").length;
@@ -167,6 +171,9 @@ export function loadSpec(
   }
   return { ...project, path, plugins, ...(themes.length ? { themes } : {}) };
 }
+
+/** `loadSpec` for a command that asks something of the app: warnings are `validate`'s to say. */
+export const askSpec = (dir: string, io: Io) => loadSpec(dir, io, [], undefined, true);
 
 /** The project's language files' texts, by language (smithable.content.<language>.yml). */
 /**
@@ -250,6 +257,9 @@ export function validate(
     extraPlugins,
     found,
   );
+  // Studio loads specs too and names its own next step, so this one is the command's alone.
+  if (!ir && !existsSync(path))
+    io.err("Run this in a project's folder, or make a project with smithable new my-app.\n");
   if (!ir) return 1;
   // Warnings after loading, from validate alone: the privacy page's completeness and review.
   for (const d of privacyFindings(path, ir, auth, content, ux)) io.err(`${formatDiagnostic(d)}\n`);

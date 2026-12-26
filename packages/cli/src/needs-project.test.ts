@@ -79,7 +79,7 @@ test("validate, which also takes a file, says so in one line too", async () => {
   for (const at of [dir, join(dir, "gone")]) {
     const io = captureIo();
     expect(await run(["validate", at], io)).toBe(1);
-    expect(io.stderr).toMatch(/^No spec found at .*\n$/);
+    expect(io.stderr).toMatch(/^No spec found at .*\nRun this .* smithable new my-app\.\n$/);
   }
   expect(existsSync(join(dir, ".git"))).toBe(false);
 });

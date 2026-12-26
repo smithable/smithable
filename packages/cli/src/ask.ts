@@ -37,7 +37,7 @@ import { projectRevision } from "./project-revision.js";
 import { projectIndex } from "./rules.js";
 import { modelKey, treeText } from "./secrets.js";
 import { specOf } from "./spec-of.js";
-import { loadSpec, projectThemes } from "./validate.js";
+import { askSpec, projectThemes } from "./validate.js";
 
 /** Ollama's own address, the local model's when none is set. */
 const LOCAL_URL = "http://localhost:11434/v1";
@@ -346,7 +346,7 @@ export async function proposeFor(
     "conversation" | "docs" | "dictated" | "onCloser"
   > & { rulesOnly?: boolean } = {},
 ): Promise<Proposal | undefined> {
-  const { ir, auth, content, ux } = loadSpec(dir, io);
+  const { ir, auth, content, ux } = askSpec(dir, io);
   if (!ir || !auth) return undefined;
   const read = (name: string) =>
     existsSync(join(dir, name)) ? treeText(join(dir, name)) : undefined;
