@@ -96,10 +96,6 @@ async function upgradeFiles(dir: string, io: Io, writes: ProjectWrites): Promise
       return 1;
     }
   }
-  if (rules.unsure.length)
-    io.out(
-      `Not changed, since the app does not tell whether it is from before 21 October 2026, when these had another meaning: ${rules.unsure.join("; ")}. If its titles or a role's rights are not as they were, write that in smithable.yml or smithable.auth.yml.\n`,
-    );
   if (!writes.changed) {
     io.out(`Already up to date (stack profile ${STACK_PROFILE.id}).\n`);
     return 0;
@@ -112,15 +108,16 @@ async function upgradeFiles(dir: string, io: Io, writes: ProjectWrites): Promise
   );
   // What a destructive one loses, from drizzle-kit's snapshots before and after it (A 246).
   const consequences = migration === "destructive" ? schemaLosses(drizzle, before) : undefined;
+  const said = rulesSaid(rules);
   const commit = writes.commit(
-    `smithable: Upgrade to stack profile ${STACK_PROFILE.id}\n\nSmithable-Upgrade: ${JSON.stringify({ from, to: STACK_PROFILE.id, smithable: VERSION, spec: migrated.applied, titles: rules.titles, unique: rules.scopes, grants: rules.grants, migration, ...namesRecord({ names, unsure }), ...(consequences ? { consequences } : {}) })}\n`,
+    `smithable: Upgrade to stack profile ${STACK_PROFILE.id}\n\n${said ? `${said}\n` : ""}Smithable-Upgrade: ${JSON.stringify({ from, to: STACK_PROFILE.id, smithable: VERSION, spec: migrated.applied, titles: rules.titles, unique: rules.scopes, grants: rules.grants, migration, ...namesRecord({ names, unsure }), ...(consequences ? { consequences } : {}) })}\n`,
   );
   if (!commit.ok) {
     io.err(`Could not checkpoint the upgrade: ${commit.out}\n`);
     return 1;
   }
   io.out(
-    `Upgraded from stack profile ${from} to ${STACK_PROFILE.id}; the type check and tests pass. Undo with: smithable undo\n${rulesSaid(rules)}${
+    `Upgraded from stack profile ${from} to ${STACK_PROFILE.id}; the type check and tests pass. Undo with: smithable undo\n${said}${
       names.length
         ? `Renamed earlier: ${names.join(", ")}. What the app keeps beside those records came along.\n`
         : ""
