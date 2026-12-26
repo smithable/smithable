@@ -106,7 +106,8 @@ test.each([
   expect(asked.stderr).toContain("--yes");
   const agent = captureIo();
   expect(await undoChange(dir, agent, change, { mcp: true })).toBe(1);
-  expect(agent.stderr).toContain(`${question}\nRun again with confirm: true and plan: "`);
+  expect(agent.stderr).toContain(question);
+  expect(agent.stderr).toMatch(/\nRun again with confirm: true and plan: "\w{12}" /);
   expect(agent.stderr).not.toContain("--yes");
   expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toBe(text);
 
