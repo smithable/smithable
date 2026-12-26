@@ -46,6 +46,7 @@ import {
   beginOp,
   endOp,
   finishRuntimeDependencies,
+  markWrite,
   recoverCutOff,
   recoverRuntime,
   runtimeDependencyBackup,
@@ -835,6 +836,7 @@ async function revertNewest(
       return fail(`Cannot undo "${target.subject}": nothing of it is left to take back.`);
     git(dir, ["revert", "--quit"]);
     written = true;
+    markWrite(dir);
     if (copy) restoreDatabase(dir, copy, today);
     if (forward) {
       const name = `undo_${target.sha.slice(0, 7)}`;
