@@ -8,6 +8,7 @@ import {
   type Channel,
   type Condition,
   channelsOf,
+  cronText,
   type OutgoingIR,
   type RecipientIR,
   type SpecIR,
@@ -114,7 +115,12 @@ function inWords(ir: SpecIR): Wording {
     copies: (values) => `copies it${values.length ? ` and ${sets(values)}` : ""}`,
     // "Email of Client": the field, then the record it is on.
     path: (path) => [...path].reverse().map(name).join(" of "),
-    cron: () => "on a schedule of its own",
+    cron: (expression) => {
+      const description = cronText(expression);
+      return description === `on the schedule "${expression}"`
+        ? "on a custom schedule"
+        : description;
+    },
     channel: (channel) => CHANNELS[channel],
   };
 }
