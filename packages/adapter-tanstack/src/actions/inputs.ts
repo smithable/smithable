@@ -115,6 +115,25 @@ export function actionNames(action: ActionIR) {
   };
 }
 
+/** What a part of an action was called before its name had an underscore: close_ask_ui was closeAskUi. */
+export const earlierActionName = (name: string): string =>
+  name.replace(/_action$/, "").replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
+
+/**
+ * An action's module with its parts under their earlier names too, for an app with pages of its own:
+ * one that `customize` made before takes them by those. An export's name is no variable of the
+ * file, so these meet nothing there.
+ */
+export function withEarlierNames(module: string): string {
+  const parts = [...module.matchAll(/^export (?:const|function|async function) (\w+_\w+)/gm)];
+  return `${module}
+// The names a page made before may use.
+export {
+${parts.map(([, name = ""]) => `  ${name} as ${earlierActionName(name)},`).join("\n")}
+};
+`;
+}
+
 /**
  * A custom action's input schema, in a module of its own: only its form and its server function
  * load it, so the validation library is not in every first page (the action's module is shared

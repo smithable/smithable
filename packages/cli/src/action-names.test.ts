@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { generateApp } from "@smithable/adapter-tanstack";
+import { customPageSource, earlierActionName, generateApp } from "@smithable/adapter-tanstack";
 import {
   type AuthIR,
   emptyContent,
@@ -24,16 +24,46 @@ test("an app takes every word as an action's name but the reserved ones and its 
   expect(ir.actions.length).toBeGreaterThan(60);
 });
 
-test("what a file takes from an action has a name no spec can give", () => {
-  const { auth } = validateAuth(
-    { path: "smithable.auth.yml", text: read("smithable.auth.yml") },
-    ir,
+const options = {
+  smithableVersion: "0.0.0",
+  auth: validateAuth({ path: "smithable.auth.yml", text: read("smithable.auth.yml") }, ir)
+    .auth as AuthIR,
+  content: emptyContent(),
+};
+const imports = (text: string) =>
+  [...text.matchAll(/import \{([^}]*)\} from "#\/generated\/actions\/([^"./]+)";/g)].flatMap(
+    ([, names = "", file]) => names.split(",").map((name) => ({ file, name: name.trim() })),
   );
-  const files = generateApp(ir, {
-    smithableVersion: "0.0.0",
-    auth: auth as AuthIR,
-    content: emptyContent(),
-  }).filter((f) => /^src\/(generated|routes)\/.*\.tsx?$/.test(f.path));
+
+test("a page made before takes an action's parts by their earlier names", () => {
+  expect(["close_action", "close_ask_ui", "close_user_options"].map(earlierActionName)).toEqual([
+    "close",
+    "closeAskUi",
+    "closeUserOptions",
+  ]);
+  const made = imports(customPageSource(ir, "parcels", options));
+  expect(made.length).toBeGreaterThan(100);
+  const module = (customPages: string[], file?: string) =>
+    generateApp(ir, { ...options, customPages }).find(
+      (f) => f.path === `src/generated/actions/${file}.ts`,
+    )?.content ?? "";
+  const app = generateApp(ir, { ...options, customPages: ["parcels"] });
+  const without = made.filter(
+    ({ file, name }) =>
+      !app
+        .find((f) => f.path === `src/generated/actions/${file}.ts`)
+        ?.content.includes(`\n  ${name} as ${earlierActionName(name)},\n`),
+  );
+  expect(without).toEqual([]);
+  // An app with no page of its own has the one name.
+  expect(module([], "w")).not.toContain("export {");
+  expect(module(["parcels"], "w")).toContain("  w_action as w,\n");
+});
+
+test("what a file takes from an action has a name no spec can give", () => {
+  const files = generateApp(ir, options).filter((f) =>
+    /^src\/(generated|routes)\/.*\.tsx?$/.test(f.path),
+  );
   const taken = files.flatMap((f) =>
     [
       ...f.content.matchAll(

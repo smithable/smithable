@@ -23,6 +23,7 @@ import {
   queryStub,
   standardActionModule,
   standardActionServer,
+  withEarlierNames,
 } from "./actions.js";
 import { apiModule, apiParts, apiRoutes, askModule, mcpModule, mcpRoute } from "./api.js";
 import {
@@ -1216,13 +1217,15 @@ const SECTION_GENERATORS: SectionGenerator[] = [
     files: ({ ir, t, auth, options }) => {
       // The models whose records may hold links: a merge or split that trashes one ends them.
       const sending = linkedModels(ir, options.content);
+      const named = (module: string) =>
+        options.customPages?.length ? withEarlierNames(module) : module;
       // A standard action is generated whole; a custom one gets a stub to implement, once.
       return ir.actions.flatMap((action) =>
         action.custom
           ? [
               generated(
                 `src/generated/actions/${kebab(action.name)}.ts`,
-                actionModule(action, ir, auth, t),
+                named(actionModule(action, ir, auth, t)),
               ),
               generated(
                 `src/generated/actions/${kebab(action.name)}.input.ts`,
@@ -1247,7 +1250,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
             ? [
                 generated(
                   `src/generated/actions/${kebab(action.name)}.ts`,
-                  splitActionModule(action, ir, auth, t),
+                  named(splitActionModule(action, ir, auth, t)),
                 ),
                 generated(
                   `src/generated/actions/${kebab(action.name)}.server.ts`,
@@ -1258,7 +1261,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
               ? [
                   generated(
                     `src/generated/actions/${kebab(action.name)}.ts`,
-                    mergeActionModule(action, ir, auth, t),
+                    named(mergeActionModule(action, ir, auth, t)),
                   ),
                   generated(
                     `src/generated/actions/${kebab(action.name)}.server.ts`,
@@ -1268,7 +1271,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
               : [
                   generated(
                     `src/generated/actions/${kebab(action.name)}.ts`,
-                    standardActionModule(action, ir, auth, t),
+                    named(standardActionModule(action, ir, auth, t)),
                   ),
                   generated(
                     `src/generated/actions/${kebab(action.name)}.server.ts`,
