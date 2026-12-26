@@ -15369,13 +15369,19 @@ In production, set \`BETTER_AUTH_SECRET\` (at least 32 random characters, e.g. \
 ### Email
 
 People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. At most five codes an hour go to one address (and twenty to one network address): someone asking for a sixth waits. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
+
+## Users and invitations
+
+The team page lists who has access and lets administrators invite people by email address with a role, change roles, and remove users. An invitation mail carries a link to the sign-in page; the invited address then signs in with a configured provider and has the invited role. The link is also shown on the page, for sending by hand when the app has no mail settings (see Mail). Invitations are valid for 14 days and can be resent or withdrawn.
+
+Anyone with an account at the sign-in provider may sign up and gets the default role; an invitation gives its role instead. Close sign-up in \`selfSignUp\` under \`signIn\` in \`smithable.auth.yml\` to let only invited people in.
 ## Mail
 
 Hooks (\`src/custom/hooks.ts\`) and custom code send mail with \`sendMail\` from \`src/kit/mail.ts\`. It reads SMTP settings from the environment: \`SMTP_URL\` (\`smtp://user:password@host:587\`, or \`smtps://\` for TLS from the start) or \`SMTP_HOST\`, \`SMTP_PORT\`, \`SMTP_USER\` and \`SMTP_PASSWORD\`, plus \`MAIL_FROM\` (the sender). Any provider works; give its SPF, DKIM and DMARC records to the sender's domain so the mail arrives. Without settings nothing is sent: mails are written to \`data/mail/outbox\` as \`.eml\` files, which is what development and tests look at. \`MAIL_MODE=outbox\` keeps them there with settings too; started with \`MAIL_MODE\` (\`outbox\`, \`testers\` where the mail server lets only testers through, or \`all\`), the app says on Import what happens to the addresses in a file.
 
 ## Limits
 
-A signed-in person may make 60 changes a minute, a visitor 10 a minute per address; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; sign-in attempts are limited by Better Auth itself (3 per 10 seconds). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
+A signed-in person may make 60 changes a minute, a visitor 10 a minute per address, and an administrator may send 20 invitations an hour; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; sign-in attempts are limited by Better Auth itself (3 per 10 seconds). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
 
 ## Custom styles
 
@@ -15684,6 +15690,16 @@ export const verification = sqliteTable(
   },
   (t) => [index("verification_identifier_idx").on(t.identifier)],
 );
+
+export const invitation = sqliteTable("invitation", {
+  id: text().primaryKey(),
+  email: text().notNull().unique(),
+  role: text().notNull(),
+  token: text().notNull().unique(),
+  invitedById: text().references(() => user.id, { onDelete: "set null" }),
+  createdAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+  expiresAt: integer({ mode: "timestamp_ms" }).notNull(),
+});
 
 export const auditLog = sqliteTable(
   "audit_log",
@@ -18573,6 +18589,7 @@ const MOVES: Record<string, DoorMove[]> = {
     { id: "open:services", kind: "open", page: "services", route: "/services" },
     { id: "open:barbers", kind: "open", page: "barbers", route: "/barbers" },
     { id: "open:time-off", kind: "open", page: "time-off", route: "/time-off" },
+    { id: "open:team", kind: "open", page: "team", route: "/team" },
     { id: "open:privacy", kind: "open", page: "privacy", route: "/privacy" },
     {
       id: "add:Service",
@@ -18840,6 +18857,7 @@ const OPEN: Record<string, (viewer: Viewer | null, move: DoorMove) => Promise<Op
   "open:services": async (viewer, move) => (allows(pageAccess["services"], viewer) ? move : undefined),
   "open:barbers": async (viewer, move) => (allows(pageAccess["barbers"], viewer) ? move : undefined),
   "open:time-off": async (viewer, move) => (allows(pageAccess["time-off"], viewer) ? move : undefined),
+  "open:team": async (viewer, move) => (allows(pageAccess["team"], viewer) ? move : undefined),
   "open:privacy": async (viewer, move) => (allows(pageAccess["privacy"], viewer) ? move : undefined),
   "add:Service": async (_viewer, move) => ready({ ...move,
     }),
@@ -18932,6 +18950,10 @@ const ACTS: Record<string, (viewer: Viewer | null, move: DoorMove, body: DoorBod
   "open:time-off": async (viewer) => {
     if (!allows(pageAccess["time-off"], viewer)) throw new AccessDenied(viewer !== null);
     return { route: "/time-off" };
+  },
+  "open:team": async (viewer) => {
+    if (!allows(pageAccess["team"], viewer)) throw new AccessDenied(viewer !== null);
+    return { route: "/team" };
   },
   "open:privacy": async (viewer) => {
     if (!allows(pageAccess["privacy"], viewer)) throw new AccessDenied(viewer !== null);
@@ -19368,6 +19390,7 @@ export const pageAccess = {
   services: { public: false, roles: ["admin"], owner: false },
   barbers: { public: false, roles: ["admin"], owner: false },
   "time-off": { public: false, roles: ["admin", "staff"], owner: false },
+  team: { public: false, roles: ["admin"], owner: false },
   privacy: { public: true, roles: ["admin", "staff", "member"], owner: false },
 } satisfies Record<string, Rule>;
 
@@ -19388,6 +19411,7 @@ export const pageUi = {
   services: { title: "Services" },
   barbers: { title: "Barbers" },
   "time-off": { title: "Time off" },
+  team: { title: "Team" },
   privacy: { title: "Privacy" },
 } satisfies Record<string, PageUi>;
 
@@ -21141,6 +21165,520 @@ export async function together<T>(
 "
 `;
 
+exports[`../../../examples/barbers/smithable.yml > file list and generated code > src/generated/users.server.ts 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+// Who has access: the users and the open invitations, and what an administrator does with them.
+// Server-only. The users page's server functions pass the viewer; nothing here trusts the client.
+import { randomBytes, randomUUID } from "node:crypto";
+import { getRequestUrl } from "@tanstack/react-start/server";
+import { asc, count, eq } from "drizzle-orm";
+import { db } from "#/db";
+import { invitation, user } from "#/db/schema";
+import * as schema from "#/db/schema";
+import { app } from "#/generated/app";
+import { pageAccess } from "#/generated/pages";
+import { ROLE_LABELS } from "#/generated/roles";
+import { AccessDenied, check, personOf, type Viewer } from "#/kit/access";
+import { audit } from "#/kit/audit.server";
+import { sendMail } from "#/kit/mail";
+import { w } from "#/kit/words";
+
+export const ROLES = ["admin", "staff", "member"] as const;
+export type Role = (typeof ROLES)[number];
+/** How long an invitation can be accepted. */
+export const INVITATION_DAYS = 14;
+
+/** Who may manage users: the team page's rule (administrators always). */
+const RULE = pageAccess["team"];
+
+export interface UserRow {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  /** Their sign-in provider has not confirmed the address: they keep the first role until it does. */
+  unproven?: boolean;
+}
+
+export interface InvitationRow {
+  id: string;
+  email: string;
+  role: string;
+  expiresAt: Date;
+  link: string;
+}
+
+/** Where invitation links point: the app's public address, or the address this request used. */
+export const origin = () => process.env.BETTER_AUTH_URL ?? getRequestUrl().origin;
+
+/** Who may manage users: a person with the page's role; an API key never, whatever its role. */
+function manager(viewer: Viewer | null): Viewer {
+  check(RULE, viewer);
+  if (!personOf(viewer)) throw new AccessDenied(true);
+  return viewer as Viewer;
+}
+
+/**
+ * The roles each role may give, take or remove: an administrator any; another role only those
+ * whose rights are all its own, never an administrator's (so a manager cannot make one).
+ */
+const GRANTABLE: Record<string, readonly string[]> = {
+  admin: ["admin", "staff", "member"],
+  staff: ["staff", "member"],
+  member: ["member"],
+};
+
+/** Refuses a manager a role it may not give or take away. */
+function mayGrant(by: Viewer, role: string): void {
+  if (!(GRANTABLE[by.role] ?? []).includes(role)) throw new AccessDenied(true);
+}
+
+const link = (origin: string, token: string) => \`\${origin}/sign-in?invite=\${token}\`;
+
+const row = (i: typeof invitation.$inferSelect, origin: string): InvitationRow => ({
+  id: i.id,
+  email: i.email,
+  role: i.role,
+  expiresAt: i.expiresAt,
+  link: link(origin, i.token),
+});
+
+/** Everyone with access, the invitations not yet accepted, and the roles the viewer may give. */
+export async function listUsers(
+  viewer: Viewer | null,
+  origin: string,
+): Promise<{ users: UserRow[]; invitations: InvitationRow[]; grantable: string[] }> {
+  const by = manager(viewer);
+  return {
+    /** The roles this viewer may give: the page offers only these. */
+    grantable: [...(GRANTABLE[by.role] ?? [])],
+    users: db
+      .select({ id: user.id, name: user.name, email: user.email, role: user.role, verified: user.emailVerified })
+      .from(user)
+      .orderBy(asc(user.name))
+      .all()
+      // An address its sign-in provider never confirmed is shown as such: anyone may have typed it.
+      .map(({ verified, ...u }) => (verified ? u : { ...u, unproven: true })),
+    invitations: db
+      .select()
+      .from(invitation)
+      .orderBy(asc(invitation.email))
+      .all()
+      .map((i) => row(i, origin))
+      // The link of an invitation the viewer may not touch is not theirs to pass on.
+      .map((i) => ((GRANTABLE[by.role] ?? []).includes(i.role) ? i : { ...i, link: "" })),
+  };
+}
+
+/** Invites an address with a role, replacing an open invitation to it, and sends the mail. */
+export async function invite(
+  viewer: Viewer | null,
+  email: string,
+  role: Role,
+  origin: string,
+): Promise<InvitationRow> {
+  const by = manager(viewer);
+  mayGrant(by, role);
+  const address = email.trim().toLowerCase();
+  if (db.select({ id: user.id }).from(user).where(eq(user.email, address)).get())
+    throw new Error(w.teamRefused.hasAccess(address));
+  // A new invitation replaces an open one to the address: that one must be the manager's to take.
+  const replaced = db.select({ role: invitation.role }).from(invitation).where(eq(invitation.email, address)).get();
+  if (replaced) mayGrant(by, replaced.role);
+  const created = db.transaction((tx) => {
+    tx.delete(invitation).where(eq(invitation.email, address)).run();
+    audit(tx, by, { action: "invited", model: "User", details: { email: address, role } });
+    return tx
+      .insert(invitation)
+      .values({
+        id: randomUUID(),
+        email: address,
+        role,
+        token: randomBytes(24).toString("base64url"),
+        invitedById: by.id,
+        expiresAt: new Date(Date.now() + INVITATION_DAYS * 86_400_000),
+      })
+      .returning()
+      .get();
+  });
+  const result = row(created, origin);
+  await sendInvitation(by, result);
+  return result;
+}
+
+/** Sends an open invitation again, and gives it the full time to be accepted once more. */
+export async function resendInvitation(
+  viewer: Viewer | null,
+  invitationId: string,
+  origin: string,
+): Promise<void> {
+  const by = manager(viewer);
+  const open = db.select({ role: invitation.role }).from(invitation).where(eq(invitation.id, invitationId)).get();
+  if (open) mayGrant(by, open.role);
+  const renewed = db.transaction((tx) => {
+    const sent = tx
+      .update(invitation)
+      .set({ expiresAt: new Date(Date.now() + INVITATION_DAYS * 86_400_000) })
+      .where(eq(invitation.id, invitationId))
+      .returning()
+      .get();
+    if (sent)
+      audit(tx, by, { action: "invitation sent again", model: "User", details: { email: sent.email, role: sent.role } });
+    return sent;
+  });
+  if (!renewed) throw new Error(w.teamRefused.invitationGone);
+  await sendInvitation(by, row(renewed, origin));
+}
+
+export async function withdrawInvitation(viewer: Viewer | null, invitationId: string): Promise<void> {
+  const by = manager(viewer);
+  const open = db.select({ role: invitation.role }).from(invitation).where(eq(invitation.id, invitationId)).get();
+  if (open) mayGrant(by, open.role);
+  db.transaction((tx) => {
+    const gone = tx.delete(invitation).where(eq(invitation.id, invitationId)).returning().get();
+    if (gone)
+      audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role } });
+  });
+}
+
+/** Gives a user another role; never your own, and the last administrator stays one. */
+export async function setRole(viewer: Viewer | null, userId: string, role: Role): Promise<void> {
+  const by = manager(viewer);
+  if (userId === by.id) throw new Error(w.teamRefused.ownRole);
+  const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
+  if (!target) throw new Error(w.teamRefused.userGone);
+  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
+  if (!target.verified && role !== "member")
+    throw new Error(w.teamRefused.unconfirmed(target.name));
+  // Both ends: the role they have, and the one they get.
+  mayGrant(by, target.role);
+  mayGrant(by, role);
+  db.transaction((tx) => {
+    // The role as it is in this transaction: a change made meanwhile is what this one replaces.
+    const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+    if (!was) throw new Error(w.teamRefused.userGone);
+    if (was.role !== target.role) throw new Error(w.teamRefused.roleChanged);
+    // Counted in the same transaction, so two demotions at once cannot leave none.
+    if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
+      throw new Error(w.teamRefused.lastAdminStays);
+    tx.update(user).set({ role }).where(eq(user.id, userId)).run();
+    // What touches security keeps its values: who, what they were and what they became.
+    audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
+    // The invitations they sent were sent at the role they had: a new role withdraws them.
+    if (role !== target.role)
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender's role changed" } });
+  });
+}
+
+/** What names a person: how many records of each kind, live or in the trash, by the column. */
+export interface UserUse {
+  model: string;
+  /** The reference's label ("assignee"); null for the records that are the person's own. */
+  field: string | null;
+  noun: [string, string];
+  /** A required reference: removing the person needs someone to give these to. */
+  required: boolean;
+  count: number;
+}
+
+/** The records that name a person, for the remove dialog. */
+export function usesOf(viewer: Viewer | null, userId: string): UserUse[] {
+  manager(viewer);
+  const uses: UserUse[] = [
+    { model: "Service", field: null, noun: ["service", "services"], required: false, count: db.select({ n: count() }).from(schema.services).where(eq(schema.services.ownerId, userId)).get()?.n ?? 0 },
+    { model: "Barber", field: null, noun: ["barber", "barbers"], required: false, count: db.select({ n: count() }).from(schema.barbers).where(eq(schema.barbers.ownerId, userId)).get()?.n ?? 0 },
+    { model: "TimeOff", field: null, noun: ["time off", "time offs"], required: false, count: db.select({ n: count() }).from(schema.timeOffs).where(eq(schema.timeOffs.ownerId, userId)).get()?.n ?? 0 },
+    { model: "Appointment", field: null, noun: ["appointment", "appointments"], required: false, count: db.select({ n: count() }).from(schema.appointments).where(eq(schema.appointments.ownerId, userId)).get()?.n ?? 0 },
+  ];
+  return uses.filter((use) => use.count > 0);
+}
+
+/**
+ * Removes a user: they can no longer sign in and their sessions end. What names them (a
+ * reference, the records that are theirs, in the trash too) goes to the heir, another member,
+ * in the same transaction; without one, what may be empty is cleared and a required reference
+ * (a record they are the account manager of, say) refuses the removal. Never yourself or the
+ * last administrator.
+ */
+export async function removeUser(viewer: Viewer | null, userId: string, heirId?: string): Promise<void> {
+  const by = manager(viewer);
+  if (userId === by.id) throw new Error(w.teamRefused.yourself);
+  // Only an administrator gives what names them to someone: another manager could name themselves
+  // and so take records their role does not reach.
+  if (heirId && by.role !== "admin") throw new AccessDenied(true);
+  const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
+  if (heirId && (!heir || heirId === userId)) throw new Error(w.teamRefused.chooseHeir);
+  const target = db
+    .select({ role: user.role, name: user.name, email: user.email })
+    .from(user)
+    .where(eq(user.id, userId))
+    .get();
+  if (!target) return;
+  mayGrant(by, target.role);
+  if (target.role === "admin" && admins() === 1)
+    throw new Error(w.teamRefused.lastAdmin);
+  try {
+    db.transaction((tx) => {
+
+      {
+        const moved = tx.update(schema.services).set({ ownerId: heir?.id ?? null }).where(eq(schema.services.ownerId, userId)).returning({ id: schema.services.id }).all();
+        if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Service", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
+      }
+      {
+        const moved = tx.update(schema.barbers).set({ ownerId: heir?.id ?? null }).where(eq(schema.barbers.ownerId, userId)).returning({ id: schema.barbers.id }).all();
+        if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Barber", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
+      }
+      {
+        const moved = tx.update(schema.timeOffs).set({ ownerId: heir?.id ?? null }).where(eq(schema.timeOffs.ownerId, userId)).returning({ id: schema.timeOffs.id }).all();
+        if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "TimeOff", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
+      }
+      {
+        const moved = tx.update(schema.appointments).set({ ownerId: heir?.id ?? null }).where(eq(schema.appointments.ownerId, userId)).returning({ id: schema.appointments.id }).all();
+        if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Appointment", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
+      }
+      // The invitations they sent go with them: none is accepted after its sender has left.
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender was removed" } });
+      tx.delete(user).where(eq(user.id, userId)).run();
+      audit(tx, by, { action: "user removed", model: "User", title: target.name, details: { user: userId, email: target.email, role: target.role } });
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("FOREIGN KEY constraint failed"))
+      throw new Error(w.teamRefused.stillNamed(target.name));
+    throw error;
+  }
+}
+
+function admins(q: Pick<typeof db, "select"> = db): number {
+  return q.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
+}
+
+async function sendInvitation(by: Viewer, invited: InvitationRow): Promise<void> {
+  const until = invited.expiresAt.toISOString().slice(0, 10);
+  await sendMail({
+    to: invited.email,
+    subject: w.invitationSubject(app.name),
+    text: w.invitationText(by.name, app.name, ROLE_LABELS[invited.role] ?? invited.role, invited.email, invited.link, until),
+  });
+}
+"
+`;
+
+exports[`../../../examples/barbers/smithable.yml > file list and generated code > src/generated/users.test.ts 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+// Invitations and user management: who gets in, with which role, and what an administrator may
+// not do to their own account. Against the test database, like access.test.ts.
+import { eq } from "drizzle-orm";
+import { expect, test } from "vitest";
+import { db } from "#/db";
+import { account, auditLog, invitation, session, user } from "#/db/schema";
+import { AccessDenied } from "#/kit/access";
+import { forgetInLog } from "#/kit/audit.server";
+import { outbox } from "#/kit/mail";
+import { w } from "#/kit/words";
+import { auth } from "#/lib/auth";
+import { pageAccess } from "#/generated/pages";
+import { invite, listUsers, removeUser, resendInvitation, ROLES, setRole, withdrawInvitation } from "./users.server";
+
+const ORIGIN = "https://team.example";
+/** The audit log's lines of one kind, oldest first. */
+const audited = (action: string) =>
+  db.select().from(auditLog).where(eq(auditLog.action, action)).all();
+const admin = { id: "users-test-admin", name: "Users test admin", email: "users-test-admin@example.com", role: "admin" };
+db.insert(user).values(admin).run();
+
+/** A person's first sign-in: their user made the way any sign-in makes one, through the auth hooks. */
+async function signUp(email: string) {
+  const context = await auth.$context;
+  const made = await context.internalAdapter.createUser({ email, name: email.split("@")[0] ?? email, emailVerified: true }, { method: "admin" });
+  return db.select().from(user).where(eq(user.id, made.id)).get();
+}
+
+test("an invited address signs up with the invited role, and the invitation is used up", async () => {
+  const before = outbox().length;
+  const invited = await invite(admin, "Users-Test-Invited@example.com", "staff", ORIGIN);
+  expect(invited.email).toBe("users-test-invited@example.com");
+  expect(invited.link).toMatch(new RegExp(\`^\${ORIGIN}/sign-in\\\\?invite=[A-Za-z0-9_-]+$\`));
+  const mail = outbox().at(-1);
+  expect(outbox().length).toBe(before + 1);
+  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: w.invitationSubject("Harbour Cuts") });
+  expect(mail?.text).toContain(invited.link);
+  const listed = await listUsers(admin, ORIGIN);
+  expect(listed.invitations.map((i) => i.email)).toContain("users-test-invited@example.com");
+
+  const created = await signUp("users-test-invited@example.com");
+  expect(created?.role).toBe("staff");
+  expect(db.select().from(invitation).where(eq(invitation.email, "users-test-invited@example.com")).get()).toBeUndefined();
+  // The audit log has both ends, with their values: who was invited as what, and who accepted.
+  expect(audited("invited").at(-1)).toMatchObject({ who: admin.id, details: { email: "users-test-invited@example.com", role: "staff" } });
+  expect(audited("invitation accepted").at(-1)).toMatchObject({ who: created?.id, details: { role: "staff" } });
+});
+
+test("with sign-up open, an address nobody invited gets the default role", async () => {
+  const created = await signUp("users-test-stranger@example.com");
+  expect(created?.role).toBe("member");
+});
+
+test("an invitation withheld from a sign-in that had not proven the address is the address's once proven", async () => {
+  const address = "users-test-unproven@example.com";
+  await invite(admin, address, "staff", ORIGIN);
+  // A provider's sign-in with an address it has not confirmed (its callback, emailVerified false),
+  // through the user hooks as Better Auth runs them: the account, but not the invited role.
+  const hooks = auth.options.databaseHooks?.user?.create;
+  const provider = { path: "/callback/google" } as never;
+  const asked = { id: "users-test-unproven", email: address, name: "unproven", emailVerified: false };
+  const before = (await hooks?.before?.(asked as never, provider)) as { data: { role: string } };
+  expect(before.data.role).toBe("member");
+  db.insert(user).values({ ...asked, role: before.data.role }).run();
+  await hooks?.after?.({ ...asked, role: before.data.role } as never, provider);
+  const made = { id: asked.id };
+  expect(db.select().from(user).where(eq(user.id, made.id)).get()?.role).toBe("member");
+  expect(db.select().from(invitation).where(eq(invitation.email, address)).get()).toBeDefined();
+  // The address proven (a code by mail), then a sign-in: the invitation's role, and it is used up.
+  db.update(user).set({ emailVerified: true }).where(eq(user.id, made.id)).run();
+  await auth.options.databaseHooks?.session?.create?.after?.({ userId: made.id } as never);
+  expect(db.select().from(user).where(eq(user.id, made.id)).get()?.role).toBe("staff");
+  expect(db.select().from(invitation).where(eq(invitation.email, address)).get()).toBeUndefined();
+  expect(audited("invitation accepted").at(-1)).toMatchObject({ who: made.id, details: { role: "staff" } });
+});
+
+test("a mailed-code sign-in that proves an address first ends the unproven account's sessions and provider links", async () => {
+  // The app's safety here rests on Better Auth (revokeUnprovenAccountAccess): an upgrade must not
+  // change it silently. Someone signed in through a provider that did not confirm the address...
+  const address = "users-test-taken@example.com";
+  await invite(admin, address, "staff", ORIGIN);
+  const hooks = auth.options.databaseHooks?.user?.create;
+  const provider = { path: "/callback/google" } as never;
+  const asked = { id: "users-test-taken", email: address, name: "taken", emailVerified: false };
+  const before = (await hooks?.before?.(asked as never, provider)) as { data: { role: string } };
+  db.insert(user).values({ ...asked, role: before.data.role }).run();
+  await hooks?.after?.({ ...asked, role: before.data.role } as never, provider);
+  const context = await auth.$context;
+  const held = await context.internalAdapter.createSession(asked.id);
+  await context.internalAdapter.linkAccount({ providerId: "google", accountId: "users-test-google", userId: asked.id });
+  // Both there before the proof, so their absence after it says something.
+  expect(db.select().from(session).where(eq(session.token, held.token)).get()).toBeDefined();
+  expect(db.select().from(account).where(eq(account.userId, asked.id)).all().map((a) => a.providerId)).toContain("google");
+  // ...then the address's owner signs in with a code by mail.
+  const otp = await auth.api.createVerificationOTP({ body: { email: address, type: "sign-in" } });
+  await auth.api.signInEmailOTP({ body: { email: address, otp } });
+  expect(db.select().from(session).where(eq(session.token, held.token)).get()).toBeUndefined();
+  expect(db.select().from(account).where(eq(account.userId, asked.id)).all().filter((a) => a.providerId === "google")).toEqual([]);
+  // Proven now, and the invitation's role given to the owner's new session only.
+  const now = db.select().from(user).where(eq(user.id, asked.id)).get();
+  expect(now).toMatchObject({ emailVerified: true, role: "staff" });
+});
+
+test("an address in admins that is also invited is an administrator once proven, not the invitation's role", async () => {
+  const address = "owner@harbourcuts.example";
+  await invite(admin, address, "staff", ORIGIN);
+  const hooks = auth.options.databaseHooks?.user?.create;
+  const provider = { path: "/callback/google" } as never;
+  const asked = { id: "users-test-listed", email: address, name: "listed", emailVerified: false };
+  const before = (await hooks?.before?.(asked as never, provider)) as { data: { role: string } };
+  db.insert(user).values({ ...asked, role: before.data.role }).run();
+  await hooks?.after?.({ ...asked, role: before.data.role } as never, provider);
+  db.update(user).set({ emailVerified: true }).where(eq(user.id, asked.id)).run();
+  await auth.options.databaseHooks?.session?.create?.after?.({ userId: asked.id } as never);
+  expect(db.select().from(user).where(eq(user.id, asked.id)).get()?.role).toBe("admin");
+});
+
+test("an address its provider has not confirmed is shown so, and keeps the role everyone starts with until it is", async () => {
+  const id = "users-test-unconfirmed";
+  db.insert(user).values({ id, email: "users-test-unconfirmed@example.com", name: "unconfirmed", emailVerified: false, role: "member" }).run();
+  expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBe(true);
+  await expect(setRole(admin, id, "admin")).rejects.toThrow(w.teamRefused.unconfirmed("unconfirmed"));
+  db.update(user).set({ emailVerified: true }).where(eq(user.id, id)).run();
+  expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBeUndefined();
+  await setRole(admin, id, "admin");
+  expect(db.select().from(user).where(eq(user.id, id)).get()?.role).toBe("admin");
+  db.delete(user).where(eq(user.id, id)).run();
+});
+
+test("a role the team page does not give, and a key whatever its role, is refused every change to who has access", async () => {
+  const rule = pageAccess["team"];
+  const pending = await invite(admin, "users-test-target@example.com", "staff", ORIGIN);
+  const outsiders = [
+    ...ROLES.filter((role) => role !== "admin" && !rule.roles.includes(role)).map((role) => ({
+      id: \`users-test-\${role}\`,
+      name: role,
+      email: \`users-test-\${role}@example.com\`,
+      role,
+    })),
+    // An API key with the administrator's role is still no person.
+    { id: "key:users-test", name: "A key", email: "", role: "admin" },
+  ];
+  for (const outsider of outsiders) {
+    await expect(listUsers(outsider, ORIGIN)).rejects.toThrow(AccessDenied);
+    await expect(invite(outsider, "users-test-sneak@example.com", "admin", ORIGIN)).rejects.toThrow(AccessDenied);
+    await expect(setRole(outsider, admin.id, "staff")).rejects.toThrow(AccessDenied);
+    await expect(removeUser(outsider, admin.id)).rejects.toThrow(AccessDenied);
+    await expect(resendInvitation(outsider, pending.id, ORIGIN)).rejects.toThrow(AccessDenied);
+    await expect(withdrawInvitation(outsider, pending.id)).rejects.toThrow(AccessDenied);
+  }
+  // Nothing changed: the administrator, the invitation, and no new one.
+  expect(db.select({ role: user.role }).from(user).where(eq(user.id, admin.id)).get()?.role).toBe("admin");
+  const open = (await listUsers(admin, ORIGIN)).invitations.map((i) => i.email);
+  expect(open).toContain("users-test-target@example.com");
+  expect(open).not.toContain("users-test-sneak@example.com");
+  await withdrawInvitation(admin, pending.id);
+});
+
+test("a role that manages users but is no administrator makes no administrator, and changes none", async () => {
+  const rule = pageAccess["team"];
+  for (const role of ROLES.filter((r) => r !== "admin" && rule.roles.includes(r))) {
+    const manager = { id: \`users-test-manager-\${role}\`, name: role, email: \`users-test-manager-\${role}@example.com\`, role };
+    // The page offers it no administrator's role.
+    expect((await listUsers(manager, ORIGIN)).grantable).not.toContain("admin");
+    await expect(invite(manager, "users-test-new-admin@example.com", "admin", ORIGIN)).rejects.toThrow(AccessDenied);
+    await expect(setRole(manager, admin.id, role)).rejects.toThrow(AccessDenied);
+    await expect(removeUser(manager, admin.id)).rejects.toThrow(AccessDenied);
+    // Nor gives a removed person's records to anyone, itself least: only an administrator names an heir.
+    await expect(removeUser(manager, "users-test-anyone", manager.id)).rejects.toThrow(AccessDenied);
+    // An open invitation to be an administrator: neither replaced, resent nor withdrawn by them.
+    const toAdmin = await invite(admin, "users-test-future-admin@example.com", "admin", ORIGIN);
+    await expect(invite(manager, "users-test-future-admin@example.com", role, ORIGIN)).rejects.toThrow(AccessDenied);
+    await expect(resendInvitation(manager, toAdmin.id, ORIGIN)).rejects.toThrow(AccessDenied);
+    await expect(withdrawInvitation(manager, toAdmin.id)).rejects.toThrow(AccessDenied);
+    expect((await listUsers(manager, ORIGIN)).invitations.find((i) => i.id === toAdmin.id)?.link).toBe("");
+    await withdrawInvitation(admin, toAdmin.id);
+  }
+  expect(db.select({ role: user.role }).from(user).where(eq(user.id, admin.id)).get()?.role).toBe("admin");
+  expect((await listUsers(admin, ORIGIN)).invitations.map((i) => i.email)).not.toContain("users-test-new-admin@example.com");
+});
+
+test("only the page's roles manage users; an administrator cannot change or remove themselves", async () => {
+  const outsider = await signUp("users-test-outsider@example.com").catch(() => undefined);
+  if (outsider && outsider.role !== "admin")
+    await expect(listUsers(outsider, ORIGIN)).rejects.toThrow(AccessDenied);
+  await expect(setRole(admin, admin.id, "staff")).rejects.toThrow(w.teamRefused.ownRole);
+  await expect(removeUser(admin, admin.id)).rejects.toThrow(w.teamRefused.yourself);
+
+  const colleague = db
+    .insert(user)
+    .values({ id: "users-test-colleague", name: "Colleague", email: "users-test-colleague@example.com", emailVerified: true, role: "staff" })
+    .returning()
+    .get();
+  await setRole(admin, colleague.id, "admin");
+  expect(db.select({ role: user.role }).from(user).where(eq(user.id, colleague.id)).get()?.role).toBe("admin");
+  await removeUser(admin, colleague.id);
+  expect(db.select().from(user).where(eq(user.id, colleague.id)).get()).toBeUndefined();
+  // What touches security keeps its values in the audit log: from what to what, and who.
+  expect(audited("role changed").at(-1)).toMatchObject({ who: admin.id, role: "admin", details: { user: colleague.id, from: "staff", to: "admin" } });
+  expect(audited("user removed").at(-1)).toMatchObject({ who: admin.id, details: { user: colleague.id, email: "users-test-colleague@example.com" } });
+  // Forget in the log: every line naming them goes blank, by id or by address (an invitation).
+  db.insert(auditLog).values({ who: admin.id, action: "invited", details: { email: "users-test-colleague@example.com", role: "admin" } }).run();
+  forgetInLog(admin, { user: colleague.id });
+  expect(JSON.stringify(db.select().from(auditLog).all())).not.toContain("users-test-colleague@");
+
+  const pending = await invite(admin, "users-test-pending@example.com", "admin", ORIGIN);
+  await withdrawInvitation(admin, pending.id);
+  expect((await listUsers(admin, ORIGIN)).invitations.map((i) => i.id)).not.toContain(pending.id);
+});
+"
+`;
+
 exports[`../../../examples/barbers/smithable.yml > file list and generated code > src/lib/app-card.server.ts 1`] = `
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 import type { CardFacts } from "#/kit/AppCard";
@@ -21278,6 +21816,7 @@ export const CARDS: Record<string, CardFacts> = {
           route: "/time-off",
           model: "Time offs",
         },
+        { id: "team", title: "Team", kind: "users", route: "/team" },
         { id: "privacy", title: "Privacy", kind: "legal", route: "/privacy" },
       ],
       actions: [
@@ -21348,7 +21887,16 @@ export const CARDS: Record<string, CardFacts> = {
               delete: { all: true, own: false },
             },
           ],
-          pages: ["home", "appointments", "day", "services", "barbers", "time-off", "privacy"],
+          pages: [
+            "home",
+            "appointments",
+            "day",
+            "services",
+            "barbers",
+            "time-off",
+            "team",
+            "privacy",
+          ],
           actions: [
             { action: "confirm", all: true, own: false, while: "status is requested" },
             {
@@ -21581,7 +22129,7 @@ import { emailOTP } from "better-auth/plugins";
 import { tanstackStartCookies } from "better-auth/tanstack-start";
 import { eq } from "drizzle-orm";
 import { db } from "#/db";
-import { account, session, user, verification } from "#/db/schema";
+import { account, invitation, session, user, verification } from "#/db/schema";
 import { app } from "#/generated/app";
 import { ADDRESS_HEADER } from "#/kit/address.server";
 import { audit } from "#/kit/audit.server";
@@ -21613,6 +22161,17 @@ export const configuredProviders = () => PROVIDERS.filter((p) => p === "email" |
 export const codesReachPeople = () => import.meta.env.DEV || mailConfigured();
 /** A mail stays in the outbox (the preview, or an app without mail settings): pages say so. */
 export const mailKept = () => !mailConfigured();
+
+/** The invitation for an address, if there is one (it may have expired). */
+function invitationOf(email: string) {
+  return db.select().from(invitation).where(eq(invitation.email, email)).get();
+}
+
+/** The invitation for an address that is still open. */
+function openInvitation(email: string) {
+  const invited = invitationOf(email);
+  return invited && invited.expiresAt.getTime() > Date.now() ? invited : undefined;
+}
 
 
 /**
@@ -21700,16 +22259,25 @@ export const auth = betterAuth({
           // A provider's sign-in proves the address only when the provider confirmed it (a code by
           // mail proves it by itself): unconfirmed, it gets no role beyond the default.
           const proven = !unconfirmed(ctx?.path, newUser.emailVerified);
-          return { data: { ...newUser, role: proven && ADMINS.includes(email) ? "admin" : proven ? "member" : "member" } };
+          return { data: { ...newUser, role: proven && ADMINS.includes(email) ? "admin" : proven ? openInvitation(email)?.role ?? "member" : "member" } };
         },
         after: async (created, ctx) => {
           const who = { id: created.id, role: String(created.role) };
           const email = created.email.toLowerCase();
           // A role the address would have had but was not given says why (create.before).
           const withheld =
-            unconfirmed(ctx?.path, created.emailVerified) && (ADMINS.includes(email))
+            unconfirmed(ctx?.path, created.emailVerified) && (ADMINS.includes(email) || Boolean(openInvitation(email)))
               ? "the sign-in provider has not confirmed the address"
               : undefined;
+          // Only an invitation still open was accepted (under open sign-up an expired one is not);
+          // one whose role was withheld stays for whoever does own the address.
+          const used = openInvitation(email);
+          if (!(used && withheld)) {
+            if (used)
+              audit(db, who, { action: "invitation accepted", model: "User", details: { role: used.role } });
+            // The invitation is used up: the user is the record from now on.
+            db.delete(invitation).where(eq(invitation.email, email)).run();
+          }
           audit(db, who, { action: "account created", model: "User", details: { role: who.role, ...(withheld ? { withheld } : {}) } });
         },
       },
@@ -21726,6 +22294,15 @@ export const auth = betterAuth({
           if (current && promoted) {
             db.update(user).set({ role: "admin" }).where(eq(user.id, session.userId)).run();
             audit(db, who, { action: "role changed", model: "User", details: { user: session.userId, from: current.role, to: "admin", because: "the list of administrators" } });
+          }
+          // An invitation withheld from a sign-in that had not proven the address (user.create.after)
+          // is the address's once it is proven: its role, while the account still has the default.
+          // Not over an administrator made just now: the admins list wins.
+          const left = !promoted && current?.verified && current.role === "member" ? openInvitation(current.email.toLowerCase()) : undefined;
+          if (left) {
+            db.update(user).set({ role: left.role }).where(eq(user.id, session.userId)).run();
+            db.delete(invitation).where(eq(invitation.email, left.email)).run();
+            audit(db, who, { action: "invitation accepted", model: "User", details: { role: left.role } });
           }
           audit(db, who, { action: "signed in" });
         },
@@ -21903,7 +22480,7 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
 import { createRootRoute, HeadContent, Scripts, ScriptOnce, useRouter } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
-import { Calendar, List } from "lucide-react";
+import { Calendar, History, List, Users } from "lucide-react";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi } from "#/generated/pages";
 import { currentViewer } from "#/lib/viewer.server";
@@ -21965,6 +22542,25 @@ const menus: MenuUi[] = [
       },
     ],
   },
+  {
+    name: "admin",
+    label: w.admin,
+    items: [
+      {
+        to: "/team",
+        label: pageUi["team"].title,
+        icon: Users,
+        access: pageAccess["team"],
+        page: "team",
+      },
+      {
+        to: "/team/activity",
+        label: w.activity,
+        icon: History,
+        access: pageAccess["team"],
+      },
+    ],
+  },
 ];
 
 const landingRoutes = ["/"];
@@ -21986,6 +22582,7 @@ const pageRoutes: [string, string][] = [
   ["/time-off", "time-off"],
   ["/barbers", "barbers"],
   ["/privacy", "privacy"],
+  ["/team", "team"],
   ["/day", "day"],
   ["/", "home"],
 ];
@@ -23310,9 +23907,10 @@ import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeaders } from "@tanstack/react-start/server";
 import { eq } from "drizzle-orm";
 import { db } from "#/db";
-import { user } from "#/db/schema";
-import { oneOf, optional, type Search, shaped } from "#/kit/params";
+import { invitation, user } from "#/db/schema";
+import { oneOf, optional, type Search, shaped, text } from "#/kit/params";
 import { app } from "#/generated/app";
+import { ROLE_LABELS } from "#/generated/roles";
 import { SignIn } from "#/kit/SignIn";
 import { w } from "#/kit/words";
 import { auth, codesReachPeople, configuredProviders, demoSignIn, mailKept, PROVIDERS } from "#/lib/auth";
@@ -23320,10 +23918,26 @@ import { authClient } from "#/lib/auth-client";
 
 const ROLES = ["admin","staff","member"] as const;
 
-const signInOptions = createServerFn().handler(() => {
-  const providers = configuredProviders();
-  return { providers, missing: PROVIDERS.filter((p) => !providers.includes(p)), demo: demoSignIn, codes: codesReachPeople(), kept: mailKept() };
-});
+/** The sign-in choices, and whom an invitation link is for (by its token; never signs anyone in). */
+const signInOptions = createServerFn()
+  .validator((data: unknown) => ({ invite: text((data as Search | null)?.invite, 100) }))
+  .handler(({ data }) => {
+    const providers = configuredProviders();
+    const invited = data.invite
+      ? db
+          .select({ email: invitation.email, role: invitation.role, expiresAt: invitation.expiresAt })
+          .from(invitation)
+          .where(eq(invitation.token, data.invite))
+          .get()
+      : undefined;
+    const open = invited && invited.expiresAt.getTime() > Date.now() ? invited : undefined;
+    return {
+      providers,
+      missing: PROVIDERS.filter((p) => !providers.includes(p)),
+      demo: demoSignIn,
+      invitation: open ? { email: open.email, role: ROLE_LABELS[open.role] ?? open.role } : null, codes: codesReachPeople(), kept: mailKept(),
+    };
+  });
 
 /** The development sign-in's passwords, by address, for this process only. */
 const devPasswords = new Map<string, string>();
@@ -23369,20 +23983,22 @@ export const Route = createFileRoute("/sign-in")({
   // which a browser reads as "//host"; and no control character, which no address header takes.
   validateSearch: (s: Search) => optional({
     redirect: shaped(s.redirect, /^\\/(?![\\/\\\\])[^\\x00-\\x1f\\x7f]*$/),
+    invite: text(s.invite, 100),
   }),
   // Someone signed in whom a page sent here goes back to it: a page that did so while the server
   // restarted (a regeneration in the preview) comes back by itself. Opened by hand, the page
   // stays, to sign in as someone else.
   beforeLoad: ({ context, search }) => {
-    if (context.viewer && search.redirect) throw redirect({ href: search.redirect });
+    if (context.viewer && search.redirect && !search.invite) throw redirect({ href: search.redirect });
   },
-  loader: () => signInOptions(),
+  loaderDeps: ({ search }) => ({ invite: search.invite }),
+  loader: ({ deps }) => signInOptions({ data: { invite: deps.invite } }),
   component: SignInPage,
 });
 
 function SignInPage() {
   const options = Route.useLoaderData();
-  const { providers, missing, demo, codes, kept } = options ?? ({} as NonNullable<typeof options>);
+  const { providers, missing, demo, invitation, codes, kept } = options ?? ({} as NonNullable<typeof options>);
   const { redirect = "/" } = Route.useSearch();
   const router = useRouter();
   // No options while the server restarts (a regeneration): nothing, rather than an error page.
@@ -23392,6 +24008,7 @@ function SignInPage() {
       appName={app.name}
       providers={providers}
       missing={missing}
+      invitation={invitation}
       devRoles={import.meta.env.DEV || demo ? [...ROLES] : undefined}
       demo={demo}
       onProvider={async (provider) => {
@@ -23455,6 +24072,274 @@ export const Route = createFileRoute("/sitemap.xml")({
     },
   },
 });
+"
+`;
+
+exports[`../../../examples/barbers/smithable.yml > file list and generated code > src/routes/team/activity.tsx 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
+import { createServerFn } from "@tanstack/react-start";
+import { and, desc, eq, gte, lt } from "drizzle-orm";
+import { z } from "zod";
+import { db } from "#/db";
+import { auditLog } from "#/db/schema";
+import { describeActivity, did, LABELS } from "#/generated/activity.server";
+import { app } from "#/generated/app";
+import { pageAccess } from "#/generated/pages";
+import { AccessDenied } from "#/kit/access";
+import { guardPage } from "#/kit/page-guard";
+import { ActivityLog } from "#/kit/ActivityLog";
+import { PageHeader } from "#/kit/AppShell";
+import { forgetInLog } from "#/kit/audit.server";
+import { count, optional, type Search, text } from "#/kit/params";
+import { sendAgain } from "#/kit/outgoing.server";
+import { undoServicesImport } from "#/generated/service.import.server";
+import { undoBarbersImport } from "#/generated/barber.import.server";
+import { undoTimeOffsImport } from "#/generated/time-off.import.server";
+import { undoAppointmentsImport } from "#/generated/appointment.import.server";
+import { getRequestHeaders } from "@tanstack/react-start/server";
+import { writeAllowed } from "#/kit/limit";
+import { w } from "#/kit/words";
+import { currentViewer } from "#/lib/viewer.server";
+
+/** The activity's filters, from the address. */
+const filters = (s: Search) => optional({
+  who: text(s.who),
+  model: text(s.model),
+  record: count(s.record),
+  action: text(s.action),
+  from: text(s.from),
+  to: text(s.to),
+});
+
+/** The newest lines that match, named for people (administrators only). */
+const getActivity = createServerFn()
+  .validator(filters)
+  .handler(async ({ data }) => {
+    const viewer = await currentViewer();
+    if (viewer?.role !== "admin") throw new AccessDenied(viewer !== null);
+    const day = 24 * 60 * 60 * 1000;
+    const rows = db
+      .select()
+      .from(auditLog)
+      .where(
+        and(
+          data.who ? eq(auditLog.who, data.who) : undefined,
+          data.model ? eq(auditLog.model, data.model) : undefined,
+          data.record ? eq(auditLog.recordId, data.record) : undefined,
+          data.action ? eq(auditLog.action, data.action) : undefined,
+          data.from ? gte(auditLog.at, new Date(data.from)) : undefined,
+          data.to ? lt(auditLog.at, new Date(new Date(data.to).getTime() + day)) : undefined,
+        ),
+      )
+      .orderBy(desc(auditLog.id))
+      .limit(200)
+      .all();
+    const described = describeActivity(rows);
+    const people = described.people;
+    // Undo is the importer's: on other people's imports it is not offered.
+    // Undo is the importer's, and here only for the models a list page imports into (an API
+    // import is taken back through the API).
+    const lines = described.lines.map(({ undo, ...line }) => (undo && undo.who === viewer.id && (["Service","Barber","TimeOff","Appointment"] as string[]).includes(undo.model) ? { ...line, undo: { model: undo.model, id: undo.id } } : line));
+    const actions = db.selectDistinct({ name: auditLog.action }).from(auditLog).all().map(({ name }) => ({ name, label: did(name) })).sort((a, b) => a.label.localeCompare(b.label));
+    // The models by label, for the filter (the labels live on the server with the lines).
+    const models = Object.entries(LABELS).map(([name, label]) => ({ name, label }));
+    return { lines, people, actions, models };
+  });
+
+const forget = createServerFn({ method: "POST" })
+  .validator(z.union([z.object({ model: z.string(), record: z.number().int() }), z.object({ user: z.string() })]))
+  .handler(async ({ data }) => forgetInLog(await currentViewer(), data));
+
+const resend = createServerFn({ method: "POST" })
+  .validator(z.union([z.object({ mail: z.number().int() }), z.object({ call: z.number().int() })]))
+  .handler(async ({ data }) => sendAgain(await currentViewer(), data));
+
+
+/** Takes an import back from its line (A 238): its importer, within a day. */
+const undoImport = createServerFn({ method: "POST" })
+  .validator(z.object({ model: z.string(), id: z.number().int() }))
+  .handler(async ({ data }) => {
+    const viewer = await currentViewer();
+    writeAllowed(viewer, getRequestHeaders());
+    switch (data.model) {
+      case "Service":
+        return undoServicesImport(viewer, data.id);
+      case "Barber":
+        return undoBarbersImport(viewer, data.id);
+      case "TimeOff":
+        return undoTimeOffsImport(viewer, data.id);
+      case "Appointment":
+        return undoAppointmentsImport(viewer, data.id);
+      default:
+        throw new AccessDenied(viewer !== null);
+    }
+  });
+export const Route = createFileRoute("/team/activity")({
+  beforeLoad: ({ context, location }) => guardPage(pageAccess["team"], context.viewer, location.href),
+  validateSearch: filters,
+  loaderDeps: ({ search }) => search,
+  loader: ({ deps }) => getActivity({ data: deps }),
+  component: ActivityPage,
+});
+
+function ActivityPage() {
+  const { lines, people, actions, models } = Route.useLoaderData();
+  const search = Route.useSearch();
+  const navigate = useNavigate();
+  const router = useRouter();
+  return (
+    <>
+      <PageHeader page="team" title={w.activity} subtitle={w.activityLead} />
+      <ActivityLog
+        lines={lines}
+        filters={search}
+        people={people}
+        models={models}
+        actions={actions}
+        app={app}
+        onFilter={(next) => navigate({ to: "/team/activity", search: next, replace: true, resetScroll: false })}
+        onForget={async (target) => {
+          await forget({ data: target });
+          await router.invalidate();
+        }}
+        onUndoImport={async (line) => {
+          const done = await undoImport({ data: line });
+          await router.invalidate();
+          return w.importUndone(done.undone, done.kept);
+        }}
+        onResend={async (again) => {
+          await resend({ data: again });
+          await router.invalidate();
+        }}
+      />
+    </>
+  );
+}
+"
+`;
+
+exports[`../../../examples/barbers/smithable.yml > file list and generated code > src/routes/team/index.tsx 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { pageAccess, pageUi, pageHead } from "#/generated/pages";
+import { ROLE_LABELS } from "#/generated/roles";
+import {
+  invite,
+  listUsers,
+  origin,
+  removeUser,
+  resendInvitation,
+  type Role,
+  ROLES,
+  setRole,
+  usesOf,
+  withdrawInvitation,
+} from "#/generated/users.server";
+import { guardPage } from "#/kit/page-guard";
+import { PageHeader } from "#/kit/AppShell";
+import { inviteAllowed } from "#/kit/limit";
+import { mailConfigured } from "#/kit/mail";
+import { Users } from "#/kit/Users";
+import { currentViewer } from "#/lib/viewer.server";
+
+const ROLE_OPTIONS = [
+  {
+    value: "admin",
+    label: ROLE_LABELS["admin"],
+    description: "The shop's owner. Runs the team and the settings, the services and the barbers.",
+  },
+  {
+    value: "staff",
+    label: ROLE_LABELS["staff"],
+    description: "A barber. Runs the day, confirms and cancels appointments, and enters time off.",
+  },
+  {
+    value: "member",
+    label: ROLE_LABELS["member"],
+    description: "A customer who books appointments.",
+  },
+];
+
+const getUsers = createServerFn().handler(async () => listUsers(await currentViewer(), origin()));
+
+const inviteUser = createServerFn({ method: "POST" })
+  .validator(z.object({ email: z.email().max(200), role: z.enum(ROLES) }))
+  .handler(async ({ data }) => {
+    const viewer = await currentViewer();
+    inviteAllowed(viewer);
+    await invite(viewer, data.email, data.role, origin());
+    return { kept: !mailConfigured() };
+  });
+
+const changeRole = createServerFn({ method: "POST" })
+  .validator(z.object({ userId: z.string().max(100), role: z.enum(ROLES) }))
+  .handler(async ({ data }) => {
+    await setRole(await currentViewer(), data.userId, data.role);
+  });
+
+const remove = createServerFn({ method: "POST" })
+  .validator(z.object({ userId: z.string().max(100), heirId: z.string().max(100).optional() }))
+  .handler(async ({ data }) => {
+    await removeUser(await currentViewer(), data.userId, data.heirId);
+  });
+
+const uses = createServerFn()
+  .validator(z.object({ userId: z.string().max(100) }))
+  .handler(async ({ data }) => usesOf(await currentViewer(), data.userId));
+
+const resend = createServerFn({ method: "POST" })
+  .validator(z.object({ invitationId: z.string().max(100) }))
+  .handler(async ({ data }) => {
+    const viewer = await currentViewer();
+    inviteAllowed(viewer);
+    await resendInvitation(viewer, data.invitationId, origin());
+    return { kept: !mailConfigured() };
+  });
+
+const withdraw = createServerFn({ method: "POST" })
+  .validator(z.object({ invitationId: z.string().max(100) }))
+  .handler(async ({ data }) => {
+    await withdrawInvitation(await currentViewer(), data.invitationId);
+  });
+
+export const Route = createFileRoute("/team/")({
+  beforeLoad: ({ context, location }) => guardPage(pageAccess["team"], context.viewer, location.href),
+  head: () => pageHead("team"),
+  loader: () => getUsers(),
+  component: TeamPage,
+});
+
+function TeamPage() {
+  const { users, invitations, grantable } = Route.useLoaderData();
+  const { viewer } = Route.useRouteContext();
+  const router = useRouter();
+  const then = async <T,>(change: Promise<T>) => {
+    const done = await change;
+    await router.invalidate();
+    return done;
+  };
+  return (
+    <>
+      <PageHeader page="team" title={pageUi["team"].title} />
+      <Users
+        viewerId={viewer?.id}
+        roles={ROLE_OPTIONS}
+        grantable={grantable}
+        users={users}
+        invitations={invitations}
+        onInvite={(email, role) => then(inviteUser({ data: { email, role: role as Role } }))}
+        onSetRole={(userId, role) => then(changeRole({ data: { userId, role: role as Role } }))}
+        onRemove={(userId, heirId) => then(remove({ data: { userId, heirId } }))}
+        usesOf={(userId) => uses({ data: { userId } })}
+        onResend={(invitationId) => then(resend({ data: { invitationId } }))}
+        onWithdraw={(invitationId) => then(withdraw({ data: { invitationId } }))}
+      />
+    </>
+  );
+}
 "
 `;
 
@@ -23958,7 +24843,7 @@ test.beforeAll(async ({ browser }) => {
     await context.close();
   };
   await warm(undefined, ["/", "/privacy"]);
-  await warm("admin", ["/appointments", "/day", "/services", "/barbers", "/time-off"]);
+  await warm("admin", ["/appointments", "/day", "/services", "/barbers", "/time-off", "/team"]);
   if (slow.length) throw new Error(\`Pages that did not open while warming up: \${slow.join(", ")}\`);
 });
 
@@ -23988,6 +24873,10 @@ test("Time off needs sign-in", async ({ page }) => {
   await page.goto("/time-off");
   await expect(page).toHaveURL(/sign-in/);
 });
+test("Team needs sign-in", async ({ page }) => {
+  await page.goto("/team");
+  await expect(page).toHaveURL(/sign-in/);
+});
 
 test.describe("signed in as admin", () => {
   test.beforeEach(async ({ page }) => {
@@ -24008,6 +24897,9 @@ test.describe("signed in as admin", () => {
   });
   test("Time off opens", async ({ page }) => {
     await visit(page, "/time-off");
+  });
+  test("Team opens", async ({ page }) => {
+    await visit(page, "/team");
   });
 });
 
@@ -24155,6 +25047,8 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
   "generated: src/generated/use/service.server.ts",
   "generated: src/generated/use/time-off.server.ts",
   "generated: src/generated/use/together.server.ts",
+  "generated: src/generated/users.server.ts",
+  "generated: src/generated/users.test.ts",
   "kit: src/kit/ActionButton.tsx",
   "kit: src/kit/ActivityLog.tsx",
   "kit: src/kit/AiMark.tsx",
@@ -24186,6 +25080,7 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
   "kit: src/kit/SignIn.tsx",
   "kit: src/kit/Slots.tsx",
   "kit: src/kit/Together.tsx",
+  "kit: src/kit/Users.tsx",
   "kit: src/kit/access.ts",
   "kit: src/kit/address.server.ts",
   "kit: src/kit/app-name.ts",
@@ -24281,6 +25176,8 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
   "generated: src/routes/services/new.tsx",
   "generated: src/routes/sign-in.tsx",
   "generated: src/routes/sitemap[.]xml.ts",
+  "generated: src/routes/team/activity.tsx",
+  "generated: src/routes/team/index.tsx",
   "generated: src/routes/time-off/$id.tsx",
   "generated: src/routes/time-off/index.tsx",
   "generated: src/routes/time-off/new.tsx",
@@ -24307,7 +25204,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "e94d8816 generated",
+  "README.md": "720a71fd generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "722f6f94 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -24324,7 +25221,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "5d7dbd46 kit",
-  "src/db/schema.ts": "f39ae818 generated",
+  "src/db/schema.ts": "82e5a215 generated",
   "src/db/seed.ts": "aeda6345 generated",
   "src/generated/access.test.ts": "de811753 generated",
   "src/generated/actions/cancel.server.ts": "84050df5 generated",
@@ -24345,12 +25242,12 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/barber.server.ts": "fe5c416c generated",
   "src/generated/barber.ts": "21b027a8 generated",
   "src/generated/custom.ts": "a341f8c4 generated",
-  "src/generated/dev-door.server.ts": "168d49fb generated",
+  "src/generated/dev-door.server.ts": "e095b680 generated",
   "src/generated/hooks.ts": "d44f8f4b generated",
   "src/generated/icons.png.ts": "ab63179b generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "380fe00c generated",
-  "src/generated/pages.ts": "efdc3236 generated",
+  "src/generated/pages.ts": "348599a1 generated",
   "src/generated/roles.ts": "12ea3da4 generated",
   "src/generated/service.import.server.ts": "4db7b00c generated",
   "src/generated/service.import.ts": "a3c0ed9f generated",
@@ -24370,6 +25267,8 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/use/service.server.ts": "142b4479 generated",
   "src/generated/use/time-off.server.ts": "4958c749 generated",
   "src/generated/use/together.server.ts": "ed353d31 generated",
+  "src/generated/users.server.ts": "7ba10771 generated",
+  "src/generated/users.test.ts": "1fd87369 generated",
   "src/kit/ActionButton.tsx": "2597d611 kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
@@ -24401,6 +25300,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/Slots.tsx": "957b96ba kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
+  "src/kit/Users.tsx": "723f005a kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
@@ -24459,10 +25359,10 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/words.ts": "dd75b285 kit",
   "src/kit/words/en.ts": "25d15cc1 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
-  "src/lib/app-card.server.ts": "5ed656f4 generated",
+  "src/lib/app-card.server.ts": "971e6c71 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "0588e53b generated",
+  "src/lib/auth.ts": "3fae5187 generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
@@ -24470,7 +25370,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "63e09d19 generated",
+  "src/routes/__root.tsx": "405d8838 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/live.ts": "9bcbdcee generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
@@ -24494,15 +25394,17 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/services/$id.tsx": "a2063e7f generated",
   "src/routes/services/index.tsx": "88c4917f generated",
   "src/routes/services/new.tsx": "ab9e49ec generated",
-  "src/routes/sign-in.tsx": "64dbc342 generated",
+  "src/routes/sign-in.tsx": "fd2c44ec generated",
   "src/routes/sitemap[.]xml.ts": "5c8fa673 generated",
+  "src/routes/team/activity.tsx": "d8b184fa generated",
+  "src/routes/team/index.tsx": "bc42f154 generated",
   "src/routes/time-off/$id.tsx": "2b69bc54 generated",
   "src/routes/time-off/index.tsx": "84deb182 generated",
   "src/routes/time-off/new.tsx": "fca5ebd4 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "d517344f kit",
   "src/theme.css": "a9b387a5 generated",
-  "tests/smoke.spec.ts": "d97b1e87 generated",
+  "tests/smoke.spec.ts": "4b376f12 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -24543,13 +25445,19 @@ In production, set \`BETTER_AUTH_SECRET\` (at least 32 random characters, e.g. \
 ### Email
 
 People type their address and get a six-digit code by mail, good for ten minutes and five tries. Signing in and signing up are the same form; who may sign up follows the app's sign-in settings, and anyone else is told the same and gets no mail. At most five codes an hour go to one address (and twenty to one network address): someone asking for a sixth waits. The codes go out through the app's mail settings (\`SMTP_URL\` and \`MAIL_FROM\`, see "Mail"); without them, in development, they land in \`data/mail/outbox\`, and in production the sign-in page says that it cannot send mail.
+
+## Users and invitations
+
+The team page lists who has access and lets administrators invite people by email address with a role, change roles, and remove users. An invitation mail carries a link to the sign-in page; the invited address then signs in with a configured provider and has the invited role. The link is also shown on the page, for sending by hand when the app has no mail settings (see Mail). Invitations are valid for 14 days and can be resent or withdrawn.
+
+Anyone with an account at the sign-in provider may sign up and gets the default role; an invitation gives its role instead. Close sign-up in \`selfSignUp\` under \`signIn\` in \`smithable.auth.yml\` to let only invited people in.
 ## Mail
 
 Hooks (\`src/custom/hooks.ts\`) and custom code send mail with \`sendMail\` from \`src/kit/mail.ts\`. It reads SMTP settings from the environment: \`SMTP_URL\` (\`smtp://user:password@host:587\`, or \`smtps://\` for TLS from the start) or \`SMTP_HOST\`, \`SMTP_PORT\`, \`SMTP_USER\` and \`SMTP_PASSWORD\`, plus \`MAIL_FROM\` (the sender). Any provider works; give its SPF, DKIM and DMARC records to the sender's domain so the mail arrives. Without settings nothing is sent: mails are written to \`data/mail/outbox\` as \`.eml\` files, which is what development and tests look at. \`MAIL_MODE=outbox\` keeps them there with settings too; started with \`MAIL_MODE\` (\`outbox\`, \`testers\` where the mail server lets only testers through, or \`all\`), the app says on Import what happens to the addresses in a file.
 
 ## Limits
 
-A signed-in person may make 60 changes a minute, a visitor 10 a minute per address; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; sign-in attempts are limited by Better Auth itself (3 per 10 seconds). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
+A signed-in person may make 60 changes a minute, a visitor 10 a minute per address, and an administrator may send 20 invitations an hour; beyond that a change is refused with "Too many changes in a short time" until the minute is over. The numbers are in \`src/kit/limit.ts\` (\`LIMITS\`), counted in memory by the running process; sign-in attempts are limited by Better Auth itself (3 per 10 seconds). Behind a proxy that sets \`X-Forwarded-For\`, the address is the one the proxy saw; an IPv6 address counts by its /64, the block one subscriber is given. When the strangers' counts fill up (50,000), those counted once make room first, and signed-in people are counted apart. A request may carry at most 1 MB (a picture's limit too), said by its \`Content-Length\`: more is refused with 413, and a body without a length with 411 (\`MAX_BODY\` in \`server.mjs\`).
 
 ## Custom styles
 
@@ -24858,6 +25766,16 @@ export const verification = sqliteTable(
   },
   (t) => [index("verification_identifier_idx").on(t.identifier)],
 );
+
+export const invitation = sqliteTable("invitation", {
+  id: text().primaryKey(),
+  email: text().notNull().unique(),
+  role: text().notNull(),
+  token: text().notNull().unique(),
+  invitedById: text().references(() => user.id, { onDelete: "set null" }),
+  createdAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+  expiresAt: integer({ mode: "timestamp_ms" }).notNull(),
+});
 
 export const auditLog = sqliteTable(
   "audit_log",
@@ -25879,8 +26797,8 @@ describe("Message", () => {
       readOthers: await reads(messages, viewer, others.id),
       readOwn: await reads(messages, viewer, own.id),
       create: await can(() => messages.create(viewer, messageValues(viewer.id))),
-      changeOthers: await can(() => messages.update(viewer, others.id, messageValues(stranger.id))),
-      changeOwn: await can(() => messages.update(viewer, own.id, messageValues(viewer.id))),
+      changeOthers: await can(() => messages.update(viewer, others.id, { ...messageValues(stranger.id), name: others.name, email: others.email, message: others.message })),
+      changeOwn: await can(() => messages.update(viewer, own.id, { ...messageValues(viewer.id), name: own.name, email: own.email, message: own.message })),
       deleteOthers: await can(() => messages.remove(viewer, others.id)),
       deleteOwn: await can(() => messages.remove(viewer, own.id)),
     }).toEqual({
@@ -25902,8 +26820,8 @@ describe("Message", () => {
       readOthers: await reads(messages, viewer, others.id),
       readOwn: await reads(messages, viewer, own.id),
       create: await can(() => messages.create(viewer, messageValues(viewer.id))),
-      changeOthers: await can(() => messages.update(viewer, others.id, messageValues(stranger.id))),
-      changeOwn: await can(() => messages.update(viewer, own.id, messageValues(viewer.id))),
+      changeOthers: await can(() => messages.update(viewer, others.id, { ...messageValues(stranger.id), name: others.name, email: others.email, message: others.message })),
+      changeOwn: await can(() => messages.update(viewer, own.id, { ...messageValues(viewer.id), name: own.name, email: own.email, message: own.message })),
       deleteOthers: await can(() => messages.remove(viewer, others.id)),
       deleteOwn: await can(() => messages.remove(viewer, own.id)),
     }).toEqual({
@@ -25925,8 +26843,8 @@ describe("Message", () => {
       readOthers: await reads(messages, viewer, others.id),
       readOwn: await reads(messages, viewer, own.id),
       create: await can(() => messages.create(viewer, messageValues(viewer.id))),
-      changeOthers: await can(() => messages.update(viewer, others.id, messageValues(stranger.id))),
-      changeOwn: await can(() => messages.update(viewer, own.id, messageValues(viewer.id))),
+      changeOthers: await can(() => messages.update(viewer, others.id, { ...messageValues(stranger.id), name: others.name, email: others.email, message: others.message })),
+      changeOwn: await can(() => messages.update(viewer, own.id, { ...messageValues(viewer.id), name: own.name, email: own.email, message: own.message })),
       deleteOthers: await can(() => messages.remove(viewer, others.id)),
       deleteOwn: await can(() => messages.remove(viewer, own.id)),
     }).toEqual({
@@ -25947,7 +26865,7 @@ describe("Message", () => {
       readOthers: await reads(messages, viewer, others.id),
       readOwn: false,
       create: await can(() => messages.create(viewer, messageValues(null))),
-      changeOthers: await can(() => messages.update(viewer, others.id, messageValues(stranger.id))),
+      changeOthers: await can(() => messages.update(viewer, others.id, { ...messageValues(stranger.id), name: others.name, email: others.email, message: others.message })),
       changeOwn: false,
       deleteOthers: await can(() => messages.remove(viewer, others.id)),
       deleteOwn: false,
@@ -29423,7 +30341,7 @@ import { bookingSchema, bookingSettable } from "#/generated/booking.schema";
 import { postAccess, postData } from "#/generated/post.server";
 import { postSchema, postSettable } from "#/generated/post.schema";
 import { messageAccess, messageData } from "#/generated/message.server";
-import { messageSchema, messageSettable } from "#/generated/message.schema";
+import { messageSchema } from "#/generated/message.schema";
 import { bookingUi } from "#/generated/booking";
 import { postUi } from "#/generated/post";
 import { runPublish } from "./actions/publish.server";
@@ -29459,6 +30377,7 @@ const MOVES: Record<string, DoorMove[]> = {
       route: "/my-bookings",
     },
     { id: "open:bookings", kind: "open", page: "bookings", route: "/bookings" },
+    { id: "open:team", kind: "open", page: "team", route: "/team" },
     { id: "open:admin", kind: "open", page: "admin", route: "/admin" },
     {
       id: "add:ClassType",
@@ -29595,16 +30514,6 @@ const MOVES: Record<string, DoorMove[]> = {
         { field: "message", required: true, kind: "text" },
       ],
     },
-    {
-      id: "change:Message",
-      kind: "change",
-      model: "Message",
-      slots: [
-        { field: "name", required: true, kind: "text" },
-        { field: "email", required: true, kind: "email" },
-        { field: "message", required: true, kind: "text" },
-      ],
-    },
     { id: "delete:Message", kind: "delete", model: "Message" },
     {
       id: "run:publish",
@@ -29670,16 +30579,6 @@ const MOVES: Record<string, DoorMove[]> = {
         { field: "message", required: true, kind: "text" },
       ],
     },
-    {
-      id: "change:Message",
-      kind: "change",
-      model: "Message",
-      slots: [
-        { field: "name", required: true, kind: "text" },
-        { field: "email", required: true, kind: "email" },
-        { field: "message", required: true, kind: "text" },
-      ],
-    },
     { id: "delete:Message", kind: "delete", model: "Message" },
   ],
   member: [
@@ -29710,16 +30609,6 @@ const MOVES: Record<string, DoorMove[]> = {
     {
       id: "add:Message",
       kind: "add",
-      model: "Message",
-      slots: [
-        { field: "name", required: true, kind: "text" },
-        { field: "email", required: true, kind: "email" },
-        { field: "message", required: true, kind: "text" },
-      ],
-    },
-    {
-      id: "change:Message",
-      kind: "change",
       model: "Message",
       slots: [
         { field: "name", required: true, kind: "text" },
@@ -29798,6 +30687,7 @@ const OPEN: Record<string, (viewer: Viewer | null, move: DoorMove) => Promise<Op
   "open:posts": async (viewer, move) => (allows(pageAccess["posts"], viewer) ? move : undefined),
   "open:my-bookings": async (viewer, move) => (allows(pageAccess["my-bookings"], viewer) ? move : undefined),
   "open:bookings": async (viewer, move) => (allows(pageAccess["bookings"], viewer) ? move : undefined),
+  "open:team": async (viewer, move) => (allows(pageAccess["team"], viewer) ? move : undefined),
   "open:admin": async (viewer, move) => (allows(pageAccess["admin"], viewer) ? move : undefined),
   "add:ClassType": async (_viewer, move) => ready({ ...move,
     }),
@@ -29844,9 +30734,6 @@ const OPEN: Record<string, (viewer: Viewer | null, move: DoorMove) => Promise<Op
       records: await postData.candidateIds(viewer, (row) => allows(postAccess.delete, viewer, row.ownerId as string | null)),
     }),
   "add:Message": async (_viewer, move) => ready({ ...move,
-    }),
-  "change:Message": async (viewer, move) => ready({ ...move,
-      records: await messageData.candidateIds(viewer, (row) => allows(messageAccess.write, viewer, row.ownerId as string | null)),
     }),
   "delete:Message": async (viewer, move) => ready({ ...move,
       records: await messageData.candidateIds(viewer, (row) => allows(messageAccess.delete, viewer, row.ownerId as string | null)),
@@ -29928,6 +30815,10 @@ const ACTS: Record<string, (viewer: Viewer | null, move: DoorMove, body: DoorBod
     if (!allows(pageAccess["bookings"], viewer)) throw new AccessDenied(viewer !== null);
     return { route: "/bookings" };
   },
+  "open:team": async (viewer) => {
+    if (!allows(pageAccess["team"], viewer)) throw new AccessDenied(viewer !== null);
+    return { route: "/team" };
+  },
   "open:admin": async (viewer) => {
     if (!allows(pageAccess["admin"], viewer)) throw new AccessDenied(viewer !== null);
     return { route: "/admin" };
@@ -29990,7 +30881,6 @@ const ACTS: Record<string, (viewer: Viewer | null, move: DoorMove, body: DoorBod
 }))),
   "delete:Post": async (viewer, _move, body) => postData.remove(viewer, record(body)),
   "add:Message": async (viewer, move, body) => messageData.create(viewer, messageSchema.parse(stored(move.slots ?? [], body.values, { name: "name", email: "email", message: "message" }))),
-  "change:Message": async (viewer, move, body) => messageData.update(viewer, record(body), messageSettable.partial().parse(stored(move.slots ?? [], body.values, { name: "name", email: "email", message: "message" }))),
   "delete:Message": async (viewer, _move, body) => messageData.remove(viewer, record(body)),
   "run:publish": async (viewer, _move, body) => runPublish(viewer, record(body)),
 };
@@ -31386,9 +32276,15 @@ export const messageData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<MessageSettable>, before: typeof schema.messages.$inferSelect): Partial<MessageSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<MessageSettable>, before: typeof schema.messages.$inferSelect, what = "changed", frees: readonly string[] = []): Partial<MessageSettable> {
     const updated = given;
 
+      if (before) {
+        const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
+        if ((what === "changed" || !frees.includes("name")) && "name" in given && JSON.stringify(given.name ?? null) !== JSON.stringify(before.name ?? null)) throw new BadInput(w.cannotChangeNow("Name"));
+        if ((what === "changed" || !frees.includes("email")) && "email" in given && JSON.stringify(given.email ?? null) !== JSON.stringify(before.email ?? null)) throw new BadInput(w.cannotChangeNow("Email"));
+        if ((what === "changed" || !frees.includes("message")) && "message" in given && JSON.stringify(given.message ?? null) !== JSON.stringify(before.message ?? null)) throw new BadInput(w.cannotChangeNow("Message"));
+      }
     valueGiven(updated, REQUIRED, before);
     return updated;
   },
@@ -31733,7 +32629,7 @@ export const messageData = {
   },
 
   /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
-  updateNow(viewer: Viewer | null, id: number, values: Partial<MessageSettable> | ((before: typeof schema.messages.$inferSelect) => Partial<MessageSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+  updateNow(viewer: Viewer | null, id: number, values: Partial<MessageSettable> | ((before: typeof schema.messages.$inferSelect) => Partial<MessageSettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<MessageSettable>;
     const row = db
       .select({ ownerId: schema.messages.ownerId })
@@ -31764,7 +32660,7 @@ export const messageData = {
         else if (before.ownerId !== row.ownerId && !(!!viewer && (!!viewer.system || messageAccess.write.roles.includes(viewer.role))))
           throw new AccessDenied(true);
         const updated = withOwner(before);
-        const checked = messageData.checkUpdate(tx, viewer, id, updated, before);
+        const checked = messageData.checkUpdate(tx, viewer, id, updated, before, what, frees);
         const after = tx.update(schema.messages).set({ updatedAt: new Date(), ...checked }).where(eq(schema.messages.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Message", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
@@ -31894,6 +32790,7 @@ export const messageUi: RecordUi<MessageRow> = {
       label: "Name",
       kind: "string",
       required: true,
+      locked: true,
       get: (row) => row.name,
     },
     {
@@ -31901,6 +32798,7 @@ export const messageUi: RecordUi<MessageRow> = {
       label: "Email",
       kind: "email",
       required: true,
+      locked: true,
       get: (row) => row.email,
     },
     {
@@ -31908,6 +32806,7 @@ export const messageUi: RecordUi<MessageRow> = {
       label: "Message",
       kind: "text",
       required: true,
+      locked: true,
       get: (row) => row.message,
     },
   ],
@@ -32238,6 +33137,7 @@ export const pageAccess = {
   posts: { public: false, roles: ["admin"], owner: false },
   "my-bookings": { public: false, roles: ["admin", "member"], owner: false },
   bookings: { public: false, roles: ["admin", "staff"], owner: false },
+  team: { public: false, roles: ["admin"], owner: false },
   admin: { public: false, roles: ["admin"], owner: false },
 } satisfies Record<string, Rule>;
 
@@ -32264,6 +33164,7 @@ export const pageUi = {
   posts: { title: "Posts" },
   "my-bookings": { title: "My bookings" },
   bookings: { title: "Bookings" },
+  team: { title: "Team" },
   admin: { title: "Admin" },
 } satisfies Record<string, PageUi>;
 
@@ -35230,6 +36131,535 @@ export function peopleNamed(words: string): { id: string; name: string }[] {
 "
 `;
 
+exports[`../../../examples/booking/smithable.yml > file list and generated code > src/generated/users.server.ts 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+// Who has access: the users and the open invitations, and what an administrator does with them.
+// Server-only. The users page's server functions pass the viewer; nothing here trusts the client.
+import { randomBytes, randomUUID } from "node:crypto";
+import { getRequestUrl } from "@tanstack/react-start/server";
+import { asc, count, eq } from "drizzle-orm";
+import { db } from "#/db";
+import { invitation, user } from "#/db/schema";
+import * as schema from "#/db/schema";
+import { app } from "#/generated/app";
+import { pageAccess } from "#/generated/pages";
+import { ROLE_LABELS } from "#/generated/roles";
+import { AccessDenied, check, personOf, type Viewer } from "#/kit/access";
+import { audit } from "#/kit/audit.server";
+import { sendMail } from "#/kit/mail";
+import { w } from "#/kit/words";
+
+export const ROLES = ["admin", "staff", "member"] as const;
+export type Role = (typeof ROLES)[number];
+/** How long an invitation can be accepted. */
+export const INVITATION_DAYS = 14;
+
+/** Who may manage users: the team page's rule (administrators always). */
+const RULE = pageAccess["team"];
+
+export interface UserRow {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  /** Their sign-in provider has not confirmed the address: they keep the first role until it does. */
+  unproven?: boolean;
+}
+
+export interface InvitationRow {
+  id: string;
+  email: string;
+  role: string;
+  expiresAt: Date;
+  link: string;
+}
+
+/** Where invitation links point: the app's public address, or the address this request used. */
+export const origin = () => process.env.BETTER_AUTH_URL ?? getRequestUrl().origin;
+
+/** Who may manage users: a person with the page's role; an API key never, whatever its role. */
+function manager(viewer: Viewer | null): Viewer {
+  check(RULE, viewer);
+  if (!personOf(viewer)) throw new AccessDenied(true);
+  return viewer as Viewer;
+}
+
+/**
+ * The roles each role may give, take or remove: an administrator any; another role only those
+ * whose rights are all its own, never an administrator's (so a manager cannot make one).
+ */
+const GRANTABLE: Record<string, readonly string[]> = { admin: ["admin", "staff", "member"], staff: ["staff"], member: ["member"] };
+
+/** Refuses a manager a role it may not give or take away. */
+function mayGrant(by: Viewer, role: string): void {
+  if (!(GRANTABLE[by.role] ?? []).includes(role)) throw new AccessDenied(true);
+}
+
+const link = (origin: string, token: string) => \`\${origin}/sign-in?invite=\${token}\`;
+
+const row = (i: typeof invitation.$inferSelect, origin: string): InvitationRow => ({
+  id: i.id,
+  email: i.email,
+  role: i.role,
+  expiresAt: i.expiresAt,
+  link: link(origin, i.token),
+});
+
+/** Everyone with access, the invitations not yet accepted, and the roles the viewer may give. */
+export async function listUsers(
+  viewer: Viewer | null,
+  origin: string,
+): Promise<{ users: UserRow[]; invitations: InvitationRow[]; grantable: string[] }> {
+  const by = manager(viewer);
+  return {
+    /** The roles this viewer may give: the page offers only these. */
+    grantable: [...(GRANTABLE[by.role] ?? [])],
+    users: db
+      .select({ id: user.id, name: user.name, email: user.email, role: user.role, verified: user.emailVerified })
+      .from(user)
+      .orderBy(asc(user.name))
+      .all()
+      // An address its sign-in provider never confirmed is shown as such: anyone may have typed it.
+      .map(({ verified, ...u }) => (verified ? u : { ...u, unproven: true })),
+    invitations: db
+      .select()
+      .from(invitation)
+      .orderBy(asc(invitation.email))
+      .all()
+      .map((i) => row(i, origin))
+      // The link of an invitation the viewer may not touch is not theirs to pass on.
+      .map((i) => ((GRANTABLE[by.role] ?? []).includes(i.role) ? i : { ...i, link: "" })),
+  };
+}
+
+/** Invites an address with a role, replacing an open invitation to it, and sends the mail. */
+export async function invite(
+  viewer: Viewer | null,
+  email: string,
+  role: Role,
+  origin: string,
+): Promise<InvitationRow> {
+  const by = manager(viewer);
+  mayGrant(by, role);
+  const address = email.trim().toLowerCase();
+  if (db.select({ id: user.id }).from(user).where(eq(user.email, address)).get())
+    throw new Error(w.teamRefused.hasAccess(address));
+  // A new invitation replaces an open one to the address: that one must be the manager's to take.
+  const replaced = db.select({ role: invitation.role }).from(invitation).where(eq(invitation.email, address)).get();
+  if (replaced) mayGrant(by, replaced.role);
+  const created = db.transaction((tx) => {
+    tx.delete(invitation).where(eq(invitation.email, address)).run();
+    audit(tx, by, { action: "invited", model: "User", details: { email: address, role } });
+    return tx
+      .insert(invitation)
+      .values({
+        id: randomUUID(),
+        email: address,
+        role,
+        token: randomBytes(24).toString("base64url"),
+        invitedById: by.id,
+        expiresAt: new Date(Date.now() + INVITATION_DAYS * 86_400_000),
+      })
+      .returning()
+      .get();
+  });
+  const result = row(created, origin);
+  await sendInvitation(by, result);
+  return result;
+}
+
+/** Sends an open invitation again, and gives it the full time to be accepted once more. */
+export async function resendInvitation(
+  viewer: Viewer | null,
+  invitationId: string,
+  origin: string,
+): Promise<void> {
+  const by = manager(viewer);
+  const open = db.select({ role: invitation.role }).from(invitation).where(eq(invitation.id, invitationId)).get();
+  if (open) mayGrant(by, open.role);
+  const renewed = db.transaction((tx) => {
+    const sent = tx
+      .update(invitation)
+      .set({ expiresAt: new Date(Date.now() + INVITATION_DAYS * 86_400_000) })
+      .where(eq(invitation.id, invitationId))
+      .returning()
+      .get();
+    if (sent)
+      audit(tx, by, { action: "invitation sent again", model: "User", details: { email: sent.email, role: sent.role } });
+    return sent;
+  });
+  if (!renewed) throw new Error(w.teamRefused.invitationGone);
+  await sendInvitation(by, row(renewed, origin));
+}
+
+export async function withdrawInvitation(viewer: Viewer | null, invitationId: string): Promise<void> {
+  const by = manager(viewer);
+  const open = db.select({ role: invitation.role }).from(invitation).where(eq(invitation.id, invitationId)).get();
+  if (open) mayGrant(by, open.role);
+  db.transaction((tx) => {
+    const gone = tx.delete(invitation).where(eq(invitation.id, invitationId)).returning().get();
+    if (gone)
+      audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role } });
+  });
+}
+
+/** Gives a user another role; never your own, and the last administrator stays one. */
+export async function setRole(viewer: Viewer | null, userId: string, role: Role): Promise<void> {
+  const by = manager(viewer);
+  if (userId === by.id) throw new Error(w.teamRefused.ownRole);
+  const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
+  if (!target) throw new Error(w.teamRefused.userGone);
+  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
+  if (!target.verified && role !== "member")
+    throw new Error(w.teamRefused.unconfirmed(target.name));
+  // Both ends: the role they have, and the one they get.
+  mayGrant(by, target.role);
+  mayGrant(by, role);
+  db.transaction((tx) => {
+    // The role as it is in this transaction: a change made meanwhile is what this one replaces.
+    const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+    if (!was) throw new Error(w.teamRefused.userGone);
+    if (was.role !== target.role) throw new Error(w.teamRefused.roleChanged);
+    // Counted in the same transaction, so two demotions at once cannot leave none.
+    if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
+      throw new Error(w.teamRefused.lastAdminStays);
+    tx.update(user).set({ role }).where(eq(user.id, userId)).run();
+    // What touches security keeps its values: who, what they were and what they became.
+    audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
+    // The invitations they sent were sent at the role they had: a new role withdraws them.
+    if (role !== target.role)
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender's role changed" } });
+  });
+}
+
+/** What names a person: how many records of each kind, live or in the trash, by the column. */
+export interface UserUse {
+  model: string;
+  /** The reference's label ("assignee"); null for the records that are the person's own. */
+  field: string | null;
+  noun: [string, string];
+  /** A required reference: removing the person needs someone to give these to. */
+  required: boolean;
+  count: number;
+}
+
+/** The records that name a person, for the remove dialog. */
+export function usesOf(viewer: Viewer | null, userId: string): UserUse[] {
+  manager(viewer);
+  const uses: UserUse[] = [
+    { model: "ClassType", field: null, noun: ["class type", "class types"], required: false, count: db.select({ n: count() }).from(schema.classTypes).where(eq(schema.classTypes.ownerId, userId)).get()?.n ?? 0 },
+    { model: "Instructor", field: null, noun: ["instructor", "instructors"], required: false, count: db.select({ n: count() }).from(schema.instructors).where(eq(schema.instructors.ownerId, userId)).get()?.n ?? 0 },
+    { model: "Session", field: null, noun: ["session", "sessions"], required: false, count: db.select({ n: count() }).from(schema.sessions).where(eq(schema.sessions.ownerId, userId)).get()?.n ?? 0 },
+    { model: "Booking", field: "attendee", noun: ["booking", "bookings"], required: false, count: db.select({ n: count() }).from(schema.bookings).where(eq(schema.bookings.attendeeId, userId)).get()?.n ?? 0 },
+    { model: "Post", field: null, noun: ["post", "posts"], required: false, count: db.select({ n: count() }).from(schema.posts).where(eq(schema.posts.ownerId, userId)).get()?.n ?? 0 },
+    { model: "Message", field: null, noun: ["message", "messages"], required: false, count: db.select({ n: count() }).from(schema.messages).where(eq(schema.messages.ownerId, userId)).get()?.n ?? 0 },
+  ];
+  return uses.filter((use) => use.count > 0);
+}
+
+/**
+ * Removes a user: they can no longer sign in and their sessions end. What names them (a
+ * reference, the records that are theirs, in the trash too) goes to the heir, another member,
+ * in the same transaction; without one, what may be empty is cleared and a required reference
+ * (a record they are the account manager of, say) refuses the removal. Never yourself or the
+ * last administrator.
+ */
+export async function removeUser(viewer: Viewer | null, userId: string, heirId?: string): Promise<void> {
+  const by = manager(viewer);
+  if (userId === by.id) throw new Error(w.teamRefused.yourself);
+  // Only an administrator gives what names them to someone: another manager could name themselves
+  // and so take records their role does not reach.
+  if (heirId && by.role !== "admin") throw new AccessDenied(true);
+  const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
+  if (heirId && (!heir || heirId === userId)) throw new Error(w.teamRefused.chooseHeir);
+  const target = db
+    .select({ role: user.role, name: user.name, email: user.email })
+    .from(user)
+    .where(eq(user.id, userId))
+    .get();
+  if (!target) return;
+  mayGrant(by, target.role);
+  if (target.role === "admin" && admins() === 1)
+    throw new Error(w.teamRefused.lastAdmin);
+  let giving = "";
+  try {
+    db.transaction((tx) => {
+
+      {
+        giving = "class types";
+        const moved = tx.update(schema.classTypes).set({ ownerId: heir?.id ?? null }).where(eq(schema.classTypes.ownerId, userId)).returning({ id: schema.classTypes.id }).all();
+        if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "ClassType", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
+      }
+      {
+        giving = "instructors";
+        const moved = tx.update(schema.instructors).set({ ownerId: heir?.id ?? null }).where(eq(schema.instructors.ownerId, userId)).returning({ id: schema.instructors.id }).all();
+        if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Instructor", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
+      }
+      {
+        giving = "sessions";
+        const moved = tx.update(schema.sessions).set({ ownerId: heir?.id ?? null }).where(eq(schema.sessions.ownerId, userId)).returning({ id: schema.sessions.id }).all();
+        if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Session", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
+      }
+      {
+        giving = "bookings";
+        const moved = tx.update(schema.bookings).set({ attendeeId: heir?.id ?? null }).where(eq(schema.bookings.attendeeId, userId)).returning({ id: schema.bookings.id }).all();
+        if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Booking", details: { column: "attendeeId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
+      }
+      {
+        giving = "posts";
+        const moved = tx.update(schema.posts).set({ ownerId: heir?.id ?? null }).where(eq(schema.posts.ownerId, userId)).returning({ id: schema.posts.id }).all();
+        if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Post", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
+      }
+      {
+        giving = "messages";
+        const moved = tx.update(schema.messages).set({ ownerId: heir?.id ?? null }).where(eq(schema.messages.ownerId, userId)).returning({ id: schema.messages.id }).all();
+        if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: "Message", details: { column: "ownerId", user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
+      }
+      // The invitations they sent go with them: none is accepted after its sender has left.
+      for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
+        audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender was removed" } });
+      tx.delete(user).where(eq(user.id, userId)).run();
+      audit(tx, by, { action: "user removed", model: "User", title: target.name, details: { user: userId, email: target.email, role: target.role } });
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("FOREIGN KEY constraint failed"))
+      throw new Error(w.teamRefused.stillNamed(target.name));
+    if (heir && error instanceof Error && error.message.includes("UNIQUE constraint failed"))
+      throw new Error(w.teamRefused.twice(heir.name, giving));
+    throw error;
+  }
+}
+
+function admins(q: Pick<typeof db, "select"> = db): number {
+  return q.select({ n: count() }).from(user).where(eq(user.role, "admin")).get()?.n ?? 0;
+}
+
+async function sendInvitation(by: Viewer, invited: InvitationRow): Promise<void> {
+  const until = invited.expiresAt.toISOString().slice(0, 10);
+  await sendMail({
+    to: invited.email,
+    subject: w.invitationSubject(app.name),
+    text: w.invitationText(by.name, app.name, ROLE_LABELS[invited.role] ?? invited.role, invited.email, invited.link, until),
+  });
+}
+"
+`;
+
+exports[`../../../examples/booking/smithable.yml > file list and generated code > src/generated/users.test.ts 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+// Invitations and user management: who gets in, with which role, and what an administrator may
+// not do to their own account. Against the test database, like access.test.ts.
+import { eq } from "drizzle-orm";
+import { expect, test } from "vitest";
+import { db } from "#/db";
+import { account, auditLog, invitation, session, user } from "#/db/schema";
+import { AccessDenied } from "#/kit/access";
+import { forgetInLog } from "#/kit/audit.server";
+import { outbox } from "#/kit/mail";
+import { w } from "#/kit/words";
+import { auth } from "#/lib/auth";
+import { pageAccess } from "#/generated/pages";
+import { invite, listUsers, removeUser, resendInvitation, ROLES, setRole, withdrawInvitation } from "./users.server";
+
+const ORIGIN = "https://team.example";
+/** The audit log's lines of one kind, oldest first. */
+const audited = (action: string) =>
+  db.select().from(auditLog).where(eq(auditLog.action, action)).all();
+const admin = { id: "users-test-admin", name: "Users test admin", email: "users-test-admin@example.com", role: "admin" };
+db.insert(user).values(admin).run();
+
+/** A person's first sign-in: their user made the way any sign-in makes one, through the auth hooks. */
+async function signUp(email: string) {
+  const context = await auth.$context;
+  const made = await context.internalAdapter.createUser({ email, name: email.split("@")[0] ?? email, emailVerified: true }, { method: "admin" });
+  return db.select().from(user).where(eq(user.id, made.id)).get();
+}
+
+test("an invited address signs up with the invited role, and the invitation is used up", async () => {
+  const before = outbox().length;
+  const invited = await invite(admin, "Users-Test-Invited@example.com", "staff", ORIGIN);
+  expect(invited.email).toBe("users-test-invited@example.com");
+  expect(invited.link).toMatch(new RegExp(\`^\${ORIGIN}/sign-in\\\\?invite=[A-Za-z0-9_-]+$\`));
+  const mail = outbox().at(-1);
+  expect(outbox().length).toBe(before + 1);
+  expect(mail).toMatchObject({ to: "users-test-invited@example.com", subject: w.invitationSubject("Stillwater Yoga") });
+  expect(mail?.text).toContain(invited.link);
+  const listed = await listUsers(admin, ORIGIN);
+  expect(listed.invitations.map((i) => i.email)).toContain("users-test-invited@example.com");
+
+  const created = await signUp("users-test-invited@example.com");
+  expect(created?.role).toBe("staff");
+  expect(db.select().from(invitation).where(eq(invitation.email, "users-test-invited@example.com")).get()).toBeUndefined();
+  // The audit log has both ends, with their values: who was invited as what, and who accepted.
+  expect(audited("invited").at(-1)).toMatchObject({ who: admin.id, details: { email: "users-test-invited@example.com", role: "staff" } });
+  expect(audited("invitation accepted").at(-1)).toMatchObject({ who: created?.id, details: { role: "staff" } });
+});
+
+test("with sign-up open, an address nobody invited gets the default role", async () => {
+  const created = await signUp("users-test-stranger@example.com");
+  expect(created?.role).toBe("member");
+});
+
+test("an invitation withheld from a sign-in that had not proven the address is the address's once proven", async () => {
+  const address = "users-test-unproven@example.com";
+  await invite(admin, address, "staff", ORIGIN);
+  // A provider's sign-in with an address it has not confirmed (its callback, emailVerified false),
+  // through the user hooks as Better Auth runs them: the account, but not the invited role.
+  const hooks = auth.options.databaseHooks?.user?.create;
+  const provider = { path: "/callback/google" } as never;
+  const asked = { id: "users-test-unproven", email: address, name: "unproven", emailVerified: false };
+  const before = (await hooks?.before?.(asked as never, provider)) as { data: { role: string } };
+  expect(before.data.role).toBe("member");
+  db.insert(user).values({ ...asked, role: before.data.role }).run();
+  await hooks?.after?.({ ...asked, role: before.data.role } as never, provider);
+  const made = { id: asked.id };
+  expect(db.select().from(user).where(eq(user.id, made.id)).get()?.role).toBe("member");
+  expect(db.select().from(invitation).where(eq(invitation.email, address)).get()).toBeDefined();
+  // The address proven (a code by mail), then a sign-in: the invitation's role, and it is used up.
+  db.update(user).set({ emailVerified: true }).where(eq(user.id, made.id)).run();
+  await auth.options.databaseHooks?.session?.create?.after?.({ userId: made.id } as never);
+  expect(db.select().from(user).where(eq(user.id, made.id)).get()?.role).toBe("staff");
+  expect(db.select().from(invitation).where(eq(invitation.email, address)).get()).toBeUndefined();
+  expect(audited("invitation accepted").at(-1)).toMatchObject({ who: made.id, details: { role: "staff" } });
+});
+
+test("a mailed-code sign-in that proves an address first ends the unproven account's sessions and provider links", async () => {
+  // The app's safety here rests on Better Auth (revokeUnprovenAccountAccess): an upgrade must not
+  // change it silently. Someone signed in through a provider that did not confirm the address...
+  const address = "users-test-taken@example.com";
+  await invite(admin, address, "staff", ORIGIN);
+  const hooks = auth.options.databaseHooks?.user?.create;
+  const provider = { path: "/callback/google" } as never;
+  const asked = { id: "users-test-taken", email: address, name: "taken", emailVerified: false };
+  const before = (await hooks?.before?.(asked as never, provider)) as { data: { role: string } };
+  db.insert(user).values({ ...asked, role: before.data.role }).run();
+  await hooks?.after?.({ ...asked, role: before.data.role } as never, provider);
+  const context = await auth.$context;
+  const held = await context.internalAdapter.createSession(asked.id);
+  await context.internalAdapter.linkAccount({ providerId: "google", accountId: "users-test-google", userId: asked.id });
+  // Both there before the proof, so their absence after it says something.
+  expect(db.select().from(session).where(eq(session.token, held.token)).get()).toBeDefined();
+  expect(db.select().from(account).where(eq(account.userId, asked.id)).all().map((a) => a.providerId)).toContain("google");
+  // ...then the address's owner signs in with a code by mail.
+  const otp = await auth.api.createVerificationOTP({ body: { email: address, type: "sign-in" } });
+  await auth.api.signInEmailOTP({ body: { email: address, otp } });
+  expect(db.select().from(session).where(eq(session.token, held.token)).get()).toBeUndefined();
+  expect(db.select().from(account).where(eq(account.userId, asked.id)).all().filter((a) => a.providerId === "google")).toEqual([]);
+  // Proven now, and the invitation's role given to the owner's new session only.
+  const now = db.select().from(user).where(eq(user.id, asked.id)).get();
+  expect(now).toMatchObject({ emailVerified: true, role: "staff" });
+});
+
+test("an address in admins that is also invited is an administrator once proven, not the invitation's role", async () => {
+  const address = "owner@stillwater.example";
+  await invite(admin, address, "staff", ORIGIN);
+  const hooks = auth.options.databaseHooks?.user?.create;
+  const provider = { path: "/callback/google" } as never;
+  const asked = { id: "users-test-listed", email: address, name: "listed", emailVerified: false };
+  const before = (await hooks?.before?.(asked as never, provider)) as { data: { role: string } };
+  db.insert(user).values({ ...asked, role: before.data.role }).run();
+  await hooks?.after?.({ ...asked, role: before.data.role } as never, provider);
+  db.update(user).set({ emailVerified: true }).where(eq(user.id, asked.id)).run();
+  await auth.options.databaseHooks?.session?.create?.after?.({ userId: asked.id } as never);
+  expect(db.select().from(user).where(eq(user.id, asked.id)).get()?.role).toBe("admin");
+});
+
+test("an address its provider has not confirmed is shown so, and keeps the role everyone starts with until it is", async () => {
+  const id = "users-test-unconfirmed";
+  db.insert(user).values({ id, email: "users-test-unconfirmed@example.com", name: "unconfirmed", emailVerified: false, role: "member" }).run();
+  expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBe(true);
+  await expect(setRole(admin, id, "admin")).rejects.toThrow(w.teamRefused.unconfirmed("unconfirmed"));
+  db.update(user).set({ emailVerified: true }).where(eq(user.id, id)).run();
+  expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBeUndefined();
+  await setRole(admin, id, "admin");
+  expect(db.select().from(user).where(eq(user.id, id)).get()?.role).toBe("admin");
+  db.delete(user).where(eq(user.id, id)).run();
+});
+
+test("a role the team page does not give, and a key whatever its role, is refused every change to who has access", async () => {
+  const rule = pageAccess["team"];
+  const pending = await invite(admin, "users-test-target@example.com", "staff", ORIGIN);
+  const outsiders = [
+    ...ROLES.filter((role) => role !== "admin" && !rule.roles.includes(role)).map((role) => ({
+      id: \`users-test-\${role}\`,
+      name: role,
+      email: \`users-test-\${role}@example.com\`,
+      role,
+    })),
+    // An API key with the administrator's role is still no person.
+    { id: "key:users-test", name: "A key", email: "", role: "admin" },
+  ];
+  for (const outsider of outsiders) {
+    await expect(listUsers(outsider, ORIGIN)).rejects.toThrow(AccessDenied);
+    await expect(invite(outsider, "users-test-sneak@example.com", "admin", ORIGIN)).rejects.toThrow(AccessDenied);
+    await expect(setRole(outsider, admin.id, "staff")).rejects.toThrow(AccessDenied);
+    await expect(removeUser(outsider, admin.id)).rejects.toThrow(AccessDenied);
+    await expect(resendInvitation(outsider, pending.id, ORIGIN)).rejects.toThrow(AccessDenied);
+    await expect(withdrawInvitation(outsider, pending.id)).rejects.toThrow(AccessDenied);
+  }
+  // Nothing changed: the administrator, the invitation, and no new one.
+  expect(db.select({ role: user.role }).from(user).where(eq(user.id, admin.id)).get()?.role).toBe("admin");
+  const open = (await listUsers(admin, ORIGIN)).invitations.map((i) => i.email);
+  expect(open).toContain("users-test-target@example.com");
+  expect(open).not.toContain("users-test-sneak@example.com");
+  await withdrawInvitation(admin, pending.id);
+});
+
+test("a role that manages users but is no administrator makes no administrator, and changes none", async () => {
+  const rule = pageAccess["team"];
+  for (const role of ROLES.filter((r) => r !== "admin" && rule.roles.includes(r))) {
+    const manager = { id: \`users-test-manager-\${role}\`, name: role, email: \`users-test-manager-\${role}@example.com\`, role };
+    // The page offers it no administrator's role.
+    expect((await listUsers(manager, ORIGIN)).grantable).not.toContain("admin");
+    await expect(invite(manager, "users-test-new-admin@example.com", "admin", ORIGIN)).rejects.toThrow(AccessDenied);
+    await expect(setRole(manager, admin.id, role)).rejects.toThrow(AccessDenied);
+    await expect(removeUser(manager, admin.id)).rejects.toThrow(AccessDenied);
+    // Nor gives a removed person's records to anyone, itself least: only an administrator names an heir.
+    await expect(removeUser(manager, "users-test-anyone", manager.id)).rejects.toThrow(AccessDenied);
+    // An open invitation to be an administrator: neither replaced, resent nor withdrawn by them.
+    const toAdmin = await invite(admin, "users-test-future-admin@example.com", "admin", ORIGIN);
+    await expect(invite(manager, "users-test-future-admin@example.com", role, ORIGIN)).rejects.toThrow(AccessDenied);
+    await expect(resendInvitation(manager, toAdmin.id, ORIGIN)).rejects.toThrow(AccessDenied);
+    await expect(withdrawInvitation(manager, toAdmin.id)).rejects.toThrow(AccessDenied);
+    expect((await listUsers(manager, ORIGIN)).invitations.find((i) => i.id === toAdmin.id)?.link).toBe("");
+    await withdrawInvitation(admin, toAdmin.id);
+  }
+  expect(db.select({ role: user.role }).from(user).where(eq(user.id, admin.id)).get()?.role).toBe("admin");
+  expect((await listUsers(admin, ORIGIN)).invitations.map((i) => i.email)).not.toContain("users-test-new-admin@example.com");
+});
+
+test("only the page's roles manage users; an administrator cannot change or remove themselves", async () => {
+  const outsider = await signUp("users-test-outsider@example.com").catch(() => undefined);
+  if (outsider && outsider.role !== "admin")
+    await expect(listUsers(outsider, ORIGIN)).rejects.toThrow(AccessDenied);
+  await expect(setRole(admin, admin.id, "staff")).rejects.toThrow(w.teamRefused.ownRole);
+  await expect(removeUser(admin, admin.id)).rejects.toThrow(w.teamRefused.yourself);
+
+  const colleague = db
+    .insert(user)
+    .values({ id: "users-test-colleague", name: "Colleague", email: "users-test-colleague@example.com", emailVerified: true, role: "staff" })
+    .returning()
+    .get();
+  await setRole(admin, colleague.id, "admin");
+  expect(db.select({ role: user.role }).from(user).where(eq(user.id, colleague.id)).get()?.role).toBe("admin");
+  await removeUser(admin, colleague.id);
+  expect(db.select().from(user).where(eq(user.id, colleague.id)).get()).toBeUndefined();
+  // What touches security keeps its values in the audit log: from what to what, and who.
+  expect(audited("role changed").at(-1)).toMatchObject({ who: admin.id, role: "admin", details: { user: colleague.id, from: "staff", to: "admin" } });
+  expect(audited("user removed").at(-1)).toMatchObject({ who: admin.id, details: { user: colleague.id, email: "users-test-colleague@example.com" } });
+  // Forget in the log: every line naming them goes blank, by id or by address (an invitation).
+  db.insert(auditLog).values({ who: admin.id, action: "invited", details: { email: "users-test-colleague@example.com", role: "admin" } }).run();
+  forgetInLog(admin, { user: colleague.id });
+  expect(JSON.stringify(db.select().from(auditLog).all())).not.toContain("users-test-colleague@");
+
+  const pending = await invite(admin, "users-test-pending@example.com", "admin", ORIGIN);
+  await withdrawInvitation(admin, pending.id);
+  expect((await listUsers(admin, ORIGIN)).invitations.map((i) => i.id)).not.toContain(pending.id);
+});
+"
+`;
+
 exports[`../../../examples/booking/smithable.yml > file list and generated code > src/lib/app-card.server.ts 1`] = `
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 import type { CardFacts } from "#/kit/AppCard";
@@ -35452,6 +36882,7 @@ export const CARDS: Record<string, CardFacts> = {
           route: "/bookings",
           model: "Bookings",
         },
+        { id: "team", title: "Team", kind: "users", route: "/team" },
         { id: "admin", title: "Admin", kind: "data", route: "/admin" },
       ],
       actions: [
@@ -35560,6 +36991,7 @@ export const CARDS: Record<string, CardFacts> = {
             "posts",
             "my-bookings",
             "bookings",
+            "team",
             "admin",
           ],
           actions: [{ action: "publish", all: true, own: false, while: "status is draft" }],
@@ -35824,7 +37256,7 @@ import { emailOTP } from "better-auth/plugins";
 import { tanstackStartCookies } from "better-auth/tanstack-start";
 import { eq } from "drizzle-orm";
 import { db } from "#/db";
-import { account, session, user, verification } from "#/db/schema";
+import { account, invitation, session, user, verification } from "#/db/schema";
 import { app } from "#/generated/app";
 import { ADDRESS_HEADER } from "#/kit/address.server";
 import { audit } from "#/kit/audit.server";
@@ -35856,6 +37288,17 @@ export const configuredProviders = () => PROVIDERS.filter((p) => p === "email" |
 export const codesReachPeople = () => import.meta.env.DEV || mailConfigured();
 /** A mail stays in the outbox (the preview, or an app without mail settings): pages say so. */
 export const mailKept = () => !mailConfigured();
+
+/** The invitation for an address, if there is one (it may have expired). */
+function invitationOf(email: string) {
+  return db.select().from(invitation).where(eq(invitation.email, email)).get();
+}
+
+/** The invitation for an address that is still open. */
+function openInvitation(email: string) {
+  const invited = invitationOf(email);
+  return invited && invited.expiresAt.getTime() > Date.now() ? invited : undefined;
+}
 
 
 /**
@@ -35943,16 +37386,25 @@ export const auth = betterAuth({
           // A provider's sign-in proves the address only when the provider confirmed it (a code by
           // mail proves it by itself): unconfirmed, it gets no role beyond the default.
           const proven = !unconfirmed(ctx?.path, newUser.emailVerified);
-          return { data: { ...newUser, role: proven && ADMINS.includes(email) ? "admin" : proven ? "member" : "member" } };
+          return { data: { ...newUser, role: proven && ADMINS.includes(email) ? "admin" : proven ? openInvitation(email)?.role ?? "member" : "member" } };
         },
         after: async (created, ctx) => {
           const who = { id: created.id, role: String(created.role) };
           const email = created.email.toLowerCase();
           // A role the address would have had but was not given says why (create.before).
           const withheld =
-            unconfirmed(ctx?.path, created.emailVerified) && (ADMINS.includes(email))
+            unconfirmed(ctx?.path, created.emailVerified) && (ADMINS.includes(email) || Boolean(openInvitation(email)))
               ? "the sign-in provider has not confirmed the address"
               : undefined;
+          // Only an invitation still open was accepted (under open sign-up an expired one is not);
+          // one whose role was withheld stays for whoever does own the address.
+          const used = openInvitation(email);
+          if (!(used && withheld)) {
+            if (used)
+              audit(db, who, { action: "invitation accepted", model: "User", details: { role: used.role } });
+            // The invitation is used up: the user is the record from now on.
+            db.delete(invitation).where(eq(invitation.email, email)).run();
+          }
           audit(db, who, { action: "account created", model: "User", details: { role: who.role, ...(withheld ? { withheld } : {}) } });
         },
       },
@@ -35969,6 +37421,15 @@ export const auth = betterAuth({
           if (current && promoted) {
             db.update(user).set({ role: "admin" }).where(eq(user.id, session.userId)).run();
             audit(db, who, { action: "role changed", model: "User", details: { user: session.userId, from: current.role, to: "admin", because: "the list of administrators" } });
+          }
+          // An invitation withheld from a sign-in that had not proven the address (user.create.after)
+          // is the address's once it is proven: its role, while the account still has the default.
+          // Not over an administrator made just now: the admins list wins.
+          const left = !promoted && current?.verified && current.role === "member" ? openInvitation(current.email.toLowerCase()) : undefined;
+          if (left) {
+            db.update(user).set({ role: left.role }).where(eq(user.id, session.userId)).run();
+            db.delete(invitation).where(eq(invitation.email, left.email)).run();
+            audit(db, who, { action: "invitation accepted", model: "User", details: { role: left.role } });
           }
           audit(db, who, { action: "signed in" });
         },
@@ -36190,7 +37651,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
 import { createRootRoute, HeadContent, Scripts, ScriptOnce, useRouter } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
-import { BookOpen, Calendar, House, Layers, List, Mail, Users } from "lucide-react";
+import { BookOpen, Calendar, History, House, Layers, List, Mail, Users } from "lucide-react";
 import { app } from "#/generated/app";
 import { pageAccess, pageUi } from "#/generated/pages";
 import { currentViewer } from "#/lib/viewer.server";
@@ -36326,6 +37787,25 @@ const menus: MenuUi[] = [
       },
     ],
   },
+  {
+    name: "admin",
+    label: w.admin,
+    items: [
+      {
+        to: "/team",
+        label: pageUi["team"].title,
+        icon: Users,
+        access: pageAccess["team"],
+        page: "team",
+      },
+      {
+        to: "/team/activity",
+        label: w.activity,
+        icon: History,
+        access: pageAccess["team"],
+      },
+    ],
+  },
 ];
 
 const landingRoutes = ["/"];
@@ -36359,6 +37839,7 @@ const pageRoutes: [string, string][] = [
   ["/admin", "admin"],
   ["/posts", "posts"],
   ["/blog", "blog"],
+  ["/team", "team"],
   ["/", "home"],
 ];
 
@@ -40681,9 +42162,10 @@ import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeaders } from "@tanstack/react-start/server";
 import { eq } from "drizzle-orm";
 import { db } from "#/db";
-import { user } from "#/db/schema";
-import { oneOf, optional, type Search, shaped } from "#/kit/params";
+import { invitation, user } from "#/db/schema";
+import { oneOf, optional, type Search, shaped, text } from "#/kit/params";
 import { app } from "#/generated/app";
+import { ROLE_LABELS } from "#/generated/roles";
 import { SignIn } from "#/kit/SignIn";
 import { w } from "#/kit/words";
 import { auth, codesReachPeople, configuredProviders, demoSignIn, mailKept, PROVIDERS } from "#/lib/auth";
@@ -40691,10 +42173,26 @@ import { authClient } from "#/lib/auth-client";
 
 const ROLES = ["admin","staff","member"] as const;
 
-const signInOptions = createServerFn().handler(() => {
-  const providers = configuredProviders();
-  return { providers, missing: PROVIDERS.filter((p) => !providers.includes(p)), demo: demoSignIn, codes: codesReachPeople(), kept: mailKept() };
-});
+/** The sign-in choices, and whom an invitation link is for (by its token; never signs anyone in). */
+const signInOptions = createServerFn()
+  .validator((data: unknown) => ({ invite: text((data as Search | null)?.invite, 100) }))
+  .handler(({ data }) => {
+    const providers = configuredProviders();
+    const invited = data.invite
+      ? db
+          .select({ email: invitation.email, role: invitation.role, expiresAt: invitation.expiresAt })
+          .from(invitation)
+          .where(eq(invitation.token, data.invite))
+          .get()
+      : undefined;
+    const open = invited && invited.expiresAt.getTime() > Date.now() ? invited : undefined;
+    return {
+      providers,
+      missing: PROVIDERS.filter((p) => !providers.includes(p)),
+      demo: demoSignIn,
+      invitation: open ? { email: open.email, role: ROLE_LABELS[open.role] ?? open.role } : null, codes: codesReachPeople(), kept: mailKept(),
+    };
+  });
 
 /** The development sign-in's passwords, by address, for this process only. */
 const devPasswords = new Map<string, string>();
@@ -40740,20 +42238,22 @@ export const Route = createFileRoute("/sign-in")({
   // which a browser reads as "//host"; and no control character, which no address header takes.
   validateSearch: (s: Search) => optional({
     redirect: shaped(s.redirect, /^\\/(?![\\/\\\\])[^\\x00-\\x1f\\x7f]*$/),
+    invite: text(s.invite, 100),
   }),
   // Someone signed in whom a page sent here goes back to it: a page that did so while the server
   // restarted (a regeneration in the preview) comes back by itself. Opened by hand, the page
   // stays, to sign in as someone else.
   beforeLoad: ({ context, search }) => {
-    if (context.viewer && search.redirect) throw redirect({ href: search.redirect });
+    if (context.viewer && search.redirect && !search.invite) throw redirect({ href: search.redirect });
   },
-  loader: () => signInOptions(),
+  loaderDeps: ({ search }) => ({ invite: search.invite }),
+  loader: ({ deps }) => signInOptions({ data: { invite: deps.invite } }),
   component: SignInPage,
 });
 
 function SignInPage() {
   const options = Route.useLoaderData();
-  const { providers, missing, demo, codes, kept } = options ?? ({} as NonNullable<typeof options>);
+  const { providers, missing, demo, invitation, codes, kept } = options ?? ({} as NonNullable<typeof options>);
   const { redirect = "/" } = Route.useSearch();
   const router = useRouter();
   // No options while the server restarts (a regeneration): nothing, rather than an error page.
@@ -40763,6 +42263,7 @@ function SignInPage() {
       appName={app.name}
       providers={providers}
       missing={missing}
+      invitation={invitation}
       devRoles={import.meta.env.DEV || demo ? [...ROLES] : undefined}
       demo={demo}
       onProvider={async (provider) => {
@@ -40827,6 +42328,280 @@ export const Route = createFileRoute("/sitemap.xml")({
     },
   },
 });
+"
+`;
+
+exports[`../../../examples/booking/smithable.yml > file list and generated code > src/routes/team/activity.tsx 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
+import { createServerFn } from "@tanstack/react-start";
+import { and, desc, eq, gte, lt } from "drizzle-orm";
+import { z } from "zod";
+import { db } from "#/db";
+import { auditLog } from "#/db/schema";
+import { describeActivity, did, LABELS } from "#/generated/activity.server";
+import { app } from "#/generated/app";
+import { pageAccess } from "#/generated/pages";
+import { AccessDenied } from "#/kit/access";
+import { guardPage } from "#/kit/page-guard";
+import { ActivityLog } from "#/kit/ActivityLog";
+import { PageHeader } from "#/kit/AppShell";
+import { forgetInLog } from "#/kit/audit.server";
+import { count, optional, type Search, text } from "#/kit/params";
+import { sendAgain } from "#/kit/outgoing.server";
+import { undoClassTypesImport } from "#/generated/class-type.import.server";
+import { undoInstructorsImport } from "#/generated/instructor.import.server";
+import { undoSessionsImport } from "#/generated/session.import.server";
+import { undoBookingsImport } from "#/generated/booking.import.server";
+import { undoPostsImport } from "#/generated/post.import.server";
+import { undoMessagesImport } from "#/generated/message.import.server";
+import { getRequestHeaders } from "@tanstack/react-start/server";
+import { writeAllowed } from "#/kit/limit";
+import { w } from "#/kit/words";
+import { currentViewer } from "#/lib/viewer.server";
+
+/** The activity's filters, from the address. */
+const filters = (s: Search) => optional({
+  who: text(s.who),
+  model: text(s.model),
+  record: count(s.record),
+  action: text(s.action),
+  from: text(s.from),
+  to: text(s.to),
+});
+
+/** The newest lines that match, named for people (administrators only). */
+const getActivity = createServerFn()
+  .validator(filters)
+  .handler(async ({ data }) => {
+    const viewer = await currentViewer();
+    if (viewer?.role !== "admin") throw new AccessDenied(viewer !== null);
+    const day = 24 * 60 * 60 * 1000;
+    const rows = db
+      .select()
+      .from(auditLog)
+      .where(
+        and(
+          data.who ? eq(auditLog.who, data.who) : undefined,
+          data.model ? eq(auditLog.model, data.model) : undefined,
+          data.record ? eq(auditLog.recordId, data.record) : undefined,
+          data.action ? eq(auditLog.action, data.action) : undefined,
+          data.from ? gte(auditLog.at, new Date(data.from)) : undefined,
+          data.to ? lt(auditLog.at, new Date(new Date(data.to).getTime() + day)) : undefined,
+        ),
+      )
+      .orderBy(desc(auditLog.id))
+      .limit(200)
+      .all();
+    const described = describeActivity(rows);
+    const people = described.people;
+    // Undo is the importer's: on other people's imports it is not offered.
+    // Undo is the importer's, and here only for the models a list page imports into (an API
+    // import is taken back through the API).
+    const lines = described.lines.map(({ undo, ...line }) => (undo && undo.who === viewer.id && (["ClassType","Instructor","Session","Booking","Post","Message"] as string[]).includes(undo.model) ? { ...line, undo: { model: undo.model, id: undo.id } } : line));
+    const actions = db.selectDistinct({ name: auditLog.action }).from(auditLog).all().map(({ name }) => ({ name, label: did(name) })).sort((a, b) => a.label.localeCompare(b.label));
+    // The models by label, for the filter (the labels live on the server with the lines).
+    const models = Object.entries(LABELS).map(([name, label]) => ({ name, label }));
+    return { lines, people, actions, models };
+  });
+
+const forget = createServerFn({ method: "POST" })
+  .validator(z.union([z.object({ model: z.string(), record: z.number().int() }), z.object({ user: z.string() })]))
+  .handler(async ({ data }) => forgetInLog(await currentViewer(), data));
+
+const resend = createServerFn({ method: "POST" })
+  .validator(z.union([z.object({ mail: z.number().int() }), z.object({ call: z.number().int() })]))
+  .handler(async ({ data }) => sendAgain(await currentViewer(), data));
+
+
+/** Takes an import back from its line (A 238): its importer, within a day. */
+const undoImport = createServerFn({ method: "POST" })
+  .validator(z.object({ model: z.string(), id: z.number().int() }))
+  .handler(async ({ data }) => {
+    const viewer = await currentViewer();
+    writeAllowed(viewer, getRequestHeaders());
+    switch (data.model) {
+      case "ClassType":
+        return undoClassTypesImport(viewer, data.id);
+      case "Instructor":
+        return undoInstructorsImport(viewer, data.id);
+      case "Session":
+        return undoSessionsImport(viewer, data.id);
+      case "Booking":
+        return undoBookingsImport(viewer, data.id);
+      case "Post":
+        return undoPostsImport(viewer, data.id);
+      case "Message":
+        return undoMessagesImport(viewer, data.id);
+      default:
+        throw new AccessDenied(viewer !== null);
+    }
+  });
+export const Route = createFileRoute("/team/activity")({
+  beforeLoad: ({ context, location }) => guardPage(pageAccess["team"], context.viewer, location.href),
+  validateSearch: filters,
+  loaderDeps: ({ search }) => search,
+  loader: ({ deps }) => getActivity({ data: deps }),
+  component: ActivityPage,
+});
+
+function ActivityPage() {
+  const { lines, people, actions, models } = Route.useLoaderData();
+  const search = Route.useSearch();
+  const navigate = useNavigate();
+  const router = useRouter();
+  return (
+    <>
+      <PageHeader page="team" title={w.activity} subtitle={w.activityLead} />
+      <ActivityLog
+        lines={lines}
+        filters={search}
+        people={people}
+        models={models}
+        actions={actions}
+        app={app}
+        onFilter={(next) => navigate({ to: "/team/activity", search: next, replace: true, resetScroll: false })}
+        onForget={async (target) => {
+          await forget({ data: target });
+          await router.invalidate();
+        }}
+        onUndoImport={async (line) => {
+          const done = await undoImport({ data: line });
+          await router.invalidate();
+          return w.importUndone(done.undone, done.kept);
+        }}
+        onResend={async (again) => {
+          await resend({ data: again });
+          await router.invalidate();
+        }}
+      />
+    </>
+  );
+}
+"
+`;
+
+exports[`../../../examples/booking/smithable.yml > file list and generated code > src/routes/team/index.tsx 1`] = `
+"// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
+import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { pageAccess, pageUi, pageHead } from "#/generated/pages";
+import { ROLE_LABELS } from "#/generated/roles";
+import {
+  invite,
+  listUsers,
+  origin,
+  removeUser,
+  resendInvitation,
+  type Role,
+  ROLES,
+  setRole,
+  usesOf,
+  withdrawInvitation,
+} from "#/generated/users.server";
+import { guardPage } from "#/kit/page-guard";
+import { PageHeader } from "#/kit/AppShell";
+import { inviteAllowed } from "#/kit/limit";
+import { mailConfigured } from "#/kit/mail";
+import { Users } from "#/kit/Users";
+import { currentViewer } from "#/lib/viewer.server";
+
+const ROLE_OPTIONS = [
+  {
+    value: "admin",
+    label: ROLE_LABELS["admin"],
+    description: "The studio's owner. Runs the team and the settings, the classes, the teachers and the website.",
+  },
+  {
+    value: "staff",
+    label: ROLE_LABELS["staff"],
+    description: "Reception. Runs the day, the sessions and who comes to them, and reads the messages.",
+  },
+  {
+    value: "member",
+    label: ROLE_LABELS["member"],
+    description: "A student who books classes.",
+  },
+];
+
+const getUsers = createServerFn().handler(async () => listUsers(await currentViewer(), origin()));
+
+const inviteUser = createServerFn({ method: "POST" })
+  .validator(z.object({ email: z.email().max(200), role: z.enum(ROLES) }))
+  .handler(async ({ data }) => {
+    const viewer = await currentViewer();
+    inviteAllowed(viewer);
+    await invite(viewer, data.email, data.role, origin());
+    return { kept: !mailConfigured() };
+  });
+
+const changeRole = createServerFn({ method: "POST" })
+  .validator(z.object({ userId: z.string().max(100), role: z.enum(ROLES) }))
+  .handler(async ({ data }) => {
+    await setRole(await currentViewer(), data.userId, data.role);
+  });
+
+const remove = createServerFn({ method: "POST" })
+  .validator(z.object({ userId: z.string().max(100), heirId: z.string().max(100).optional() }))
+  .handler(async ({ data }) => {
+    await removeUser(await currentViewer(), data.userId, data.heirId);
+  });
+
+const uses = createServerFn()
+  .validator(z.object({ userId: z.string().max(100) }))
+  .handler(async ({ data }) => usesOf(await currentViewer(), data.userId));
+
+const resend = createServerFn({ method: "POST" })
+  .validator(z.object({ invitationId: z.string().max(100) }))
+  .handler(async ({ data }) => {
+    const viewer = await currentViewer();
+    inviteAllowed(viewer);
+    await resendInvitation(viewer, data.invitationId, origin());
+    return { kept: !mailConfigured() };
+  });
+
+const withdraw = createServerFn({ method: "POST" })
+  .validator(z.object({ invitationId: z.string().max(100) }))
+  .handler(async ({ data }) => {
+    await withdrawInvitation(await currentViewer(), data.invitationId);
+  });
+
+export const Route = createFileRoute("/team/")({
+  beforeLoad: ({ context, location }) => guardPage(pageAccess["team"], context.viewer, location.href),
+  head: () => pageHead("team"),
+  loader: () => getUsers(),
+  component: TeamPage,
+});
+
+function TeamPage() {
+  const { users, invitations, grantable } = Route.useLoaderData();
+  const { viewer } = Route.useRouteContext();
+  const router = useRouter();
+  const then = async <T,>(change: Promise<T>) => {
+    const done = await change;
+    await router.invalidate();
+    return done;
+  };
+  return (
+    <>
+      <PageHeader page="team" title={pageUi["team"].title} />
+      <Users
+        viewerId={viewer?.id}
+        roles={ROLE_OPTIONS}
+        grantable={grantable}
+        users={users}
+        invitations={invitations}
+        onInvite={(email, role) => then(inviteUser({ data: { email, role: role as Role } }))}
+        onSetRole={(userId, role) => then(changeRole({ data: { userId, role: role as Role } }))}
+        onRemove={(userId, heirId) => then(remove({ data: { userId, heirId } }))}
+        usesOf={(userId) => uses({ data: { userId } })}
+        onResend={(invitationId) => then(resend({ data: { invitationId } }))}
+        onWithdraw={(invitationId) => then(withdraw({ data: { invitationId } }))}
+      />
+    </>
+  );
+}
 "
 `;
 
@@ -41073,7 +42848,7 @@ test.beforeAll(async ({ browser }) => {
     await context.close();
   };
   await warm(undefined, ["/", "/schedule", "/blog", "/about", "/privacy"]);
-  await warm("admin", ["/sessions", "/class-types", "/instructors", "/messages", "/posts", "/my-bookings", "/bookings", "/admin"]);
+  await warm("admin", ["/sessions", "/class-types", "/instructors", "/messages", "/posts", "/my-bookings", "/bookings", "/team", "/admin"]);
   if (slow.length) throw new Error(\`Pages that did not open while warming up: \${slow.join(", ")}\`);
 });
 
@@ -41120,6 +42895,10 @@ test("Bookings needs sign-in", async ({ page }) => {
   await page.goto("/bookings");
   await expect(page).toHaveURL(/sign-in/);
 });
+test("Team needs sign-in", async ({ page }) => {
+  await page.goto("/team");
+  await expect(page).toHaveURL(/sign-in/);
+});
 test("Admin needs sign-in", async ({ page }) => {
   await page.goto("/admin");
   await expect(page).toHaveURL(/sign-in/);
@@ -41150,6 +42929,9 @@ test.describe("signed in as admin", () => {
   });
   test("Bookings opens", async ({ page }) => {
     await visit(page, "/bookings");
+  });
+  test("Team opens", async ({ page }) => {
+    await visit(page, "/team");
   });
   test("Admin opens", async ({ page }) => {
     await visit(page, "/admin");
@@ -41319,6 +43101,8 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
   "generated: src/generated/use/session.server.ts",
   "generated: src/generated/use/together.server.ts",
   "generated: src/generated/user-choices.server.ts",
+  "generated: src/generated/users.server.ts",
+  "generated: src/generated/users.test.ts",
   "kit: src/kit/ActionButton.tsx",
   "kit: src/kit/ActivityLog.tsx",
   "kit: src/kit/AiMark.tsx",
@@ -41358,6 +43142,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
   "kit: src/kit/SignIn.tsx",
   "kit: src/kit/SoundControls.tsx",
   "kit: src/kit/Together.tsx",
+  "kit: src/kit/Users.tsx",
   "kit: src/kit/access.ts",
   "kit: src/kit/address.server.ts",
   "kit: src/kit/app-name.ts",
@@ -41501,6 +43286,8 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
   "generated: src/routes/sessions/new.tsx",
   "generated: src/routes/sign-in.tsx",
   "generated: src/routes/sitemap[.]xml.ts",
+  "generated: src/routes/team/activity.tsx",
+  "generated: src/routes/team/index.tsx",
   "kit: src/start.ts",
   "kit: src/styles.css",
   "generated: src/theme.css",
@@ -41524,7 +43311,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "d4eab772 generated",
+  "README.md": "e1aa8d31 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "815baa99 generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -41541,9 +43328,9 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "5d7dbd46 kit",
-  "src/db/schema.ts": "ee00e875 generated",
+  "src/db/schema.ts": "3c508b8a generated",
   "src/db/seed.ts": "64b9d0a4 generated",
-  "src/generated/access.test.ts": "77a582da generated",
+  "src/generated/access.test.ts": "3a567bea generated",
   "src/generated/actions/publish.server.ts": "921f0c4a generated",
   "src/generated/actions/publish.ts": "21bb5fc0 generated",
   "src/generated/activity.server.ts": "953789a3 generated",
@@ -41561,7 +43348,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/class-type.server.ts": "bec480e2 generated",
   "src/generated/class-type.ts": "1890f51b generated",
   "src/generated/custom.ts": "a341f8c4 generated",
-  "src/generated/dev-door.server.ts": "1afdb5ab generated",
+  "src/generated/dev-door.server.ts": "f62f205c generated",
   "src/generated/home-estimate-calculator.formulas.test.ts": "485eaa86 generated",
   "src/generated/home-estimate-calculator.formulas.ts": "d1c9ac2f generated",
   "src/generated/home-estimate-calculator.ts": "bbc3bd53 generated",
@@ -41575,11 +43362,11 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/message.import.server.ts": "0f94b4e0 generated",
   "src/generated/message.import.ts": "ed18e31f generated",
   "src/generated/message.schema.ts": "3ae9ea6f generated",
-  "src/generated/message.server.ts": "d86c4686 generated",
-  "src/generated/message.ts": "8ee63fb2 generated",
+  "src/generated/message.server.ts": "cc488091 generated",
+  "src/generated/message.ts": "d81d4b04 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "6101b636 generated",
-  "src/generated/pages.ts": "c08f710d generated",
+  "src/generated/pages.ts": "eba2e1fa generated",
   "src/generated/post.import.server.ts": "ed0b4560 generated",
   "src/generated/post.import.ts": "ecea506c generated",
   "src/generated/post.schema.ts": "ee860383 generated",
@@ -41606,6 +43393,8 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/use/session.server.ts": "0f1c095b generated",
   "src/generated/use/together.server.ts": "291624d7 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
+  "src/generated/users.server.ts": "c07136fd generated",
+  "src/generated/users.test.ts": "c504f29b generated",
   "src/kit/ActionButton.tsx": "2597d611 kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
@@ -41645,6 +43434,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/SignIn.tsx": "c3aa9fec kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/Together.tsx": "13e2ad1b kit",
+  "src/kit/Users.tsx": "723f005a kit",
   "src/kit/access.ts": "5aef5aec kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/app-name.ts": "2b69e977 kit",
@@ -41714,10 +43504,10 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/words.ts": "dd75b285 kit",
   "src/kit/words/en.ts": "25d15cc1 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
-  "src/lib/app-card.server.ts": "72496fa8 generated",
+  "src/lib/app-card.server.ts": "95083b63 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
-  "src/lib/auth.ts": "6c500c86 generated",
+  "src/lib/auth.ts": "a3ea19ea generated",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "61bef2b7 generated",
   "src/looks.css": "2bf83922 generated",
@@ -41726,7 +43516,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/[_dev]/ask.ts": "66ce855e generated",
   "src/routes/[_dev]/clock.ts": "72446040 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "b41feb48 generated",
+  "src/routes/__root.tsx": "54c593df generated",
   "src/routes/about/index.tsx": "16cbea16 generated",
   "src/routes/admin/activity.tsx": "df1c612f generated",
   "src/routes/admin/bookings/$id.tsx": "98314f48 generated",
@@ -41786,12 +43576,14 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/sessions/$id.tsx": "b94c8a18 generated",
   "src/routes/sessions/index.tsx": "aa657e0f generated",
   "src/routes/sessions/new.tsx": "2cd16009 generated",
-  "src/routes/sign-in.tsx": "64dbc342 generated",
+  "src/routes/sign-in.tsx": "fd2c44ec generated",
   "src/routes/sitemap[.]xml.ts": "018df36b generated",
+  "src/routes/team/activity.tsx": "60c531a7 generated",
+  "src/routes/team/index.tsx": "6872c17a generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "d517344f kit",
   "src/theme.css": "a9b387a5 generated",
-  "tests/smoke.spec.ts": "ff37a25f generated",
+  "tests/smoke.spec.ts": "0dc9a086 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
@@ -42653,8 +44445,8 @@ describe("Enquiry", () => {
       readOthers: await reads(enquiries, viewer, others.id),
       readOwn: await reads(enquiries, viewer, own.id),
       create: await can(() => enquiries.create(viewer, enquiryValues(viewer.id))),
-      changeOthers: await can(() => enquiries.update(viewer, others.id, enquiryValues(stranger.id))),
-      changeOwn: await can(() => enquiries.update(viewer, own.id, enquiryValues(viewer.id))),
+      changeOthers: await can(() => enquiries.update(viewer, others.id, { ...enquiryValues(stranger.id), projectId: others.projectId, name: others.name, email: others.email, phone: others.phone, message: others.message })),
+      changeOwn: await can(() => enquiries.update(viewer, own.id, { ...enquiryValues(viewer.id), projectId: own.projectId, name: own.name, email: own.email, phone: own.phone, message: own.message })),
       deleteOthers: await can(() => enquiries.remove(viewer, others.id)),
       deleteOwn: await can(() => enquiries.remove(viewer, own.id)),
     }).toEqual({
@@ -42676,8 +44468,8 @@ describe("Enquiry", () => {
       readOthers: await reads(enquiries, viewer, others.id),
       readOwn: await reads(enquiries, viewer, own.id),
       create: await can(() => enquiries.create(viewer, enquiryValues(viewer.id))),
-      changeOthers: await can(() => enquiries.update(viewer, others.id, enquiryValues(stranger.id))),
-      changeOwn: await can(() => enquiries.update(viewer, own.id, enquiryValues(viewer.id))),
+      changeOthers: await can(() => enquiries.update(viewer, others.id, { ...enquiryValues(stranger.id), projectId: others.projectId, name: others.name, email: others.email, phone: others.phone, message: others.message })),
+      changeOwn: await can(() => enquiries.update(viewer, own.id, { ...enquiryValues(viewer.id), projectId: own.projectId, name: own.name, email: own.email, phone: own.phone, message: own.message })),
       deleteOthers: await can(() => enquiries.remove(viewer, others.id)),
       deleteOwn: await can(() => enquiries.remove(viewer, own.id)),
     }).toEqual({
@@ -42698,7 +44490,7 @@ describe("Enquiry", () => {
       readOthers: await reads(enquiries, viewer, others.id),
       readOwn: false,
       create: await can(() => enquiries.create(viewer, enquiryValues(null))),
-      changeOthers: await can(() => enquiries.update(viewer, others.id, enquiryValues(stranger.id))),
+      changeOthers: await can(() => enquiries.update(viewer, others.id, { ...enquiryValues(stranger.id), projectId: others.projectId, name: others.name, email: others.email, phone: others.phone, message: others.message })),
       changeOwn: false,
       deleteOthers: await can(() => enquiries.remove(viewer, others.id)),
       deleteOwn: false,
@@ -43220,7 +45012,7 @@ export async function runContactedMany(viewer: Viewer | null, ids: number[]) {
       const before = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, p.seen);
-      const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before);
+      const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before, "contacted", ["status","followUpOn"]);
       const changed = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "contacted", model: "Enquiry", record: changed.id, fields: ["status","followUpOn"] });
       const inserted = [
@@ -43352,7 +45144,7 @@ export async function runLostMany(viewer: Viewer | null, ids: number[]) {
       const before = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, p.seen);
-      const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before);
+      const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before, "lost", ["status"]);
       const changed = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "lost", model: "Enquiry", record: changed.id, fields: ["status"] });
       const inserted = [
@@ -43486,7 +45278,7 @@ export async function runQuotedMany(viewer: Viewer | null, ids: number[]) {
       const before = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, p.seen);
-      const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before);
+      const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before, "quoted", ["status","followUpOn"]);
       const changed = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "quoted", model: "Enquiry", record: changed.id, fields: ["status","followUpOn"] });
       const inserted = [
@@ -43620,7 +45412,7 @@ export async function runVisitedMany(viewer: Viewer | null, ids: number[]) {
       const before = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, p.seen);
-      const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before);
+      const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before, "visited", ["status","followUpOn"]);
       const changed = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "visited", model: "Enquiry", record: changed.id, fields: ["status","followUpOn"] });
       const inserted = [
@@ -43752,7 +45544,7 @@ export async function runWonMany(viewer: Viewer | null, ids: number[]) {
       const before = tx.select().from(schema.enquiries).where(eq(schema.enquiries.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, p.seen);
-      const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before);
+      const checked = enquiryData.checkUpdate(tx, viewer, p.id, p.values, before, "won", ["status"]);
       const changed = tx.update(schema.enquiries).set(checked).where(eq(schema.enquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "won", model: "Enquiry", record: changed.id, fields: ["status"] });
       const inserted = [
@@ -43974,7 +45766,7 @@ import { serviceSchema, serviceSettable } from "#/generated/service.schema";
 import { projectAccess, projectData } from "#/generated/project.server";
 import { projectSchema, projectSettable } from "#/generated/project.schema";
 import { enquiryAccess, enquiryData } from "#/generated/enquiry.server";
-import { enquirySchema, enquirySettable } from "#/generated/enquiry.schema";
+import { enquirySchema } from "#/generated/enquiry.schema";
 import { runContacted } from "./actions/contacted.server";
 import { contactedAccess, contactedFits } from "./actions/contacted";
 import { runVisited } from "./actions/visited.server";
@@ -44045,18 +45837,6 @@ const MOVES: Record<string, DoorMove[]> = {
     {
       id: "add:Enquiry",
       kind: "add",
-      model: "Enquiry",
-      slots: [
-        { field: "project", required: false, kind: "reference", model: "Project" },
-        { field: "name", required: true, kind: "text" },
-        { field: "email", required: true, kind: "email" },
-        { field: "phone", required: false, kind: "phone" },
-        { field: "message", required: true, kind: "text" },
-      ],
-    },
-    {
-      id: "change:Enquiry",
-      kind: "change",
       model: "Enquiry",
       slots: [
         { field: "project", required: false, kind: "reference", model: "Project" },
@@ -44164,18 +45944,6 @@ const MOVES: Record<string, DoorMove[]> = {
     {
       id: "add:Enquiry",
       kind: "add",
-      model: "Enquiry",
-      slots: [
-        { field: "project", required: false, kind: "reference", model: "Project" },
-        { field: "name", required: true, kind: "text" },
-        { field: "email", required: true, kind: "email" },
-        { field: "phone", required: false, kind: "phone" },
-        { field: "message", required: true, kind: "text" },
-      ],
-    },
-    {
-      id: "change:Enquiry",
-      kind: "change",
       model: "Enquiry",
       slots: [
         { field: "project", required: false, kind: "reference", model: "Project" },
@@ -44303,10 +46071,6 @@ const OPEN: Record<string, (viewer: Viewer | null, move: DoorMove) => Promise<Op
   "add:Enquiry": async (viewer, move) => ready({ ...move,
       candidates: await choices(viewer, [["project", "Project", false]]),
     }),
-  "change:Enquiry": async (viewer, move) => ready({ ...move,
-      records: await enquiryData.candidateIds(viewer, (row) => allows(enquiryAccess.write, viewer, row.ownerId as string | null)),
-      candidates: await choices(viewer, [["project", "Project", false]]),
-    }),
   "delete:Enquiry": async (viewer, move) => ready({ ...move,
       records: await enquiryData.candidateIds(viewer, (row) => allows(enquiryAccess.delete, viewer, row.ownerId as string | null)),
     }),
@@ -44400,15 +46164,6 @@ const ACTS: Record<string, (viewer: Viewer | null, move: DoorMove, body: DoorBod
 }))),
   "delete:Project": async (viewer, _move, body) => projectData.remove(viewer, record(body)),
   "add:Enquiry": async (viewer, move, body) => enquiryData.create(viewer, enquirySchema.parse(stored(move.slots ?? [], body.values, {
-  project: "projectId",
-  name: "name",
-  email: "email",
-  phone: "phone",
-  message: "message",
-  status: "status",
-  followUpOn: "followUpOn",
-}))),
-  "change:Enquiry": async (viewer, move, body) => enquiryData.update(viewer, record(body), enquirySettable.partial().parse(stored(move.slots ?? [], body.values, {
   project: "projectId",
   name: "name",
   email: "email",
@@ -44714,10 +46469,18 @@ export const enquiryData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<EnquirySettable>, before: typeof schema.enquiries.$inferSelect): Partial<EnquirySettable> {
+  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<EnquirySettable>, before: typeof schema.enquiries.$inferSelect, what = "changed", frees: readonly string[] = []): Partial<EnquirySettable> {
     const updated = given;
     checkReferences(viewer, updated, before);
 
+      if (before) {
+        const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
+        if ((what === "changed" || !frees.includes("projectId")) && "projectId" in given && JSON.stringify(given.projectId ?? null) !== JSON.stringify(before.projectId ?? null)) throw new BadInput(w.cannotChangeNow("Project"));
+        if ((what === "changed" || !frees.includes("name")) && "name" in given && JSON.stringify(given.name ?? null) !== JSON.stringify(before.name ?? null)) throw new BadInput(w.cannotChangeNow("Name"));
+        if ((what === "changed" || !frees.includes("email")) && "email" in given && JSON.stringify(given.email ?? null) !== JSON.stringify(before.email ?? null)) throw new BadInput(w.cannotChangeNow("Email"));
+        if ((what === "changed" || !frees.includes("phone")) && "phone" in given && JSON.stringify(given.phone ?? null) !== JSON.stringify(before.phone ?? null)) throw new BadInput(w.cannotChangeNow("Phone"));
+        if ((what === "changed" || !frees.includes("message")) && "message" in given && JSON.stringify(given.message ?? null) !== JSON.stringify(before.message ?? null)) throw new BadInput(w.cannotChangeNow("Message"));
+      }
     valueGiven(updated, REQUIRED, before);
     return updated;
   },
@@ -44899,7 +46662,7 @@ export const enquiryData = {
   },
 
   /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
-  updateNow(viewer: Viewer | null, id: number, values: Partial<EnquirySettable> | ((before: typeof schema.enquiries.$inferSelect) => Partial<EnquirySettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+  updateNow(viewer: Viewer | null, id: number, values: Partial<EnquirySettable> | ((before: typeof schema.enquiries.$inferSelect) => Partial<EnquirySettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<EnquirySettable>;
     const row = db
       .select({ ownerId: schema.enquiries.ownerId })
@@ -44930,7 +46693,7 @@ export const enquiryData = {
         else if (before.ownerId !== row.ownerId && !(!!viewer && (!!viewer.system || enquiryAccess.write.roles.includes(viewer.role))))
           throw new AccessDenied(true);
         const updated = withOwner(before);
-        const checked = enquiryData.checkUpdate(tx, viewer, id, updated, before);
+        const checked = enquiryData.checkUpdate(tx, viewer, id, updated, before, what, frees);
         const after = tx.update(schema.enquiries).set({ updatedAt: new Date(), ...checked }).where(eq(schema.enquiries.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Enquiry", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
@@ -45063,6 +46826,7 @@ export const enquiryUi: RecordUi<EnquiryRow> = {
       label: "Project",
       kind: "relation",
       required: false,
+      locked: true,
       relation: { key: "project", titleField: "title" },
       get: (row) => row.project?.title ?? null,
     },
@@ -45071,6 +46835,7 @@ export const enquiryUi: RecordUi<EnquiryRow> = {
       label: "Name",
       kind: "string",
       required: true,
+      locked: true,
       get: (row) => row.name,
     },
     {
@@ -45078,6 +46843,7 @@ export const enquiryUi: RecordUi<EnquiryRow> = {
       label: "Email",
       kind: "email",
       required: true,
+      locked: true,
       get: (row) => row.email,
     },
     {
@@ -45085,6 +46851,7 @@ export const enquiryUi: RecordUi<EnquiryRow> = {
       label: "Phone",
       kind: "phone",
       required: false,
+      locked: true,
       get: (row) => row.phone,
     },
     {
@@ -45092,6 +46859,7 @@ export const enquiryUi: RecordUi<EnquiryRow> = {
       label: "Message",
       kind: "text",
       required: true,
+      locked: true,
       get: (row) => row.message,
     },
     {
@@ -51101,27 +52869,27 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/db/index.ts": "5d7dbd46 kit",
   "src/db/schema.ts": "44e1f265 generated",
   "src/db/seed.ts": "263f799f generated",
-  "src/generated/access.test.ts": "cc70ffdf generated",
-  "src/generated/actions/contacted.server.ts": "a8328751 generated",
+  "src/generated/access.test.ts": "a9afc6bc generated",
+  "src/generated/actions/contacted.server.ts": "d57ad6e5 generated",
   "src/generated/actions/contacted.ts": "3291067e generated",
-  "src/generated/actions/lost.server.ts": "78c2046e generated",
+  "src/generated/actions/lost.server.ts": "a13d7a46 generated",
   "src/generated/actions/lost.ts": "130b807e generated",
-  "src/generated/actions/quoted.server.ts": "0eed4b77 generated",
+  "src/generated/actions/quoted.server.ts": "e83172a4 generated",
   "src/generated/actions/quoted.ts": "46dd9fb0 generated",
-  "src/generated/actions/visited.server.ts": "4f97b9c8 generated",
+  "src/generated/actions/visited.server.ts": "b3d5b0a3 generated",
   "src/generated/actions/visited.ts": "15b11a8d generated",
-  "src/generated/actions/won.server.ts": "0f06ad40 generated",
+  "src/generated/actions/won.server.ts": "cdd4ce9e generated",
   "src/generated/actions/won.ts": "27ec39e2 generated",
   "src/generated/activity.server.ts": "832b3997 generated",
   "src/generated/app.ts": "a910cef8 generated",
   "src/generated/custom.ts": "a341f8c4 generated",
-  "src/generated/dev-door.server.ts": "1fa3e519 generated",
+  "src/generated/dev-door.server.ts": "3bb25266 generated",
   "src/generated/enquiry.formulas.ts": "247b77b2 generated",
   "src/generated/enquiry.import.server.ts": "f4ca0948 generated",
   "src/generated/enquiry.import.ts": "f07dd5b3 generated",
   "src/generated/enquiry.schema.ts": "0fcaedbc generated",
-  "src/generated/enquiry.server.ts": "4db09c92 generated",
-  "src/generated/enquiry.ts": "28aa774a generated",
+  "src/generated/enquiry.server.ts": "cb3b9e94 generated",
+  "src/generated/enquiry.ts": "02e9475c generated",
   "src/generated/hooks.ts": "26144930 generated",
   "src/generated/icons.png.ts": "2649cb6c generated",
   "src/generated/my-time.ts": "c315432b generated",
@@ -81715,8 +83483,8 @@ describe("CateringEnquiry", () => {
       readOthers: await reads(cateringEnquiries, viewer, others.id),
       readOwn: await reads(cateringEnquiries, viewer, own.id),
       create: await can(() => cateringEnquiries.create(viewer, cateringEnquiryValues(viewer.id))),
-      changeOthers: await can(() => cateringEnquiries.update(viewer, others.id, cateringEnquiryValues(stranger.id))),
-      changeOwn: await can(() => cateringEnquiries.update(viewer, own.id, cateringEnquiryValues(viewer.id))),
+      changeOthers: await can(() => cateringEnquiries.update(viewer, others.id, { ...cateringEnquiryValues(stranger.id), name: others.name, email: others.email, message: others.message })),
+      changeOwn: await can(() => cateringEnquiries.update(viewer, own.id, { ...cateringEnquiryValues(viewer.id), name: own.name, email: own.email, message: own.message })),
       deleteOthers: await can(() => cateringEnquiries.remove(viewer, others.id)),
       deleteOwn: await can(() => cateringEnquiries.remove(viewer, own.id)),
     }).toEqual({
@@ -81738,8 +83506,8 @@ describe("CateringEnquiry", () => {
       readOthers: await reads(cateringEnquiries, viewer, others.id),
       readOwn: await reads(cateringEnquiries, viewer, own.id),
       create: await can(() => cateringEnquiries.create(viewer, cateringEnquiryValues(viewer.id))),
-      changeOthers: await can(() => cateringEnquiries.update(viewer, others.id, cateringEnquiryValues(stranger.id))),
-      changeOwn: await can(() => cateringEnquiries.update(viewer, own.id, cateringEnquiryValues(viewer.id))),
+      changeOthers: await can(() => cateringEnquiries.update(viewer, others.id, { ...cateringEnquiryValues(stranger.id), name: others.name, email: others.email, message: others.message })),
+      changeOwn: await can(() => cateringEnquiries.update(viewer, own.id, { ...cateringEnquiryValues(viewer.id), name: own.name, email: own.email, message: own.message })),
       deleteOthers: await can(() => cateringEnquiries.remove(viewer, others.id)),
       deleteOwn: await can(() => cateringEnquiries.remove(viewer, own.id)),
     }).toEqual({
@@ -81760,7 +83528,7 @@ describe("CateringEnquiry", () => {
       readOthers: await reads(cateringEnquiries, viewer, others.id),
       readOwn: false,
       create: await can(() => cateringEnquiries.create(viewer, cateringEnquiryValues(null))),
-      changeOthers: await can(() => cateringEnquiries.update(viewer, others.id, cateringEnquiryValues(stranger.id))),
+      changeOthers: await can(() => cateringEnquiries.update(viewer, others.id, { ...cateringEnquiryValues(stranger.id), name: others.name, email: others.email, message: others.message })),
       changeOwn: false,
       deleteOthers: await can(() => cateringEnquiries.remove(viewer, others.id)),
       deleteOwn: false,
@@ -82659,7 +84427,7 @@ export async function runBookedMany(viewer: Viewer | null, ids: number[]) {
       const before = tx.select().from(schema.cateringEnquiries).where(eq(schema.cateringEnquiries.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, p.seen);
-      const checked = cateringEnquiryData.checkUpdate(tx, viewer, p.id, p.values, before);
+      const checked = cateringEnquiryData.checkUpdate(tx, viewer, p.id, p.values, before, "booked", ["status"]);
       const changed = tx.update(schema.cateringEnquiries).set(checked).where(eq(schema.cateringEnquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "booked", model: "CateringEnquiry", record: changed.id, fields: ["status"] });
       const inserted = [
@@ -82791,7 +84559,7 @@ export async function runClosedMany(viewer: Viewer | null, ids: number[]) {
       const before = tx.select().from(schema.cateringEnquiries).where(eq(schema.cateringEnquiries.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, p.seen);
-      const checked = cateringEnquiryData.checkUpdate(tx, viewer, p.id, p.values, before);
+      const checked = cateringEnquiryData.checkUpdate(tx, viewer, p.id, p.values, before, "closed", ["status"]);
       const changed = tx.update(schema.cateringEnquiries).set(checked).where(eq(schema.cateringEnquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "closed", model: "CateringEnquiry", record: changed.id, fields: ["status"] });
       const inserted = [
@@ -83059,7 +84827,7 @@ export async function runContactedMany(viewer: Viewer | null, ids: number[]) {
       const before = tx.select().from(schema.cateringEnquiries).where(eq(schema.cateringEnquiries.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, p.seen);
-      const checked = cateringEnquiryData.checkUpdate(tx, viewer, p.id, p.values, before);
+      const checked = cateringEnquiryData.checkUpdate(tx, viewer, p.id, p.values, before, "contacted", ["status","followUpOn"]);
       const changed = tx.update(schema.cateringEnquiries).set(checked).where(eq(schema.cateringEnquiries.id, p.id)).returning().get();
       audit(tx, viewer, { action: "contacted", model: "CateringEnquiry", record: changed.id, fields: ["status","followUpOn"] });
       const inserted = [
@@ -83218,7 +84986,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { orderUi } from "#/generated/order";
-import { orderSchema } from "#/generated/order.schema";
+import { orderSettable } from "#/generated/order.schema";
 import type { Rule } from "#/kit/access";
 import { getRequestHeaders } from "@tanstack/react-start/server";
 import type { ModelUi } from "#/kit/model";
@@ -83236,7 +85004,7 @@ export function declineFits(row: { status?: unknown }, _viewer: { id: string } |
 
 /** What the "decline" action asks for when its button is pressed. */
 export const declineAsks = z.object({
-  "reason": orderSchema.shape.reason,
+  "reason": orderSettable.shape.reason,
 });
 
 /** The dialog's fields: the order's own, then each added record's under its heading. */
@@ -83246,7 +85014,7 @@ export const declineAskUi: ModelUi = {
   titleField: "id",
   columns: [],
   fields: [
-    ...orderUi.fields.filter((f) => f.name === "reason").map((f) => ({ ...f, locked: undefined, text: "models.Order.fields.reason.label" })),
+    ...orderUi.fields.filter((f) => f.name === "reason").map((f) => ({ ...f, locked: undefined, byApp: false, text: "models.Order.fields.reason.label" })),
   ],
   sections: [],
 };
@@ -83921,9 +85689,15 @@ export const cateringEnquiryData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<CateringEnquirySettable>, before: typeof schema.cateringEnquiries.$inferSelect): Partial<CateringEnquirySettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<CateringEnquirySettable>, before: typeof schema.cateringEnquiries.$inferSelect, what = "changed", frees: readonly string[] = []): Partial<CateringEnquirySettable> {
     const updated = given;
 
+      if (before) {
+        const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
+        if ((what === "changed" || !frees.includes("name")) && "name" in given && JSON.stringify(given.name ?? null) !== JSON.stringify(before.name ?? null)) throw new BadInput(w.cannotChangeNow("Name"));
+        if ((what === "changed" || !frees.includes("email")) && "email" in given && JSON.stringify(given.email ?? null) !== JSON.stringify(before.email ?? null)) throw new BadInput(w.cannotChangeNow("Email"));
+        if ((what === "changed" || !frees.includes("message")) && "message" in given && JSON.stringify(given.message ?? null) !== JSON.stringify(before.message ?? null)) throw new BadInput(w.cannotChangeNow("Message"));
+      }
     valueGiven(updated, REQUIRED, before);
     return updated;
   },
@@ -84065,7 +85839,7 @@ export const cateringEnquiryData = {
   },
 
   /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
-  updateNow(viewer: Viewer | null, id: number, values: Partial<CateringEnquirySettable> | ((before: typeof schema.cateringEnquiries.$inferSelect) => Partial<CateringEnquirySettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+  updateNow(viewer: Viewer | null, id: number, values: Partial<CateringEnquirySettable> | ((before: typeof schema.cateringEnquiries.$inferSelect) => Partial<CateringEnquirySettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<CateringEnquirySettable>;
     const row = db
       .select({ ownerId: schema.cateringEnquiries.ownerId })
@@ -84096,7 +85870,7 @@ export const cateringEnquiryData = {
         else if (before.ownerId !== row.ownerId && !(!!viewer && (!!viewer.system || cateringEnquiryAccess.write.roles.includes(viewer.role))))
           throw new AccessDenied(true);
         const updated = withOwner(before);
-        const checked = cateringEnquiryData.checkUpdate(tx, viewer, id, updated, before);
+        const checked = cateringEnquiryData.checkUpdate(tx, viewer, id, updated, before, what, frees);
         const after = tx.update(schema.cateringEnquiries).set({ updatedAt: new Date(), ...checked }).where(eq(schema.cateringEnquiries.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "CateringEnquiry", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
@@ -84227,6 +86001,7 @@ export const cateringEnquiryUi: RecordUi<CateringEnquiryRow> = {
       label: "Name",
       kind: "string",
       required: true,
+      locked: true,
       get: (row) => row.name,
     },
     {
@@ -84234,6 +86009,7 @@ export const cateringEnquiryUi: RecordUi<CateringEnquiryRow> = {
       label: "Email",
       kind: "email",
       required: true,
+      locked: true,
       get: (row) => row.email,
     },
     {
@@ -84256,6 +86032,7 @@ export const cateringEnquiryUi: RecordUi<CateringEnquiryRow> = {
       label: "Message",
       kind: "text",
       required: true,
+      locked: true,
       get: (row) => row.message,
     },
     {
@@ -84469,13 +86246,6 @@ const MOVES: Record<string, DoorMove[]> = {
         { field: "email", required: false, kind: "email" },
         { field: "wanted", required: false, kind: "datetime" },
         { field: "note", required: false, kind: "text" },
-        {
-          field: "status",
-          required: true,
-          kind: "choice",
-          values: ["new", "accepted", "ready", "collected", "declined"],
-        },
-        { field: "reason", required: false, kind: "text" },
       ],
     },
     {
@@ -84488,13 +86258,6 @@ const MOVES: Record<string, DoorMove[]> = {
         { field: "email", required: false, kind: "email" },
         { field: "wanted", required: false, kind: "datetime" },
         { field: "note", required: false, kind: "text" },
-        {
-          field: "status",
-          required: true,
-          kind: "choice",
-          values: ["new", "accepted", "ready", "collected", "declined"],
-        },
-        { field: "reason", required: false, kind: "text" },
       ],
     },
     { id: "delete:Order", kind: "delete", model: "Order" },
@@ -84577,11 +86340,8 @@ const MOVES: Record<string, DoorMove[]> = {
       kind: "change",
       model: "CateringEnquiry",
       slots: [
-        { field: "name", required: true, kind: "text" },
-        { field: "email", required: true, kind: "email" },
         { field: "eventDate", required: false, kind: "date" },
         { field: "guests", required: false, kind: "number", min: 1 },
-        { field: "message", required: true, kind: "text" },
       ],
     },
     { id: "delete:CateringEnquiry", kind: "delete", model: "CateringEnquiry" },
@@ -84725,13 +86485,6 @@ const MOVES: Record<string, DoorMove[]> = {
         { field: "email", required: false, kind: "email" },
         { field: "wanted", required: false, kind: "datetime" },
         { field: "note", required: false, kind: "text" },
-        {
-          field: "status",
-          required: true,
-          kind: "choice",
-          values: ["new", "accepted", "ready", "collected", "declined"],
-        },
-        { field: "reason", required: false, kind: "text" },
       ],
     },
     {
@@ -84744,13 +86497,6 @@ const MOVES: Record<string, DoorMove[]> = {
         { field: "email", required: false, kind: "email" },
         { field: "wanted", required: false, kind: "datetime" },
         { field: "note", required: false, kind: "text" },
-        {
-          field: "status",
-          required: true,
-          kind: "choice",
-          values: ["new", "accepted", "ready", "collected", "declined"],
-        },
-        { field: "reason", required: false, kind: "text" },
       ],
     },
     { id: "delete:Order", kind: "delete", model: "Order" },
@@ -84833,11 +86579,8 @@ const MOVES: Record<string, DoorMove[]> = {
       kind: "change",
       model: "CateringEnquiry",
       slots: [
-        { field: "name", required: true, kind: "text" },
-        { field: "email", required: true, kind: "email" },
         { field: "eventDate", required: false, kind: "date" },
         { field: "guests", required: false, kind: "number", min: 1 },
-        { field: "message", required: true, kind: "text" },
       ],
     },
     { id: "delete:CateringEnquiry", kind: "delete", model: "CateringEnquiry" },
@@ -84929,13 +86672,6 @@ const MOVES: Record<string, DoorMove[]> = {
         { field: "email", required: false, kind: "email" },
         { field: "wanted", required: false, kind: "datetime" },
         { field: "note", required: false, kind: "text" },
-        {
-          field: "status",
-          required: true,
-          kind: "choice",
-          values: ["new", "accepted", "ready", "collected", "declined"],
-        },
-        { field: "reason", required: false, kind: "text" },
       ],
     },
     {
@@ -86293,9 +88029,9 @@ export const orderSettable = createInsertSchema(schema.orders, {
   email: z.email(w.enterValidEmail).nullish(),
   note: (s) => s.max(2000, w.atMostCharacters(2000)),
   reason: (s) => s.max(2000, w.atMostCharacters(2000)),
-}).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true, number: true });
-/** What a order's form sends, checked. */
-export const orderSchema = orderSettable;
+}).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true, number: true }).partial({ status: true, reason: true });
+/** What a order's form sends, checked: never what the app fills. */
+export const orderSchema = orderSettable.omit({ status: true, reason: true });
 
 export type OrderSettable = z.output<typeof orderSettable>;
 export type OrderValues = z.output<typeof orderSchema>;
@@ -86518,7 +88254,7 @@ export const orderData = {
       row = db.transaction((tx) => {
         guard?.(tx);
         values = orderData.checkCreate(tx, viewer, values);
-        const made = tx.insert(schema.orders).values({ ...{ ...values, ownerId: personOf(viewer), number: nextInSequence(tx, "Order.number", tx.select({ n: max(schema.orders.number) }).from(schema.orders).get()?.n ?? 0) }, ...(viewer ? {} : { status: "new" }) }).returning().get();
+        const made = tx.insert(schema.orders).values({ ...values, ownerId: personOf(viewer), number: nextInSequence(tx, "Order.number", tx.select({ n: max(schema.orders.number) }).from(schema.orders).get()?.n ?? 0) }).returning().get();
         for (const chosen of lines ?? []) {
           const item = tx.select().from(schema.dishes).where(and(eq(schema.dishes.id, chosen.id), dishData.readable(viewer))).get();
           if (!item) throw new BadInput("order-item");
@@ -86791,6 +88527,7 @@ export const orderUi: RecordUi<OrderRow> = {
       label: "Status",
       kind: "choice",
       required: true,
+      byApp: true,
       choices: [
         { value: "new", label: "New" },
         { value: "accepted", label: "Accepted" },
@@ -86806,6 +88543,7 @@ export const orderUi: RecordUi<OrderRow> = {
       label: "Reason",
       kind: "text",
       required: false,
+      byApp: true,
       get: (row) => row.reason,
     },
     {
@@ -93402,21 +95140,21 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/db/index.ts": "5d7dbd46 kit",
   "src/db/schema.ts": "0ae89fec generated",
   "src/db/seed.ts": "734ab3ac generated",
-  "src/generated/access.test.ts": "9ce1c522 generated",
+  "src/generated/access.test.ts": "f4523b3b generated",
   "src/generated/actions/accept.server.ts": "e8e070ab generated",
   "src/generated/actions/accept.ts": "38e5215d generated",
   "src/generated/actions/back-on.server.ts": "2a47eeb1 generated",
   "src/generated/actions/back-on.ts": "2fcd77e5 generated",
-  "src/generated/actions/booked.server.ts": "e7ce2ca9 generated",
+  "src/generated/actions/booked.server.ts": "86ffb62f generated",
   "src/generated/actions/booked.ts": "2ebf9dc1 generated",
-  "src/generated/actions/closed.server.ts": "510f4891 generated",
+  "src/generated/actions/closed.server.ts": "edea6957 generated",
   "src/generated/actions/closed.ts": "f71b3b8e generated",
   "src/generated/actions/collected.server.ts": "32c6e773 generated",
   "src/generated/actions/collected.ts": "121a754a generated",
-  "src/generated/actions/contacted.server.ts": "2ff48c84 generated",
+  "src/generated/actions/contacted.server.ts": "17e4ade4 generated",
   "src/generated/actions/contacted.ts": "e33fb2c6 generated",
   "src/generated/actions/decline.server.ts": "a979ab12 generated",
-  "src/generated/actions/decline.ts": "d80f693d generated",
+  "src/generated/actions/decline.ts": "2dae4bba generated",
   "src/generated/actions/ready.server.ts": "fe2b3f57 generated",
   "src/generated/actions/ready.ts": "4551fcd6 generated",
   "src/generated/actions/sold-out.server.ts": "fcc7ed3a generated",
@@ -93427,10 +95165,10 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/catering-enquiry.import.server.ts": "faa6ebb8 generated",
   "src/generated/catering-enquiry.import.ts": "3d02cd81 generated",
   "src/generated/catering-enquiry.schema.ts": "e10bf0d6 generated",
-  "src/generated/catering-enquiry.server.ts": "94d61fee generated",
-  "src/generated/catering-enquiry.ts": "63e20180 generated",
+  "src/generated/catering-enquiry.server.ts": "234a2601 generated",
+  "src/generated/catering-enquiry.ts": "a6e76506 generated",
   "src/generated/custom.ts": "a341f8c4 generated",
-  "src/generated/dev-door.server.ts": "a88b402e generated",
+  "src/generated/dev-door.server.ts": "b3342972 generated",
   "src/generated/dish.import.server.ts": "ed0608e1 generated",
   "src/generated/dish.import.ts": "d6c594d4 generated",
   "src/generated/dish.schema.ts": "95d2ee27 generated",
@@ -93446,9 +95184,9 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/order.formulas.ts": "53904802 generated",
   "src/generated/order.import.server.ts": "aaf4e686 generated",
   "src/generated/order.import.ts": "3cda78a8 generated",
-  "src/generated/order.schema.ts": "cf6bfc1f generated",
-  "src/generated/order.server.ts": "d304a5a7 generated",
-  "src/generated/order.ts": "4991fe43 generated",
+  "src/generated/order.schema.ts": "32599381 generated",
+  "src/generated/order.server.ts": "9ccad123 generated",
+  "src/generated/order.ts": "1b0d75f7 generated",
   "src/generated/outgoing.server.ts": "4d99b377 generated",
   "src/generated/pages.ts": "77feee0c generated",
   "src/generated/push.ts": "22b841d2 generated",
@@ -149349,8 +151087,8 @@ describe("Message", () => {
       readOthers: await reads(messages, viewer, others.id),
       readOwn: await reads(messages, viewer, own.id),
       create: await can(() => messages.create(viewer, messageValues(viewer.id))),
-      changeOthers: await can(() => messages.update(viewer, others.id, messageValues(stranger.id))),
-      changeOwn: await can(() => messages.update(viewer, own.id, messageValues(viewer.id))),
+      changeOthers: await can(() => messages.update(viewer, others.id, { ...messageValues(stranger.id), name: others.name, email: others.email, phone: others.phone, message: others.message })),
+      changeOwn: await can(() => messages.update(viewer, own.id, { ...messageValues(viewer.id), name: own.name, email: own.email, phone: own.phone, message: own.message })),
       deleteOthers: await can(() => messages.remove(viewer, others.id)),
       deleteOwn: await can(() => messages.remove(viewer, own.id)),
     }).toEqual({
@@ -149372,8 +151110,8 @@ describe("Message", () => {
       readOthers: await reads(messages, viewer, others.id),
       readOwn: await reads(messages, viewer, own.id),
       create: await can(() => messages.create(viewer, messageValues(viewer.id))),
-      changeOthers: await can(() => messages.update(viewer, others.id, messageValues(stranger.id))),
-      changeOwn: await can(() => messages.update(viewer, own.id, messageValues(viewer.id))),
+      changeOthers: await can(() => messages.update(viewer, others.id, { ...messageValues(stranger.id), name: others.name, email: others.email, phone: others.phone, message: others.message })),
+      changeOwn: await can(() => messages.update(viewer, own.id, { ...messageValues(viewer.id), name: own.name, email: own.email, phone: own.phone, message: own.message })),
       deleteOthers: await can(() => messages.remove(viewer, others.id)),
       deleteOwn: await can(() => messages.remove(viewer, own.id)),
     }).toEqual({
@@ -149395,8 +151133,8 @@ describe("Message", () => {
       readOthers: await reads(messages, viewer, others.id),
       readOwn: await reads(messages, viewer, own.id),
       create: await can(() => messages.create(viewer, messageValues(viewer.id))),
-      changeOthers: await can(() => messages.update(viewer, others.id, messageValues(stranger.id))),
-      changeOwn: await can(() => messages.update(viewer, own.id, messageValues(viewer.id))),
+      changeOthers: await can(() => messages.update(viewer, others.id, { ...messageValues(stranger.id), name: others.name, email: others.email, phone: others.phone, message: others.message })),
+      changeOwn: await can(() => messages.update(viewer, own.id, { ...messageValues(viewer.id), name: own.name, email: own.email, phone: own.phone, message: own.message })),
       deleteOthers: await can(() => messages.remove(viewer, others.id)),
       deleteOwn: await can(() => messages.remove(viewer, own.id)),
     }).toEqual({
@@ -149418,8 +151156,8 @@ describe("Message", () => {
       readOthers: await reads(messages, viewer, others.id),
       readOwn: await reads(messages, viewer, own.id),
       create: await can(() => messages.create(viewer, messageValues(viewer.id))),
-      changeOthers: await can(() => messages.update(viewer, others.id, messageValues(stranger.id))),
-      changeOwn: await can(() => messages.update(viewer, own.id, messageValues(viewer.id))),
+      changeOthers: await can(() => messages.update(viewer, others.id, { ...messageValues(stranger.id), name: others.name, email: others.email, phone: others.phone, message: others.message })),
+      changeOwn: await can(() => messages.update(viewer, own.id, { ...messageValues(viewer.id), name: own.name, email: own.email, phone: own.phone, message: own.message })),
       deleteOthers: await can(() => messages.remove(viewer, others.id)),
       deleteOwn: await can(() => messages.remove(viewer, own.id)),
     }).toEqual({
@@ -149440,7 +151178,7 @@ describe("Message", () => {
       readOthers: await reads(messages, viewer, others.id),
       readOwn: false,
       create: await can(() => messages.create(viewer, messageValues(null))),
-      changeOthers: await can(() => messages.update(viewer, others.id, messageValues(stranger.id))),
+      changeOthers: await can(() => messages.update(viewer, others.id, { ...messageValues(stranger.id), name: others.name, email: others.email, phone: others.phone, message: others.message })),
       changeOwn: false,
       deleteOthers: await can(() => messages.remove(viewer, others.id)),
       deleteOwn: false,
@@ -151540,7 +153278,7 @@ export async function runAnsweredMany(viewer: Viewer | null, ids: number[]) {
       const before = tx.select().from(schema.messages).where(eq(schema.messages.id, p.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, p.seen);
-      const checked = messageData.checkUpdate(tx, viewer, p.id, p.values, before);
+      const checked = messageData.checkUpdate(tx, viewer, p.id, p.values, before, "answered", ["status"]);
       const changed = tx.update(schema.messages).set(checked).where(eq(schema.messages.id, p.id)).returning().get();
       audit(tx, viewer, { action: "answered", model: "Message", record: changed.id, fields: ["status"] });
       const inserted = [
@@ -160151,7 +161889,7 @@ import { pageAccess } from "./pages";
 import { employeeAccess, employeeData } from "#/generated/employee.server";
 import { employeeSchema, employeeSettable } from "#/generated/employee.schema";
 import { messageAccess, messageData } from "#/generated/message.server";
-import { messageSchema, messageSettable } from "#/generated/message.schema";
+import { messageSchema } from "#/generated/message.schema";
 import { sessionAccess, sessionData } from "#/generated/session.server";
 import { sessionSchema, sessionSettable } from "#/generated/session.schema";
 import { bookingAccess, bookingData } from "#/generated/booking.server";
@@ -160291,17 +162029,6 @@ const MOVES: Record<string, DoorMove[]> = {
     {
       id: "add:Message",
       kind: "add",
-      model: "Message",
-      slots: [
-        { field: "name", required: true, kind: "text" },
-        { field: "email", required: true, kind: "email" },
-        { field: "phone", required: false, kind: "phone" },
-        { field: "message", required: true, kind: "text" },
-      ],
-    },
-    {
-      id: "change:Message",
-      kind: "change",
       model: "Message",
       slots: [
         { field: "name", required: true, kind: "text" },
@@ -160752,17 +162479,6 @@ const MOVES: Record<string, DoorMove[]> = {
         { field: "message", required: true, kind: "text" },
       ],
     },
-    {
-      id: "change:Message",
-      kind: "change",
-      model: "Message",
-      slots: [
-        { field: "name", required: true, kind: "text" },
-        { field: "email", required: true, kind: "email" },
-        { field: "phone", required: false, kind: "phone" },
-        { field: "message", required: true, kind: "text" },
-      ],
-    },
     { id: "delete:Message", kind: "delete", model: "Message" },
     {
       id: "add:Session",
@@ -161160,17 +162876,6 @@ const MOVES: Record<string, DoorMove[]> = {
         { field: "message", required: true, kind: "text" },
       ],
     },
-    {
-      id: "change:Message",
-      kind: "change",
-      model: "Message",
-      slots: [
-        { field: "name", required: true, kind: "text" },
-        { field: "email", required: true, kind: "email" },
-        { field: "phone", required: false, kind: "phone" },
-        { field: "message", required: true, kind: "text" },
-      ],
-    },
     { id: "delete:Message", kind: "delete", model: "Message" },
     {
       id: "add:Session",
@@ -161420,17 +163125,6 @@ const MOVES: Record<string, DoorMove[]> = {
         { field: "message", required: true, kind: "text" },
       ],
     },
-    {
-      id: "change:Message",
-      kind: "change",
-      model: "Message",
-      slots: [
-        { field: "name", required: true, kind: "text" },
-        { field: "email", required: true, kind: "email" },
-        { field: "phone", required: false, kind: "phone" },
-        { field: "message", required: true, kind: "text" },
-      ],
-    },
     { id: "delete:Message", kind: "delete", model: "Message" },
     {
       id: "add:Booking",
@@ -161667,9 +163361,6 @@ const OPEN: Record<string, (viewer: Viewer | null, move: DoorMove) => Promise<Op
       records: await employeeData.candidateIds(viewer, (row) => allows(employeeAccess.delete, viewer, row.ownerId as string | null)),
     }),
   "add:Message": async (_viewer, move) => ready({ ...move,
-    }),
-  "change:Message": async (viewer, move) => ready({ ...move,
-      records: await messageData.candidateIds(viewer, (row) => allows(messageAccess.write, viewer, row.ownerId as string | null)),
     }),
   "delete:Message": async (viewer, move) => ready({ ...move,
       records: await messageData.candidateIds(viewer, (row) => allows(messageAccess.delete, viewer, row.ownerId as string | null)),
@@ -161947,13 +163638,6 @@ const ACTS: Record<string, (viewer: Viewer | null, move: DoorMove, body: DoorBod
 }))),
   "delete:Employee": async (viewer, _move, body) => employeeData.remove(viewer, record(body)),
   "add:Message": async (viewer, move, body) => messageData.create(viewer, messageSchema.parse(stored(move.slots ?? [], body.values, {
-  name: "name",
-  email: "email",
-  phone: "phone",
-  message: "message",
-  status: "status",
-}))),
-  "change:Message": async (viewer, move, body) => messageData.update(viewer, record(body), messageSettable.partial().parse(stored(move.slots ?? [], body.values, {
   name: "name",
   email: "email",
   phone: "phone",
@@ -168403,9 +170087,16 @@ export const messageData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<MessageSettable>, before: typeof schema.messages.$inferSelect): Partial<MessageSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<MessageSettable>, before: typeof schema.messages.$inferSelect, what = "changed", frees: readonly string[] = []): Partial<MessageSettable> {
     const updated = given;
 
+      if (before) {
+        const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
+        if ((what === "changed" || !frees.includes("name")) && "name" in given && JSON.stringify(given.name ?? null) !== JSON.stringify(before.name ?? null)) throw new BadInput(w.cannotChangeNow("Name"));
+        if ((what === "changed" || !frees.includes("email")) && "email" in given && JSON.stringify(given.email ?? null) !== JSON.stringify(before.email ?? null)) throw new BadInput(w.cannotChangeNow("Email"));
+        if ((what === "changed" || !frees.includes("phone")) && "phone" in given && JSON.stringify(given.phone ?? null) !== JSON.stringify(before.phone ?? null)) throw new BadInput(w.cannotChangeNow("Phone"));
+        if ((what === "changed" || !frees.includes("message")) && "message" in given && JSON.stringify(given.message ?? null) !== JSON.stringify(before.message ?? null)) throw new BadInput(w.cannotChangeNow("Message"));
+      }
     valueGiven(updated, REQUIRED, before);
     return updated;
   },
@@ -168750,7 +170441,7 @@ export const messageData = {
   },
 
   /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
-  updateNow(viewer: Viewer | null, id: number, values: Partial<MessageSettable> | ((before: typeof schema.messages.$inferSelect) => Partial<MessageSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+  updateNow(viewer: Viewer | null, id: number, values: Partial<MessageSettable> | ((before: typeof schema.messages.$inferSelect) => Partial<MessageSettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<MessageSettable>;
     const row = db
       .select({ ownerId: schema.messages.ownerId })
@@ -168781,7 +170472,7 @@ export const messageData = {
         else if (before.ownerId !== row.ownerId && !(!!viewer && (!!viewer.system || messageAccess.write.roles.includes(viewer.role))))
           throw new AccessDenied(true);
         const updated = withOwner(before);
-        const checked = messageData.checkUpdate(tx, viewer, id, updated, before);
+        const checked = messageData.checkUpdate(tx, viewer, id, updated, before, what, frees);
         const after = tx.update(schema.messages).set({ updatedAt: new Date(), ...checked }).where(eq(schema.messages.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Message", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
@@ -168911,6 +170602,7 @@ export const messageUi: RecordUi<MessageRow> = {
       label: "Name",
       kind: "string",
       required: true,
+      locked: true,
       get: (row) => row.name,
     },
     {
@@ -168918,6 +170610,7 @@ export const messageUi: RecordUi<MessageRow> = {
       label: "Email",
       kind: "email",
       required: true,
+      locked: true,
       get: (row) => row.email,
     },
     {
@@ -168925,6 +170618,7 @@ export const messageUi: RecordUi<MessageRow> = {
       label: "Phone",
       kind: "phone",
       required: false,
+      locked: true,
       get: (row) => row.phone,
     },
     {
@@ -168932,6 +170626,7 @@ export const messageUi: RecordUi<MessageRow> = {
       label: "Message",
       kind: "text",
       required: true,
+      locked: true,
       get: (row) => row.message,
     },
     {
@@ -189234,8 +190929,8 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/db/index.ts": "5d7dbd46 kit",
   "src/db/schema.ts": "ec52ce98 generated",
   "src/db/seed.ts": "b9098af1 generated",
-  "src/generated/access.test.ts": "930e1d3a generated",
-  "src/generated/actions/answered.server.ts": "dbbce8c1 generated",
+  "src/generated/access.test.ts": "083ef27e generated",
+  "src/generated/actions/answered.server.ts": "22a1f5fe generated",
   "src/generated/actions/answered.ts": "b5d24732 generated",
   "src/generated/actions/begin-repair.server.ts": "6094aa94 generated",
   "src/generated/actions/begin-repair.ts": "a9a20730 generated",
@@ -189274,7 +190969,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/booking.server.ts": "a2c86e5b generated",
   "src/generated/booking.ts": "b5141cac generated",
   "src/generated/custom.ts": "a341f8c4 generated",
-  "src/generated/dev-door.server.ts": "aecb18cf generated",
+  "src/generated/dev-door.server.ts": "4032d63b generated",
   "src/generated/employee.import.server.ts": "c62aa810 generated",
   "src/generated/employee.import.ts": "ed2d2356 generated",
   "src/generated/employee.schema.ts": "5b8c9b58 generated",
@@ -189310,8 +191005,8 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/message.import.server.ts": "0f94b4e0 generated",
   "src/generated/message.import.ts": "ed18e31f generated",
   "src/generated/message.schema.ts": "18dbd80b generated",
-  "src/generated/message.server.ts": "0f1bd114 generated",
-  "src/generated/message.ts": "1482d0bb generated",
+  "src/generated/message.server.ts": "05ba8590 generated",
+  "src/generated/message.ts": "7592e377 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "f8c39f42 generated",
   "src/generated/pages.ts": "73637ae5 generated",

@@ -248,6 +248,8 @@ public: { pages: [customer], read: [Customers], write: [Note] }
     expect(codes(with_("member: { pages: all }"))).toEqual([]);
     const team = `${SPEC}  team: { users: manage }\n`;
     expect(load(team, with_(two, "defaultRole: member\n")).auth.diagnostics).toEqual([]);
+    // Without a default role that error is said, and nothing of what new users get.
+    expect(codes(with_(two))).toEqual(["error missing-key"]);
     // Closed sign-up says the page is missing once, as an error.
     expect(
       codes(with_(two, "defaultRole: member\n", "providers: [email], selfSignUp: false")),
@@ -327,6 +329,11 @@ defaultRole: sales
         "warning",
         "role-opens-nothing",
         'Add "pages: all" (or a list of pages) under roles.viewer in smithable.auth.yml.',
+      ],
+      [
+        "warning",
+        "role-never-given",
+        "Add a users page, where an administrator gives roles: smithable op addUsersPage.",
       ],
     ]);
   });

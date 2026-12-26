@@ -1095,12 +1095,14 @@ function checkGrants(
   }
   if (auth.signIn === "none") return;
   // Only the users page gives a person, or a key, a role: without it nobody gets any but the
-  // default one and the admins'. (With closed sign-up its absence is an error of its own.)
+  // default one and the admins'. (Closed sign-up without the page is an error of its own, and so is
+  // a default role that is missing or wrong, which leaves "admin" here.)
   const ungiven = auth.roles
     .map((r) => r.name)
     .filter((name) => name !== "admin" && name !== auth.defaultRole);
   const [first] = ungiven;
-  if (first && auth.signIn.selfSignUp && !ir.pages.some((p) => p.pattern.kind === "users"))
+  const known = auth.signIn.selfSignUp && auth.defaultRole !== "admin";
+  if (first && known && !ir.pages.some((p) => p.pattern.kind === "users"))
     ctx.warning(
       roleNodes.get(first) ?? at,
       "role-never-given",
