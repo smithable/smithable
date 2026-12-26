@@ -121,8 +121,8 @@ outgoing:
   expect(timers).toContain(
     "instantOf(`${new Date(Date.parse(`${row.at}T00:00:00Z`) + 604800000).toISOString().slice(0, 10)}T00:00`, app.timeZone).getTime()",
   );
-  expect(timers).toContain('if (!markOverdueFits(row, as("markOverdue"))) {');
-  expect(timers).toContain('await runMarkOverdue(as("markOverdue"), id, owned);');
+  expect(timers).toContain('if (!markOverdue_fits(row, as("markOverdue"))) {');
+  expect(timers).toContain('await markOverdue_run(as("markOverdue"), id, owned);');
   // A retry, or a run a stopped process left running, is taken by one tick only.
   expect(timers).toContain(
     'lt(runs.tries, TRIES), or(eq(runs.outcome, "failed"), and(eq(runs.outcome, "running"), lt(runs.ranAt, stale)))',
@@ -134,7 +134,7 @@ outgoing:
   expect(timers).toContain("gte(runs.tries, TRIES - 1)");
   // A clock timer running a custom action, once.
   expect(timers).toContain('clock: {"every":"monday","at":"08:00"}');
-  expect(timers).toContain('await once(() => runDigest(as("weekly"), {}));');
+  expect(timers).toContain('await once(() => digest_run(as("weekly"), {}));');
   // The table, the kit's clock, the data modules loading the tick.
   expect(file("src/db/schema.ts")).toContain('"timer_runs"');
   expect(files.some((f) => f.path === "src/kit/clock.ts")).toBe(true);
@@ -299,7 +299,7 @@ outgoing:
         "listMail",
         "as",
         "bookingData",
-        "runTidyUp",
+        "tidyUp_run",
         `return (${code});`,
       )(
         (
@@ -381,10 +381,10 @@ timers:
   const files = generateApp(ir, { smithableVersion: "0.0.0", auth });
   const file = (path: string) => files.find((f) => f.path === path)?.content ?? "";
   const timers = file("src/generated/timers.server.ts");
-  expect(timers).toMatch(/await runMarkOverdue\(as\("overdue"\), id, null, owned\);/);
-  expect(timers).toMatch(/await runAgain\(as\("monthly"\), id, null, owned\);/);
+  expect(timers).toMatch(/await markOverdue_run\(as\("overdue"\), id, null, owned\);/);
+  expect(timers).toMatch(/await again_run\(as\("monthly"\), id, null, owned\);/);
   const overdue = file("src/generated/actions/mark-overdue.server.ts");
-  expect(overdue).toContain("asked: z.output<typeof markOverdueAsks> | null");
+  expect(overdue).toContain("asked: z.output<typeof markOverdue_asks> | null");
   expect(overdue).toContain('...(asked && { clientId: asked["clientId"] }),');
   expect(overdue).toContain('...(asked && { text: asked["Note.text"] }),');
   expect(file("src/generated/actions/again.server.ts")).toContain(
@@ -396,7 +396,7 @@ timers:
   );
   // The timers load the dialog before the models' own modules are ready.
   const fields = (name: string) =>
-    /AskUi: ModelUi = \{[\s\S]*?columns: \[\],\n {2}(.*)/.exec(
+    /_ask_ui: ModelUi = \{[\s\S]*?columns: \[\],\n {2}(.*)/.exec(
       file(`src/generated/actions/${name}.ts`),
     )?.[1];
   expect(fields("mark-overdue")).toBe("get fields() { return [");
@@ -404,5 +404,5 @@ timers:
   // An action no timer runs is always given what was asked.
   const later = file("src/generated/actions/remind-later.server.ts");
   expect(later).toContain('dueOn: asked["dueOn"],');
-  expect(later).not.toContain("remindLaterAsks> | null");
+  expect(later).not.toContain("remindLater_asks> | null");
 });

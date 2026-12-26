@@ -17,7 +17,7 @@ test("the CRM's navigation as a role and as a visitor: what opens and what reads
     {
       id: "customers",
       title: "customers",
-      menu: "main",
+      menu: 0,
       open: "allowed",
       model: "Customer",
       read: "allowed",
@@ -25,7 +25,7 @@ test("the CRM's navigation as a role and as a visitor: what opens and what reads
     {
       id: "orders",
       title: "orders",
-      menu: "main",
+      menu: 0,
       open: "allowed",
       model: "Order",
       read: "allowed",
@@ -33,14 +33,14 @@ test("the CRM's navigation as a role and as a visitor: what opens and what reads
     {
       id: "followUps",
       title: "followUps",
-      menu: "main",
+      menu: 0,
       open: "allowed",
       model: "FollowUp",
       read: "allowed",
     },
     // The team page is the administrators'.
-    { id: "team", title: "team", menu: "main", open: "denied" },
-    { id: "start", title: "start", menu: "main", open: "allowed" },
+    { id: "team", title: "team", menu: 0, open: "denied" },
+    { id: "start", title: "start", menu: 0, open: "allowed" },
   ]);
   expect(navOf(ir, auth, undefined, true).pages.every((p) => p.open === "denied")).toBe(true);
 });
@@ -83,4 +83,19 @@ test("outside Code mode the pages, their kinds of record and Why?'s choices read
   expect(choices.map(({ label: _, ...s }) => s)).toEqual(
     subjectsOf(ir, true).map(({ label: _, ...s }) => s),
   );
+});
+
+test("two names that read as the same words stay two: each page under its own menu", () => {
+  const twice = validateSpec({
+    path: "smithable.yml",
+    text: "smithable: 0.1\napp: { name: Desk }\nmodels:\n  Note:\n    fields:\n      title: string!\n      day: date!\nnavigation:\n  helpFaq: [notes]\n  helpFAQ: [plan]\npages:\n  notes:\n    crud: Note\n  plan:\n    calendar: Note\n",
+  });
+  expect(twice.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const nav = navOf(twice.ir as SpecIR, undefined, undefined, false);
+  expect(nav.menus).toEqual(["Help faq", "Help faq"]);
+  expect(nav.pages.map((p) => [p.id, p.menu])).toEqual([
+    ["notes", 0],
+    ["plan", 1],
+  ]);
+  expect(navMermaid(nav, "everyone")).toContain("menu_1 --> p_plan");
 });

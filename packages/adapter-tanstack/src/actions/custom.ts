@@ -286,7 +286,7 @@ export const ${a.asks} = ${a.input}.omit({ ${rows.field}: true });
 `
     : ""
 }
-export const ${action.name} = createServerFn({ method: "POST" })
+export const ${a.call} = createServerFn({ method: "POST" })
   .validator(${a.input})
   .handler(async ({ data }) => {
     const viewer = await currentViewer();

@@ -4,7 +4,9 @@
 // (node:sqlite, the migrator's own rule, a drizzle-kit that adds and drops columns).
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -682,6 +684,40 @@ test("the app's own start as soon as an undo's migration is listed leaves the un
   expect(sql(databasePath(dir), "SELECT * FROM dishes")).toEqual([
     { id: 1, name: "Soup", allergens: "fish", note: null },
   ]);
+});
+
+/**
+ * drizzle-kit's command line as far as a rename uses it: `--custom` writes an empty migration and lists
+ * it, and without it there is nothing left to write. The app starts as soon as one is listed.
+ */
+const COMMAND_LINE = `#!/usr/bin/env node
+const fs = require("node:fs"), { spawnSync } = require("node:child_process");
+const option = (name, or) => process.argv.includes("--" + name) ? process.argv[process.argv.indexOf("--" + name) + 1] : or;
+if (!process.argv.includes("--custom")) process.exit(0);
+const out = option("out", "drizzle"), journal = JSON.parse(fs.readFileSync(out + "/meta/_journal.json", "utf8"));
+const last = journal.entries.at(-1), at = (idx) => String(idx).padStart(4, "0"), idx = last.idx + 1;
+const tag = at(idx) + "_" + option("name");
+fs.writeFileSync(out + "/" + tag + ".sql", "-- Custom SQL migration file, put your code below! --\\n");
+fs.copyFileSync(out + "/meta/" + at(last.idx) + "_snapshot.json", out + "/meta/" + at(idx) + "_snapshot.json");
+journal.entries.push({ idx, version: "6", when: Date.now(), tag, breakpoints: true });
+fs.writeFileSync(out + "/meta/_journal.json", JSON.stringify(journal));
+spawnSync(process.execPath, ["src/db/index.ts"], { env: { ...process.env, DATA_DIR: "data" } });
+`;
+
+test("the app's own start as soon as drizzle-kit's command line lists a rename finds it whole (T5788)", async () => {
+  const dir = await project();
+  rmSync(join(dir, "node_modules/drizzle-kit/api.js"));
+  write(dir, { "node_modules/.bin/drizzle-kit": COMMAND_LINE });
+  chmodSync(join(dir, "node_modules/.bin/drizzle-kit"), 0o755);
+  await change(dir, { name: "string!", contents: "string" }, renamed, asRename);
+  expect(readFileSync(join(dir, "drizzle/0001_renameField.sql"), "utf8")).toContain(
+    "RENAME COLUMN",
+  );
+  expect(publish(dir, "data")).toBe("");
+  expect(sql(databasePath(dir), "SELECT * FROM dishes")).toEqual([
+    { id: 1, name: "Soup", contents: "fish" },
+  ]);
+  expect(existsSync(join(dir, "data/.smithable/migrating"))).toBe(false);
 });
 
 test("an undo whose migration fails leaves the files, the history and the database as they were", async () => {
