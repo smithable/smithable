@@ -34,7 +34,7 @@ export function FakeCheckout({
         <p className="text-sm font-medium uppercase tracking-wide text-muted-foreground">
           {w.paymentFake}
         </p>
-        <h1 className="text-2xl font-semibold">{moneyText(payment.amount, payment.currency)}</h1>
+        <h1 className="text-2xl">{moneyText(payment.amount, payment.currency)}</h1>
         <p>{payment.description}</p>
         <div className="flex flex-wrap gap-2">
           <Button disabled={busy || payment.status !== "pending"} onClick={() => send("paid")}>

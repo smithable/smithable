@@ -118,12 +118,12 @@ export function RecordDocument({
             <p className="text-sm font-semibold">{app.name}</p>
           )}
         </section>
-        <h1 className="text-3xl font-semibold">{title}</h1>
+        <h1 className="text-3xl">{title}</h1>
       </header>
       <div className="flex flex-wrap items-start justify-between gap-6">
         {to && (
           <section>
-            <h2 className="mb-1 text-xs uppercase tracking-wide text-muted-foreground">
+            <h2 className="mb-1 text-xs font-normal uppercase tracking-wide text-muted-foreground">
               {words.to ?? w.document.to}
             </h2>
             <Lines app={app} part={to} />

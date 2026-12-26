@@ -474,7 +474,7 @@ export function Calendar({
         <Button type="button" variant="outline" aria-label={w.next} onClick={() => go("next")}>
           <ChevronRight aria-hidden className="size-4" />
         </Button>
-        <h2 aria-live="polite" className="mx-2 text-lg font-semibold">
+        <h2 aria-live="polite" className="mx-2 text-lg">
           {range.label}
         </h2>
         {lanes && range.view === "week" && (
@@ -708,7 +708,7 @@ export function Calendar({
       >
         {shown ? (
           <>
-            <h2 id="calendar-record" className="text-lg font-semibold">
+            <h2 id="calendar-record" className="text-lg">
               {shown.title}
             </h2>
             {shown.badge && (

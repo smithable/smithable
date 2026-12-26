@@ -3,6 +3,7 @@
 // with Refund where the viewer may; money that came for nothing is refunded here.
 import { useState } from "react";
 import { Button } from "#/components/ui/button";
+import { Card } from "#/components/ui/card";
 import { PageHeader } from "./AppShell";
 import { instantText, moneyText } from "./format";
 import { refusalText } from "./refusal";
@@ -69,39 +70,41 @@ export function PaymentsPage({
         </p>
       )}
       {rows.length ? (
-        <ul data-kit="payments" className="divide-y rounded-lg border bg-card">
-          {rows.map((p) => (
-            <li key={p.id} data-part="payment" className="flex flex-wrap items-center gap-3 p-3">
-              <span className="tabular-nums font-medium">{moneyText(p.amount, p.currency)}</span>
-              <span>{w.paymentStatus(p.status)}</span>
-              <span className="min-w-0 flex-1 truncate">{p.description}</span>
-              <span className="text-sm text-muted-foreground">{instantText(p.at, timeZone)}</span>
-              {p.reference && <span className="text-xs text-muted-foreground">{p.reference}</span>}
-              {p.note && <span className="text-sm text-destructive">{p.note}</span>}
-              {p.refundable && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  onClick={async () => {
-                    if (!confirm(w.refundAsk(moneyText(p.amount, p.currency)))) return;
-                    setBusy(true);
-                    setProblem(undefined);
-                    try {
-                      await refund(p.id);
-                    } catch (error) {
-                      setProblem(refusalText(error, w.tryAgain));
-                    } finally {
-                      setBusy(false);
-                    }
-                  }}
-                >
-                  {w.refund}
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
+        <Card>
+          <ul data-kit="payments" className="divide-y">
+            {rows.map((p) => (
+              <li key={p.id} data-part="payment" className="flex flex-wrap items-center gap-3 p-3">
+                <span className="tabular-nums font-medium">{moneyText(p.amount, p.currency)}</span>
+                <span>{w.paymentStatus(p.status)}</span>
+                <span className="min-w-0 flex-1 truncate">{p.description}</span>
+                <span className="text-sm text-muted-foreground">{instantText(p.at, timeZone)}</span>
+                {p.reference && <span className="text-xs text-muted-foreground">{p.reference}</span>}
+                {p.note && <span className="text-sm text-destructive">{p.note}</span>}
+                {p.refundable && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy}
+                    onClick={async () => {
+                      if (!confirm(w.refundAsk(moneyText(p.amount, p.currency)))) return;
+                      setBusy(true);
+                      setProblem(undefined);
+                      try {
+                        await refund(p.id);
+                      } catch (error) {
+                        setProblem(refusalText(error, w.tryAgain));
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    {w.refund}
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Card>
       ) : (
         <p className="text-muted-foreground">{w.noneYet(w.payments.toLowerCase())}</p>
       )}

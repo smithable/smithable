@@ -17,16 +17,16 @@ export function PayLink({ shown, pay }: { shown: PayLinkShown; pay: () => Promis
     <main className="mx-auto max-w-lg p-5">
       <Card data-kit="pay-link" className="space-y-4 p-card" aria-live="polite">
         {shown.state === "paid" ? (
-          <h1 className="flex items-center gap-2 text-xl font-semibold">
+          <h1 className="flex items-center gap-2 text-xl">
             <CircleCheck aria-hidden className="size-6 text-primary-text" /> {w.paymentPaid(amount)}
           </h1>
         ) : shown.state === "ended" ? (
-          <h1 className="flex items-center gap-2 text-xl font-semibold">
+          <h1 className="flex items-center gap-2 text-xl">
             <CircleX aria-hidden className="size-6 text-destructive" /> {w.payLinkEnded}
           </h1>
         ) : (
           <>
-            <h1 className="text-xl font-semibold">{shown.description}</h1>
+            <h1 className="text-xl">{shown.description}</h1>
             <p className="text-2xl font-semibold tabular-nums">{amount}</p>
             <Button
               onClick={async () => {

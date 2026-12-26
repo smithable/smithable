@@ -115,7 +115,7 @@ export function ImportDialog({
         className="m-auto w-full max-w-2xl bg-transparent p-0 backdrop:bg-black/50"
       >
         <Card className="space-y-4 rounded-xl p-card text-left">
-          <h2 className="text-lg font-semibold">{w.importTitle(tx(ui.pluralLabel))}</h2>
+          <h2 className="text-lg">{w.importTitle(tx(ui.pluralLabel))}</h2>
           {!done && (
             <div className="space-y-1">
               <input

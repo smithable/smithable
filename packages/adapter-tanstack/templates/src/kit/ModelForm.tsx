@@ -777,7 +777,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
               aria-labelledby={`${formId}tell`}
               className="m-auto w-[calc(100%-2.5rem)] max-w-md rounded-lg border bg-card p-card text-card-foreground backdrop:bg-black/50"
             >
-              <h2 id={`${formId}tell`} className="text-lg font-semibold">
+              <h2 id={`${formId}tell`} className="text-lg">
                 {initial ? w.saveTheChange : w.saveAnyway}
               </h2>
               <ul className="mt-2 space-y-1">
@@ -873,7 +873,7 @@ function LeaveDialog({ onStay, onLeave }: { onStay: () => void; onLeave: () => v
       }}
       className="m-auto w-[calc(100%-2.5rem)] max-w-md rounded-xl border bg-card p-card text-card-foreground backdrop:bg-black/50"
     >
-      <h2 id={title} className="text-lg font-semibold">
+      <h2 id={title} className="text-lg">
         {w.leaveWithoutSaving}
       </h2>
       <p className="mt-2 text-muted-foreground">{w.editsWillBeLost}</p>

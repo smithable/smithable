@@ -2214,7 +2214,7 @@ function FeaturesView({
                 </AiMarked>
               )}
               {item.title && (
-                <h3 className="text-lg font-semibold" {...mark(texts, `items.${i}.title`)}>
+                <h3 className="text-lg" {...mark(texts, `items.${i}.title`)}>
                   {item.title}
                 </h3>
               )}
@@ -2446,7 +2446,7 @@ function RecordCardsView({
               )}
             >
               <div className="min-w-0">
-                <h3 className="text-lg font-semibold">{heading(card)}</h3>
+                <h3 className="text-lg">{heading(card)}</h3>
                 {lineOf(card)}
                 {card.text && (
                   <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{card.text}</p>
@@ -2480,7 +2480,7 @@ function RecordCardsView({
                 "aspect-[3/2] w-28 shrink-0 rounded-[var(--picture-radius,var(--radius-md))] border-(length:--picture-frame) object-cover sm:w-40",
               )}
               <div className="flex flex-1 flex-col gap-1">
-                <h3 className="text-lg font-semibold">{heading(card)}</h3>
+                <h3 className="text-lg">{heading(card)}</h3>
                 {lineOf(card)}
                 {details(card)}
               </div>
@@ -2517,7 +2517,7 @@ function RecordCardsView({
               >
                 {picture(card, "aspect-[3/2] w-full object-cover", Boolean(card.href))}
                 <div className="flex flex-1 flex-col gap-2 p-card">
-                  <h3 className="text-lg font-semibold">{heading(card)}</h3>
+                  <h3 className="text-lg">{heading(card)}</h3>
                   {lineOf(card)}
                   {details(card)}
                 </div>
@@ -2583,7 +2583,7 @@ function PricingView({
                 forward(plan.name) && "border-primary ring-2 ring-primary",
               )}
             >
-              <h3 className="text-lg font-semibold" {...mark(texts, `items.${i}.name`)}>
+              <h3 className="text-lg" {...mark(texts, `items.${i}.name`)}>
                 {plan.name}
               </h3>
               {plan.price && (
@@ -3115,7 +3115,7 @@ function GalleryView({
                     loading="lazy"
                     {...mediaSize(aspect)}
                     className={cn(
-                      "aspect-[3/2] w-full object-cover motion-safe:transition-transform motion-safe:hover:scale-105",
+                      "aspect-[3/2] w-full object-cover motion-safe:transition-transform motion-safe:duration-(--motion-slow) motion-safe:hover:scale-(--picture-grow)",
                       mediaClasses({ fit, aspect, focal }),
                     )}
                   />
