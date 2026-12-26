@@ -24,8 +24,9 @@ models:
       email: email
       wanted: datetime                         # empty means as soon as possible
       note: text
-      status: new | accepted | ready | collected | declined
-      reason: text
+      # The app's own: set by the actions below.
+      status: { type: new | accepted | ready | collected | declined, default: new, by: app }
+      reason: { type: text, by: app }          # asked for when an order is declined
       lines: OrderLine[]
       total: { type: money, formula: SUM(lines.amount) }
   OrderLine:

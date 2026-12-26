@@ -49,6 +49,28 @@ describe("the examples", () => {
     expect(auth.auth).toMatchSnapshot();
   });
 
+  test("every example's roles can be given, and the stages of its records are the app's", () => {
+    const names = Object.keys(examples)
+      .filter((path) => path.endsWith("/smithable.auth.yml"))
+      .map((path) => path.split("/").at(-2) as string);
+    expect(names.length).toBeGreaterThan(10);
+    const file = (name: string, part: string) =>
+      examples[`../../../examples/${name}/smithable${part}.yml`] as string;
+    const told = names.flatMap((name) =>
+      load(file(name, ""), file(name, ".auth"))
+        .auth.diagnostics.filter(
+          (d) => d.code === "role-never-given" || d.code === "public-create-stage",
+        )
+        .map((d) => `${name}: ${d.message}`),
+    );
+    expect(told).toEqual([]);
+    // Declining a kiosk order still asks for the reason, which no form does.
+    const decline = load(file("kiosk", ""), file("kiosk", ".auth")).ir?.actions.find(
+      (x) => x.name === "decline",
+    ) as StandardActionIR;
+    expect(decline.set).toContainEqual({ field: "reason", asked: true });
+  });
+
   test("CRM: sales edit anyone's customers and orders, delete their own, and only admins merge", () => {
     const { ir, auth } = load(
       examples["../../../examples/crm/smithable.yml"] as string,
