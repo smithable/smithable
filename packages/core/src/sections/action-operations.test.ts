@@ -3,13 +3,16 @@ import { applyOperation, applyOperations, findOperation, parseOperationArgs } fr
 import { validateSpec } from "../spec.js";
 
 const raw = (files: Record<string, unknown>) => Object.values(files)[0] as string;
+// The CRM without its saved query, timer and mail: these tests add their own.
 const spec = raw(
   import.meta.glob("../../../../examples/crm/smithable.yml", {
     query: "?raw",
     import: "default",
     eager: true,
   }),
-);
+)
+  .replace(/^queries:\n[\s\S]*?(?=^pages:)/m, "")
+  .replace(/^ {6}quiet: .*\n/m, "");
 const auth = raw(
   import.meta.glob("../../../../examples/crm/smithable.auth.yml", {
     query: "?raw",

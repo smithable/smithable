@@ -16,7 +16,9 @@ models:
       body: text                                      # the first mail's text
       attachments: files
       messages: Message[]
+      fromCustomer: { type: int, formula: 'COUNTIF(messages.sender, "customer")' }
   Message:
+    thread: { body: content, author: agent, side: { field: sender, ours: agent } }
     fields:
       content: text!
       sender: agent | customer                        # the reply box writes as an agent
