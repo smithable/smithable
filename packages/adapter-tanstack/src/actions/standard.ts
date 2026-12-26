@@ -6,6 +6,7 @@ import {
   type FieldIR,
   kebab,
   type ModelIR,
+  notCopied,
   placeholdersOf,
   type SpecIR,
   type StandardActionIR,
@@ -579,18 +580,10 @@ ${entries.map((e) => `      ${e}`).join("\n")}
 /** A reference's key in a record, e.g. incidentId. */
 const dataKeyOf = (reference: string) => `${reference}Id`;
 
-/** What a copy carries over: stored fields, not computed, unique, counting up, pictures or lists (§8). */
+/** The keys of what a copy carries over (§8): every field but those core says it starts without. */
 function copied(model: ModelIR, except: string[] = []): string[] {
   return model.fields
-    .filter(
-      (f) =>
-        !f.formula &&
-        !f.unique &&
-        !f.sequence &&
-        !(f.type.kind === "scalar" && (f.type.name === "picture" || f.type.name === "pictures")) &&
-        !(f.type.kind === "relation" && f.type.many) &&
-        !except.includes(f.name),
-    )
+    .filter((f) => !notCopied(f) && !except.includes(f.name))
     .map((f) => (f.type.kind === "relation" ? `${f.name}Id` : f.name));
 }
 

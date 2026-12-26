@@ -16597,8 +16597,8 @@ describe("Appointment takes its barber's time", () => {
     const barberId = insertBarber(viewer.id).id;
     const { startsAt } = await appointmentData.create(viewer, { ...appointmentValues(viewer.id), barberId });
     const hours = (n: number) => new Date(startsAt.getTime() + n * 3_600_000);
-    expect(appointmentData.bookedUnder(barberId, hours(-1), hours(1))).toBe(1);
-    expect(appointmentData.bookedUnder(barberId, hours(1), hours(2))).toBe(0);
+    expect(appointmentData.bookedUnder(viewer, barberId, hours(-1), hours(1))).toBe(1);
+    expect(appointmentData.bookedUnder(viewer, barberId, hours(1), hours(2))).toBe(0);
   });
 });
 
@@ -17510,8 +17510,9 @@ export const appointmentData = {
     return { date: input.date, times: [] };
   },
 
-  /** How many bookings of a barber lie in a time away, for its form to say before it is saved. */
-  bookedUnder(resource: number, from: Date, until: Date): number {
+  /** How many bookings of a barber lie in a time away, for its form to say before it is saved: none of one the viewer may not read. */
+  bookedUnder(viewer: Viewer | null, resource: number, from: Date, until: Date): number {
+    if (!barberData.canRead(viewer, resource)) return 0;
     // A booking lasts a day at most, so one from the day before may still reach into it.
     return takenOf(db, resource, new Date(from.getTime() - 86_400_000), until).filter((t) => !t.away && t.until > from.getTime()).length;
   },
@@ -20592,7 +20593,7 @@ export const timeOffBooked = createServerFn()
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!allows(timeOffAccess.create, viewer) && !allows(timeOffAccess.write, viewer)) return 0;
-    return appointmentData.bookedUnder(data.resource, data.from, data.until);
+    return appointmentData.bookedUnder(viewer, data.resource, data.from, data.until);
   });
 
 export const timeOffUi: RecordUi<TimeOffRow> = {
@@ -24339,7 +24340,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/db/index.ts": "5d7dbd46 kit",
   "src/db/schema.ts": "f39ae818 generated",
   "src/db/seed.ts": "aeda6345 generated",
-  "src/generated/access.test.ts": "5ddce13b generated",
+  "src/generated/access.test.ts": "de811753 generated",
   "src/generated/actions/cancel.server.ts": "84050df5 generated",
   "src/generated/actions/cancel.ts": "8d8449b3 generated",
   "src/generated/actions/confirm.server.ts": "ed86a3c1 generated",
@@ -24350,7 +24351,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/appointment.import.server.ts": "1abcc278 generated",
   "src/generated/appointment.import.ts": "f0eeac85 generated",
   "src/generated/appointment.schema.ts": "bf958be1 generated",
-  "src/generated/appointment.server.ts": "d0fd5740 generated",
+  "src/generated/appointment.server.ts": "74d47058 generated",
   "src/generated/appointment.ts": "93faaeb5 generated",
   "src/generated/barber.import.server.ts": "81979e64 generated",
   "src/generated/barber.import.ts": "01285ddc generated",
@@ -24375,7 +24376,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/time-off.import.ts": "48ac1dd9 generated",
   "src/generated/time-off.schema.ts": "3c90c7ca generated",
   "src/generated/time-off.server.ts": "83f6a193 generated",
-  "src/generated/time-off.ts": "1d21d63d generated",
+  "src/generated/time-off.ts": "cab5666b generated",
   "src/generated/uploads.ts": "c804f71f generated",
   "src/generated/use/appointment.server.ts": "856f8a55 generated",
   "src/generated/use/barber.server.ts": "f68436c8 generated",
@@ -70680,7 +70681,6 @@ import { app } from "#/generated/app";
 import { formatValue } from "#/kit/format";
 import type { RecordFieldUi } from "#/kit/model";
 import { invoiceUi } from "#/generated/invoice";
-import { clientUi } from "#/generated/client";
 import { clientData } from "#/generated/client.server";
 
 type Row = NonNullable<Awaited<ReturnType<typeof invoiceData.get>>>;
@@ -74268,9 +74268,6 @@ type Found = { id: number } & Record<string, unknown>;
 type Value = string | number | boolean | null | Date | Value[] | { [key: string]: Value };
 type Picked = { id: number } & { [key: string]: Value };
 
-const READ = { refused: "read" as const };
-const SETTINGS = { refused: "settings" as const };
-
 /** The named fields of a part, and nothing else. */
 function pick(row: Found, keys: string[]): Picked {
   return { id: row.id, ...Object.fromEntries(keys.map((k) => [k, (row[k] ?? null) as Value])) };
@@ -74289,7 +74286,7 @@ export function readInvoiceDocument(q: Pick<typeof db, "query">, viewer: Viewer 
   // Who it is for, by their own read rule.
   const toId = record.clientId;
   const to: Found | null = toId == null ? null : clientData.getIn(q, viewer, Number(toId));
-  if (toId != null && !to) return READ;
+  if (toId != null && !to) return { refused: "read" as const };
   // Each live line by its own read rule: one the person may not read refuses the document.
   const listed = q.query.invoices
     .findFirst({
@@ -74301,7 +74298,7 @@ export function readInvoiceDocument(q: Pick<typeof db, "query">, viewer: Viewer 
   const lines: Found[] = [];
   for (const line of listed?.lines ?? []) {
     const read = invoiceLineData.getIn(q, viewer, line.id);
-    if (!read) return READ;
+    if (!read) return { refused: "read" as const };
     lines.push(read);
   }
   // Who it is from: the business details on the settings page.
@@ -74322,17 +74319,17 @@ export function readInvoiceDocument(q: Pick<typeof db, "query">, viewer: Viewer 
               orderBy: (t, { asc }) => [asc(t.id)],
             })
             .sync();
-    if (!theirs) return SETTINGS;
+    if (!theirs) return { refused: "settings" as const };
     from = businessProfileData.getIn(q, viewer, theirs.id);
-    if (!from) return READ;
+    if (!from) return { refused: "read" as const };
   } else {
     try {
       from = businessProfileData.firstIn(q, viewer);
     } catch (error) {
-      if (error instanceof AccessDenied) return READ;
+      if (error instanceof AccessDenied) return { refused: "read" as const };
       throw error;
     }
-    if (!from) return SETTINGS;
+    if (!from) return { refused: "settings" as const };
   }
   const label = missing(record, [["netTotal", "Net total"], ["vatTotal", "Vat total"], ["total", "Total"]]) ?? lines.map((line) => missing(line, [["amount", "Amount"], ["vatAmount", "Vat amount"]])).find(Boolean);
   if (label) return { refused: "missing" as const, label };
@@ -80338,7 +80335,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/actions/mark-paid.ts": "9047ea54 generated",
   "src/generated/actions/mark-sent.server.ts": "f650d11f generated",
   "src/generated/actions/mark-sent.ts": "ca912866 generated",
-  "src/generated/actions/send-invoice.server.ts": "584dd369 generated",
+  "src/generated/actions/send-invoice.server.ts": "d5dcab9b generated",
   "src/generated/actions/send-invoice.ts": "2efd6b21 generated",
   "src/generated/activity.server.ts": "22c86b16 generated",
   "src/generated/app.ts": "74f19a10 generated",
@@ -80360,7 +80357,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/invoice-line.schema.ts": "a1a621b7 generated",
   "src/generated/invoice-line.server.ts": "1d2feac8 generated",
   "src/generated/invoice-line.ts": "0a5d8b73 generated",
-  "src/generated/invoice.document.server.ts": "8b530637 generated",
+  "src/generated/invoice.document.server.ts": "20f0578f generated",
   "src/generated/invoice.formulas.ts": "ac175676 generated",
   "src/generated/invoice.import.server.ts": "6b9f8ed3 generated",
   "src/generated/invoice.import.ts": "972b2177 generated",
@@ -139570,8 +139567,8 @@ describe("Message", () => {
 describe("the assignToMe action", () => {
   test("admin", async () => {
     const viewer = signedIn("admin");
-    const others = insertSupportCase(stranger.id, {"assignee":"not ME()"});
-    const own = insertSupportCase(viewer.id, {"assignee":"not ME()"});
+    const others = insertSupportCase(stranger.id, { "assigneeId": stranger.id });
+    const own = insertSupportCase(viewer.id, { "assigneeId": stranger.id });
     expect({
       others: await can(() => runAssignToMe(viewer, others.id)),
       own: await can(() => runAssignToMe(viewer, own.id)),
@@ -139580,8 +139577,8 @@ describe("the assignToMe action", () => {
 
   test("agent", async () => {
     const viewer = signedIn("agent");
-    const others = insertSupportCase(stranger.id, {"assignee":"not ME()"});
-    const own = insertSupportCase(viewer.id, {"assignee":"not ME()"});
+    const others = insertSupportCase(stranger.id, { "assigneeId": stranger.id });
+    const own = insertSupportCase(viewer.id, { "assigneeId": stranger.id });
     expect({
       others: await can(() => runAssignToMe(viewer, others.id)),
       own: await can(() => runAssignToMe(viewer, own.id)),
@@ -139590,7 +139587,7 @@ describe("the assignToMe action", () => {
 
   test("a visitor who has not signed in", async () => {
     const viewer = null;
-    const others = insertSupportCase(stranger.id, {"assignee":"not ME()"});
+    const others = insertSupportCase(stranger.id, { "assigneeId": stranger.id });
     const othersBefore = JSON.stringify(db.select().from(schema.supportCases).where(eq(schema.supportCases.id, others.id)).get());
     expect({
       others: await can(() => runAssignToMe(viewer, others.id)),
@@ -147705,7 +147702,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/db/index.ts": "5d7dbd46 kit",
   "src/db/schema.ts": "f7e7e706 generated",
   "src/db/seed.ts": "59920618 generated",
-  "src/generated/access.test.ts": "2aada3aa generated",
+  "src/generated/access.test.ts": "c9ec934e generated",
   "src/generated/actions/assign-to-me.server.ts": "53216508 generated",
   "src/generated/actions/assign-to-me.ts": "7f1c30db generated",
   "src/generated/actions/assign-to.server.ts": "ca4374d0 generated",
@@ -147929,7 +147926,7 @@ Sign-up is closed (see \`selfSignUp\` under \`signIn\` in \`smithable.auth.yml\`
 
 Hooks (\`src/custom/hooks.ts\`) and custom code send mail with \`sendMail\` from \`src/kit/mail.ts\`. It reads SMTP settings from the environment: \`SMTP_URL\` (\`smtp://user:password@host:587\`, or \`smtps://\` for TLS from the start) or \`SMTP_HOST\`, \`SMTP_PORT\`, \`SMTP_USER\` and \`SMTP_PASSWORD\`, plus \`MAIL_FROM\` (the sender). Any provider works; give its SPF, DKIM and DMARC records to the sender's domain so the mail arrives. Without settings nothing is sent: mails are written to \`data/mail/outbox\` as \`.eml\` files, which is what development and tests look at. \`MAIL_MODE=outbox\` keeps them there with settings too; started with \`MAIL_MODE\` (\`outbox\`, \`testers\` where the mail server lets only testers through, or \`all\`), the app says on Import what happens to the addresses in a file.
 
-Payments are made on the payment provider's own page (\`payments: { provider: … }\` in \`smithable.context.yml\`). Its keys are settings, never in a file of the project: \`PAYMENTS_SECRET_KEY\`, \`PAYMENTS_WEBHOOK_SECRET\` (where the provider signs its calls with a secret of its own) and \`PAYMENTS_PUBLIC_KEY\` (where it has one). The provider calls the app at \`/incoming/payments-<provider>\`, and sends the payer back to the app's own address (\`BETTER_AUTH_URL\`). With Stripe, add that address as a webhook endpoint with the events \`checkout.session.completed\`, \`checkout.session.async_payment_succeeded\`, \`checkout.session.async_payment_failed\`, \`checkout.session.expired\`, \`charge.refunded\`, \`refund.updated\`, \`refund.failed\` and \`charge.dispute.created\`, and set its signing secret (\`whsec_…\`) as \`PAYMENTS_WEBHOOK_SECRET\`. With Mollie, nothing is to set there: each payment names the address itself, which must be reachable on the internet (https). \`PAYMENTS_HOLD_MINUTES\` (30 unless set) is how long a place paid to be made waits for its payment. In development the fake provider stands in, with a page of the app's own and no money; outside development it runs only with \`PAYMENTS_FAKE=on\` (a preview, where it also stands in for Stripe or Mollie while their keys are not set), never in a release that takes real payments.
+Payments are made on the payment provider's own page (\`payments: { provider: … }\` in \`smithable.context.yml\`). Its keys are settings, never in a file of the project: \`PAYMENTS_SECRET_KEY\` and \`PAYMENTS_WEBHOOK_SECRET\` (where the provider signs its calls with a secret of its own). The provider calls the app at \`/incoming/payments-<provider>\`, and sends the payer back to the app's own address (\`BETTER_AUTH_URL\`). With Stripe, add that address as a webhook endpoint with the events \`checkout.session.completed\`, \`checkout.session.async_payment_succeeded\`, \`checkout.session.async_payment_failed\`, \`checkout.session.expired\`, \`charge.refunded\`, \`refund.updated\`, \`refund.failed\` and \`charge.dispute.created\`, and set its signing secret (\`whsec_…\`) as \`PAYMENTS_WEBHOOK_SECRET\`. With Mollie, nothing is to set there: each payment names the address itself, which must be reachable on the internet (https). \`PAYMENTS_HOLD_MINUTES\` (30 unless set) is how long a place paid to be made waits for its payment. In development the fake provider stands in, with a page of the app's own and no money; outside development it runs only with \`PAYMENTS_FAKE=on\` (a preview, where it also stands in for Stripe or Mollie while their keys are not set), never in a release that takes real payments.
 
 ## Limits
 
@@ -151506,8 +151503,8 @@ describe("Appointment takes its bench's time", () => {
     const benchId = insertBench(viewer.id).id;
     const { startsAt } = await appointmentData.create(viewer, { ...appointmentValues(viewer.id), benchId });
     const hours = (n: number) => new Date(startsAt.getTime() + n * 3_600_000);
-    expect(appointmentData.bookedUnder(benchId, hours(-1), hours(1))).toBe(1);
-    expect(appointmentData.bookedUnder(benchId, hours(1), hours(2))).toBe(0);
+    expect(appointmentData.bookedUnder(viewer, benchId, hours(-1), hours(1))).toBe(1);
+    expect(appointmentData.bookedUnder(viewer, benchId, hours(1), hours(2))).toBe(0);
   });
 });
 "
@@ -155185,8 +155182,9 @@ export const appointmentData = {
     return { date: input.date, times: [] };
   },
 
-  /** How many bookings of a bench lie in a time away, for its form to say before it is saved. */
-  bookedUnder(resource: number, from: Date, until: Date): number {
+  /** How many bookings of a bench lie in a time away, for its form to say before it is saved: none of one the viewer may not read. */
+  bookedUnder(viewer: Viewer | null, resource: number, from: Date, until: Date): number {
+    if (!benchData.canRead(viewer, resource)) return 0;
     // A booking lasts a day at most, so one from the day before may still reach into it.
     return takenOf(db, resource, new Date(from.getTime() - 86_400_000), until).filter((t) => !t.away && t.until > from.getTime()).length;
   },
@@ -159143,7 +159141,7 @@ export const benchMaintenanceBooked = createServerFn()
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!allows(benchMaintenanceAccess.create, viewer) && !allows(benchMaintenanceAccess.write, viewer)) return 0;
-    return appointmentData.bookedUnder(data.resource, data.from, data.until);
+    return appointmentData.bookedUnder(viewer, data.resource, data.from, data.until);
   });
 
 export const benchMaintenanceUi: RecordUi<BenchMaintenanceRow> = {
@@ -165408,8 +165406,6 @@ type Found = { id: number } & Record<string, unknown>;
 type Value = string | number | boolean | null | Date | Value[] | { [key: string]: Value };
 type Picked = { id: number } & { [key: string]: Value };
 
-const READ = { refused: "read" as const };
-
 /** The named fields of a part, and nothing else. */
 function pick(row: Found, keys: string[]): Picked {
   return { id: row.id, ...Object.fromEntries(keys.map((k) => [k, (row[k] ?? null) as Value])) };
@@ -165436,7 +165432,7 @@ export function readKitOrderDocument(q: Pick<typeof db, "query">, viewer: Viewer
   const lines: Found[] = [];
   for (const line of listed?.lines ?? []) {
     const read = kitLineData.getIn(q, viewer, line.id);
-    if (!read) return READ;
+    if (!read) return { refused: "read" as const };
     lines.push(read);
   }
   const label = missing(record, [["total", "Total"]]) ?? lines.map((line) => missing(line, [["total", "Total"]])).find(Boolean);
@@ -169477,7 +169473,6 @@ type Found = { id: number } & Record<string, unknown>;
 /** A value as the reader gives it: what a field holds, a referenced record, a list. */
 type Value = string | number | boolean | null | Date | Value[] | { [key: string]: Value };
 type Picked = { id: number } & { [key: string]: Value };
-
 
 /** The named fields of a part, and nothing else. */
 function pick(row: Found, keys: string[]): Picked {
@@ -189269,7 +189264,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "LICENSES/hallmark-MIT.txt": "26d1de6b kit",
   "LICENSES/shadcn-ui.txt": "38dd653a kit",
   "LICENSES/tweakcn-Apache-2.0.txt": "dc4aedc0 kit",
-  "README.md": "b168a5e6 generated",
+  "README.md": "30a5e5c4 generated",
   "drizzle.config.ts": "0987fb48 kit",
   "package.json": "c146f6ae generated",
   "playwright.config.ts": "5ffef2a7 kit",
@@ -189288,7 +189283,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/db/index.ts": "5d7dbd46 kit",
   "src/db/schema.ts": "ec52ce98 generated",
   "src/db/seed.ts": "b9098af1 generated",
-  "src/generated/access.test.ts": "45fa9576 generated",
+  "src/generated/access.test.ts": "930e1d3a generated",
   "src/generated/actions/answered.server.ts": "dbbce8c1 generated",
   "src/generated/actions/answered.ts": "b5d24732 generated",
   "src/generated/actions/begin-repair.server.ts": "6094aa94 generated",
@@ -189308,14 +189303,14 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/appointment.import.ts": "f0eeac85 generated",
   "src/generated/appointment.name.ts": "c4618f7a generated",
   "src/generated/appointment.schema.ts": "8064c91e generated",
-  "src/generated/appointment.server.ts": "2f0bf745 generated",
+  "src/generated/appointment.server.ts": "6f3ed5b5 generated",
   "src/generated/appointment.ts": "c15a5441 generated",
   "src/generated/ask.server.ts": "7733cb3f generated",
   "src/generated/bench-maintenance.import.server.ts": "45142018 generated",
   "src/generated/bench-maintenance.import.ts": "50d7fa84 generated",
   "src/generated/bench-maintenance.schema.ts": "a44415b1 generated",
   "src/generated/bench-maintenance.server.ts": "b0e46591 generated",
-  "src/generated/bench-maintenance.ts": "61f04820 generated",
+  "src/generated/bench-maintenance.ts": "50fc4bce generated",
   "src/generated/bench.import.server.ts": "9b4f9da3 generated",
   "src/generated/bench.import.ts": "d8e94cd2 generated",
   "src/generated/bench.schema.ts": "11632ca7 generated",
@@ -189349,7 +189344,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/kit-line.schema.ts": "16bd5dd1 generated",
   "src/generated/kit-line.server.ts": "f05fbf47 generated",
   "src/generated/kit-line.ts": "7844359e generated",
-  "src/generated/kit-order.document.server.ts": "78223889 generated",
+  "src/generated/kit-order.document.server.ts": "9db54b3a generated",
   "src/generated/kit-order.formulas.ts": "faad7a2a generated",
   "src/generated/kit-order.import.server.ts": "7938bd37 generated",
   "src/generated/kit-order.import.ts": "e4ef0d37 generated",
@@ -189382,7 +189377,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/repair-update.schema.ts": "187a6312 generated",
   "src/generated/repair-update.server.ts": "87b3a2bf generated",
   "src/generated/repair-update.ts": "c8f6663e generated",
-  "src/generated/repair.document.server.ts": "0586d523 generated",
+  "src/generated/repair.document.server.ts": "ee21183b generated",
   "src/generated/repair.formulas.ts": "49bbd193 generated",
   "src/generated/repair.import.server.ts": "ea5dbcc4 generated",
   "src/generated/repair.import.ts": "919aeb91 generated",

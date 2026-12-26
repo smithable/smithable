@@ -24,7 +24,7 @@ Add your own as themes/<name>.yml: see docs/spec/v0.1.md, Themes.
 
 ## 2. Write the file
 
-A theme needs three colors per mode: the background, the text on it and the primary color for buttons and links. Smithable derives the other twenty-five (cards, borders, muted text, the charts) from those. Everything else has a default, so a theme names only what it changes. This one is for a harbour's boat trips, with serif headings in capitals over a plain sans:
+A theme needs three colors per mode: the background, the text on it and the primary color for buttons and links. Smithable derives the other twenty-five (cards, borders, muted text, the charts) from those. Everything else has a default, so a theme names only what it changes. This one is for a harbour's boat trips, with serif headings in capitals over a plain sans. Save it as `harbour.yml` beside the project's folder, not in it: a new file in the project is an edit of yours, and an operation waits until those are committed.
 
 ```yaml
 # harbour.yml
@@ -53,17 +53,18 @@ The fields and their values are in the spec reference's [Themes](../spec/v0.1.md
 ## 3. Add it
 
 ```console
-$ smithable op addTheme harbour --text @harbour.yml --use
+$ smithable op addTheme harbour --text @../harbour.yml --use
 The theme is refused:
-  themes/harbour.yml:6:11  error  Headings in capitals need normal or wide tracking: tight capitals run together.
+  themes/harbour.yml:7:11  error  Headings in capitals need normal or wide tracking: tight capitals run together.
 ```
 
 A theme is checked before it is added, as the built-in ones are. With `tracking: wide` it goes in:
 
 ```console
-$ smithable op addTheme harbour --text @harbour.yml --use
-Generated 182 files (1 changed, 0 removed).
+$ smithable op addTheme harbour --text @../harbour.yml --use
+Generated 282 files (5 changed, 0 removed).
 Add theme harbour and use it. Undo with: smithable undo
+Not checked: your own code, dependency setup, type check, tests, browser flow. Run smithable verify --depth tests.
 ```
 
 The file is now `themes/harbour.yml` in the project, `smithable.ux.yml` says `theme: { preset: harbour }`, and `smithable themes` lists it under the built-in ones as `themes/`. Without `--use`, the theme is only added, and `smithable op setTheme --preset harbour` uses it later.

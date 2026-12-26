@@ -4245,6 +4245,13 @@ try {
       await preview
         .locator("body")
         .evaluate(() => sessionStorage.removeItem("smithable:signed-out"));
+      // Signed in again before the next change: a sign-in after its snapshot is a record its undo
+      // would drop, and that undo is refused until confirmed. A page that needs sign-in shows it.
+      // The customers page is titled Clients by now.
+      await openPreview("/customers");
+      await preview
+        .getByRole("heading", { name: "Clients", level: 1 })
+        .waitFor({ timeout: 120000 * P });
       await openPreview("/");
     },
   );

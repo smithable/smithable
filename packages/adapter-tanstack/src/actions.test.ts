@@ -552,3 +552,36 @@ test("a copy has what it names of the fields the app fills, and starts the other
   expect(copy("{}")).not.toContain("taskSettable");
   expect(copy("{ status: done }", "")).toMatch(/taskSchema\.parse\(\{\s*title: row\.title, doneAt/);
 });
+
+test("a copy starts without every kind of uploaded file, and so do its lists' records", () => {
+  const { ir, diagnostics } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Jobs }
+models:
+  Job:
+    fields: { title: string!, cover: picture, photos: pictures, drawing: file, papers: files, memo: sound, parts: "Part[]" }
+  Part:
+    fields: { job: Job!, name: string!, picture: picture, sheet: file, sheets: files, note: sound }
+actions:
+  again: { on: Job, copy: {}, with: [parts] }
+pages:
+  jobs: { crud: Job, actions: [again] }
+`,
+  });
+  expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const { auth } = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\n",
+    },
+    ir as SpecIR,
+  );
+  const code = generateApp(ir as SpecIR, {
+    smithableVersion: "0.0.0",
+    auth: auth as AuthIR,
+    content: emptyContent(),
+  }).find((f) => f.path === "src/generated/actions/again.server.ts")?.content;
+  expect(code).toMatch(/jobSchema\.parse\(\{\s*title: row\.title,\s*\}\)/);
+  expect(code).toMatch(/partSchema\.parse\(\{ name: item\.name, jobId: 0 \}\)/);
+});

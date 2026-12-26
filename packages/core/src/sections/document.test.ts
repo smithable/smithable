@@ -89,7 +89,7 @@ test("a worked-out field is refused when what it is worked out from could not be
     .split("        formula: ROUND(quantity * unitPrice, 2)\n")
     .join(`        formula: IF(cardNumber = "", quantity * unitPrice, 0)\n`);
   expect(messages("    document: { show: [number], totals: [total] }\n", text)).toContain(
-    "Invoice.total is worked out from InvoiceLine.cardNumber, which looks like a card number, a password or an identity number, so it cannot be on a document.",
+    "Invoice.total is worked out from InvoiceLine.cardNumber, which looks like a payment card's number, security code or expiry, so it cannot be on a document.",
   );
 });
 

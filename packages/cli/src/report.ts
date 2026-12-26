@@ -52,7 +52,8 @@ export function traceIdOf(header: string | string[] | undefined): string | undef
 
 /**
  * Remembers what just failed, for a report. An import's problems are about its file (and quote
- * its values): they are not kept.
+ * its values): they are not kept. Nor is anything written where the project no longer is: its
+ * folder was moved meanwhile, and what is there is at most a shell its dev server made again.
  */
 export function recordFailure(
   dir: string,
@@ -69,7 +70,8 @@ export function recordFailure(
     error: output.trim().split("\n").slice(-40).join("\n"),
     ...(trace ? { trace } : {}),
   };
-  writeTreeFile(join(dir, FAILURE), `${JSON.stringify(failure, null, 2)}\n`);
+  if (existsSync(join(dir, "smithable.yml")))
+    writeTreeFile(join(dir, FAILURE), `${JSON.stringify(failure, null, 2)}\n`);
   void sendFailure(failure);
 }
 
