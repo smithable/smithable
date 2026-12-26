@@ -169,6 +169,11 @@ export function listParts(
   const presentation = within ? undefined : ux.pages[page.id];
   const columns = presentation?.columns?.map((name) => keyOf(model, name));
   const key = (name: string) => keyOf(model, name);
+  const phone = presentation?.phone;
+  const phoneProps = phone && {
+    ...(phone.fields && { fields: phone.fields.map(key) }),
+    ...(phone.mark && { mark: phone.mark }),
+  };
   const below = Object.entries(presentation?.below ?? {}).map(([c, f]) => [key(c), key(f)]);
   // The list's order until someone sorts it, and cards instead of a table on wide screens. A list
   // with a reading view shows its rows as they come: the order is the server's, for both.
@@ -615,7 +620,7 @@ ${
     : ""
 }      <ModelTable
         ui={${n.ui}}${totalled ? `\n        totals={totals && { count: totals.count, sums: Object.fromEntries(Object.entries(totals.sums).filter(([key]) => ${literal(own)}.includes(key))) }}` : ""}${within ? "" : `\n        page=${attr(page.id)}\n        ${scrolling ? "more={{ total, load: loadMore }}" : `paging={{ page: at, size, total, to: (next) => navigate({ to: ${JSON.stringify(page.route)}, search: (prev) => ({ ...prev, page: next > 1 ? next : undefined${read ? ", _read: undefined" : ""} }) }) }}`}`}${columns ? `\n        columns={${literal(columns)}}` : ""}${below.length ? `\n        below={${literal(Object.fromEntries(below))}}` : ""}
-        app={app}${
+        app={app}${phoneProps ? `\n        phone={${literal(phoneProps)}}` : ""}${
           within || capped || owned || page.export === false || cards
             ? ""
             : `

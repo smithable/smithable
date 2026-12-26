@@ -575,6 +575,16 @@ const ux: Companion = {
         if (next.length) editor.set(path, next);
         else editor.removeAndPrune(path, 0);
       }
+      // An empty phone field list still means the title alone.
+      const phone = ["pages", page.id, "table", "phone", "fields"];
+      const phoneFields = editor.get(phone) as string[] | undefined;
+      if (phoneFields?.includes(from))
+        editor.set(
+          phone,
+          to
+            ? phoneFields.map((f) => (f === from ? to : f))
+            : phoneFields.filter((f) => f !== from),
+        );
       // How a filter on it is picked follows it too, and goes with it.
       const pick = ["pages", page.id, "filters", "pick", from];
       if (editor.has(pick)) {

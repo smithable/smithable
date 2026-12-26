@@ -310,7 +310,7 @@ describe("ux operations", () => {
 
 test("renaming or removing a field updates the search, table columns and form order that name it", () => {
   const ux =
-    "smithableUx: 0.1\npages:\n  customers:\n    table: { columns: [name, email] }\n    form: { fieldOrder: [email, name] }\n";
+    "smithableUx: 0.1\npages:\n  customers:\n    table: { columns: [name, email], phone: { fields: [email] } }\n    form: { fieldOrder: [email, name] }\n";
   const renamed = applyOperation({ spec: crm, ux }, "renameField", {
     model: "Customer",
     from: "email",
@@ -319,6 +319,7 @@ test("renaming or removing a field updates the search, table columns and form or
   if (!renamed.ok) throw new Error(renamed.message);
   expect(renamed.files.spec).toContain("    search: [name, mail]\n");
   expect(renamed.files.ux).toContain("columns: [name, mail]");
+  expect(renamed.files.ux).toContain("phone: { fields: [mail] }");
   expect(renamed.files.ux).toContain("fieldOrder: [mail, name]");
   const removed = applyOperation({ spec: crm, ux }, "removeField", {
     model: "Customer",
@@ -327,6 +328,44 @@ test("renaming or removing a field updates the search, table columns and form or
   if (!removed.ok) throw new Error(removed.message);
   expect(removed.files.spec).toContain("    search: [name]\n");
   expect(removed.files.ux).toContain("columns: [name]");
+  expect(removed.files.ux).toContain("phone: { fields: [] }");
+});
+
+test("phone cards set ordered fields and an independent mark and can inherit both again", () => {
+  const ux = `smithableUx: 0.1
+pages:
+  customers:
+    table:
+      columns: [name, email, segment]
+      mark: initials
+`;
+  const files = { spec: crm, ux };
+  const page = "customers";
+  const set = applyOperation(files, "setPhoneCards", {
+    page,
+    fields: ["phone", "email"],
+    mark: "none",
+  });
+  if (!set.ok) throw new Error(set.message);
+  expect(set.files.spec).toBe(crm);
+  const look = validateUx({ path: "smithable.ux.yml", text: set.files.ux ?? "" }, ir);
+  expect(look.ux?.pages.customers).toMatchObject({
+    columns: ["name", "email", "segment"],
+    mark: "initials",
+    phone: { fields: ["phone", "email"], mark: "none" },
+  });
+  const clear = applyOperation(set.files, "setPhoneCards", { page, fields: [] });
+  if (!clear.ok) throw new Error(clear.message);
+  expect(clear.files.ux).toContain("fields: []");
+  expect(clear.files.ux).toContain("mark: none");
+  const reset = applyOperation(clear.files, "setPhoneCards", {
+    page,
+    inheritFields: true,
+    mark: "inherit",
+  });
+  expect(reset.ok && reset.files.ux).toBe(ux);
+  expect(applyOperation(files, "setPhoneCards", { page, fields: ["missing"] }).ok).toBe(false);
+  expect(applyOperation(files, "setPhoneCards", { page, mark: "picture" }).ok).toBe(false);
 });
 
 test("setTone colors a choice value; the tone follows renames and goes with its field or value", () => {
