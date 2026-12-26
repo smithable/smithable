@@ -257,6 +257,70 @@ ${names.map((n) => `  ${n}: { when: morning, to: mail, recipient: admin, list: {
   }
 });
 
+test("a list mail is queued only with its timer's claim, in the same transaction (T5794)", async () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Studio }
+models:
+  Booking: { fields: { title: string! } }
+actions:
+  tidyUp: { custom: true }
+timers:
+  morning: { every: day, at: "06:30" }
+  night: { every: day, at: "23:30", run: tidyUp }
+outgoing:
+  bookings: { when: morning, to: mail, recipient: admin, list: { model: Booking, columns: [title] } }
+  tidied: { when: night, to: mail, recipient: admin, list: { model: Booking, columns: [title] } }
+`,
+  }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\nroles: { admin: {} }\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  const files = generateApp(ir, { smithableVersion: "0.0.0", auth });
+  const timers = files.find((f) => f.path === "src/generated/timers.server.ts")?.content ?? "";
+  for (const [timer, before] of [
+    ["morning", []],
+    ["night", ["action"]],
+  ] as const) {
+    // The written timer itself, run with stand-ins for the database, the action and the mail.
+    const code = new RegExp(`const ${timer}Timer: ClockTimer = (\\{[\\s\\S]*?^\\});`, "m").exec(
+      timers,
+    )?.[1];
+    const ran = async (ours: boolean) => {
+      const steps: string[] = [];
+      const work = new Function(
+        "attempt",
+        "db",
+        "listMail",
+        "as",
+        "bookingData",
+        "tidyUp_run",
+        `return (${code});`,
+      )(
+        (_run: object, _model: undefined, act: (owned: () => void) => Promise<string>) =>
+          act(() => {
+            steps.push("claim");
+            if (!ours) throw new Error("not ours");
+          }),
+        { transaction: (write: (tx: object) => void) => write({}) },
+        () => steps.push("mail"),
+        () => ({}),
+        { list: async () => [] },
+        async () => steps.push("action"),
+      ) as { run(due: string): Promise<void> };
+      await work.run("2026-12-26T06:30:00.000Z").catch((error: Error) => steps.push(error.message));
+      return steps;
+    };
+    expect(await ran(true)).toEqual([...before, "claim", "mail"]);
+    expect(await ran(false)).toEqual([...before, "claim", "not ours"]);
+  }
+});
+
 // A timer has nobody to ask, so its action is told so instead of being given the timer's claim as the values.
 test("a timer runs actions that ask for something", () => {
   const ir = validateSpec({
