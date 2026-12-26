@@ -127,6 +127,33 @@ function migratedCopy(dir: string, id: string): string | undefined {
   }
 }
 
+/**
+ * Whether a migration ran on the dev database since the snapshot `id`, by its tables and its list of
+ * applied ones. A migration that fails takes itself back and leaves both as they were. True when it
+ * cannot be told.
+ */
+function migratedSinceHere(dir: string, id: string): boolean {
+  const shape = (path: string) => {
+    const db = new DatabaseSync(path, { readOnly: true, timeout: BUSY_MS });
+    try {
+      const tables = db
+        .prepare(
+          "SELECT type, name, sql FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' ORDER BY type, name",
+        )
+        .all();
+      const listed = tables.some((t) => t.name === "__drizzle_migrations");
+      return JSON.stringify([tables, listed ? appliedIn(path) : []]);
+    } finally {
+      db.close();
+    }
+  };
+  try {
+    return shape(databasePath(dir)) !== shape(snapshotPath(dir, id));
+  } catch {
+    return true;
+  }
+}
+
 /** The records an import added: those in `table` added, and not changed since, at `at`. */
 export interface ImportedRows {
   table: string;
@@ -597,6 +624,7 @@ export function importedThere(dir: string, { table, at }: ImportedRows): boolean
 export const roleHolders = asProject("roleHolders", roleHoldersHere);
 export const snapshotDatabase = asProject("snapshotDatabase", snapshotDatabaseHere);
 export const snapshotRows = asProject("snapshotRows", snapshotRowsHere);
+export const migratedSince = asProject("migratedSince", migratedSinceHere);
 export const snapshotBeforeRepeat = asProject("snapshotBeforeRepeat", snapshotBeforeRepeatHere);
 export const restoreDatabase = asProject("restoreDatabase", restoreDatabaseHere);
 export const signInsGone = asProject("signInsGone", signInsGoneHere);

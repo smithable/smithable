@@ -1,7 +1,7 @@
 // The dev database put back while an app has it open: the app reads it at once, and what it writes
 // from then on is in the file that its next start opens.
 import { spawn } from "node:child_process";
-import { mkdirSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
@@ -88,6 +88,7 @@ test("an import whose commit fails takes its rows out again", async () => {
   const io = captureIo();
   expect(await importing(io, "reference,payer\nnew,Bo\n")).not.toBe(0);
   expect(io.stderr).toContain("Could not commit the change");
+  expect(io.stderr).not.toContain("gone");
   expect(next()).toEqual(["first", "later"]);
 });
 
@@ -105,6 +106,57 @@ test("a change whose migration fails puts the database back into the file the ap
   expect(io.stderr).toContain("Migrating the development database failed. Nothing was changed.");
   expect(Object.keys(app.prepare("SELECT * FROM gifts").get() ?? {})).not.toContain("phone");
   expect(next()).toEqual(["first", "later"]);
+});
+
+test("what is entered while a change runs stays when it fails before its migration is in", async () => {
+  during.run = ({ migration }) => {
+    enter("meanwhile");
+    // A migration that fails takes itself back.
+    const db = new DatabaseSync(databasePath(dir));
+    db.exec("BEGIN; ALTER TABLE gifts ADD COLUMN phone TEXT; ROLLBACK");
+    db.close();
+    if (migration) migration.outcome = "failed";
+    return 1;
+  };
+  const io = captureIo();
+  const args = { model: "Gift", field: "phone", type: "phone" };
+  expect(await runOperation(dir, io, "addField", args, { yes: true })).not.toBe(0);
+  expect(io.stderr).not.toContain("gone");
+  expect(next()).toEqual(["first", "meanwhile", "later"]);
+});
+
+test("what goes back with the database is counted when a change fails after its migration", async () => {
+  const branch = git(dir, ["symbolic-ref", "HEAD"]).out;
+  during.run = ({ migration }) => {
+    enter("meanwhile");
+    app.exec("CREATE TABLE notes (id INTEGER PRIMARY KEY)");
+    if (migration) migration.outcome = "applied";
+    writeFileSync(join(dir, ".git", `${branch}.lock`), "");
+    return 0;
+  };
+  const io = captureIo();
+  const args = { model: "Gift", field: "phone", type: "phone" };
+  expect(await runOperation(dir, io, "addField", args, { yes: true })).not.toBe(0);
+  expect(io.stderr).toMatch(
+    /\n1 record added or changed in the running app while the change ran is gone: the development database is as it was before the change\.\nCould not commit the change/,
+  );
+  expect(next()).toEqual(["first", "later"]);
+});
+
+test("an undo that Git refuses leaves the database as it is", async () => {
+  const io = captureIo();
+  expect(await importing(io, "reference,payer\nnew,Bo\n"), io.stderr).toBe(0);
+  const spec = join(dir, "smithable.yml");
+  const args = { model: "Gift", field: "phone", type: "phone" };
+  expect(await runOperation(dir, io, "addField", args, { yes: true }), io.stderr).toBe(0);
+  // A later edit of the same line, by hand.
+  writeFileSync(spec, readFileSync(spec, "utf8").replace("phone: phone", "phone: string"));
+  git(dir, ["commit", "-qam", "by hand"]);
+  enter("meanwhile");
+  expect(await undoLatest(dir, io, { yes: true })).toBe(1);
+  expect(io.stderr).toContain("Cannot undo");
+  expect(io.stderr).toContain("Nothing was undone.");
+  expect(next()).toEqual(["first", "new", "meanwhile", "later"]);
 });
 
 test("an undo puts the database back into the file the app has open", async () => {

@@ -136,7 +136,11 @@ test("a way back that fails is tried again before any other change", async () =>
 test("an operation whose rollback fails keeps its marker", async () => {
   const dir = project();
   const { generate } = await import("./generate.js");
-  vi.mocked(generate).mockResolvedValueOnce(1);
+  // A migration is in: without one the database is as people left it, and stays (T5824).
+  vi.mocked(generate).mockImplementationOnce(async () => {
+    sql(dir, "ALTER TABLE customers ADD COLUMN note TEXT");
+    return 1;
+  });
   vi.mocked(restoreDatabase).mockImplementation(() => {
     throw new Error("no space left");
   });
