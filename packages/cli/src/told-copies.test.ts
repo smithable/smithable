@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:f
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, expect, test, vi } from "vitest";
+import { applyProposal, confirmGoingBack } from "./ask.js";
 import { databasePath, keepForPerson, pruneSnapshots, snapshotDatabase } from "./database.js";
 import { discardChanges, ensureRepository } from "./git.js";
 import { runOperation } from "./op.js";
@@ -15,6 +16,12 @@ const generated = vi.hoisted(() => ({ code: 0 }));
 vi.mock("./generate.js", async (actual) => ({
   ...(await actual<typeof import("./generate.js")>()),
   generate: vi.fn(async () => generated.code),
+}));
+
+const typed = vi.hoisted(() => ({ answer: "" }));
+vi.mock("node:readline/promises", async (actual) => ({
+  ...(await actual<typeof import("node:readline/promises")>()),
+  createInterface: () => ({ question: async () => typed.answer, close: () => {} }),
 }));
 
 let dir = "";
@@ -144,6 +151,61 @@ test("Studio asks for itself: a change's own yes is no answer, going back is", a
   expect(await goBack(dir, io, asked.cutOff?.digest ?? "", outcome)).toBe(0);
   expect(outcome.recovered).toContain("cut-off-op-1");
   expect((await rename("Store", { cutOffApart: true })).code).toBe(0);
+});
+
+/** A proposal as Ask has it, renaming the app; applied after the person's yes to it. */
+const propose = (more: Parameters<typeof applyProposal>[5]) => {
+  const args = { path: ["app", "name"], value: "Store" };
+  return applyProposal(
+    dir,
+    captureIo(),
+    "Call it Store",
+    {
+      kind: "change",
+      files: { spec: "" },
+      operations: [{ op: "editSpec", args, description: "Renames the app", destructive: false }],
+      usage: [],
+    },
+    undefined,
+    more,
+  );
+};
+
+test("a proposal from Ask in Studio: its own yes is no answer, and after going back it is applied", async () => {
+  cutOff("Bo");
+  const asked: Outcome = {};
+  expect(await propose({ outcome: asked, cutOffApart: true })).toBe(1);
+  expect(asked.cutOff?.question).toContain("1 record added or changed in the app since");
+  held("Bo");
+  expect(await goBack(dir, captureIo(), asked.cutOff?.digest ?? "", {})).toBe(0);
+  expect(await propose({ outcome: {}, cutOffApart: true })).toBe(0);
+  expect(names(databasePath(dir))).toEqual(["Ada"]);
+  expect(names(copy("cut-off-op-1"))).toEqual(["Ada", "Bo"]);
+});
+
+test("a proposal from Ask in a terminal: going back is a question of its own", async () => {
+  // Nothing was cut off: nothing more is asked.
+  expect(await confirmGoingBack(dir, captureIo(), false)).toBe(true);
+  cutOff("Bo");
+  const tty = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+  Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+  try {
+    const io = captureIo();
+    typed.answer = "n";
+    expect(await confirmGoingBack(dir, io, false)).toBe(0);
+    expect(io.stdout).toContain("1 record added or changed in the app since goes with it");
+    expect(io.stdout).toContain("Nothing was changed.");
+    held("Bo");
+    typed.answer = "y";
+    expect(await confirmGoingBack(dir, captureIo(), false)).toBe(true);
+  } finally {
+    if (tty) Object.defineProperty(process.stdin, "isTTY", tty);
+    else Reflect.deleteProperty(process.stdin, "isTTY");
+  }
+  // Without a terminal only --yes goes on.
+  expect(await confirmGoingBack(dir, captureIo(), true)).toBe(true);
+  expect(await propose({})).toBe(0);
+  expect(names(databasePath(dir))).toEqual(["Ada"]);
 });
 
 test("a run that sets the project up asks nobody: it goes back and says so", async () => {
