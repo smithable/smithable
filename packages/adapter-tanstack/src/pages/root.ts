@@ -143,7 +143,7 @@ export function rootRoute(
     return LUCIDE[page ? pageIcon(ux, page) : "list"];
   };
   // The users page leaves its menu for the last one, Admin, with every trash and the activity
-  // (docs/design/admin.md).
+  // (docs/design/admin.md). A menu the author named admin is that one: its other pages stand in it.
   const team = adminPage(ir);
   const trash = team && trashedLists(ir).length > 0;
   const icons = [
@@ -154,9 +154,14 @@ export function rootRoute(
   ].sort();
   const item = (to: string, label: string, icon: string, id: string, editable = true) =>
     `      {\n        to: ${JSON.stringify(to)},\n        label: ${label},\n        icon: ${icon},\n        access: pageAccess[${JSON.stringify(id)}],${editable ? `\n        page: ${JSON.stringify(id)},` : ""}\n      },`;
+  const pageItem = (id: string) =>
+    item(pageRoute.get(id) ?? "/", t.pageTitleOf(id), iconOf(id), id);
+  const own = team && ir.navigation.find((menu) => menu.name === "admin");
+  const ownLabel = own && t.menuLabel(own.name);
   const admin = team
-    ? `  {\n    name: "admin",\n    label: w.admin,\n    items: [\n${[
-        item(team.route, t.pageTitleOf(team.id), iconOf(team.id), team.id),
+    ? `  {\n    name: "admin",\n    label: ${ownLabel === undefined ? "w.admin" : JSON.stringify(ownLabel)},\n    items: [\n${[
+        pageItem(team.id),
+        ...(own?.pages ?? []).filter((id) => id !== team.id).map(pageItem),
         ...(trash
           ? [item(join(team.route, "trash"), "w.trashView", "Trash2", team.id, false)]
           : []),
@@ -165,10 +170,8 @@ export function rootRoute(
     : undefined;
   const menus = ir.navigation.flatMap((menu) => {
     const pages = menu.pages.filter((id) => id !== team?.id);
-    if (pages.length === 0) return [];
-    const items = pages.map((id) =>
-      item(pageRoute.get(id) ?? "/", t.pageTitleOf(id), iconOf(id), id),
-    );
+    if (pages.length === 0 || menu === own) return [];
+    const items = pages.map(pageItem);
     const menuLabel = t.menuLabel(menu.name);
     const label = menuLabel === undefined ? "" : ` label: ${JSON.stringify(menuLabel)},`;
     return [
