@@ -16,6 +16,7 @@ import {
   type SpecIR,
   type StandardActionIR,
   USER_MODEL,
+  validateAuth,
 } from "@smithable/core";
 
 /** A page a pattern keeps for administrators (users, data): `pages: all` leaves it out. */
@@ -290,16 +291,18 @@ function namesOf(auth: AuthIR, { role, key }: GrantEdit): GrantNames | undefined
 function withNames(
   auth: AuthIR,
   { role, key }: Pick<GrantEdit, "role" | "key">,
-  names: string[],
+  names: string[] | undefined,
 ): AuthIR {
-  const next: GrantNames = names[0] === "all" ? "all" : names.filter((n) => n !== "none");
+  const next: GrantNames = names?.[0] === "all" ? "all" : (names ?? []).filter((n) => n !== "none");
   if (role === undefined) return { ...auth, public: { ...auth.public, [key]: next } };
   return {
     ...auth,
     roles: auth.roles.map((r) => {
       if (r.name !== role || r.grants === "all") return r;
       const { actionsNone, ...rest } = r;
-      const none = key === "actions" ? names.length === 0 || names[0] === "none" : actionsNone;
+      // Without names the key is taken away, which is not none.
+      const none =
+        key === "actions" ? names && (names.length === 0 || names[0] === "none") : actionsNone;
       return {
         ...rest,
         ...(none ? { actionsNone: true as const } : {}),
@@ -419,13 +422,13 @@ export function ownActionsSentence(ir: SpecIR, auth: AuthIR, role: string): stri
  * What a new `actions` grant changes beyond the actions the person ticks or unticks (`theirs`),
  * asked before it is written (T3527). `actions: none` is every action of the role, its own records
  * included; any other grant in its place gives back what the owner's rule and the write grant let
- * the role run. Undefined where nothing else changes.
+ * the role run; no names, the key taken away. Undefined where nothing else changes.
  */
 export function actionsQuestion(
   ir: SpecIR,
   auth: AuthIR,
   role: string,
-  names: string[],
+  names: string[] | undefined,
   theirs: string[] = [],
 ): string | undefined {
   const next = withNames(auth, { role, key: "actions" }, names);
@@ -442,6 +445,20 @@ export function actionsQuestion(
   return none(next)
     ? `${who} will run no action at all: no longer ${said("or").filter(Boolean).join(", nor ")}, and no action added later. They still see, change and delete the records they could before, so a field an action sets may still be theirs to edit. Undo puts it back.`
     : `${who} run no action today, not on their own records either. This ends that: they may also run ${said("and").filter(Boolean).join(", and ")} again. Undo puts it back.`;
+}
+
+/** The same question for the key as a form writes it: all, none, the names, or taken away (T5767). */
+export function actionsKeyQuestion(
+  ir: SpecIR,
+  text: string | undefined,
+  path: (string | number)[],
+  value: unknown,
+): string | undefined {
+  const [roles, role, key] = path;
+  if (roles !== "roles" || key !== "actions" || path.length !== 3) return undefined;
+  const { auth } = validateAuth({ path: "smithable.auth.yml", text: text ?? "" }, ir);
+  const names = typeof value === "string" ? [value] : (value as string[] | undefined);
+  return auth && actionsQuestion(ir, auth, String(role), names?.length ? names : undefined, names);
 }
 
 /** What a visitor who has not signed in may do, in one sentence. */
