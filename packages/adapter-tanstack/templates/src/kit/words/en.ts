@@ -536,6 +536,7 @@ export const w = {
     `${label} has no value to send, so nothing was changed and nothing was sent.`,
   nobodyYet: "Nobody yet. Invite the first person above.",
   notAllowed: "You are not allowed to do this.",
+  needsPerson: "A person must do this, since it says who did it. A key cannot.",
   notAllowedTitle: "Not for your role",
   notDone: "Not done.",
   notFound: "Not found",
@@ -1273,6 +1274,7 @@ export const w = {
     question: (label: string, title?: string) => (title ? `${label} "${title}"?` : `${label}?`),
     noRecipient:
       "Its message would reach nobody: this record has no address to send it to. Add one first.",
+    toldNobody: "Nobody is told of it: this record names nobody to send its message to.",
     close: "Close",
   },
   /** A record as a document (record-documents.md §4.2): the words the maker did not give. */

@@ -1,0 +1,8 @@
+id: person-runs-it
+title: An action that says who runs it (ME) could be run with an API key, which is no person.
+severity: security
+exposure: Someone holding a key whose role may run such an action could have run it where a person was meant to, and it was recorded under the key's name.
+introduced: unknown
+affects:
+  features: [section:actions]
+migration: none

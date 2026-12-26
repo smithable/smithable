@@ -106,6 +106,49 @@ type Route = {
   };
 };
 
+/** Calls an app's API and its assistants' endpoint as a program would: by address, with `key` or without one. */
+function caller(files: Map<string, string>, run: (path: string) => Module) {
+  const routes = [...files.keys()]
+    .filter((path) => /^src\/routes\/(api\/v1\/|mcp\.ts$)/.test(path))
+    .map((path) => run(path).Route as Route);
+  /** The answer at an address, or undefined where the app has nothing at it. */
+  const call = async (
+    method: string,
+    address: string,
+    body?: unknown,
+    key: string | boolean = true,
+  ) => {
+    const url = new URL(address, "http://app.test");
+    const parts = url.pathname.split("/");
+    for (const route of routes) {
+      const wanted = route.path.replace(/\/$/, "").split("/");
+      const handler = route.server.handlers[method];
+      if (
+        !handler ||
+        wanted.length !== parts.length ||
+        !wanted.every((part, i) => part.startsWith("$") || part === parts[i])
+      )
+        continue;
+      const params = Object.fromEntries(
+        wanted.flatMap((part, i) =>
+          part.startsWith("$") ? [[part.slice(1), parts[i] as string]] : [],
+        ),
+      );
+      const request = new Request(url, {
+        method,
+        headers: key ? { authorization: `Bearer ${key === true ? "key" : key}` } : {},
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      return handler({ request, params });
+    }
+    return undefined;
+  };
+  /** One message to the assistants' endpoint, as its answer's text. */
+  const tool = async (method: string, params: Row = {}, key: string | boolean = true) =>
+    (await call("POST", "/mcp", { jsonrpc: "2.0", id: 1, method, params }, key))?.text() ?? "";
+  return { call, tool };
+}
+
 /** An app whose API offers all but what `left` says, called as a program would: by address. */
 function apiApp(left = "") {
   const files = build(
@@ -178,40 +221,7 @@ api: { models: all${left}, actions: all, assistants: { delete: true } }
     "src/generated/payslip.import.server": { undoPayslipsImport: () => ({ removed: 1 }) },
     "src/generated/actions/approve.server": { runApprove: () => payslip },
   });
-  const routes = [...files.keys()]
-    .filter((path) => /^src\/routes\/(api\/v1\/|mcp\.ts$)/.test(path))
-    .map((path) => run(path).Route as Route);
-  /** The answer at an address, or undefined where the app has nothing at it. */
-  const call = async (method: string, address: string, body?: unknown, key = true) => {
-    const url = new URL(address, "http://app.test");
-    const parts = url.pathname.split("/");
-    for (const route of routes) {
-      const wanted = route.path.replace(/\/$/, "").split("/");
-      const handler = route.server.handlers[method];
-      if (
-        !handler ||
-        wanted.length !== parts.length ||
-        !wanted.every((part, i) => part.startsWith("$") || part === parts[i])
-      )
-        continue;
-      const params = Object.fromEntries(
-        wanted.flatMap((part, i) =>
-          part.startsWith("$") ? [[part.slice(1), parts[i] as string]] : [],
-        ),
-      );
-      const request = new Request(url, {
-        method,
-        headers: key ? { authorization: "Bearer key" } : {},
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      });
-      return handler({ request, params });
-    }
-    return undefined;
-  };
-  /** One message to the assistants' endpoint, as its answer's text. */
-  const tool = async (method: string, params: Row = {}, key = true) =>
-    (await call("POST", "/mcp", { jsonrpc: "2.0", id: 1, method, params }, key))?.text() ?? "";
-  return { asked, call, tool };
+  return { asked, ...caller(files, run) };
 }
 
 const EXCEPT = ", except: [Payslip]";
@@ -290,6 +300,178 @@ test("assistants are offered no tool on an excepted model, and a call that names
       );
   }
   expect(asked).toEqual([]);
+});
+
+/** An app with an amount worked out and a state only its action sets; `readable`: whether the caller may read what it saved, else how many times it is found first. */
+function savingApp(readable = true, found = 1) {
+  const files = build(
+    `smithable: 0.1
+app: { name: Workshop }
+models:
+  Repair:
+    fields:
+      title: string!
+      mechanic: User!
+      price: money!
+      withTax: { type: money, formula: price * 1.25 }
+      state: { type: open | done, default: open, by: app }
+  Memo:
+    ownedBy: author
+    fields: { text: string!, author: User }
+actions:
+  finish: { on: Repair, when: { state: open }, set: { state: done } }
+pages:
+  repairs: { crud: Repair, actions: [finish] }
+  memos: { crud: Memo }
+  team: { users: manage }
+`,
+    `smithableAuth: 0.1
+signIn: { providers: [google] }
+defaultAccess: private
+roles:
+  admin: all
+  desk: { pages: all, read: all, create: [Repair] }
+  bench: { pages: all, create: [Memo] }
+defaultRole: bench
+api: { models: all, actions: all, assistants: true }
+`,
+    "smithableContent: 0.1\n",
+  );
+  // As the data functions give it: a save answers the row as stored, a read with what is worked out.
+  const stored = { id: 1, title: "Gears", mechanicId: "u1", price: 10000, state: "open" };
+  const saved: unknown[] = [];
+  const save = (values: unknown) => {
+    saved.push(values);
+    return stored;
+  };
+  let reads = 0;
+  const run = runner(files, {
+    "@tanstack/react-router": { createFileRoute },
+    "@tanstack/react-start/server": server,
+    "drizzle-orm": {},
+    zod: { ZodError: class extends Error {} },
+    "src/generated/keys.server": {
+      keyViewer: (header: string | null) => {
+        const role = { "Bearer key": "admin", "Bearer desk": "desk", "Bearer bench": "bench" }[
+          header ?? ""
+        ];
+        return role ? { id: `key:${role}`, role, name: "Key", email: "" } : null;
+      },
+    },
+    "src/lib/viewer.server": { currentViewer: () => null },
+    "src/kit/import.server": { importItems: () => ({ results: [] }) },
+    "src/generated/user-choices.server": { peopleNamed: () => [{ id: "u1", name: "Maja" }] },
+    "src/generated/repair": { repairUi: { fields: [] } },
+    "src/generated/repair.schema": { repairSchema: { parse: (values: unknown) => values } },
+    "src/generated/repair.server": {
+      repairData: {
+        create: (_: unknown, values: unknown) => save(values),
+        update: (_: unknown, _id: number, values: unknown) => save(values),
+        get: () => (readable || reads++ < found ? { ...stored, withTax: 12500 } : null),
+      },
+    },
+    "src/generated/repair.import.server": { undoRepairsImport: () => ({ removed: 1 }) },
+    "src/generated/memo": { memoUi: { fields: [] } },
+    "src/generated/memo.schema": { memoSchema: {} },
+    "src/generated/memo.server": { memoData: {} },
+    "src/generated/memo.import.server": { undoMemosImport: () => ({ removed: 1 }) },
+    "src/generated/actions/finish.server": { runFinish: () => save({ state: "done" }) },
+  });
+  return { saved, ...caller(files, run) };
+}
+
+const REPAIR = { title: "Gears", mechanic: "u1", price: "100.00" };
+
+test("the answer to a save is the record as a read gives it, with what is worked out", async () => {
+  const app = savingApp();
+  const read = await (await app.call("GET", "/api/v1/repairs/1"))?.json();
+  expect(read).toMatchObject({ id: 1, price: "100.00", withTax: "125.00" });
+  for (const [method, address, body] of [
+    ["POST", "/api/v1/repairs", REPAIR],
+    ["PATCH", "/api/v1/repairs/1", { title: "Brakes" }],
+    ["POST", "/api/v1/repairs/1/actions/finish"],
+  ] as const)
+    expect(await (await app.call(method, address, body))?.json(), method).toEqual(read);
+  for (const [name, args] of [
+    ["add", { kind: "Repair", values: REPAIR }],
+    ["change", { kind: "Repair", id: 1, values: { title: "Brakes" } }],
+    ["run", { action: "finish", id: 1 }],
+  ] as const) {
+    const text = await app.tool("tools/call", { name, arguments: args });
+    expect(text, name).toContain("125.00");
+    expect(text, name).not.toContain("isError");
+  }
+  expect(app.saved).toHaveLength(6);
+});
+
+test("the answer to a save the caller may not read back holds its id and what the caller gave", async () => {
+  // Found before a change or an action, and not after it; what is added is never found.
+  const added = savingApp(false, 0);
+  expect(await (await added.call("POST", "/api/v1/repairs", REPAIR))?.json()).toEqual({
+    id: 1,
+    ...REPAIR,
+  });
+  const patched = await savingApp(false).call("PATCH", "/api/v1/repairs/1", { title: "Brakes" });
+  expect(Object.keys((await patched?.json()) as Row)).toEqual(["id", "title"]);
+  const finished = await savingApp(false, 0).call("POST", "/api/v1/repairs/1/actions/finish");
+  expect(await finished?.json()).toEqual({ id: 1 });
+  // The assistants' tools alike: the mechanic, the state and the times are not told.
+  for (const [name, args, found] of [
+    ["add", { kind: "Repair", values: { title: "Gears" } }, 0],
+    ["change", { kind: "Repair", id: 1, values: { title: "Brakes" } }, 1],
+    ["run", { action: "finish", id: 1 }, 1],
+  ] as const) {
+    const text = await savingApp(false, found).tool("tools/call", { name, arguments: args });
+    expect(text, name).not.toContain("isError");
+    expect(text, name).not.toMatch(/mechanic|state|100\.00|125\.00|createdAt/);
+  }
+});
+
+test("a field the app fills is refused with the reason, and nothing is saved", async () => {
+  const app = savingApp();
+  const why = '"state" is set by the app, so it cannot be given. Fields: title, mechanic, price.';
+  for (const [method, address, body] of [
+    ["POST", "/api/v1/repairs", { ...REPAIR, state: "done" }],
+    ["PATCH", "/api/v1/repairs/1", { state: "done" }],
+  ] as const) {
+    const answer = await app.call(method, address, body);
+    expect(answer?.status, method).toBe(400);
+    expect(await answer?.json(), method).toMatchObject({ title: why });
+  }
+  const added = await app.tool("tools/call", {
+    name: "add",
+    arguments: { kind: "Repair", values: { ...REPAIR, state: "done" } },
+  });
+  expect(added).toContain('"isError":true');
+  expect(added).toContain("is set by the app");
+  expect(app.saved).toEqual([]);
+  const described = await app.tool("tools/call", {
+    name: "describe",
+    arguments: { kind: "Repair" },
+  });
+  expect(described).toContain("Set by the app, never given.");
+  // The description says it too: given back, never asked for.
+  const openapi = (await (await app.call("GET", "/api/v1/openapi.json"))?.json()) as {
+    components: { schemas: { Repair: { properties: Row; required: string[] } } };
+  };
+  const { properties, required } = openapi.components.schemas.Repair;
+  expect(properties.state).toMatchObject({ readOnly: true });
+  expect(required).toEqual(["title", "mechanic", "price"]);
+});
+
+test("a key that changes only its own records is told nobody's name", async () => {
+  const app = savingApp();
+  for (const [key, status] of [
+    ["key", 200],
+    ["desk", 200],
+    ["bench", 404],
+  ] as const) {
+    expect((await app.call("GET", "/api/v1/users?name=ma", undefined, key))?.status, key).toBe(
+      status,
+    );
+    const listed = await app.tool("tools/list", {}, key);
+    expect(listed.includes('"people"'), key).toBe(status === 200);
+  }
 });
 
 // A mail's link to the copy of the document it was sent with (docs/design/record-documents.md §5).

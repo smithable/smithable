@@ -25,6 +25,11 @@ export interface Allowed {
    * their write grant says (docs/design/support-portal-path.md §3).
    */
   among?: string[];
+  /**
+   * A standard action only: it says who runs it (runnerIn), so a person must, and an API key,
+   * which is a role and no person, is refused whatever its role.
+   */
+  person?: true;
 }
 
 export type ModelAllowed = Record<AccessOperation, Allowed>;
@@ -219,6 +224,35 @@ export function pageAccess(page: PageIR, auth: AuthIR): Allowed {
 }
 
 /**
+ * What a standard action says of the person who runs it: the fields its `when` compares with them
+ * (`ME()`, `not ME()`) and those it sets, copies or adds as `ME()`; nothing for one that names nobody.
+ */
+export function runnerIn(action: ActionIR): { when: string[]; sets: string[] } | undefined {
+  if (action.custom) return undefined;
+  const when = Object.entries(action.when ?? {})
+    .filter(([, wanted]) => wanted === "ME()" || wanted === "not ME()")
+    .map(([field, wanted]) => `${field}: ${wanted}`);
+  const sets = [
+    ...[...action.set, ...(action.copy ?? [])].map((v) => ({ v, field: v.field })),
+    ...(action.add ?? []).flatMap((a) =>
+      a.values.map((v) => ({ v, field: `${a.model}.${v.field}` })),
+    ),
+  ]
+    .filter(({ v }) => "me" in v)
+    .map(({ field }) => field);
+  return when.length || sets.length ? { when, sets } : undefined;
+}
+
+/**
+ * Who runs an action (roleAccess), and whether it must be a person: one that says who runs it is
+ * no key's to run.
+ */
+export function actionAccess(action: ActionIR, auth: AuthIR, models: ModelIR[] = []): Allowed {
+  const allowed = roleAccess(action, auth, models);
+  return auth.signIn !== "none" && runnerIn(action) ? { ...allowed, person: true } : allowed;
+}
+
+/**
  * A custom action is run by the roles whose `actions` grant names it. A standard action
  * follows its model's write access (ARCHITECTURE §3), by role or as the record's owner, and
  * is run too by the roles whose `actions` grant names it, as a page is opened by the roles whose
@@ -227,7 +261,7 @@ export function pageAccess(page: PageIR, auth: AuthIR): Allowed {
  * lists' records (§8). A merge needs the action's grant and write on its model; a split the
  * grant and create on it.
  */
-export function actionAccess(action: ActionIR, auth: AuthIR, models: ModelIR[] = []): Allowed {
+function roleAccess(action: ActionIR, auth: AuthIR, models: ModelIR[]): Allowed {
   if (auth.signIn === "none") return { public: false, roles: [], owner: false };
   const model = action.custom ? undefined : models.find((m) => m.name === action.on);
   if (!model || action.custom)

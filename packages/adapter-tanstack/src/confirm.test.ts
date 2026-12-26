@@ -56,6 +56,28 @@ test("the question reads what its text names as the viewer, and checks the mail'
   expect(list).toContain("confirm: true,");
 });
 
+test("a message to a person the record does not name is asked about as usual, and said to tell nobody", () => {
+  const to = (recipient: string, more = "") =>
+    files(
+      at("smithable.yml")
+        .replace("  Client:\n    fields:\n", "  Client:\n    fields:\n      manager: User\n")
+        .replace("    recipient: client.email\n", `    recipient: ${recipient}\n${more}`),
+    ).server;
+  const server = to("client.manager");
+  expect(server).not.toContain("noRecipient");
+  expect(server).toContain("): Promise<{ values: Record<string, string>; toldNobody: boolean }> {");
+  expect(server).toContain(
+    "toldNobody: (row.clientId == null || (clientRecord !== null && !clientRecord.managerId)),",
+  );
+  // An address and a person, both missing: it is still not stopped, since one of them is a person.
+  const both = to(
+    "client.email",
+    "  managerTold:\n    when: sendInvoice\n    to: mail\n    recipient: client.manager\n",
+  );
+  expect(both).not.toContain("noRecipient");
+  expect(both).toMatch(/toldNobody: .*clientRecord\.email.* && .*clientRecord\.managerId/);
+});
+
 test("another mail that may go keeps the question from saying it reaches nobody", () => {
   const spec = at("smithable.yml").replace(
     "    recipient: client.email\n",

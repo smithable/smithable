@@ -6,6 +6,7 @@ import {
   listReaderProblem,
   modelAccess,
   readAccess,
+  runnerIn,
   uniqueScope,
 } from "./access.js";
 import { readCondition } from "./condition.js";
@@ -132,7 +133,8 @@ export function apiOffers(auth: AuthIR, ir: SpecIR): ApiOffers {
       ? known.filter((m) => !api.except.includes(m))
       : api.models.filter((m) => known.includes(m));
   // A merge or a split goes with its model like any standard action (docs/design/intents.md §3, §4).
-  const standard = ir.actions.filter((a) => !a.custom && models.includes(a.on));
+  // One that says who runs it is a person's to run, never a key's.
+  const standard = ir.actions.filter((a) => !a.custom && models.includes(a.on) && !runnerIn(a));
   const actions =
     api.actions === "all"
       ? standard.map((a) => a.name)
@@ -898,6 +900,25 @@ function checkApi(ctx: ParseContext, auth: AuthIR, ir: SpecIR, nodes: ApiNodes):
         "invalid-api",
         `"${name}" changes ${article(action.on)}, which "api" does not offer: add ${action.on} to "models".`,
       );
+  }
+  // A key is a role and no person: an action that says who runs it is not offered to one.
+  for (const action of ir.actions) {
+    const runner = runnerIn(action);
+    if (!runner || action.custom || !offered.includes(action.on)) continue;
+    const named = nodes.actionNames.find((a) => a.name === action.name);
+    if (!named && auth.api?.actions !== "all") continue;
+    const says = [
+      ...(runner.when.length ? [`its "when" has ${runner.when.join(" and ")}`] : []),
+      ...(runner.sets.length ? [`it puts ME() in ${runner.sets.join(" and ")}`] : []),
+    ];
+    ctx.warning(
+      named?.at ?? nodes.models,
+      "key-no-person",
+      `"${action.name}" is not offered to other programs: ${says.join(", and ")}, so a person must run it, and a key is no person.`,
+      named
+        ? `Leave "${action.name}" out of "actions" in "api"; people run it in the app.`
+        : 'People run it in the app; "actions" in "api" may also name the ones offered.',
+    );
   }
   // A key with a role that may read the model reads its personal data too.
   for (const name of offered) {

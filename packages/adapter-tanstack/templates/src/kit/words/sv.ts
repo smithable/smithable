@@ -526,6 +526,8 @@ export const w = {
     `${label} har inget värde att skicka, så inget ändrades och inget skickades.`,
   nobodyYet: "Ingen ännu. Bjud in den första personen ovan.",
   notAllowed: "Du får inte göra det här.",
+  needsPerson:
+    "En person måste göra det här, eftersom det anger vem som gjorde det. En nyckel kan inte.",
   notAllowedTitle: "Inte för din roll",
   notDone: "Inte gjort.",
   notFound: "Hittades inte",
@@ -1211,6 +1213,7 @@ export const w = {
     question: (label: string, title?: string) => (title ? `${label} ”${title}”?` : `${label}?`),
     noRecipient:
       "Meddelandet skulle inte nå någon: posten har ingen adress att skicka till. Lägg till en först.",
+    toldNobody: "Ingen får veta det: posten anger ingen att skicka meddelandet till.",
     close: "Stäng",
   },
   document: {

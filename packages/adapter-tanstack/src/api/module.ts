@@ -37,7 +37,10 @@ export function apiModule(ir: SpecIR, auth: AuthIR, t: Texts): string {
         ...Object.fromEntries(
           fields.map((f) => [
             f.name,
-            { ...fieldSchema(f, ir.app.timezone), ...(f.formula ? { readOnly: true } : {}) },
+            {
+              ...fieldSchema(f, ir.app.timezone),
+              ...(f.formula || f.byApp ? { readOnly: true } : {}),
+            },
           ]),
         ),
         createdAt: { type: "string", format: "date-time", readOnly: true },

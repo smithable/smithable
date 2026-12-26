@@ -306,12 +306,12 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   if (userId === by.id) throw new Error(w.teamRefused.ownRole);
   const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
   if (!target) throw new Error(w.teamRefused.userGone);
-  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
-  if (!target.verified && role !== ${JSON.stringify(auth.defaultRole)})
-    throw new Error(w.teamRefused.unconfirmed(target.name));
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
+  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
+  if (!target.verified && role !== ${JSON.stringify(auth.defaultRole)})
+    throw new Error(w.teamRefused.unconfirmed(target.name));
   db.transaction((tx) => {
     // The role as it is in this transaction: a change made meanwhile is what this one replaces.
     const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();

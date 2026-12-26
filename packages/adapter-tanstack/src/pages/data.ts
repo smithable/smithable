@@ -21,6 +21,7 @@ import { hasKeys } from "../keys.js";
 import { nameColumns, nameFunction } from "../names.js";
 import { keepsContact, outgoingOf } from "../outgoing.js";
 import {
+  activityRule,
   attr,
   code,
   composedName,
@@ -102,7 +103,7 @@ const getCounts = createServerFn().handler(async () => {
     counts: {
 ${models.map(({ key, n }) => `      ${JSON.stringify(key)}: ${n.data}.count(viewer),`).join("\n")}
     },
-    restore: process.env.HOST_PAGE_URL ? \`\${process.env.HOST_PAGE_URL}/data\` : undefined,${inspector ? '\n    admin: viewer?.role === "admin",' : ""}
+    restore: process.env.HOST_PAGE_URL ? \`\${process.env.HOST_PAGE_URL}/data\` : undefined,${activity || inspector ? '\n    admin: viewer?.role === "admin",' : ""}
   };
 });
 
@@ -114,7 +115,7 @@ ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}  loader: () =>
 });
 
 function ${component}() {
-  const { counts, restore${inspector ? ", admin" : ""} } = Route.useLoaderData();
+  const { counts, restore${activity || inspector ? ", admin" : ""} } = Route.useLoaderData();
   return (
     <>
       <PageHeader
@@ -124,7 +125,7 @@ function ${component}() {
           <>
 ${
   activity
-    ? `            <Link to=${attr(`${page.route}/activity`.replace("//", "/"))} className="text-sm font-medium text-primary-text">{w.activity}</Link>
+    ? `            {admin && <Link to=${attr(`${page.route}/activity`.replace("//", "/"))} className="text-sm font-medium text-primary-text">{w.activity}</Link>}
 `
     : ""
 }${
@@ -360,7 +361,7 @@ ${imports.map((m) => `      case ${JSON.stringify(m.name)}:\n        return ${im
 `
     : ""
 }export const Route = createFileRoute(${JSON.stringify(route)})({
-${guard(`pageAccess[${JSON.stringify(page.id)}]`)}  validateSearch: filters,
+${guard(activityRule(page))}  validateSearch: filters,
   loaderDeps: ({ search }) => search,
   loader: ({ deps }) => getActivity({ data: deps }),
   component: ActivityPage,
