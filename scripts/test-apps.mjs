@@ -4586,6 +4586,162 @@ async function productionFormFlow(dir, port) {
   }
 }
 
+/**
+ * What a person enters before the page is ready stays in view and is saved, for each kind of field
+ * (T5662): the form comes from the server, its scripts are held back until it is filled in, and a
+ * hook draws it again as soon as React has it, which empties the fields. What cannot be kept (a
+ * search for a record, a picture) cannot be used until then. In a copy with a model of every kind.
+ */
+async function earlyInputFlow(dir, port) {
+  const copy = `${dir}-early`;
+  let stop, browser;
+  try {
+    cpSync(dir, copy, {
+      recursive: true,
+      filter: (path) => !["node_modules", "data", ".git"].some((n) => path === join(dir, n)),
+    });
+    symlinkSync(join(dir, "node_modules"), join(copy, "node_modules"));
+    const change = (file, from, to) => {
+      const text = readFileSync(join(copy, file), "utf8");
+      if (!from.test(text)) throw new Error(`${file} has no ${from}`);
+      writeFileSync(
+        join(copy, file),
+        text.replace(from, () => to),
+      );
+    };
+    change(
+      "smithable.yml",
+      /^models:\n/m,
+      `models:
+  Place: { fields: { name: string! } }
+  Entry:
+    fields:
+      title: string!
+      notes: text
+      seats: int
+      price: decimal
+      day: date
+      startsAt: datetime
+      size: small | medium | large
+      color: red | green | blue
+      done: bool
+      level: { type: int, min: 0, max: 10 }
+      place: Place
+      room: Place
+      photo: picture
+`,
+    );
+    change(
+      "smithable.yml",
+      /^pages:\n/m,
+      "pages:\n  places: { crud: Place }\n  entries: { crud: Entry }\n",
+    );
+    change(
+      "smithable.ux.yml",
+      /^pages:\n/m,
+      "pages:\n  entries: { form: { control: { color: radio, level: slider, room: select } } }\n",
+    );
+    run("node", [cli, "generate", copy], repo);
+    // The hook: a value of the browser's own, known only once React has the page.
+    change(
+      "src/kit/ModelForm.tsx",
+      /^ {2}const \[inputs, setInputs\] = useState\(/m,
+      "  useSyncExternalStore(\n    () => () => {},\n    () => true,\n    () => false,\n  );\n  const [inputs, setInputs] = useState(",
+    );
+    change(
+      "src/kit/ModelForm.tsx",
+      /useRef, useState \} from "react"/,
+      'useRef, useState, useSyncExternalStore } from "react"',
+    );
+    run("pnpm", ["build"], copy);
+    stop = await serve(copy, port, "production", { DEMO_SIGN_IN: "1" });
+    browser = await chromium.launch();
+    const base = `http://localhost:${port}`;
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1400 } });
+    await signInAs(page, base, "admin");
+    write(
+      copy,
+      "insert into places (name, created_at, updated_at) values ('Harbour', 1, 1), ('Museum', 1, 1)",
+    );
+    const held = [];
+    let holding = true;
+    await page.route(
+      (url) => url.pathname.endsWith(".js"),
+      (route) => (holding ? void held.push(route) : route.continue()),
+    );
+    await page.goto(`${base}/entries/new`, { waitUntil: "commit" });
+    const form = page.locator('[data-kit="model-form"]');
+    const field = (name) => form.locator(`[name="${name}"]`);
+    const search = form.getByRole("combobox", { name: /^Place/ });
+    await search.waitFor({ timeout: 30_000 * P });
+    const typed = {
+      title: "Entered early",
+      notes: "Two lines\nof notes",
+      seats: "12",
+      price: "7.5",
+      day: "2027-03-04",
+      startsAt: "2027-03-04T10:30",
+      level: "7",
+    };
+    for (const [name, value] of Object.entries(typed)) await field(name).fill(value);
+    await field("size").selectOption("large");
+    const room = form.getByLabel(/^Room/);
+    await room.selectOption({ label: "Museum" });
+    const green = form.locator('[name="color"][value="green"]');
+    await green.check();
+    await field("done").check();
+    if (await search.isEditable())
+      throw new Error("a record can be searched for before the page is ready");
+    const save = form.locator('[data-part="actions"] button[type="submit"]');
+    if (!(await save.isDisabled()))
+      throw new Error("the form can be sent before the page is ready");
+    if ((await page.locator('body[data-hydrated="true"]').count()) || !held.length)
+      throw new Error("the page was ready before the fields were filled in");
+    holding = false;
+    for (const route of held) await route.continue();
+    await hydrated(page);
+    await page.waitForFunction((button) => !button.disabled, await save.elementHandle());
+    const seen = Object.fromEntries(
+      await Promise.all(
+        [...Object.keys(typed), "size"].map(async (n) => [n, await field(n).inputValue()]),
+      ),
+    );
+    if (JSON.stringify(seen) !== JSON.stringify({ ...typed, size: "large" }))
+      throw new Error(`the form shows ${JSON.stringify(seen)}`);
+    const shown = await room.evaluate((e) => e.selectedOptions[0].textContent);
+    if (shown !== "Museum" || !(await green.isChecked()) || !(await field("done").isChecked()))
+      throw new Error(`the form shows ${shown}, and a choice or a tick is gone`);
+    // The search works from here on.
+    await search.fill("Harb");
+    await form.getByRole("listbox").getByRole("option", { name: "Harbour" }).click();
+    await save.click();
+    await page.waitForURL((url) => !url.pathname.endsWith("/new"), { timeout: 15_000 * P });
+    const [row] = query(
+      copy,
+      "select e.*, p.name as place, r.name as room from entries e left join places p on p.id = e.place_id left join places r on r.id = e.room_id",
+    );
+    const kept = [
+      row?.title,
+      row?.notes,
+      row?.seats,
+      Number(row?.price),
+      row?.size,
+      row?.color,
+      Number(row?.done),
+      Number(row?.level),
+      row?.place,
+      row?.room,
+    ];
+    const asked = [typed.title, typed.notes, 12, 7.5, "large", "green", 1, 7, "Harbour", "Museum"];
+    if (JSON.stringify(kept) !== JSON.stringify(asked) || !row.day || !row.starts_at)
+      throw new Error(`the record holds ${JSON.stringify(row)}`);
+  } finally {
+    await browser?.close();
+    stop?.();
+    rmSync(copy, { recursive: true, force: true });
+  }
+}
+
 /** A production build with no mail settings: a code nobody could be sent is never made (T2964). */
 async function codeWithoutMailFlow(dir, port) {
   const codes = () => query(dir, "select count(*) as n from verification")[0].n;
@@ -13674,6 +13830,11 @@ test("a key adding a posting names its poster, or is told to", async () => {
           }
         },
       );
+    if (example === "records")
+      await asyncStep(
+        "what is entered before the page is ready stays in view and is saved, for every kind of field",
+        () => earlyInputFlow(dir, port + APP_PORT.demoFlows),
+      ).catch(() => {});
     if (example === "records")
       step("an API in an app without a users page type-checks", () => {
         const done = smithable(dir, "op", "setApi", "all");

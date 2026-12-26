@@ -1,0 +1,8 @@
+id: early-input-kept
+title: What was chosen in a form's drop-down list before the page was ready could be lost, and so could everything entered that early when the form was drawn again at once.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/components/ui/button.tsx, src/kit/Combobox.tsx]
+migration: none

@@ -30,29 +30,31 @@ const ticks = (field: Field): field is HTMLInputElement => /^(checkbox|radio)$/.
 
 /** What was entered in the form's fields before the page was ready, and what each held at first. */
 function enteredEarly(form: HTMLFormElement) {
-  return [...form.elements]
-    .filter(
-      (e): e is Field =>
-        e instanceof HTMLInputElement ||
-        e instanceof HTMLTextAreaElement ||
-        e instanceof HTMLSelectElement,
-    )
-    // A file is chosen through a button, which works only once the page is ready.
-    .filter((field) => field.type !== "file")
-    .map((field) => ({
-      field,
-      entered: field.value,
-      first:
-        field instanceof HTMLSelectElement
-          ? ([...field.options].find((o) => o.defaultSelected) ?? field.options[0])?.value
-          : field.defaultValue,
-    }))
-    .filter(({ field, entered, first }) =>
-      ticks(field)
-        ? // Of a group's radio buttons the one chosen says it all.
-          field.checked !== field.defaultChecked && (field.type !== "radio" || field.checked)
-        : entered !== first,
-    );
+  return (
+    [...form.elements]
+      .filter(
+        (e): e is Field =>
+          e instanceof HTMLInputElement ||
+          e instanceof HTMLTextAreaElement ||
+          e instanceof HTMLSelectElement,
+      )
+      // A file is chosen through a button, which works only once the page is ready.
+      .filter((field) => field.type !== "file")
+      .map((field) => ({
+        field,
+        entered: field.value,
+        first:
+          field instanceof HTMLSelectElement
+            ? ([...field.options].find((o) => o.defaultSelected) ?? field.options[0])?.value
+            : field.defaultValue,
+      }))
+      .filter(({ field, entered, first }) =>
+        ticks(field)
+          ? // Of a group's radio buttons the one chosen says it all.
+            field.checked !== field.defaultChecked && (field.type !== "radio" || field.checked)
+          : entered !== first,
+      )
+  );
 }
 
 /** Tells the form's fields what was entered in them before the page was ready. */
