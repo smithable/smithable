@@ -27,6 +27,7 @@ export {
   operationsSetting,
   type ParseWordsOptions,
   parseOperationArgs,
+  plainReason,
   setsKey,
   specBefore,
   translationPath,

@@ -1,5 +1,6 @@
 // What is unique (../models.ts): a field's own `unique`, the fields a model's `unique` makes unique
 // together, and how those rules follow a field renamed or removed.
+
 import { isMap, isScalar, isSeq, type ParsedNode } from "yaml";
 import {
   checkKeys,
@@ -12,6 +13,7 @@ import {
 import type { YamlEditor, YamlValue } from "../../edit.js";
 import { type FieldIR, isUpload, type ModelIR, type UniqueIR, type UniqueScope } from "../../ir.js";
 import { capitalize } from "../../naming.js";
+import { missingIn } from "../../plain.js";
 
 /**
  * A field named in a model's `unique` rules (docs/design/uniqueness.md) that is renamed (to) or
@@ -128,6 +130,7 @@ function readUniqueTogether(ctx: ParseContext, model: ModelIR, { value, keyNode 
           names,
           "unknown-field",
           `${model.name} has no field named "${name}" (in ${where}).`,
+          ...missingIn(model.name, "field", name, []),
         );
         ok = false;
       } else if (!storable(field)) {
