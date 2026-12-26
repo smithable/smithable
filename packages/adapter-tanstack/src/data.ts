@@ -190,7 +190,7 @@ export function modelSchemaModule(model: ModelIR, t: Texts, auth: AuthIR): strin
     f.required &&
     (model.ownerKind === "user" || (model.ownerKind === "address" && !visitors));
   const refinements = storedFields(model).flatMap((f) => {
-    const r = refinement(f, visitors, kebab(model.name));
+    const r = refinement(f, visitors);
     // One key per field (T2727): an address owner's own check (z.email) is made optional, never
     // given a second key, which an object literal refuses.
     if (leftOut(f))

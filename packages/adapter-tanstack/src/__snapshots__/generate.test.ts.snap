@@ -8288,7 +8288,7 @@ import { w } from "#/kit/words";
 export const noteSettable = createInsertSchema(schema.notes, {
   title: (s) => s.trim().min(1, w.required).max(200, w.atMostCharacters(200)),
   body: (s) => s.max(10000, w.atMostCharacters(10000)),
-  attachment: z.object({ file: z.string().regex(/^note\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), generated: z.literal(true).optional(), receipt: z.string().max(64).optional() }).nullish(),
+  attachment: z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), generated: z.literal(true).optional(), receipt: z.string().max(64).optional() }).nullish(),
 }).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true });
 /** What a note's form sends, checked. */
 export const noteSchema = noteSettable;
@@ -15196,7 +15196,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/note.import.server.ts": "5540e4c1 generated",
   "src/generated/note.import.ts": "3e2b3aba generated",
-  "src/generated/note.schema.ts": "258a040e generated",
+  "src/generated/note.schema.ts": "29aacae4 generated",
   "src/generated/note.server.ts": "c2269170 generated",
   "src/generated/note.ts": "a6a43669 generated",
   "src/generated/pages.ts": "3984a4bc generated",
@@ -18051,7 +18051,7 @@ import { w } from "#/kit/words";
 export const barberSettable = createInsertSchema(schema.barbers, {
   name: (s) => s.trim().min(1, w.required).max(200, w.atMostCharacters(200)),
   bio: (s) => s.max(10000, w.atMostCharacters(10000)),
-  portrait: z.object({ file: z.string().regex(/^barber\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^barber\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() }).nullish(),
+  portrait: z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() }).nullish(),
 }).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true });
 /** What a barber's form sends, checked. */
 export const barberSchema = barberSettable;
@@ -25281,7 +25281,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/appointment.ts": "93faaeb5 generated",
   "src/generated/barber.import.server.ts": "81979e64 generated",
   "src/generated/barber.import.ts": "01285ddc generated",
-  "src/generated/barber.schema.ts": "4548571f generated",
+  "src/generated/barber.schema.ts": "622aa48f generated",
   "src/generated/barber.server.ts": "fe5c416c generated",
   "src/generated/barber.ts": "21b027a8 generated",
   "src/generated/custom.ts": "a341f8c4 generated",
@@ -31337,7 +31337,7 @@ import { w } from "#/kit/words";
 export const instructorSettable = createInsertSchema(schema.instructors, {
   name: (s) => s.trim().min(1, w.required).max(200, w.atMostCharacters(200)),
   bio: (s) => s.max(50000, w.atMostCharacters(50000)),
-  portrait: z.object({ file: z.string().regex(/^instructor\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^instructor\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() }).nullish(),
+  portrait: z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() }).nullish(),
 }).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true });
 /** What a instructor's form sends, checked. */
 export const instructorSchema = instructorSettable;
@@ -33362,7 +33362,7 @@ export const postSettable = createInsertSchema(schema.posts, {
   title: (s) => s.trim().min(1, w.required).max(200, w.atMostCharacters(200)),
   address: (s) => s.max(200, w.atMostCharacters(200)),
   summary: (s) => s.max(10000, w.atMostCharacters(10000)),
-  cover: z.object({ file: z.string().regex(/^post\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^post\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() }).nullish(),
+  cover: z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() }).nullish(),
   body: (s) => s.trim().min(1, w.required).max(50000, w.atMostCharacters(50000)),
   publishedOn: (s) => s.regex(/^\\d{4}-\\d{2}-\\d{2}$/, w.enterValidDate),
 }).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true });
@@ -43475,7 +43475,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/icons.png.ts": "d357b455 generated",
   "src/generated/instructor.import.server.ts": "6844b9d4 generated",
   "src/generated/instructor.import.ts": "127741af generated",
-  "src/generated/instructor.schema.ts": "8a3547d1 generated",
+  "src/generated/instructor.schema.ts": "d817e2cd generated",
   "src/generated/instructor.server.ts": "a29eda63 generated",
   "src/generated/instructor.ts": "045d7583 generated",
   "src/generated/message.import.server.ts": "0f94b4e0 generated",
@@ -43488,7 +43488,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/pages.ts": "eba2e1fa generated",
   "src/generated/post.import.server.ts": "ed0b4560 generated",
   "src/generated/post.import.ts": "ecea506c generated",
-  "src/generated/post.schema.ts": "ee860383 generated",
+  "src/generated/post.schema.ts": "05d4907f generated",
   "src/generated/post.server.ts": "cae1a147 generated",
   "src/generated/post.ts": "89051551 generated",
   "src/generated/roles.ts": "12ea3da4 generated",
@@ -47430,7 +47430,7 @@ export const projectSettable = createInsertSchema(schema.projects, {
   place: (s) => s.max(200, w.atMostCharacters(200)),
   year: (s) => s.max(200, w.atMostCharacters(200)),
   summary: (s) => s.max(10000, w.atMostCharacters(10000)),
-  photos: z.array(z.object({ file: z.string().regex(/^project\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^project\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() })).max(10).nullish(),
+  photos: z.array(z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() })).max(10).nullish(),
 }).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true });
 /** What a project's form sends, checked. */
 export const projectSchema = projectSettable;
@@ -53015,7 +53015,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/pages.ts": "d3e2e1f0 generated",
   "src/generated/project.import.server.ts": "8b54e651 generated",
   "src/generated/project.import.ts": "11d441f5 generated",
-  "src/generated/project.schema.ts": "8d736d38 generated",
+  "src/generated/project.schema.ts": "384f1118 generated",
   "src/generated/project.server.ts": "a3b514e3 generated",
   "src/generated/project.ts": "8098d352 generated",
   "src/generated/roles.ts": "2040923c generated",
@@ -54857,7 +54857,7 @@ export const employeeSettable = createInsertSchema(schema.employees, {
   name: (s) => s.trim().min(1, w.required).max(200, w.atMostCharacters(200)),
   role: (s) => s.max(200, w.atMostCharacters(200)),
   about: (s) => s.max(10000, w.atMostCharacters(10000)),
-  photo: z.object({ file: z.string().regex(/^employee\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^employee\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() }).nullish(),
+  photo: z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() }).nullish(),
 }).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true });
 /** What a employee's form sends, checked. */
 export const employeeSchema = employeeSettable;
@@ -59603,7 +59603,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/dev-door.server.ts": "3d5b30ae generated",
   "src/generated/employee.import.server.ts": "c62aa810 generated",
   "src/generated/employee.import.ts": "ed2d2356 generated",
-  "src/generated/employee.schema.ts": "5b8c9b58 generated",
+  "src/generated/employee.schema.ts": "fe7a3ec4 generated",
   "src/generated/employee.server.ts": "58a85abb generated",
   "src/generated/employee.ts": "958450c2 generated",
   "src/generated/hooks.ts": "af6a6f55 generated",
@@ -77240,7 +77240,7 @@ export const invoiceSettable = createInsertSchema(schema.invoices, {
   dueOn: (s) => s.regex(/^\\d{4}-\\d{2}-\\d{2}$/, w.enterValidDate),
   deliveryDate: (s) => s.regex(/^\\d{4}-\\d{2}-\\d{2}$/, w.enterValidDate),
   vatNote: (s) => s.max(10000, w.atMostCharacters(10000)),
-  contract: z.object({ file: z.string().regex(/^invoice\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), generated: z.literal(true).optional(), receipt: z.string().max(64).optional() }).nullish(),
+  contract: z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), generated: z.literal(true).optional(), receipt: z.string().max(64).optional() }).nullish(),
 }).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true }).partial({ status: true, sentAt: true, issuedOn: true, dueOn: true });
 /** What a invoice's form sends, checked: never what the app fills. */
 export const invoiceSchema = invoiceSettable.omit({ status: true, sentAt: true });
@@ -83191,7 +83191,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/invoice.formulas.ts": "6c2fd40e generated",
   "src/generated/invoice.import.server.ts": "6b9f8ed3 generated",
   "src/generated/invoice.import.ts": "972b2177 generated",
-  "src/generated/invoice.schema.ts": "ba34c143 generated",
+  "src/generated/invoice.schema.ts": "e85557d4 generated",
   "src/generated/invoice.server.ts": "209d661f generated",
   "src/generated/invoice.ts": "aa76bc3c generated",
   "src/generated/my-time.ts": "c315432b generated",
@@ -88208,7 +88208,7 @@ import { w } from "#/kit/words";
 export const dishSettable = createInsertSchema(schema.dishes, {
   name: (s) => s.trim().min(1, w.required).max(200, w.atMostCharacters(200)),
   description: (s) => s.max(10000, w.atMostCharacters(10000)),
-  picture: z.object({ file: z.string().regex(/^dish\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^dish\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() }).nullish(),
+  picture: z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() }).nullish(),
   allergens: (s) => s.max(200, w.atMostCharacters(200)),
 }).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true });
 /** What a dish's form sends, checked. */
@@ -90641,7 +90641,7 @@ export const stopSettable = createInsertSchema(schema.stops, {
   place: (s) => s.trim().min(1, w.required).max(200, w.atMostCharacters(200)),
   address: (s) => s.max(200, w.atMostCharacters(200)),
   directionsUrl: z.url({ protocol: /^https?$/, error: w.enterValidUrl }).nullish(),
-  photo: z.object({ file: z.string().regex(/^stop\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^stop\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() }).nullish(),
+  photo: z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() }).nullish(),
   menuOverride: (s) => s.max(10000, w.atMostCharacters(10000)),
 }).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true });
 /** What a stop's form sends, checked. */
@@ -96247,7 +96247,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/dev-door.server.ts": "070e05e4 generated",
   "src/generated/dish.import.server.ts": "ed0608e1 generated",
   "src/generated/dish.import.ts": "d6c594d4 generated",
-  "src/generated/dish.schema.ts": "95d2ee27 generated",
+  "src/generated/dish.schema.ts": "5cbaf4ab generated",
   "src/generated/dish.server.ts": "cba37039 generated",
   "src/generated/dish.ts": "ab5eab40 generated",
   "src/generated/hooks.ts": "64144585 generated",
@@ -96270,7 +96270,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/site.ts": "d79f67e3 generated",
   "src/generated/stop.import.server.ts": "0e88e6d0 generated",
   "src/generated/stop.import.ts": "4062b642 generated",
-  "src/generated/stop.schema.ts": "5a7ccc63 generated",
+  "src/generated/stop.schema.ts": "fe782c63 generated",
   "src/generated/stop.server.ts": "7c2f48d0 generated",
   "src/generated/stop.ts": "825dc51b generated",
   "src/generated/uploads.ts": "35415118 generated",
@@ -98329,7 +98329,7 @@ import { w } from "#/kit/words";
 /** What a item may be given: a form's values and what the app fills (an action's set). */
 export const itemSettable = createInsertSchema(schema.items, {
   title: (s) => s.trim().min(1, w.required).max(200, w.atMostCharacters(200)),
-  photos: z.array(z.object({ file: z.string().regex(/^item\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^item\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() })).max(10),
+  photos: z.array(z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() })).max(10),
   description: (s) => s.trim().min(1, w.required).max(10000, w.atMostCharacters(10000)),
   place: (s) => s.max(200, w.atMostCharacters(200)),
 }).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true });
@@ -102377,7 +102377,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/generated/icons.png.ts": "251ec009 generated",
   "src/generated/item.import.server.ts": "7ff35424 generated",
   "src/generated/item.import.ts": "d70a4c2b generated",
-  "src/generated/item.schema.ts": "b554672d generated",
+  "src/generated/item.schema.ts": "2ea08df1 generated",
   "src/generated/item.server.ts": "59b91d50 generated",
   "src/generated/item.ts": "0e3165e0 generated",
   "src/generated/my-time.ts": "c315432b generated",
@@ -106127,8 +106127,8 @@ export const jobSettable = createInsertSchema(schema.jobs, {
   place: (s) => s.max(200, w.atMostCharacters(200)),
   year: (s) => s.max(200, w.atMostCharacters(200)),
   summary: (s) => s.max(10000, w.atMostCharacters(10000)),
-  photos: z.array(z.object({ file: z.string().regex(/^job\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^job\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() })).max(10).nullish(),
-  before: z.array(z.object({ file: z.string().regex(/^job\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^job\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() })).max(10).nullish(),
+  photos: z.array(z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() })).max(10).nullish(),
+  before: z.array(z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() })).max(10).nullish(),
 }).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true });
 /** What a job's form sends, checked. */
 export const jobSchema = jobSettable;
@@ -110734,7 +110734,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/icons.png.ts": "bffd6657 generated",
   "src/generated/job.import.server.ts": "29c50380 generated",
   "src/generated/job.import.ts": "ac8b8693 generated",
-  "src/generated/job.schema.ts": "4fde69c0 generated",
+  "src/generated/job.schema.ts": "038ff5f8 generated",
   "src/generated/job.server.ts": "b2f082f6 generated",
   "src/generated/job.ts": "3b994628 generated",
   "src/generated/my-time.ts": "c315432b generated",
@@ -114129,7 +114129,7 @@ import { w } from "#/kit/words";
 export const itemSettable = createInsertSchema(schema.items, {
   name: (s) => s.trim().min(1, w.required).max(200, w.atMostCharacters(200)),
   summary: (s) => s.max(10000, w.atMostCharacters(10000)),
-  picture: z.object({ file: z.string().regex(/^item\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^item\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() }).nullish(),
+  picture: z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() }).nullish(),
   link: z.url({ protocol: /^https?$/, error: w.enterValidUrl }).nullish(),
   addedOn: (s) => s.regex(/^\\d{4}-\\d{2}-\\d{2}$/, w.enterValidDate),
 }).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true }).partial({ addedOn: true });
@@ -116968,7 +116968,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/generated/item.formulas.ts": "8ef8c196 generated",
   "src/generated/item.import.server.ts": "7ff35424 generated",
   "src/generated/item.import.ts": "d70a4c2b generated",
-  "src/generated/item.schema.ts": "e1778fe5 generated",
+  "src/generated/item.schema.ts": "06833b01 generated",
   "src/generated/item.server.ts": "2cf940a1 generated",
   "src/generated/item.ts": "8df9896e generated",
   "src/generated/my-time.ts": "c315432b generated",
@@ -144915,7 +144915,7 @@ import { w } from "#/kit/words";
 export const messageSettable = createInsertSchema(schema.messages, {
   content: (s) => s.trim().min(1, w.required).max(10000, w.atMostCharacters(10000)),
   fromEmail: z.email(w.enterValidEmail).nullish(),
-  attachments: z.array(z.object({ file: z.string().regex(/^message\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), receipt: z.string().max(64).optional() })).max(10).nullish(),
+  attachments: z.array(z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), receipt: z.string().max(64).optional() })).max(10).nullish(),
 }).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true }).partial({ agentId: true });
 /** What a message's form sends, checked: never what the app fills. */
 export const messageSchema = messageSettable.omit({ agentId: true });
@@ -146114,7 +146114,7 @@ export const supportCaseSettable = createInsertSchema(schema.supportCases, {
   customerEmail: z.email(w.enterValidEmail),
   priority: (s) => s.min(1).max(5),
   body: (s) => s.max(10000, w.atMostCharacters(10000)),
-  attachments: z.array(z.object({ file: z.string().regex(/^support-case\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), receipt: z.string().max(64).optional() })).max(10).nullish(),
+  attachments: z.array(z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), receipt: z.string().max(64).optional() })).max(10).nullish(),
 }).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true });
 /** What a support case's form sends, checked. */
 export const supportCaseSchema = supportCaseSettable;
@@ -150643,7 +150643,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/dev-door.server.ts": "924d56f8 generated",
   "src/generated/hooks.ts": "aa34203b generated",
   "src/generated/icons.png.ts": "b2347c4b generated",
-  "src/generated/message.schema.ts": "4261619c generated",
+  "src/generated/message.schema.ts": "edc4175b generated",
   "src/generated/message.server.ts": "caa930d1 generated",
   "src/generated/message.ts": "89adb449 generated",
   "src/generated/my-time.ts": "c315432b generated",
@@ -150653,7 +150653,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/support-case.formulas.ts": "69dbad97 generated",
   "src/generated/support-case.import.server.ts": "bdc78941 generated",
   "src/generated/support-case.import.ts": "739c0ebe generated",
-  "src/generated/support-case.schema.ts": "da32d7c9 generated",
+  "src/generated/support-case.schema.ts": "ab1f61bd generated",
   "src/generated/support-case.server.ts": "6de84c45 generated",
   "src/generated/support-case.ts": "0b14fb94 generated",
   "src/generated/uploads.ts": "6450cbe6 generated",
@@ -165220,7 +165220,7 @@ export const employeeSettable = createInsertSchema(schema.employees, {
   name: (s) => s.trim().min(1, w.required).max(200, w.atMostCharacters(200)),
   role: (s) => s.max(200, w.atMostCharacters(200)),
   about: (s) => s.max(10000, w.atMostCharacters(10000)),
-  photo: z.object({ file: z.string().regex(/^employee\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^employee\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() }).nullish(),
+  photo: z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() }).nullish(),
 }).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true });
 /** What a employee's form sends, checked. */
 export const employeeSchema = employeeSettable;
@@ -166110,7 +166110,7 @@ export const guideSettable = createInsertSchema(schema.guides, {
   address: (s) => s.max(200, w.atMostCharacters(200)),
   summary: (s) => s.max(10000, w.atMostCharacters(10000)),
   body: (s) => s.trim().min(1, w.required).max(50000, w.atMostCharacters(50000)),
-  cover: z.object({ file: z.string().regex(/^guide\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^guide\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() }).nullish(),
+  cover: z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() }).nullish(),
   publishedOn: (s) => s.regex(/^\\d{4}-\\d{2}-\\d{2}$/, w.enterValidDate),
   resource: z.url({ protocol: /^https?$/, error: w.enterValidUrl }).nullish(),
 }).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true, deletedAt: true, deletedBy: true, deletedWith: true });
@@ -172562,8 +172562,8 @@ export const repairSettable = createInsertSchema(schema.repairs, {
   estimate: (s) => s.min(0),
   hours: (s) => s.min(0),
   receivedOn: (s) => s.regex(/^\\d{4}-\\d{2}-\\d{2}$/, w.enterValidDate),
-  assessment: z.object({ file: z.string().regex(/^repair\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), generated: z.literal(true).optional(), receipt: z.string().max(64).optional() }).nullish(),
-  attachments: z.array(z.object({ file: z.string().regex(/^repair\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), receipt: z.string().max(64).optional() })).max(10).nullish(),
+  assessment: z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), generated: z.literal(true).optional(), receipt: z.string().max(64).optional() }).nullish(),
+  attachments: z.array(z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), receipt: z.string().max(64).optional() })).max(10).nullish(),
 }).omit({ id: true, createdAt: true, updatedAt: true, number: true }).partial({ status: true, paid: true });
 /** What a repair's form sends, checked: never what the app fills. */
 export const repairSchema = repairSettable.omit({ status: true, paid: true });
@@ -173854,7 +173854,7 @@ export const repairKitSettable = createInsertSchema(schema.repairKits, {
   name: (s) => s.trim().min(1, w.required).max(200, w.atMostCharacters(200)),
   description: (s) => s.max(10000, w.atMostCharacters(10000)),
   price: (s) => s.min(0),
-  photo: z.object({ file: z.string().regex(/^repair-kit\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^repair-kit\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() }).nullish(),
+  photo: z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() }).nullish(),
 }).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true });
 /** What a repair kit's form sends, checked. */
 export const repairKitSchema = repairKitSettable;
@@ -174632,7 +174632,7 @@ import { w } from "#/kit/words";
 /** What a repair update may be given: a form's values and what the app fills (an action's set). */
 export const repairUpdateSettable = createInsertSchema(schema.repairUpdates, {
   note: (s) => s.trim().min(1, w.required).max(10000, w.atMostCharacters(10000)),
-  attachment: z.object({ file: z.string().regex(/^repair-update\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), generated: z.literal(true).optional(), receipt: z.string().max(64).optional() }).nullish(),
+  attachment: z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), generated: z.literal(true).optional(), receipt: z.string().max(64).optional() }).nullish(),
 }).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true });
 /** What a repair update's form sends, checked. */
 export const repairUpdateSchema = repairUpdateSettable;
@@ -175803,8 +175803,8 @@ export const sessionSettable = createInsertSchema(schema.sessions, {
   introduction: (s) => s.max(50000, w.atMostCharacters(50000)),
   durationMinutes: (s) => s.min(15).max(240),
   seats: (s) => s.min(1).max(24),
-  photos: z.array(z.object({ file: z.string().regex(/^session\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^session\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() })).max(10).nullish(),
-  welcome: z.object({ file: z.string().regex(/^session\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), generated: z.literal(true).optional(), receipt: z.string().max(64).optional() }).nullish(),
+  photos: z.array(z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() })).max(10).nullish(),
+  welcome: z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), generated: z.literal(true).optional(), receipt: z.string().max(64).optional() }).nullish(),
 }).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true });
 /** What a session's form sends, checked. */
 export const sessionSchema = sessionSettable;
@@ -192277,12 +192277,12 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/dev-door.server.ts": "8f4a9357 generated",
   "src/generated/employee.import.server.ts": "c62aa810 generated",
   "src/generated/employee.import.ts": "ed2d2356 generated",
-  "src/generated/employee.schema.ts": "5b8c9b58 generated",
+  "src/generated/employee.schema.ts": "fe7a3ec4 generated",
   "src/generated/employee.server.ts": "2a7e7f24 generated",
   "src/generated/employee.ts": "fd903011 generated",
   "src/generated/guide.import.server.ts": "13cccaa7 generated",
   "src/generated/guide.import.ts": "8a3c3d34 generated",
-  "src/generated/guide.schema.ts": "c89a58fa generated",
+  "src/generated/guide.schema.ts": "60c188f8 generated",
   "src/generated/guide.server.ts": "6e4f7be5 generated",
   "src/generated/guide.ts": "12c8ca90 generated",
   "src/generated/hooks.ts": "2240eab8 generated",
@@ -192323,10 +192323,10 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/repair-estimate-calculator.ts": "da59f669 generated",
   "src/generated/repair-kit.import.server.ts": "c298f587 generated",
   "src/generated/repair-kit.import.ts": "9f7c34d8 generated",
-  "src/generated/repair-kit.schema.ts": "30ae4452 generated",
+  "src/generated/repair-kit.schema.ts": "eb70724e generated",
   "src/generated/repair-kit.server.ts": "ece84ad1 generated",
   "src/generated/repair-kit.ts": "138c3e8a generated",
-  "src/generated/repair-update.schema.ts": "187a6312 generated",
+  "src/generated/repair-update.schema.ts": "c38b4add generated",
   "src/generated/repair-update.server.ts": "87b3a2bf generated",
   "src/generated/repair-update.ts": "c8f6663e generated",
   "src/generated/repair.document.server.ts": "ee21183b generated",
@@ -192334,7 +192334,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/repair.import.server.ts": "ea5dbcc4 generated",
   "src/generated/repair.import.ts": "919aeb91 generated",
   "src/generated/repair.name.ts": "ef1376a9 generated",
-  "src/generated/repair.schema.ts": "9dc40a82 generated",
+  "src/generated/repair.schema.ts": "5488665a generated",
   "src/generated/repair.server.ts": "182c2fad generated",
   "src/generated/repair.ts": "18e2545c generated",
   "src/generated/review.server.ts": "0b14deb2 generated",
@@ -192343,7 +192343,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/session.import.server.ts": "cb14fcb8 generated",
   "src/generated/session.import.ts": "32d6ec90 generated",
   "src/generated/session.name.ts": "c02548a0 generated",
-  "src/generated/session.schema.ts": "c5ae6d8a generated",
+  "src/generated/session.schema.ts": "34aaf4da generated",
   "src/generated/session.server.ts": "c659b6a9 generated",
   "src/generated/session.ts": "97c52987 generated",
   "src/generated/site.ts": "e02a0cbe generated",
