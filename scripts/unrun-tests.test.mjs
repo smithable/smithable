@@ -74,6 +74,6 @@ test("the lists are followed through package.json's scripts", () => {
 
 test("the fixtures whose tests run are read from typecheck-app.sh", () => {
   const script = readFileSync(new URL("typecheck-app.sh", import.meta.url), "utf8");
-  assert.deepEqual(testedFixtures(script), ["custom-code", "recipes"]);
+  assert.deepEqual(testedFixtures(script), ["custom-code", "recipes", "access-rules"]);
   assert.throws(() => testedFixtures("pnpm typecheck"), /no longer says/);
 });

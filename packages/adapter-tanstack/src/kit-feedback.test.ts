@@ -1012,6 +1012,39 @@ test("an action on the chosen that asks for values keeps its form open when it i
   expect(said(bar(undefined))).toEqual(["Offline"]);
 });
 
+test("an action that asks for a person this person may not choose says so and opens no form", async () => {
+  const { ActionButton } = await kitFile("ActionButton");
+  const foreman = { name: "foremanId", label: "Foreman", kind: "user", required: false };
+  const pressed = async (fields: unknown[], people: unknown) => {
+    hooks.values.clear();
+    const draw = () =>
+      render(ActionButton as Component, {
+        label: "Hand over",
+        onRun: vi.fn(),
+        ask: { ui: { ...recordUi, fields }, loadOptions: async () => ({ foremanId: people }) },
+      });
+    const [dialog] = childrenMatching(draw(), (e) => e.type === "dialog");
+    const showModal = vi.fn();
+    (dialog?.props.ref as { current: unknown }).current = { showModal };
+    const [button] = childrenMatching(draw(), (e) => e.type === "button");
+    if (!button) throw new Error("no button");
+    await (button.props.onClick as () => unknown)();
+    // The choices are loaded first.
+    await vi.waitFor(() => expect(showModal.mock.calls.length + said(draw()).length).toBe(1));
+    return { opened: showModal.mock.calls.length, said: said(draw()) };
+  };
+  const refused = {
+    opened: 0,
+    said: ["Foreman must be filled in, and your role may not choose it. Ask someone who may."],
+  };
+  const note = { name: "note", label: "Note", kind: "string", required: false };
+  expect(await pressed([foreman], null)).toEqual(refused);
+  expect(await pressed([note, { ...foreman, required: true }], null)).toEqual(refused);
+  // Given the people, or with something else to fill in, it opens.
+  expect(await pressed([foreman], [{ value: 7, label: "Bo" }])).toEqual({ opened: 1, said: [] });
+  expect(await pressed([note, foreman], null)).toEqual({ opened: 1, said: [] });
+});
+
 test("a visitor whose connection drops at Pay reads the app's words (T5170)", async () => {
   const { PayLink } = await kitFile("PayLink");
   vi.stubGlobal("window", { location: { assign: vi.fn() } });

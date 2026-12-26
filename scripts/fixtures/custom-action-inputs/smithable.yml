@@ -5,11 +5,32 @@ models:
     fields: { name: string! }
   Invoice:
     fields: { total: money, status: draft | sent, issuedOn: date }
+  # Shapes no example has, one model each, so the types of what they generate are checked here (T5494).
+  Report: { ownedBy: email, fields: { title: string!, email: email! } }
+  Job: { fields: { title: string!, dueOn: date! } }
+  Order:
+    fields: { title: string!, customer: Contact!, status: open | sent, lines: 'Line[]' }
+  Line: { fields: { order: Order!, text: string! } }
+  Contact:
+    fields: { name: string!, email: email!, number: { type: int!, sequence: true } }
+  Parcel:
+    namedBy: [number, contact]
+    fields: { number: int!, contact: Contact!, note: string }
+  Delivery: { fields: { parcel: Parcel!, startsAt: datetime!, endsAt: datetime! } }
+  Notice:
+    trash: true
+    fields: { title: string!, email: email!, status: draft | sent }
 actions:
+  sendOrder: { on: Order, when: { status: open }, set: { status: sent }, confirm: true }
+  mergeContacts: { merge: Contact }
+  sendNotice: { on: Notice, when: { status: draft }, set: { status: sent } }
   importRows:
     custom: true
     input: { customer: 'Customer!', label: 'string!', notes: text }
     intent: Parse the supplied rows for a customer.
+outgoing:
+  orderSent: { when: sendOrder, to: mail, recipient: customer.email, show: none }
+  noticeSent: { when: sendNotice, to: mail, recipient: email, show: none }
 pages:
   customers: { crud: Customer, actions: [importRows] }
   invoices: { crud: Invoice }
@@ -18,3 +39,16 @@ pages:
     dashboard:
       monthly: { average: Invoice.total, by: issuedOn }
       perStatus: { average: Invoice.total, by: status }
+  reports: { crud: Report }
+  jobs: { crud: Job }
+  due: { dashboard: { due: { list: Job, when: dueOn, within: 2 weeks } } }
+  orders:
+    crud: Order
+    actions: [sendOrder]
+    document: { show: [title], lines: { list: lines, show: [text] } }
+  lines: { crud: Line }
+  contacts: { crud: Contact, actions: [mergeContacts] }
+  parcels: { crud: Parcel }
+  # Its records have no page of their own, and are named by one with a name of parts.
+  calendar: { calendar: { model: Delivery, starts: startsAt, ends: endsAt, title: parcel } }
+  notices: { crud: Notice, actions: [sendNotice] }

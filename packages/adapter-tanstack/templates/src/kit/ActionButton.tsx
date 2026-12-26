@@ -80,10 +80,13 @@ export function ActionButton({
   };
   const go = () => (ask ? void open() : run());
   const open = async () => {
-    if (ask?.loadOptions && !options) {
+    let choices = options;
+    if (ask?.loadOptions && !choices) {
       setBusy(true);
+      setFailure(undefined);
       try {
-        setOptions(await ask.loadOptions());
+        choices = await ask.loadOptions();
+        setOptions(choices);
       } catch (error) {
         setFailure(refusalText(error, w.somethingWentWrong, { label: ask?.ui.label }));
         return;
@@ -91,7 +94,13 @@ export function ActionButton({
         setBusy(false);
       }
     }
-    dialog.current?.showModal();
+    // A person it needs whom this person may not choose: said here, since the form leaves it out.
+    const fields = ask?.ui.fields ?? [];
+    const barred = fields.find(
+      (f) => choices?.[f.name] === null && (f.required || fields.length === 1),
+    );
+    if (barred) setFailure(w.notYoursToFill(barred.label));
+    else dialog.current?.showModal();
   };
   const once = useRef<Once>(undefined);
   const run = async () => {

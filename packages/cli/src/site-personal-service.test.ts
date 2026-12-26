@@ -6,7 +6,7 @@ import type { Provider } from "@smithable/ai";
 import { expect, test } from "vitest";
 import { cardFiles } from "./card.js";
 import { extractImageContexts } from "./image-context.js";
-import { templateKitRevision } from "./maintenance.js";
+import { engineRecord } from "./maintenance.js";
 import { extractSiteFacts } from "./site-facts.js";
 import {
   parseSitePersonalMap,
@@ -19,7 +19,6 @@ import { isServicePhrase, mayHoldPerson, namesService } from "./site-personal-se
 import { STARTERS } from "./starters.gen.js";
 import { tempDir } from "./test-dir.js";
 import { loadSpec } from "./validate.js";
-import { VERSION } from "./version.js";
 import type { WebsiteContext } from "./website-context.js";
 import {
   replaceWebsitePersonalArtifacts,
@@ -281,8 +280,7 @@ function lastCheck(
   const { ir, auth, content, ux } = loadSpec(dir, { out() {}, err() {} });
   if (!ir || !auth) throw new Error("starter spec invalid");
   const app = generateApp(ir, {
-    smithableVersion: VERSION,
-    kitRevision: templateKitRevision,
+    ...engineRecord,
     auth,
     cardFiles: cardFiles(dir, content ?? {}),
     ...(content ? { content } : {}),
@@ -704,8 +702,7 @@ function compiledSchool(
   const { ir, auth, content, samples } = loadSpec(dir, { out() {}, err() {} });
   if (!ir || !auth || !samples) throw new Error("school spec invalid");
   const app = generateApp(ir, {
-    smithableVersion: VERSION,
-    kitRevision: templateKitRevision,
+    ...engineRecord,
     auth,
     cardFiles: cardFiles(dir, content ?? {}),
     samples,
