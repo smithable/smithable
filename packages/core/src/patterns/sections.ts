@@ -749,13 +749,14 @@ export function readSections(
         );
     }
     if (view && section.model) section.view = view.value as PageSection["view"];
-    // Read, but not drawn yet (docs/design/page-sections.md, steps 2 to 4): said, never refused.
-    if (section.model && (view?.value === "calendar" || view?.value === "table"))
+    // Beside a page's own section the generator leaves records out for now (pageRoutes): said, never
+    // refused.
+    if (own?.kind && section.model)
       ctx.warning(
-        view.at,
-        "view-not-drawn",
-        `"view: ${view.value}" in ${sectionWhere} changes nothing yet: the records show as cards.`,
-        'For a table, link to a page of its own ("crud: <Model>"); for a calendar, one with "calendar: <Model>". On a landing page the section takes a "layout" in smithable.ux.yml.',
+        keyNode,
+        "records-not-shown",
+        `${capitalize(sectionWhere)} is not shown yet: a page that has its own ${own.label ?? own.kind} shows no other records beside it.`,
+        'Put it on a landing page, or on a page made of sections alone ("sections:" with no other kind).',
       );
     if (section.kind === "chart") {
       // A chart refused above is said there once, and leaves no section behind.

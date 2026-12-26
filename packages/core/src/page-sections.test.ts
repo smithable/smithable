@@ -36,44 +36,35 @@ pages:
 `;
 
 const read = (text: string) => validateSpec({ path: "smithable.yml", text });
-/** What is wrong; that a view is not drawn yet has a test of its own. */
-const codes = (text: string) =>
-  read(text)
-    .diagnostics.filter((d) => d.code !== "view-not-drawn")
-    .map((d) => `${d.code}: ${d.message}`);
+const codes = (text: string) => read(text).diagnostics.map((d) => `${d.code}: ${d.message}`);
 
-test("a view that is not drawn yet is warned of on every kind of page, and refused on none (T5470)", () => {
-  const section = (view: string) => `{ records: Session${view} }`;
-  const pages: Record<string, (view: string) => string> = {
-    "a landing page": (view) =>
-      `${spec}  start:\n    landing:\n      hero:\n      next: ${section(view)}\n`,
-    "a page of parts": (view) => spec.replace(/\{ records: Session,.* \}/, section(view)),
-    "beside a list": (view) =>
-      spec.replace(
-        "      notice: { text: }\n",
-        `      notice: { text: }\n      next: ${section(view)}\n`,
-      ),
-  };
+test("records beside a page's own section are warned of, being not shown there (T5470)", () => {
   const warned = (text: string) => {
-    const { ir, diagnostics } = read(text.replace(", view: calendar, starts: startsAt }", " }"));
+    const { ir, diagnostics } = read(text);
+    // A warning, so an app that has it still builds.
     expect(ir).toBeDefined();
-    return diagnostics.map(
-      (d) => `${d.severity} ${d.code} ${/"view: (\w+)"/.exec(d.message)?.[1]}`,
-    );
+    return diagnostics.map((d) => `${d.severity} ${d.code}: ${d.message}`);
   };
-  for (const [where, page] of Object.entries(pages)) {
-    expect(warned(page(", view: table")), where).toEqual(["warning view-not-drawn table"]);
-    expect(warned(page(", view: calendar, starts: endsAt")), where).toEqual([
-      "warning view-not-drawn calendar",
-    ]);
-    expect(warned(page(", view: cards")), where).toEqual([]);
-    expect(warned(page("")), where).toEqual([]);
-  }
+  const beside = (options: string) =>
+    spec.replace(
+      "      notice: { text: }\n",
+      `      notice: { text: }\n      team: { records: Instructor${options} }\n`,
+    );
+  const said = [
+    expect.stringMatching(/^warning records-not-shown: Section "team" of page "sessions" is not/),
+  ];
+  expect(warned(beside(""))).toEqual(said);
+  expect(warned(beside(", view: table"))).toEqual(said);
+  // Where they are shown, nothing is said: the page of sections has them already, and a landing page.
+  expect(warned(spec)).toEqual([]);
+  expect(
+    warned(`${spec}  start:\n    landing:\n      hero:\n      team: { records: Instructor }\n`),
+  ).toEqual([]);
 });
 
 test("a page of sections has no kind; a kind's page lists its own section first unless placed", () => {
-  const { ir } = read(spec);
-  expect(codes(spec)).toEqual([]);
+  const { ir, diagnostics } = read(spec);
+  expect(diagnostics).toEqual([]);
   const about = ir?.pages.find((p) => p.id === "about");
   expect(about?.pattern).toEqual({ kind: "sections" });
   expect(about?.route).toBe("/about");
@@ -319,7 +310,7 @@ test("a kind under another name, the own part placed by moveSection, the last pa
   expect(page.files.spec).toContain(
     "  visit:\n    route: /visit-us\n    sections:\n      intro:\n        text:\n",
   );
-  expect(codes(page.files.spec)).toEqual([]);
+  expect(read(page.files.spec).diagnostics).toEqual([]);
   // A page kind's name with a part's options is only a name.
   expect(
     codes(
