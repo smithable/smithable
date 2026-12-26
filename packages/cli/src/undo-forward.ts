@@ -60,7 +60,9 @@ function stepsSince(dir: string, sha: string): RecordedStep[] | undefined {
 /**
  * What taking a change back does to the records, from the app as it is (`today`) to the app
  * without the change (`after`): the names it gave go back as renames, so the values stay; the
- * choice values it replaced come back; `lost` are the stored fields that go with their values.
+ * choice values it replaced come back; `lost` are the stored fields that go with their values, and
+ * `stay` the choice values that do not come back by themselves: the records that held one were left
+ * empty, or got a value that others hold too, so which they were is not known.
  * A rename is only ever one the change recorded, never guessed from the two shapes.
  */
 export function takenBack(
@@ -68,7 +70,7 @@ export function takenBack(
   sha: string,
   today: SpecIR,
   after: SpecIR,
-): { effects: Effect[]; lost: string[] } {
+): { effects: Effect[]; lost: string[]; stay: ChoiceValue[] } {
   const since = stepsSince(dir, sha);
   const own = stepsDone(dir, git(dir, ["log", "-1", "--format=%B", sha]).out) ?? [];
   const { names } = undoneNames(dir, sha);
@@ -131,6 +133,7 @@ export function takenBack(
       )
       .map((f) => `${model.name}.${f.name}`),
   );
+  const stay: ChoiceValue[] = [];
   // A choice value the change replaced comes back, where the new one is not a value of its own.
   for (const { op, args, back } of own) {
     if (op !== "changeField" || back || !Array.isArray(args.renames)) continue;
@@ -140,7 +143,9 @@ export function takenBack(
     const renamed: Record<string, string> = {};
     for (const pair of args.renames as string[]) {
       const [from = "", to = ""] = pair.split("=").map((s) => s.trim());
-      if (to && type.values.includes(from) && !type.values.includes(to)) renamed[to] ??= from;
+      if (!type.values.includes(from)) continue;
+      if (to && !type.values.includes(to)) renamed[to] ??= from;
+      if (renamed[to] !== from) stay.push({ model, field, value: from, now: to });
     }
     if (Object.keys(renamed).length)
       effects.push({
@@ -152,7 +157,25 @@ export function takenBack(
         picture: false,
       });
   }
-  return { effects, lost };
+  return { effects, lost, stay };
+}
+
+/** A choice value a change took out, and what its records got ("" for nothing). */
+interface ChoiceValue {
+  model: string;
+  field: string;
+  value: string;
+  now: string;
+}
+
+/** The values that stay as the change left them, in words; undefined when there are none. */
+export function saysStay(stay: ChoiceValue[]): string | undefined {
+  if (!stay.length) return undefined;
+  const each = stay.map(
+    ({ model, field, value, now }) =>
+      `${model}.${field} "${value}" (now ${now ? `"${now}"` : "empty"})`,
+  );
+  return `Records that held these values before the change keep what it gave them: ${each.join(", ")}.`;
 }
 
 /** Whether a model's column of a name was the app's own, by the app a commit left. */
@@ -301,9 +324,21 @@ export function goesBetween(dir: string, sha: string, copy: string): string | un
     if (column === "deleted_at") return [`the trash of ${table} (${records})`];
     return [column ? `the values of ${table}.${column} (${records})` : `${table} (${records})`];
   });
-  return says.length
-    ? `Another migration was written after this change, so what the change removed comes back empty: ${says.join(", ")}.`
+  // The choice values it took out, of those the copy has records with.
+  const [today, then] = [specAt(dir, sha), specAt(dir, `${sha}^`)];
+  const { stay } = today && then ? takenBack(dir, sha, today, then) : { stay: [] };
+  const holding = countInSnapshot(
+    dir,
+    copy,
+    stay.map(({ model, field, value }) => ({ ...columnOf(model, field), value })),
+  );
+  const stays = saysStay(stay.filter((_, i) => holding[i]));
+  const removed = says.length
+    ? `what the change removed comes back empty: ${says.join(", ")}.`
     : undefined;
+  if (!removed && !stays) return undefined;
+  const why = "Another migration was written after this change";
+  return [removed ? `${why}, so ${removed}` : `${why}.`, stays].filter(Boolean).join(" ");
 }
 
 /**
