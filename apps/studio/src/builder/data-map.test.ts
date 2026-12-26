@@ -109,3 +109,15 @@ test("the field form has a name for every kind of value", () => {
   const named = new Set(KINDS.map(([kind]) => kind));
   expect(SCALAR_TYPES.filter((t) => !named.has(t))).toEqual([]);
 });
+
+test("two fields that read as the same words are two rows, each by its own name", () => {
+  const site = validateSpec({
+    path: "smithable.yml",
+    text: "smithable: 0.1\napp: { name: Desk }\nmodels:\n  Shop:\n    fields:\n      siteUrl: url\n      siteURL: url\n",
+  });
+  expect(site.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  expect(mapOf(site.ir as SpecIR, undefined, false).nodes[0]?.fields).toEqual([
+    { id: "siteUrl", name: "Site url", holds: "Web address" },
+    { id: "siteURL", name: "Site url", holds: "Web address" },
+  ]);
+});

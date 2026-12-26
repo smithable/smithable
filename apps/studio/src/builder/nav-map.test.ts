@@ -88,11 +88,11 @@ test("outside Code mode the pages, their kinds of record and Why?'s choices read
 test("two names that read as the same words stay two: each page under its own menu", () => {
   const twice = validateSpec({
     path: "smithable.yml",
-    text: "smithable: 0.1\napp: { name: Desk }\nmodels:\n  Note:\n    fields:\n      title: string!\n      day: date!\nnavigation:\n  sideMenu: [notes]\n  side_menu: [plan]\npages:\n  notes:\n    crud: Note\n  plan:\n    calendar: Note\n",
+    text: "smithable: 0.1\napp: { name: Desk }\nmodels:\n  Note:\n    fields:\n      title: string!\n      day: date!\nnavigation:\n  helpFaq: [notes]\n  helpFAQ: [plan]\npages:\n  notes:\n    crud: Note\n  plan:\n    calendar: Note\n",
   });
   expect(twice.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
   const nav = navOf(twice.ir as SpecIR, undefined, undefined, false);
-  expect(nav.menus).toEqual(["Side menu", "Side menu"]);
+  expect(nav.menus).toEqual(["Help faq", "Help faq"]);
   expect(nav.pages.map((p) => [p.id, p.menu])).toEqual([
     ["notes", 0],
     ["plan", 1],
