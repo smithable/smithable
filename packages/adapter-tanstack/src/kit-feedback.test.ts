@@ -558,7 +558,7 @@ test("a picture that failed or was removed can be chosen again (T5167)", async (
   vi.stubGlobal("document", {
     createElement: () => ({
       getContext: () => null,
-      toBlob: (done: (blob: Blob) => void) => done(new Blob()),
+      toBlob: (done: (blob: Blob) => void) => done(new Blob([], { type: "image/webp" })),
     }),
   });
   let value = "";
@@ -574,12 +574,30 @@ test("a picture that failed or was removed can be chosen again (T5167)", async (
       },
     });
   const choose = filePicker(draw);
+  // The page shows the picture it made from a data: address, which the app's policy lets in.
+  vi.stubGlobal(
+    "FileReader",
+    class {
+      result = "";
+      onload = () => {};
+      readAsDataURL(blob: Blob) {
+        this.result = `data:${blob.type};base64,AA==`;
+        this.onload();
+      }
+    },
+  );
+  const shown = () => childrenMatching(draw(), (e) => e.type === "img").map((img) => img.props.src);
   const picture = { name: "cat.jpg" };
 
   choose(picture);
   await vi.waitFor(() => expect(byRole(draw(), "alert")).toHaveLength(1));
+  // The refusal names the file, and no picture is drawn for it.
+  expect(said(draw())).toEqual(["cat.jpg: Try again."]);
+  expect(shown()).toEqual([]);
   choose(picture);
+  // The value kept is the stored file's; the address it is shown from is not in it.
   await vi.waitFor(() => expect(value).toBe(JSON.stringify({ ...stored, alt: "" })));
+  await vi.waitFor(() => expect(shown()).toEqual(["data:image/webp;base64,AA=="]));
   expect(byRole(draw(), "alert")).toHaveLength(0);
 
   // Remove, then the same one again.

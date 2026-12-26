@@ -53,7 +53,7 @@ const LINES: Record<string, number> = {
   "PaymentBack.tsx": 96,
   "PaymentsPage.tsx": 110,
   "PictureDialog.tsx": 111,
-  "PictureInput.tsx": 546,
+  "PictureInput.tsx": 560,
   "PushChoices.tsx": 132,
   "Reading.tsx": 924,
   "RecordPayments.tsx": 125,
