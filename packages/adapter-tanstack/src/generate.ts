@@ -1460,17 +1460,19 @@ const SECTION_GENERATORS: SectionGenerator[] = [
  * plugin that waits for the clock comes to an end. A plugin's files are compared between two such
  * days, one long past and one far ahead, since a file with today's date in it looks the same when
  * it is made twice in one moment; the files that are written come from a run with the real `Date`.
+ * The stand-in is a function of its own: what a plugin sets on it is gone with it.
  */
 function onDay<T>(moment: number, make: () => T): T {
   const Real = globalThis.Date;
   let at = moment;
   const now = () => at++;
-  globalThis.Date = new Proxy(Real, {
-    apply: () => new Real(now()).toString(),
-    construct: (target, args, self) =>
-      Reflect.construct(target, args.length ? args : [now()], self),
-    get: (target, key) => (key === "now" ? now : Reflect.get(target, key)),
-  });
+  function Other(...args: unknown[]): unknown {
+    if (!new.target) return new Real(now()).toString();
+    const made = new.target === Other ? Real : new.target;
+    return Reflect.construct(Real, args.length ? args : [now()], made);
+  }
+  Object.assign(Other, { now, parse: Real.parse, UTC: Real.UTC, prototype: Real.prototype });
+  globalThis.Date = Other as unknown as DateConstructor;
   try {
     return make();
   } finally {

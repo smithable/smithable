@@ -319,6 +319,7 @@ test("a plugin whose files differ from one making to the next is refused by its 
   const { input } = await madeOf(OWN);
   const [ir, options] = input;
   const RealDate = Date;
+  const realNow = Date.now;
   let runs = 0;
   const made = (content: () => string, path = () => "hooks.ts") =>
     compiler.generateApp(ir, {
@@ -360,6 +361,23 @@ test("a plugin whose files differ from one making to the next is refused by its 
       return "";
     }),
   ).not.toThrow();
+  // Nor one that sets the clock itself and puts it back, or has a date class of its own.
+  class Day extends Date {
+    text = () => this.toISOString().slice(0, 10);
+  }
+  expect(() =>
+    made(() => {
+      const kept = Date.now;
+      Date.now = () => 0;
+      try {
+        const day = new (class extends Date {})(Date.now());
+        return `// ${day.toISOString()} ${day instanceof Date} ${new Day(0).text()}\n`;
+      } finally {
+        Date.now = kept;
+      }
+    }),
+  ).not.toThrow();
+  expect(Date.now).toBe(realNow);
   const withFiles = (generate: () => { path: string; content: string }[]) =>
     compiler.generateApp(ir, {
       ...options,
@@ -397,6 +415,7 @@ test("a plugin whose files differ from one making to the next is refused by its 
     }),
   ).toThrow("not on this day");
   expect(Date).toBe(RealDate);
+  expect(Date.now).toBe(realNow);
 });
 
 test("comparing looks and listing the kit ask nothing of the machine", async () => {
