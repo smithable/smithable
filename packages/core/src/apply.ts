@@ -1,5 +1,6 @@
 import { LineCounter, parseDocument } from "yaml";
 import { validateAuth } from "./auth.js";
+import { changedDefaults } from "./changed-default.js";
 import { COMPANIONS } from "./companion.js";
 import { type Language, validateContent } from "./content.js";
 import { cutoutFindings } from "./cutout.js";
@@ -676,6 +677,9 @@ function checkSpec(
     effects,
   );
   if (refusal) return fail(refusal);
+  // Here, so no operation has to remember; the one that sets a default has said it.
+  if (!("unknown" in before) && name !== "setFieldDefault")
+    notes.push(...changedDefaults(before.ir, after.ir, effects));
   // A kept rule whose role, model or date is not the one the owner said yes about asks again
   // (docs/design/keep-checking.md §6). Here, so no operation has to remember.
   if (editors.kept)

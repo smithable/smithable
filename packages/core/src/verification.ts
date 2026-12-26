@@ -473,12 +473,23 @@ function recordConsequences(before: SpecIR, after: SpecIR, effects: Effect[]): C
       });
     else if (e.kind === "change-field") {
       const moved = Object.entries(e.renamed ?? {});
+      const [was, now] = [before, after].map(
+        (ir) =>
+          ir.models.find((m) => m.name === e.model)?.fields.find((f) => f.name === e.field)?.type,
+      );
+      // Its choices in another order, or with one more: every record keeps its value.
+      const kept =
+        was?.kind === "choice" &&
+        now?.kind === "choice" &&
+        was.values.every((value) => now.values.includes(value));
       out.push({
         about: "records",
         says: moved.length
           ? `${e.model}.${e.field}: ${moved.map(([from, to]) => (to ? `${from} becomes ${to}` : `${from} is emptied`)).join(", ")}.`
-          : `${e.model}.${e.field} changes; values that do not fit are cleared.`,
-        undo: "data-snapshot",
+          : kept
+            ? `${e.model}.${e.field} changes; every record keeps its value.`
+            : `${e.model}.${e.field} changes; values that do not fit are cleared.`,
+        undo: kept ? "full" : "data-snapshot",
         model: e.model,
         field: e.field,
       });
