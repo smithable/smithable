@@ -9,7 +9,7 @@ import type * as database from "./database.js";
 import { databasePath, restoreDatabase, snapshotDatabase } from "./database.js";
 import { ensureRepository, git } from "./git.js";
 import { runOperation } from "./op.js";
-import { beginOp, stillCutOff } from "./op-recovery.js";
+import { beginOp, markWrite, stillCutOff } from "./op-recovery.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 import { undoChange, undoLatest } from "./undo.js";
@@ -86,6 +86,7 @@ test("an undo killed after its files and its database went back is put back by t
   // As the undo is when it is killed right before its commit.
   expect(snapshotDatabase(dir, "undo-1")).toBe(true);
   expect(beginOp(dir, { id: "undo-1", snapshot: true, importing: false })).toBe(true);
+  markWrite(dir);
   expect(git(dir, ["revert", "--no-commit", at]).ok).toBe(true);
   real.restoreDatabase(dir, "before");
   expect([read(dir), names(dir)]).toEqual([spec("Shop"), ["Ada"]]);
@@ -97,6 +98,19 @@ test("an undo killed after its files and its database went back is put back by t
   expect(existsSync(join(dir, ".git/REVERT_HEAD"))).toBe(false);
   expect(await undoLatest(dir, io, { yes: true }), io.stderr).toBe(0);
   expect([read(dir), names(dir)]).toEqual([spec("Shop"), ["Ada"]]);
+});
+
+test("the marker says that the database goes back before it does: its tables would not show it", async () => {
+  const dir = project();
+  const wrote: unknown[] = [];
+  vi.mocked(restoreDatabase).mockImplementation((...args) => {
+    const marker = join(dir, ".git/smithable-op-in-progress.json");
+    wrote.push(JSON.parse(readFileSync(marker, "utf8")).wrote);
+    return real.restoreDatabase(...args);
+  });
+  const io = captureIo();
+  expect(await undoLatest(dir, io, { yes: true }), io.stderr).toBe(0);
+  expect(wrote).toEqual([true]);
 });
 
 test("a way back that fails is tried again before any other change", async () => {

@@ -37,6 +37,7 @@ import { movedInList, ownTaken } from "./custom-code.js";
 import {
   endSessions,
   type ImportedRows,
+  keepForPerson,
   migratedSince,
   pruneSnapshots,
   restoreDatabase,
@@ -81,7 +82,14 @@ import {
 import { AUTH, CONTENT, editedPart, lastValidSpec, projectFiles, SPEC, UX } from "./op-files.js";
 import { agentQuestion, type OpFlags } from "./op-flags.js";
 import { type FilesPlan, type PlanBuilder, planResult } from "./op-plan.js";
-import { beginOp, endOp, keepFailed, recoverCutOff, stillCutOff } from "./op-recovery.js";
+import {
+  beginOp,
+  endOp,
+  keepFailed,
+  markWrite,
+  recoverCutOff,
+  stillCutOff,
+} from "./op-recovery.js";
 import { followInSamples } from "./op-samples.js";
 import { currentHashes, placedRealistic, placeStyle, reseedPictures } from "./picture-style.js";
 import { loadPlugins } from "./plugins.js";
@@ -762,7 +770,7 @@ export async function applyAndCheckpoint(
     if (kept === undefined) {
       leftAsIs = true;
       io.err(
-        `${message} Its files could not be kept aside, so nothing was put back: look at git status, then commit or discard them.${snapshot ? ` The development database from before the change is the snapshot ${id}.` : ""}\n`,
+        `${message} Its files could not be kept aside, so nothing was put back: look at git status, then commit or discard them.${snapshot ? ` The development database from before the change is the snapshot ${keepForPerson(dir, id)}.` : ""}\n`,
       );
       return FAILED;
     }
@@ -788,7 +796,7 @@ export async function applyAndCheckpoint(
       );
     if (ahead) {
       io.err(
-        `${message} The development database could not be put back (${ahead}), so it is ahead of the files. ${began ? "The next change tries again." : `From before the change it is the snapshot ${id}.`}\n`,
+        `${message} The development database could not be put back (${ahead}), so it is ahead of the files. ${began ? "The next change tries again." : `From before the change it is the snapshot ${keepForPerson(dir, id)}.`}\n`,
       );
       return FAILED;
     }
@@ -851,6 +859,7 @@ export async function applyAndCheckpoint(
     if (writes) writes.change(changes);
     else changeTree(changes);
     if (placed) {
+      if (began && placed.swaps.length) markWrite(dir);
       const reseeded = reseedPictures(dir, placed.swaps);
       if (reseeded) wrote = "rows";
       if (placed.asDrawn) io.out(`${placed.asDrawn}\n`);
@@ -1010,6 +1019,7 @@ export async function applyAndCheckpoint(
       const gone = listed(files.people).filter(
         (was) => !now.some((is) => is.id === was.id && is.name === was.name),
       );
+      if (began && gone.length) markWrite(dir);
       if (
         gone.length &&
         endSessions(
@@ -1021,6 +1031,7 @@ export async function applyAndCheckpoint(
     }
     if (prepared && auth) {
       const at = Date.now();
+      if (began) markWrite(dir);
       insertImport(dir, prepared, before, auth, owner?.id ?? null, at);
       imported = { table: recordTable(prepared.model), at };
       wrote = "import";
@@ -1052,7 +1063,8 @@ export async function applyAndCheckpoint(
     if (flags.outcome) flags.outcome.change = v.revision;
     countsSaidAfter(v.consequences);
     lap("commit");
-    // Undo goes back through recent changes: their snapshots stay, older ones go.
+    // Undo goes back through recent changes: their snapshots stay, older ones go. Those a message
+    // named to a person stay too, the newest of them (database.ts).
     const recent = git(dir, [
       "log",
       "-50",

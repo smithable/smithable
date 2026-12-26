@@ -71,6 +71,36 @@ test("a timer never runs an action whose condition names the person signed in", 
   ]);
 });
 
+test.each([
+  ["leaves it empty", "", "it is left empty."],
+  [
+    "is refused where that is whose record it is",
+    "    ownedBy: assignee\n",
+    "the run is refused: assignee says whose record it is.",
+  ],
+])("a timer whose action puts in the person signed in %s, and that is said", (_, owned, end) => {
+  const text = spec("{ assignee: none }").replace("  SupportCase:\n", `  SupportCase:\n${owned}`);
+  expect(text.includes("ownedBy")).toBe(owned !== "");
+  const { diagnostics } = validateSpec({
+    path: "smithable.yml",
+    text: `${text}timers:
+  nightly:
+    every: day
+    at: "06:00"
+    on: SupportCase
+    run: assignToMe
+`,
+  });
+  expect(diagnostics.filter((d) => d.code === "timer-no-person")).toMatchObject([
+    {
+      severity: "warning",
+      message: expect.stringContaining(
+        `runs "assignToMe", which puts ME() in assignee; a timer runs as the app, for nobody in particular, so ${end}`,
+      ),
+    },
+  ]);
+});
+
 test("an action cannot ask for a sequence value", () => {
   const text = spec("{ assignee: any }")
     .replace("      subject:", "      number: { type: int!, sequence: true }\n      subject:")
