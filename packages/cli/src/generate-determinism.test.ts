@@ -370,6 +370,8 @@ test("a plugin whose files differ from one making to the next is refused by its 
       { path, content: "" },
     ]),
   ).toThrow(/^The ledger plugin does not write/);
+  // A plugin that returns nothing fails, and is not taken for one without files.
+  expect(() => withFiles(() => undefined as never)).toThrow();
   // The clock is put back when the plugin fails on the other day.
   expect(() =>
     made(() => {

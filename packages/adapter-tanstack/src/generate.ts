@@ -1431,8 +1431,8 @@ const SECTION_GENERATORS: SectionGenerator[] = [
         if (value === undefined || !plugin.generate) return [];
         const folder = `src/generated/plugins/${plugin.key}/`;
         // Copied at once: a plugin may keep its file objects and change them the next time.
-        const make = () =>
-          (plugin.generate?.(value, ir) ?? []).map(({ path, content }) => ({ path, content }));
+        const generate = plugin.generate.bind(plugin);
+        const make = () => generate(value, ir).map(({ path, content }) => ({ path, content }));
         const files = make();
         const again = onAnotherDay(make);
         const at = Array.from({ length: Math.max(files.length, again.length) }).findIndex(
@@ -1460,6 +1460,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
  */
 function onAnotherDay<T>(make: () => T): T {
   const Real = globalThis.Date;
+  const before = Real.prototype.constructor;
   const moment = Real.UTC(2001, 1, 3, 4, 5, 6);
   const now = () => moment;
   const Other = new Proxy(Real, {
@@ -1474,7 +1475,7 @@ function onAnotherDay<T>(make: () => T): T {
     return make();
   } finally {
     globalThis.Date = Real;
-    Real.prototype.constructor = Real;
+    Real.prototype.constructor = before;
   }
 }
 
