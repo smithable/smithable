@@ -632,9 +632,7 @@ export async function applyAndCheckpoint(
         confirmation.offer(digest, shown);
         if (flags.outcome) Object.assign(flags.outcome, { needsConfirm: true, summary: shown });
         io.err(
-          flags.mcp
-            ? agentQuestion(shown, digest, confirmation.digest, "apply it")
-            : `${shown}\n`,
+          flags.mcp ? agentQuestion(shown, digest, confirmation.digest, "apply it") : `${shown}\n`,
         );
         return 1;
       }
