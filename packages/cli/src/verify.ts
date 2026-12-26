@@ -283,13 +283,15 @@ export function countModels(dir: string, ir: SpecIR, models: string[]): Counts |
 
 /**
  * A record consequence's count (§4), from the database before the change: how many records hold
- * the values of a field it is about, else how many records its model has.
+ * the values of a field it is about, else how many records its model has. `applied` says it of a
+ * change that is made, which may have emptied some of those counted.
  */
 export function countConsequences(
   dir: string,
   ir: SpecIR,
   effects: Effect[],
   consequences: Consequence[],
+  applied = false,
 ): void {
   for (const c of consequences) {
     if (c.about !== "records" || !c.model) continue;
@@ -314,7 +316,7 @@ export function countConsequences(
     if (!n) continue;
     const noun = plural(c.model).toLowerCase();
     c.says = stored
-      ? `${c.says} ${n.filled} of ${n.total} ${noun} have a value.`
+      ? `${c.says} ${n.filled} of ${n.total} ${noun} ${applied ? "had a value before" : "have a value"}.`
       : `${c.says} ${n.total} ${n.total === 1 ? c.model.toLowerCase() : noun} so far.`;
   }
 }

@@ -96,6 +96,23 @@ test("the question names every column that goes and how many are in the trash", 
   expect(readFileSync(join(dir, "smithable.yml"), "utf8")).not.toMatch(/notes|email|trash/);
 });
 
+test("a count says what the records hold when asked, and what they held once the change is made", async () => {
+  const dir = project();
+  const args = { model: "Customer", field: "notes" };
+  const io = captureIo();
+  const asked = await runOperation(dir, io, "removeField", args, { yes: false });
+  expect(asked, io.stderr).toBe(1);
+  expect(io.stderr).toContain("1 of 2 customers have a value for it");
+  const done = captureIo();
+  let report: string[] = [];
+  const onResult: Parameters<typeof runOperation>[4]["onResult"] = (r) => {
+    report = r.verification?.consequences.map((c) => c.says) ?? [];
+  };
+  expect(await runOperation(dir, done, "removeField", args, { yes: true, onResult })).toBe(0);
+  expect(report.join("\n")).toContain("1 of 2 customers had a value before.");
+  expect(report.join("\n")).not.toContain("have a value.");
+});
+
 test("of two picture styles in a list, the pictures placed are the last one's", async () => {
   const library = (async (url: string | URL | Request) =>
     String(url).endsWith("/latest.json")

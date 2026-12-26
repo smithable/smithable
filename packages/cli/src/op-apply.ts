@@ -435,7 +435,8 @@ export async function applyAndCheckpoint(
   const consequences = flags.confirmation
     ? v.consequences.filter((c) => !c.asks).map((entry) => ({ ...entry }))
     : [];
-  countConsequences(dir, before, result.effects, v.consequences);
+  // Shown with the change made; the question before it has a count of its own, further down.
+  countConsequences(dir, before, result.effects, v.consequences, true);
 
   lap("apply and validate");
   // A plan's data loss: the stored fields the files no longer have.
