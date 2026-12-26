@@ -6490,11 +6490,12 @@ async function renamedFilesFlow(dir, base) {
     // The dev server reloads the first page opened after a change once more. This visit is there to
     // take that reload, also in the middle of its own load; save opens the page anew, and checks it,
     // when no reload has come for two seconds (T5891).
-    let moved = Date.now();
+    let moved = 0;
     page.on("framenavigated", (frame) => {
       if (frame === page.mainFrame()) moved = Date.now();
     });
     await page.goto(`${base}/admin/memos/${id}`).catch(() => {});
+    moved = Date.now();
     for (let i = 0; Date.now() - moved < 2000 * P; i++) {
       if (i > 600 * P) throw new Error("the renamed record's page is reloaded again and again");
       await new Promise((r) => setTimeout(r, 100));
