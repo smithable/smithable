@@ -1,0 +1,8 @@
+id: renamed-model-files
+title: After a kind of record got a new name, its records with a picture or a file could not be saved.
+severity: fix
+exposure: none
+introduced: 66af2d4ce
+affects:
+  features: [field:picture, field:pictures, field:file, field:files, field:sound]
+migration: none

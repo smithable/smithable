@@ -1,8 +1,10 @@
 // The operations that add a page of a pattern of its own (../page-operations.ts): users, data,
 // review, calculator, custom, privacy, sections, settings and onboarding pages, each with the list
 // of its pattern's operations.
+
 import type { PageIR } from "../../ir.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../../operation.js";
+import { noSuch, taken } from "../../plain.js";
 import { checkFieldArg, FIELD_ARG, type FieldArg } from "../model-operations.js";
 import { FIELD_NAME_PATTERN, NAME_PATTERN, nameRule } from "../names.js";
 import { addToMainMenu, componentName } from "./shared.js";
@@ -25,8 +27,7 @@ const addUsersPage: Operation<{ page?: string; route?: string }> = {
   destructive: () => false,
   apply({ spec, auth }, { page = "team", route }, ir) {
     if (!NAME_PATTERN.test(page)) throw new OperationError(nameRule("page", page));
-    if (ir.pages.some((p) => p.id === page))
-      throw new OperationError(`Page "${page}" already exists.`);
+    if (ir.pages.some((p) => p.id === page)) throw taken("page", page);
     const existing = ir.pages.find((p) => p.pattern.kind === "users");
     if (existing) throw new OperationError(`The ${existing.id} page already manages users.`);
     if (auth?.get(["signIn"]) === "none")
@@ -61,15 +62,13 @@ const addDataPage: Operation<{ page?: string; route?: string; models?: string[] 
   destructive: () => false,
   apply({ spec, auth }, { page = "admin", route, models }, ir) {
     if (!NAME_PATTERN.test(page)) throw new OperationError(nameRule("page", page));
-    if (ir.pages.some((p) => p.id === page))
-      throw new OperationError(`Page "${page}" already exists.`);
+    if (ir.pages.some((p) => p.id === page)) throw taken("page", page);
     if (auth?.get(["signIn"]) === "none")
       throw new OperationError(
         "A data page is for administrators: it needs sign-in, and this app has none.",
       );
     for (const m of models ?? [])
-      if (!ir.models.some((x) => x.name === m))
-        throw new OperationError(`There is no model named "${m}".`);
+      if (!ir.models.some((x) => x.name === m)) throw noSuch("model", m, ir);
     const data = models?.length ? models : "all";
     spec.add(["pages"], page, route ? { route, data } : { data });
     addToMainMenu(spec, page);
@@ -101,15 +100,13 @@ const addReviewPage: Operation<{ page?: string; route?: string; models?: string[
   destructive: () => false,
   apply({ spec, auth }, { page = "review", route, models }, ir) {
     if (!NAME_PATTERN.test(page)) throw new OperationError(nameRule("page", page));
-    if (ir.pages.some((p) => p.id === page))
-      throw new OperationError(`Page "${page}" already exists.`);
+    if (ir.pages.some((p) => p.id === page)) throw taken("page", page);
     if (auth?.get(["signIn"]) === "none")
       throw new OperationError(
         "A review page is for reviewers: it needs sign-in, and this app has none.",
       );
     for (const m of models ?? [])
-      if (!ir.models.some((x) => x.name === m))
-        throw new OperationError(`There is no model named "${m}".`);
+      if (!ir.models.some((x) => x.name === m)) throw noSuch("model", m, ir);
     const review = models?.length ? models : "all";
     spec.add(["pages"], page, route ? { route, review } : { review });
     addToMainMenu(spec, page);
@@ -146,8 +143,7 @@ const addCalculatorPage: Operation<{ page: string; fields: Record<string, FieldA
   destructive: () => false,
   apply({ spec }, { page, fields }, ir) {
     if (!NAME_PATTERN.test(page)) throw new OperationError(nameRule("page", page));
-    if (ir.pages.some((p) => p.id === page))
-      throw new OperationError(`Page "${page}" already exists.`);
+    if (ir.pages.some((p) => p.id === page)) throw taken("page", page);
     if (!Object.keys(fields).length)
       throw new OperationError("A calculator needs at least one field, e.g. price=money.");
     for (const [f, value] of Object.entries(fields)) checkFieldArg(f, value);
@@ -178,8 +174,7 @@ const addCustomPage: Operation<{ page: string; component: string }> = {
   destructive: () => false,
   apply({ spec }, { page, component }, ir) {
     if (!NAME_PATTERN.test(page)) throw new OperationError(nameRule("page", page));
-    if (ir.pages.some((p) => p.id === page))
-      throw new OperationError(`Page "${page}" already exists.`);
+    if (ir.pages.some((p) => p.id === page)) throw taken("page", page);
     componentName(component);
     spec.add(["pages"], page, { custom: component });
     addToMainMenu(spec, page);
@@ -208,8 +203,7 @@ const addPrivacyPage: Operation<{ page?: string; route?: string }> = {
   destructive: () => false,
   apply({ spec, auth }, { page = "privacy", route }, ir) {
     if (!NAME_PATTERN.test(page)) throw new OperationError(nameRule("page", page));
-    if (ir.pages.some((p) => p.id === page))
-      throw new OperationError(`Page "${page}" already exists.`);
+    if (ir.pages.some((p) => p.id === page)) throw taken("page", page);
     if (ir.pages.some((p) => p.pattern.kind === "legal"))
       throw new OperationError("The app has a privacy page already.");
     const path = route ?? `/${page}`;
@@ -247,8 +241,7 @@ const addSectionsPage: Operation<{ page: string; route?: string }> = {
   destructive: () => false,
   apply({ spec }, { page, route }, ir) {
     if (!NAME_PATTERN.test(page)) throw new OperationError(nameRule("page", page));
-    if (ir.pages.some((p) => p.id === page))
-      throw new OperationError(`Page "${page}" already exists.`);
+    if (ir.pages.some((p) => p.id === page)) throw taken("page", page);
     const sections = { intro: { text: null } };
     spec.add(["pages"], page, route ? { route, sections } : { sections });
     addToMainMenu(spec, page);
@@ -342,10 +335,8 @@ const addOnboardingPage: Operation<{
 /** Refuses a name a new page cannot have, or a model there is not. */
 function newPage(ir: { pages: PageIR[]; models: { name: string }[] }, page: string, model: string) {
   if (!NAME_PATTERN.test(page)) throw new OperationError(nameRule("page", page));
-  if (ir.pages.some((p) => p.id === page))
-    throw new OperationError(`Page "${page}" already exists.`);
-  if (!ir.models.some((m) => m.name === model))
-    throw new OperationError(`There is no model named "${model}".`);
+  if (ir.pages.some((p) => p.id === page)) throw taken("page", page);
+  if (!ir.models.some((m) => m.name === model)) throw noSuch("model", model, ir);
 }
 
 /** Operations of a page of sections. */

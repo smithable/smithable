@@ -728,3 +728,79 @@ test("a sample the app's form would refuse is warned about, and a day that does 
   ]);
   expect(diagnostics[0]?.message).toContain('"name" must have at most 200 characters.');
 });
+
+test("a sample names a record as the app does, or by its title; two of a name are said, and the first is taken", () => {
+  const flats = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Flats }
+models:
+  Building: { fields: { name: string!, main: Flat } }
+  Flat:
+    namedBy: [building.name, number]
+    fields: { building: Building!, number: string! }
+  Fault:
+    fields: { number: { type: int!, sequence: true }, flat: Flat!, title: string! }
+`,
+  }).ir as SpecIR;
+  const { samples, diagnostics } = validateSamples(
+    [
+      {
+        path: "samples/Building.yml",
+        text: "- { name: North, main: South · 1101 }\n- { name: South }\n",
+      },
+      {
+        path: "samples/Flat.yml",
+        text: '- { building: North, number: "1101" }\n- { building: South, number: "1101" }\n- { building: 2, number: "7" }\n',
+      },
+      {
+        path: "samples/Fault.yml",
+        text: '- { flat: South · 1101, title: Tap }\n- { flat: South · 7, title: Door }\n- { flat: "7", title: Lamp }\n- { flat: "1101", title: Key }\n',
+      },
+    ],
+    flats,
+  );
+  expect(samples.Building?.map((b) => b.main)).toEqual([2, undefined]);
+  expect(samples.Fault?.map((f) => f.flat)).toEqual([2, 3, 3, undefined]);
+  expect(diagnostics.map((d) => [d.severity, d.code, d.message])).toEqual([
+    [
+      "error",
+      "several-records",
+      'Record 4 of Fault ("Key"): 2 records of samples/Flat.yml are called "1101".',
+    ],
+  ]);
+  expect(diagnostics[0]?.hint).toBe("Name one by its number: 1 or 2.");
+
+  // By its number it is that one.
+  const byNumber = validateSamples(
+    [
+      { path: "samples/Building.yml", text: "- { name: North }\n- { name: South }\n" },
+      {
+        path: "samples/Flat.yml",
+        text: '- { building: North, number: "1101" }\n- { building: South, number: "1101" }\n',
+      },
+      { path: "samples/Fault.yml", text: "- { flat: 2, title: Key }\n" },
+    ],
+    flats,
+  );
+  expect([byNumber.samples.Fault?.[0]?.flat, byNumber.diagnostics]).toEqual([2, []]);
+
+  // A name written with the name of a record that several answer to: refused where it is written.
+  const nested = validateSamples(
+    [
+      { path: "samples/Building.yml", text: "- { name: North }\n- { name: North }\n" },
+      { path: "samples/Flat.yml", text: '- { building: North, number: "7" }\n' },
+      { path: "samples/Fault.yml", text: "- { flat: North · 7, title: Tap }\n" },
+    ],
+    flats,
+  );
+  expect(nested.samples.Fault?.[0]?.flat).toBeUndefined();
+  expect(nested.diagnostics.map((d) => [d.severity, d.code, d.message])).toEqual([
+    [
+      "error",
+      "several-records",
+      expect.stringContaining('2 records of samples/Building.yml are called "North".'),
+    ],
+    ["error", "unknown-record", 'samples/Flat.yml has no record called "North · 7".'],
+  ]);
+});

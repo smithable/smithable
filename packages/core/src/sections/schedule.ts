@@ -1,6 +1,7 @@
 // One person's time (docs/design/appointments.md §2): a model whose records are booked by their
 // time (`schedule`: weekly hours, breaks, a gap, records of time away) and a model whose records
 // take that time (`occupies`: a resource, a start, a length, while a condition holds).
+
 import { isMap, isSeq, type ParsedNode } from "yaml";
 import { conditionProblem, followRenamed, lostValues, readCondition } from "../condition.js";
 import {
@@ -23,6 +24,7 @@ import {
   USER_MODEL,
 } from "../ir.js";
 import type { Effect } from "../operation.js";
+import { called, plainly } from "../plain.js";
 import type { JsonSchema } from "../section.js";
 import { didYouMean } from "../suggest.js";
 import { type FieldShorthand, parseFieldShorthand } from "./field-type.js";
@@ -340,8 +342,14 @@ function checkSchedule(ctx: ParseContext, models: ModelIR[], model: ModelIR): un
   }
   const refs = target.fields.filter((f) => referenceTo(target, f.name, model.name));
   const dates = target.fields.filter(isDateTime);
-  const fail = (message: string, hint?: string): undefined => {
-    ctx.error(at, "invalid-schedule", `${where}: ${message}`, hint);
+  const fail = (message: string, hint?: string, plain?: string): undefined => {
+    ctx.error(
+      at,
+      "invalid-schedule",
+      `${where}: ${message}`,
+      hint,
+      plain ? plainly(plain) : undefined,
+    );
     delete model.schedule?.away;
   };
   if (away.resource) {
@@ -352,6 +360,7 @@ function checkSchedule(ctx: ParseContext, models: ModelIR[], model: ModelIR): un
           away.resource,
           refs.map((f) => f.name),
         ),
+        `The time away needs a field of ${called(target.name)} that links to ${called(model.name)}; ${called(away.resource)} does not. Choose one that does.`,
       );
   } else if (refs.length === 1) away.resource = (refs[0] as FieldIR).name;
   else
@@ -369,6 +378,7 @@ function checkSchedule(ctx: ParseContext, models: ModelIR[], model: ModelIR): un
           away[key],
           dates.map((f) => f.name),
         ),
+        `${called(away[key])} is no date and time of ${called(target.name)}. Choose a field that is.`,
       );
   }
   if (away.from && away.from === away.until)
@@ -390,8 +400,14 @@ function checkOccupies(ctx: ParseContext, models: ModelIR[], model: ModelIR): un
   if (!occupies) return;
   const at = ctx.at(`occupies:${model.name}`);
   const where = `"occupies" of "${model.name}"`;
-  const fail = (message: string, hint?: string): undefined => {
-    ctx.error(at, "invalid-occupies", `${where}: ${message}`, hint);
+  const fail = (message: string, hint?: string, plain?: string): undefined => {
+    ctx.error(
+      at,
+      "invalid-occupies",
+      `${where}: ${message}`,
+      hint,
+      plain ? plainly(plain) : undefined,
+    );
     delete model.occupies;
   };
   const scheduled = models.filter((m) => m.schedule).map((m) => m.name);
@@ -404,6 +420,7 @@ function checkOccupies(ctx: ParseContext, models: ModelIR[], model: ModelIR): un
         occupies.resource,
         model.fields.filter((f) => referenceTo(model, f.name) && f.required).map((f) => f.name),
       ),
+      `${called(model.name)} takes the time of ${called(occupies.resource)}, which has to be a required field that links to another record. Choose one that is.`,
     );
   if (!scheduled.includes(target ?? ""))
     return fail(
@@ -417,10 +434,13 @@ function checkOccupies(ctx: ParseContext, models: ModelIR[], model: ModelIR): un
         occupies.starts,
         model.fields.filter(isDateTime).map((f) => f.name),
       ),
+      `${called(occupies.starts)} is no date and time of ${called(model.name)}, so it cannot say when the time starts. Choose a field that is.`,
     );
   if (!isInt(durationField(models, model, occupies.duration)))
     return fail(
       `"duration" must be a whole-number field of ${model.name}, or of a record it refers to ("service.minutes").`,
+      undefined,
+      `${called(occupies.duration)} is no whole number, so it cannot say how many minutes the time takes. Choose a whole-number field.`,
     );
   // The picker reads the length from the form, which has no field the app fills: its default says it.
   const own = model.fields.find((f) => f.name === occupies.duration);
@@ -435,8 +455,8 @@ function checkOccupies(ctx: ParseContext, models: ModelIR[], model: ModelIR): un
     );
   for (const [name, wanted] of Object.entries(occupies.while ?? {}))
     if (!conditionFits(model, name, wanted)) {
-      const { message, hint } = conditionProblem(model, name, wanted, `"while"`);
-      return fail(message, hint);
+      const { message, hint, plain } = conditionProblem(model, name, wanted, `"while"`);
+      return fail(message, hint, plain);
     }
   if (!occupies.cancel) return;
   // The owner's Cancel sets the one choice field of `while` to a value outside it.
@@ -458,6 +478,12 @@ function checkOccupies(ctx: ParseContext, models: ModelIR[], model: ModelIR): un
     if (!outside.includes(occupies.cancel.to))
       return fail(
         `"cancelTo" must be a value of ${field} outside "while": ${outside.join(", ") || "there is none"}.`,
+        undefined,
+        `A cancelled one cannot become ${called(occupies.cancel.to)}. ${
+          outside.length
+            ? `Choose ${outside.map(called).join(" or ")}.`
+            : `Every choice of ${called(field)} takes the time: add one for cancelled first.`
+        }`,
       );
   } else if (outside.length === 1) occupies.cancel.to = outside[0] as string;
   else

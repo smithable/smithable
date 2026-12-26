@@ -1,5 +1,6 @@
 // A model's capacity (../models.ts): how many records each referenced record may have, until when
 // they may be added and deleted, read as written and checked once every model is parsed.
+
 import { isScalar, type ParsedNode } from "yaml";
 import { conditionProblem, readCondition } from "../../condition.js";
 import {
@@ -17,6 +18,7 @@ import {
   USER_MODEL,
 } from "../../ir.js";
 import { capitalize } from "../../naming.js";
+import { called, plainly } from "../../plain.js";
 import { didYouMean } from "../../suggest.js";
 
 /** The keys of a model's capacity as written; what they name is checked once every model is parsed. */
@@ -135,6 +137,9 @@ export function checkCapacity(ctx: ParseContext, models: ModelIR[], model: Model
           .filter((f) => f.type.kind === "relation" && !f.type.many && f.required)
           .map((f) => f.name),
       ),
+      plainly(
+        `The limit counts ${called(model.name)} for each ${called(capacity.per)}, which has to be a required field that links to another record. Choose one that is.`,
+      ),
     );
     delete model.capacity;
     return;
@@ -159,6 +164,9 @@ export function checkCapacity(ctx: ParseContext, models: ModelIR[], model: Model
                 .map((f) => `${capacity.per}.${f.name}`),
             )
           : undefined,
+        plainly(
+          `${called(capacity.max)} is no whole number the limit can be read from. Write a number, or choose a whole-number field of ${called(target?.name ?? capacity.per)}.`,
+        ),
       );
       delete model.capacity;
       return;
@@ -166,8 +174,8 @@ export function checkCapacity(ctx: ParseContext, models: ModelIR[], model: Model
   }
   for (const [name, wanted] of Object.entries(capacity.where ?? {})) {
     if (!conditionFits(model, name, wanted)) {
-      const { message, hint } = conditionProblem(model, name, wanted, `"where" in ${where}`);
-      ctx.error(at, "invalid-capacity", message, hint);
+      const { message, hint, plain } = conditionProblem(model, name, wanted, `"where" in ${where}`);
+      ctx.error(at, "invalid-capacity", message, hint, plain ? plainly(plain) : undefined);
       delete model.capacity;
       return;
     }
@@ -193,6 +201,9 @@ export function checkCapacity(ctx: ParseContext, models: ModelIR[], model: Model
                 .map((f) => `${capacity.per}.${f.name}`),
             )
           : undefined,
+        plainly(
+          `${called(deadline.field)} is no date and time to count from. Choose a date-and-time field of ${called(target?.name ?? capacity.per)}.`,
+        ),
       );
       delete model.capacity;
       return;
