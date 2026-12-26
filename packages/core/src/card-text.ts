@@ -1,7 +1,7 @@
 import { YamlEditor } from "./edit.js";
 import type { FieldIR, ModelIR, SpecIR } from "./ir.js";
-import type { UxIR } from "./ux.js";
 import { cardText, cardTexts } from "./ux/fields.js";
+import type { UxIR } from "./ux.js";
 
 /**
  * The rule for a card's text before 2026-12-26 (docs/design/inference.md): a long text called

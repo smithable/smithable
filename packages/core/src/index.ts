@@ -86,6 +86,7 @@ export type {
 } from "./card.js";
 export { appCard, CARD_VERSION, cardHash, personalFields } from "./card.js";
 export { renderCard } from "./card-render.js";
+export { writeCardTexts } from "./card-text.js";
 export {
   clamp,
   contrast,
@@ -332,7 +333,6 @@ export {
   walk,
   weightOf,
 } from "./moves.js";
-export { writeCardTexts } from "./card-text.js";
 export { writeNamedBy } from "./named-by.js";
 export {
   article,

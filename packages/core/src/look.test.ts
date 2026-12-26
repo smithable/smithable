@@ -422,7 +422,10 @@ pages:
 
 test("an upgrade writes a card's text only where its field's name decided it", () => {
   const empty = "smithableUx: 0.1\n";
-  const { ir } = texted("      story: markdown!\n      summary: text\n", "  drafts: { crud: Project }\n");
+  const { ir } = texted(
+    "      story: markdown!\n      summary: text\n",
+    "  drafts: { crud: Project }\n",
+  );
   const { text, written } = writeCardTexts(empty, ir, undefined);
   expect(written).toEqual(["projects: text summary", "drafts: text summary"]);
   const now = validateUx({ path: "smithable.ux.yml", text }, ir);

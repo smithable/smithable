@@ -260,7 +260,9 @@ function namesIn(text: string) {
         );
         for (const m of fields.matchAll(/(?<![A-Za-z0-9])([a-z][A-Za-z0-9]*)\s*:\s*pictures?\b/g))
           pictured.add(`${entry}.${m[1]}`);
-        for (const m of fields.matchAll(/(?<![A-Za-z0-9])([a-z][A-Za-z0-9]*)\s*:\s*(?:text|markdown)\b/g))
+        for (const m of fields.matchAll(
+          /(?<![A-Za-z0-9])([a-z][A-Za-z0-9]*)\s*:\s*(?:text|markdown)\b/g,
+        ))
           long.add(`${entry}.${m[1]}`);
       }
     } else if (at === 4 && key && entry) {
