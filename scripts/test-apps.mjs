@@ -4735,6 +4735,36 @@ async function earlyInputFlow(dir, port) {
     const asked = [typed.title, typed.notes, 12, 7.5, "large", "green", 1, 7, "Harbour", "Museum"];
     if (JSON.stringify(kept) !== JSON.stringify(asked) || !row.day || !row.starts_at)
       throw new Error(`the record holds ${JSON.stringify(row)}`);
+    // A record's own values are in the fields of the page: what is changed in them early stays too.
+    // React writes a text area's own text back as it takes over.
+    held.length = 0;
+    holding = true;
+    await page.goto(`${base}/entries/${row.id}`, { waitUntil: "commit" });
+    await search.waitFor({ timeout: 30_000 * P });
+    const changed = { title: "Changed early", notes: "Other notes", seats: "", level: "3" };
+    for (const [name, value] of Object.entries(changed)) await field(name).fill(value);
+    await field("size").selectOption("small");
+    await field("done").uncheck();
+    if ((await page.locator('body[data-hydrated="true"]').count()) || !held.length)
+      throw new Error("the page was ready before the fields were changed");
+    holding = false;
+    for (const route of held) await route.continue();
+    await hydrated(page);
+    await page.waitForFunction((button) => !button.disabled, await save.elementHandle());
+    const after = Object.fromEntries(
+      await Promise.all(Object.keys(changed).map(async (n) => [n, await field(n).inputValue()])),
+    );
+    if (JSON.stringify(after) !== JSON.stringify(changed))
+      throw new Error(`the form for a change shows ${JSON.stringify(after)}`);
+    await save.click();
+    await page.waitForURL((url) => url.pathname === "/entries", { timeout: 15_000 * P });
+    const [now] = query(copy, `select * from entries where id = ${row.id}`);
+    const holds = [now.title, now.notes, now.seats, now.size, Number(now.done), Number(now.level)];
+    if (
+      JSON.stringify(holds) !==
+      JSON.stringify(["Changed early", "Other notes", null, "small", 0, 3])
+    )
+      throw new Error(`the changed record holds ${JSON.stringify(now)}`);
   } finally {
     await browser?.close();
     stop?.();
