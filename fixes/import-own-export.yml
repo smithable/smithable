@@ -1,0 +1,8 @@
+id: import-own-export
+title: A list's Import refused the app's own export where it had a number counting up, and took a record named by several parts by its whole name only.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/import.ts]
+migration: none
