@@ -6707,7 +6707,7 @@ async function picturesFlow(dir, base) {
       await page.waitForFunction(
         (before) => {
           const src = document.querySelector('[data-part="picture"] img')?.getAttribute("src");
-          return src?.startsWith("blob:") && src !== before;
+          return src?.startsWith("data:image/") && src !== before;
         },
         old,
         { timeout: 20000 * P },
@@ -6773,8 +6773,11 @@ async function pictureFlow(dir, base) {
     const chooser = page.waitForEvent("filechooser");
     await page.getByRole("button", { name: "Replace" }).click();
     await (await chooser).setFiles(join(dir, "public", "images", "hero.webp"));
-    // Uploaded: the form shows the browser's copy of the new picture.
-    await page.locator('img[src^="blob:"]').waitFor({ timeout: 15000 * P });
+    // Uploaded: the form shows the browser's copy of the new picture, from a data: address, which
+    // the built app's own policy lets in (T5484).
+    await page
+      .locator('[data-kit="model-form"] img[src^="data:image/"]')
+      .waitFor({ timeout: 15000 * P });
     await page.getByLabel("Description (for those who cannot see it)").fill("Emma at the studio");
     await page.getByRole("button", { name: "Save changes" }).click();
     await page.waitForURL(/\/instructors$/);
