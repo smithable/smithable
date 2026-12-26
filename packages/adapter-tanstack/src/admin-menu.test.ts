@@ -26,7 +26,7 @@ navigation: ${navigation}
   ).auth;
   if (!ir || !auth) throw new Error("the fixture does not read");
   const content = { ...emptyContent(), ...(label ? { menus: { admin: { label } } } : {}) };
-  const root = generateApp(ir, { auth, ux: emptyUx(), content }).find(
+  const root = generateApp(ir, { auth, ux: emptyUx(), content, smithableVersion: "0.0.0" }).find(
     (f) => f.path === "src/routes/__root.tsx",
   )?.content;
   return [
