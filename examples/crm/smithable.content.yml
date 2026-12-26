@@ -20,7 +20,6 @@ pages:
       email: hello@acme.example
       country: Åland, Finland
       hosting: in the EU
-    custom: Two functions of our own work with customer records inside the app. One lists the customers with no order in the last 90 days, so that someone can call them. One plans dated follow-ups for a chosen customer. Neither sends anything outside the app.
   start:
     title: Overview
     subtitle: What needs you today.
