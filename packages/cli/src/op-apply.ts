@@ -96,6 +96,7 @@ import {
   browserNotRun,
   countConsequences,
   countModels,
+  countsSaidAfter,
   customUsers,
   dataCheck,
   environment,
@@ -727,6 +728,9 @@ export async function applyAndCheckpoint(
   };
   /** A failed change left its files, so its marker stays: the next change tries to put it back. */
   let leftAsIs = false;
+  // An import is one transaction, which takes itself back when it fails: until its rows are in,
+  // the database is as people left it, with what they entered meanwhile, and stays.
+  let databaseStands = operation?.name === "importRecords";
   const fail = (message: string) => {
     if (name === "applyTheme" && sourceMoved()) {
       io.err(
@@ -747,7 +751,7 @@ export async function applyAndCheckpoint(
     const discarded = discardChanges(dir, startedClean);
     let ahead: string | undefined;
     try {
-      if (snapshot) restoreDatabase(dir, id);
+      if (snapshot && !databaseStands) restoreDatabase(dir, id);
     } catch (error) {
       // The marker stays, so that the next change puts the database back before anything else.
       leftAsIs = true;
@@ -900,6 +904,7 @@ export async function applyAndCheckpoint(
       migration,
       ...(writes ? { writes } : {}),
     });
+    if (migration.outcome === "applied" || migration.outcome === "failed") databaseStands = false;
     if (code !== 0 && migration.outcome === "failed") {
       setCheck(v, "generate", "passed", "The app was regenerated.");
       setCheck(
@@ -992,6 +997,7 @@ export async function applyAndCheckpoint(
     if (prepared && auth) {
       imported = { table: recordTable(prepared.model), at: Date.now() };
       insertImport(dir, prepared, before, auth, owner?.id ?? null, imported.at);
+      databaseStands = false;
     }
     if (themeWrites) {
       if (!themeWrites.stage()) return fail("Could not stage the theme change.");
@@ -1018,6 +1024,7 @@ export async function applyAndCheckpoint(
     committed = true;
     v.revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
     if (flags.outcome) flags.outcome.change = v.revision;
+    countsSaidAfter(v.consequences);
     lap("commit");
     // Undo goes back through recent changes: their snapshots stay, older ones go.
     const recent = git(dir, [
@@ -1075,7 +1082,7 @@ export async function applyAndCheckpoint(
       return 1;
     }
     return fail(
-      `The change stopped halfway (${why}), so it is rolled back${snapshot ? ` to the database snapshot ${id}` : ""}.`,
+      `The change stopped halfway (${why}), so it is rolled back${snapshot && !databaseStands ? ` to the database snapshot ${id}` : ""}.`,
     );
   } finally {
     if (began && !leftAsIs) endOp(dir);

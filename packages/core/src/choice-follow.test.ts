@@ -116,23 +116,45 @@ test("a capacity that counts only some records follows a renamed value", () => {
   expect(after.spec).toContain("where: { status: confirmed }");
 });
 
-test("a value whose records are left empty is not followed: what names it still refuses", () => {
+/** The api example with Task's status in the long form, with the keys given. */
+const longStatus = (keys: string, actions = true): ProjectFiles => {
   const files = example("api");
-  const optional = files.spec.replace(/status: ([a-zA-Z| ]+)\n/, (_, values) => {
-    return `status: { type: ${values.trim()}, default: none }\n`;
-  });
-  const values = /status: \{ type: ([a-zA-Z| ]+),/.exec(optional)?.[1] ?? "";
-  const gone = values.split(" | ")[1] as string;
-  const result = applyOperation({ ...files, spec: optional }, "changeField", {
+  const spec = files.spec
+    .replace("status: todo | doing | done\n", `status: { type: todo | doing | done, ${keys} }\n`)
+    .replace(/^actions:\n(?: .*\n)+/m, (all) => (actions ? all : ""));
+  return { ...files, spec };
+};
+const leftEmpty = (files: ProjectFiles, value: string) =>
+  applyOperation(files, "changeField", {
     model: "Task",
     field: "status",
-    type: `${values
-      .split(" | ")
-      .filter((v) => v !== gone)
-      .join(" | ")} = none`,
-    renames: [`${gone}=`],
+    type: ["todo", "doing", "done"].filter((v) => v !== value).join(" | "),
+    renames: [`${value}=`],
   });
-  expect(result).toMatchObject({ ok: false });
+
+test("a choice with default: none leaves the records of a value that goes empty (T5766)", () => {
+  const result = leftEmpty(longStatus("default: none", false), "doing");
+  if (!result.ok) throw new Error(result.message);
+  expect(result.files.spec).toContain("status: { type: todo | done, default: none }");
+  expect(result.effects).toMatchObject([
+    { kind: "change-field", choices: ["todo", "done"], renamed: { doing: "" } },
+  ]);
+});
+
+test("a choice that must have a value leaves none empty, however its long form says so", () => {
+  for (const keys of ["default: todo", "description: How far", "default: none, required: true"])
+    expect(leftEmpty(longStatus(keys, false), "doing"), keys).toMatchObject({
+      ok: false,
+      message: expect.stringContaining("Task.status must have a value"),
+    });
+});
+
+test("a value whose records are left empty is not followed: what names it still refuses", () => {
+  const result = leftEmpty(longStatus("default: none"), "doing");
+  expect(result).toMatchObject({
+    ok: false,
+    message: expect.stringContaining('The action "complete" uses Task.status and a value'),
+  });
 });
 
 test("text in a formula is renamed only where it is compared with the field", () => {

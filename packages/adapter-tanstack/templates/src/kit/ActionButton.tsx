@@ -39,11 +39,14 @@ export function ActionButton({
   /**
    * Asks before it runs: the content file's text, its {placeholders} filled with what `load`
    * gives (the record as it is now, its values written out), else the label and the title. A
-   * message that would reach nobody is said instead, and the action is not offered.
+   * message to an address the record lacks is said instead, and the action is not offered; that
+   * it names no person to tell is said after the question.
    */
   confirm?: {
     text?: string;
-    load?: () => Promise<{ values: Record<string, string> } | { noRecipient: true }>;
+    load?: () => Promise<
+      { values: Record<string, string>; toldNobody?: boolean } | { noRecipient: true }
+    >;
   };
 }) {
   // The app's texts in the language now (languages.md §4).
@@ -65,9 +68,11 @@ export function ActionButton({
         "noRecipient" in got
           ? { text: w.asksFirst.noRecipient, offered: false }
           : {
-              text: confirm?.text
-                ? fill(tx(confirm.text), got.values)
-                : w.asksFirst.question(label, got.values.title),
+              text: `${
+                confirm?.text
+                  ? fill(tx(confirm.text), got.values)
+                  : w.asksFirst.question(label, got.values.title)
+              }${"toldNobody" in got && got.toldNobody ? ` ${w.asksFirst.toldNobody}` : ""}`,
               offered: true,
             },
       );

@@ -197,6 +197,37 @@ test("a standard action asks for app-filled values with the same field validator
   );
 });
 
+test("a key is nobody to an action: no record is its own, any is somebody else's, and ME() puts in no one", async () => {
+  const fits = (name: string, when: string) => {
+    const module = generate(
+      name,
+      `{ on: Task, when: { assignee: ${when} }, set: { assignee: ME() } }`,
+      emptyContent(),
+      "assignee: User",
+    );
+    expect(module(`src/generated/actions/${name}.server.ts`)).toContain(
+      "assigneeId: personOf(viewer),",
+    );
+    const code = /return (.*);\n\}/.exec(module(`src/generated/actions/${name}.ts`))?.[1];
+    return new Function("row", "viewer", `return ${code};`) as (
+      row: object,
+      viewer: object,
+    ) => boolean;
+  };
+  const key = { id: "key:1", role: "admin" };
+  const [mine, others] = [fits("release", "ME()"), fits("take", "not ME()")];
+  for (const row of [{ assigneeId: "u1" }, { assigneeId: null }]) {
+    expect(mine(row, key)).toBe(false);
+    expect(others(row, key)).toBe(true);
+  }
+  expect(others({ assigneeId: "u1" }, { id: "u1", role: "admin" })).toBe(false);
+  // The kit's own word for who a viewer is: a key and a timer are nobody.
+  const access: string = "../templates/src/kit/access.ts";
+  const { personOf } = (await import(access)) as { personOf(viewer: object | null): string | null };
+  expect(personOf(key)).toBeNull();
+  expect(personOf({ id: "u1", role: "admin" })).toBe("u1");
+});
+
 test("an action's condition on a reference reads the stored key and the viewer: not ME() is anyone's but theirs, or nobody's", () => {
   const take = generate(
     "assignToMe",
@@ -351,12 +382,12 @@ test("a locked field an action asks for is offered in its dialog and freed in it
   expect(postpone("src/generated/task.server.ts")).toContain('!frees.includes("note")');
 });
 
-const app = (spec: string) => {
+const app = (spec: string, roles = "") => {
   const ir = validateSpec({ path: "smithable.yml", text: spec }).ir as SpecIR;
   const auth = validateAuth(
     {
       path: "smithable.auth.yml",
-      text: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\n",
+      text: `smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\n${roles}`,
     },
     ir,
   ).auth as AuthIR;
@@ -385,6 +416,97 @@ pages:
   expect(files("src/generated/actions/close.server.ts")).toContain(
     "taskData.checkUpdate(tx, viewer, p.id, taskData.ownedAfter(viewer, p.values, before)",
   );
+});
+
+const sheets = (actions: string, owner = "worker: User", ownedBy = "worker", roles = "") =>
+  app(
+    `smithable: 0.1
+app: { name: Shifts }
+models:
+  Sheet:
+    ownedBy: ${ownedBy}
+    fields:
+      title: string!
+      ${owner}
+      second: email
+      notes: Note[]
+  Note:
+    ownedBy: author
+    fields:
+      text: string!
+      author: User
+      sheet: Sheet!
+actions:
+  run: { on: Sheet, ${actions} }
+pages:
+  sheets: { crud: Sheet, actions: [run] }
+`,
+    roles,
+  );
+
+test("an action says how it names whose record it is, and its update and its bulk run hold to that (T5810)", () => {
+  const says = (actions: string, owner?: string, ownedBy?: string) => {
+    const files = sheets(actions, owner, ownedBy);
+    const server = files("src/generated/actions/run.server.ts");
+    return [
+      /ownedAfter\(viewer, p\.values, before(.*?)\)/.exec(server)?.[1],
+      /if \(now\) unchanged\(now, seen\);\n {2}\}(.*)\);/.exec(server)?.[1],
+      files("src/generated/sheet.server.ts").includes('named?: "given" | "asked"'),
+    ];
+  };
+  expect(says("set: { worker: ME() }")).toEqual([', "given"', ', undefined, "given"', true]);
+  expect(says("set: { worker: }")).toEqual([', "asked"', ', undefined, "asked"', true]);
+  const email = ["email: email", "email"] as const;
+  expect(says("set: { email: a@example.com }", ...email)[0]).toBe(', "given"');
+  // A formula reads what a person may have written.
+  expect(says("set: { email: (second) }", ...email)[0]).toBe(', "asked"');
+  // One that leaves the owner alone, and its data module, are as they were.
+  expect(says('set: { title: "x" }')).toEqual(["", "", false]);
+});
+
+test("a record an action adds or copies is refused an owner it would not get (T5810)", () => {
+  const server = (actions: string, owner?: string, ownedBy?: string) =>
+    sheets(actions, owner, ownedBy)("src/generated/actions/run.server.ts");
+  const check = (code: string) => /^ +ownerAsked\((.*)\);$/m.exec(code)?.[1];
+  expect(check(server('add: { Note: { text: "n", author: } }'))).toBe(
+    'one.added0.authorId, noteData.ownerFor(viewer, one.added0.authorId), "Author"',
+  );
+  expect(check(server("copy: { worker: }"))).toBe(
+    'values.workerId, sheetData.ownerFor(viewer, values.workerId), "Worker"',
+  );
+  // ME() is what they get anyway, and an address written in the spec is what the copy gets.
+  expect(server('add: { Note: { text: "n", author: ME() } }')).not.toContain("ownerAsked");
+  const archived = server("copy: { email: Archive@example.com }", "email: email", "email");
+  expect(archived).not.toContain("ownerAsked");
+  expect(archived).toContain(', email: "archive@example.com"');
+});
+
+test("the app's access tests follow whose record it is after an action (T5810)", () => {
+  const tests = (actions: string, owner?: string, ownedBy?: string) => {
+    const roles =
+      "defaultRole: member\nroles:\n  admin: all\n  member: { actions: all, pages: all }\n";
+    const code = sheets(actions, owner, ownedBy, roles)("src/generated/access.test.ts");
+    const from = code.indexOf('describe("the run action"');
+    return [...code.slice(from).matchAll(/^ {2}test\("([^"]*)"/gm)].map((m) => m[1]);
+  };
+  expect(tests("set: { worker: ME() }")).toContain(
+    "run by member, the record is theirs, as the action says",
+  );
+  const asked = tests("set: { worker: }");
+  expect(asked).toContain("run by member, the record stays its owner's");
+  expect(asked).toContain("run by member, whose record it is cannot be asked for");
+  // Worked out by a formula, it is the formula that decides: only who may choose is tried.
+  const worked = tests("set: { email: (second) }", "email: email", "email");
+  expect(worked).toContain("admin");
+  expect(worked).not.toContain("member");
+  expect(tests("set: { email: a@example.com }", "email: email", "email")).toContain("member");
+});
+
+test("the owner an action asks for is chosen from the list the form chooses from (T5810)", () => {
+  const files = sheets("set: { worker: }");
+  const action = files("src/generated/actions/run.ts");
+  expect(action).toContain('"workerId": await sheetOwnerOptions()');
+  expect(files("src/generated/sheet.ts")).toContain("export const sheetOwnerOptions");
 });
 
 test("a split moves each record through that record's own change checks, and its undo too", () => {

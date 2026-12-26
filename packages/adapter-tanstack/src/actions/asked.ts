@@ -23,7 +23,9 @@ export function fitsCode(action: StandardActionIR, ir: SpecIR): string {
   const tests = Object.entries(action.when ?? {}).map(([field, wanted]) => {
     const f = model.fields.find((x) => x.name === field);
     if (f?.type.kind === "relation") {
-      // A reference: empty, set, the viewer's own, or anyone's but the viewer's (also empty).
+      // A reference: empty, set, the viewer's own, or anyone's but the viewer's (also empty). An
+      // API key is a role and no person (kit/access's personOf): no record is its own, so ME()
+      // never fits it and not ME() always does. api.md says so, and validate warns (key-no-person).
       const key = dataKey(f);
       if (wanted === "none") return `row.${key} == null`;
       if (wanted === "any") return `row.${key} != null`;
@@ -95,10 +97,13 @@ export function askOptions(action: StandardActionIR, ir: SpecIR, t: Texts) {
     const field = x.fieldSpec;
     if (field.type.kind !== "relation") return [];
     if (field.type.model === USER_MODEL) {
-      // The people only for who may change everyone's records of the field's model (T3261).
-      const own = names(modelNamed(ir, x.model), t);
-      imports.set(own.userOptions, own.module);
-      return [`${JSON.stringify(x.key)}: await ${own.userOptions}()`];
+      // The people only for who may change everyone's records of the field's model (T3261), whose
+      // record it is among them: its form's own list.
+      const asked = modelNamed(ir, x.model);
+      const own = names(asked, t);
+      const options = field.name === asked.ownedBy ? own.ownerOptions : own.userOptions;
+      imports.set(options, own.module);
+      return [`${JSON.stringify(x.key)}: await ${options}()`];
     }
     const target = names(modelNamed(ir, field.type.model), t);
     imports.set(target.options, target.module);

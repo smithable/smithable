@@ -184,6 +184,7 @@ export const w = {
     call: "call",
     column: "column",
     devices: "devices",
+    due: "due",
     email: "email",
     entry: "entry",
     error: "error",
@@ -224,6 +225,8 @@ export const w = {
     because: { "the list of administrators": "the list of administrators" },
     error: {
       "left running by a process that stopped": "left running by a process that stopped",
+      "started, but the app stopped: it may not have finished":
+        "started, but the app stopped: it may not have finished",
     },
     to: { "an address": "an address" },
     until: { none: "none" },
@@ -1270,6 +1273,7 @@ export const w = {
     question: (label: string, title?: string) => (title ? `${label} "${title}"?` : `${label}?`),
     noRecipient:
       "Its message would reach nobody: this record has no address to send it to. Add one first.",
+    toldNobody: "Nobody is told of it: this record names nobody to send its message to.",
     close: "Close",
   },
   /** A record as a document (record-documents.md §4.2): the words the maker did not give. */

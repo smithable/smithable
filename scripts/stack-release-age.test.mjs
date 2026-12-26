@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { RELEASE_AGE_EXCEPTIONS } from "../packages/adapter-tanstack/src/stack.ts";
-import { ageFailures } from "./release-age-registry.mjs";
+import { ageFailures, READ_LIMIT_MS } from "./release-age-registry.mjs";
 
 // stack-release-age.mjs --lock against a registry stand-in: one package released two hours ago,
 // one long ago, one the registry does not know.
@@ -179,6 +179,16 @@ test("the exact eligible instant passes; a millisecond and a minute short fail, 
   );
   assert.match((await at(eligibleAt - 60_000))[0], /\(in 1 min\)/);
   assert.match((await at(eligibleAt - 60_001))[0], /\(in 2 min\)/);
+});
+
+test("an answer slower than the limit is unread, not too young, and the limit fits a large one", async (t) => {
+  const answer = documents({ edge: { "1.0.0": "2020-01-01T00:00:00Z" } });
+  const registry = await registryAt(t, (name, res) => setTimeout(answer, 200, name, res));
+  const at = (limitMs) => ageFailures([["edge", "1.0.0"]], { registry, asOf: eligibleAt, limitMs });
+  assert.deepEqual(await at(20), ["edge@1.0.0: its release time could not be read after 3 tries"]);
+  assert.deepEqual(await at(5_000), []);
+  // react's answer took 20 s on a bad line (T5784).
+  assert.ok(READ_LIMIT_MS >= 60_000);
 });
 
 test("a missing, malformed, impossible or future time fails with no invented eligible time", async (t) => {

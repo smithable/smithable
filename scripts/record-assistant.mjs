@@ -72,8 +72,7 @@ Nothing was done.`);
   process.exit(0);
 }
 const dir = newApp("booking", "record-assistant");
-// The owner's set-up: a team page to make keys on, and the app offered to programs and assistants.
-op(dir, "addUsersPage", "team", "/team", "--setup");
+// The owner's set-up: the app offered to programs and assistants (keys are made on its team page).
 op(dir, "setApi", "all", "--assistants", "true", "--setup");
 const stopApp = await serveDev(dir, port);
 

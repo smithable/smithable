@@ -5160,6 +5160,9 @@ async function marketplaceFlow(dir, base) {
     // Photos are required and reviewed (reviewFlow tests the review): one, approved at once.
     await page.locator("body[data-hydrated]").waitFor({ timeout: 30000 * P });
     const samples = join(dir, "public", "images", "samples");
+    const refusedNow = [];
+    const onRefused = (m) => m.type() === "error" && refusedNow.push(m.text());
+    page.on("console", onRefused);
     await page
       .locator('[data-kit="model-form"] input[type="file"][accept="image/*"]')
       .first()
@@ -5173,10 +5176,18 @@ async function marketplaceFlow(dir, base) {
           ),
         ),
       });
-    await page
-      .locator('[data-kit="model-form"] [data-part="picture"]')
-      .first()
-      .waitFor({ timeout: 20000 * P });
+    const chosen = page.locator('[data-kit="model-form"] [data-part="picture"]').first();
+    await chosen.waitFor({ timeout: 20000 * P });
+    // It is drawn before the item is saved, under the built app's own policy (T5484).
+    const drawn = await chosen.locator("img").evaluate(async (img) => {
+      await img.decode().catch(() => {});
+      return { width: img.naturalWidth, from: img.currentSrc.slice(0, 11) };
+    });
+    page.off("console", onRefused);
+    if (!drawn.width || drawn.from !== "data:image/" || refusedNow.length)
+      throw new Error(
+        `the photo just chosen is not drawn: ${JSON.stringify(drawn)} ${refusedNow.join(" ")}`,
+      );
     await page.getByRole("button", { name: "Create item" }).click();
     await page.waitForURL(`${base}/`);
     write(dir, "update file_reviews set state = 'approved', decided_at = 0");
@@ -13910,8 +13921,20 @@ test("the session cookie's name and attributes", async () => {
           const done = importing(imported);
           if (done.code !== 0 || customers() !== before + 2)
             throw new Error(`the import: ${done.out}`);
-          const undone = smithable(dir, "undo", "--yes");
+          // Undone while the app's own driver has the database open: that connection reads what was
+          // put back, and what it writes next is there for the one that opens after it (T5515).
+          const held = `const D=require("better-sqlite3"),{spawnSync}=require("node:child_process");
+            const app=new D("data/db/app.db"),n=(db)=>db.prepare("select count(*) n from customers").get().n;
+            const undo=spawnSync(process.execPath,[process.argv[1],"undo","--yes"],{encoding:"utf8"});
+            const seen=n(app),first=app.prepare("select min(id) id, name from customers").get();
+            app.prepare("update customers set name=? where id=?").run("Held",first.id);
+            const after=new D("data/db/app.db").prepare("select name from customers where id=?").get(first.id).name;
+            app.prepare("update customers set name=? where id=?").run(first.name,first.id);
+            console.log(JSON.stringify({code:undo.status,out:undo.stdout+undo.stderr,seen,after}));`;
+          const undone = JSON.parse(run("node", ["-e", held, cli], dir));
           if (undone.code !== 0 || customers() !== before) throw new Error(`undo: ${undone.out}`);
+          if (undone.seen !== before || undone.after !== "Held")
+            throw new Error(`an open connection after the undo: ${JSON.stringify(undone)}`);
           rmSync(files, { recursive: true });
           rmSync(join(dir, imported));
         },
