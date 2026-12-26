@@ -47,8 +47,9 @@ export async function checkStudioIdea(page, base, { topics, undo, patience = 1 }
       }),
     20000 * patience,
   );
-  const app = page.frameLocator("iframe[title='App preview']").locator("body");
-  const click = setInterval(() => void app.press("Shift").catch(() => {}), 1500);
+  // The page's title, where a click does nothing else.
+  const title = page.frameLocator("iframe[title='App preview']").locator("h1").first();
+  const click = setInterval(() => void title.click({ timeout: 1000 }).catch(() => {}), 1500);
   try {
     assert.deepEqual(await told, ["source", "type"]);
   } finally {
