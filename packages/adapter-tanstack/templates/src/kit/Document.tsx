@@ -103,7 +103,7 @@ export function RecordDocument({
   return (
     <article
       data-kit="document"
-      className="mx-auto max-w-3xl space-y-8 bg-background p-8 text-foreground"
+      className="mx-auto max-w-3xl space-y-8 bg-background p-4 text-foreground sm:p-8"
     >
       <div data-print="hide" className="flex justify-end">
         <Button type="button" onClick={() => window.print()}>
@@ -142,7 +142,7 @@ export function RecordDocument({
                     key={c.name}
                     scope="col"
                     className={cn(
-                      "py-2 font-medium",
+                      "py-2 pe-3 font-medium last:pe-0",
                       NUMERIC.has(c.kind) ? "text-right" : "text-left",
                     )}
                   >
@@ -160,7 +160,7 @@ export function RecordDocument({
                       <td
                         key={c.name}
                         className={cn(
-                          "py-2 align-top",
+                          "py-2 pe-3 align-top last:pe-0",
                           NUMERIC.has(c.kind) ? "text-right tabular-nums" : "text-left",
                         )}
                       >

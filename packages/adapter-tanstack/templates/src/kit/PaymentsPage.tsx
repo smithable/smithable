@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { PageHeader } from "./AppShell";
-import { instantText, moneyText } from "./format";
+import { instantText, moneyText, paymentNote } from "./format";
 import { refusalText } from "./refusal";
 import { w } from "./words";
 
@@ -81,7 +81,7 @@ export function PaymentsPage({
                 {p.reference && (
                   <span className="text-xs text-muted-foreground">{p.reference}</span>
                 )}
-                {p.note && <span className="text-sm text-destructive">{p.note}</span>}
+                {p.note && <span className="text-sm text-destructive">{paymentNote(p.note)}</span>}
                 {p.refundable && (
                   <Button
                     variant="outline"

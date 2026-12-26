@@ -545,6 +545,42 @@ test("an import file mended and saved under its name is read when it is chosen a
   });
 });
 
+test("an import cut off on the way: the panel says how far it came, and takes it back (T5592)", async () => {
+  const path: string = "../templates/src/kit/ImportDialog.tsx";
+  const { ImportDialog } = (await import(path)) as { ImportDialog: Component };
+  const preview = { columns: [], ignored: [], refusals: [], mapping: ["name"], count: 5 };
+  const stopped = { row: 3, of: 5, count: 3, going: false, undo: 7 };
+  let cut = false;
+  const run = vi.fn(async ({ dryRun }: { dryRun: boolean }) => {
+    if (dryRun) return { ...preview, digest: "d", ...(cut ? { stopped } : {}) };
+    cut = true;
+    throw new TypeError("Failed to fetch");
+  });
+  const undo = vi.fn(async () => ({ undone: 3, changed: 0, kept: [] }));
+  const draw = () => render(ImportDialog, { ui: { pluralLabel: "People", fields: [] }, run, undo });
+  const button = (text: string) =>
+    childrenMatching(draw(), (e) => e.props.children === text && !!e.props.onClick)[0];
+  const press = (text: string) => (button(text)?.props.onClick as (() => void) | undefined)?.();
+  const said = () => childrenMatching(draw(), (e) => e.props["data-kit"] === "import-stopped");
+
+  const people = { name: "people.csv", text: async () => "Name\nAda\n" };
+  filePicker(draw)(people);
+  await vi.waitFor(() => expect(button("Import 5 records")).toBeDefined());
+  expect(said()).toHaveLength(0);
+  expect(button("Undo the import")).toBeUndefined();
+
+  press("Import 5 records");
+  await vi.waitFor(() => expect(said()).toHaveLength(1));
+  expect(said()[0]?.props.children).toContain(
+    "stopped after 3 of its 5 rows, with 3 records added",
+  );
+  press("Undo the import");
+  await vi.waitFor(() => expect(said()).toHaveLength(0));
+  expect(undo).toHaveBeenCalledWith(7);
+  expect(button("Undo the import")).toBeUndefined();
+  expect(button("Import 5 records")).toBeDefined();
+});
+
 test("a picture that failed or was removed can be chosen again (T5167)", async () => {
   const path: string = "../templates/src/kit/PictureInput.tsx";
   const { PictureInput } = (await import(path)) as { PictureInput: Component };

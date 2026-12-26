@@ -22,6 +22,8 @@ export interface ImportAnswer {
   digest?: string;
   count: number;
   undo?: number;
+  unfollowed?: number[];
+  stopped?: { row: number; of: number; count: number; going: boolean; undo?: number };
   mail?: "held" | "testers" | "all";
 }
 
@@ -92,9 +94,31 @@ export function ImportDialog({
       setPreview(undefined);
       setPreview(await run({ file: file.name, rows: file.rows, dryRun: true, mapping: next }));
     });
+  /** The rows that fit go in; with no answer, the preview says how far the import came. */
+  const go = (file: { name: string; rows: string[][] }, { mapping, digest }: ImportAnswer) =>
+    step(async () => {
+      const sent = { file: file.name, rows: file.rows, mapping };
+      try {
+        setDone(await run({ ...sent, dryRun: false, ...(digest ? { digest } : {}) }));
+        setUndone(undefined);
+      } catch (error) {
+        const now = await run({ ...sent, dryRun: true }).catch(() => undefined);
+        if (now) setPreview(now);
+        throw error;
+      }
+    }, true);
+  /** Takes back the import just made, or the one of this file that stopped on the way. */
+  const takeBack = (id: number) =>
+    step(async () => {
+      const result = await undo(id);
+      setUndone(w.importUndone(result.undone, result.kept));
+      if (!done) setPreview((p) => p && { ...p, stopped: undefined });
+    }, true);
   const fields = ui.fields.filter(importable);
   const header = file?.rows[0] ?? [];
   const shown = done ?? preview;
+  const stopped = done ? undefined : preview?.stopped;
+  const back = done ? (undone ? undefined : done.undo) : stopped?.undo;
   return (
     <>
       <Button
@@ -111,7 +135,7 @@ export function ImportDialog({
         ref={dialog}
         aria-label={w.importTitle(tx(ui.pluralLabel))}
         // The list loads again with what went in (or came back out).
-        onClose={() => done && void router.invalidate()}
+        onClose={() => (done || undone || stopped) && void router.invalidate()}
         className="m-auto w-full max-w-2xl bg-transparent p-0 backdrop:bg-black/50"
       >
         <Card className="space-y-4 rounded-xl p-card text-left">
@@ -185,6 +209,23 @@ export function ImportDialog({
               <p role="status" className="font-medium">
                 {done ? w.importAdded(done.count) : w.importWillAdd(shown.count)}
               </p>
+              {stopped && (
+                <p data-kit="import-stopped">
+                  {stopped.going
+                    ? w.importStillGoing(stopped.row, stopped.of)
+                    : w.importStopped(stopped.row, stopped.of, stopped.count)}
+                </p>
+              )}
+              {!!shown.unfollowed?.length && (
+                <p data-kit="import-unfollowed">
+                  {w.importUnfollowed(
+                    shown.unfollowed.slice(0, SHOWN).join(", ") +
+                      (shown.unfollowed.length > SHOWN
+                        ? ` ${w.importMore(shown.unfollowed.length - SHOWN)}`
+                        : ""),
+                  )}
+                </p>
+              )}
               {/* Whether the addresses in the file are mailed, where the app was started with a mode. */}
               {shown.mail && <p data-kit="import-mail">{w.importMail[shown.mail]}</p>}
               {shown.refusals.length > 0 && (
@@ -214,17 +255,12 @@ export function ImportDialog({
             </p>
           )}
           <div className="flex flex-wrap justify-end gap-2">
-            {done?.undo !== undefined && !undone && (
+            {back !== undefined && (
               <Button
                 type="button"
                 variant="outline"
                 disabled={busy}
-                onClick={() =>
-                  void step(async () => {
-                    const result = await undo(done.undo as number);
-                    setUndone(w.importUndone(result.undone, result.kept));
-                  }, true)
-                }
+                onClick={() => void takeBack(back)}
               >
                 {w.importUndo}
               </Button>
@@ -236,23 +272,7 @@ export function ImportDialog({
               <Button
                 type="button"
                 disabled={busy || !file || !preview?.count}
-                onClick={() =>
-                  file &&
-                  preview &&
-                  void step(
-                    async () =>
-                      setDone(
-                        await run({
-                          file: file.name,
-                          rows: file.rows,
-                          dryRun: false,
-                          mapping: preview.mapping,
-                          ...(preview.digest ? { digest: preview.digest } : {}),
-                        }),
-                      ),
-                    true,
-                  )
-                }
+                onClick={() => file && preview && void go(file, preview)}
               >
                 {w.importGo(preview?.count ?? 0)}
               </Button>

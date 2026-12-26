@@ -1,0 +1,8 @@
+id: import-stopped-on-the-way
+title: An import that stopped on the way could not be taken back, and a row whose own follow-up failed was named as not added although it was.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/import.server.ts, src/kit/ImportDialog.tsx]
+migration: none

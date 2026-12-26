@@ -6,7 +6,7 @@ import { CreditCard, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
-import { instantText, moneyText } from "./format";
+import { instantText, moneyText, paymentNote } from "./format";
 import { refusalText } from "./refusal";
 import { useTextZone } from "./text-zone";
 import { w } from "./words";
@@ -94,7 +94,7 @@ export function RecordPayments({
               <span>{w.paymentStatus(p.status)}</span>
               <span className="text-sm text-muted-foreground">{instantText(p.at, zone)}</span>
               {p.reference && <span className="text-xs text-muted-foreground">{p.reference}</span>}
-              {p.note && <span className="text-sm text-destructive">{p.note}</span>}
+              {p.note && <span className="text-sm text-destructive">{paymentNote(p.note)}</span>}
               {p.refundable && (
                 <Button
                   variant="outline"
