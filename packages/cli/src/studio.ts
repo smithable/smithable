@@ -101,6 +101,7 @@ import { askRoutes } from "./studio-routes-ask.js";
 import { changesRoutes } from "./studio-routes-changes.js";
 import { contentRoutes } from "./studio-routes-content.js";
 import { fixRoute } from "./studio-routes-fix.js";
+import { ideaRoutes } from "./studio-routes-ideas.js";
 import { lookRoutes, pictureRoutes } from "./studio-routes-look.js";
 import { opRoute } from "./studio-routes-op.js";
 import { panelRoutes, peopleRoute } from "./studio-routes-panels.js";
@@ -147,6 +148,7 @@ const TYPES: Record<string, string> = {
   ".css": "text/css",
   ".wasm": "application/wasm",
   ".svg": "image/svg+xml",
+  ".webp": "image/webp",
 };
 
 /**
@@ -1168,6 +1170,7 @@ export async function studio(
             log(String(error));
           }
         });
+      if (await ideaRoutes(ctx, exchange)) return;
       if (await opRoute(ctx, exchange)) return;
       // Builder showed the one-time notice: it is not given again. Only that one, by its id, so a
       // newer notice that came meanwhile stays to be shown, even in the same words (T1599, T1602).
