@@ -108,7 +108,9 @@ test("validate --explain says where a form's message goes, and that a hero leads
 test("validate --explain names what each mail carries, and what settled it", async () => {
   const io = captureIo();
   expect(await run(["validate", join(examples, "invoicing"), "--explain"], io)).toBe(0);
-  expect(io.stdout).toMatch(/^outgoing \w+: mails .*, with .+ \((show|by rule: every field .*)\)$/m);
+  expect(io.stdout).toMatch(
+    /^outgoing \w+: mails .*, with .+ \((show|by rule: every field .*)\)$/m,
+  );
 });
 
 test("validate --explain says which of the firm's details each part takes from business", async () => {

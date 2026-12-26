@@ -12,14 +12,13 @@ const SPEC = `smithable: 0.1
 app: { name: Salon }
 models:
   Booking:
-    ownedBy: owner
     fields:
       day: date!
       phone: phone
       photo: picture
       ssn: string
-      twice: { type: number, formula: seats * 2 }
-      seats: number
+      twice: { type: int, formula: seats * 2 }
+      seats: int
 pages:
   bookings: { crud: Booking }
 timers:
@@ -106,7 +105,7 @@ test("a renamed field, one with another type and one removed are named too", () 
     "The call ledger to ledger hook will send Phone as Mobile.",
   ]);
   // A name that looks sensitive stays in the app from then on.
-  expect(after("renameField", { model: "Booking", from: "phone", to: "passport" }).says).toEqual([
+  expect(after("renameField", { model: "Booking", from: "phone", to: "passportNumber" }).says).toEqual([
     "The mail bookingMade to the record's owner will no longer list Phone.",
     "The call ledger to ledger hook will no longer send Phone.",
   ]);

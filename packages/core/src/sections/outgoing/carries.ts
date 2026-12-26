@@ -101,7 +101,9 @@ export function carriesChanged(
       const kind = b && kindOf(b, (m) => m);
       return a && kind && kindOf(a, nowModel) !== kind ? [`${humanize(name)} (now ${kind})`] : [];
     });
-    const gone = [...sent].filter(([name]) => !now.fields.includes(name)).map(([, f]) => humanize(f));
+    const gone = [...sent]
+      .filter(([name]) => !now.fields.includes(name))
+      .map(([, f]) => humanize(f));
     if (!more.length && !gone.length) return [];
     const verb = channelsOf(o) ? "list" : "send";
     const what = [
