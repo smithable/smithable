@@ -24,15 +24,14 @@ const KIT_PREFIX = /^(\/\/|\/\*) Smithable app kit: (\S)/;
 /**
  * A generated file or a kit file as an ordinary project has it. The key a browser keeps a person's
  * notice sound under stays as it is in an app that is not detached, so nobody's choice is lost.
+ * The hosted service's level goes too: a detached project is no app of the service's.
  */
 export const detachedText = (text: string) =>
   text
     .replace(GENERATED_HEADER, "")
-    .replace(
-      KIT_PREFIX,
-      (_, comment: string, first: string) => `${comment} ${first.toUpperCase()}`,
-    )
-    .replace('"smithable:notice-sound"', '"app:notice-sound"');
+    .replace(KIT_PREFIX, (_, comment: string, first: string) => `${comment} ${first.toUpperCase()}`)
+    .replace('"smithable:notice-sound"', '"app:notice-sound"')
+    .replace('process.env.SMITHABLE_HOSTED_LEVEL === "strict" ? [] : ', "");
 
 /**
  * `smithable detach`: turns the project into an ordinary one (ARCHITECTURE §6.8). Removes the
