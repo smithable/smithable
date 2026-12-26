@@ -21,7 +21,7 @@ export function Calculator({
   ui: ModelUi;
   app: AppUi;
   resultsTitle?: string;
-  /** Where the results go on a wide screen (smithable.ux.yml); a phone shows them below. */
+  /** Where the results go on a wide screen (the look file); a phone shows them below. */
   layout?: "beside" | "below";
 }) {
   const inputs = ui.fields.filter((f) => !f.computed);

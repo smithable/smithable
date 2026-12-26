@@ -228,7 +228,7 @@ export function nameModule(ir: SpecIR, model: ModelIR, t: Texts, ux?: UxIR): str
     const parts = model.nameParts ?? [];
     code += `
 /**
- * A ${inert(label.toLowerCase())}'s name: ${words(parts)} (smithable.yml's namedBy). \`leave\`: parts a
+ * A ${inert(label.toLowerCase())}'s name: ${words(parts)} (the spec's namedBy). \`leave\`: parts a
  * page already shows another way (a calendar's start), left out.
  */
 export function ${nameFunction(model)}(row: Record<string, unknown>, leave: readonly string[] = []): string {
@@ -248,7 +248,7 @@ export function ${nameFunction(model)}(row: Record<string, unknown>, leave: read
     // Only the detail joins its parts with nameOf: a subtitle alone would leave it unused.
     if (lines.detail?.length) imports.push(["#/kit/format", "nameOf"]);
     code += `
-/** What a ${inert(label.toLowerCase())} shows under its name where there is room (smithable.ux.yml's record). */
+/** What a ${inert(label.toLowerCase())} shows under its name where there is room (the look file's record). */
 export function ${linesFunction(model)}(row: Record<string, unknown>): { subtitle?: string; detail?: string } {
   return {${lines.subtitle ? `\n    subtitle: (${partCode(lines.subtitle, true)}) || undefined,` : ""}${lines.detail?.length ? `\n    detail: nameOf([${lines.detail.map((part) => partCode(part, true)).join(", ")}], "") || undefined,` : ""}
   };

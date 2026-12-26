@@ -30,7 +30,7 @@ export function ContactOwner({
 }: {
   /** Who receives it, as the block names them, e.g. "seller" or "owner". */
   recipient: string;
-  /** The app's own words (smithable.content.yml), else the kit's. */
+  /** The app's own words (the content file), else the kit's. */
   title?: string;
   text?: string;
   button?: string;

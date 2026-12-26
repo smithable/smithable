@@ -187,7 +187,7 @@ export function dropCopies(
 export const pictureTag = (picture: Picture) => `"${picture.file.slice(-29, -5)}"`;
 
 /**
- * What the image library said of each picture Smithable placed (public/images/pictures.json):
+ * What the image library said of each picture the app came with (public/images/pictures.json):
  * whether an image model made it, and its kind. Absent in an app from before photographs.
  */
 type Placed = Record<string, { generated?: boolean; kind?: Picture["kind"] }>;

@@ -186,7 +186,7 @@ export function incomingRoute(incoming: IncomingIR, ir: SpecIR, t: Texts): strin
   // A formula on the record reads fields of an empty one: only when one does.
   const readsRow = lines.some((l) => /\brow\b/.test(l));
   const usesF = [...lines, ...(reply?.code ? [reply.code] : [])].some((l) => l.includes("F."));
-  return `${HEADER}// Incoming call "${incoming.name}" (smithable.yml incoming): another service calls this address
+  return `${HEADER}// Incoming call "${incoming.name}" (the spec's incoming): another service calls this address
 // with its secret${incoming.signed ? ` (a sha256 signature of the body${stamp ? " and the call's time" : ""})` : ""}; the secret is the setting ${incomingSecret(incoming)}.
 import { createHash, ${incoming.signed ? "createHmac, " : ""}timingSafeEqual } from "node:crypto";
 import { createFileRoute } from "@tanstack/react-router";

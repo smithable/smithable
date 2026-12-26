@@ -2007,10 +2007,10 @@ ${
   hasCompound
     ? `
 // A finite compound key's choices are available again for the next access case.
-const openFixture = () => { db.run(sql\`savepoint smithable_access_fixture\`); };
+const openFixture = () => { db.run(sql\`savepoint access_fixture\`); };
 const closeFixture = () => {
-  db.run(sql\`rollback to smithable_access_fixture\`);
-  db.run(sql\`release smithable_access_fixture\`);
+  db.run(sql\`rollback to access_fixture\`);
+  db.run(sql\`release access_fixture\`);
 };
 beforeEach(openFixture);
 afterEach(closeFixture);
