@@ -82,7 +82,7 @@ export async function checkStudioDraft(browser, base) {
       }
       if (kind === "apply") await page.getByRole("button", { name: "Apply", exact: true }).click();
       await pending;
-      assert.ok(await input.isEnabled(), "typing another draft was disabled while busy");
+      assert.ok(await input.isEnabled(), `${kind}: typing another draft was disabled while busy`);
       const draft = kind === "same text" ? "Add an invoice reminder" : "Keep this newer draft";
       if (kind !== "follow-up") {
         await input.fill("");
