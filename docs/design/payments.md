@@ -94,7 +94,8 @@ payments:
   refunds in the provider's own dashboard, and the app learns of it (§4.4).
 - **`description`** is a text with the `{path}` placeholders outgoing mail has (a field of the
   record, one reference away), shown on the provider's page and in the provider's receipt. Its
-  default is the record's title. Nothing sensitive and no list may be named, as for mail.
+  default is the record's title. Nothing sensitive and no list may be named, as for mail, and of a
+  record one reference away only what names it: whoever pays reads it, with no role in the app.
 
 ### 3.2 `when: created` and `when` as a condition
 

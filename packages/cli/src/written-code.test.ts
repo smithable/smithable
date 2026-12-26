@@ -104,7 +104,8 @@ test("an agent and Studio are asked the same, and go on with the confirmation", 
   const asked = await call({ action: "scheduleFollowUps" });
   expect(asked.failed).toBe(true);
   expect(asked.says).toContain(code);
-  expect(asked.says).toContain("confirm: true");
+  const plan = asked.says.match(/confirm: true and plan: "([0-9a-f]{12})"/)?.[1];
+  expect(plan).toBeDefined();
 
   // Studio shows what the operation offers, and sends its digest back.
   let offered = { digest: "", impact: "" };
@@ -125,7 +126,15 @@ test("an agent and Studio are asked the same, and go on with the confirmation", 
   expect(app.has(code)).toBe(false);
 
   expect(await undoLatest(app.dir, captureIo())).toBe(0);
-  const confirmed = await call({ ...args, confirm: true });
+  // A yes counts for what was shown: not without its plan, nor with one from before the project moved.
+  for (const seen of [{}, { plan }]) {
+    const again = await call({ ...args, confirm: true, ...seen });
+    expect(again.failed).toBe(true);
+    expect(again.says.includes(`not what plan ${plan} was shown for`)).toBe("plan" in seen);
+    expect(app.has(code)).toBe(true);
+  }
+  const now = (await call(args)).says.match(/plan: "([0-9a-f]{12})"/)?.[1];
+  const confirmed = await call({ ...args, confirm: true, plan: now });
   expect(confirmed.failed, confirmed.says).toBe(false);
   expect(confirmed.says).toContain(`${code} and ${tests} went with it`);
   expect(confirmed.says).not.toContain("No custom code is affected");
