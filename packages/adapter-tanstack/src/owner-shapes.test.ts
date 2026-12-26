@@ -319,8 +319,9 @@ pages:`,
     expect(other).toContain(
       "customerEmail: escalationData.ownerFor(viewer, one.added0.customerEmail)",
     );
-    // On the action's own record, a non-chooser's plan keeps the owner as it was: an action without
-    // adds goes through update() (above); one with adds writes in its own transaction.
+    // On the action's own record, one that does not name the owner keeps it, and one that asks for it
+    // says so, which refuses a non-chooser (T5810): an action without adds goes through update()
+    // (above); one with adds writes in its own transaction.
     expect(app.file("src/generated/actions/close.server.ts")).not.toContain("ownerFor(");
     const retargets = generate(
       `${spec}  escalate:
@@ -342,7 +343,7 @@ pages:`,
     );
     expect(retargets.errors).toEqual([]);
     expect(retargets.file("src/generated/actions/escalate.server.ts")).toContain(
-      "supportCaseData.ownedAfter(viewer, one.values, before)",
+      'supportCaseData.ownedAfter(viewer, one.values, before, "asked")',
     );
   });
 
