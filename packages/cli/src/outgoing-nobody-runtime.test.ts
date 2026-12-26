@@ -145,7 +145,13 @@ const apps = [
   ["two languages", appOf({ ...none, ...languages } as ContentIR)],
 ] as const;
 const mailing = (viewer: object | null) =>
-  load(kitFile("tell.server.ts"), { ...shared, ...outbox, audit, currentViewer: () => viewer });
+  load(kitFile("tell.server.ts"), {
+    ...shared,
+    ...outbox,
+    audit,
+    currentViewer: async () => viewer,
+    currentRequest: () => ({}),
+  });
 
 const mails = () =>
   raw
