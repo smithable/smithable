@@ -62,6 +62,7 @@ import {
   viewEntries,
 } from "./outgoing.js";
 import { publicArticles } from "./pages/articles.js";
+import { calendarSections } from "./pages/calendar.js";
 import { CUSTOM_PROPS, customPageStub, customSectionStub } from "./pages/custom.js";
 import { activityModule, hasInspector } from "./pages/data.js";
 import { documentReader, viewRoute } from "./pages/document.js";
@@ -1334,6 +1335,11 @@ const SECTION_GENERATORS: SectionGenerator[] = [
               p.sections.some((s) => s.chart?.view) ||
               (p.pattern.kind === "dashboard" && p.pattern.items.some((i) => i.view)),
           ),
+      },
+      // A records section drawn as a calendar, as a calendar page is.
+      {
+        files: ["src/kit/Calendar.tsx"],
+        used: ({ ir }: GenContext) => ir.pages.some((p) => calendarSections(p).length > 0),
       },
       ...Object.entries(PAGE_GENERATORS).flatMap(([kind, g]) =>
         g.kit

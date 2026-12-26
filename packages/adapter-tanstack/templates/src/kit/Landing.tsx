@@ -2240,17 +2240,20 @@ function RecordCardsView({
   id,
   title,
   text,
-  cards,
+  cards = [],
   layout = "cards",
   columns,
   icon,
   door,
   heading: headingAt,
+  children,
 }: Banded & {
   id: string;
   title?: string;
   text?: string;
-  cards: {
+  /** The records drawn another way (a table, a calendar), in the cards' place. */
+  children?: React.ReactNode;
+  cards?: {
     key: string | number;
     title: string;
     /** A second line under the title, e.g. what a person does here. */
@@ -2298,7 +2301,7 @@ function RecordCardsView({
     chips?: { name: string; label: string; options: { value: string; label: string }[] }[];
   };
 }) {
-  if (cards.length === 0 && !door) return null;
+  if (cards.length === 0 && !door && !children) return null;
   type CardItem = (typeof cards)[number];
   // Beside its heading a section has two thirds of the width: three side by side at most there.
   const beside = (own: 3 | 4) => headingAt === "aside" && (columns ?? own) > 3 && "lg:grid-cols-3";
@@ -2358,7 +2361,7 @@ function RecordCardsView({
       eyebrow={eyebrow}
       title={title}
       text={text}
-      layout={layout ?? "cards"}
+      layout={children ? undefined : (layout ?? "cards")}
       heading={headingAt}
     >
       {door && (
@@ -2400,7 +2403,9 @@ function RecordCardsView({
           ))}
         </div>
       )}
-      {layout === "week" ? (
+      {children ? (
+        children
+      ) : layout === "week" ? (
         // Each day with records under its heading, days side by side on a wide screen (up to seven).
         <div
           data-layout="week"

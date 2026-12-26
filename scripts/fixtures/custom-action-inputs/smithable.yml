@@ -59,6 +59,13 @@ pages:
   parcels: { crud: Parcel }
   # Its records have no page of their own, and are named by one with a name of parts.
   calendar: { calendar: { model: Delivery, starts: startsAt, ends: endsAt, title: parcel } }
+  # Records drawn as a table and as calendars in a page's sections: no example has them (T5795).
+  planning:
+    sections:
+      jobs: { records: Job, view: table }
+      sent: { records: Invoice, view: table, filters: [status] }
+      week: { records: Delivery, view: calendar, starts: startsAt }
+      due: { records: Job, view: calendar }
   notices: { crud: Notice, actions: [sendNotice] }
   gifts: { crud: Gift }
   fees: { crud: Fee }

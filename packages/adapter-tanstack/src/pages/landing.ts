@@ -58,6 +58,7 @@ import {
   type Texts,
   titleField,
 } from "../shared.js";
+import { calendarSections, sectionCalendar } from "./calendar.js";
 import {
   addsComputed,
   allOf,
@@ -315,7 +316,17 @@ export function landingRoute(
   };
   // Parts beside a kind's own have no loader: the kind's page loads its records.
   const loads = framed !== "parts";
-  const read = (loads ? records : []).map((s) => {
+  // A calendar reads the range it shows by a function of its own (sectionCalendar).
+  const dated = new Map(
+    (loads ? calendarSections(page) : []).map((s) => {
+      const model = modelNamed(ir, s.model as string);
+      const where = Object.entries(s.where ?? {}).map((e) => fits(names(model, t).table, e, model));
+      queryImports(imports, where.join(" "));
+      return [s.name, sectionCalendar(page, s, where, { ir, t, auth, ux }, imports)] as const;
+    }),
+  );
+  const calendars = [...dated.values()];
+  const read = (loads ? records.filter((s) => !dated.has(s.name)) : []).map((s) => {
     const model = modelNamed(ir, s.model as string);
     // A week's records in their days' order (A 215), so its first days are the ones shown.
     const look = ux.pages[page.id]?.looks?.[s.name];
@@ -450,10 +461,29 @@ ${values.join("\n")}
     // Under a key of their own, so no chart's name meets another section's rows.
     charts = `charts: await ${fn}()`;
   }
-  const loaded = Boolean(rows || charts);
-  const loader = loaded
+  const loaded = Boolean(rows || charts || calendars.length);
+  // The calendars' place in the address decides what is loaded; an open record loads nothing again.
+  const dates = calendars.length
+    ? `  validateSearch: (s: Search) => optional({
+    ${calendars.flatMap((c) => c.search).join(",\n    ")},
+  }),
+  loaderDeps: ({ search: { ${calendars.map((c, i) => `${c.open}: _open${i || ""}`).join(", ")}, ...period } }) => period,
+  loader: async ({ deps }) => {
+    ${calendars.map((c) => c.range).join("\n    ")}
+    return {
+      ${[...(rows ? [`...(await ${rows})`] : []), ...(charts ? [charts] : []), ...calendars.map((c) => c.load)].join(",\n      ")},
+    };
+  },
+`
+    : "";
+  const useDates = calendars.length
+    ? `  const search = Route.useSearch();\n  const navigate = useNavigate({ from: ${JSON.stringify(indexPath(page.route))} });\n`
+    : "";
+  const datesFn = calendars.map((c) => `\n${c.code}`).join("");
+  const rowsLoader = loaded
     ? `  loader: ${charts ? `async () => ({ ${rows ? `...(await ${rows}), ` : ""}${charts} })` : `() => ${rows}`},\n`
     : "";
+  const loader = dates || rowsLoader;
   const items = (name: string, featurePictures = false) =>
     literal(
       (text(name).items ?? []).map((item) =>
@@ -465,6 +495,95 @@ ${values.join("\n")}
   // A banded theme's sections: every second one that can have a band, counting from the first
   // after the hero (the footer and a custom section not counted), is muted unless it says its own.
   const alternate = new Set<string>();
+  /** Where a visitor opens a record: its article, else its record on a list page visitors may open. */
+  const opensAt = (model: ModelIR, listPage: PageIR | undefined): string | undefined => {
+    const article = ir.pages.find(
+      (p) => p.pattern.kind === "articles" && p.pattern.model === model.name,
+    );
+    const address = article?.pattern.kind === "articles" ? article.pattern.address : undefined;
+    const under = (route: string) => (route === "/" ? "" : route);
+    if (article)
+      return `\`${under(article.route)}/\${encodeURIComponent(${address ? `row.${address} || ` : ""}String(row.id))}\``;
+    return listPage && auth.public.pages.includes(listPage.id)
+      ? `\`${under(listPage.route)}/\${row.id}\``
+      : undefined;
+  };
+  const doorOf = (section: LandingSection, model: ModelIR, listPage: PageIR | undefined) => {
+    const n = names(model, t);
+    // A catalog's door (marketplace.md §2.5): the box and chips open the list page with the
+    // same address state, offering only what that page reads (its search, its choice filters).
+    const searchLabels = (listPage?.search ?? []).map((name) => {
+      const f = model.fields.find((x) => x.name === name);
+      return said(t, f ? (t.field(model, f).label ?? humanize(f.name)) : name);
+    });
+    const chips = (section.filters ?? []).flatMap((name) => {
+      const f = model.fields.find((x) => x.name === name);
+      if (f?.type.kind !== "choice" || !listPage?.filters?.includes(name)) return [];
+      const valueLabels = t.field(model, f).values ?? {};
+      return [
+        {
+          name,
+          label: t.field(model, f).label ?? humanize(f.name),
+          options: f.type.values.map((v) => ({
+            value: v,
+            label: valueLabels[v] ?? humanize(v),
+          })),
+        },
+      ];
+    });
+    return listPage && ((section.search && searchLabels.length) || chips.length)
+      ? {
+          to: listPage.route,
+          ...(section.search && searchLabels.length
+            ? {
+                search: {
+                  label: code(`w.searchThe(${n.ui}.pluralLabel)`),
+                  placeholder: code(`w.searchBy([${searchLabels.join(", ")}])`),
+                },
+              }
+            : {}),
+          ...(chips.length ? { chips } : {}),
+        }
+      : undefined;
+  };
+  /** A records section drawn as a table or a calendar (page-sections.md §2), in the cards' frame. */
+  const drawnRecords = (
+    section: LandingSection,
+    model: ModelIR,
+    listPage: PageIR | undefined,
+    open: string,
+    own: ReturnType<typeof text>,
+  ): string[] => {
+    const n = names(model, t);
+    const calendar = dated.get(section.name);
+    const door = doorOf(section, model, listPage);
+    if (!own.title || door?.search || !calendar) imports.add(n.module, n.ui);
+    if (door?.search) imports.add("#/kit/words", "w", ...(t.translated ? ["tx"] : []));
+    const rows = `data[${JSON.stringify(section.name)}]`;
+    const closed = refusable(model.name);
+    let drawn = calendar?.element;
+    if (!drawn) {
+      imports.add("#/kit/ModelTable", "ModelTable").add("#/generated/app", "app");
+      const href = opensAt(model, listPage);
+      const columns = listPage && ux.pages[listPage.id]?.columns;
+      // Without records there is no table, as there are no cards.
+      drawn = `{${rows}.length > 0 && (
+            <ModelTable
+              ui={${n.ui}}
+              app={app}
+              rows={${rows}}${columns ? `\n              columns={${literal(columns.map((c) => keyOf(model, c)))}}` : ""}${href ? `\n              href={(row) => ${href}}` : ""}
+            />
+          )}`;
+    }
+    return [
+      `${closed ? `{${rows} && (\n        ` : ""}${open}
+          id=${attr(section.name)}${door ? `\n          door={${literal(door)}}` : ""}
+          title=${own.title ? attr(own.title) : `{${n.ui}.pluralLabel}`}${own.text ? `\n          text=${attr(own.text)}` : ""}
+        >
+          ${drawn}
+        </RecordCards>${closed ? "\n        )}" : ""}`,
+    ];
+  };
   const sectionParts = (section: LandingSection): string[] => {
     // A section's component, opened with where its texts are kept, so the preview can change
     // them in place.
@@ -612,7 +731,12 @@ ${values.join("\n")}
       case "records": {
         const model = modelNamed(ir, section.model as string);
         const n = names(model, t);
+        const listPage = ir.pages.find(
+          (p) => p.pattern.kind === "crud" && p.pattern.model === model.name,
+        );
         imports.add("#/kit/Landing", "RecordCards");
+        if (section.view === "table" || dated.has(section.name))
+          return drawnRecords(section, model, listPage, open("RecordCards"), own);
         const title = titleField(model);
         // A name made of parts (record-names.md) by its function, as the record page has it (T2586).
         const named = composedName(model);
@@ -648,60 +772,13 @@ ${values.join("\n")}
               )
             : undefined;
         if (count) imports.add("#/kit/format", "numberText");
-        // A card opens its article when the model has an articles page, and shows its picture.
-        const article = ir.pages.find(
-          (p) => p.pattern.kind === "articles" && p.pattern.model === model.name,
-        );
-        const address = article?.pattern.kind === "articles" ? article.pattern.address : undefined;
         const picture = model.fields.find(storesPictures);
         // A card without a picture shows the icon of the model's own list page, when the model
         // has pictures at all.
-        const listPage = ir.pages.find(
-          (p) => p.pattern.kind === "crud" && p.pattern.model === model.name,
-        );
         const icon = picture ? LUCIDE[listPage ? pageIcon(ux, listPage) : "list"] : undefined;
         if (icon) imports.add("lucide-react", icon);
-        // A catalog's door (marketplace.md §2.5): the box and chips open the list page with the
-        // same address state, offering only what that page reads (its search, its choice filters).
-        const searchLabels = (listPage?.search ?? []).map((name) => {
-          const f = model.fields.find((x) => x.name === name);
-          return said(t, f ? (t.field(model, f).label ?? humanize(f.name)) : name);
-        });
-        const chips = (section.filters ?? []).flatMap((name) => {
-          const f = model.fields.find((x) => x.name === name);
-          if (f?.type.kind !== "choice" || !listPage?.filters?.includes(name)) return [];
-          const valueLabels = t.field(model, f).values ?? {};
-          return [
-            {
-              name,
-              label: t.field(model, f).label ?? humanize(f.name),
-              options: f.type.values.map((v) => ({
-                value: v,
-                label: valueLabels[v] ?? humanize(v),
-              })),
-            },
-          ];
-        });
-        const door =
-          listPage && ((section.search && searchLabels.length) || chips.length)
-            ? {
-                to: listPage.route,
-                ...(section.search && searchLabels.length
-                  ? {
-                      search: {
-                        label: code(`w.searchThe(${n.ui}.pluralLabel)`),
-                        placeholder: code(`w.searchBy([${searchLabels.join(", ")}])`),
-                      },
-                    }
-                  : {}),
-                ...(chips.length ? { chips } : {}),
-              }
-            : undefined;
-        // Without an article, a card opens the record on a list page visitors may open.
-        const recordRoute =
-          !article && listPage && auth.public.pages.includes(listPage.id)
-            ? listPage.route
-            : undefined;
+        const door = doorOf(section, model, listPage);
+        const href = opensAt(model, listPage);
         // The badge's words and the plural title as the model's module has them.
         if (choice || !own.title || door?.search) imports.add(n.module, n.ui);
         if (door?.search) imports.add("#/kit/words", "w", ...(t.translated ? ["tx"] : []));
@@ -751,13 +828,10 @@ ${values.join("\n")}
             line: ${line},`
                 : ""
             }${
-              article
+              href
                 ? `
-            href: \`${article.route === "/" ? "" : article.route}/\${encodeURIComponent(${address ? `row.${address} || ` : ""}String(row.id))}\`,`
-                : recordRoute
-                  ? `
-            href: \`${recordRoute === "/" ? "" : recordRoute}/\${row.id}\`,`
-                  : ""
+            href: ${href},`
+                : ""
             }${
               picture
                 ? `
@@ -1053,13 +1127,13 @@ ${
   const headed = !framed && !sections.some((s) => s.kind === "hero");
   if (headed) imports.add("#/kit/AppShell", "PageHeader").add("#/generated/pages", "pageUi");
   if (!framed)
-    return `${HEADER}${imports.render()}${rowsFn}${chartsFn}
+    return `${HEADER}${imports.render()}${rowsFn}${chartsFn}${datesFn}
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
 ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}${loader}  component: ${component},
 });
 
 function ${component}() {
-${loaded ? "  const data = Route.useLoaderData();\n" : ""}${needsViewer(parts) ? "  const { viewer } = Route.useRouteContext();\n" : ""}  return (
+${loaded ? "  const data = Route.useLoaderData();\n" : ""}${useDates}${needsViewer(parts) ? "  const { viewer } = Route.useRouteContext();\n" : ""}  return (
     <div data-kit="sections">${headed ? `\n      <PageHeader page=${attr(page.id)} ${t.pageHeader(page.id, 8)} />` : ""}
       ${parts.join("\n      ")}
     </div>
@@ -1112,13 +1186,13 @@ ${loaded ? "  const data = Route.useLoaderData();\n" : ""}${needsViewer(parts) ?
     : "";
   const width = ux.pages[page.id]?.width;
   const widthProp = width ? ` width="${width}"` : "";
-  return `${HEADER}${imports.render()}${rowsFn}${chartsFn}
+  return `${HEADER}${imports.render()}${rowsFn}${chartsFn}${datesFn}
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
 ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}${loader}  component: ${component},
 });
 
 function ${component}() {
-${loaded ? "  const data = Route.useLoaderData();\n" : ""}${
+${loaded ? "  const data = Route.useLoaderData();\n" : ""}${useDates}${
   hasSignIn(auth)
     ? `  const { viewer } = Route.useRouteContext();
   const router = useRouter();

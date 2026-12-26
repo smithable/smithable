@@ -3,11 +3,14 @@
 // model's data function, so visitors, members and staff each see what the model's access gives
 // them; the kit's Calendar lays them out.
 import {
+  camel,
   type FieldIR,
+  type LandingSection,
   type ModelIR,
   type PageIR,
   type PatternOf,
   pageModel,
+  partSections,
   pascal,
   USER_MODEL,
 } from "@smithable/core";
@@ -53,11 +56,30 @@ function recordPageId(model: string, ir: GenContext["ir"]): string | undefined {
   )?.id;
 }
 
-export function calendarRoute(page: CalendarPage, ctx: GenContext): string {
+type Imports = ReturnType<typeof importList>;
+type PageContext = Pick<GenContext, "ir" | "t" | "auth" | "ux">;
+
+/** What a calendar shows: a calendar page's own, or a records section's drawn as one. */
+interface CalendarShown {
+  pattern: Omit<PatternOf<"calendar">, "kind">;
+  /** The page whose look it has (smithable.ux.yml's calendar): colours, places, view. */
+  look: string | undefined;
+  /** The server function that reads the range shown. */
+  fn: string;
+  /** A page's section, with its own condition: no filters, and its place in the page's address. */
+  section?: { name: string; where: string[]; key: string };
+}
+
+/** The code that reads a calendar's records, and the kit's Calendar that draws them. */
+function calendarCode(
+  page: PageIR,
+  { pattern, look: lookPage, fn, section }: CalendarShown,
+  ctx: PageContext,
+  imports: Imports,
+) {
   // A public calendar looked at another time is previewed as visitors get it (show-window.md §6).
   const visitors = ctx.auth.public.pages.includes(page.id) ? ", true" : "";
   const { ir, t } = ctx;
-  const { pattern } = page;
   const model = modelNamed(ir, pattern.model);
   const n = names(model, t);
   // A public calendar looked at another time is previewed as its visitors get it (show-window.md §6).
@@ -70,22 +92,27 @@ export function calendarRoute(page: CalendarPage, ctx: GenContext): string {
   const field = (name: string) => model.fields.find((f) => f.name === name) as FieldIR;
   const starts = field(pattern.starts);
   const dateOnly = starts.type.kind === "scalar" && starts.type.name === "date";
-  const component = `${pascal(page.id)}Page`;
-  const imports = importList()
-    .add("@tanstack/react-router", "createFileRoute", "useNavigate")
+  // The records' own page, when it has a path and a name to open them by.
+  const path = recordPages(model.name, ir);
+  const id = recordPageId(model.name, ir);
+  const opens = path && id ? { path, id } : undefined;
+  if (!section) imports.add("@tanstack/react-router", "createFileRoute");
+  imports
+    .add("@tanstack/react-router", "useNavigate")
     .add("@tanstack/react-start", "createServerFn")
     .add("drizzle-orm", "and", "gte", "lt")
     .add("zod", "z")
     .add("#/kit/params", "count", "optional", "type Search", "shaped")
     .add("#/db/schema", "* as schema")
-    .add("#/generated/app", "app")
-    .add("#/generated/pages", "pageAccess")
-    .add(`${n.module}.server`, n.access, n.data)
-    .add("#/kit/access", "allows")
-    .add("#/kit/page-guard", "guardPage")
-    .add("#/kit/AppShell", "PageHeader")
-    .add("#/kit/Calendar", "Calendar", "calendarRange")
-    .add("#/kit/words", "w");
+    .add("#/generated/app", "app");
+  if (opens || !section)
+    imports
+      .add("#/generated/pages", "pageAccess")
+      .add(`${n.module}.server`, n.access)
+      .add("#/kit/access", "allows");
+  imports.add(`${n.module}.server`, n.data);
+  if (!section) imports.add("#/kit/page-guard", "guardPage").add("#/kit/AppShell", "PageHeader");
+  imports.add("#/kit/Calendar", "Calendar", "calendarRange").add("#/kit/words", "w");
   imports.add("#/lib/viewer.server", "currentViewer");
   // A record not on show now carries one badge, for a person who chose to see it (show-window.md §5).
   if (model.window) imports.add("#/kit/show-window", "windowMark");
@@ -161,7 +188,7 @@ export function calendarRoute(page: CalendarPage, ctx: GenContext): string {
   }
 
   // The blocks' colour and places left (the ux file's calendar, look-gap §4).
-  const look = ctx.ux.pages[page.id]?.calendar;
+  const look = lookPage === undefined ? undefined : ctx.ux.pages[lookPage]?.calendar;
   const colorBy = look?.colorBy;
   let colorLoad = "";
   let colorItem = "";
@@ -192,25 +219,26 @@ export function calendarRoute(page: CalendarPage, ctx: GenContext): string {
   const capacity = look?.capacity;
   // The page's own view and its time-of-day chips (A 215).
   const view = look?.view;
-  const timeOfDay = look?.filters?.includes("timeOfDay");
+  const timeOfDay = !section && look?.filters?.includes("timeOfDay");
   // The page's own filters (A 215 5b), as a list's: their conditions in getRange, their controls
   // over the calendar, their values in the address.
   const shownUx = ctx.ux.pages[page.id];
-  const filtering = page.filters?.length
-    ? filterCode(
-        page,
-        model,
-        t,
-        ir,
-        undefined,
-        undefined,
-        undefined,
-        shownUx?.filtersShown,
-        shownUx?.filterPick,
-        shownUx?.filtersLook,
-        ctx.auth,
-      )
-    : undefined;
+  const filtering =
+    !section && page.filters?.length
+      ? filterCode(
+          page,
+          model,
+          t,
+          ir,
+          undefined,
+          undefined,
+          undefined,
+          shownUx?.filtersShown,
+          shownUx?.filterPick,
+          shownUx?.filtersLook,
+          ctx.auth,
+        )
+      : undefined;
   if (filtering) {
     imports.add("#/kit/Filters", "Filters").add("#/kit/params", "text");
     if (filtering.imports.lists) imports.add("drizzle-orm", "inArray");
@@ -226,15 +254,10 @@ export function calendarRoute(page: CalendarPage, ctx: GenContext): string {
     if (filtering.imports.titles) imports.add("#/kit/format", "titleOf");
     for (const m of filtering.modules) imports.add(m.module, m.data);
   }
-  const filterKeys = filtering?.names ?? [];
   if (timeOfDay) imports.add("#/kit/params", "oneOf");
   const capacityItem = capacity
     ? `\n        places: { left: Number(row.${capacity.left} ?? 0), of: Number(row.${capacity.of} ?? 0) },`
     : "";
-  // The records' own page, when it has a path and a name to open them by.
-  const path = recordPages(model.name, ir);
-  const id = recordPageId(model.name, ir);
-  const opens = path && id ? { path, id } : undefined;
   const range = dateOnly
     ? `and(gte(${n.table}.${starts.name}, data.from.slice(0, 10)), lt(${n.table}.${starts.name}, data.to.slice(0, 10)))`
     : `and(gte(${n.table}.${starts.name}, new Date(data.from)), lt(${n.table}.${starts.name}, new Date(data.to)))`;
@@ -246,9 +269,37 @@ export function calendarRoute(page: CalendarPage, ctx: GenContext): string {
       : [`rows.flatMap((row) => !row.${starts.name} ? [] : [{`, "}])"];
   const itemEnd = dateOnly ? `new Date(\`\${row.${starts.name}}T23:59:00Z\`)` : end;
 
-  return `${HEADER}${imports.render()}
-/** The ${inert(n.pluralLabel.toLowerCase())} whose start falls in the range shown, among those the viewer may read. */
-const getRange = createServerFn()
+  const list = `${n.data}.list(viewer, ${filtering || shown.length || section?.where.length ? `and(${[range, ...shown, ...(section?.where ?? []), ...(filtering?.conditions ?? [])].join(", ")})` : range})`;
+  if (section && closed) imports.add("#/kit/access", "unlessRefused");
+  const rows = !section
+    ? `${previewing ? `${n.data}.asVisitors(viewer, ` : ""}await ${list}${previewing ? ")" : ""};`
+    : `await ${list}${previewing ? `.then((rows) => ${n.data}.asVisitors(viewer, rows))` : ""}${closed ? ".catch(unlessRefused);\n    if (!rows) return null" : ""};`;
+  // What the calendar keeps in the address: bare on its own page and for a page's first calendar,
+  // else after its section's name (page-sections.md §2).
+  const keys = [...(laneModel ? ["day"] : []), "week", "month", ...(view ? ["from"] : []), "open"];
+  const inAddress = (k: string) => JSON.stringify(`${section?.key ?? ""}${k}`);
+  const member = (k: string) => (section?.key ? `[${inAddress(k)}]` : `.${k}`);
+  const from = section ? `data[${JSON.stringify(section.name)}].` : "";
+  // A calendar among other parts keeps the page where it is.
+  const to = `to: ${JSON.stringify(page.route)}`;
+  const moves = !section
+    ? `(next, replace) => navigate({ ${to}, search: next, replace })`
+    : section.key
+      ? `(next, replace) => navigate({ ${to}, search: (now) => { const at = next({ ${keys.map((k) => `${k}: now${member(k)}`).join(", ")} }); return { ...now, ${keys.map((k) => `${inAddress(k)}: at.${k}`).join(", ")} }; }, replace, resetScroll: false })`
+      : `(next, replace) => navigate({ ${to}, search: next, replace, resetScroll: false })`;
+
+  return {
+    opens,
+    closed,
+    filtering,
+    timeOfDay,
+    view,
+    lanes: laneModel !== undefined,
+    keys,
+    member,
+    inAddress,
+    code: `/** The ${inert(n.pluralLabel.toLowerCase())} whose start falls in the range shown, among those the viewer may read. */
+const ${fn} = createServerFn()
   // A real range, and no longer than a month view needs: six weeks, a day before and two after
   // (a month starting on a Sunday spans six).
   .validator(
@@ -258,7 +309,7 @@ const getRange = createServerFn()
   )
   .handler(async ({ data }) => {
     const viewer = await currentViewer();${filtering ? filtering.prelude.map((line) => `\n    ${line}`).join("") : ""}
-    const rows = ${previewing ? `${n.data}.asVisitors(viewer, ` : ""}await ${n.data}.list(viewer, ${filtering || shown.length ? `and(${[range, ...shown, ...(filtering?.conditions ?? [])].join(", ")})` : range})${previewing ? ")" : ""};${lengths}${colorLoad}
+    const rows = ${rows}${lengths}${colorLoad}
     return {
       items: ${eachRow}
         id: row.id,
@@ -281,10 +332,48 @@ ${filtering?.options.length ? `      options: { ${filtering.options.join(", ")} 
     : ""
 }    };
   });
-${filtering ? filtering.picks.join("") : ""}
+`,
+    element: `<Calendar
+        search={${section ? `{ ${keys.map((k) => `${k}: search${member(k)}`).join(", ")} }` : "search"}}
+        items={${from}items}${capacity && capacity.look !== "number" ? `\n        places=${JSON.stringify(capacity.look)}` : ""}
+        timeZone={app.timeZone}
+        dateOnly={${dateOnly}}${view ? `\n        view=${JSON.stringify(view)}` : ""}${timeOfDay ? "\n        timeOfDay" : ""}${laneModel ? `\n        lanes={${from}lanes}` : ""}
+        newLabel={w.newOne(${JSON.stringify(n.label.toLowerCase())})}${
+          reserve
+            ? `
+        details={(id) => ${reserve}}`
+            : ""
+        }
+        onNavigate={${moves}}${
+          opens
+            ? `
+        onOpen={${from}canOpen ? (id) => navigate({ to: ${JSON.stringify(join(opens.path, "$id"))}, params: { id: String(id) } }) : undefined}
+        onCreate={
+          ${from}canCreate
+            ? (start) => navigate({ to: ${JSON.stringify(join(opens.path, "new"))}, search: { ${starts.name}: ${dateOnly ? "start.slice(0, 10)" : "start"} } })
+            : undefined
+        }`
+            : ""
+        }
+      />`,
+  };
+}
+
+export function calendarRoute(page: CalendarPage, ctx: GenContext): string {
+  const imports = importList();
+  const { opens, closed, filtering, timeOfDay, view, lanes, code, element } = calendarCode(
+    page,
+    { pattern: page.pattern, look: page.id, fn: "getRange" },
+    ctx,
+    imports,
+  );
+  const filterKeys = filtering?.names ?? [];
+  const component = `${pascal(page.id)}Page`;
+  return `${HEADER}${imports.render()}
+${code}${filtering ? filtering.picks.join("") : ""}
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
 ${guard(`pageAccess[${JSON.stringify(page.id)}]`, closed)}${ctx.t.head(page)}  validateSearch: (s: Search) => optional({${
-    laneModel
+    lanes
       ? `
     day: shaped(s.day, /^\\d{4}-\\d{2}-\\d{2}$/),`
       : ""
@@ -315,13 +404,13 @@ ${guard(`pageAccess[${JSON.stringify(page.id)}]`, closed)}${ctx.t.head(page)}  v
 });
 
 function ${component}() {
-  const { items${opens ? ", canCreate, canOpen" : ""}${laneModel ? ", lanes" : ""}${filtering?.options.length ? ", options" : ""} } = Route.useLoaderData();
+  const { items${opens ? ", canCreate, canOpen" : ""}${lanes ? ", lanes" : ""}${filtering?.options.length ? ", options" : ""} } = Route.useLoaderData();
   const search = Route.useSearch();
   // From this page: a next address built from the one in force is typed by this page's search.
   const navigate = useNavigate({ from: ${JSON.stringify(indexPath(page.route))} });
   return (
     <>
-      <PageHeader page=${attr(page.id)} ${t.pageHeader(page.id)} />${
+      <PageHeader page=${attr(page.id)} ${ctx.t.pageHeader(page.id)} />${
         filtering
           ? `
       <Filters
@@ -332,40 +421,84 @@ function ${component}() {
       />`
           : ""
       }
-      <Calendar
-        search={search}
-        items={items}${capacity && capacity.look !== "number" ? `\n        places=${JSON.stringify(capacity.look)}` : ""}
-        timeZone={app.timeZone}
-        dateOnly={${dateOnly}}${view ? `\n        view=${JSON.stringify(view)}` : ""}${timeOfDay ? "\n        timeOfDay" : ""}${laneModel ? "\n        lanes={lanes}" : ""}
-        newLabel={w.newOne(${JSON.stringify(n.label.toLowerCase())})}${
-          reserve
-            ? `
-        details={(id) => ${reserve}}`
-            : ""
-        }
-        onNavigate={(next, replace) => navigate({ to: ${JSON.stringify(page.route)}, search: next, replace })}${
-          opens
-            ? `
-        onOpen={canOpen ? (id) => navigate({ to: ${JSON.stringify(join(opens.path, "$id"))}, params: { id: String(id) } }) : undefined}
-        onCreate={
-          canCreate
-            ? (start) => navigate({ to: ${JSON.stringify(join(opens.path, "new"))}, search: { ${starts.name}: ${dateOnly ? "start.slice(0, 10)" : "start"} } })
-            : undefined
-        }`
-            : ""
-        }
-      />
+      ${element}
     </>
   );
 }
 `;
 }
 
-/** The field a calendar places records by, for a model on a calendar page (its new form takes it). */
+/** The parts of a page drawn as a calendar. Records beside a kind's own page are not drawn yet. */
+export const calendarSections = (page: PageIR): LandingSection[] =>
+  page.pattern.kind === "landing" || page.pattern.kind === "sections"
+    ? partSections(page).filter((s) => s.model && s.view === "calendar" && s.starts)
+    : [];
+
+/**
+ * A records section drawn as a calendar (page-sections.md §2). A model with a calendar page placed
+ * by the same date looks as it does there: how long a record lasts, its title, colours and places.
+ */
+export function sectionCalendar(
+  page: PageIR,
+  section: LandingSection,
+  where: string[],
+  ctx: PageContext,
+  imports: Imports,
+) {
+  const model = section.model as string;
+  const starts = section.starts as string;
+  const like = ctx.ir.pages.find(
+    (p) =>
+      p.pattern.kind === "calendar" && p.pattern.model === model && p.pattern.starts === starts,
+  );
+  const first = calendarSections(page)[0]?.name === section.name;
+  const fn = `get${pascal(page.id)}${pascal(section.name)}Range`;
+  const { closed, view, keys, member, inAddress, code, element } = calendarCode(
+    page,
+    {
+      pattern: like?.pattern.kind === "calendar" ? like.pattern : { model, starts },
+      look: like?.id,
+      fn,
+      section: { name: section.name, where, key: first ? "" : `${section.name}.` },
+    },
+    ctx,
+    imports,
+  );
+  const shape: Record<string, string> = {
+    day: "/^\\d{4}-\\d{2}-\\d{2}$/",
+    week: "/^\\d{4}-W\\d{2}$/",
+    month: "/^\\d{4}-\\d{2}$/",
+    from: "/^\\d{4}-\\d{2}-\\d{2}$/",
+  };
+  const period = keys.filter((k) => k !== "open");
+  // Never the name of the kit's calendarRange, which a section named "calendar" would take.
+  const range = `${camel(section.name)}Shown`;
+  return {
+    closed,
+    code,
+    element,
+    /** Its keys in the page's address, checked. */
+    search: keys.map((k) =>
+      k === "open"
+        ? `${inAddress(k)}: count(s${member(k)})`
+        : `${inAddress(k)}: shaped(s${member(k)}, ${shape[k]})`,
+    ),
+    /** Its open record, which loads nothing again. */
+    open: inAddress("open"),
+    /** The range shown, before the loader's answer, and what the answer holds. */
+    range: `const ${range} = calendarRange({ ${period.map((k) => `${k}: deps${member(k)}`).join(", ")} }, app.timeZone${view ? `, ${JSON.stringify(view)}` : ""});`,
+    load: `${JSON.stringify(section.name)}: await ${fn}({ data: { from: ${range}.from.toISOString(), to: ${range}.to.toISOString() } })`,
+  };
+}
+
+/** The field a calendar places records by, for a model on a calendar (its new form takes it). */
 export function calendarStart(model: ModelIR, ir: GenContext["ir"]): FieldIR | undefined {
   const page = ir.pages.find(
     (p) => p.pattern.kind === "calendar" && p.pattern.model === model.name,
   );
-  const name = page?.pattern.kind === "calendar" ? page.pattern.starts : undefined;
+  const name =
+    page?.pattern.kind === "calendar"
+      ? page.pattern.starts
+      : ir.pages.flatMap(calendarSections).find((s) => s.model === model.name)?.starts;
   return name === undefined ? undefined : model.fields.find((f) => f.name === name);
 }

@@ -6,7 +6,7 @@ import {
   validateSpec,
   validateUx,
 } from "@smithable/core";
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { generateApp } from "./generate.js";
 
 // Pages as a list of sections (docs/design/page-sections.md): a page of sections alone is laid
@@ -75,6 +75,122 @@ pages:
   // The list is the kind's own: the parts load nothing of it.
   expect(parts).not.toContain("listInstructors");
   expect(file("src/generated/pages.ts")).toContain("about: {");
+});
+
+describe("a records section's view", () => {
+  const spec = `smithable: 0.1
+app: { name: Studio, timezone: Europe/Mariehamn }
+models:
+  ClassType: { fields: { name: string!, durationMinutes: int! } }
+  Session: { fields: { classType: ClassType!, startsAt: datetime!, status: open | full, note: string } }
+pages:
+  planning:
+    sections:
+      story: { text: }
+      types: { records: ClassType, view: table, limit: 4 }
+      week: { records: Session, view: calendar, where: { status: open } }
+      later: { records: Session, view: calendar }
+  sessions: { crud: Session, search: [note], filters: [status] }
+`;
+  const page = (
+    text = spec,
+    access = "signIn: { providers: [google] }\ndefaultAccess: private\nroles: { admin: all, member: { pages: all, read: all } }\ndefaultRole: member\nadmins: [o@studio.ax]\npublic: { pages: [planning], read: [ClassType, Session] }\n",
+    looks = "",
+  ) => {
+    const { ir, diagnostics } = validateSpec({ path: "smithable.yml", text });
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const signIn = validateAuth(
+      { path: "smithable.auth.yml", text: `smithableAuth: 0.1\n${access}` },
+      ir as SpecIR,
+    );
+    expect(signIn.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const { ux, diagnostics: said } = validateUx(
+      { path: "smithable.ux.yml", text: `smithableUx: 0.1\n${looks}` },
+      ir as SpecIR,
+    );
+    expect(said.filter((d) => d.severity === "error")).toEqual([]);
+    const files = generateApp(ir as SpecIR, {
+      smithableVersion: "0.0.0",
+      auth: signIn.auth as AuthIR,
+      ux,
+    });
+    return (path: string) => files.find((f) => f.path === path)?.content ?? "";
+  };
+  const route = "src/routes/planning/index.tsx";
+
+  test("a table is the app's own, with the cards' rows and the list page's columns", () => {
+    const planning = page()(route);
+    expect(planning).toContain('"types": await classTypeData.list(viewer, undefined, 4)');
+    expect(planning).toContain('{data["types"].length > 0 && (\n            <ModelTable');
+    expect(planning).toContain("ui={classTypeUi}");
+    expect(planning).not.toContain('cards={data["types"]');
+    const sessions = page(
+      spec.replace("records: ClassType, view: table, limit: 4", "records: Session, view: table"),
+      undefined,
+      "pages: { sessions: { table: { columns: [startsAt, status] } } }\n",
+    )(route);
+    expect(sessions).toMatch(/columns=\{\[\s*"startsAt",\s*"status"\s*\]\}/);
+  });
+
+  test("a table keeps the search box and the filters, and opens records visitors may open", () => {
+    const planning = page(
+      spec.replace(
+        "records: ClassType, view: table, limit: 4",
+        "records: Session, view: table, search: true, filters: [status]",
+      ),
+      "signIn: none\npublic: { pages: [planning, sessions], read: [ClassType, Session] }\n",
+    )(route);
+    expect(planning).toContain("door={{");
+    expect(planning).toContain("href={(row) => `/sessions/$" + "{row.id}`}");
+  });
+
+  test("a calendar reads only the range shown, through the model's data function", () => {
+    const planning = page()(route);
+    expect(planning).toContain("const getPlanningWeekRange = createServerFn()");
+    expect(planning).toContain(
+      'sessionData.list(viewer, and(and(gte(schema.sessions.startsAt, new Date(data.from)), lt(schema.sessions.startsAt, new Date(data.to))), eq(schema.sessions.status, "open")))',
+    );
+    // The whole list is never read, and the rows of the other sections are as they were.
+    expect(planning).not.toContain('"week": await sessionData.list');
+    expect(planning).toContain("...(await getPlanningRows())");
+    expect(planning).toContain('items={data["week"].items}');
+    expect(planning).toContain("resetScroll: false");
+  });
+
+  test("the first calendar keeps the bare address, the next one its section's name", () => {
+    const planning = page()(route);
+    expect(planning).toContain('"week": shaped(s.week, /^\\d{4}-W\\d{2}$/)');
+    expect(planning).toContain('"later.week": shaped(s["later.week"], /^\\d{4}-W\\d{2}$/)');
+    expect(planning).toContain('"open": _open, "later.open": _open1, ...period');
+  });
+
+  test("a section named calendar does not take the name of the kit's own function", () => {
+    const planning = page(spec.replace("week: { records", "calendar: { records"))(route);
+    expect(planning).toContain("const calendarShown = calendarRange({");
+  });
+
+  test("a model with a calendar page looks as it does there", () => {
+    const planning = page(
+      `${spec}  schedule: { calendar: { model: Session, duration: classType.durationMinutes, title: classType } }\n`,
+    )(route);
+    expect(planning).toContain("minutes.get(row.classTypeId)");
+  });
+
+  test("visitors who may not read the records get the page without them", () => {
+    const planning = page(
+      undefined,
+      "signIn: { providers: [google] }\ndefaultAccess: private\nroles: { admin: all, member: { pages: all, read: all } }\ndefaultRole: member\nadmins: [o@studio.ax]\npublic: { pages: [planning], read: [ClassType] }\n",
+    )(route);
+    expect(planning).toContain(".catch(unlessRefused);\n    if (!rows) return null;");
+    expect(planning).toContain('{data["week"] && (');
+  });
+
+  test("the kit's calendar is in an app that draws one, and in no other", () => {
+    expect(page()("src/kit/Calendar.tsx")).not.toBe("");
+    expect(page(spec.replaceAll("view: calendar", "view: cards"))("src/kit/Calendar.tsx")).toBe("");
+    // A new record can start at the hour chosen there.
+    expect(page()("src/routes/sessions/new.tsx")).toContain("startsAt: text(s.startsAt, 40)");
+  });
 });
 
 test("a page's frame: site for everyone, with the workspace for one who may open it; none bare", () => {
