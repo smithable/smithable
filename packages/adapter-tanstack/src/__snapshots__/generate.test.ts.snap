@@ -15259,7 +15259,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/assistant.server.ts": "9005bbd8 kit",
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "404ee877 kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
@@ -25351,7 +25351,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
   "src/kit/call.server.ts": "5cd3432b kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "404ee877 kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
@@ -25378,7 +25378,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "43499bc5 kit",
+  "src/kit/outgoing.server.ts": "2c59592a kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -25390,7 +25390,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
   "src/kit/slots.ts": "911e04a7 kit",
-  "src/kit/tell.server.ts": "243daf62 kit",
+  "src/kit/tell.server.ts": "e70b4072 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
@@ -35137,6 +35137,7 @@ import { Conflict, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
 import { log } from "#/kit/log.server";
 import { now as clockNow } from "#/kit/now";
+import { outsideTrace } from "#/kit/trace.server";
 import { latestDue, type Clock } from "#/kit/clock";
 import { inRange } from "#/kit/filter";
 import { earlier, instantOf, wallTime, withinRange } from "#/kit/zoned";
@@ -35232,7 +35233,8 @@ export async function attempt(run: Due, model: string | undefined, work: (owned:
     }
   };
   try {
-    const outcome = await work(owned, once);
+    // Part of no request, also when one started the clock.
+    const outcome = await outsideTrace(() => work(owned, once));
     if (db.update(runs).set({ outcome, ranAt: new Date() }).where(mine).run().changes === 0)
       log.warn("A timer's run ended after another took it over", { ...run, outcome });
   } catch (error) {
@@ -43500,7 +43502,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/session.server.ts": "9623ec33 generated",
   "src/generated/session.ts": "d4fd9c8a generated",
   "src/generated/site.ts": "8c9e5581 generated",
-  "src/generated/timers.server.ts": "942ec775 generated",
+  "src/generated/timers.server.ts": "c334f772 generated",
   "src/generated/timers.test.ts": "a245be55 generated",
   "src/generated/uploads.ts": "91fca544 generated",
   "src/generated/use/booking.server.ts": "3da2c741 generated",
@@ -43564,7 +43566,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
   "src/kit/call.server.ts": "5cd3432b kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "404ee877 kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/clock.ts": "0fb76fbc kit",
   "src/kit/condition.ts": "a1f3472f kit",
@@ -43594,7 +43596,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "43499bc5 kit",
+  "src/kit/outgoing.server.ts": "2c59592a kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -43608,7 +43610,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/speech-words.ts": "f26dcb4b kit",
   "src/kit/speech.test.ts": "62799c04 kit",
   "src/kit/speech.ts": "3006d2b0 kit",
-  "src/kit/tell.server.ts": "243daf62 kit",
+  "src/kit/tell.server.ts": "e70b4072 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
@@ -53074,7 +53076,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
   "src/kit/call.server.ts": "5cd3432b kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "404ee877 kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
@@ -53102,7 +53104,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "43499bc5 kit",
+  "src/kit/outgoing.server.ts": "2c59592a kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -59659,7 +59661,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "404ee877 kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
@@ -66577,6 +66579,7 @@ import { Conflict, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
 import { log } from "#/kit/log.server";
 import { now as clockNow } from "#/kit/now";
+import { outsideTrace } from "#/kit/trace.server";
 import { latestDue, type Clock } from "#/kit/clock";
 import { inRange } from "#/kit/filter";
 import { earlier, wallTime, withinRange } from "#/kit/zoned";
@@ -66668,7 +66671,8 @@ export async function attempt(run: Due, model: string | undefined, work: (owned:
     }
   };
   try {
-    const outcome = await work(owned, once);
+    // Part of no request, also when one started the clock.
+    const outcome = await outsideTrace(() => work(owned, once));
     if (db.update(runs).set({ outcome, ranAt: new Date() }).where(mine).run().changes === 0)
       log.warn("A timer's run ended after another took it over", { ...run, outcome });
   } catch (error) {
@@ -71281,7 +71285,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/pages.ts": "93284445 generated",
   "src/generated/queries/quiet-customers.ts": "59f35754 generated",
   "src/generated/roles.ts": "1cc6979a generated",
-  "src/generated/timers.server.ts": "00f04bc4 generated",
+  "src/generated/timers.server.ts": "e7544f57 generated",
   "src/generated/timers.test.ts": "a245be55 generated",
   "src/generated/trash.server.ts": "bd5ac85e generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
@@ -71336,7 +71340,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
   "src/kit/call.server.ts": "5cd3432b kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "404ee877 kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/clock.ts": "0fb76fbc kit",
   "src/kit/condition.ts": "a1f3472f kit",
@@ -71365,7 +71369,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "43499bc5 kit",
+  "src/kit/outgoing.server.ts": "2c59592a kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -71378,7 +71382,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/speech-words.ts": "f26dcb4b kit",
   "src/kit/speech.test.ts": "62799c04 kit",
   "src/kit/speech.ts": "3006d2b0 kit",
-  "src/kit/tell.server.ts": "243daf62 kit",
+  "src/kit/tell.server.ts": "e70b4072 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
@@ -79207,6 +79211,7 @@ import { Conflict, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
 import { log } from "#/kit/log.server";
 import { now as clockNow } from "#/kit/now";
+import { outsideTrace } from "#/kit/trace.server";
 import { latestDue, type Clock } from "#/kit/clock";
 import { instantOf, wallTime } from "#/kit/zoned";
 import { markOverdue_fits } from "./actions/mark-overdue";
@@ -79299,7 +79304,8 @@ export async function attempt(run: Due, model: string | undefined, work: (owned:
     }
   };
   try {
-    const outcome = await work(owned, once);
+    // Part of no request, also when one started the clock.
+    const outcome = await outsideTrace(() => work(owned, once));
     if (db.update(runs).set({ outcome, ranAt: new Date() }).where(mine).run().changes === 0)
       log.warn("A timer's run ended after another took it over", { ...run, outcome });
   } catch (error) {
@@ -83208,7 +83214,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/pages.ts": "97850e87 generated",
   "src/generated/roles.ts": "d284ad2a generated",
   "src/generated/site.ts": "97fb8041 generated",
-  "src/generated/timers.server.ts": "47f6a083 generated",
+  "src/generated/timers.server.ts": "bc2731b4 generated",
   "src/generated/timers.test.ts": "a245be55 generated",
   "src/generated/uploads.ts": "18d8ccdd generated",
   "src/generated/use/business-profile.server.ts": "e988ad95 generated",
@@ -83264,7 +83270,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
   "src/kit/call.server.ts": "5cd3432b kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "404ee877 kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/clock.ts": "0fb76fbc kit",
   "src/kit/condition.ts": "a1f3472f kit",
@@ -83294,7 +83300,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "43499bc5 kit",
+  "src/kit/outgoing.server.ts": "2c59592a kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -83308,7 +83314,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/speech-words.ts": "f26dcb4b kit",
   "src/kit/speech.test.ts": "62799c04 kit",
   "src/kit/speech.ts": "3006d2b0 kit",
-  "src/kit/tell.server.ts": "243daf62 kit",
+  "src/kit/tell.server.ts": "e70b4072 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
@@ -96342,7 +96348,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
   "src/kit/call.server.ts": "5cd3432b kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "404ee877 kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
@@ -96370,7 +96376,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "43499bc5 kit",
+  "src/kit/outgoing.server.ts": "2c59592a kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -96386,7 +96392,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/sequence.server.ts": "89a0dd0d kit",
   "src/kit/show-window.ts": "33eb84da kit",
-  "src/kit/tell.server.ts": "243daf62 kit",
+  "src/kit/tell.server.ts": "e70b4072 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
@@ -102453,7 +102459,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/assistant.server.ts": "9005bbd8 kit",
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "404ee877 kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
@@ -110810,7 +110816,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
   "src/kit/call.server.ts": "5cd3432b kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "404ee877 kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
@@ -110839,7 +110845,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "37f5830a kit",
+  "src/kit/outgoing.server.ts": "c3ec4bbd kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -110852,7 +110858,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
-  "src/kit/tell.server.ts": "243daf62 kit",
+  "src/kit/tell.server.ts": "e70b4072 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
@@ -112243,7 +112249,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "404ee877 kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
@@ -117040,7 +117046,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/assistant.server.ts": "9005bbd8 kit",
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "404ee877 kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
@@ -125554,7 +125560,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "404ee877 kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
@@ -141517,7 +141523,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/assistant.server.ts": "9005bbd8 kit",
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "404ee877 kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
@@ -150727,7 +150733,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
   "src/kit/call.server.ts": "5cd3432b kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "404ee877 kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
@@ -150756,7 +150762,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "43499bc5 kit",
+  "src/kit/outgoing.server.ts": "2c59592a kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -150770,7 +150776,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/speech-words.ts": "f26dcb4b kit",
   "src/kit/speech.test.ts": "62799c04 kit",
   "src/kit/speech.ts": "3006d2b0 kit",
-  "src/kit/tell.server.ts": "243daf62 kit",
+  "src/kit/tell.server.ts": "e70b4072 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
@@ -176790,6 +176796,7 @@ import { Conflict, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
 import { log } from "#/kit/log.server";
 import { now as clockNow } from "#/kit/now";
+import { outsideTrace } from "#/kit/trace.server";
 import { latestDue, type Clock } from "#/kit/clock";
 import { wallTime } from "#/kit/zoned";
 import { app } from "./app";
@@ -176880,7 +176887,8 @@ export async function attempt(run: Due, model: string | undefined, work: (owned:
     }
   };
   try {
-    const outcome = await work(owned, once);
+    // Part of no request, also when one started the clock.
+    const outcome = await outsideTrace(() => work(owned, once));
     if (db.update(runs).set({ outcome, ranAt: new Date() }).where(mine).run().changes === 0)
       log.warn("A timer's run ended after another took it over", { ...run, outcome });
   } catch (error) {
@@ -192368,7 +192376,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/session.server.ts": "c659b6a9 generated",
   "src/generated/session.ts": "97c52987 generated",
   "src/generated/site.ts": "e02a0cbe generated",
-  "src/generated/timers.server.ts": "2494a40b generated",
+  "src/generated/timers.server.ts": "d598a146 generated",
   "src/generated/timers.test.ts": "a245be55 generated",
   "src/generated/trash.server.ts": "431ca16b generated",
   "src/generated/uploads.ts": "6b461a2d generated",
@@ -192456,7 +192464,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/audit.server.ts": "d14de961 kit",
   "src/kit/bounded-body.ts": "1ec0bcb1 kit",
   "src/kit/call.server.ts": "5cd3432b kit",
-  "src/kit/caller.server.ts": "bf3b02f2 kit",
+  "src/kit/caller.server.ts": "404ee877 kit",
   "src/kit/chat.css": "036e8dd9 kit",
   "src/kit/clock.ts": "0fb76fbc kit",
   "src/kit/condition.ts": "a1f3472f kit",
@@ -192488,7 +192496,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "43499bc5 kit",
+  "src/kit/outgoing.server.ts": "2c59592a kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -192507,7 +192515,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/speech-words.ts": "f26dcb4b kit",
   "src/kit/speech.test.ts": "62799c04 kit",
   "src/kit/speech.ts": "3006d2b0 kit",
-  "src/kit/tell.server.ts": "243daf62 kit",
+  "src/kit/tell.server.ts": "e70b4072 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",

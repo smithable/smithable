@@ -97,7 +97,7 @@ outgoing:
   expect(timers).toMatch(
     /or\(eq\(runs\.outcome, "failed"\), and\(eq\(runs\.outcome, "running"\), lt\(runs\.ranAt, stale\)\)\)/,
   );
-  expect(timers).toContain("const outcome = await work(owned, once);");
+  expect(timers).toContain("const outcome = await outsideTrace(() => work(owned, once));");
   // The outgoing entry's transaction checks it first; a run no longer its own counts no failed try.
   expect(timers).toMatch(
     /db\.transaction\(\(tx\) => \{\n\s*owned\(tx\);\n\s*const now = tx\.select\(\)/,

@@ -312,6 +312,7 @@ import { Conflict, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
 import { log } from "#/kit/log.server";
 import { now as clockNow } from "#/kit/now";
+import { outsideTrace } from "#/kit/trace.server";
 ${lines.join("\n")}
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -398,7 +399,8 @@ export async function attempt(run: Due, model: string | undefined, work: (owned:
     }
   };
   try {
-    const outcome = await work(owned, once);
+    // Part of no request, also when one started the clock.
+    const outcome = await outsideTrace(() => work(owned, once));
     if (db.update(runs).set({ outcome, ranAt: new Date() }).where(mine).run().changes === 0)
       log.warn("A timer's run ended after another took it over", { ...run, outcome });
   } catch (error) {
