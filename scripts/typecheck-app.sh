@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Generates example apps and two fixtures (custom action inputs and average charts; code of the
+# Generates example apps and fixtures (custom action inputs and average charts; code of the
 # app's own, whose tests run too, T4720) and type-checks them
 # (T1790, T1791): a type error in a kit template or in generated code shows in no other step of a
 # pull request's CI. Run after "pnpm build".
 #   scripts/typecheck-app.sh [example…]   booking, kiosk, invoicing, custom-action-inputs,
+#                                         action-names (every word an action may be called),
 #                                         custom-code, recipes (a reading view), access-rules (what the
 #                                         generated tests must follow) and product (without sign-in)
 #                                         when none is named
@@ -20,7 +21,7 @@ export npm_config_frozen_lockfile=false pnpm_config_frozen_lockfile=false
 lock_only=no
 if [ "${1:-}" = --lock-only ]; then lock_only=yes; shift; fi
 if [ $# -eq 0 ]; then
-  if [ $lock_only = yes ]; then set -- booking; else set -- booking kiosk invoicing custom-action-inputs custom-code recipes access-rules product; fi
+  if [ $lock_only = yes ]; then set -- booking; else set -- booking kiosk invoicing custom-action-inputs action-names custom-code recipes access-rules product; fi
 fi
 first=$1
 for example; do
