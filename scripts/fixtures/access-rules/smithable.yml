@@ -57,3 +57,7 @@ pages:
   sheets: { crud: Sheet }
   areas: { crud: Area }
   remarks: { crud: Remark }
+  # The users page for a role that is neither everyone's first nor an administrator, and tiles over
+  # rooms, which a guest neither reads nor makes.
+  team: { users: manage }
+  numbers: { dashboard: { rooms: { count: Room }, areas: { list: Area }, sheets: { count: Sheet } } }

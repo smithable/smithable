@@ -11316,12 +11316,12 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   if (userId === by.id) throw new Error(w.teamRefused.ownRole);
   const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
   if (!target) throw new Error(w.teamRefused.userGone);
-  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
-  if (!target.verified && role !== "member")
-    throw new Error(w.teamRefused.unconfirmed(target.name));
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
+  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
+  if (!target.verified && role !== "member")
+    throw new Error(w.teamRefused.unconfirmed(target.name));
   db.transaction((tx) => {
     // The role as it is in this transaction: a change made meanwhile is what this one replaces.
     const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
@@ -12380,7 +12380,7 @@ const menus: MenuUi[] = [
         to: "/team/activity",
         label: w.activity,
         icon: History,
-        access: pageAccess["team"],
+        access: { ...pageAccess["team"], among: ["admin"] },
       },
     ],
   },
@@ -12578,7 +12578,7 @@ const forget = createServerFn({ method: "POST" })
   .handler(async ({ data }) => forgetInLog(await currentViewer(), data));
 
 export const Route = createFileRoute("/admin/activity")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["admin"], context.viewer, location.href),
+  beforeLoad: ({ context, location }) => guardPage({ ...pageAccess["admin"], among: ["admin"] }, context.viewer, location.href),
   validateSearch: filters,
   loaderDeps: ({ search }) => search,
   loader: ({ deps }) => getActivity({ data: deps }),
@@ -12738,7 +12738,7 @@ function AdminPage() {
         title={pageUi["admin"].title}
         actions={
           <>
-            <Link to="/admin/activity" className="text-sm font-medium text-primary-text">{w.activity}</Link>
+            {admin && <Link to="/admin/activity" className="text-sm font-medium text-primary-text">{w.activity}</Link>}
             {admin && <Link to="/admin/ask" className="text-sm font-medium text-primary-text">{w.ask}</Link>}
             {restore && <a href={restore} className="text-sm font-medium text-primary-text">{w.restoreData}</a>}
           </>
@@ -14397,7 +14397,7 @@ const forget = createServerFn({ method: "POST" })
   .handler(async ({ data }) => forgetInLog(await currentViewer(), data));
 
 export const Route = createFileRoute("/team/activity")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["team"], context.viewer, location.href),
+  beforeLoad: ({ context, location }) => guardPage({ ...pageAccess["team"], among: ["admin"] }, context.viewer, location.href),
   validateSearch: filters,
   loaderDeps: ({ search }) => search,
   loader: ({ deps }) => getActivity({ data: deps }),
@@ -15218,7 +15218,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/use/task.server.ts": "bf6d0425 generated",
   "src/generated/use/together.server.ts": "2d3d121c generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "c1511f0a generated",
+  "src/generated/users.server.ts": "96b9d7be generated",
   "src/generated/users.test.ts": "09ab57a5 generated",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
@@ -15324,10 +15324,10 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/[_dev]/ask.ts": "bf4a5d88 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "fe27b291 generated",
-  "src/routes/admin/activity.tsx": "a1da3d2d generated",
+  "src/routes/__root.tsx": "7e92bb8a generated",
+  "src/routes/admin/activity.tsx": "1018d75c generated",
   "src/routes/admin/ask.tsx": "884ec7d8 generated",
-  "src/routes/admin/index.tsx": "e9f3b1b5 generated",
+  "src/routes/admin/index.tsx": "91240e86 generated",
   "src/routes/admin/notes/$id.tsx": "13f78129 generated",
   "src/routes/admin/notes/index.tsx": "622b2a38 generated",
   "src/routes/admin/notes/new.tsx": "472309b7 generated",
@@ -15366,7 +15366,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/mcp.ts": "911cee15 generated",
   "src/routes/robots[.]txt.ts": "80b3df7b generated",
   "src/routes/sign-in.tsx": "9eb77c47 generated",
-  "src/routes/team/activity.tsx": "a6a210a5 generated",
+  "src/routes/team/activity.tsx": "4c8ebca2 generated",
   "src/routes/team/index.tsx": "c1b1e9fc generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "d517344f kit",
@@ -38252,7 +38252,7 @@ const undoImport = createServerFn({ method: "POST" })
     }
   });
 export const Route = createFileRoute("/admin/activity")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["admin"], context.viewer, location.href),
+  beforeLoad: ({ context, location }) => guardPage({ ...pageAccess["admin"], among: ["admin"] }, context.viewer, location.href),
   validateSearch: filters,
   loaderDeps: ({ search }) => search,
   loader: ({ deps }) => getActivity({ data: deps }),
@@ -38725,6 +38725,7 @@ const getCounts = createServerFn().handler(async () => {
       "messages": messageData.count(viewer),
     },
     restore: process.env.HOST_PAGE_URL ? \`\${process.env.HOST_PAGE_URL}/data\` : undefined,
+    admin: viewer?.role === "admin",
   };
 });
 
@@ -38749,7 +38750,7 @@ export const Route = createFileRoute("/admin/")({
 });
 
 function AdminPage() {
-  const { counts, restore } = Route.useLoaderData();
+  const { counts, restore, admin } = Route.useLoaderData();
   return (
     <>
       <PageHeader
@@ -38757,7 +38758,7 @@ function AdminPage() {
         title={pageUi["admin"].title}
         actions={
           <>
-            <Link to="/admin/activity" className="text-sm font-medium text-primary-text">{w.activity}</Link>
+            {admin && <Link to="/admin/activity" className="text-sm font-medium text-primary-text">{w.activity}</Link>}
             {restore && <a href={restore} className="text-sm font-medium text-primary-text">{w.restoreData}</a>}
           </>
         }
@@ -43636,14 +43637,14 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
   "src/routes/__root.tsx": "73e67bf2 generated",
   "src/routes/about/index.tsx": "16cbea16 generated",
-  "src/routes/admin/activity.tsx": "df1c612f generated",
+  "src/routes/admin/activity.tsx": "fff22b82 generated",
   "src/routes/admin/bookings/$id.tsx": "98314f48 generated",
   "src/routes/admin/bookings/index.tsx": "6462a36b generated",
   "src/routes/admin/bookings/new.tsx": "3caaccb6 generated",
   "src/routes/admin/class-types/$id.tsx": "4dd925d7 generated",
   "src/routes/admin/class-types/index.tsx": "d24e5d8a generated",
   "src/routes/admin/class-types/new.tsx": "30bedc8b generated",
-  "src/routes/admin/index.tsx": "f64b4832 generated",
+  "src/routes/admin/index.tsx": "30494a70 generated",
   "src/routes/admin/instructors/$id.tsx": "04e9728e generated",
   "src/routes/admin/instructors/index.tsx": "e38f317c generated",
   "src/routes/admin/instructors/new.tsx": "cf10bba8 generated",
@@ -49374,12 +49375,12 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   if (userId === by.id) throw new Error(w.teamRefused.ownRole);
   const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
   if (!target) throw new Error(w.teamRefused.userGone);
-  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
-  if (!target.verified && role !== "crew")
-    throw new Error(w.teamRefused.unconfirmed(target.name));
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
+  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
+  if (!target.verified && role !== "crew")
+    throw new Error(w.teamRefused.unconfirmed(target.name));
   db.transaction((tx) => {
     // The role as it is in this transaction: a change made meanwhile is what this one replaces.
     const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
@@ -50440,7 +50441,7 @@ const menus: MenuUi[] = [
         to: "/team/activity",
         label: w.activity,
         icon: History,
-        access: pageAccess["team"],
+        access: { ...pageAccess["team"], among: ["admin"] },
       },
     ],
   },
@@ -52227,7 +52228,7 @@ const undoImport = createServerFn({ method: "POST" })
     }
   });
 export const Route = createFileRoute("/team/activity")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["team"], context.viewer, location.href),
+  beforeLoad: ({ context, location }) => guardPage({ ...pageAccess["team"], among: ["admin"] }, context.viewer, location.href),
   validateSearch: filters,
   loaderDeps: ({ search }) => search,
   loader: ({ deps }) => getActivity({ data: deps }),
@@ -53031,7 +53032,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/use/project.server.ts": "f3606912 generated",
   "src/generated/use/service.server.ts": "4342fd09 generated",
   "src/generated/use/together.server.ts": "a57401cf generated",
-  "src/generated/users.server.ts": "09e22f26 generated",
+  "src/generated/users.server.ts": "ce45fa14 generated",
   "src/generated/users.test.ts": "ff856b96 generated",
   "src/kit/ActionButton.tsx": "a876a16f kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
@@ -53134,7 +53135,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "669c432f generated",
+  "src/routes/__root.tsx": "a7e96920 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
@@ -53159,7 +53160,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/sign-in.tsx": "fc26205e generated",
   "src/routes/sitemap[.]xml.ts": "1fbdc78e generated",
   "src/routes/start/index.tsx": "eb2fb53e generated",
-  "src/routes/team/activity.tsx": "defafbaf generated",
+  "src/routes/team/activity.tsx": "f5835b50 generated",
   "src/routes/team/index.tsx": "66862ce0 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "d517344f kit",
@@ -56642,12 +56643,12 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   if (userId === by.id) throw new Error(w.teamRefused.ownRole);
   const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
   if (!target) throw new Error(w.teamRefused.userGone);
-  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
-  if (!target.verified && role !== "staff")
-    throw new Error(w.teamRefused.unconfirmed(target.name));
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
+  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
+  if (!target.verified && role !== "staff")
+    throw new Error(w.teamRefused.unconfirmed(target.name));
   db.transaction((tx) => {
     // The role as it is in this transaction: a change made meanwhile is what this one replaces.
     const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
@@ -57576,7 +57577,7 @@ const menus: MenuUi[] = [
         to: "/team/activity",
         label: w.activity,
         icon: History,
-        access: pageAccess["team"],
+        access: { ...pageAccess["team"], among: ["admin"] },
       },
     ],
   },
@@ -58874,7 +58875,7 @@ const undoImport = createServerFn({ method: "POST" })
     }
   });
 export const Route = createFileRoute("/team/activity")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["team"], context.viewer, location.href),
+  beforeLoad: ({ context, location }) => guardPage({ ...pageAccess["team"], among: ["admin"] }, context.viewer, location.href),
   validateSearch: filters,
   loaderDeps: ({ search }) => search,
   loader: ({ deps }) => getActivity({ data: deps }),
@@ -59621,7 +59622,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/use/employee.server.ts": "98493ad7 generated",
   "src/generated/use/message.server.ts": "13f8ebcd generated",
   "src/generated/use/together.server.ts": "43ab12b6 generated",
-  "src/generated/users.server.ts": "d0f6411a generated",
+  "src/generated/users.server.ts": "fd82cd48 generated",
   "src/generated/users.test.ts": "1617b3ba generated",
   "src/kit/ActionButton.tsx": "a876a16f kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
@@ -59715,7 +59716,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "56180c3a generated",
+  "src/routes/__root.tsx": "bc459faf generated",
   "src/routes/about/index.tsx": "2c7bf54d generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
@@ -59738,7 +59739,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/services/index.tsx": "5d3e5c5c generated",
   "src/routes/sign-in.tsx": "11f3b277 generated",
   "src/routes/sitemap[.]xml.ts": "193938e2 generated",
-  "src/routes/team/activity.tsx": "09e642eb generated",
+  "src/routes/team/activity.tsx": "1a58ed94 generated",
   "src/routes/team/index.tsx": "19a15a14 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "d517344f kit",
@@ -67488,12 +67489,12 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   if (userId === by.id) throw new Error(w.teamRefused.ownRole);
   const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
   if (!target) throw new Error(w.teamRefused.userGone);
-  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
-  if (!target.verified && role !== "sales")
-    throw new Error(w.teamRefused.unconfirmed(target.name));
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
+  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
+  if (!target.verified && role !== "sales")
+    throw new Error(w.teamRefused.unconfirmed(target.name));
   db.transaction((tx) => {
     // The role as it is in this transaction: a change made meanwhile is what this one replaces.
     const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
@@ -68606,7 +68607,7 @@ const menus: MenuUi[] = [
         to: "/team/activity",
         label: w.activity,
         icon: History,
-        access: pageAccess["team"],
+        access: { ...pageAccess["team"], among: ["admin"] },
       },
     ],
   },
@@ -70393,7 +70394,7 @@ const undoImport = createServerFn({ method: "POST" })
     }
   });
 export const Route = createFileRoute("/team/activity")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["team"], context.viewer, location.href),
+  beforeLoad: ({ context, location }) => guardPage({ ...pageAccess["team"], among: ["admin"] }, context.viewer, location.href),
   validateSearch: filters,
   loaderDeps: ({ search }) => search,
   loader: ({ deps }) => getActivity({ data: deps }),
@@ -71289,7 +71290,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/use/order.server.ts": "a48e1617 generated",
   "src/generated/use/together.server.ts": "c70188c7 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "75c33daf generated",
+  "src/generated/users.server.ts": "d73875c5 generated",
   "src/generated/users.test.ts": "ad189aa9 generated",
   "src/kit/ActionButton.tsx": "a876a16f kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
@@ -71404,7 +71405,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/[_dev]/ask.ts": "3e066e2e generated",
   "src/routes/[_dev]/clock.ts": "72446040 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "bef63b4f generated",
+  "src/routes/__root.tsx": "37984b72 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
@@ -71427,7 +71428,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/orders/trash.tsx": "80862bb0 generated",
   "src/routes/robots[.]txt.ts": "80b3df7b generated",
   "src/routes/sign-in.tsx": "1155ec62 generated",
-  "src/routes/team/activity.tsx": "a6e4825a generated",
+  "src/routes/team/activity.tsx": "93e8d99b generated",
   "src/routes/team/index.tsx": "6349287f generated",
   "src/routes/team/trash.tsx": "bbce40d6 generated",
   "src/start.ts": "b0988775 kit",
@@ -91924,12 +91925,12 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   if (userId === by.id) throw new Error(w.teamRefused.ownRole);
   const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
   if (!target) throw new Error(w.teamRefused.userGone);
-  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
-  if (!target.verified && role !== "staff")
-    throw new Error(w.teamRefused.unconfirmed(target.name));
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
+  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
+  if (!target.verified && role !== "staff")
+    throw new Error(w.teamRefused.unconfirmed(target.name));
   db.transaction((tx) => {
     // The role as it is in this transaction: a change made meanwhile is what this one replaces.
     const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
@@ -93187,7 +93188,7 @@ const menus: MenuUi[] = [
         to: "/team/activity",
         label: w.activity,
         icon: History,
-        access: pageAccess["team"],
+        access: { ...pageAccess["team"], among: ["admin"] },
       },
     ],
   },
@@ -95369,7 +95370,7 @@ const undoImport = createServerFn({ method: "POST" })
     }
   });
 export const Route = createFileRoute("/team/activity")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["team"], context.viewer, location.href),
+  beforeLoad: ({ context, location }) => guardPage({ ...pageAccess["team"], among: ["admin"] }, context.viewer, location.href),
   validateSearch: filters,
   loaderDeps: ({ search }) => search,
   loader: ({ deps }) => getActivity({ data: deps }),
@@ -96280,7 +96281,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/use/order.server.ts": "ed0d187a generated",
   "src/generated/use/stop.server.ts": "eb7ff757 generated",
   "src/generated/use/together.server.ts": "c7b1a180 generated",
-  "src/generated/users.server.ts": "736356ba generated",
+  "src/generated/users.server.ts": "54c7e96c generated",
   "src/generated/users.test.ts": "b1630110 generated",
   "src/kit/ActionButton.tsx": "a876a16f kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
@@ -96387,7 +96388,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "518a272f generated",
+  "src/routes/__root.tsx": "496fa336 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/live.ts": "50b79166 generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
@@ -96415,7 +96416,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/stops/$id.tsx": "9865a4bf generated",
   "src/routes/stops/index.tsx": "2cc74182 generated",
   "src/routes/stops/new.tsx": "de172cc9 generated",
-  "src/routes/team/activity.tsx": "424175a0 generated",
+  "src/routes/team/activity.tsx": "7d4c6419 generated",
   "src/routes/team/index.tsx": "d0aa5bca generated",
   "src/routes/where/index.tsx": "c871709d generated",
   "src/start.ts": "b0988775 kit",
@@ -107384,12 +107385,12 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   if (userId === by.id) throw new Error(w.teamRefused.ownRole);
   const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
   if (!target) throw new Error(w.teamRefused.userGone);
-  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
-  if (!target.verified && role !== "crew")
-    throw new Error(w.teamRefused.unconfirmed(target.name));
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
+  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
+  if (!target.verified && role !== "crew")
+    throw new Error(w.teamRefused.unconfirmed(target.name));
   db.transaction((tx) => {
     // The role as it is in this transaction: a change made meanwhile is what this one replaces.
     const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
@@ -108403,7 +108404,7 @@ const menus: MenuUi[] = [
         to: "/team/activity",
         label: w.activity,
         icon: History,
-        access: pageAccess["team"],
+        access: { ...pageAccess["team"], among: ["admin"] },
       },
     ],
   },
@@ -109958,7 +109959,7 @@ const undoImport = createServerFn({ method: "POST" })
     }
   });
 export const Route = createFileRoute("/team/activity")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["team"], context.viewer, location.href),
+  beforeLoad: ({ context, location }) => guardPage({ ...pageAccess["team"], among: ["admin"] }, context.viewer, location.href),
   validateSearch: filters,
   loaderDeps: ({ search }) => search,
   loader: ({ deps }) => getActivity({ data: deps }),
@@ -110746,7 +110747,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/use/enquiry.server.ts": "7c212464 generated",
   "src/generated/use/job.server.ts": "e10821b2 generated",
   "src/generated/use/together.server.ts": "755d886f generated",
-  "src/generated/users.server.ts": "270f9e2c generated",
+  "src/generated/users.server.ts": "269468a2 generated",
   "src/generated/users.test.ts": "2f8230c6 generated",
   "src/kit/ActionButton.tsx": "a876a16f kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
@@ -110853,7 +110854,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "1a64a4d4 generated",
+  "src/routes/__root.tsx": "447065f3 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/live.ts": "3a17477e generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
@@ -110876,7 +110877,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/sign-in.tsx": "fc26205e generated",
   "src/routes/sitemap[.]xml.ts": "57c0d780 generated",
   "src/routes/start/index.tsx": "ff826918 generated",
-  "src/routes/team/activity.tsx": "1dd280c5 generated",
+  "src/routes/team/activity.tsx": "cd9b615a generated",
   "src/routes/team/index.tsx": "a6bc2c30 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "d517344f kit",
@@ -121715,12 +121716,12 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   if (userId === by.id) throw new Error(w.teamRefused.ownRole);
   const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
   if (!target) throw new Error(w.teamRefused.userGone);
-  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
-  if (!target.verified && role !== "staff")
-    throw new Error(w.teamRefused.unconfirmed(target.name));
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
+  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
+  if (!target.verified && role !== "staff")
+    throw new Error(w.teamRefused.unconfirmed(target.name));
   db.transaction((tx) => {
     // The role as it is in this transaction: a change made meanwhile is what this one replaces.
     const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
@@ -123211,7 +123212,7 @@ const menus: MenuUi[] = [
         to: "/team/activity",
         label: w.activity,
         icon: History,
-        access: pageAccess["team"],
+        access: { ...pageAccess["team"], among: ["admin"] },
       },
     ],
   },
@@ -124655,7 +124656,7 @@ const undoImport = createServerFn({ method: "POST" })
     }
   });
 export const Route = createFileRoute("/team/activity")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["team"], context.viewer, location.href),
+  beforeLoad: ({ context, location }) => guardPage({ ...pageAccess["team"], among: ["admin"] }, context.viewer, location.href),
   validateSearch: filters,
   loaderDeps: ({ search }) => search,
   loader: ({ deps }) => getActivity({ data: deps }),
@@ -125495,7 +125496,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/use/service-hour.server.ts": "50900706 generated",
   "src/generated/use/together.server.ts": "1bca6022 generated",
   "src/generated/use/venue.server.ts": "87dfb2f2 generated",
-  "src/generated/users.server.ts": "fcb8f96d generated",
+  "src/generated/users.server.ts": "6351f18b generated",
   "src/generated/users.test.ts": "3ad05a74 generated",
   "src/generated/venue.schema.ts": "14b2684a generated",
   "src/generated/venue.server.ts": "7f0da8f4 generated",
@@ -125587,7 +125588,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "e034396c generated",
+  "src/routes/__root.tsx": "e49fd4c5 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
@@ -125608,7 +125609,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/service-hours/new.tsx": "19d2e922 generated",
   "src/routes/sign-in.tsx": "11f3b277 generated",
   "src/routes/sitemap[.]xml.ts": "29e35b26 generated",
-  "src/routes/team/activity.tsx": "c3cb3768 generated",
+  "src/routes/team/activity.tsx": "9d5d748d generated",
   "src/routes/team/index.tsx": "9781ccd6 generated",
   "src/routes/venue/index.tsx": "6ba60509 generated",
   "src/start.ts": "b0988775 kit",
@@ -136686,12 +136687,12 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   if (userId === by.id) throw new Error(w.teamRefused.ownRole);
   const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
   if (!target) throw new Error(w.teamRefused.userGone);
-  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
-  if (!target.verified && role !== "staff")
-    throw new Error(w.teamRefused.unconfirmed(target.name));
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
+  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
+  if (!target.verified && role !== "staff")
+    throw new Error(w.teamRefused.unconfirmed(target.name));
   db.transaction((tx) => {
     // The role as it is in this transaction: a change made meanwhile is what this one replaces.
     const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
@@ -137913,7 +137914,7 @@ const menus: MenuUi[] = [
         to: "/team/activity",
         label: w.activity,
         icon: History,
-        access: pageAccess["team"],
+        access: { ...pageAccess["team"], among: ["admin"] },
       },
     ],
   },
@@ -140309,7 +140310,7 @@ const undoImport = createServerFn({ method: "POST" })
     }
   });
 export const Route = createFileRoute("/team/activity")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["team"], context.viewer, location.href),
+  beforeLoad: ({ context, location }) => guardPage({ ...pageAccess["team"], among: ["admin"] }, context.viewer, location.href),
   validateSearch: filters,
   loaderDeps: ({ search }) => search,
   loader: ({ deps }) => getActivity({ data: deps }),
@@ -141447,7 +141448,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/use/incident.server.ts": "4d153006 generated",
   "src/generated/use/maintenance.server.ts": "050c81cd generated",
   "src/generated/use/together.server.ts": "bde0a7f7 generated",
-  "src/generated/users.server.ts": "918420d6 generated",
+  "src/generated/users.server.ts": "5b2b201c generated",
   "src/generated/users.test.ts": "9447efe3 generated",
   "src/kit/ActionButton.tsx": "a876a16f kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
@@ -141560,7 +141561,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/[_dev]/ask.ts": "df6443c8 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "75c25332 generated",
+  "src/routes/__root.tsx": "128aa79f generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/v1/components/$id.ts": "55b0d883 generated",
   "src/routes/api/v1/components/imports.$id.ts": "3f0d0d7b generated",
@@ -141595,7 +141596,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/robots[.]txt.ts": "65fb164b generated",
   "src/routes/sign-in.tsx": "11f3b277 generated",
   "src/routes/sitemap[.]xml.ts": "de1b6faa generated",
-  "src/routes/team/activity.tsx": "37c65b0e generated",
+  "src/routes/team/activity.tsx": "7e6ef95f generated",
   "src/routes/team/index.tsx": "dafa2829 generated",
   "src/routes/updates/$id.tsx": "44f4891a generated",
   "src/routes/updates/index.tsx": "bb375f29 generated",
@@ -147461,12 +147462,12 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   if (userId === by.id) throw new Error(w.teamRefused.ownRole);
   const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
   if (!target) throw new Error(w.teamRefused.userGone);
-  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
-  if (!target.verified && role !== "agent")
-    throw new Error(w.teamRefused.unconfirmed(target.name));
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
+  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
+  if (!target.verified && role !== "agent")
+    throw new Error(w.teamRefused.unconfirmed(target.name));
   db.transaction((tx) => {
     // The role as it is in this transaction: a change made meanwhile is what this one replaces.
     const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
@@ -148558,7 +148559,7 @@ const menus: MenuUi[] = [
         to: "/team/activity",
         label: w.activity,
         icon: History,
-        access: pageAccess["team"],
+        access: { ...pageAccess["team"], among: ["admin"] },
       },
     ],
   },
@@ -149897,7 +149898,7 @@ const undoImport = createServerFn({ method: "POST" })
     }
   });
 export const Route = createFileRoute("/team/activity")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["team"], context.viewer, location.href),
+  beforeLoad: ({ context, location }) => guardPage({ ...pageAccess["team"], among: ["admin"] }, context.viewer, location.href),
   validateSearch: filters,
   loaderDeps: ({ search }) => search,
   loader: ({ deps }) => getActivity({ data: deps }),
@@ -150661,7 +150662,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/use/support-case.server.ts": "df484f3f generated",
   "src/generated/use/together.server.ts": "b446c2f7 generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "b766fe9e generated",
+  "src/generated/users.server.ts": "b46cd4a2 generated",
   "src/generated/users.test.ts": "e6444a3e generated",
   "src/kit/ActionButton.tsx": "a876a16f kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
@@ -150775,7 +150776,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/[_dev]/ask.ts": "f3d7d06d generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "19cc571f generated",
+  "src/routes/__root.tsx": "1642562a generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/live.ts": "56fd632f generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
@@ -150793,7 +150794,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/index.tsx": "cc5bad02 generated",
   "src/routes/robots[.]txt.ts": "80b3df7b generated",
   "src/routes/sign-in.tsx": "e52e206e generated",
-  "src/routes/team/activity.tsx": "3df01b84 generated",
+  "src/routes/team/activity.tsx": "39cef141 generated",
   "src/routes/team/index.tsx": "b9305ec9 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "d517344f kit",
@@ -178854,12 +178855,12 @@ export async function setRole(viewer: Viewer | null, userId: string, role: Role)
   if (userId === by.id) throw new Error(w.teamRefused.ownRole);
   const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
   if (!target) throw new Error(w.teamRefused.userGone);
-  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
-  if (!target.verified && role !== "member")
-    throw new Error(w.teamRefused.unconfirmed(target.name));
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
+  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
+  if (!target.verified && role !== "member")
+    throw new Error(w.teamRefused.unconfirmed(target.name));
   db.transaction((tx) => {
     // The role as it is in this transaction: a change made meanwhile is what this one replaces.
     const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
@@ -181173,7 +181174,7 @@ const menus: MenuUi[] = [
         to: "/team/activity",
         label: w.activity,
         icon: History,
-        access: pageAccess["team"],
+        access: { ...pageAccess["team"], among: ["admin"] },
       },
     ],
   },
@@ -187593,7 +187594,7 @@ const undoImport = createServerFn({ method: "POST" })
     }
   });
 export const Route = createFileRoute("/team/activity")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["team"], context.viewer, location.href),
+  beforeLoad: ({ context, location }) => guardPage({ ...pageAccess["team"], among: ["admin"] }, context.viewer, location.href),
   validateSearch: filters,
   loaderDeps: ({ search }) => search,
   loader: ({ deps }) => getActivity({ data: deps }),
@@ -188116,7 +188117,7 @@ const undoImport = createServerFn({ method: "POST" })
     }
   });
 export const Route = createFileRoute("/workshop-data/activity")({
-  beforeLoad: ({ context, location }) => guardPage(pageAccess["workshopData"], context.viewer, location.href),
+  beforeLoad: ({ context, location }) => guardPage({ ...pageAccess["workshopData"], among: ["admin"] }, context.viewer, location.href),
   validateSearch: filters,
   loaderDeps: ({ search }) => search,
   loader: ({ deps }) => getActivity({ data: deps }),
@@ -189571,7 +189572,7 @@ function WorkshopDataPage() {
         title={pageUi["workshopData"].title}
         actions={
           <>
-            <Link to="/workshop-data/activity" className="text-sm font-medium text-primary-text">{w.activity}</Link>
+            {admin && <Link to="/workshop-data/activity" className="text-sm font-medium text-primary-text">{w.activity}</Link>}
             {admin && <Link to="/workshop-data/ask" className="text-sm font-medium text-primary-text">{w.ask}</Link>}
             {restore && <a href={restore} className="text-sm font-medium text-primary-text">{w.restoreData}</a>}
           </>
@@ -192367,7 +192368,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/use/session.server.ts": "4f9eb5a5 generated",
   "src/generated/use/together.server.ts": "4a2ef53d generated",
   "src/generated/user-choices.server.ts": "d953aad5 generated",
-  "src/generated/users.server.ts": "00acef2a generated",
+  "src/generated/users.server.ts": "87476166 generated",
   "src/generated/users.test.ts": "3e7800ac generated",
   "src/kit/ActionButton.tsx": "a876a16f kit",
   "src/kit/ActivityLog.tsx": "22ebcb17 kit",
@@ -192512,7 +192513,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/[_dev]/ask.ts": "020e3bd9 generated",
   "src/routes/[_dev]/clock.ts": "72446040 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "4f472d82 generated",
+  "src/routes/__root.tsx": "e48ce103 generated",
   "src/routes/about/index.tsx": "81a3abdb generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/live.ts": "3ed45cce generated",
@@ -192589,13 +192590,13 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/sign-in.tsx": "1dedd1c4 generated",
   "src/routes/sitemap[.]xml.ts": "d693fe98 generated",
   "src/routes/supplies/index.tsx": "0ec9c9f9 generated",
-  "src/routes/team/activity.tsx": "0e567ee8 generated",
+  "src/routes/team/activity.tsx": "96e6f30d generated",
   "src/routes/team/index.tsx": "95573456 generated",
   "src/routes/team/trash.tsx": "58f96527 generated",
   "src/routes/upload-review/file.$id.ts": "399f4942 generated",
   "src/routes/upload-review/index.tsx": "eea0f69d generated",
   "src/routes/welcome/index.tsx": "e2cfedd2 generated",
-  "src/routes/workshop-data/activity.tsx": "81110610 generated",
+  "src/routes/workshop-data/activity.tsx": "a5f9242d generated",
   "src/routes/workshop-data/appointments/$id.tsx": "26332831 generated",
   "src/routes/workshop-data/appointments/index.tsx": "32e34b8a generated",
   "src/routes/workshop-data/appointments/new.tsx": "dd5f9027 generated",
@@ -192615,7 +192616,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/workshop-data/guides/$id.tsx": "78b1f972 generated",
   "src/routes/workshop-data/guides/index.tsx": "e3f02c50 generated",
   "src/routes/workshop-data/guides/new.tsx": "ddb9f746 generated",
-  "src/routes/workshop-data/index.tsx": "9a091963 generated",
+  "src/routes/workshop-data/index.tsx": "616d4316 generated",
   "src/routes/workshop-data/kit-lines/$id.tsx": "e8680be1 generated",
   "src/routes/workshop-data/kit-lines/index.tsx": "6f5cf355 generated",
   "src/routes/workshop-data/kit-lines/new.tsx": "4d943042 generated",
