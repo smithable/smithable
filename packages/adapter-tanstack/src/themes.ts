@@ -486,9 +486,7 @@ ${block(style, "  ")}${
     ? "\n  --font-brand: var(--font-heading);\n  --font-footer-brand: initial;\n  --brand-font-synthesis: auto;"
     : ""
 }${
-  named.cards && !theme.style.cardsFont
-    ? "\n  --font-cards: var(--font-heading);"
-    : ""
+  named.cards && !theme.style.cardsFont ? "\n  --font-cards: var(--font-heading);" : ""
 }${named.labels && !theme.style.labelsFont ? "\n  --label-font-synthesis: auto;" : ""}${
   named.larger && wordmarkScale(theme.style, font) === 1 ? "\n  --wordmark-scale: 1;" : ""
 }

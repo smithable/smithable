@@ -82,7 +82,9 @@ export function RecordSummary({
           {facts.map((fact) => (
             <div key={fact.label}>
               <dt className="text-sm text-muted-foreground">{fact.label}</dt>
-              <dd className={cn("tabular-nums", fact.big ? "text-2xl font-semibold" : "font-medium")}>
+              <dd
+                className={cn("tabular-nums", fact.big ? "text-2xl font-semibold" : "font-medium")}
+              >
                 {fact.value}
               </dd>
             </div>

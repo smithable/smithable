@@ -78,7 +78,9 @@ export function PaymentsPage({
                 <span>{w.paymentStatus(p.status)}</span>
                 <span className="min-w-0 flex-1 truncate">{p.description}</span>
                 <span className="text-sm text-muted-foreground">{instantText(p.at, timeZone)}</span>
-                {p.reference && <span className="text-xs text-muted-foreground">{p.reference}</span>}
+                {p.reference && (
+                  <span className="text-xs text-muted-foreground">{p.reference}</span>
+                )}
                 {p.note && <span className="text-sm text-destructive">{p.note}</span>}
                 {p.refundable && (
                   <Button
