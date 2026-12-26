@@ -296,6 +296,7 @@ test("a companion file is helped from its own schema, with the spec's names", ()
     "classes",
     "estimate",
     "gallery",
+    "testimonials",
     "faq",
     "callToAction",
     "news",
