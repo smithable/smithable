@@ -19,6 +19,7 @@ export { implementationIndex } from "./implementation.js";
 export {
   fieldColumn,
   insertRecord,
+  nextNumbers,
   recordTable,
   type StoredValue,
   storedValue,

@@ -9,6 +9,7 @@ import {
 import { humanize, plural } from "../naming.js";
 import { type Editors, type Note, type Operation, OperationError, refTo } from "../operation.js";
 import { pageModel } from "../patterns.js";
+import { noSection, noSuch } from "../plain.js";
 import { contentIn, put } from "./content-edit.js";
 
 /**
@@ -253,7 +254,7 @@ export const nameRecords: Operation<{ model: string; one: string; several?: stri
   destructive: () => false,
   apply({ content }, { model, one, several }, ir) {
     if (!ir.models.some((m) => m.name === model))
-      throw new OperationError(`There is no kind of record named "${model}".`);
+      throw noSuch("model", model, ir, `There is no kind of record named "${model}".`);
     const single = one.trim();
     if (!single) throw new OperationError("Give the name for one.");
     const many = several?.trim() || plural(single);
@@ -337,7 +338,7 @@ export const setItems: Operation<{
   destructive: () => false,
   apply(editors, { page, section, items, language }, ir) {
     const found = ir.pages.find((p) => p.id === page)?.sections.find((s) => s.name === section);
-    if (!found) throw new OperationError(`The ${page} page has no section named "${section}".`);
+    if (!found) throw noSection(page, section, ir);
     const keys = sectionItemTexts(found.kind);
     if (!keys)
       throw new OperationError(`A ${found.kind} section has no items of texts to set here.`);

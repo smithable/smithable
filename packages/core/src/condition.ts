@@ -1,10 +1,12 @@
 // A `where` condition: field values a record must have. Public reads, dashboard tiles, capacities
 // and landing records sections all take one, so they read, check, follow and describe it alike.
+
 import { isScalar, isSeq, type ParsedNode } from "yaml";
 import { type At, mapEntries, type ParseContext } from "./context.js";
 import type { YamlEditor } from "./edit.js";
 import { type Condition, conditionFits, type FieldIR, type ModelIR, referenceWant } from "./ir.js";
 import { article } from "./naming.js";
+import { plainly, plainMissingIn } from "./plain.js";
 import { didYouMean } from "./suggest.js";
 
 /**
@@ -42,6 +44,7 @@ export function readCondition(
         wrong.code,
         wrong.message,
         wrong.hint,
+        wrong.plain ? plainly(wrong.plain) : undefined,
       );
       continue;
     }
@@ -65,7 +68,12 @@ export function conditionProblem(
   what: string,
   computed = false,
   reference = false,
-): { code: "unknown-field" | "unknown-value" | "invalid-where"; message: string; hint?: string } {
+): {
+  code: "unknown-field" | "unknown-value" | "invalid-where";
+  message: string;
+  hint?: string;
+  plain?: string;
+} {
   const field = model.fields.find((f) => f.name === key);
   if (!field) {
     const names = model.fields.map((f) => f.name);
@@ -74,6 +82,7 @@ export function conditionProblem(
       code: "unknown-field",
       message: `${model.name} has no field named "${key}".`,
       ...(hint ? { hint } : {}),
+      plain: plainMissingIn(model.name, "field", key, names),
     };
   }
   if (field.type.kind === "choice" && typeof wanted !== "boolean") {
@@ -89,6 +98,7 @@ export function conditionProblem(
       code: "unknown-value",
       message: `${model.name}.${key} has no value "${missing}".`,
       ...(hint ? { hint } : {}),
+      plain: plainMissingIn(key, "choice", missing, values),
     };
   }
   const said = Array.isArray(wanted) ? "a list" : JSON.stringify(wanted);

@@ -95,9 +95,10 @@ export const PLUGIN_API: PluginApi = { OperationError, didYouMean, identifier, k
 /**
  * The version of the plugin interface, which a plugin's `for` names: a number of its own, neither
  * the engine's version nor the spec's. It goes up by one with every change a plugin can notice, an
- * addition too. docs/spec/v0.1.md says what it promises. 2 added `follow`.
+ * addition too. docs/spec/v0.1.md says what it promises. 2 added `follow`; 3 a hint
+ * and plain words on `OperationError`.
  */
-export const PLUGIN_INTERFACE = 2;
+export const PLUGIN_INTERFACE = 3;
 
 /**
  * The oldest version the engine still runs. It moves only when something a plugin used is taken

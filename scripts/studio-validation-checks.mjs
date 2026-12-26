@@ -6,7 +6,7 @@ import { openStudioGuide } from "./studio-form-checks.mjs";
 const { parse } = createRequire(new URL("../packages/core/package.json", import.meta.url))("yaml");
 
 const timerMessage =
-  "The timer markOverdue needs one way to choose when it runs: a time of day, a schedule, or a date from its records.";
+  "The timer “Mark overdue” needs one way to choose when it runs: a time of day, a schedule, or a date from its records.";
 
 export async function checkStudioValidation(browser, base) {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
