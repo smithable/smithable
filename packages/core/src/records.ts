@@ -63,8 +63,8 @@ function fits(model: ModelIR, condition: Condition, row: Record<string, ImportVa
 /**
  * The records a CSV file holds for `model`, converted, with every value that does not fit and
  * the row it is on. `map` names columns for fields, e.g. { "Company": "name" }. A column of a field
- * the app fills itself is left out and said, as the app's own Import does with its export; the
- * numbers of one counting up are kept when `map` names its column.
+ * the app fills itself (`by: app`, a number counting up, a formula) is left out and said, as the
+ * app's own Import does with its export; its values are kept when `map` names its column.
  * `today` is the import's day in the app's time zone, supplied by the host for date defaults.
  */
 export function readRecords(
@@ -120,7 +120,7 @@ export function readRecords(
       ignored.push(column);
       return;
     }
-    if (!named && (field.formula || field.sequence)) {
+    if (!named && (field.formula || field.byApp)) {
       workedOut.push(column);
       return;
     }
@@ -148,7 +148,7 @@ export function readRecords(
     )
       refusals.push({
         line: 1,
-        message: `No column fills "${field.name}", which every ${humanize(model.name).toLowerCase()} needs.`,
+        message: `No column fills "${field.name}", which every ${humanize(model.name).toLowerCase()} needs.${field.byApp ? ` The app fills it itself, so its column is named outright: --map "Column=${field.name}".` : ""}`,
       });
   if (lines.length > IMPORT_MAX)
     refusals.push({

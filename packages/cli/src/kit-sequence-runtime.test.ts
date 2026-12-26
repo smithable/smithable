@@ -14,6 +14,7 @@ sequences.last = new Column("sequences", "last");
 const path: string = "../../adapter-tanstack/templates/src/kit/sequence.server.ts";
 const kit = (await import(path)) as {
   nextInSequence(tx: unknown, key: string, top: number): number;
+  numbered<R>(tx: unknown, rows: R[], field: string, key: (row: R) => string): R[];
 };
 
 /** A new counter table, and the one statement the kit makes on it, run by SQLite. */
@@ -38,8 +39,46 @@ function counter(database = new DatabaseSync(":memory:")) {
       }),
     }),
   };
-  return (key: string, top: number) => kit.nextInSequence(tx, key, top);
+  const next = (key: string, top: number) => kit.nextInSequence(tx, key, top);
+  return Object.assign(next, { tx });
 }
+
+test("sample data takes its numbers from the counter, and the app goes on after them", () => {
+  type Row = { number: number | null; ownerId?: string | null };
+  const seed = (next: ReturnType<typeof counter>, rows: Row[]) =>
+    kit
+      .numbered(next.tx, rows, "number", (r) => `Order.number:${r.ownerId ?? null}`)
+      .map((r) => r.number);
+  const fresh = counter();
+  expect(seed(fresh, [{ number: null }, { number: null }])).toEqual([1, 2]);
+  // The second is deleted for good before the app makes its first: 2 is not given again.
+  expect(fresh("Order.number:null", 1)).toBe(3);
+
+  // Numbers of the file's own are kept, the others come after them, and the counter after all.
+  const own = counter();
+  expect(seed(own, [{ number: null }, { number: 7 }, { number: null }])).toEqual([8, 7, 9]);
+  expect(own("Order.number:null", 0)).toBe(10);
+  const given = counter();
+  expect(seed(given, [{ number: 1 }, { number: 2 }])).toEqual([1, 2]);
+  expect(given("Order.number:null", 1)).toBe(3);
+
+  // A table emptied of records whose counter has given nine.
+  const used = counter();
+  for (let i = 0; i < 9; i++) used("Order.number:null", i);
+  expect(seed(used, [{ number: null }])).toEqual([10]);
+
+  // Each owner counts alone.
+  const owners = counter();
+  expect(
+    seed(owners, [
+      { number: null, ownerId: "u1" },
+      { number: 5, ownerId: "u2" },
+      { number: null, ownerId: "u1" },
+      { number: null, ownerId: "u2" },
+    ]),
+  ).toEqual([1, 5, 2, 6]);
+  expect([owners("Order.number:u1", 0), owners("Order.number:u2", 0)]).toEqual([3, 7]);
+});
 
 test("numbers count up from one, or from the highest the records hold", () => {
   const next = counter();
@@ -113,7 +152,13 @@ test.each([
     });
     expect(numbers).toEqual([3, 4]);
     expect(next(key, highest())).toBe(5);
-    // One the file brings is its own.
-    expect(nextNumbers(model, auth, { name: "c", number: 40 }, owner)).toEqual([]);
+    // One the file brings is its own, and the app goes on after it, also when it is gone again.
+    const [brought] = nextNumbers(model, auth, { name: "c", number: 40 }, owner);
+    expect(brought?.given).toBe(true);
+    expect(database.prepare(brought?.sql ?? "").get(...(brought?.params ?? []))?.last).toBe(40);
+    expect(next(key, highest())).toBe(41);
+    const [lower] = nextNumbers(model, auth, { name: "d", number: 8 }, owner);
+    expect(database.prepare(lower?.sql ?? "").get(...(lower?.params ?? []))?.last).toBe(8);
+    expect(next(key, highest())).toBe(42);
   },
 );

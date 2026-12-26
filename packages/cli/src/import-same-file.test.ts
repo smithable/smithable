@@ -62,6 +62,7 @@ models:
       twice: { type: money, formula: 'cost * 2' }
       at: datetime
       urgent: bool
+      stage: { type: "new | done", by: app, default: new }
 pages:
   faults: { crud: Fault }
 `,
@@ -117,7 +118,7 @@ function project() {
   db.exec(`
     CREATE TABLE buildings (id INTEGER PRIMARY KEY, name TEXT);
     CREATE TABLE flats (id INTEGER PRIMARY KEY, building_id INTEGER, number TEXT, deleted_at INTEGER);
-    CREATE TABLE faults (id INTEGER PRIMARY KEY, number INTEGER NOT NULL UNIQUE, flat_id INTEGER NOT NULL, title TEXT NOT NULL, cost INTEGER, at INTEGER, urgent INTEGER, created_at INTEGER, updated_at INTEGER);
+    CREATE TABLE faults (id INTEGER PRIMARY KEY, number INTEGER NOT NULL UNIQUE, flat_id INTEGER NOT NULL, title TEXT NOT NULL, cost INTEGER, at INTEGER, urgent INTEGER, stage TEXT DEFAULT 'new', created_at INTEGER, updated_at INTEGER);
     CREATE TABLE sequences (key TEXT PRIMARY KEY, last INTEGER NOT NULL);
     INSERT INTO buildings VALUES (1, 'North'), (2, 'South');
     INSERT INTO flats VALUES (1, 1, '1101', NULL), (2, 2, '1101', NULL), (3, 2, '7', NULL), (4, 2, '7', 5), (5, 1, '9', 5);
@@ -157,7 +158,16 @@ test("both imports read an app's own export alike", async () => {
   const text = csvOf(
     faultUi,
     [
-      { number: 4, flat: flats[1], title: "Tap", cost: 1250, twice: 2500, at, urgent: true },
+      {
+        number: 4,
+        flat: flats[1],
+        title: "Tap",
+        cost: 1250,
+        twice: 2500,
+        at,
+        urgent: true,
+        stage: "done",
+      },
       {
         number: 5,
         flat: flats[2],
@@ -166,6 +176,7 @@ test("both imports read an app's own export alike", async () => {
         twice: null,
         at: null,
         urgent: false,
+        stage: "new",
       },
     ].map((r) => ({ ...r, flat: { ...r.flat, $name: flatName(r.flat as object) } })),
     zone,
@@ -176,8 +187,8 @@ test("both imports read an app's own export alike", async () => {
     const app = await read(text);
     const terminal = prepare(text);
     expect([app.refusals, terminal.refusals]).toEqual([[], []]);
-    expect(app.workedOut).toEqual(["Number", "Twice"]);
-    expect(terminal.shown).toContain("Left out (the app fills them itself): Number, Twice.");
+    expect(app.workedOut).toEqual(["Number", "Twice", "Stage"]);
+    expect(terminal.shown).toContain("Left out (the app fills them itself): Number, Twice, Stage.");
     expect(app.rows).toEqual([
       { flat: 2, title: "Tap", cost: 1250, at: at.getTime(), urgent: true },
       { flat: 3, title: "=Door", cost: null, at: null, urgent: false },
@@ -188,6 +199,8 @@ test("both imports read an app's own export alike", async () => {
       .prepare("SELECT flat_id AS flat, title, cost, at, urgent FROM faults ORDER BY id")
       .all();
     expect(stored.map((r) => ({ ...r, urgent: Boolean(r.urgent) }))).toEqual(app.rows);
+    // What the app fills is its default, as in a record made in the app.
+    expect(db.prepare("SELECT DISTINCT stage FROM faults").all()).toEqual([{ stage: "new" }]);
   } finally {
     db.close();
   }
@@ -227,15 +240,18 @@ test("a record is named in full or by its title alone, one in the trash by neith
   }
 });
 
-test("a file's own numbers are kept when its column is named for them", () => {
+test("a file's own values are kept when their columns are named for what the app fills", () => {
   const { db, dir, prepare } = project();
   try {
-    const kept = prepare("No,Flat,Title\n40,7,Tap\n,7,Door\n", { No: "number" });
+    const kept = prepare("No,Flat,Title,Stage\n,7,Door,new\n1,7,Tap,done\n", {
+      No: "number",
+      Stage: "stage",
+    });
     expect(kept.refusals).toEqual([]);
     insertImport(dir, kept, ir, auth, null);
-    expect(db.prepare("SELECT number FROM faults ORDER BY id").all()).toEqual([
-      { number: 40 },
-      { number: 41 },
+    expect(db.prepare("SELECT number, stage FROM faults ORDER BY id").all()).toEqual([
+      { number: 2, stage: "new" },
+      { number: 1, stage: "done" },
     ]);
   } finally {
     db.close();

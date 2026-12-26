@@ -164,12 +164,25 @@ pages:
   expect(merged?.content).not.toMatch(/nextInSequence|\bmax\b/);
 });
 
-test("a sample record without its number is seeded with the next after the highest given", () => {
-  const seeded = (samples?: SamplesIR) =>
-    generateApp(ir, { smithableVersion: "0.0.0", auth: noSignIn, content: emptyContent(), samples })
-      .find((f) => f.path === "src/db/seed.ts")
-      ?.content.match(/\{ number: \d+, name: "[^"]*"/g);
-  expect(
-    seeded({ Order: [{ name: "a" }, { number: 7, name: "b" }, { number: null, name: "c" }] }),
-  ).toEqual(['{ number: 8, name: "a"', '{ number: 7, name: "b"', '{ number: 9, name: "c"']);
+test("the seed takes the numbers of sample records from the app's own counter", () => {
+  const seedOf = (samples?: SamplesIR, auth = noSignIn) =>
+    generateApp(ir, { smithableVersion: "0.0.0", auth, content: emptyContent(), samples }).find(
+      (f) => f.path === "src/db/seed.ts",
+    )?.content ?? "";
+  const seed = seedOf({ Order: [{ name: "a" }, { number: 7, name: "b" }] });
+  expect(seed.match(/\{ number: \w+, name: "[^"]*"/g)).toEqual([
+    '{ number: null, name: "a"',
+    '{ number: 7, name: "b"',
+  ]);
+  expect(seed).toContain('import { numbered } from "#/kit/sequence.server";');
+  expect(seed).toContain('const records = numbered(tx, rows, "number", () => "Order.number");');
+  expect(seed).toContain("tx.insert(schema.orders).values(records).run();");
+  // Generated samples too, and per owner where the app counts so.
+  expect(seedOf()).toContain('numbered(tx, rows, "number", () => "Order.number")');
+  const own = authOf(
+    "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: private\n",
+  );
+  expect(seedOf(undefined, own)).toContain(
+    'numbered(tx, rows, "number", (r) => `Order.number:${r.ownerId ?? null}`)',
+  );
 });

@@ -146,7 +146,7 @@ const LINES: Record<string, number> = {
   "review-mail.server.ts": 50,
   "search.ts": 26,
   "security.ts": 34,
-  "sequence.server.ts": 29,
+  "sequence.server.ts": 54,
   "show-window.ts": 116,
   "slots.ts": 95,
   "sms.server.ts": 437,

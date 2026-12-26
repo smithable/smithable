@@ -272,7 +272,12 @@ function sampleFinder(
     ir,
     content,
     (model) => rows.get(model) ?? new Map(),
-    (model, value) => (typeof value === "string" ? find(model.name, value)[0] : value),
+    // One that several records answer to names none of them; its own record says so.
+    (model, value) => {
+      if (typeof value !== "string") return value;
+      const found = find(model.name, value);
+      return found.length === 1 ? found[0] : undefined;
+    },
   );
   return find;
 }
@@ -479,16 +484,17 @@ function sampleValue(
       );
       return undefined;
     }
-    const [first, ...others] = known && typeof value === "string" ? find(target, value) : [];
-    // Said, and still seeded: sample data that was taken before is.
-    if (first !== undefined && others.length)
-      ctx.warning(
+    const found = known && typeof value === "string" ? find(target, value) : [];
+    if (found.length > 1) {
+      ctx.error(
         node,
         "several-records",
-        `${record}: ${others.length + 1} records of samples/${target}.yml are called "${String(value)}"; the first is taken.`,
-        `Name one by its number: ${[first, ...others].join(" or ")}.`,
+        `${record}: ${found.length} records of samples/${target}.yml are called "${String(value)}".`,
+        `Name one by its number: ${found.join(" or ")}.`,
       );
-    if (first !== undefined) return first;
+      return undefined;
+    }
+    if (found.length) return found[0];
     ctx.error(
       node,
       "unknown-record",

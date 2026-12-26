@@ -84084,6 +84084,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
 import { db } from "./index";
 import * as schema from "./schema";
 import { samplePicture } from "#/kit/uploads";
+import { numbered } from "#/kit/sequence.server";
 import { app } from "#/generated/app";
 import { instantOf } from "#/kit/zoned";
 
@@ -84103,18 +84104,21 @@ if (db.select().from(schema.dishes).limit(1).all().length === 0) {
 }
 
 if (db.select().from(schema.orders).limit(1).all().length === 0) {
-  db.insert(schema.orders)
-    .values([
-    { number: 1, name: "Order 1", phone: "+358 40 120 1000", email: "order.1@example.com", wanted: instantOf("2026-09-01T08:00", app.timeZone), note: "A short description of Order 1.", status: "new", reason: "A short description of Order 1." },
-    { number: 8, name: "Order 2", phone: "+358 40 127 1037", email: "order.2@example.com", wanted: instantOf("2026-09-02T10:00", app.timeZone), note: "A short description of Order 2.", status: "accepted", reason: "A short description of Order 2." },
-    { number: 15, name: "Order 3", phone: "+358 40 134 1074", email: "order.3@example.com", wanted: instantOf("2026-09-03T12:00", app.timeZone), note: "A short description of Order 3.", status: "ready", reason: "A short description of Order 3." },
-    { number: 2, name: "Order 4", phone: "+358 40 141 1111", email: "order.4@example.com", wanted: instantOf("2026-09-04T08:00", app.timeZone), note: "A short description of Order 4.", status: "collected", reason: "A short description of Order 4." },
-    { number: 9, name: "Order 5", phone: "+358 40 148 1148", email: "order.5@example.com", wanted: instantOf("2026-09-05T10:00", app.timeZone), note: "A short description of Order 5.", status: "declined", reason: "A short description of Order 5." },
-    { number: 16, name: "Order 6", phone: "+358 40 155 1185", email: "order.6@example.com", wanted: instantOf("2026-09-06T12:00", app.timeZone), note: "A short description of Order 6.", status: "new", reason: "A short description of Order 6." },
-    { number: 3, name: "Order 7", phone: "+358 40 162 1222", email: "order.7@example.com", wanted: instantOf("2026-09-07T08:00", app.timeZone), note: "A short description of Order 7.", status: "accepted", reason: "A short description of Order 7." },
-    { number: 10, name: "Order 8", phone: "+358 40 169 1259", email: "order.8@example.com", wanted: instantOf("2026-09-08T10:00", app.timeZone), note: "A short description of Order 8.", status: "ready", reason: "A short description of Order 8." },
-    ])
-    .run();
+  type Row = typeof schema.orders.$inferInsert;
+  const rows: (Omit<Row, "number"> & { number: number | null })[] = [
+      { number: null, name: "Order 1", phone: "+358 40 120 1000", email: "order.1@example.com", wanted: instantOf("2026-09-01T08:00", app.timeZone), note: "A short description of Order 1.", status: "new", reason: "A short description of Order 1." },
+      { number: null, name: "Order 2", phone: "+358 40 127 1037", email: "order.2@example.com", wanted: instantOf("2026-09-02T10:00", app.timeZone), note: "A short description of Order 2.", status: "accepted", reason: "A short description of Order 2." },
+      { number: null, name: "Order 3", phone: "+358 40 134 1074", email: "order.3@example.com", wanted: instantOf("2026-09-03T12:00", app.timeZone), note: "A short description of Order 3.", status: "ready", reason: "A short description of Order 3." },
+      { number: null, name: "Order 4", phone: "+358 40 141 1111", email: "order.4@example.com", wanted: instantOf("2026-09-04T08:00", app.timeZone), note: "A short description of Order 4.", status: "collected", reason: "A short description of Order 4." },
+      { number: null, name: "Order 5", phone: "+358 40 148 1148", email: "order.5@example.com", wanted: instantOf("2026-09-05T10:00", app.timeZone), note: "A short description of Order 5.", status: "declined", reason: "A short description of Order 5." },
+      { number: null, name: "Order 6", phone: "+358 40 155 1185", email: "order.6@example.com", wanted: instantOf("2026-09-06T12:00", app.timeZone), note: "A short description of Order 6.", status: "new", reason: "A short description of Order 6." },
+      { number: null, name: "Order 7", phone: "+358 40 162 1222", email: "order.7@example.com", wanted: instantOf("2026-09-07T08:00", app.timeZone), note: "A short description of Order 7.", status: "accepted", reason: "A short description of Order 7." },
+      { number: null, name: "Order 8", phone: "+358 40 169 1259", email: "order.8@example.com", wanted: instantOf("2026-09-08T10:00", app.timeZone), note: "A short description of Order 8.", status: "ready", reason: "A short description of Order 8." },
+  ];
+  db.transaction((tx) => {
+    const records = numbered(tx, rows, "number", () => "Order.number");
+    if (records.length) tx.insert(schema.orders).values(records).run();
+  });
 }
 
 if (db.select().from(schema.orderLines).limit(1).all().length === 0) {
@@ -96259,7 +96263,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "5d7dbd46 kit",
   "src/db/schema.ts": "2f6a9349 generated",
-  "src/db/seed.ts": "734ab3ac generated",
+  "src/db/seed.ts": "e22ae765 generated",
   "src/generated/access.test.ts": "61e49920 generated",
   "src/generated/actions/accept.server.ts": "b735a20d generated",
   "src/generated/actions/accept.ts": "9481ce3f generated",
@@ -96407,7 +96411,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/refusal.ts": "e04c45be kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/sequence.server.ts": "89a0dd0d kit",
+  "src/kit/sequence.server.ts": "3e74183c kit",
   "src/kit/show-window.ts": "33eb84da kit",
   "src/kit/tell.server.ts": "243daf62 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
@@ -151802,6 +151806,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
 import { db } from "./index";
 import * as schema from "./schema";
 import { samplePicture } from "#/kit/uploads";
+import { numbered } from "#/kit/sequence.server";
 import { app } from "#/generated/app";
 import { instantOf, wallTime } from "#/kit/zoned";
 
@@ -151893,18 +151898,21 @@ if (db.select().from(schema.memberProfiles).limit(1).all().length === 0) {
 }
 
 if (db.select().from(schema.repairs).limit(1).all().length === 0) {
-  db.insert(schema.repairs)
-    .values([
-    { number: 1, item: "item 1", memberEmail: "item.1@example.com", condition: "A short description of item 1.", status: "received", estimate: 12000, paid: false, hours: 1, receivedOn: "2026-04-15", assigneeId: null, assessment: null, attachments: null },
-    { number: 8, item: "item 2", memberEmail: "item.2@example.com", condition: "A short description of item 2.", status: "working", estimate: 48000, paid: true, hours: 4.7, receivedOn: "2026-05-08", assigneeId: null, assessment: null, attachments: null },
-    { number: 15, item: "item 3", memberEmail: "item.3@example.com", condition: "A short description of item 3.", status: "ready", estimate: 125000, paid: true, hours: 4.4, receivedOn: "2026-05-31", assigneeId: null, assessment: null, attachments: null },
-    { number: 2, item: "item 4", memberEmail: "item.4@example.com", condition: "A short description of item 4.", status: "collected", estimate: 230000, paid: false, hours: 4.1, receivedOn: "2026-06-23", assigneeId: null, assessment: null, attachments: null },
-    { number: 9, item: "item 5", memberEmail: "item.5@example.com", condition: "A short description of item 5.", status: "received", estimate: 7500, paid: true, hours: 3.8, receivedOn: "2026-07-16", assigneeId: null, assessment: null, attachments: null },
-    { number: 16, item: "item 6", memberEmail: "item.6@example.com", condition: "A short description of item 6.", status: "working", estimate: 96000, paid: true, hours: 3.5, receivedOn: "2026-08-08", assigneeId: null, assessment: null, attachments: null },
-    { number: 3, item: "item 7", memberEmail: "item.7@example.com", condition: "A short description of item 7.", status: "ready", estimate: 340000, paid: false, hours: 3.2, receivedOn: "2026-08-31", assigneeId: null, assessment: null, attachments: null },
-    { number: 10, item: "item 8", memberEmail: "item.8@example.com", condition: "A short description of item 8.", status: "collected", estimate: 64000, paid: true, hours: 2.9, receivedOn: "2026-09-23", assigneeId: null, assessment: null, attachments: null },
-    ])
-    .run();
+  type Row = typeof schema.repairs.$inferInsert;
+  const rows: (Omit<Row, "number"> & { number: number | null })[] = [
+      { number: null, item: "item 1", memberEmail: "item.1@example.com", condition: "A short description of item 1.", status: "received", estimate: 12000, paid: false, hours: 1, receivedOn: "2026-04-15", assigneeId: null, assessment: null, attachments: null },
+      { number: null, item: "item 2", memberEmail: "item.2@example.com", condition: "A short description of item 2.", status: "working", estimate: 48000, paid: true, hours: 4.7, receivedOn: "2026-05-08", assigneeId: null, assessment: null, attachments: null },
+      { number: null, item: "item 3", memberEmail: "item.3@example.com", condition: "A short description of item 3.", status: "ready", estimate: 125000, paid: true, hours: 4.4, receivedOn: "2026-05-31", assigneeId: null, assessment: null, attachments: null },
+      { number: null, item: "item 4", memberEmail: "item.4@example.com", condition: "A short description of item 4.", status: "collected", estimate: 230000, paid: false, hours: 4.1, receivedOn: "2026-06-23", assigneeId: null, assessment: null, attachments: null },
+      { number: null, item: "item 5", memberEmail: "item.5@example.com", condition: "A short description of item 5.", status: "received", estimate: 7500, paid: true, hours: 3.8, receivedOn: "2026-07-16", assigneeId: null, assessment: null, attachments: null },
+      { number: null, item: "item 6", memberEmail: "item.6@example.com", condition: "A short description of item 6.", status: "working", estimate: 96000, paid: true, hours: 3.5, receivedOn: "2026-08-08", assigneeId: null, assessment: null, attachments: null },
+      { number: null, item: "item 7", memberEmail: "item.7@example.com", condition: "A short description of item 7.", status: "ready", estimate: 340000, paid: false, hours: 3.2, receivedOn: "2026-08-31", assigneeId: null, assessment: null, attachments: null },
+      { number: null, item: "item 8", memberEmail: "item.8@example.com", condition: "A short description of item 8.", status: "collected", estimate: 64000, paid: true, hours: 2.9, receivedOn: "2026-09-23", assigneeId: null, assessment: null, attachments: null },
+  ];
+  db.transaction((tx) => {
+    const records = numbered(tx, rows, "number", (r) => \`Repair.number:\${r.memberEmail ?? null}\`);
+    if (records.length) tx.insert(schema.repairs).values(records).run();
+  });
 }
 
 if (db.select().from(schema.repairUpdates).limit(1).all().length === 0) {
@@ -151953,18 +151961,21 @@ if (db.select().from(schema.repairKits).limit(1).all().length === 0) {
 }
 
 if (db.select().from(schema.kitOrders).limit(1).all().length === 0) {
-  db.insert(schema.kitOrders)
-    .values([
-    { number: 1, name: "Kit order 1", email: "kit.order.1@example.com", notes: "A short description of Kit order 1.", status: "placed" },
-    { number: 8, name: "Kit order 2", email: "kit.order.2@example.com", notes: "A short description of Kit order 2.", status: "packed" },
-    { number: 15, name: "Kit order 3", email: "kit.order.3@example.com", notes: "A short description of Kit order 3.", status: "collected" },
-    { number: 2, name: "Kit order 4", email: "kit.order.4@example.com", notes: "A short description of Kit order 4.", status: "placed" },
-    { number: 9, name: "Kit order 5", email: "kit.order.5@example.com", notes: "A short description of Kit order 5.", status: "packed" },
-    { number: 16, name: "Kit order 6", email: "kit.order.6@example.com", notes: "A short description of Kit order 6.", status: "collected" },
-    { number: 3, name: "Kit order 7", email: "kit.order.7@example.com", notes: "A short description of Kit order 7.", status: "placed" },
-    { number: 10, name: "Kit order 8", email: "kit.order.8@example.com", notes: "A short description of Kit order 8.", status: "packed" },
-    ])
-    .run();
+  type Row = typeof schema.kitOrders.$inferInsert;
+  const rows: (Omit<Row, "number"> & { number: number | null })[] = [
+      { number: null, name: "Kit order 1", email: "kit.order.1@example.com", notes: "A short description of Kit order 1.", status: "placed" },
+      { number: null, name: "Kit order 2", email: "kit.order.2@example.com", notes: "A short description of Kit order 2.", status: "packed" },
+      { number: null, name: "Kit order 3", email: "kit.order.3@example.com", notes: "A short description of Kit order 3.", status: "collected" },
+      { number: null, name: "Kit order 4", email: "kit.order.4@example.com", notes: "A short description of Kit order 4.", status: "placed" },
+      { number: null, name: "Kit order 5", email: "kit.order.5@example.com", notes: "A short description of Kit order 5.", status: "packed" },
+      { number: null, name: "Kit order 6", email: "kit.order.6@example.com", notes: "A short description of Kit order 6.", status: "collected" },
+      { number: null, name: "Kit order 7", email: "kit.order.7@example.com", notes: "A short description of Kit order 7.", status: "placed" },
+      { number: null, name: "Kit order 8", email: "kit.order.8@example.com", notes: "A short description of Kit order 8.", status: "packed" },
+  ];
+  db.transaction((tx) => {
+    const records = numbered(tx, rows, "number", () => "KitOrder.number");
+    if (records.length) tx.insert(schema.kitOrders).values(records).run();
+  });
 }
 
 if (db.select().from(schema.kitLines).limit(1).all().length === 0) {
@@ -192313,7 +192324,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "5d7dbd46 kit",
   "src/db/schema.ts": "0808811b generated",
-  "src/db/seed.ts": "b9098af1 generated",
+  "src/db/seed.ts": "9dcfa27b generated",
   "src/generated/access.test.ts": "795feecd generated",
   "src/generated/actions/answered.server.ts": "aea6df8e generated",
   "src/generated/actions/answered.ts": "d17b394a generated",
@@ -192560,7 +192571,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/review-mail.server.ts": "653c32e5 kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/sequence.server.ts": "89a0dd0d kit",
+  "src/kit/sequence.server.ts": "3e74183c kit",
   "src/kit/show-window.ts": "33eb84da kit",
   "src/kit/slots.ts": "911e04a7 kit",
   "src/kit/speech-words.ts": "f26dcb4b kit",

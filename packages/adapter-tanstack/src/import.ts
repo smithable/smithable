@@ -70,25 +70,35 @@ export function insertRecord(
 }
 
 /**
- * The statements that take a new record's numbers counting up (`sequence: true`), by field, for
- * those the record does not bring: each moves the field's counter to one more than it, and at least
- * one more than the records' highest, as the app's own create does (kit/sequence.server.ts).
+ * The statements that give a new record's numbers counting up (`sequence: true`), by field: each
+ * moves the field's counter to one more than it, and at least one more than the records' highest,
+ * as the app's own create does (kit/sequence.server.ts). A number the record brings (`given`) is
+ * its own, and moves the counter to it at least: run those of every record first.
  */
 export function nextNumbers(
   model: ModelIR,
   auth: AuthIR,
   values: Record<string, StoredValue>,
   owner: string | null,
-): { field: string; sql: string; params: (string | number | null)[] }[] {
+): { field: string; given: boolean; sql: string; params: (string | number | null)[] }[] {
   return model.fields
-    .filter((f) => f.sequence && (values[f.name] ?? null) === null)
+    .filter((f) => f.sequence)
     .map((f) => {
       const perOwner = uniqueScope(f.unique || true, model, auth) === "owner";
       const own = addressOwned(model) ? (values[model.ownedBy as string] ?? null) : owner;
       const whose = typeof own === "string" && addressOwned(model) ? own.trim().toLowerCase() : own;
       const key = `${model.name}.${f.name}${perOwner ? `:${whose}` : ""}`;
+      const brought = values[f.name];
+      if (typeof brought === "number")
+        return {
+          field: f.name,
+          given: true,
+          sql: 'INSERT INTO "sequences" ("key", "last") VALUES (?, ?) ON CONFLICT ("key") DO UPDATE SET "last" = max("last", excluded."last") RETURNING ? AS "last"',
+          params: [key, brought, brought],
+        };
       return {
         field: f.name,
+        given: false,
         sql: `INSERT INTO "sequences" ("key", "last") VALUES (?, (SELECT coalesce(max("${fieldColumn(f)}"), 0) + 1 FROM "${recordTable(model)}"${perOwner ? ` WHERE "${snake(ownerKey(model))}" IS ?` : ""})) ON CONFLICT ("key") DO UPDATE SET "last" = max("last" + 1, excluded."last") RETURNING "last"`,
         params: perOwner ? [key, whose as string | number | null] : [key],
       };

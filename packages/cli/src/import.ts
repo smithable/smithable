@@ -216,15 +216,15 @@ function insertImportHere(
   const db = new DatabaseSync(databasePath(dir), { timeout: BUSY_MS });
   db.exec("BEGIN");
   try {
+    const { model } = prepared;
+    // The numbers the file brings first, so that none of them is given to a record without one.
+    const numbers = prepared.rows.map((): Record<string, number> => ({}));
+    for (const first of [true, false])
+      for (const [i, own] of numbers.entries())
+        for (const n of nextNumbers(model, auth, prepared.rows[i] ?? {}, owner))
+          if (n.given === first) own[n.field] = Number(db.prepare(n.sql).get(...n.params)?.last);
     prepared.rows.forEach((row, i) => {
-      const { model } = prepared;
-      const numbers = Object.fromEntries(
-        nextNumbers(model, auth, row, owner).map(({ field, sql, params }) => [
-          field,
-          Number(db.prepare(sql).get(...params)?.last),
-        ]),
-      );
-      const whole = { ...row, ...numbers };
+      const whole = { ...row, ...numbers[i] };
       const { sql, params } = insertRecord(model, auth, whole, owner, now, ir.app.timezone);
       try {
         db.prepare(sql).run(...params);
