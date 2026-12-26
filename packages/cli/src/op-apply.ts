@@ -430,7 +430,11 @@ export async function applyAndCheckpoint(
     if (!v.consequences.some((c) => c.says === says))
       v.consequences.push({ about: "custom-code", says, undo: "full" });
   }
-  const consequences = flags.confirmation ? v.consequences.map((entry) => ({ ...entry })) : [];
+  // Records opened to visitors ask as a loss does: said in the question, so not again under it.
+  const opens = v.consequences.filter((c) => c.asks).map((c) => c.says);
+  const consequences = flags.confirmation
+    ? v.consequences.filter((c) => !c.asks).map((entry) => ({ ...entry }))
+    : [];
   countConsequences(dir, before, result.effects, v.consequences);
 
   lap("apply and validate");
@@ -452,7 +456,8 @@ export async function applyAndCheckpoint(
   for (const says of taken) v.consequences.push({ about: "access", says, undo: "full" });
   const destroys = plan ? lost.length + asks.length > 0 : result.destructive;
   const elsewhere = requiredElsewhere(before, after, result.effects);
-  const destructive = destroys || taken.length > 0 || elsewhere.length > 0;
+  const destructive =
+    destroys || taken.length > 0 || opens.length > 0 || elsewhere.length > 0;
   const reviewedRevision =
     flags.confirmation && (destructive || replacesFile || flags.confirmation.digest !== undefined)
       ? projectRevision(dir)
@@ -594,6 +599,7 @@ export async function applyAndCheckpoint(
             : "",
           media,
           ...taken,
+          ...opens,
           ...elsewhere,
         ]
           .filter(Boolean)
