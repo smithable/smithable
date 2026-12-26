@@ -431,8 +431,9 @@ export const TEST_MINUTES = 30;
  * A wall time in the week of Monday 12 January 2099 that a booking of TEST_MINUTES fits, the first
  * in the schedule's hours outside its breaks: the generated tests book it. Far ahead, since a time
  * that has passed is refused, closes to its owner, and is not asked for when it comes back.
+ * `later` gives the same time a week on, for a second booking of the same record's time.
  */
-export function testStart(model: ModelIR, ir: SpecIR): string | undefined {
+export function testStart(model: ModelIR, ir: SpecIR, later = false): string | undefined {
   const o = occupying(model, ir);
   const schedule = o?.resource.schedule;
   if (!schedule) return undefined;
@@ -441,7 +442,7 @@ export function testStart(model: ModelIR, ir: SpecIR): string | undefined {
     for (const [opens, closes] of schedule.hours[day] ?? [])
       for (let m = opens; m + TEST_MINUTES <= closes; m += 15)
         if (!schedule.breaks.some(([a, b]) => m < b && m + TEST_MINUTES > a))
-          return `2099-01-${String(12 + i).padStart(2, "0")}T${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+          return `2099-01-${String((later ? 19 : 12) + i).padStart(2, "0")}T${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
   return undefined;
 }
 
