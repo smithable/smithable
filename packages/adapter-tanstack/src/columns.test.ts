@@ -80,9 +80,9 @@ pages:
   const at = (path: string) => files.find((f) => f.path === path)?.content;
   expect(at("src/generated/listing.ts")).toContain('descriptionField: "description"');
   // The page that says nothing goes by the rule, so it differs from the model's own.
-  expect(at("src/routes/listings.tsx")).toContain('text="terms"');
-  expect(at("src/routes/desk.tsx")).not.toContain("text=");
-  expect(at("src/routes/archive.tsx")).toContain('text="none"');
+  expect(at("src/routes/listings/index.tsx")).toContain('text="terms"');
+  expect(at("src/routes/desk/index.tsx")).not.toContain("text=");
+  expect(at("src/routes/archive/index.tsx")).toContain('text="none"');
   // With no page saying one, the name decides nothing.
   const plain = generateApp(twice, { smithableVersion: "0.0.0", auth });
   expect(plain.find((f) => f.path === "src/generated/listing.ts")?.content).toContain(
