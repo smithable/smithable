@@ -562,7 +562,9 @@ function readTable(read: PageRead, part: Entry): void {
           option.value,
           "unknown-field",
           `${owner} has no field named "${text}" to show on its cards; false shows no text.`,
-          didYouMean(
+          ...missingIn(
+            owner,
+            "field",
             text,
             fields.map((f) => f.name),
           ),
