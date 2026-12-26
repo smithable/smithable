@@ -37,6 +37,7 @@ import { movedInList, ownTaken } from "./custom-code.js";
 import {
   endSessions,
   type ImportedRows,
+  keepForPerson,
   migratedSince,
   pruneSnapshots,
   restoreDatabase,
@@ -769,7 +770,7 @@ export async function applyAndCheckpoint(
     if (kept === undefined) {
       leftAsIs = true;
       io.err(
-        `${message} Its files could not be kept aside, so nothing was put back: look at git status, then commit or discard them.${snapshot ? ` The development database from before the change is the snapshot ${id}.` : ""}\n`,
+        `${message} Its files could not be kept aside, so nothing was put back: look at git status, then commit or discard them.${snapshot ? ` The development database from before the change is the snapshot ${keepForPerson(dir, id)}.` : ""}\n`,
       );
       return FAILED;
     }
@@ -795,7 +796,7 @@ export async function applyAndCheckpoint(
       );
     if (ahead) {
       io.err(
-        `${message} The development database could not be put back (${ahead}), so it is ahead of the files. ${began ? "The next change tries again." : `From before the change it is the snapshot ${id}.`}\n`,
+        `${message} The development database could not be put back (${ahead}), so it is ahead of the files. ${began ? "The next change tries again." : `From before the change it is the snapshot ${keepForPerson(dir, id)}.`}\n`,
       );
       return FAILED;
     }
@@ -1062,7 +1063,8 @@ export async function applyAndCheckpoint(
     if (flags.outcome) flags.outcome.change = v.revision;
     countsSaidAfter(v.consequences);
     lap("commit");
-    // Undo goes back through recent changes: their snapshots stay, older ones go.
+    // Undo goes back through recent changes: their snapshots stay, older ones go. Those a message
+    // named to a person stay too, the newest of them (database.ts).
     const recent = git(dir, [
       "log",
       "-50",
