@@ -39,6 +39,19 @@ models:
       endsAt: datetime!
       description: text
 
+# What the app does on a clock: what is still open, mailed morning and afternoon.
+timers:
+  openIncidents:
+    cron: "0 8,16 * * *"
+
+outgoing:
+  stillOpen:
+    when: openIncidents
+    to: mail
+    recipient: admin
+    list: { model: Incident, when: detectedAt, within: 1 days, where: { status: [investigating, identified, monitoring] }, columns: [title, status, component] }
+    empty: skip
+
 actions:
   identified:
     on: Incident
@@ -71,6 +84,7 @@ pages:
       open: { records: Incident, where: { status: [investigating, identified, monitoring] } }
       recent: { records: Incident, where: { status: resolved }, limit: 5 }
       planned: { records: Maintenance, limit: 3 }
+      perMonth: { chart: { count: Incident, by: detectedAt } }
       footer: {}
   history:
     articles: { model: Incident, title: title, body: summary, date: detectedAt }
