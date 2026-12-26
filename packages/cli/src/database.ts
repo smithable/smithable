@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import type { SignInRows } from "@smithable/adapter-tanstack";
 import { asProject } from "./as-project.js";
 import { type AppliedMigration, repeatedEnd } from "./repeated-migrations.js";
+import { childOptions } from "./secrets.js";
 import { projectMigrations, takenBack } from "./taken-back.js";
 
 /** The development database, as the app's src/db/index.ts opens it. */
@@ -383,7 +384,7 @@ function restoreDatabaseHere(dir: string, id: string, today?: Today): boolean {
       const run = spawnSync(
         process.execPath,
         ["-e", COPY_INTO, incoming, target, String(BUSY_MS)],
-        { encoding: "utf8", stdio: ["ignore", "ignore", "pipe"] },
+        { ...childOptions(), stdio: "ignore" },
       );
       if (run.error) throw run.error;
       if (run.status !== 0) throw new Error("database is locked");
