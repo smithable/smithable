@@ -8,7 +8,7 @@ import { expect, test, vi } from "vitest";
 import { ensureRepository, git } from "./git.js";
 import { mcpServer } from "./mcp.js";
 import { runOperation } from "./op.js";
-import type { OpFlags } from "./op-flags.js";
+import type { AskedApart, OpFlags } from "./op-flags.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 
@@ -100,12 +100,12 @@ test("an agent is asked, and its yes counts with the plan", async () => {
 
 test("Studio is offered the question, and applies it with its answer", async () => {
   const app = project();
-  let offered = { digest: "", impact: "", opens: false };
+  let offered = { digest: "", impact: "", opens: false, inNames: "" };
   const confirmation = {
     project: "project",
     mediaChoice: false,
-    offer: (digest: string, impact: string, opens: boolean) => {
-      offered = { digest, impact, opens };
+    offer: (digest: string, impact: string, apart: AskedApart) => {
+      offered = { digest, impact, ...apart };
     },
   };
   const was = app.state();

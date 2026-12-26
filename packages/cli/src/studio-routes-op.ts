@@ -6,6 +6,7 @@ import { readFilm, sizeProblems } from "./film-check.js";
 import { git } from "./git.js";
 import { hostRecord } from "./media-cache.js";
 import { BATCH_STEPS, type Outcome, runOperation } from "./op.js";
+import type { AskedApart } from "./op-flags.js";
 import { libraryVersion, linkedRecordPath } from "./picture-style.js";
 import { projectRevision } from "./project-revision.js";
 import { traceIdOf } from "./report.js";
@@ -282,7 +283,7 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
     const packages = installed();
     let diagnostics: Diagnostic[] | undefined;
     let themeChange: { change: string; revision: string } | undefined;
-    let confirmation: { digest: string; impact: string; opens?: true } | undefined;
+    let confirmation: ({ digest: string; impact: string } & AskedApart) | undefined;
     let unchanged = false;
     const outcome: Outcome = {};
     const result = await during(timing, () =>
@@ -294,8 +295,8 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
             digest: typeof confirmationDigest === "string" ? confirmationDigest : undefined,
             mediaChoice:
               expectedLookProject === openedProject && typeof expectedRevision === "string",
-            offer: (digest, impact, opens) => {
-              confirmation = { digest, impact, ...(opens ? { opens } : {}) };
+            offer: (digest, impact, apart) => {
+              confirmation = { digest, impact, ...apart };
             },
           },
           skipUnchanged: (root) => {

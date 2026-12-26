@@ -42,6 +42,18 @@ export interface Outcome {
   change?: string;
 }
 
+/** What a host needs whose caller may agree to a loss alone, or may not read the app's texts. */
+export interface AskedApart {
+  /** It lets visitors read records they did not. Always said, so that silence is never "no". */
+  opens: boolean;
+  /**
+   * What is lost, in the design's names and in counts alone: no text of a person's (a kept rule, a
+   * default, the operation's own description) and no value of a record. What it leaves out it
+   * points at.
+   */
+  inNames: string;
+}
+
 export interface OpFlags {
   /** Host-only identity guard, checked after acquiring the project mutation queue. */
   projectCheck?: () => boolean;
@@ -64,8 +76,7 @@ export interface OpFlags {
     digest?: string;
     /** A direct media choice in Look already showed the affected slots at this revision. */
     mediaChoice: boolean;
-    /** `opens`: it lets visitors read records they did not, which not everyone may agree to. */
-    offer: (digest: string, impact: string, opens: boolean) => void;
+    offer: (digest: string, impact: string, apart: AskedApart) => void;
   };
   /** Studio's formatting-only check runs on the same revision as a text save. */
   skipUnchanged?: (root: string) => boolean;
