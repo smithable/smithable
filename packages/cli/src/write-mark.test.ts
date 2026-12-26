@@ -11,12 +11,13 @@ import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 
 let dir = "";
-/** What the marker said when each of the two writes began. */
+/** Which write began, and what the marker said then. */
 const wrote: unknown[] = [];
-const mark = () =>
-  wrote.push(
+const mark = (write: string) =>
+  wrote.push([
+    write,
     JSON.parse(readFileSync(join(dir, ".git/smithable-op-in-progress.json"), "utf8")).wrote,
-  );
+  ]);
 
 vi.mock("./generate.js", () => ({ generate: vi.fn(async () => 0) }));
 vi.mock("./picture-style.js", async (actual) => ({
@@ -30,14 +31,14 @@ vi.mock("./picture-style.js", async (actual) => ({
     swaps: [{ from: new Uint8Array([1]), to: new Uint8Array([2]), generated: true }],
   })),
   reseedPictures: vi.fn(() => {
-    mark();
+    mark("pictures");
     return 0;
   }),
 }));
 vi.mock("./database.js", async (actual) => ({
   ...(await actual<typeof database>()),
   endSessions: vi.fn(() => {
-    mark();
+    mark("sessions");
     return false;
   }),
 }));
@@ -61,7 +62,7 @@ test("the marker says so before seeded records take new pictures", async () => {
   const io = captureIo();
   const args = { style: "pastel" };
   expect(await runOperation(dir, io, "setPictureStyle", args, { yes: true }), io.stderr).toBe(0);
-  expect(wrote).toEqual([true]);
+  expect(wrote).toEqual([["pictures", true]]);
 });
 
 test("the marker says so before a removed sample user's sessions end", async () => {
@@ -71,5 +72,5 @@ test("the marker says so before a removed sample user's sessions end", async () 
   expect(wrote).toEqual([]);
   const gone = { name: "Maja" };
   expect(await runOperation(dir, io, "removeSampleUser", gone, { yes: true }), io.stderr).toBe(0);
-  expect(wrote).toEqual([true]);
+  expect(wrote).toEqual([["sessions", true]]);
 });
