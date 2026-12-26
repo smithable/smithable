@@ -174,7 +174,7 @@ export async function checkStudioGuideSpeech(browser, base) {
     assert.equal(
       await page.locator("[data-guide-card]:visible").count(),
       0,
-      "a guide card covers the error",
+      "a guide card remained visible during the error",
     );
     assert.ok(
       await input.isEnabled(),
