@@ -18,7 +18,7 @@ Adding a field, a page, a role or a rule is an operation, not a conversation wit
 - **Checked, and it says what was not.** Each change counts the values of every stored column it touches, before and after; one lost that the change did not set out to remove rolls it back. Every app carries generated tests, but a change does not run them, nor the type check, unless you ask: `--verify tests` on the change, or `smithable verify --depth tests` (**Test it** in Studio) on the version you have ([what was checked](change.md#6-what-was-checked)).
 - **Reversible, within limits.** `smithable undo` takes the last change back, the development database included, and can be run again to go further back. That undo is for building. A live app's records come back from its backups (`smithable restore`), not from undo.
 
-Your own code is a boundary. Code in `src/custom/` is never overwritten, and when a change leaves it with a type that no longer fits, the type check says so when it is run; a change of behaviour under the same types it does not see. Smithable leaves your code as it is. These protections cover the changes Smithable supports. What you write yourself is yours to keep working, with the type check and tests to tell you when it no longer fits.
+Your own code is a boundary. Code in `src/custom/` is never overwritten, and when a change leaves it with a type that no longer fits, the type check says so when it is run; a change of behaviour under the same types it does not see. Smithable leaves your code as it is. These protections cover the changes Smithable supports. What you write yourself is yours to keep working, with the type check, and the tests you write for it, to tell you when you run them that it no longer fits.
 
 ## Most changes cost nothing
 
