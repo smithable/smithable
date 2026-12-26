@@ -243,7 +243,7 @@ ${options ? "  const { options } = Route.useLoaderData();\n" : ""}  const naviga
             setStep(step + 1);
             return;
           }
-          // Every required field is asked for in some step (smithable validate checks it).
+          // Every required field is asked for in some step (the spec's check sees to it).
           await ${n.create}({ data: all as ${n.values}, headers: once });
           await navigate({ to: ${JSON.stringify(start)} });
         }}${"\n        onCancel={step > 0 ? () => setStep(step - 1) : undefined}\n        cancelLabel={w.back}"}
