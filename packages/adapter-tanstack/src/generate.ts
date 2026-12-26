@@ -1433,16 +1433,16 @@ const SECTION_GENERATORS: SectionGenerator[] = [
         // Copied at once: a plugin may keep its file objects and change them the next time.
         const generate = plugin.generate.bind(plugin);
         const make = () => generate(value, ir).map(({ path, content }) => ({ path, content }));
-        const files = make();
-        const again = onAnotherDay(make);
-        const at = Array.from({ length: Math.max(files.length, again.length) }).findIndex(
-          (_, i) => files[i]?.path !== again[i]?.path || files[i]?.content !== again[i]?.content,
+        const one = onDay(Date.UTC(2001, 1, 3, 4, 5, 6), make);
+        const other = onDay(Date.UTC(2099, 10, 24, 15, 16, 17, 18), make);
+        const at = Array.from({ length: Math.max(one.length, other.length) }).findIndex(
+          (_, i) => one[i]?.path !== other[i]?.path || one[i]?.content !== other[i]?.content,
         );
         if (at >= 0)
           throw new Error(
-            `The ${plugin.key} plugin does not write the same ${(files[at] ?? again[at])?.path} twice for the same spec, so the app would change by itself. Take out of its generate what comes from the date, a random value or an earlier run.`,
+            `The ${plugin.key} plugin does not write the same ${(one[at] ?? other[at])?.path} twice for the same spec, so the app would change by itself. Take out of its generate what comes from the date, a random value or an earlier run.`,
           );
-        return files.map((file) => {
+        return make().map((file) => {
           if (!file.path.startsWith(folder) || file.path.includes(".."))
             throw new Error(
               `The ${plugin.key} plugin may only write files in ${folder}, not ${file.path}.`,
@@ -1454,28 +1454,22 @@ const SECTION_GENERATORS: SectionGenerator[] = [
 ];
 
 /**
- * Runs `make` with `Date` on another day, for a file that has today's date in it: made twice in the
- * same moment, it would look the same. The day is one fixed moment, so nothing is asked of the
- * machine. A date's `constructor` is the changed `Date` too, since libraries tell a date by it.
+ * Runs `make` with `Date` at one fixed moment. A plugin's files are compared between two such days,
+ * one long past and one far ahead, since a file with today's date in it looks the same when it is
+ * made twice in one moment; the files that are written come from a run with the real `Date`.
  */
-function onAnotherDay<T>(make: () => T): T {
+function onDay<T>(moment: number, make: () => T): T {
   const Real = globalThis.Date;
-  const before = Real.prototype.constructor;
-  const moment = Real.UTC(2001, 1, 3, 4, 5, 6);
-  const now = () => moment;
-  const Other = new Proxy(Real, {
+  globalThis.Date = new Proxy(Real, {
     apply: () => new Real(moment).toString(),
     construct: (target, args, self) =>
       Reflect.construct(target, args.length ? args : [moment], self),
-    get: (target, key) => (key === "now" ? now : Reflect.get(target, key)),
+    get: (target, key) => (key === "now" ? () => moment : Reflect.get(target, key)),
   });
   try {
-    globalThis.Date = Other;
-    Real.prototype.constructor = Other;
     return make();
   } finally {
     globalThis.Date = Real;
-    Real.prototype.constructor = before;
   }
 }
 

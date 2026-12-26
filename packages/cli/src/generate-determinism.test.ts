@@ -336,6 +336,7 @@ test("a plugin whose files differ from one making to the next is refused by its 
     () => `// Made ${new Date(Date.now()).getFullYear()}\n`,
     () => `// ${Math.random()}\n`,
     () => `// Run ${++runs}\n`,
+    () => (new Date().getFullYear() > 2026 ? "// From 2027\n" : ""),
   ])
     expect(() => made(content), String(content)).toThrow(
       /^The ledger plugin does not write the same src\/generated\/plugins\/ledger\/hooks\.ts twice/,
@@ -348,8 +349,10 @@ test("a plugin whose files differ from one making to the next is refused by its 
   ).toThrow(/^The ledger plugin does not write/);
   // A date the spec has is no date of the machine's.
   expect(() => made(() => `// ${new Date("2026-01-02T03:04:05Z").toISOString()}\n`)).not.toThrow();
-  // Nor is the way a library tells a date from another value.
-  expect(() => made(() => `// ${new Date(0).constructor === Date}\n`)).not.toThrow();
+  // Nor is the way a library tells a date from another value, whichever Date it kept.
+  expect(() =>
+    made(() => `// ${new Date(0).constructor === Date} ${new Date(0).constructor === RealDate}\n`),
+  ).not.toThrow();
   const withFiles = (generate: () => { path: string; content: string }[]) =>
     compiler.generateApp(ir, {
       ...options,
@@ -380,7 +383,6 @@ test("a plugin whose files differ from one making to the next is refused by its 
     }),
   ).toThrow("not on this day");
   expect(Date).toBe(RealDate);
-  expect(new Date(0).constructor).toBe(RealDate);
 });
 
 test("comparing looks and listing the kit ask nothing of the machine", async () => {
