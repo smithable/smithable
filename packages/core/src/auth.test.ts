@@ -1069,6 +1069,51 @@ pages:
   );
 });
 
+test("an action a key may run that counts on who runs it is said: a key is no person", () => {
+  const warned = (action: string, api = "{ models: all, actions: all }") => {
+    const { ir, diagnostics } = validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1
+app: { name: Works }
+models:
+  Request:
+    fields: { title: string!, asker: User, decidedBy: User, state: open | approved }
+pages:
+  requests: { crud: Request, actions: [approve] }
+actions:
+  approve: { on: Request, ${action} }
+`,
+    });
+    if (!ir) throw new Error(diagnostics.map((d) => d.message).join());
+    return validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: `smithableAuth: 0.1
+signIn: { providers: [google] }
+defaultAccess: shared
+roles: { admin: all }
+api: ${api}
+`,
+      },
+      ir,
+    )
+      .diagnostics.filter((d) => d.code === "key-no-person")
+      .map((d) => d.message);
+  };
+  const eyes = "when: { state: open, asker: not ME() }, set: { state: approved, decidedBy: ME() }";
+  const says = '"approve" may be run with a key, and a key is no person: ';
+  expect(warned(eyes)).toEqual([
+    `${says}"asker: not ME()" fits every record for it, and ME() leaves decidedBy empty.`,
+  ]);
+  expect(warned("set: { decidedBy: ME() }")).toEqual([`${says}ME() leaves decidedBy empty.`]);
+  // Offered by name it is said too; left out of the API, or naming no person, it is not. ME() as a
+  // condition fits no record for a key, so nothing goes past it.
+  expect(warned(eyes, "{ models: all, actions: [approve] }")).toHaveLength(1);
+  expect(warned(eyes, "{ models: all }")).toEqual([]);
+  expect(warned("set: { state: approved }")).toEqual([]);
+  expect(warned("when: { asker: ME() }, set: { state: approved }")).toEqual([]);
+});
+
 test("a role that adds records, or runs an action, needing a person it may not choose is said", () => {
   const warned = (foreman: string, roles: string, owned = "") => {
     const { ir, diagnostics } = validateSpec({

@@ -847,6 +847,29 @@ function checkApi(ctx: ParseContext, auth: AuthIR, ir: SpecIR, nodes: ApiNodes):
         `"${name}" changes ${article(action.on)}, which "api" does not offer: add ${action.on} to "models".`,
       );
   }
+  // A key is a role and no person: what an action says of the person who runs it is nobody then.
+  for (const name of apiOffers(auth, ir).actions) {
+    const action = ir.actions.find((a) => a.name === name);
+    if (!action || action.custom) continue;
+    const not = Object.entries(action.when ?? {}).filter(([, w]) => w === "not ME()");
+    const sets = [
+      ...[...action.set, ...(action.copy ?? [])].map((v) => ({ v, field: v.field })),
+      ...(action.add ?? []).flatMap((a) =>
+        a.values.map((v) => ({ v, field: `${a.model}.${v.field}` })),
+      ),
+    ].filter(({ v }) => "me" in v);
+    const says = [
+      ...not.map(([field]) => `"${field}: not ME()" fits every record for it`),
+      ...(sets.length ? [`ME() leaves ${sets.map((s) => s.field).join(" and ")} empty`] : []),
+    ];
+    if (says.length)
+      ctx.warning(
+        nodes.actionNames.find((a) => a.name === name)?.at ?? nodes.models,
+        "key-no-person",
+        `"${name}" may be run with a key, and a key is no person: ${says.join(", and ")}.`,
+        `If a person must do it, name the other actions under "actions" in "api" and leave "${name}" out.`,
+      );
+  }
   // A key with a role that may read the model reads its personal data too.
   for (const name of offered) {
     const model = ir.models.find((m) => m.name === name);

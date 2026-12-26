@@ -439,7 +439,8 @@ ${hooks("w").replace(/^ {2}/gm, "    ")}
  * A standard action that asks before it runs (docs/design/record-documents.md §6): the server
  * module gains its question, the values the content file's text names (the title without one),
  * read as the viewer reads them and written out as the record's page writes them; or that a
- * mail it sends to an address on the record would reach nobody.
+ * mail it sends to an address on the record would reach nobody. Where it would tell a person and
+ * the record names none, it asks all the same and says so: who runs it can seldom name one.
  */
 function withQuestion(
   module: string,
@@ -498,6 +499,7 @@ function withQuestion(
       test: `(row.${dataKey(field)} == null || (${local(field)} !== null && !${local(field)}.${dataKey(target)}))`,
     };
   });
+  const toPerson = mails.some((o) => o.recipient?.kind === "field" && o.recipient.via === "user");
   const sure = empty.filter((e) => e !== undefined);
   const tests =
     sure.length > 0 && sure.length === mails.length
@@ -531,22 +533,22 @@ function shown(ui: { fields: RecordFieldUi<never>[] }, name: string, row: unknow
 
 /**
  * What the "${action.name}" action asks before it runs (record-documents.md §6), on the
- * ${inert(n.label.toLowerCase())} as the viewer may read it now${tests.length ? "; or that the mail it sends would reach nobody" : ""}.
+ * ${inert(n.label.toLowerCase())} as the viewer may read it now${tests.length ? (toPerson ? ", and whether the record names nobody to tell" : "; or that the mail it sends would reach nobody") : ""}.
  */
 export async function ${a.question}(
   viewer: Viewer | null,
   id: number,
-): Promise<{ values: Record<string, string> } | { noRecipient: true }> {
+): Promise<${tests.length && toPerson ? "{ values: Record<string, string>; toldNobody: boolean }" : "{ values: Record<string, string> } | { noRecipient: true }"}> {
   const row = await ${n.data}.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(${a.access}, viewer${ownerArg(hasSignIn(auth), model, n)});
   if (!${a.fits}(row, viewer)) throw new Error("This cannot be done now.");
 ${[...refs.values()].map(({ field, other }) => `  const ${local(field)} = row.${dataKey(field)} == null ? null : await ${names(other, t).data}.get(viewer, row.${dataKey(field)});\n`).join("")}${
-  tests.length ? `  if (${tests.join(" && ")}) return { noRecipient: true };\n` : ""
+  tests.length && !toPerson ? `  if (${tests.join(" && ")}) return { noRecipient: true };\n` : ""
 }  return {
     values: {
 ${entries.map((e) => `      ${e}`).join("\n")}
-    },
+    },${tests.length && toPerson ? `\n    toldNobody: ${tests.join(" && ")},` : ""}
   };
 }
 `;

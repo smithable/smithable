@@ -8,7 +8,7 @@ import { TEMPLATES } from "./templates.gen.js";
  * with what the app can say.
  */
 const LINES: Record<string, number> = {
-  "ActionButton.tsx": 209,
+  "ActionButton.tsx": 214,
   "ActivityLog.tsx": 279,
   "AiMark.tsx": 204,
   "AppCard.tsx": 440,

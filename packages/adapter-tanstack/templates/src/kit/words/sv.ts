@@ -1208,6 +1208,7 @@ export const w = {
     question: (label: string, title?: string) => (title ? `${label} ”${title}”?` : `${label}?`),
     noRecipient:
       "Meddelandet skulle inte nå någon: posten har ingen adress att skicka till. Lägg till en först.",
+    toldNobody: "Ingen får veta det: posten anger ingen att skicka meddelandet till.",
     close: "Stäng",
   },
   document: {
