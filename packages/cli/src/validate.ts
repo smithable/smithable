@@ -294,6 +294,7 @@ export function validate(
     io.out(
       `\n${explainSpec(shown.ir, shown.auth, shown.ux, content?.language, content?.initials)}`,
     );
+    for (const line of pluralsExplained(shown.ir, content)) io.out(`${line}\n`);
     for (const line of businessExplained(shown.ir, content)) io.out(`${line}\n`);
     for (const line of payLinksExplained(shown.ir, content)) io.out(`${line}\n`);
     for (const line of marksExplained(shown.ir)) io.out(`${line}\n`);
@@ -448,6 +449,22 @@ export function sampleOwnersExplained(ir: SpecIR, samples: SamplesIR | undefined
       return `${i + 1}${what} ${typeof owner === "string" ? `is ${owner}'s` : "is nobody's"}`;
     });
     return [`sample ${name} records: ${said.join(", ")}`];
+  });
+}
+
+/**
+ * In an app in another language than English, each model without a `pluralLabel`: what the app
+ * calls several of them, made by the English rule (the warning plural-in-english asks for the word).
+ */
+function pluralsExplained(ir: SpecIR, content: ContentIR | undefined): string[] {
+  if (!content || content.language === "en") return [];
+  return ir.models.flatMap(({ name }) => {
+    const { label, pluralLabel } = content.models[name] ?? {};
+    if (pluralLabel) return [];
+    const made = label ? plural(label) : humanize(plural(name));
+    return [
+      `${name}: several are called "${made}" (by rule: an English plural; pluralLabel in smithable.content.yml says otherwise)`,
+    ];
   });
 }
 
