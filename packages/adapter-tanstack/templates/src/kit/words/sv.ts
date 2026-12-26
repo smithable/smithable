@@ -224,6 +224,73 @@ export const w = {
     why: "orsak",
     withheld: "rollen gavs inte",
   },
+  paymentNotes: {
+    "paid after the hold":
+      "Betalningen kom för sent. Kontrollera om pengarna behöver betalas tillbaka.",
+    "amount differs":
+      "Beloppet eller valutan stämde inte. Kontrollera om pengarna behöver betalas tillbaka.",
+    "the record no longer asks":
+      "Posten kräver inte längre betalning. Kontrollera om pengarna behöver betalas tillbaka.",
+    "the record is gone":
+      "Posten finns inte kvar. Kontrollera om pengarna behöver betalas tillbaka.",
+    "left unfinished":
+      "Betalningen slutfördes inte. Kontrollera med betaltjänsten innan du försöker igen.",
+    "not paid in time": "Tiden gick ut. Starta en ny betalning om det fortfarande behövs.",
+    cancelled: "Betalningen avbröts. Starta en ny betalning vid behov.",
+    declined: "Betalningen nekades. Be betalaren kontakta sin bank.",
+    disputed: "Betalaren har bestridit betalningen. Följ upp ärendet hos betaltjänsten.",
+    "the provider could not be reached": "Det gick inte att nå betaltjänsten. Försök igen senare.",
+    "the fake provider refuses refunds":
+      "Testtjänsten nekade återbetalningen. Kontrollera testinställningarna.",
+    "the payment has no charge to refund":
+      "Det finns ingen debitering att återbetala. Kontrollera betalningen hos betaltjänsten.",
+    "an amount of … cannot be paid in …": (amount: string, currency: string) =>
+      `Kontrollera beloppet. Betaltjänsten kan inte ta emot ${amount} ${currency}.`,
+    "the provider answered …": (code: string) =>
+      `Betaltjänsten svarade med ${code}. Kontrollera betalningen hos betaltjänsten.`,
+  },
+  deliveryReasons: {
+    "it is not an address": "Ange en giltig adress.",
+    "it is not http or https": "Använd en HTTP- eller HTTPS-adress.",
+    "it is not https": "Använd en HTTPS-adress.",
+    "it is the app itself": "Välj en adress utanför den här appen.",
+    "it does not resolve": "Kontrollera stavningen av värdnamnet. Adressen kunde inte hittas.",
+    "it is a private or local network":
+      "Använd en offentlig adress i stället för en privat eller lokal adress.",
+    "the target takes only calls of the outgoing section":
+      "Kontrollera mottagaren. Den tar bara emot anrop från appens regler för utgående anrop.",
+    "the call cannot be read": "Anropet kunde inte läsas. Kontrollera regeln för utgående anrop.",
+    "the entry is not one of those the target may be sent, as it is now or was then":
+      "Mottagaren tar inte emot den här händelsen. Kontrollera vilka händelser som är tillåtna.",
+    "the time from which the target may be sent cannot be read":
+      "Kontrollera mottagarens starttid. Den kunde inte läsas.",
+    "it happened before the time from which the target may be sent":
+      "Händelsen inträffade för tidigt. Kontrollera mottagarens starttid.",
+    "The app's calls for today are used up; tried again in ten minutes.":
+      "Appen har nått dagens gräns för anrop. Den försöker igen om tio minuter.",
+    "The app had started again; tried again in a minute.":
+      "Appen startade om. Den försöker igen om en minut.",
+    "no answer within 10 seconds":
+      "Inget svar inom tio sekunder. Kontrollera att tjänsten är tillgänglig.",
+    "The result was not recorded: …": (reason: string) =>
+      `Kontrollera leveransen innan du försöker igen. Resultatet kunde inte sparas. ${reason}`,
+    "Not sent: ….": (reason: string) => `Skickades inte. ${reason}`,
+    "The hosted service does not let the app call …: connect its address on the project's Connections page.":
+      (target: string) => `Anslut adressen för ${target} på projektets sida för anslutningar.`,
+    "a browser's push address was refused: …": (reason: string) =>
+      `Webbläsarens aviseringsadress nekades. ${reason}`,
+    "the push service answered …": (code: string) =>
+      `Aviseringstjänsten svarade med ${code}. Kontrollera tjänsten.`,
+    "the egress proxy refused it (…)": (code: string) =>
+      `Nätverket stoppade leveransen (${code}). Kontrollera vilka mottagare som är tillåtna.`,
+    "The address of … is refused: ….": (target: string, reason: string) =>
+      `Adressen för ${target} nekades. ${reason}`,
+    "… answered ….": (target: string, code: string) => `Kontrollera ${target}. Svaret var ${code}.`,
+    "… is on a private or local network (…)": (host: string, address: string) =>
+      `Använd en offentlig adress. ${host} finns i ett privat nätverk (${address}).`,
+    "Proxy response (…)": (code: string) =>
+      `Nätverket svarade med ${code}. Kontrollera anslutningen.`,
+  },
   detailSaid: {
     because: { "the list of administrators": "listan över administratörer" },
     error: {
@@ -775,8 +842,8 @@ export const w = {
   noticeSound: "Ett ljud vid varje notis",
   smsNotWhole: "Numret är inte i internationell form: + och landskoden, sedan numret.",
   smsNoProvider: (name: string) =>
-    `SMS_PROVIDER anger ${name}, som appen inte kan skicka via (46elks).`,
-  smsNoSettings: "SMS_KEY, SMS_SECRET och SMS_FROM behövs bredvid SMS_PROVIDER.",
+    `Be den som driver appen att välja en sms-tjänst som stöds. Appen kan inte använda ${name}.`,
+  smsNoSettings: "Be den som driver appen att slutföra inställningarna för sms.",
   smsRefused: (status: number) => `Sms-leverantören svarade ${status}.`,
   smsTurnedOff: "Avslaget innan det skickades.",
   smsOverLimit: "Över dagens gräns för sms: Skicka igen fungerar i morgon.",

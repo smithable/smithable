@@ -23,62 +23,6 @@ type Texts = Record<string, string[]>;
 
 /** Known, each group to be mended by a change of its own, which takes its lines away here. */
 const LEFTOVERS: Record<string, Texts> = {
-  "a payment's note, shown to the staff as it is stored": {
-    "src/kit/payments.server.ts": [
-      "paid after the hold",
-      "amount differs",
-      "the record no longer asks",
-      "the record is gone",
-      "left unfinished",
-      "not paid in time",
-      "declined",
-      "disputed",
-      "the provider could not be reached",
-      // Why a refund was refused.
-      "the fake provider refuses refunds",
-    ],
-    "src/kit/payments-providers.server.ts": [
-      "not paid in time",
-      "declined",
-      "an amount of … cannot be paid in …",
-      "the payment has no charge to refund",
-      "the provider answered …",
-    ],
-    "src/generated/payments.server.ts": [
-      "amount differs",
-      "the record no longer asks",
-      "the record is gone",
-    ],
-    "src/generated/payments.ts": ["declined"],
-  },
-  "why a call or a push was not made, in Activity": {
-    "src/kit/outgoing.server.ts": [
-      "it is not an address",
-      "it is not http or https",
-      "it is the app itself",
-      "it does not resolve",
-      "it is a private or local network",
-      "The result was not recorded: …",
-      "Not sent: ….",
-      "The hosted service does not let the app call …: connect its address on the project's Connections page.",
-      "The app's calls for today are used up; tried again in ten minutes.",
-      "The app had started again; tried again in a minute.",
-    ],
-    "src/kit/outgoing.ts": [
-      "the target takes only calls of the outgoing section",
-      "the call cannot be read",
-      "the entry is not one of those the target may be sent, as it is now or was then",
-      "the time from which the target may be sent cannot be read",
-      "it happened before the time from which the target may be sent",
-    ],
-    "src/kit/push.server.ts": [
-      "it is not https",
-      "it is not an address",
-      "a browser's push address was refused: …",
-      "the push service answered …",
-      "the egress proxy refused it (…)",
-    ],
-  },
   "a sign-in that fails, in the sign-in library's words": {
     "src/routes/sign-in.tsx": ["if (error) throw new Error(error.message);"],
     "src/kit/SignIn.tsx": [
@@ -191,16 +135,6 @@ const UNDECIDED: Kept[] = [
     why: "Ask's answer to a visitor where no model is set up",
     in: /^src\/generated\/ask\.server\.ts$/,
     says: /^The app answers questions it can read by itself/,
-  },
-  {
-    why: "why a call was not made, in Activity, beside the leftovers above",
-    in: /^src\/kit\/outgoing\.server\.ts$/,
-    says: /^The address of … is refused|^… answered ….$/,
-  },
-  {
-    why: "the same, where the connection itself fails",
-    in: /^src\/kit\/call\.server\.ts$/,
-    says: /^it does not resolve$|^no answer within|is on a private or local network/,
   },
   {
     why: "an event in Activity with no words in any language",
@@ -528,4 +462,63 @@ test("the generated refusals use the app’s words and leave field identifiers o
   expect(server("loan")).toContain('w.ownerForTimer("lender")');
   expect(server("bench")).toContain("ids.length > 100) throw new BadInput(w.relatedLimit(100))");
   expect(server("user-choices")).toContain("throw new BadInput(w.twoLetters)");
+});
+
+test("every payment note and delivery reason has words at display time in both languages", async () => {
+  const format: string = "../templates/src/kit/format.ts";
+  const { paymentNote, deliveryReason, detailTexts } = await import(format);
+  const translations: string[][] = [];
+  for (const language of ["en", "sv"]) {
+    const file = `../templates/src/kit/words/${language}.ts`;
+    const { w } = await import(file);
+    const lines: string[] = [];
+    for (const [words, display] of [
+      [w.paymentNotes, paymentNote],
+      [w.deliveryReasons, deliveryReason],
+    ]) {
+      for (const key of Object.keys(words)) {
+        const stored = key.replaceAll("…", "403");
+        const line = display(stored, words);
+        expect(line, key).not.toBe(stored);
+        expect(line, key).toMatch(/[.!?]/);
+        if (key.includes("…")) expect(line).toContain("403");
+        lines.push(line);
+      }
+      for (const other of ["external message", "constructor", "__proto__"])
+        expect(display(other, words)).toBe(other);
+    }
+    translations.push(lines);
+    const reasons = w.deliveryReasons;
+    const push = deliveryReason(
+      "a browser's push address was refused: it is not https; the push service answered 503",
+      reasons,
+    );
+    expect(push).toContain(reasons["it is not https"]);
+    expect(push).toContain(reasons["the push service answered …"]("503"));
+    expect(deliveryReason("Not sent: the call cannot be read.", reasons)).toContain(
+      reasons["the call cannot be read"],
+    );
+    expect(
+      deliveryReason("The address of Store is refused: it does not resolve.", reasons),
+    ).toContain(reasons["it does not resolve"]);
+    expect(paymentNote("an amount of 2.45 cannot be paid in SEK", w.paymentNotes)).toContain(
+      "2.45 SEK",
+    );
+    expect(w.smsNoSettings).not.toContain("SMS_");
+  }
+  expect(detailTexts({ error: "constructor", note: "raw reason" }, String)).toEqual({
+    error: "constructor",
+    note: "raw reason",
+  });
+  expect(translations[0]?.every((line, i) => line !== translations[1]?.[i])).toBe(true);
+  expect(
+    detailTexts(
+      { note: "declined", error: "the push service answered 503", title: "declined" },
+      String,
+    ),
+  ).toEqual({
+    note: paymentNote("declined"),
+    error: deliveryReason("the push service answered 503"),
+    title: "declined",
+  });
 });
