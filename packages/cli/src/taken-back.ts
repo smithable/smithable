@@ -81,23 +81,36 @@ export function named(files: { tag: string; sql: string }[], back: string[]): st
 }
 
 /**
- * Writes the line into the migrations an undo just wrote (those from `known` on). Only when they
- * bring back the very shape from before the change, and no other migration stands between: any other
- * undo's migrations are run.
+ * The first line of an undo's last migration, which leaves the tables as `after`: the journal had
+ * `known` before the undo, and `made` are the undo's own before this one. Only when that is the very shape from before the change, and no other
+ * migration stands between: any other undo's migrations are run, and it is empty.
  */
+export function takesBackLine(
+  dir: string,
+  known: number,
+  back: string[] | undefined,
+  after: unknown,
+  made: string[] = [],
+): string {
+  if (!back?.length) return "";
+  const written = projectMigrations(dir).slice(0, known);
+  const tags = named(written, back);
+  const first = written.findIndex((f) => f.tag === tags?.[0]);
+  if (!tags || first < 1) return "";
+  const before = tablesAt(dir, first - 1);
+  if (!before || inOrder(before) !== inOrder(after)) return "";
+  return `-- Takes back ${[...tags, ...made].join(", ")}\n`;
+}
+
+/** Writes that line where drizzle-kit's command line made the undo's migrations (from `known` on). */
 export function sayTakenBack(dir: string, known: number, back: string[] | undefined): void {
   if (!back?.length) return;
   const files = projectMigrations(dir);
   const made = files.slice(known);
-  const undo = made.at(-1);
-  const tags = named(files.slice(0, known), back);
-  const first = files.findIndex((f) => f.tag === tags?.[0]);
-  if (!undo || !tags || first < 1) return;
-  const [before, after] = [tablesAt(dir, first - 1), tablesAt(dir, files.length - 1)];
-  if (!before || inOrder(before) !== inOrder(after)) return;
-  const all = [...tags, ...made.slice(0, -1).map((f) => f.tag)];
-  writeTreeFile(
-    join(dir, "drizzle", `${undo.tag}.sql`),
-    `-- Takes back ${all.join(", ")}\n${undo.sql}`,
-  );
+  const undo = made.pop();
+  if (!undo) return;
+  const after = tablesAt(dir, files.length - 1);
+  const tags = made.map((f) => f.tag);
+  const line = takesBackLine(dir, known, back, after, tags);
+  if (line) writeTreeFile(join(dir, "drizzle", `${undo.tag}.sql`), line + undo.sql);
 }
