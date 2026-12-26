@@ -94,11 +94,23 @@ test("Smith's failed request says in the owner's words what to ask instead", () 
   );
   expect(key).toContain("The “Hero” section has no “paragraph” text.");
   expect(key).not.toMatch(/setText|smithable|Unknown key/);
-  // With a second problem beside it the message stays whole, so neither is hidden.
+  // With a second problem beside it both are said, so neither is hidden.
   const two =
     'No model found a change that applies. setText: setText would make smithable.content.yml invalid. Unknown key "paragraph" in "hero". "title" is missing.';
-  expect(plainFailure(two)).toBe(two);
-  // A reason not known here is left as it is.
+  expect(plainFailure(two)).toBe(
+    'I could not make that change, so nothing was changed. Unknown key "paragraph" in "hero". "title" is missing.',
+  );
+  // A reason not known here is said as it is, without the operation's and the file's name.
+  const other = plainFailure(
+    'No model found a change that applies. addField: addField would make smithable.yml invalid. Unknown type "strng".\nUse one of the types.',
+  );
+  expect(other).toBe(
+    'I could not make that change, so nothing was changed. Unknown type "strng".\nUse one of the types.',
+  );
+  expect(plainFailure("No model found a change that applies. Customer: two are the same.")).toBe(
+    "I could not make that change, so nothing was changed. Customer: two are the same.",
+  );
+  // Another message is left as it is.
   expect(plainFailure("No model answered.")).toBe("No model answered.");
 });
 
