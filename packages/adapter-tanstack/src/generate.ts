@@ -258,7 +258,7 @@ export function generateApp(spec: SpecIR, given: GenerateOptions): GeneratedFile
     if (file.zone === "generated" && /\.tsx?$/.test(file.path))
       file.content = dropUnusedImports(file.content);
   if (content?.languages?.length) translatedApp(files, ctx);
-  if (hasOutbox(ir)) outboxStart(files);
+  files.push(clocksModule(files));
   if (files.some((f) => f.path === "src/lib/auth.ts")) personTime(files);
   if (files.some((f) => f.path === "src/lib/auth.ts") && ir.models.some((m) => m.window))
     seesAll(files);
@@ -397,20 +397,27 @@ ${signsIn ? "" : 'import { auth } from "#/lib/auth";\n'}import { traced } from "
     start.content = edit(start.path, start.content, from, to);
 }
 
+/** The modules that start a clock of their own when they are loaded. */
+const CLOCKS = [
+  "src/generated/hooks.ts",
+  "src/generated/timers.server.ts",
+  "src/kit/audit.server.ts",
+  "src/kit/outgoing.server.ts",
+  "src/kit/payments.server.ts",
+  "src/kit/receipts.server.ts",
+];
+
 /**
- * The outbox starts with its module, which only a page that sends would load. The host asks for the
- * app's health by itself, so what was queued before a restart goes out without a visitor.
+ * Every clock the app has, in one module: /health loads it and the server asks for /health when it
+ * starts, so timers run and what was queued before a restart goes out without a visitor.
  */
-function outboxStart(files: { path: string; content: string }[]): void {
-  const health = files.find((f) => f.path === "src/routes/health.ts");
-  if (!health) return;
-  health.content = health.content
-    .split('import { db } from "#/db";\n')
-    .join('import { db } from "#/db";\nimport { log } from "#/kit/log.server";\n')
-    .split("        return Response.json")
-    .join(`        // Starts the outbox after a restart; whether it could is not the app's health.
-        import("#/kit/outgoing.server").catch((error) => log.error("The outbox did not start", { error }));
-        return Response.json`);
+function clocksModule(files: GeneratedFile[]): GeneratedFile {
+  const own = CLOCKS.filter((path) => files.some((f) => f.path === path));
+  return generated(
+    "src/generated/clocks.server.ts",
+    `${HEADER}// Each of these starts its own clock when it is loaded; src/routes/health.ts loads them all.
+${own.map((path) => `import "#/${path.slice("src/".length).replace(/\.ts$/, "")}";\n`).join("")}`,
+  );
 }
 
 /**

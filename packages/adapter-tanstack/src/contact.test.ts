@@ -281,8 +281,10 @@ test("an app whose contact form keeps its message has the outbox: two tables mor
   const schema = of(kept, "src/db/schema.ts");
   expect(schema.match(tables)).toHaveLength(2);
   expect(schema.replace(tables, "")).toBe(of(without, "src/db/schema.ts"));
-  expect(of(kept, "src/routes/health.ts")).toContain('import("#/kit/outgoing.server")');
-  expect(of(without, "src/routes/health.ts")).not.toContain("outgoing");
+  const clocks = "src/generated/clocks.server.ts";
+  expect(of(kept, "src/routes/health.ts")).toContain('import("#/generated/clocks.server")');
+  expect(of(kept, clocks)).toContain('import "#/kit/outgoing.server";');
+  expect(of(without, clocks)).not.toContain("outgoing");
   expect(of(kept, "src/kit/outgoing.server.ts")).not.toBe("");
   // Telling from custom code needs the outgoing section's own targets.
   expect(of(kept, "src/kit/tell.server.ts")).toBe("");
@@ -291,5 +293,5 @@ test("an app whose contact form keeps its message has the outbox: two tables mor
   const only = app("{ keep: Enquiry }");
   expect(of(only, "src/kit/outgoing.server.ts")).toBe("");
   expect(of(only, "src/db/schema.ts")).not.toContain("outgoingMail");
-  expect(of(only, "src/routes/health.ts")).not.toContain("outgoing");
+  expect(of(only, clocks)).not.toContain("outgoing");
 });
