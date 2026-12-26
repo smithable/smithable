@@ -132,15 +132,17 @@ export function timersModule(ir: SpecIR, t: Texts): string {
       (o) => "timer" in o.when && o.when.timer === timer.name && o.list,
     );
     if (lists.length) use("./outgoing.server", "listMail");
-    // All of a clock's list mails in one transaction: a run tried again never queues one twice.
+    // All of a clock's list mails in one transaction, the claim first: a run tried again, or left by a
+    // process that stopped right after it, never queues one twice (T5794).
     const listRuns = lists.length
       ? `${lists.map((o) => listRun(o, timer.name, ir, t, use, drizzle)).join("")}
-      db.transaction((tx) => {${lists
-        .map(
-          (o) => `
+      db.transaction((tx) => {
+        owned(tx);${lists
+          .map(
+            (o) => `
         listMail(tx, ${JSON.stringify(o.name)}, ${listName(o)}, due.slice(0, 10));`,
-        )
-        .join("")}
+          )
+          .join("")}
       });`
       : "";
     const forRecord = model ? recordRun(timer, model, run, told, t, use) : "";
@@ -241,7 +243,7 @@ ${forRecord}`;
 const ${camel(timer.name)}Timer: ClockTimer = {
   clock: ${JSON.stringify(clock)},
   async run(due) {
-    await attempt({ timer: ${JSON.stringify(timer.name)}, record: 0, due }, undefined, async () => {${listRuns}
+    await attempt({ timer: ${JSON.stringify(timer.name)}, record: 0, due }, undefined, async (${lists.length ? "owned" : ""}) => {${listRuns}
       return "done";
     });
   },
@@ -257,7 +259,7 @@ const ${camel(timer.name)}Timer: ClockTimer = {
 const ${camel(timer.name)}Timer: ClockTimer = {
   clock: ${JSON.stringify(clock)},
   async run(due) {
-    await attempt({ timer: ${JSON.stringify(timer.name)}, record: 0, due }, undefined, async () => {
+    await attempt({ timer: ${JSON.stringify(timer.name)}, record: 0, due }, undefined, async (${lists.length ? "owned" : ""}) => {
       await ${names_.run}(as(${JSON.stringify(timer.name)}), {});${listRuns}
       return "done";
     });
