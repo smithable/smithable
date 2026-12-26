@@ -16,18 +16,33 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { validateSpec } from "@smithable/core";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { conversionFills, conversions, requiredFills } from "./convert-fields.js";
 import { databasePath, snapshotDatabase } from "./database.js";
 import { runTools } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
-import { migrationsOf } from "./taken-back.js";
+import { migrationsOf, sayTakenBack } from "./taken-back.js";
 import { captureIo } from "./test-io.js";
 import { undoChange, undoLatest } from "./undo.js";
 import { specAt } from "./undo-forward.js";
 
+/** What a test does as soon as the journal lists a new migration. */
+let listed: (() => void) | undefined;
+vi.mock(import("./tool-steps.js"), async (original) => {
+  const steps = await original();
+  return {
+    ...steps,
+    createMigration: async (...args) => {
+      const made = await steps.createMigration(...args);
+      listed?.();
+      return made;
+    },
+  };
+});
+
 const roots: string[] = [];
 afterEach(() => {
+  listed = undefined;
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
@@ -640,6 +655,33 @@ test("an earlier rename undone after another change is a rename back, and asks n
   const io = captureIo();
   expect(await undoChange(dir, io, sha, { check: true }), io.stderr).toBe(0);
   expect(io.stdout).toBe('Safe to undo "renameField".\n');
+});
+
+test("the app's own start as soon as an undo's migration is listed leaves the undo whole (T5786)", async () => {
+  const dir = await project();
+  await change(dir, { name: "string!" }, removed);
+  let started: string | undefined;
+  listed = () => {
+    started = publish(dir, "data");
+  };
+  const io = captureIo();
+  expect(await undoLatest(dir, io), io.stderr).toBe(0);
+  expect(started).toBe("");
+  listed = undefined;
+  // The line is the same where drizzle-kit's command line made the file, and it comes after.
+  const back = git(dir, ["rev-parse", "HEAD^"]).out;
+  const file = readdirSync(join(dir, "drizzle")).find((f) => f.startsWith("0002_undo")) ?? "";
+  const whole = readFileSync(join(dir, "drizzle", file), "utf8");
+  expect(whole).toMatch(/^-- Takes back 0001_removeField\n/);
+  write(dir, { [`drizzle/${file}`]: whole.slice(whole.indexOf("\n") + 1) });
+  sayTakenBack(dir, 2, migrationsOf(dir, back));
+  expect(readFileSync(join(dir, "drizzle", file), "utf8")).toBe(whole);
+  // The next start and the next change find the list as the files say it.
+  expect(publish(dir, "data")).toBe("");
+  await note(dir, START);
+  expect(sql(databasePath(dir), "SELECT * FROM dishes")).toEqual([
+    { id: 1, name: "Soup", allergens: "fish", note: null },
+  ]);
 });
 
 test("an undo whose migration fails leaves the files, the history and the database as they were", async () => {

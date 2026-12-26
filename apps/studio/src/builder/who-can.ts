@@ -5,13 +5,16 @@ import {
   type ActionIR,
   type AuthIR,
   actionAccess,
+  article,
   GRANT_KEYS,
   type GrantKey,
   type GrantNames,
   humanize,
   type PageIR,
+  type PersonalField,
   patternInfo,
   plural,
+  publicPersonal,
   type RoleGrants,
   type SpecIR,
   type StandardActionIR,
@@ -124,18 +127,8 @@ export type GridWarning =
   | { kind: "write-all-without-read-all"; role: string; key: "write" | "delete" }
   | { kind: "role-opens-nothing"; role: string }
   | { kind: "open-sign-up-reads-all"; role: string }
-  | { kind: "public-personal-data"; model: string; fields: string[] }
+  | { kind: "public-personal-data"; model: string; fields: PersonalField[] }
   | { kind: "public-page-closed-records"; page: string; models: string[] };
-
-/** The same personal data the validator keeps from anyone on the internet. */
-const personalFields = (ir: SpecIR, model: string) =>
-  (ir.models.find((m) => m.name === model)?.fields ?? [])
-    .filter(
-      (f) =>
-        (f.type.kind === "scalar" && (f.type.name === "email" || f.type.name === "phone")) ||
-        (f.type.kind === "relation" && f.type.model === USER_MODEL),
-    )
-    .map((f) => f.name);
 
 /**
  * The warnings the grid shows beside its cells (the validator's write-without-read,
@@ -183,9 +176,10 @@ export function gridWarnings(ir: SpecIR, auth: AuthIR): GridWarning[] {
     auth.roles.some((r) => r.name === auth.defaultRole)
   )
     warnings.push({ kind: "open-sign-up-reads-all", role: auth.defaultRole });
-  for (const model of auth.public.read) {
-    const fields = personalFields(ir, model);
-    if (fields.length) warnings.push({ kind: "public-personal-data", model, fields });
+  for (const name of auth.public.read) {
+    const model = ir.models.find((m) => m.name === name);
+    const fields = model ? publicPersonal(model, ir.models) : [];
+    if (fields.length) warnings.push({ kind: "public-personal-data", model: name, fields });
   }
   for (const id of auth.public.pages) {
     const page = ir.pages.find((p) => p.id === id);
@@ -212,11 +206,18 @@ export function warningText(w: GridWarning): string {
     case "open-sign-up-reads-all":
       return `Anyone may sign up as ${roleWords(w.role)} and see every record: choose who may sign up, the email domains, or that everyone sees only their own records.`;
     case "public-personal-data":
-      return `Anyone on the internet can read ${listed(w.fields.map((f) => humanize(f).toLowerCase()))}.`;
+      return `Anyone on the internet can read ${listed(w.fields.map(personalWords))}.`;
     case "public-page-closed-records":
       return `Anyone may open this page but not read ${kinds(w.models, "or")}, so it shows them none.`;
   }
 }
+
+/** "email", or for a value a formula takes from another record "last signup (a signup's email)". */
+const personalWords = ({ field, from }: PersonalField) => {
+  const words = (name: string) => humanize(name).toLowerCase();
+  const taken = from.map((f) => `${article(words(f.model))}'s ${words(f.field)}`);
+  return taken.length ? `${words(field)} (${listed(taken)})` : words(field);
+};
 
 /** Names as a list in words: "customers, orders and invoices". */
 const listed = (names: string[], and = "and") =>

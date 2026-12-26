@@ -205,6 +205,93 @@ public: { pages: [customer], read: [Customers], write: [Note] }
     ]);
   });
 
+  describe("a formula that takes an address from another record", () => {
+    const event = (formula: string, more = "") => `smithable: 0.1
+app: { name: X }
+models:
+  Event:
+    fields:
+      name: string!
+      signups: Signup[]
+      shown: { type: string, formula: '${formula}' }
+${more}  Signup:
+    fields:
+      event: Event!
+      email: email!
+      label: { type: string, formula: 'CONCAT("Mail ", email)' }
+pages:
+  events: { crud: Event }
+`;
+    const count = (formula: string) =>
+      event(formula).replace("type: string, formula: 'COUNT", "type: int, formula: 'COUNT");
+    const auth = (access: string) =>
+      `smithableAuth: 0.1
+signIn: { providers: [google] }
+defaultAccess: private
+roles: { admin: all, member: { pages: all, read: [Event] }, desk: { pages: all, read: all } }
+defaultRole: member
+admins: [owner@studio.ax]
+${access}`;
+    const said = (access: string, spec: string) => {
+      const { diagnostics, auth: read } = load(spec, auth(access));
+      expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+      return read.diagnostics
+        .filter((d) => d.code.endsWith("personal-data"))
+        .map((d) => `${d.severity} ${d.code}: ${d.message}`);
+    };
+    const OPEN = "public: { pages: [events], read: [Event] }\n";
+
+    test("to visitors: named with the field it comes from", () => {
+      expect(said(OPEN, event("LAST(signups.email)"))).toEqual([
+        "warning public-personal-data: Anyone on the internet can read Event, including personal data in shown (from Signup.email).",
+      ]);
+      expect(said(OPEN, count("COUNT(signups)"))).toEqual([]);
+    });
+
+    test.each([
+      '"First: " & FIRST(signups.email)',
+      'IF(COUNT(signups) > 0, LAST(signups.email), "")',
+      'CONCAT("By ", LAST(signups.email))',
+      "LAST(signups.label)",
+    ])("it is followed through %s", (formula) => {
+      expect(said(OPEN, event(formula))).toHaveLength(1);
+    });
+
+    test("a comparison with it shows nothing of it", () => {
+      expect(
+        said(OPEN, event('IF(LAST(signups.email) = "a@studio.ax", "Ours", "Theirs")')),
+      ).toEqual([]);
+    });
+
+    test("through a computed field of the same record, and both are named", () => {
+      const twice = event(
+        "LAST(signups.email)",
+        "      line: { type: string, formula: 'name & shown' }\n",
+      );
+      expect(said(OPEN, twice)[0]).toContain(
+        "shown (from Signup.email), line (from Signup.email).",
+      );
+    });
+
+    test("to a role that may not read the other record, and to no other", () => {
+      expect(said("", event("LAST(signups.email)"))).toEqual([
+        "warning computed-personal-data: Event.shown shows Signup.email to everyone who may read an Event, also to member, who may not read every Signup.",
+      ]);
+      expect(said("", count("COUNT(signups)"))).toEqual([]);
+      // Whoever may read an event reads its signups when they are owned through it.
+      const owned = event("LAST(signups.email)", "      host: User!\n")
+        .replace("  Event:\n", "  Event:\n    ownedBy: host\n")
+        .replace("  Signup:\n", "  Signup:\n    ownedBy: event\n");
+      expect(said("", owned)).toEqual([]);
+    });
+
+    test("to who holds a key", () => {
+      expect(said("api: { models: [Event] }\n", event("LAST(signups.email)"))).toContain(
+        "warning api-personal-data: Anyone holding a key with a role that may read Event reads shown (from Signup.email).",
+      );
+    });
+  });
+
   test("closed sign-up needs a users page, and a users page needs sign-in", () => {
     const team = `${SPEC}  team: { users: manage }\n`;
     const closed =

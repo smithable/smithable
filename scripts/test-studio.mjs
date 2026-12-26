@@ -2733,6 +2733,20 @@ try {
         .first()
         .getByText(/^Change applied\. /)
         .waitFor({ timeout: 30000 * P });
+      // Without Code mode the same is said to an owner (T5762); then the mode and the windows as before.
+      const settings = await toolbarAction(page, "All settings");
+      const wasOpen = (await settings.getAttribute("aria-pressed")) === "true";
+      await openSettings(page);
+      await page.locator("[data-part=code-mode]").uncheck();
+      if (!wasOpen) await (await toolbarAction(page, "All settings")).click();
+      await verified
+        .getByText(/^Saved\. Your records were kept\. /)
+        .waitFor({ timeout: 10000 * P });
+      await verified
+        .getByText("Not checked: whether the app's own tests pass.", { exact: true })
+        .waitFor({ timeout: 10000 * P });
+      await codeModeOn();
+      if (!wasOpen) await (await toolbarAction(page, "All settings")).click();
       // Opened, it says what changed in words.
       await trace.getByRole("button", { name: /^(?:#\d+ )?Customers: added a mobile/ }).click();
       await trace

@@ -11022,9 +11022,9 @@ function ownEdits(dir) {
   commitIn(dir, ["-q", "-m", "test: the developer's own edits"], { check: false });
 }
 
-// The project folder for every command but new, which takes it as its argument and refuses
-// options it does not know (#1344).
-const dirOption = (args, dir) => (args[0] === "new" ? [] : ["--dir", dir]);
+// The project folder for every command but new, which takes it as its argument, and clarify, which
+// asks about an app not made yet: a command refuses an option that is not its own (#1344, T5754).
+const dirOption = (args, dir) => (["new", "clarify"].includes(args[0]) ? [] : ["--dir", dir]);
 
 /** Runs the CLI without blocking, so a stand-in model in this process can answer it. */
 function smithableAsync(dir, env, ...args) {

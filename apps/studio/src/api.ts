@@ -429,7 +429,7 @@ export const waking = {
 };
 
 /** No answer, or one that is no answer of Studio's: the browser's and a proxy's own words are no help. */
-const LOST = "Studio could not be reached. Check your connection and try again.";
+export const LOST = "Studio could not be reached. Check your connection and try again.";
 /** Studio answered that it failed, and not why. */
 const NOT_SAID = "Studio could not answer this. Reload Studio and try again.";
 const LOST_CHANGE =
