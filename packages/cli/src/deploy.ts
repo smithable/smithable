@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { channelsOf, validateAuth } from "@smithable/core";
+import { channelsOf, type SpecIR, validateAuth } from "@smithable/core";
 import { appName } from "./build.js";
 import type { Io } from "./io.js";
 import {
@@ -15,8 +15,8 @@ import { childOptions } from "./secrets.js";
 import { security } from "./security.js";
 import { specOf } from "./spec-of.js";
 
-/** Sign-in provider keys and mail settings passed to the app from the environment when set; never stored. */
-const PROVIDER_KEYS = [
+/** Settings of every app, passed to it from the environment when set; never stored. */
+const APP_KEYS = [
   "GOOGLE_CLIENT_ID",
   "GOOGLE_CLIENT_SECRET",
   "FACEBOOK_CLIENT_ID",
@@ -40,8 +40,14 @@ const PROVIDER_KEYS = [
   // Payments (payments.md §3.5): the provider's keys, and how long a place waits for its payment.
   "PAYMENTS_SECRET_KEY",
   "PAYMENTS_WEBHOOK_SECRET",
-  "PAYMENTS_PUBLIC_KEY",
   "PAYMENTS_HOLD_MINUTES",
+  // Ask (docs/ai.md): the model it uses, and who runs it and where, as its notice tells people.
+  "ASSISTANT_URL",
+  "ASSISTANT_KEY",
+  "ASSISTANT_MODEL",
+  "ASSISTANT_PROVIDER",
+  "ASSISTANT_REGION",
+  "ASSISTANT_EU",
 ];
 
 /**
@@ -84,7 +90,11 @@ export async function deploy(
   }
   const mail = mailWarning(dir, process.env);
   if (mail) io.err(`${mail}\n`);
-  for (const warning of targetWarnings(dir, process.env)) io.err(`${warning}\n`);
+  for (const warning of [
+    ...targetWarnings(dir, process.env),
+    ...incomingWarnings(dir, process.env),
+  ])
+    io.err(`${warning}\n`);
   // A remote Docker host is used over SSH by Docker itself.
   // The secret goes to `docker run -e NAME` through the environment, not on its command line.
   const env = {
@@ -150,10 +160,7 @@ export async function deploy(
     "BETTER_AUTH_SECRET",
     "-e",
     "BETTER_AUTH_URL",
-    ...[...PROVIDER_KEYS, ...targetKeys(dir)]
-      .filter((k) => process.env[k])
-      .flatMap((k) => ["-e", k]),
-    ...targetLimits(dir, process.env).flatMap((k) => ["-e", k]),
+    ...passedSettings(dir, process.env).flatMap((k) => ["-e", k]),
     name,
   ]);
   if (started.status !== 0) return putBack(`${started.stderr}\nThe container did not start.`);
@@ -207,8 +214,22 @@ function restoreBeforeMigration(
   return result.status === 0 && result.stdout.trim() === "restored";
 }
 
-/** compose.yaml for `docker compose up -d`, with its secrets in .env (never committed). */
+/**
+ * Whether an env file says what `name` is: a value, or the name alone, which Compose takes from
+ * the shell. A name with nothing after its sign says nothing; a # there is a value to Compose.
+ */
+const says = (text: string, name: string) =>
+  new RegExp(`^[ \\t]*(?:export[ \\t]+)?${name}[ \\t]*(?:\\r?$|[=:][ \\t]*(?!""|'')\\S)`, "m").test(
+    text,
+  );
+
+/**
+ * compose.yaml for `docker compose up -d`, with its secrets in .env (never committed). An .env
+ * that is there keeps every line it has; the two settings the app does not start without are
+ * added when it lacks them. Their values are never printed.
+ */
 function compose(dir: string, io: Io, name: string, port: number): number {
+  const address = `http://localhost:${port}`;
   writeFileSync(
     join(dir, "compose.yaml"),
     `# Runs ${name} with Docker Compose: docker compose up -d
@@ -228,14 +249,29 @@ volumes:
 `,
   );
   const envPath = join(dir, ".env");
-  if (!existsSync(envPath))
+  const heading = "# Secrets for compose.yaml; not committed (.gitignore).\n";
+  let kept = "";
+  if (existsSync(envPath)) {
+    const text = readFileSync(envPath, "utf8");
+    const missing = ["BETTER_AUTH_SECRET", "BETTER_AUTH_URL"].filter((name) => !says(text, name));
+    if (missing.length)
+      appendFileSync(
+        envPath,
+        `${text && !text.endsWith("\n") ? "\n" : ""}${heading}${missing
+          .map((name) => `${name}=${name === "BETTER_AUTH_URL" ? address : authSecret(dir)}\n`)
+          .join("")}`,
+      );
+    kept = missing.length
+      ? ` (added there: ${missing.join(" and ")}; its other lines are as they were)`
+      : " (which has them already and is as it was)";
+  } else
     writeFileSync(
       envPath,
-      `# Secrets for compose.yaml; not committed (.gitignore).\nBETTER_AUTH_SECRET=${authSecret(dir)}\nBETTER_AUTH_URL=http://localhost:${port}\n# Mail (see README): SMTP_URL=smtp://user:password@host:587 and MAIL_FROM=\n`,
+      `${heading}BETTER_AUTH_SECRET=${authSecret(dir)}\nBETTER_AUTH_URL=${address}\n# Mail (see README): SMTP_URL=smtp://user:password@host:587 and MAIL_FROM=\n`,
       { mode: 0o600 },
     );
   io.out(
-    `Wrote compose.yaml, with its secrets in .env. Set BETTER_AUTH_URL there to the app's public address, then:\n\n  docker compose up -d\n`,
+    `Wrote compose.yaml, with its secrets in .env${kept}. Set BETTER_AUTH_URL there to the app's public address, then:\n\n  docker compose up -d\n`,
   );
   return 0;
 }
@@ -250,16 +286,48 @@ export function mailWarning(dir: string, env: NodeJS.ProcessEnv): string | undef
   return "Warning: email sign-in needs mail settings (SMTP_URL, or SMTP_HOST and the others): without them no sign-in code reaches anyone.";
 }
 
-/** The outgoing targets smithable.yml names (integrations.md §4.1), e.g. statusFeed. */
-function targets(dir: string): string[] {
+/** The app smithable.yml describes; undefined without the file, or when it has errors. */
+function appSpec(dir: string): SpecIR | undefined {
   const path = join(dir, "smithable.yml");
-  if (!existsSync(path)) return [];
+  if (!existsSync(path)) return undefined;
   const authPath = join(dir, "smithable.auth.yml");
-  const ir = specOf({
+  return specOf({
     spec: readFileSync(path, "utf8"),
     auth: existsSync(authPath) ? readFileSync(authPath, "utf8") : undefined,
   });
-  return [...new Set((ir?.outgoing ?? []).filter((o) => !channelsOf(o)).map((o) => o.to))];
+}
+
+/** The outgoing targets smithable.yml names (integrations.md §4.1), e.g. statusFeed. */
+const targets = (dir: string): string[] => [
+  ...new Set((appSpec(dir)?.outgoing ?? []).filter((o) => !channelsOf(o)).map((o) => o.to)),
+];
+
+/** The incoming entries smithable.yml names (integrations.md §3), e.g. monitorDown. */
+const entries = (dir: string): string[] => (appSpec(dir)?.incoming ?? []).map((i) => i.name);
+
+/** The settings the container gets from the environment, by name: those set there. */
+export const passedSettings = (dir: string, env: NodeJS.ProcessEnv): string[] => [
+  ...[...APP_KEYS, ...targetKeys(dir), ...entryKeys(dir)].filter((k) => env[k]),
+  ...targetLimits(dir, env),
+];
+
+/** Each entry's settings: INCOMING_<NAME>_SECRET, and a mail entry's INCOMING_<NAME>_ADDRESS. */
+const entryKeys = (dir: string): string[] =>
+  entries(dir).flatMap((e) => [
+    `INCOMING_${e.toUpperCase()}_SECRET`,
+    `INCOMING_${e.toUpperCase()}_ADDRESS`,
+  ]);
+
+/** An entry without its secret refuses every call: said before a release. */
+export function incomingWarnings(dir: string, env: NodeJS.ProcessEnv): string[] {
+  return entries(dir).flatMap((e) => {
+    const secret = `INCOMING_${e.toUpperCase()}_SECRET`;
+    return env[secret]
+      ? []
+      : [
+          `Warning: the incoming entry ${e} has no secret (${secret}): it refuses every call until it is set.`,
+        ];
+  });
 }
 
 /** Each target's settings: OUTGOING_<TARGET>_URL and OUTGOING_<TARGET>_SECRET. */
