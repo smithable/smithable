@@ -1252,8 +1252,9 @@ export function listOrder(ux: UxIR, pageId: string | undefined, model: ModelIR, 
 }
 
 /**
- * A card's second line from its row: a choice by its label, a date after its field's label, a start
- * and an end as a range, else the value as text.
+ * A card's second line from its row: a choice by its label, a date or a number after its field's
+ * label, a start and an end as a range, else the value as text. A whole number is not grouped: it
+ * may be a year.
  */
 function lineCode(
   model: ModelIR,
@@ -1270,6 +1271,13 @@ function lineCode(
     return `${own}?.choices?.find((c) => c.value === ${value})?.label`;
   }
   const type = field.type.kind === "scalar" ? field.type.name : undefined;
+  const labelled = (said: string) =>
+    `${value} == null ? undefined : [${own}?.label, ${said}].filter(Boolean).join(" ")`;
+  if (type === "int" || type === "decimal") {
+    imports.add(n.module, n.ui);
+    if (type === "decimal") imports.add("#/kit/format", "numberText");
+    return labelled(type === "int" ? `String(${value})` : `numberText(${value})`);
+  }
   if (type !== "date" && type !== "datetime")
     return `${value} == null ? undefined : String(${value})`;
   if (end) {
@@ -1279,8 +1287,7 @@ function lineCode(
   }
   imports.add(n.module, n.ui).add("#/kit/format", type === "date" ? "dayText" : "instantText");
   if (type === "datetime") imports.add("#/generated/app", "app");
-  const when = type === "date" ? `dayText(${value})` : `instantText(${value}, app.timeZone)`;
-  return `${value} == null ? undefined : [${own}?.label, ${when}].filter(Boolean).join(" ")`;
+  return labelled(type === "date" ? `dayText(${value})` : `instantText(${value}, app.timeZone)`);
 }
 
 /** Whether the parts read the viewer (a shortcut shown only to those who may open its page). */
