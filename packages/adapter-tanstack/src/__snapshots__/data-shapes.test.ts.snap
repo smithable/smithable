@@ -502,6 +502,7 @@ import { refusal } from "#/kit/log.server";
 import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { askPayment } from "#/kit/payments.server";
+import { describePayment } from "./payments.text.server";
 import { afterChange, afterDelete } from "./hooks";
 import { sessionData } from "./session.server";
 import { type BookingSettable } from "./booking";
@@ -747,7 +748,7 @@ export const bookingData = {
           const priced = made;
           const amount = Math.round(Number(priced.price ?? 0));
           // Nothing to pay only at exactly zero; a negative or unreadable amount is refused there.
-          if (amount !== 0) askPayment(tx, "bookingPayment", made.id, amount, "EUR", String(priced.id));
+          if (amount !== 0) askPayment(tx, "bookingPayment", made.id, amount, "EUR", describePayment.bookingPayment?.(priced, tx) ?? "");
           else made.payHeldAt = tx.update(schema.bookings).set({ payHeldAt: null }).where(eq(schema.bookings.id, made.id)).returning().get().payHeldAt;
         }
         return made;
@@ -5287,7 +5288,7 @@ const NUMBERS: Record<string, AnyColumn> = {  };
 const MONEY: string[] = ["total","netTotal","vatTotal"];
 
 /** Computed number fields \`measure\` adds up from the records themselves. */
-const COMPUTED: string[] = ["total","netTotal","vatTotal"];
+const COMPUTED: string[] = ["total","netTotal","daysOverdue","vatTotal"];
 
 /** The titles of the referenced records \`measureBy\` splits by, to name its groups. */
 function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown, string> {
@@ -5798,7 +5799,7 @@ export const invoiceData = {
         const updated = withOwner(before);
         const checked = invoiceData.checkUpdate(tx, viewer, id, updated, before, what, frees);
         const after = tx.update(schema.invoices).set({ updatedAt: new Date(), ...checked }).where(eq(schema.invoices.id, id)).returning().get();
-        audit(tx, viewer, { action: what, model: "Invoice", record: id, fields: before && changedFields(before, after, Object.keys(updated).filter((k) => !["total", "netTotal", "vatTotal"].includes(k))) });
+        audit(tx, viewer, { action: what, model: "Invoice", record: id, fields: before && changedFields(before, after, Object.keys(updated).filter((k) => !["total", "netTotal", "daysOverdue", "vatTotal"].includes(k))) });
         outgoing(tx, viewer, "Invoice", what, after, before);
         return after;
       });
@@ -6092,6 +6093,7 @@ export type InvoiceRow = typeof schema.invoices.$inferSelect & {
   client?: { id: number; name: string } | null;
   total?: unknown;
   netTotal?: unknown;
+  daysOverdue?: unknown;
   vatTotal?: unknown;
 };
 
@@ -6198,6 +6200,14 @@ export const invoiceUi: RecordUi<InvoiceRow> = {
       required: false,
       computed: true,
       get: (row) => row.netTotal,
+    },
+    {
+      name: "daysOverdue",
+      label: "Days overdue",
+      kind: "int",
+      required: false,
+      computed: true,
+      get: (row) => row.daysOverdue,
     },
     {
       name: "vatTotal",
@@ -8151,6 +8161,7 @@ import { refusal } from "#/kit/log.server";
 import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { askPayment } from "#/kit/payments.server";
+import { describePayment } from "./payments.text.server";
 import { afterChange, afterDelete } from "./hooks";
 import { type OrderSettable } from "./order";
 
@@ -8336,7 +8347,7 @@ export const orderData = {
           const priced = made;
           const amount = Math.round(Number(priced.total ?? 0));
           // Nothing to pay only at exactly zero; a negative or unreadable amount is refused there.
-          if (amount !== 0) askPayment(tx, "orderPayment", made.id, amount, "EUR", String(priced.name ?? ""));
+          if (amount !== 0) askPayment(tx, "orderPayment", made.id, amount, "EUR", describePayment.orderPayment?.(priced, tx) ?? "");
           else made.payHeldAt = tx.update(schema.orders).set({ payHeldAt: null }).where(eq(schema.orders.id, made.id)).returning().get().payHeldAt;
         }
         return made;

@@ -26,7 +26,7 @@ import {
 import type { MigrationPlan } from "./generate.js";
 import { looseColumnsHere } from "./loose-columns.js";
 import { REPEATED_MIGRATIONS, repeatedEnd } from "./repeated-migrations.js";
-import { takenBack } from "./taken-back.js";
+import { takenBack, takesBackLine } from "./taken-back.js";
 
 /** Where a step says why it failed. */
 export interface Say {
@@ -218,9 +218,13 @@ export async function createMigration(
       _meta: { schemas: {}, tables: current._meta.tables, columns: current._meta.columns },
       internal: current.internal,
     };
+    // Whole before the journal lists it: the app's server may start at any moment and apply it, and
+    // a file that changes after that is no longer what the database applied (T5786).
+    const known = journal.entries.length;
+    const line = takesBackLine(root, known, migration.takesBack, current.tables);
     writeFileSync(
       join(root, "drizzle", `${tag}.sql`),
-      statements.join("--> statement-breakpoint\n"),
+      line + statements.join("--> statement-breakpoint\n"),
     );
     writeFileSync(join(meta, `${numbered(idx)}_snapshot.json`), JSON.stringify(snapshot, null, 2));
     // Later than the one before even if the clock was put back since: the migrator skips an older one.

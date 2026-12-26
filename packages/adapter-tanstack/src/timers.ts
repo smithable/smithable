@@ -61,7 +61,7 @@ import { timerRuns } from "#/db/schema";
 import { attempt, NotOurs } from "./timers.server";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-const TIMER = "smithable test", EFFECT = "smithable test effect";
+const TIMER = "app test", EFFECT = "app test effect";
 // Each run its own keys, so a second run against the same database starts clean.
 const RUN = \`\${Date.now()}-\${Math.random().toString(36).slice(2)}\`;
 const runOf = (due: string) => ({ timer: TIMER, record: 1, due });
@@ -432,7 +432,7 @@ export async function tick(now = clockNow()): Promise<void> {
 }
 
 /**
- * Runs one timer as if its time had come (\`smithable timers run\`): a record timer for what fell
+ * Runs one timer as if its time had come (the timers command): a record timer for what fell
  * due in the day before \`now\`, a clock timer once, keyed by \`now\`'s minute. Returns how many of
  * its runs failed, each said in the log.
  */

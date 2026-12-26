@@ -943,17 +943,17 @@ export async function releaseExpired(now = Date.now()): Promise<number> {
 
 // Every minute, so a place is released within a minute of the hold time. A module evaluated
 // again replaces the timer of the one before, never adds to it.
-const state = globalThis as { smithablePaymentsTimer?: ReturnType<typeof setInterval> };
+const state = globalThis as { appPaymentsTimer?: ReturnType<typeof setInterval> };
 if (import.meta.env.SSR) {
-  if (state.smithablePaymentsTimer) clearInterval(state.smithablePaymentsTimer);
+  if (state.appPaymentsTimer) clearInterval(state.appPaymentsTimer);
   const every = Math.min(
     MINUTE,
     Math.max(1_000, (Number(process.env.PAYMENTS_HOLD_CHECK_SECONDS) || 60) * 1000),
   );
-  state.smithablePaymentsTimer = setInterval(() => {
+  state.appPaymentsTimer = setInterval(() => {
     releaseExpired().catch((error) => log.error("The hold timer failed", { error }));
   }, every);
-  state.smithablePaymentsTimer.unref?.();
+  state.appPaymentsTimer.unref?.();
 }
 
 /** A Payment as stored, for a refund's checks. */

@@ -14,7 +14,7 @@ import {
   ReactFlow,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { humanize, type SpecIR } from "@smithable/core";
+import type { SpecIR } from "@smithable/core";
 import { useContext, useMemo, useRef, useState } from "react";
 import { useCodeModeOn } from "../code-jump";
 import { Button } from "../ui";
@@ -34,21 +34,9 @@ const KIND: Record<BehaviourNode["kind"], string> = {
   outgoing: "Mail or call",
   input: "What it takes",
 };
-/** Where a box opens in Behavior. */
-const PART: Record<BehaviourNode["kind"], string> = {
-  model: "model",
-  action: "action",
-  custom: "action",
-  timer: "timer",
-  outgoing: "outgoing",
-  input: "action",
-};
-
 function Box({ data }: NodeProps<Node<{ box: BehaviourNode }>>) {
   const view = useContext(MapView);
   const { box } = data;
-  // The name the files use is for Code mode; otherwise it reads as words (T2072).
-  const shown = useCodeModeOn() ? box.title : humanize(box.title);
   return (
     <div
       data-behaviour-box={box.id}
@@ -61,10 +49,10 @@ function Box({ data }: NodeProps<Node<{ box: BehaviourNode }>>) {
         <button
           type="button"
           className="nodrag font-semibold text-accent hover:underline"
-          title={`Open ${shown} in Behavior`}
-          onClick={() => view.open(`${PART[box.kind]}:${box.title}`)}
+          title={`Open ${box.title} in Behavior`}
+          onClick={() => view.open(box.id)}
         >
-          {shown}
+          {box.title}
         </button>
       )}
       {box.lines.map((line) => (
@@ -83,7 +71,8 @@ export function BehaviourMap({ ir, onOpen }: { ir: SpecIR; onOpen: (concept: str
   // The box's shape sets the direction: top to bottom when it is taller, left to right when wider.
   const box = useRef<HTMLDivElement>(null);
   const direction = useDirection(box);
-  const map = useMemo(() => behaviourOf(ir), [ir]);
+  const codeMode = useCodeModeOn();
+  const map = useMemo(() => behaviourOf(ir, codeMode), [ir, codeMode]);
   const { nodes, edges } = useMemo(() => {
     const at = laidOut(
       map.nodes.map((n) => n.id),
