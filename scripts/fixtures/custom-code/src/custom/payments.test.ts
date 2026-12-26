@@ -175,6 +175,8 @@ for (const [way, ask] of Object.entries(ways)) {
       { livemode: undefined },
       { livemode: true },
       { metadata: {} },
+      { id: "" },
+      { id: "cs_test_another" },
       { metadata: { payment: "999999", app: "another" } },
     ];
     for (const missing of without) {

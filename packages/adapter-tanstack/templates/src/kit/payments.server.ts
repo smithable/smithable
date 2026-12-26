@@ -345,7 +345,12 @@ async function askState(payment: Payment, chosen: Provider | undefined, close = 
     state = await chosen.status(payment.reference, appId());
   }
   if (typeof state === "string" && state !== "unsaid") return state;
-  if (state !== "unsaid" && state.payment === payment.id && applyEvent(state, chosen) !== "unknown")
+  if (
+    state !== "unsaid" &&
+    state.payment === payment.id &&
+    state.reference === payment.reference &&
+    applyEvent(state, chosen) !== "unknown"
+  )
     return "paid";
   log.error("A payment is paid, but what its provider says of it does not fit", {
     payment: payment.id,

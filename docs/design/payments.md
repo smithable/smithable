@@ -319,8 +319,8 @@ held).
   provider tries again.
 - **Asked instead of called.** Where the app asks (Pay, §4.1, and the timer, §4.5), a payment that
   is paid is recorded from the provider's answer and never from what the app stored: the answer
-  must name the app, the payment, the amount, the currency and the mode, and it passes the same
-  checks as the call. Another amount or currency is "amount differs" (§4.6). An answer that leaves
+  must name the app, the payment, the checkout asked about, the amount, the currency and the mode,
+  and it passes the same checks as the call. Another amount or currency is "amount differs" (§4.6). An answer that leaves
   one of them out, or does not fit the payment, records nothing: the payment stays pending, with a
   line in the log, and the provider's call may still settle it.
 - **Outgoing hears it:** an outgoing entry's `when` may name the payments entry

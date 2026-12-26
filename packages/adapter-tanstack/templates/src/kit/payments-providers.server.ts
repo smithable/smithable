@@ -154,7 +154,8 @@ function askedPaid(
   const metadata = (found.metadata ?? {}) as Record<string, unknown>;
   const payment = idOf(metadata.payment);
   const { id } = found;
-  if (metadata.app !== app || !Number.isInteger(payment) || typeof id !== "string") return "unsaid";
+  if (metadata.app !== app || !Number.isInteger(payment)) return "unsaid";
+  if (!id || typeof id !== "string") return "unsaid";
   if (!amount || !Number.isInteger(amount) || !currency || !mode) return "unsaid";
   return {
     id: `asked:${id}`,

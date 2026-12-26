@@ -357,6 +357,10 @@ test("a paid checkout asked about says what was paid in the provider's words; on
     expect(await says(mollie, "tr_1", { ...payment, [key]: undefined }), key).toBe("unsaid");
   for (const amount of [{ currency: "EUR" }, { value: "44.00" }])
     expect(await says(mollie, "tr_1", { ...payment, amount })).toBe("unsaid");
+  // Empty is as good as missing: an id is what tells one checkout from another.
+  for (const key of ["id", "currency"])
+    expect(await says(stripe, "cs_1", { ...session, [key]: "" }), key).toBe("unsaid");
+  expect(await says(mollie, "tr_1", { ...payment, id: "" })).toBe("unsaid");
   // Another app's on the same account.
   const other = { payment: "7", app: "app-2" };
   expect(await says(stripe, "cs_1", { ...session, metadata: other })).toBe("unsaid");
