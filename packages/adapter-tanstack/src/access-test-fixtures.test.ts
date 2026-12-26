@@ -261,7 +261,7 @@ actions:
   expect(listed).toContain(
     "const askAsVisitor = () => {\n      const n = next();\n      const by = null;",
   );
-  expect(listed).toContain("await runSendMany(null, [again.id], askAsVisitor())");
+  expect(listed).toContain("await send_run_many(null, [again.id], askAsVisitor())");
   expect(listed).toMatch(/insertClient\(stranger\.id, \{ stage: "listed" \}\)\.id/);
   // A file its first state requires is one the record's own values send.
   expect(listed).toContain("function paperValues(_owner: string | null, by?: string | null)");

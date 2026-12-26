@@ -92,6 +92,8 @@ export const COMMANDS: Command[] = [
       "<dir>/.smithable/content/preview.html shows each picture, why it was picked, and what nothing fitted.",
       "--style S (or later content --restyle S <dir>) puts the pictures in an image style, with no model;",
       "then smithable new --from-draft <dir> builds it, the same as smithable new would have.",
+      "--yes asks nothing on the way. --name, --admin and --timezone set the app's name, its",
+      "administrator and its time zone, and --no-sample-data drafts no records, as for smithable new.",
     ],
     options: ["style", "restyle", "from", "yes", "admin", "name", "timezone", "no-sample-data"],
   },
@@ -172,7 +174,8 @@ export const COMMANDS: Command[] = [
     text: [
       "Make again the last change undone, until another change is made; one that would lose",
       "values asks again (--yes), and a version applied is planned again, asking also when it",
-      "would leave people without a role",
+      "would leave people without a role; --plan <digest>, named when it asks, goes ahead only",
+      "if the plan is still that one",
     ],
     options: ["yes", "plan", "dir"],
   },
@@ -196,6 +199,7 @@ export const COMMANDS: Command[] = [
       "to fields by name or label; --dry-run shows what would go in and every problem first. Keep",
       "the file in data/ or outside the project's folder, so that it never enters its history",
       '(the importRecords operation; "smithable op importRecords --help" for --map).',
+      "An import only adds records and asks nothing; --yes is accepted, for scripts.",
     ],
     options: ["dry-run", "map", "yes", "dir"],
   },
@@ -252,8 +256,8 @@ export const COMMANDS: Command[] = [
     name: "theme",
     usage: "theme --from <url> | theme lab | theme revision",
     text: [
-      "A theme from a site: its colors, corners and font, read in a browser (needs Playwright),",
-      "made readable and added as themes/<name>.yml; --name names it, --use makes it the app's.",
+      "A theme from a site (--from <url>): its colors, corners and font, read in a browser",
+      "(needs Playwright), made readable and added as themes/<name>.yml; --name names it, --use makes it the app's.",
       "theme lab: make a theme on a real app's pages in the browser, one page at a time at the",
       "width chosen; --starter (booking) makes a preview, or --app <dir> previews an existing app.",
       "--project <dir> chooses the save destination independently; --project alone previews a starter.",
@@ -278,7 +282,9 @@ export const COMMANDS: Command[] = [
     text: [
       "Write a checked style rule into the marked block of src/custom/styles.css, or take one",
       "out: the kit's hooks only, looks only, each value within its bounds; one undo each",
-      "(--hash and --revision refuse a rule or an app changed since it was previewed)",
+      "(--hash and --revision refuse a rule or an app changed since it was previewed;",
+      '--words "<request>" keeps what was asked with the change, and --ai <json> records which',
+      "model wrote it, for Smithable's own programs)",
     ],
     options: ["hash", "revision", "words", "ai", "dir"],
   },
@@ -314,6 +320,7 @@ export const COMMANDS: Command[] = [
     text: [
       "Say whether a fix this engine carries (fixes/<id>.yml) affects the project: yes, no or",
       "unknown, with a one-line reason, from its spec files and package.json alone",
+      "(--json for programs)",
     ],
     options: ["json", "dir"],
   },
@@ -341,8 +348,8 @@ export const COMMANDS: Command[] = [
       "verify [--depth change|tests|browser] [--json] [--record <report>] [--kept] [--out <dir>]",
     text: [
       "Say what was verified for the current revision: the checks its last change ran, and,",
-      "with --depth tests, the app's type check and tests; --record takes a sampleusers report",
-      "for this revision as the browser check; --kept tries the rules in smithable.kept.yml now,",
+      "with --depth tests, the app's type check and tests (--json for programs);",
+      "--record takes a sampleusers report for this revision as the browser check; --kept tries the rules in smithable.kept.yml now,",
       "as every change does by itself; nothing is verified with uncommitted edits;",
       "--out writes the result and the test report to another folder;",
       "--where and --revision are how Smithable itself runs --kept after a change",
@@ -404,7 +411,7 @@ export const COMMANDS: Command[] = [
     usage: "android [dir] --url <https address>",
     text: [
       "Write an Android project (android/) that opens the published app full screen in the",
-      "phone's browser; --package <id> names it (else from the address). Then --fingerprint",
+      "phone's browser, at --url; --package <id> names it (else from the address). Then --fingerprint",
       "<SHA-256>[,…] writes the proof that the app and the site belong together",
     ],
     options: ["url", "package", "fingerprint", "dir"],
@@ -457,15 +464,18 @@ export const COMMANDS: Command[] = [
     name: "update",
     usage: "update --security [dir]",
     text: [
-      "Bring in this Smithable's security fixes; kept only when the tests pass",
-      "and the scans find nothing that was not there before",
+      "Bring in this Smithable's security fixes (--security, required); kept only when the",
+      "tests pass and the scans find nothing that was not there before",
     ],
     options: ["security", "dir"],
   },
   {
     name: "fixes",
     usage: "fixes [--json]",
-    text: ["List the fixes this engine carries, each with its severity and what it affects"],
+    text: [
+      "List the fixes this engine carries, each with its severity and what it affects",
+      "(--json for programs)",
+    ],
     options: ["json"],
   },
   {
@@ -483,7 +493,7 @@ export const COMMANDS: Command[] = [
     text: [
       "The stored pictures <dir>'s smithable.content.yml uses (no other file is read), with the",
       "renditions each needs,",
-      'as JSON: [{"asset": "m_…", "variants": ["w480.webp", …]}], sorted',
+      'as JSON, with or without --json: [{"asset": "m_…", "variants": ["w480.webp", …]}], sorted',
     ],
     options: ["json", "dir"],
   },
@@ -493,7 +503,8 @@ export const COMMANDS: Command[] = [
     text: [
       "Take one file in src/custom/ as your own, outside what custom code may use: it may use the",
       "database directly, its access rules are yours to keep, and Smith no longer writes in it",
-      "--back holds it to the list again; either is one change that undo takes back",
+      "--back holds it to the list again; either is one change that undo takes back.",
+      "--yes does it without asking first",
     ],
     options: ["back", "yes", "dir"],
   },
@@ -532,7 +543,8 @@ export const COMMANDS: Command[] = [
     name: "read-page",
     usage: "read-page [file.html] --url <address>",
     text: [
-      "Print the description new --from would draft from: the page fetched, or one saved elsewhere;",
+      "Print the description new --from would draft from: the page at --url, fetched or saved",
+      "elsewhere;",
       "fails when the page shows too little without JavaScript; --facts prints structured facts",
       "and a facts-only description as JSON, including a tooLittle result for pages needing input;",
       "--bundle reads a bounded JSON bundle of pages fetched by a host",
@@ -544,6 +556,8 @@ export const COMMANDS: Command[] = [
     usage: "website-input [dir] --generation <id> --sha256 <digest> [--content sample|full]",
     text: [
       "Install a private, validated website input from stdin for one generation.",
+      "--generation <id> names that generation and --sha256 <digest> is the input's own, checked",
+      "before anything is written.",
       "--content is the job's mode as the hosted service set it; the input must carry the same mode.",
     ],
     options: ["generation", "sha256", "content", "dir"],
@@ -691,7 +705,12 @@ export function commandHelp(name: string): string | undefined {
   const command = COMMANDS.find((c) => c.name === name);
   if (!command) return undefined;
   const options = (command.options ?? []).map((o) => `--${o}`).join(", ");
-  return `Usage: smithable ${command.usage}\n\n${command.text.join("\n")}\n${options ? `\nOptions: ${options}, --help\n` : ""}`;
+  // --dir means the same wherever it is listed: said here once, unless the command's text has it.
+  const dir =
+    command.options?.includes("dir") && !command.text.join("\n").includes("--dir")
+      ? "\n--dir <path> is the project's folder (default: the current one)."
+      : "";
+  return `Usage: smithable ${command.usage}\n\n${command.text.join("\n")}${dir}\n${options ? `\nOptions: ${options}, --help\n` : ""}`;
 }
 
 /** Where the help is, for whoever wrote something wrong: the command's own, or the list of them. */
