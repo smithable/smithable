@@ -53,16 +53,14 @@ actions:
   joinBills: { merge: Bill, into: new }
   mergeBills: { merge: Bill }
   splitBill: { split: Bill, move: dishes, copy: [table, amount] }
+  # A copy starts without the uploaded files, its steps' too (src/custom/copy.test.ts).
+  bakeAgain: { on: Recipe, copy: { status: draft }, with: [steps] }
 
 timers:
   monthly: { on: Table, every: month, at: "08:00", run: charge }
 
-# A copy starts without the uploaded files, its steps' too (src/custom/copy.test.ts).
-actions:
-  again: { on: Recipe, copy: { status: draft }, with: [steps] }
-
 pages:
-  recipes: { crud: Recipe, actions: [again] }
+  recipes: { crud: Recipe, actions: [bakeAgain] }
   albums: { route: /albums, crud: Recipe }
   steps: { crud: Step, search: [text, recipe], filters: [read] }
   shelf: { route: /shelf, crud: Recipe, filters: [status], defaultFilter: { status: published } }
