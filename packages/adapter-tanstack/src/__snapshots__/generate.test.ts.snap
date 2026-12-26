@@ -34299,10 +34299,11 @@ function seen(timer: string, now: Date): number {
 const morningTimer: ClockTimer = {
   clock: {"every":"day","at":"06:30"},
   async run(due) {
-    await attempt({ timer: "morning", record: 0, due }, undefined, async () => {
+    await attempt({ timer: "morning", record: 0, due }, undefined, async (owned) => {
       const mail_todaysBookings_at = new Map(db.select({ id: schema.sessions.id, at: schema.sessions.startsAt }).from(schema.sessions).where(inRange(schema.sessions.startsAt, withinRange(due.slice(0, 10), "today"), "instant", 1, app.timeZone)).all().map((r) => [r.id, r.at]));
       const mail_todaysBookings = (await bookingData.list(as("morning"), inArray(schema.bookings.sessionId, [...mail_todaysBookings_at.keys()]))).sort((a, b) => earlier(mail_todaysBookings_at.get(a.sessionId as number), mail_todaysBookings_at.get(b.sessionId as number)));
       db.transaction((tx) => {
+        owned(tx);
         listMail(tx, "todaysBookings", mail_todaysBookings, due.slice(0, 10));
       });
       return "done";
@@ -41594,7 +41595,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/session.server.ts": "9623ec33 generated",
   "src/generated/session.ts": "d4fd9c8a generated",
   "src/generated/site.ts": "8c9e5581 generated",
-  "src/generated/timers.server.ts": "49e7ccac generated",
+  "src/generated/timers.server.ts": "378cfa04 generated",
   "src/generated/timers.test.ts": "c7381a0c generated",
   "src/generated/uploads.ts": "91fca544 generated",
   "src/generated/use/booking.server.ts": "3da2c741 generated",
@@ -64792,9 +64793,10 @@ function seen(timer: string, now: Date): number {
 const mondaySummaryTimer: ClockTimer = {
   clock: {"every":"monday","at":"08:00"},
   async run(due) {
-    await attempt({ timer: "mondaySummary", record: 0, due }, undefined, async () => {
+    await attempt({ timer: "mondaySummary", record: 0, due }, undefined, async (owned) => {
       const mail_followUpsThisWeek = (await followUpData.list(as("mondaySummary"), inRange(schema.followUps.dueOn, withinRange(due.slice(0, 10), {"amount":1,"unit":"week"}), "date", 1, app.timeZone))).sort((a, b) => earlier(a.dueOn, b.dueOn));
       db.transaction((tx) => {
+        owned(tx);
         listMail(tx, "followUpsThisWeek", mail_followUpsThisWeek, due.slice(0, 10));
       });
       return "done";
@@ -69316,7 +69318,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/pages.ts": "93284445 generated",
   "src/generated/queries/quiet-customers.ts": "59f35754 generated",
   "src/generated/roles.ts": "1cc6979a generated",
-  "src/generated/timers.server.ts": "823e19cc generated",
+  "src/generated/timers.server.ts": "4886c7a4 generated",
   "src/generated/timers.test.ts": "c7381a0c generated",
   "src/generated/trash.server.ts": "bd5ac85e generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
