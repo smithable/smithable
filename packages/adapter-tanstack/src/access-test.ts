@@ -49,6 +49,7 @@ import {
   literal,
   modelNamed,
   ownerKey,
+  ownerNamed,
   references,
   tableNames,
   tableRef,
@@ -1524,9 +1525,18 @@ ${role === null ? pairOf(signedIn ? "stranger.id" : "null", "null") : pairOf("vi
     }
     // What the action asks for, as a test gives it: a value each field accepts.
     const askedFor = (role: string | null, ask = "ask") => {
-      const values = askedKeys(action, ir).map(({ key, model: on, fieldSpec }) => {
+      const keys = askedKeys(action, ir);
+      const values = keys.flatMap(({ key, model: on, fieldSpec }) => {
         const { type } = fieldSpec;
         const target = modelNamed(ir, on);
+        // Whose record it is, for a role that may not choose it: the dialog leaves it out.
+        if (
+          role !== null &&
+          fieldSpec.name === target.ownedBy &&
+          !creatorOwned(target) &&
+          !modelAccess(target, auth).write.roles.includes(role)
+        )
+          return [];
         const give = (value: string) => `${JSON.stringify(key)}: ${value}`;
         // A copy takes the same room or person's time: a week on, where that is free.
         const again =
@@ -1553,7 +1563,7 @@ ${role === null ? pairOf(signedIn ? "stranger.id" : "null", "null") : pairOf("vi
         if (!any && !fieldSpec.required && !fieldSpec.requiredWhen) return give("null");
         return give(testValue(fieldSpec, target, ir, "stranger.id"));
       });
-      if (!values.length) return { asked: "", counter: "" };
+      if (!values.length) return { asked: keys.length ? ", {}" : "", counter: "" };
       // Each run gets its own values (a unique number must differ between two copies).
       if (!values.some((v) => /\bn\b/.test(v)))
         return { asked: `, { ${values.join(", ").replaceAll(" as const", "")} }`, counter: "" };
@@ -1578,7 +1588,20 @@ ${role === null ? pairOf(signedIn ? "stranger.id" : "null", "null") : pairOf("vi
         const { create } = modelAccess(modelNamed(ir, add.model), auth);
         return create.public || create.roles.includes(role);
       });
-    const tests = roles.map((role) => {
+    // Whose the record is after, worked out by a formula: for a role that may not choose it the run
+    // goes on only where that gives the owner it has, which the formula decides and no test here can.
+    const worksOutOwner = (role: string) =>
+      [
+        { on: model, values: [...action.set, ...(action.copy ?? [])] },
+        ...(action.add ?? []).map((a) => ({ on: modelNamed(ir, a.model), values: a.values })),
+      ].some(
+        ({ on, values }) =>
+          !creatorOwned(on) &&
+          values.some((v) => v.field === on.ownedBy && "formula" in v) &&
+          !modelAccess(on, auth).write.roles.includes(role),
+      );
+    const tests = roles.flatMap((role) => {
+      if (role !== null && worksOutOwner(role)) return [];
       const { asked, counter } = askedFor(role);
       const viewer = role === null ? "null" : `signedIn(${JSON.stringify(role)})`;
       const can = expected(readWith(model), role);
@@ -1632,7 +1655,8 @@ ${othersOk ? "" : unchanged("others")}${role !== null && !ownOk ? unchanged("own
       (role) => role !== null && allowed.roles.includes(role) && mayMake(role),
     );
     // A role that runs the action without changing everyone's records leaves the record its
-    // owner's: running it never hands the record over (T819).
+    // owner's: running it never hands the record over (T819), unless the app's own action says whose
+    // it is after (ME()); one who fills it in is refused.
     const nonWriter = roles.find(
       (role) =>
         role !== null &&
@@ -1644,12 +1668,20 @@ ${othersOk ? "" : unchanged("others")}${role !== null && !ownOk ? unchanged("own
       model.ownedBy && model.ownerKind === "user" ? `${model.ownedBy}Id` : undefined;
     if (signedIn && nonWriter && ownerColumn && !action.add?.length && !action.copy && fitsOthers) {
       const { asked, counter } = askedFor(nonWriter);
-      tests.push(`  test("run by ${nonWriter}, the record stays its owner's", async () => {
+      const named = ownerNamed(model, action.set, action.asksRequired);
+      const after = named === "given" ? "viewer.id" : ofOwner === "none" ? "null" : "stranger.id";
+      tests.push(`  test("run by ${nonWriter}, the record ${named === "given" ? "is theirs, as the action says" : "stays its owner's"}", async () => {
 ${counter}    const viewer = signedIn(${JSON.stringify(nonWriter)});
     const record = insert${model.name}(stranger.id, ${held("stranger.id", "viewer.id")});
     expect(await can(() => ${run}(viewer, record.id${asked}))).toBe(true);
-    expect(db.select({ owner: ${table}.${ownerColumn} }).from(${table}).where(eq(${table}.id, record.id)).get()?.owner).toBe(${ofOwner === "none" ? "null" : "stranger.id"});
+    expect(db.select({ owner: ${table}.${ownerColumn} }).from(${table}).where(eq(${table}.id, record.id)).get()?.owner).toBe(${after});
   });`);
+      if (named === "asked" && askedKeys(action, ir).length === 1)
+        tests.push(`  test("run by ${nonWriter}, whose record it is cannot be asked for", async () => {
+    const viewer = signedIn(${JSON.stringify(nonWriter)});
+    const record = insert${model.name}(stranger.id, ${held("stranger.id", "viewer.id")});
+${before("record")}    expect(await can(() => ${run}(viewer, record.id, { ${JSON.stringify(ownerColumn)}: viewer.id }))).toBe(false);
+${unchanged("record")}  });`);
     }
     const { asked, counter } = askedFor(runner ?? null);
     // A record it fits but for that field is the runner's own, or a stranger's where they run it on

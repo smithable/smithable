@@ -233,6 +233,7 @@ actions:
 - **The grammar:** `ME()` as a whole value in `set`, `add` or `copy`, for a field that refers to `User`. It is the person who pressed the button. This is the one case where an action sets a reference.
 - **Validation:** only on a `User` field ("ME() is a person: assignee must refer to User"); not inside a larger formula, not in `when`, and not in a field's default (the owner already records who created a record).
 - **What runs:** the server puts in the signed-in user's id. An action with `ME()` is never offered to a visitor.
+- **Whose record it is after:** where the field is the one the model is `ownedBy`, the spec's own value (`ME()`, or an address) holds for everyone who may run the action, since the app wrote it and the auth file gave the role the action. A value asked for, or worked out by a formula, keeps the rule of a form: only a role that may change everyone's records gives a record to someone else. Where that rule would drop the value, the run is refused with words and changes nothing. A formula is on that side because it reads fields the person may be able to change.
 - **Summary:** "sets assignee to whoever presses it".
 - **Left out:** comparing with the viewer ("only when it is assigned to me"), which is access by a field and belongs with the access rules, not with actions.
 
