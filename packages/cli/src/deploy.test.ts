@@ -1,4 +1,4 @@
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import {
@@ -103,46 +103,57 @@ pages:
   ]);
 });
 
-/** Runs the compose target beside an .env with this text (none when undefined). */
-async function composed(env?: string) {
+/** Runs the compose target beside these two files (none when undefined). */
+async function composed(env?: string, own?: string) {
   const dir = tempDir("deploy-");
   writeFileSync(join(dir, "package.json"), '{ "name": "status" }');
   writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1\napp: { name: Status }\n");
-  const path = join(dir, ".env");
-  if (env !== undefined) writeFileSync(path, env);
+  const [envPath, ownPath] = [join(dir, ".env"), join(dir, ".env.compose.local")];
+  if (env !== undefined) writeFileSync(envPath, env, { mode: 0o600 });
+  if (own !== undefined) writeFileSync(ownPath, own, { mode: 0o600 });
   let said = "";
   const say = (text: string) => {
     said += text;
   };
-  const exit = await deploy(dir, { out: say, err: say } as Io, { target: "compose", port: 8411 });
-  expect(exit).toBe(0);
-  return { path, said, text: readFileSync(path, "utf8") };
+  const run = () => deploy(dir, { out: say, err: say } as Io, { target: "compose", port: 8411 });
+  expect(await run()).toBe(0);
+  const files = () => ({ env: readFileSync(envPath, "utf8"), own: readFileSync(ownPath, "utf8") });
+  return { dir, envPath, ownPath, run, files, ...files(), said: () => said };
 }
 const SECRET = /^BETTER_AUTH_SECRET=([\w-]{43})$/m;
 const ADDRESS = /^BETTER_AUTH_URL=http:\/\/localhost:8411$/m;
 
-test("the compose target makes an .env only its owner reads, and prints no secret", async () => {
-  const { path, said, text } = await composed();
-  expect(text).toMatch(ADDRESS);
-  const secret = SECRET.exec(text)?.[1];
+test("the compose target gives its two settings a file of their own, and prints no secret", async () => {
+  const { dir, env, envPath, own, ownPath, run, files, said } = await composed();
+  expect(own).toMatch(ADDRESS);
+  const secret = SECRET.exec(own)?.[1];
   expect(secret).toBeDefined();
-  expect(said).not.toContain(secret);
-  expect(statSync(path).mode & 0o777).toBe(0o600);
+  expect(said()).not.toContain(secret);
+  for (const path of [envPath, ownPath]) expect(statSync(path).mode & 0o777).toBe(0o600);
+  // What smithable run reads names neither.
+  expect(env).not.toContain("BETTER_AUTH");
+  // The second file wins in Compose.
+  expect(readFileSync(join(dir, "compose.yaml"), "utf8")).toContain(
+    "env_file:\n      - .env\n      - .env.compose.local\n",
+  );
+  // The address the owner then sets stays when the target runs again.
+  writeFileSync(ownPath, own.replace("http://localhost:8411", "https://app.example"));
+  const set = files();
+  expect(await run()).toBe(0);
+  expect(files()).toEqual(set);
 });
 
-test("the compose target adds what an .env lacks and keeps its lines", async () => {
+test("the compose target leaves an .env as it is, and adds what neither file has", async () => {
   // No line end after the last line: what is added starts a line of its own.
-  const before = "GOOGLE_CLIENT_ID=id\nGOOGLE_CLIENT_SECRET=google";
-  const { said, text } = await composed(before);
-  expect(text.startsWith(`${before}\n`)).toBe(true);
-  expect(text).toMatch(SECRET);
-  expect(text).toMatch(ADDRESS);
-  expect(said).toContain("added there: BETTER_AUTH_SECRET and BETTER_AUTH_URL");
-  expect(said).not.toContain(SECRET.exec(text)?.[1]);
-  expect(said).not.toContain("google");
+  const { env, own, said } = await composed("GOOGLE_CLIENT_SECRET=google", "SMTP_URL=smtp://x");
+  expect(env).toBe("GOOGLE_CLIENT_SECRET=google");
+  expect(own).toMatch(/^SMTP_URL=smtp:\/\/x\nBETTER_AUTH_SECRET=/);
+  expect(own).toMatch(SECRET);
+  expect(own).toMatch(ADDRESS);
+  expect(said()).not.toContain("google");
 });
 
-test("the compose target never changes or prints a value an .env has", async () => {
+test("a value in either file is never replaced or printed", async () => {
   for (const both of [
     "BETTER_AUTH_SECRET=mine\nBETTER_AUTH_URL=https://app.example\n",
     "export BETTER_AUTH_SECRET='mine'\r\nBETTER_AUTH_URL: https://app.example\r\n",
@@ -151,16 +162,21 @@ test("the compose target never changes or prints a value an .env has", async () 
     // A name alone: Compose takes it from the shell.
     "BETTER_AUTH_SECRET\nBETTER_AUTH_URL\n",
   ]) {
-    const { said, text } = await composed(both);
-    expect(text).toBe(both);
-    expect(said).toContain("is as it was");
-    expect(said).not.toContain("mine");
+    const inOwn = await composed("", both);
+    expect(inOwn.own).toBe(both);
+    expect(inOwn.said()).not.toMatch(/mine|\.env has/);
+    const inEnv = await composed(both);
+    expect(inEnv.env).toBe(both);
+    expect(inEnv.own).not.toContain("BETTER_AUTH");
+    // An .env an earlier version wrote: development has them too, and the owner is told.
+    expect(inEnv.said()).toContain(
+      ".env has BETTER_AUTH_SECRET and BETTER_AUTH_URL, so smithable run uses them too.",
+    );
+    expect(inEnv.said()).not.toContain("mine");
   }
   const one = await composed("BETTER_AUTH_SECRET=mine\n");
-  expect(one.text).toMatch(/^BETTER_AUTH_SECRET=mine\n/);
-  expect(one.text.match(/BETTER_AUTH_SECRET/g)).toHaveLength(1);
-  expect(one.text).toMatch(ADDRESS);
-  expect(one.said).toContain("added there: BETTER_AUTH_URL;");
+  expect(one.own).not.toContain("BETTER_AUTH_SECRET");
+  expect(one.own).toMatch(ADDRESS);
 });
 
 test("a name with nothing after it, or in a comment, is no value", async () => {
@@ -169,10 +185,22 @@ test("a name with nothing after it, or in a comment, is no value", async () => {
     "BETTER_AUTH_SECRET=\"\"\nBETTER_AUTH_URL='' \n",
     "# BETTER_AUTH_SECRET=mine\n# BETTER_AUTH_URL=https://app.example\n",
     "MY_BETTER_AUTH_SECRET=other\nBETTER_AUTH_URL_OLD=other\n",
-  ]) {
-    const { text } = await composed(none);
-    expect(text.startsWith(none)).toBe(true);
-    expect(text).toMatch(SECRET);
-    expect(text).toMatch(ADDRESS);
-  }
+  ])
+    for (const { own } of [await composed(none), await composed("", none)]) {
+      expect(own).toMatch(SECRET);
+      expect(own).toMatch(ADDRESS);
+    }
 });
+
+test.skipIf(process.platform === "win32")(
+  "a file with secrets that others can read is said, and its mode stays",
+  async () => {
+    const { envPath, run, said } = await composed("GOOGLE_CLIENT_SECRET=google\n");
+    expect(said()).not.toContain("Warning");
+    chmodSync(envPath, 0o644);
+    expect(await run()).toBe(0);
+    expect(said()).toContain("may read or change .env, which holds the app's secrets");
+    expect(said()).toContain("chmod 600 .env\n");
+    expect(statSync(envPath).mode & 0o777).toBe(0o644);
+  },
+);
