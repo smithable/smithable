@@ -38,6 +38,8 @@ defaultRole: helper
 const BEFORE = "2026-10-02T12:00:00+03:00";
 const AFTER = "2026-11-02T12:00:00+02:00";
 
+type Captured = ReturnType<typeof captureIo>;
+
 afterEach(() => vi.unstubAllEnvs());
 
 const text = (dir: string, path: string) => readFileSync(join(dir, path), "utf8");
@@ -110,14 +112,49 @@ test("an upgrade leaves the files of an app made by today's rules as they are, b
   expect(authored(dir)).toEqual([SPEC, AUTH]);
 });
 
-test("an app that does not tell its age is left as it is, and what to look at is named", async () => {
-  const dir = await app(AFTER);
-  const io = captureIo();
-  expect(await upgrade(dir, io), io.stderr).toBe(0);
-  expect(authored(dir)).toEqual([SPEC, AUTH]);
-  expect(io.stdout).toContain("Customer: namedBy contactName; helper: actions none");
-  expect(io.stdout).not.toContain("Written out");
-});
+const UNTOLD = [
+  "Written out as the app had it from a rule: smithable.auth.yml: helper: actions none.",
+  "This is said once.",
+  "If helper may run every action, write actions: all there again in smithable.auth.yml: it stays from now on.",
+  "Not changed: Customer: namedBy contactName.",
+];
+
+test.each([
+  ["an upgrade", (dir: string, io: Captured) => upgrade(dir, io), "HEAD"],
+  [
+    "an edit",
+    (dir: string, io: Captured) =>
+      runOperation(dir, io, "setApp", { description: "Help" }, { yes: true }),
+    "HEAD^",
+  ],
+])(
+  "%s of an app that does not tell its age keeps the narrower rights, names the titles and says both once",
+  async (_, bring, at) => {
+    const dir = await app(AFTER);
+    const io = captureIo();
+    expect(await bring(dir, io), io.stderr).toBe(0);
+    const history = git(dir, ["log", "-1", "--format=%B", at]).out;
+    for (const line of UNTOLD) {
+      expect(io.stdout).toContain(line);
+      expect(history).toContain(line);
+    }
+    expect(text(dir, "smithable.yml")).not.toContain("namedBy");
+    expect(text(dir, "smithable.auth.yml")).toBe(KEPT[1]);
+    // The owner's own word after it stands, whichever way the app is brought on.
+    put(dir, "smithable.auth.yml", AUTH);
+    git(dir, ["commit", "-qam", "The helper may run every action"]);
+    for (const next of [
+      (later: Captured) => upgrade(dir, later),
+      (later: Captured) =>
+        runOperation(dir, later, "setApp", { description: "Help and more" }, { yes: true }),
+    ]) {
+      const later = captureIo();
+      expect(await next(later), later.stderr).toBe(0);
+      expect(later.stdout).not.toContain("said once");
+      expect(text(dir, "smithable.auth.yml")).toBe(AUTH);
+    }
+  },
+);
 
 test("an edit of an app from before writes the same first, in the update's own commit", async () => {
   const dir = await app(BEFORE);
