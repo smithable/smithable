@@ -19,6 +19,7 @@ import { projectFiles } from "./op-files.js";
 import { loadPlugins } from "./plugins.js";
 import { projectCommand } from "./project-command.js";
 import { projectRevision } from "./project-revision.js";
+import { runtimeContinues, type UpdateFirst } from "./runtime-preflight.js";
 import { changeTree, type TreeChange } from "./tree-files.js";
 
 /** Whether custom code can be written here: a coder is set up, and the AI policy lets it run. */
@@ -85,14 +86,17 @@ export function buildRest(
   {
     coder = coderFromEnv(),
     onBuilt,
+    update = {},
   }: {
     coder?: Coder | undefined;
     /** Told in words what it took, beside what was said before it. */
     onBuilt?: (took: string) => void;
+    update?: UpdateFirst;
   } = {},
 ): Promise<number> {
   return projectCommand(dir, io, async (root) => {
-    if (projectRevision(root) !== base) {
+    // The update a build made before it stopped leaves the app the plan was made for.
+    if (projectRevision(root) !== base && !runtimeContinues(root, base)) {
       io.err(
         "The app changed since this plan was made. Ask again, for a plan of the app as it is.\n",
       );
@@ -138,6 +142,7 @@ export function buildRest(
       places,
       ...(steps
         ? {
+            update,
             prepare: async (draft: string) => {
               changeTree(specChanges(draft, before, build.files));
               if ((await generated(draft)) !== 0)

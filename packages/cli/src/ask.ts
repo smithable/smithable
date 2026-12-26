@@ -21,7 +21,7 @@ import {
   route,
   type Usage,
 } from "@smithable/ai";
-import { PEOPLE_PATH, validateSpec } from "@smithable/core";
+import { PEOPLE_PATH } from "@smithable/core";
 import { appParts, buildContext, specLines, summarize } from "@smithable/index";
 import { anthropic } from "./anthropic.js";
 import { bedrock } from "./bedrock.js";
@@ -36,7 +36,8 @@ import { loadPlugins } from "./plugins.js";
 import { projectRevision } from "./project-revision.js";
 import { projectIndex } from "./rules.js";
 import { modelKey, treeText } from "./secrets.js";
-import { loadSpec, projectThemes } from "./validate.js";
+import { specOf } from "./spec-of.js";
+import { askSpec, projectThemes } from "./validate.js";
 
 /** Ollama's own address, the local model's when none is set. */
 const LOCAL_URL = "http://localhost:11434/v1";
@@ -345,7 +346,7 @@ export async function proposeFor(
     "conversation" | "docs" | "dictated" | "onCloser"
   > & { rulesOnly?: boolean } = {},
 ): Promise<Proposal | undefined> {
-  const { ir, auth, content, ux } = loadSpec(dir, io);
+  const { ir, auth, content, ux } = askSpec(dir, io);
   if (!ir || !auth) return undefined;
   const read = (name: string) =>
     existsSync(join(dir, name)) ? treeText(join(dir, name)) : undefined;
@@ -367,8 +368,6 @@ export async function proposeFor(
   const configured = aiProviders();
   const unsaid = unsaidLocations();
   const held = heldBack(configured, parsePolicy(process.env.SMITHABLE_AI_POLICY));
-  const irOf = (text: string) =>
-    validateSpec({ path: "smithable.yml", text }, { plugins: files.plugins }).ir;
   const { rulesOnly, ...rest } = around;
   const options: Parameters<typeof proposeChange>[0] = {
     request,
@@ -384,7 +383,7 @@ export async function proposeFor(
     ...rest,
     // What only the project's data can tell: a new required field on a table with rows.
     check: (before, after, effects) => {
-      const [was, will] = [irOf(before.spec), irOf(after.spec)];
+      const [was, will] = [before, after].map((f) => specOf({ ...f, plugins: files.plugins }));
       return was && will ? requiredButEmpty(dir, was, will, effects) : undefined;
     },
   };

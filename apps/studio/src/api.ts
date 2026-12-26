@@ -349,6 +349,8 @@ export interface Result {
   needsConfirm?: boolean;
   /** What the change did, or what it asks about, without the command to run next. */
   summary?: string;
+  /** An undo: how many who signed in to the preview since the change are signed out by it. */
+  signInsGone?: number;
   /** It failed partway and was put back as it was. */
   rolledBack?: boolean;
   confirmation?: { digest: string; impact: string };

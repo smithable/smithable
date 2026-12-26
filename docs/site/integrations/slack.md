@@ -23,7 +23,7 @@ incoming:
 - **`challenge`**: when you turn on events (below), Slack first sends `{ "type": "url_verification", "challenge": "…" }` and wants the value back. The entry answers it and does nothing else. Slack sends that check as JSON, which the entry reads as JSON even though commands come as a form.
 - **`as: staff`**: the incident goes through the staff role's rules, as if a member of staff had added it.
 
-From the command line: `smithable op addIncoming chatCommand --create Incident --set "title={text}" status=investigating "detectedAt=NOW()" --form --signed-text "v0:{timestamp}:{body}" --signed-prefix v0= --timestamp X-Slack-Request-Timestamp --header X-Slack-Signature --challenge challenge --as staff`.
+From the command line: `smithable op addIncoming chatCommand --create Incident --set "title={text},status=investigating,detectedAt=NOW()" --form --signed-text "v0:{timestamp}:{body}" --signed-prefix v0= --timestamp X-Slack-Request-Timestamp --header X-Slack-Signature --challenge challenge --as staff`.
 
 ## 2. On Slack's side
 
