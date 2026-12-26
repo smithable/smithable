@@ -10,14 +10,19 @@ import {
 } from "./apply.js";
 import { validateSpec } from "./spec.js";
 
+// The CRM without its saved query, timer and mail: these tests add their own.
 const files = {
-  spec: Object.values(
-    import.meta.glob("../../../examples/crm/smithable.yml", {
-      query: "?raw",
-      import: "default",
-      eager: true,
-    }),
-  )[0] as string,
+  spec: (
+    Object.values(
+      import.meta.glob("../../../examples/crm/smithable.yml", {
+        query: "?raw",
+        import: "default",
+        eager: true,
+      }),
+    )[0] as string
+  )
+    .replace(/^queries:\n[\s\S]*?(?=^pages:)/m, "")
+    .replace(/^ {6}quiet: .*\n/m, ""),
   content: Object.values(
     import.meta.glob("../../../examples/crm/smithable.content.yml", {
       query: "?raw",
@@ -972,8 +977,14 @@ const specs = import.meta.glob("../../../examples/*/smithable.yml", {
   import: "default",
   eager: true,
 }) as Record<string, string>;
+// Without what a test here adds or removes itself: the CRM's query, the invoice's duplicate.
 const example = (name: string) => ({
-  spec: specs[`../../../examples/${name}/smithable.yml`] as string,
+  spec: (specs[`../../../examples/${name}/smithable.yml`] as string)
+    .replace(/^queries:\n[\s\S]*?(?=^pages:)/m, "")
+    .replace(/^ {6}quiet: .*\n/m, "")
+    .replace(/^ {2}duplicate:\n(?: {4}.*\n)+/m, "")
+    .replace(", duplicate]", "]")
+    .replace(/^ {6}daysOverdue: .*\n/m, ""),
 });
 
 test("a rename follows into formulas, their examples, dashboard tiles and onboarding steps", () => {

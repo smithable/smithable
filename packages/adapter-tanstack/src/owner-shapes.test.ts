@@ -179,15 +179,17 @@ describe("the support portal: an owner by address, and reading through a referen
       "canWrite: allows(messageAccess.write, viewer, row.ownerId),",
     );
     expect(app.file("src/generated/actions/close.server.ts")).toContain(
-      "check(closeAccess, viewer, addressOwner(row.customerEmail, viewer));",
+      "check(close_access, viewer, addressOwner(row.customerEmail, viewer));",
     );
     expect(app.file("src/routes/cases/$id.tsx")).toContain(
-      "allows(closeAccess, viewer, addressOwner(row.customerEmail, viewer)) && closeFits(row, viewer)",
+      "allows(close_access, viewer, addressOwner(row.customerEmail, viewer)) && close_fits(row, viewer)",
     );
   });
 
   test("actions none: customers run no action, their own cases included", () => {
-    expect(app.file("src/generated/actions/close.ts")).toContain(`export const closeAccess: Rule = {
+    expect(
+      app.file("src/generated/actions/close.ts"),
+    ).toContain(`export const close_access: Rule = {
   public: false,
   roles: ["admin", "agent"],
   owner: true,

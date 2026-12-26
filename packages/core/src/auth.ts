@@ -37,6 +37,7 @@ export type { Condition } from "./ir.js";
 
 import { article, capitalize, plural } from "./naming.js";
 import { pageModel, patternInfo } from "./patterns.js";
+import { personalNames, personalReads, publicPersonal, takenFromClosed } from "./personal.js";
 import {
   FIELD_NAME_PATTERN,
   nameRule,
@@ -199,9 +200,6 @@ const RESERVED_DOMAIN = /(^|\.)(example|test|invalid|localhost)$|^example\.(com|
 
 /** A domain nobody has an address at (a starter's sample, like acme.example). */
 export const reservedDomain = (domain: string) => RESERVED_DOMAIN.test(domain);
-
-/** Personal data that should never be readable by anyone on the internet. */
-const PERSONAL_TYPES = ["email", "phone"];
 
 /**
  * Parses smithable.auth.yml. With the IR of smithable.yml, also checks what the public
@@ -851,14 +849,13 @@ function checkApi(ctx: ParseContext, auth: AuthIR, ir: SpecIR, nodes: ApiNodes):
   }
   // A key with a role that may read the model reads its personal data too.
   for (const name of offered) {
-    const personal = ir.models
-      .find((m) => m.name === name)
-      ?.fields.filter((f) => f.type.kind === "scalar" && PERSONAL_TYPES.includes(f.type.name));
+    const model = ir.models.find((m) => m.name === name);
+    const personal = model && personalReads(model, ir.models);
     if (personal?.length)
       ctx.warning(
         nodes.modelNames.find((m) => m.name === name)?.at ?? nodes.models,
         "api-personal-data",
-        `Anyone holding a key with a role that may read ${name} reads ${personal.map((f) => f.name).join(", ")}.`,
+        `Anyone holding a key with a role that may read ${name} reads ${personalNames(personal)}.`,
       );
   }
 }
@@ -1213,6 +1210,13 @@ function checkAgainstSpec(
     );
   }
   uniqueReadByAll(ctx, auth, ir, accessAt);
+  for (const { model, field, from, roles } of takenFromClosed(ir.models, auth))
+    ctx.warning(
+      accessAt,
+      "computed-personal-data",
+      `${model}.${field} shows ${from.model}.${from.field} to everyone who may read ${article(model)}, also to ${roles.join(", ")}, who may not read every ${from.model}.`,
+      `Keep it if they should see it. Otherwise take ${from.model}.${from.field} out of the formula of ${field}.`,
+    );
   const known = { pages: ir.pages.map((p) => p.id), read: ir.models.map((m) => m.name) };
   for (const key of ["pages", "read", "create"] as const) {
     const names = key === "pages" ? known.pages : known.read;
@@ -1237,16 +1241,12 @@ function checkAgainstSpec(
               "invalid-where",
               `"where" of ${name}: "${field}" must be a choice field of ${name} with one of its values (or a list of them), or a yes/no field with true or false.`,
             );
-      const personal = model?.fields.filter(
-        (f) =>
-          (f.type.kind === "scalar" && PERSONAL_TYPES.includes(f.type.name)) ||
-          (f.type.kind === "relation" && f.type.model === USER_MODEL),
-      );
+      const personal = model && publicPersonal(model, ir.models);
       if (personal?.length) {
         ctx.warning(
           at,
           "public-personal-data",
-          `Anyone on the internet can read ${name}, including personal data in ${personal.map((f) => f.name).join(", ")}.`,
+          `Anyone on the internet can read ${name}, including personal data in ${personalNames(personal)}.`,
         );
       }
     }

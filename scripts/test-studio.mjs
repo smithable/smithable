@@ -2733,6 +2733,20 @@ try {
         .first()
         .getByText(/^Change applied\. /)
         .waitFor({ timeout: 30000 * P });
+      // Without Code mode the same is said to an owner (T5762); then the mode and the windows as before.
+      const settings = await toolbarAction(page, "All settings");
+      const wasOpen = (await settings.getAttribute("aria-pressed")) === "true";
+      await openSettings(page);
+      await page.locator("[data-part=code-mode]").uncheck();
+      if (!wasOpen) await (await toolbarAction(page, "All settings")).click();
+      await verified
+        .getByText(/^Saved\. Your records were kept\. /)
+        .waitFor({ timeout: 10000 * P });
+      await verified
+        .getByText("Not checked: whether the app's own tests pass.", { exact: true })
+        .waitFor({ timeout: 10000 * P });
+      await codeModeOn();
+      if (!wasOpen) await (await toolbarAction(page, "All settings")).click();
       // Opened, it says what changed in words.
       await trace.getByRole("button", { name: /^(?:#\d+ )?Customers: added a mobile/ }).click();
       await trace
@@ -4502,11 +4516,11 @@ try {
       if ((await editor.evaluate((e) => e.value)) !== good)
         throw new Error("the page offered was not put in the text");
       await page.keyboard.press("ControlOrMeta+End");
-      await page.keyboard.type("qu");
-      await offered.getByText("queries", { exact: true }).waitFor();
-      await offered.getByText(/Records chosen or ordered by code/).waitFor();
+      await page.keyboard.type("pay");
+      await offered.getByText("payments", { exact: true }).waitFor();
+      await offered.getByText(/What a record is paid for/).waitFor();
       await accept();
-      if (!(await editor.evaluate((e) => e.value)).endsWith("queries: "))
+      if (!(await editor.evaluate((e) => e.value)).endsWith("payments: "))
         throw new Error("the key offered was not put in the text with its colon");
       // On an empty indented line, where a key goes, the keys are offered as soon as the cursor
       // lands there, with no keystroke (a phone has no Ctrl-Space); "What goes here?" asks too.

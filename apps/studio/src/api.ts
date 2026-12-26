@@ -428,9 +428,16 @@ export const waking = {
   },
 };
 
+/** No answer, or one that is no answer of Studio's: the browser's and a proxy's own words are no help. */
+export const LOST = "Studio could not be reached. Check your connection and try again.";
+/** Studio answered that it failed, and not why. */
+const NOT_SAID = "Studio could not answer this. Reload Studio and try again.";
+const LOST_CHANGE =
+  "No clear answer came from Studio, so the change may have been made. Look under Changes before you try again.";
+
 /**
  * Studio's own API. An answer that is not OK (a refusal, the workspace restarting, a proxy's
- * plain-text error) throws an Error with a readable message; callers show it.
+ * page) throws an Error with a readable message; callers show it.
  */
 export class StudioRequestError extends Error {
   constructor(
@@ -457,6 +464,7 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
   // the same request again after retry-after, with the bar at the top, never a reload; ten
   // minutes at most.
   let response: Response;
+  let text: string;
   try {
     response = await send();
     for (let tries = 0; response.status === 503 && tries < 300; tries++) {
@@ -468,26 +476,41 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
       await new Promise((r) => setTimeout(r, after * 1000));
       response = await send();
     }
+    text = await response.text();
+  } catch {
+    throw new Error(LOST);
   } finally {
     // A send that failed outright ends the wait too: the bar never stays.
     waking.set(undefined);
   }
-  const text = await response.text();
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
-    throw new Error(text.trim() || `Studio answered ${response.status}.`);
+    console.warn(`${path} answered ${response.status}, not as Studio does.`);
+    // The service refuses some requests in a plain sentence before they reach Studio (one too large).
+    const refused =
+      response.status >= 400 &&
+      response.status < 500 &&
+      response.headers.get("content-type")?.startsWith("text/plain");
+    throw new Error((refused && text.trim()) || LOST);
   }
   if (!response.ok) {
     const answer = parsed as { output?: string; message?: string };
-    throw new StudioRequestError(
-      answer.output ?? answer.message ?? `Studio answered ${response.status}.`,
-      response.status,
-    );
+    const said = answer.output || answer.message;
+    if (!said) console.warn(`${path} answered ${response.status} without a reason.`);
+    throw new StudioRequestError(said || NOT_SAID, response.status);
   }
   return parsed as T;
 }
+
+/** A change whose answer was lost may have been made: that is said, never just "try again". */
+const change = <R>(result: Promise<R>): Promise<R> =>
+  result.catch((error: unknown) => {
+    if (error instanceof Error && (error.message === LOST || error.message === NOT_SAID))
+      error.message = LOST_CHANGE;
+    throw error;
+  });
 
 /**
  * A change that went through will reload the preview, once the daemon says the app took it in
@@ -495,7 +518,7 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
  */
 export const EXPECT_RELOAD = "smithable:expect-reload";
 const changing = async <R extends Result>(result: Promise<R>): Promise<R> => {
-  const r = await result;
+  const r = await change(result);
   if (r.ok || r.runtime) window.dispatchEvent(new Event(EXPECT_RELOAD));
   return r;
 };
@@ -662,17 +685,19 @@ export const api = {
       lookProject,
       pictureOffer,
     });
-    return quiet ? result : changing(result);
+    return quiet ? change(result) : changing(result);
   },
   // The first-look picker coordinates its own preview wait.
   /** A theme, and with a suggested look its body face: one setTheme, one step to undo. */
   chooseTheme: (preset: string, revision: string, lookProject: string, font?: string) =>
-    call<Result>("/api/op", {
-      name: "setTheme",
-      args: { preset, ...(font ? { font } : {}) },
-      expectedRevision: revision,
-      lookProject,
-    }),
+    change(
+      call<Result>("/api/op", {
+        name: "setTheme",
+        args: { preset, ...(font ? { font } : {}) },
+        expectedRevision: revision,
+        lookProject,
+      }),
+    ),
   /**
    * One change of the Look panel, made against the exact revision it was chosen on. `confirm`
    * when the person's own click on what they see is the confirmation (a stored picture replaced).

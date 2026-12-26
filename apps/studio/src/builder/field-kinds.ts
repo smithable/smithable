@@ -1,0 +1,22 @@
+// What a field may hold, by its name in the spec, as the field form and the Data map say it.
+export const KINDS: [string, string][] = [
+  ["string", "Text"],
+  ["text", "Long text"],
+  ["markdown", "Formatted text"],
+  ["picture", "Picture"],
+  ["pictures", "Pictures"],
+  ["file", "File"],
+  ["files", "Files"],
+  ["sound", "Sound"],
+  ["int", "Whole number"],
+  ["decimal", "Number"],
+  ["money", "Amount"],
+  ["bool", "Yes or no"],
+  ["date", "Date"],
+  ["datetime", "Date and time"],
+  ["email", "Email address"],
+  ["phone", "Phone number"],
+  ["url", "Web address"],
+  ["choice", "One of a list…"],
+  ["relation", "A link to…"],
+];

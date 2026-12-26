@@ -169,6 +169,12 @@
                     ]
                   },
                   {
+                    "enum": [
+                      "none"
+                    ],
+                    "description": "No action at all, not on their own records either."
+                  },
+                  {
                     "type": "array",
                     "items": {
                       "type": "string"

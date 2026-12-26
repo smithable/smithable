@@ -10,6 +10,7 @@ export function actionButton(
   t: Texts,
   ir: SpecIR,
 ): string {
+  const a = actionNames(action);
   const asks = askedFields(action).length > 0;
   // A copy opens the new record, to be looked over; a change shows this one as it is now.
   const after = action.copy
@@ -24,16 +25,16 @@ export function actionButton(
                 concept="action:${action.name}"${
                   asks
                     ? `
-                ask={{ ui: ${action.name}AskUi, schema: ${action.name}Asks, initial: ${row}, app${askOptions(action, ir, t) ? `, loadOptions: ${actionNames(action).askOptions}` : ""} }}`
+                ask={{ ui: ${a.askUi}, schema: ${a.asks}, initial: ${row}, app${askOptions(action, ir, t) ? `, loadOptions: ${a.askOptions}` : ""} }}`
                     : ""
                 }${
                   action.confirm
                     ? `
-                confirm={{ ${question ? `text: ${JSON.stringify(question)}, ` : ""}load: () => ${actionNames(action).questionFn}({ data: ${row}.id }) }}`
+                confirm={{ ${question ? `text: ${JSON.stringify(question)}, ` : ""}load: () => ${a.questionFn}({ data: ${row}.id }) }}`
                     : ""
                 }
                 onRun={async (${makes ? `${asks ? "values" : "_"}, once` : asks ? "values" : ""}) => {
-                  ${action.copy ? "const copy = " : ""}await ${action.name}({ data: ${asks ? `{ id: ${row}.id, values: values as never }` : `${row}.id`}${makes ? ", headers: once" : ""} });
+                  ${action.copy ? "const copy = " : ""}await ${a.call}({ data: ${asks ? `{ id: ${row}.id, values: values as never }` : `${row}.id`}${makes ? ", headers: once" : ""} });
                   ${after}
                 }}
               />`;

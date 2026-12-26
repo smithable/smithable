@@ -16,6 +16,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import type { AuthIR, SpecIR } from "@smithable/core";
 import { useContext, useMemo, useRef, useState } from "react";
+import { shownName, useCodeModeOn } from "../code-jump";
 import { Button, Label, Select } from "../ui";
 import { laidOut, MapView, useDirection } from "./map-layout";
 import { navMermaid } from "./mermaid";
@@ -48,10 +49,10 @@ function Box({ data }: NodeProps<Node<BoxData>>) {
           <button
             type="button"
             className="nodrag font-semibold text-accent hover:underline"
-            title={`Open the ${page.id} page in Behavior`}
+            title={`Open the ${page.title} page in Behavior`}
             onClick={() => view.open(`page:${page.id}`)}
           >
-            {page.id}
+            {page.title}
           </button>
           <p className="text-muted">Opens: {WORD[page.open]}</p>
           {page.read && (
@@ -86,8 +87,10 @@ export function NavMap({
   const roles = auth?.roles.map((r) => r.name) ?? [];
   // A role's view, or a visitor's (""); an app without sign-in is everyone's.
   const [as, setAs] = useState(roles[0] ?? "");
-  const nav = useMemo(() => navOf(ir, auth, as || undefined), [ir, auth, as]);
-  const who = !signIn ? "everyone" : as ? `${as}` : "a visitor";
+  const codeMode = useCodeModeOn();
+  const name = shownName(codeMode);
+  const nav = useMemo(() => navOf(ir, auth, as || undefined, codeMode), [ir, auth, as, codeMode]);
+  const who = !signIn ? "everyone" : as ? name(as) : "a visitor";
   const { nodes, edges } = useMemo(() => {
     const boxes: Node<BoxData>[] = [
       { id: "app", type: "box", position: { x: 0, y: 0 }, data: { label: `The app, as ${who}` } },
@@ -101,19 +104,19 @@ export function NavMap({
         id: `page:${page.id}`,
         type: "box",
         position: { x: 0, y: 0 },
-        data: { label: page.id, page },
+        data: { label: page.title, page },
       })),
     ];
     const lines: Edge[] = [
       ...nav.menus.map((_, i) => ({ id: `app-menu:${i}`, source: "app", target: `menu:${i}` })),
       ...nav.pages.map((page) => {
-        const menu = page.menu === undefined ? -1 : nav.menus.indexOf(page.menu);
+        const linked = page.menu === undefined;
         return {
           id: `to:${page.id}`,
-          source: menu >= 0 ? `menu:${menu}` : "app",
+          source: linked ? "app" : `menu:${page.menu}`,
           target: `page:${page.id}`,
           // A page in no menu is reached by a link only.
-          ...(menu < 0 ? { style: { strokeDasharray: "6 4" }, label: "a link only" } : {}),
+          ...(linked ? { style: { strokeDasharray: "6 4" }, label: "a link only" } : {}),
         };
       }),
     ].map((e) => ({
@@ -145,7 +148,7 @@ export function NavMap({
                 aria-label="As"
                 value={as}
                 onChange={(e) => setAs(e.target.value)}
-                options={[...roles.map((r) => [r, r] as [string, string]), ["", "A visitor"]]}
+                options={[...roles.map((r) => [r, name(r)] as [string, string]), ["", "A visitor"]]}
               />
             </Label>
           )}

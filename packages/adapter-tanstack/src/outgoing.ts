@@ -743,7 +743,7 @@ ${viewModels.map((m) => `  ${JSON.stringify(m.name)}: ${documentReaderName(m)},`
 `
           : ""
       }
-/** The entries of smithable.yml's outgoing section, with their texts. */
+/** The entries of the spec's outgoing section, with their texts. */
 const ENTRIES: {
   name: string;
   model: string;
@@ -895,7 +895,7 @@ function shownValue(value: unknown): string {
   return value == null || value === "" ? "—" : typeof value === "object" ? JSON.stringify(value) : String(value);
 }
 
-/** The entries of smithable.yml's outgoing section that wait for a custom action. */
+/** The entries of the spec's outgoing section that wait for a custom action. */
 const AFTER: {
   name: string;
   action: string;

@@ -13,7 +13,7 @@ export function dataMermaid(map: { nodes: MapNode[]; edges: MapEdge[] }): string
   const lines = ["flowchart TB"];
   for (const n of map.nodes)
     lines.push(
-      `  ${id("m", n.id)}[${text(`${n.id}<br/>${n.fields.length} field${n.fields.length === 1 ? "" : "s"}${n.madeBy ? "<br/>each is its maker's own" : ""}`)}]`,
+      `  ${id("m", n.id)}[${text(`${n.title}<br/>${n.fields.length} field${n.fields.length === 1 ? "" : "s"}${n.madeBy ? "<br/>each is its maker's own" : ""}`)}]`,
     );
   for (const e of map.edges) {
     // The label says whose it is already; how many at each end follows it.
@@ -34,10 +34,10 @@ export function navMermaid(nav: { menus: string[]; pages: NavPage[] }, who: stri
   });
   for (const p of nav.pages) {
     lines.push(
-      `  ${id("p", p.id)}[${text(`${p.id}<br/>opens: ${WORD[p.open]}${p.read ? `<br/>reads ${p.model}: ${WORD[p.read]}` : ""}`)}]`,
+      `  ${id("p", p.id)}[${text(`${p.title}<br/>opens: ${WORD[p.open]}${p.read ? `<br/>reads ${p.model}: ${WORD[p.read]}` : ""}`)}]`,
     );
-    const menu = p.menu === undefined ? -1 : nav.menus.indexOf(p.menu);
-    lines.push(menu >= 0 ? `  menu_${menu} --> ${id("p", p.id)}` : `  app -.-> ${id("p", p.id)}`);
+    const from = p.menu === undefined ? "app -.->" : `menu_${p.menu} -->`;
+    lines.push(`  ${from} ${id("p", p.id)}`);
   }
   return `${lines.join("\n")}\n`;
 }
