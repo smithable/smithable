@@ -15,7 +15,6 @@ import {
   mergeAsked,
   modelAccess,
   ownedThrough,
-  pascal,
   plural,
   readingRoles,
   type SpecIR,
@@ -26,7 +25,7 @@ import {
   type UxIR,
   uniqueScope,
 } from "@smithable/core";
-import { askedKeys } from "./actions.js";
+import { actionNames, askedKeys } from "./actions.js";
 import { isMessageModel, lockOf, looks, oursRoles, systemKeys } from "./data.js";
 import { aggregatedLists, totalsOf } from "./formulas.js";
 import {
@@ -1410,7 +1409,7 @@ ${cases.join("\n")}
     const model = ir.models.find((m) => m.name === action.on) as ModelIR;
     const access = modelAccess(model, auth);
     const allowed = actionAccess(action, auth, ir.models);
-    const run = `run${pascal(action.name)}`;
+    const run = actionNames(action).run;
     // A record the condition fits (a list of values fits with its first one), and one it does not.
     // What it wants of a reference is given by `held`: a person or a record, never the word.
     const wants = Object.entries(action.when ?? {}).flatMap(([name, wanted]) => {
@@ -1685,9 +1684,9 @@ ${counter}    const viewer = signedIn(${JSON.stringify(runner)});
 ${counter}${visitor.counter}    const viewer = signedIn(${JSON.stringify(runner)});
     const fitting = insert${model.name}(${whose}, ${held(whose, "viewer.id")});
     const notFitting = insert${model.name}(${whose}, ${held(whose, "viewer.id", { [field]: other })});
-${strangers ? `    const others = insert${model.name}(stranger.id, ${held("stranger.id", "viewer.id")});\n` : ""}${before("notFitting")}    expect(await ${run}Many(viewer, [fitting.id, fitting.id, notFitting.id${strangers ? ", others.id" : ""}]${asked})).toEqual({ changed: 1, skipped: ${strangers ? 2 : 1} });
+${strangers ? `    const others = insert${model.name}(stranger.id, ${held("stranger.id", "viewer.id")});\n` : ""}${before("notFitting")}    expect(await ${actionNames(action).ownRunMany}(viewer, [fitting.id, fitting.id, notFitting.id${strangers ? ", others.id" : ""}]${asked})).toEqual({ changed: 1, skipped: ${strangers ? 2 : 1} });
 ${unchanged("notFitting")}    const again = insert${model.name}(${whose}, ${held(whose, "viewer.id")});
-${before("again")}    await ${run}Many(null, [again.id]${visitor.asked}).catch(() => undefined);
+${before("again")}    await ${actionNames(action).ownRunMany}(null, [again.id]${visitor.asked}).catch(() => undefined);
 ${unchanged("again")}  });`);
     }
     describes.push(`describe(${JSON.stringify(`the ${action.name} action`)}, () => {
@@ -1962,7 +1961,7 @@ ${open.length ? `    db.update(${table}).set(${set(open)}).where(eq(${table}.id,
       .filter((a) => !a.split)
       .map(
         (a) =>
-          `import { run${pascal(a.name)}${overMany.has(a.name) ? `, run${pascal(a.name)}Many` : ""} } from "./actions/${kebab(a.name)}.server";`,
+          `import { ${actionNames(a).run}${overMany.has(a.name) ? `, ${actionNames(a).runMany} as ${actionNames(a).ownRunMany}` : ""} } from "./actions/${kebab(a.name)}.server";`,
       ),
   ];
   // Other tests also run in an app an earlier version made, without src/kit/testing.ts and
