@@ -48,7 +48,14 @@ export function recordingFolder(dir) {
 }
 
 /** Both benches ask Smith with the app and the parts of the docs that Studio gives it. */
-export async function smithRequest(project, request, providers, docsIndex, conversation = []) {
+export async function smithRequest(
+  project,
+  request,
+  providers,
+  docsIndex,
+  conversation = [],
+  builds = false,
+) {
   const phraseUsage = [];
   const asked =
     /\?\s*$/.test(request) ||
@@ -68,6 +75,7 @@ export async function smithRequest(project, request, providers, docsIndex, conve
       docs,
       app: `${appParts(project.summary, request)}${lines ? `\n\nIts lines in smithable.yml:\n${lines}` : ""}`,
       ...(conversation.length ? { conversation } : {}),
+      ...(builds ? { builds } : {}),
     });
   return { ask, docs, phraseUsage };
 }
