@@ -46,6 +46,11 @@ function enteredEarly(form: HTMLFormElement) {
       .map((field) => ({
         field,
         entered: field.value,
+        // Where somebody is in the text; a number or a date has no such place.
+        place:
+          field === document.activeElement && !(field instanceof HTMLSelectElement)
+            ? ([field.selectionStart, field.selectionEnd] as const)
+            : undefined,
         first:
           field instanceof HTMLSelectElement
             ? (
@@ -65,7 +70,7 @@ function enteredEarly(form: HTMLFormElement) {
 
 /** Tells the form's fields what was entered in them before the page was ready. */
 function handOver(early: ReturnType<typeof enteredEarly>) {
-  for (const { field, entered, first } of early) {
+  for (const { field, entered, first, place } of early) {
     if (ticks(field)) {
       field.checked = field.defaultChecked;
       field.click();
@@ -81,6 +86,8 @@ function handOver(early: ReturnType<typeof enteredEarly>) {
     );
     const event = field instanceof HTMLSelectElement ? "change" : "input";
     field.dispatchEvent(new Event(event, { bubbles: true }));
+    if (place && place[0] !== null && !(field instanceof HTMLSelectElement))
+      field.setSelectionRange(...place);
   }
 }
 

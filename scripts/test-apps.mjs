@@ -4697,6 +4697,11 @@ async function earlyInputFlow(dir, port) {
       throw new Error("the form can be sent before the page is ready");
     if ((await page.locator('body[data-hydrated="true"]').count()) || !held.length)
       throw new Error("the page was ready before the fields were filled in");
+    // Somebody is about to replace the title's first word.
+    await field("title").evaluate((e) => {
+      e.focus();
+      e.setSelectionRange(0, 7);
+    });
     holding = false;
     for (const route of held) await route.continue();
     await hydrated(page);
@@ -4708,6 +4713,8 @@ async function earlyInputFlow(dir, port) {
     );
     if (JSON.stringify(seen) !== JSON.stringify({ ...typed, size: "large" }))
       throw new Error(`the form shows ${JSON.stringify(seen)}`);
+    const place = await field("title").evaluate((e) => [e.selectionStart, e.selectionEnd].join());
+    if (place !== "0,7") throw new Error(`the title's selected word is now ${place}`);
     const shown = await room.evaluate((e) => e.selectedOptions[0].textContent);
     if (shown !== "Museum" || !(await green.isChecked()) || !(await field("done").isChecked()))
       throw new Error(`the form shows ${shown}, and a choice or a tick is gone`);
