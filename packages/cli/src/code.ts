@@ -44,7 +44,7 @@ import {
   treeText,
 } from "./secrets.js";
 import { copyCoderPackages, removeTree } from "./tree-files.js";
-import { loadSpec } from "./validate.js";
+import { askSpec, loadSpec } from "./validate.js";
 
 /**
  * Something that writes code in a project, given instructions: Claude Code, or a command
@@ -634,13 +634,24 @@ export function codePart(
   concept: string,
   instructions: string,
 ): CoderPart | undefined {
-  const { ir, auth, content, ux } = loadSpec(dir, io);
+  const { ir, auth, content, ux } = askSpec(dir, io);
   if (!ir || !auth) return undefined;
   const packages = declaredPackages(dir);
   const already = new Set(
     customOutside(dir, { ir, auth, content, ux }).map((o) => `${o.file} ${o.what}`),
   );
   const file = customFile(concept, ir);
+  if (concept.startsWith("action:")) {
+    const action = ir.actions.find((a) => a.name === concept.slice("action:".length));
+    if (!action?.custom) {
+      io.err(
+        action
+          ? `${concept} is generated from the spec, so it has no code of yours to write. Only an action with custom: true has.\n`
+          : `There is no concept "${concept}". Run smithable inspect for the list.\n`,
+      );
+      return undefined;
+    }
+  }
   if (!file || !existsSync(join(dir, file))) {
     io.err(
       `${concept} has no custom code to write. Queries, actions, customized pages and hooks do.\n`,

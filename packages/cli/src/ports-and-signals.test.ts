@@ -1,6 +1,14 @@
 // What a command says and exits with when its port is taken or no port at all, when the server it
 // started ends, and while its checks run.
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -188,6 +196,51 @@ test("Studio ends a preview that is stuck: Retry gives one that answers, Ctrl+C 
     await ended;
   }
 }, 60_000);
+
+test("Studio says that the project's folder has moved, and makes no new one where it was", async () => {
+  const before = process.rawListeners("SIGINT");
+  const own = () => process.rawListeners("SIGINT").filter((listener) => !before.includes(listener));
+  const io = captureIo();
+  const ended = studio(dir, io, port);
+  const at = (path: string) => `http://127.0.0.1:${port}${path}`;
+  const post = (path: string, body: object) =>
+    fetch(at(path), {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-smithable": "1" },
+      body: JSON.stringify(body),
+    });
+  const moved = `${dir}-moved`;
+  try {
+    await vi.waitFor(() => expect(io.stdout).toContain("Smithable Studio:"), { timeout: 20_000 });
+    expect((await fetch(at("/api/project"))).status).toBe(200);
+    renameSync(dir, moved);
+    for (const ask of [
+      () => fetch(at("/api/project")),
+      () =>
+        post("/api/op", { op: "addField", args: { model: "Booking", field: "x", type: "text" } }),
+      () => post("/api/undo", {}),
+      () => post("/api/preview/stuck", {}),
+      () => post("/api/preview/restart", {}),
+      () => post("/mcp", { jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    ]) {
+      const answer = await ask();
+      expect(await answer.json()).toEqual({
+        ok: false,
+        output: `The project is no longer at ${dir}. Start Studio again where it is now.`,
+      });
+      expect(answer.status).toBe(409);
+      expect(existsSync(dir)).toBe(false);
+    }
+    // The page itself still comes, to say it.
+    expect((await fetch(at("/"))).headers.get("content-type")).toContain("text/html");
+    // Moved back, it goes on.
+    renameSync(moved, dir);
+    expect((await fetch(at("/api/project"))).status).toBe(200);
+  } finally {
+    for (const listener of own()) listener("SIGINT");
+    await ended;
+  }
+}, 40_000);
 
 test.each(["killed", "by itself"])(
   "preview --live ends when its server ends, %s",

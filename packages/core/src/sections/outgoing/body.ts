@@ -3,7 +3,7 @@
 import type { Expr } from "../../formula.js";
 import type { FieldIR, ModelIR } from "../../ir.js";
 import { isUpload } from "../../ir.js";
-import { sensitiveKind } from "../../sensitive.js";
+import { SENSITIVE_REASON, sensitiveKind } from "../../sensitive.js";
 import { didYouMean } from "../../suggest.js";
 import type { When } from "./when.js";
 
@@ -50,12 +50,14 @@ export function readFields(
 }
 
 /**
- * Why a field never goes in a mail or a call (docs/design/outgoing-templates.md §4): it holds
- * files, it looks sensitive, or it lists other records. Undefined when it may go.
+ * Why a field never goes in a mail or a call (docs/design/outgoing-templates.md §4) or on a
+ * document (record-documents.md §4): it holds files, it looks sensitive, or it lists other
+ * records. Undefined when it may go.
  */
 export function notSendable(f: FieldIR): string | undefined {
   if (isUpload(f)) return "holds files or pictures";
-  if (sensitiveKind(f)) return "looks like a card number, a password or an identity number";
+  const sensitive = sensitiveKind(f);
+  if (sensitive) return SENSITIVE_REASON[sensitive];
   if (f.type.kind === "relation" && f.type.many) return "lists other records";
   return undefined;
 }

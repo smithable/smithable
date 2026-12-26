@@ -11,18 +11,10 @@ import {
   readString,
 } from "../context.js";
 import type { YamlEditor } from "../edit.js";
-import type { Expr } from "../formula.js";
-import {
-  type DocumentIR,
-  type FieldIR,
-  isUpload,
-  type ModelIR,
-  type PageIR,
-  type SpecIR,
-} from "../ir.js";
+import type { DocumentIR, ModelIR, PageIR, SpecIR } from "../ir.js";
 import type { Refusal } from "../operation.js";
-import { sensitiveKind } from "../sensitive.js";
 import { didYouMean } from "../suggest.js";
+import { notSendable, workedOutFrom } from "./outgoing/body.js";
 
 /** The blocks, in the order a document prints them. */
 export const DOCUMENT_BLOCKS = ["from", "to", "show", "lines", "totals", "note"] as const;
@@ -75,63 +67,6 @@ export const documentSchema = {
   },
 } as const;
 
-/** Why a field cannot be on a document, or undefined when it can. */
-function notPrintable(f: FieldIR): string | undefined {
-  if (isUpload(f)) return "holds files or pictures";
-  if (sensitiveKind(f)) return "looks like a card number, a password or an identity number";
-  if (f.type.kind === "relation" && f.type.many) return "lists other records";
-  return undefined;
-}
-
-/**
- * Why a worked-out field cannot be on a document: one of the fields it is worked out from,
- * directly or through other worked-out fields and the lists it adds up, could not be.
- */
-function inputRefused(
-  expr: Expr,
-  model: ModelIR,
-  models: readonly ModelIR[],
-  seen: Set<string>,
-): string | undefined {
-  const field = (m: ModelIR, name: string): string | undefined => {
-    const f = m.fields.find((x) => x.name === name);
-    if (!f || seen.has(`${m.name}.${name}`)) return undefined;
-    seen.add(`${m.name}.${name}`);
-    if (isUpload(f) || sensitiveKind(f))
-      return `is worked out from ${m.name}.${name}, which ${notPrintable(f)}`;
-    return f.formula ? inputRefused(f.formula, m, models, seen) : undefined;
-  };
-  switch (expr.kind) {
-    case "field":
-      return field(model, expr.name);
-    case "unary":
-      return inputRefused(expr.operand, model, models, seen);
-    case "binary":
-      return (
-        inputRefused(expr.left, model, models, seen) ??
-        inputRefused(expr.right, model, models, seen)
-      );
-    case "call":
-      for (const arg of expr.args) {
-        const why = inputRefused(arg, model, models, seen);
-        if (why) return why;
-      }
-      return undefined;
-    case "aggregate": {
-      const type = model.fields.find((x) => x.name === expr.list)?.type;
-      const listed =
-        type?.kind === "relation" ? models.find((m) => m.name === type.model) : undefined;
-      if (!listed) return undefined;
-      return (
-        (expr.field ? field(listed, expr.field) : undefined) ??
-        (expr.value ? inputRefused(expr.value, listed, models, seen) : undefined)
-      );
-    }
-    default:
-      return undefined;
-  }
-}
-
 /** Fields of `model` named in a block: each one there and printable. Reports and drops the rest. */
 function checkFields(
   ctx: ParseContext,
@@ -155,9 +90,8 @@ function checkFields(
       );
       continue;
     }
-    const why =
-      notPrintable(f) ??
-      (f.formula ? inputRefused(f.formula, model, models, new Set()) : undefined);
+    // What a document may hold is what a mail may (outgoing/body.ts): both can leave the app.
+    const why = notSendable(f) ?? workedOutFrom(f, model, models);
     if (why) {
       ctx.error(
         at,
