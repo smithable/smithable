@@ -414,6 +414,22 @@ test("the settings form writes a role's actions as it shows them, and asks where
     expect(back.asked).toContain("Customers run no action today");
   }
   expect(actionsKeyQuestion(ir, named, ["roles", "customer", "pages"], undefined)).toBeUndefined();
+  // Asked also where the role runs nothing yet, and not where none is what the file says.
+  const bare = validateSpec({
+    path: "smithable.yml",
+    text: "smithable: 0.1\napp: { name: Notes }\nmodels: { Note: { fields: { title: string! } } }\npages: { notes: { crud: Note } }\n",
+  }).ir as SpecIR;
+  const roles = (grants: string) =>
+    `smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\nroles:\n  admin: all\n  customer: { ${grants} }\n`;
+  expect(actionsKeyQuestion(bare, roles("pages: all"), path, "none")).toBe(
+    "Customers run no action today. With none they will run no action added later either, not on their own records. Undo puts it back.",
+  );
+  expect(
+    actionsKeyQuestion(bare, roles("pages: all, actions: none"), path, "none"),
+  ).toBeUndefined();
+  expect(
+    actionsKeyQuestion(bare, roles("pages: all, actions: none"), path, undefined),
+  ).toBeUndefined();
 });
 
 test("the question is about the grant as it is when the tick's turn comes; refused, nothing is written (T3527)", async () => {

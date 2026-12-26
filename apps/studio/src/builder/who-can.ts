@@ -447,7 +447,10 @@ export function actionsQuestion(
     : `${who} run no action today, not on their own records either. This ends that: they may also run ${said("and").filter(Boolean).join(", and ")} again. Undo puts it back.`;
 }
 
-/** The same question for the key as a form writes it: all, none, the names, or taken away (T5767). */
+/**
+ * The same question for the key as a form writes it: all, none, the names, or taken away (T5767).
+ * None is asked also where the role runs nothing today: it holds for the actions added later.
+ */
 export function actionsKeyQuestion(
   ir: SpecIR,
   text: string | undefined,
@@ -458,7 +461,12 @@ export function actionsKeyQuestion(
   if (roles !== "roles" || key !== "actions" || path.length !== 3) return undefined;
   const { auth } = validateAuth({ path: "smithable.auth.yml", text: text ?? "" }, ir);
   const names = typeof value === "string" ? [value] : (value as string[] | undefined);
-  return auth && actionsQuestion(ir, auth, String(role), names?.length ? names : undefined, names);
+  if (!auth) return undefined;
+  const asked = actionsQuestion(ir, auth, String(role), names?.length ? names : undefined, names);
+  if (asked || value !== "none") return asked;
+  return auth.roles.find((r) => r.name === role)?.actionsNone
+    ? undefined
+    : `${humanize(plural(String(role)))} run no action today. With none they will run no action added later either, not on their own records. Undo puts it back.`;
 }
 
 /** What a visitor who has not signed in may do, in one sentence. */
