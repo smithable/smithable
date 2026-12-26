@@ -276,6 +276,21 @@ export async function checkStudioSelection(browser, base, shot) {
       }
       return failed;
     };
+    // The page draws a part again when a change reaches it: an element found just before is then gone
+    // from a page that stays (T5771). The log shows that nothing was clicked, so the part is found as
+    // it is now, and clicked. Nothing comes back when the form showing (`unless`) ended the wait.
+    const neverSent = (error) => {
+      const log = String(error?.message ?? "");
+      return log.includes("not attached to the DOM") && !log.includes("performing click action");
+    };
+    const clickSelecting = async (target, options, root, unless) => {
+      let element = await markSelecting(target, root, unless);
+      for (let tries = 1; element; tries++) {
+        const failed = await clickBelowHeader(element, options, unless);
+        if (tries === 5 || !neverSent(failed)) return { failed };
+        element = await markSelecting(target, SELECTING, unless);
+      }
+    };
     // Cancel closes the form once its changes are undone. One that could not be undone leaves it
     // open with the reason at its end, below what shows: the reason goes into the failure.
     const cancelForm = async () => {
@@ -291,12 +306,10 @@ export async function checkStudioSelection(browser, base, shot) {
     // a click on it opens nothing. The clicked page is marked, so a second click goes only to a
     // new page; a click lost on the same page, or on the new one, fails.
     const pickAfterChange = async (target, opened, options) => {
-      // The click is bound to the element of the document it marks: after a reload in between,
-      // the element is gone and the click fails, so the retry still goes to an unmarked page (T1778).
-      const element = await markSelecting(target);
-      // A click that failed is named when nothing opens: its element was gone, with its page (a
-      // new page is then clicked) or drawn again in the same page (which fails, as a lost click).
-      const failed = await clickBelowHeader(element, options);
+      // The click is bound to the element of the document it marks: after a reload in between, the
+      // element is gone, and the page then marked and clicked is the new one (T1778).
+      // A click that failed is named when nothing opens.
+      const { failed } = await clickSelecting(target, options);
       const shown = () =>
         opened.waitFor({ timeout: 5000 }).then(
           () => true,
@@ -322,13 +335,11 @@ export async function checkStudioSelection(browser, base, shot) {
       // The form can still come while the second click waits to act: it is not clicked over
       // (T1778), and it ends the wait for a page to click.
       if (await opened.isVisible()) return;
-      const again = await markSelecting(target, UNCLICKED, opened);
-      if (!again) return;
       // A form come over the target takes the click instead (nothing is clicked), and ends the
       // tries; it is then found by the look below.
-      const missed = await clickBelowHeader(again, options, opened);
-      if (await opened.isVisible()) return;
-      if (missed) throw missed;
+      const again = await clickSelecting(target, options, UNCLICKED, opened);
+      if (!again || (await opened.isVisible())) return;
+      if (again.failed) throw again.failed;
       await opened.waitFor({ timeout: 60000 }).catch(() => {
         throw new Error(`A click on the reloaded preview opened nothing either: ${opened}`);
       });
@@ -863,7 +874,10 @@ export async function checkStudioSelection(browser, base, shot) {
     };
     let clicks = 0;
     do {
-      assert.ok(clicks++ < 5, "The preview was loaded anew after each of five clicks on the link");
+      assert.ok(
+        clicks++ < 5,
+        "The preview was loaded or drawn anew at each of five clicks on the link",
+      );
       await frame.locator("body[data-hydrated=true]").waitFor();
       const link = await renamed.elementHandle();
       refused = await link
@@ -873,7 +887,8 @@ export async function checkStudioSelection(browser, base, shot) {
           () => undefined,
           (error) => error,
         );
-    } while (!(await followed()));
+      // A link drawn again before the click went out was not clicked: the new one is.
+    } while (neverSent(refused) || !(await followed()));
     await hero.waitFor({ state: "hidden" });
   } catch (error) {
     if (shot) await wide.page.screenshot({ path: shot }).catch(() => {});
