@@ -515,12 +515,6 @@ function endSessionsHere(dir: string, users: string[]): number {
 }
 
 /**
- * Deletes the snapshots undo can no longer reach: all but those `keep` names (the snapshots of
- * the latest changes). The one kept while a held fix is open (fix-open.ts) is never one of them:
- * it is what the dev data goes back to. Those a message named to a person (TOLD) stay within their
- * limit. Returns how many it deleted.
- */
-/**
  * Keeps the copy `id` for the person a message names it to, under a name `pruneSnapshots` spares.
  * Returns the name to say: `id` itself when that could not be done.
  */
@@ -542,6 +536,12 @@ function keepForPersonHere(dir: string, id: string): string {
   }
 }
 
+/**
+ * Deletes the snapshots undo can no longer reach: all but those `keep` names (the snapshots of
+ * the latest changes). The one kept while a held fix is open (fix-open.ts) is never one of them:
+ * it is what the dev data goes back to. Those a message named to a person (TOLD) stay within their
+ * limit. Returns how many it deleted.
+ */
 function pruneSnapshotsHere(dir: string, keep: Set<string>): number {
   const folder = join(dir, "data", ".smithable", "snapshots");
   if (!existsSync(folder)) return 0;
