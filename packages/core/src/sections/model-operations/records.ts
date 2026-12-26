@@ -3,6 +3,7 @@
 import { conditionArgs } from "../../condition.js";
 import type { YamlValue } from "../../edit.js";
 import { isUpload, USER_MODEL } from "../../ir.js";
+import { LANGUAGE_DATA, type Language } from "../../languages.js";
 import { humanize, plural } from "../../naming.js";
 import { type Editors, type Operation, OperationError, refTo } from "../../operation.js";
 import { WINDOW_KEY } from "../../show-window.js";
@@ -252,19 +253,13 @@ export const setWindow: Operation<{ model: string; window: boolean }> = {
   },
 };
 
-/** A show window's own words in each language an app may be in (show-window.md §9), as the kit says them. */
-const WINDOW_WORDS: Record<string, Record<string, string>> = {
-  en: { title: "On show", from: "From", until: "Until" },
-  sv: { title: "Visas", from: "Från", until: "Till" },
-};
-
 /**
  * The content files' words for a model's window: given in each of the app's languages when it is
  * turned on, for the maker to change; gone with it when it is turned off.
  */
 function windowWords(editors: Editors, model: string, on: boolean): void {
-  const main = (editors.content.get(["language"]) as string | undefined) ?? "en";
-  const others = (editors.content.get(["languages"]) as string[] | undefined) ?? [];
+  const main = (editors.content.get(["language"]) as Language | undefined) ?? "en";
+  const others = (editors.content.get(["languages"]) as Language[] | undefined) ?? [];
   for (const language of [main, ...others]) {
     const file = language === main ? editors.content : editors.translations.get(language);
     const path = ["models", model, "window"];
@@ -273,7 +268,8 @@ function windowWords(editors: Editors, model: string, on: boolean): void {
       if (file.has(path)) file.removeAndPrune(path, 0);
       continue;
     }
-    const words = WINDOW_WORDS[language];
+    // None for a language written by hand that there is not: the content file's check says so.
+    const words = LANGUAGE_DATA[language]?.window;
     if (words && !file.has(path)) file.add(["models", model], "window", words);
   }
 }

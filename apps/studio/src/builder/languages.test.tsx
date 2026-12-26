@@ -1,3 +1,4 @@
+import { LANGUAGE_DATA, LANGUAGES, type LanguageData } from "@smithable/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 import { readSpec } from "../engine";
@@ -71,4 +72,33 @@ business:
       undefined,
       { onRead },
     );
+});
+
+test("the app's language is chosen by each language's own name, one added in core too", () => {
+  const added = LANGUAGE_DATA as Record<string, LanguageData>;
+  added.xx = { ...LANGUAGE_DATA.sv, ownName: "Xiska" };
+  (LANGUAGES as string[]).push("xx");
+  try {
+    const spec = readSpec({
+      spec: `smithable: 0.1
+app: { name: Painter }
+models:
+  Job:
+    fields: { title: string! }
+pages:
+  jobs: { crud: Job }
+`,
+      content: "smithableContent: 0.1\nlanguage: sv\n",
+    } as never);
+    const html = renderToStaticMarkup(<Languages spec={spec} run={(async () => ({})) as never} />);
+    for (const [code, name] of [
+      ["en", "English"],
+      ["sv", "Svenska"],
+      ["xx", "Xiska"],
+    ])
+      expect(html).toMatch(new RegExp(`<option value="${code}"[^>]*>${name}</option>`));
+  } finally {
+    delete added.xx;
+    LANGUAGES.pop();
+  }
 });

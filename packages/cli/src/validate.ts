@@ -19,6 +19,7 @@ import {
   initialsOf,
   KEPT_PATH,
   LANGUAGES,
+  type Language,
   type ListReadIR,
   modelAccess,
   orderOnly,
@@ -490,7 +491,7 @@ export function explainSpec(
   ir: SpecIR,
   auth: AuthIR,
   ux?: UxIR,
-  language?: string,
+  language?: Language,
   initials?: string,
 ): string {
   const lines: string[] = [];

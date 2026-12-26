@@ -8,6 +8,7 @@ import { reportOtherVersion } from "./format-version.js";
 import { initialsForm } from "./initials.js";
 import "./ir.js";
 import type { SpecIR } from "./ir.js";
+import { LANGUAGES, type Language } from "./languages.js";
 import { humanize, plural } from "./naming.js";
 import "./patterns.js";
 import "./samples.js";
@@ -47,6 +48,7 @@ export {
   textsToTranslate,
   translationMap,
 } from "./content/texts.js";
+export { LANGUAGES, type Language } from "./languages.js";
 
 // The parts load after the modules above, which load in the order they always have: core's
 // modules import one another, and a part loaded first would reach them in another order.
@@ -70,10 +72,6 @@ export {
  * texts not listed here are derived from names. This file holds the content IR and reads the
  * file; its parts are in content/, one file per kind.
  */
-/** The languages the app kit has words for (docs/design/language.md §3); the first is the default. */
-export const LANGUAGES = ["en", "sv"] as const;
-export type Language = (typeof LANGUAGES)[number];
-
 export interface ContentIR {
   /** The language of everything a person reads in the app: the kit's words follow it. */
   language: Language;

@@ -1,6 +1,6 @@
 import {
   applyOperation,
-  type Language,
+  LANGUAGE_DATA,
   type OperationArgs,
   type PageIR,
   type PageSection,
@@ -99,9 +99,6 @@ export function dropClosedShortcuts(files: ProjectFiles, done: Step[]): ProjectF
   return next;
 }
 
-/** What a button moved to a form says: the kit's own words for it (contactUs). */
-const TO_FORM: Record<Language, string> = { en: "Contact us", sv: "Kontakta oss" };
-
 /**
  * No button of a public page leads a visitor to a page they cannot open: it goes to a form they can
  * send (this page's own first), and with none it is left out, a call to action with it. The way in
@@ -130,7 +127,7 @@ export function openButtons(files: ProjectFiles, done: Step[]): ProjectFiles {
     { path: "smithable.content.yml", text: files.content ?? "" },
     start.ir,
   );
-  const says = TO_FORM[content?.language ?? "en"];
+  const says = LANGUAGE_DATA[content?.language ?? "en"].contactUs;
   const shut = (id: string | undefined) => id !== undefined && !open.includes(id);
   const formOn = (page: PageIR) =>
     partSections(page).find((s) => s.kind === "contact" && s.form && create.includes(s.form))?.name;

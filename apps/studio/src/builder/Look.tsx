@@ -1,7 +1,7 @@
 // Builder's Look tab (docs/design/studio-v2.md §3): smithable.ux.yml as controls. Each shows the
 // value in the file and applies its operation at once, undoable like any change; nothing to
 // submit and no form state to lose.
-import { humanize, LANGUAGES, pageModel } from "@smithable/core";
+import { humanize, LANGUAGE_DATA, LANGUAGES, pageModel } from "@smithable/core";
 import { useId } from "react";
 import type { Project } from "../api";
 import type { Spec } from "../engine";
@@ -19,12 +19,6 @@ export { SectionChoice } from "./LookSections";
 import { Columns, ListAndForm } from "./LookLists";
 import { Logo } from "./LookLogo";
 import { LandingLook, SectionAppearance, SectionOrder } from "./LookSections";
-
-/** Each language the kit has words in, by its own name. */
-export const LANGUAGE_NAMES: Record<(typeof LANGUAGES)[number], string> = {
-  en: "English",
-  sv: "Svenska",
-};
 
 /** Icons a page may have in the menu; "auto" picks one from its records. */
 const ICON_CHOICES = [
@@ -77,7 +71,7 @@ export function AppLanguage({ spec, run }: { spec: Spec; run: Run }) {
           aria-label="The app's language"
           value={spec.content?.language ?? LANGUAGES[0]}
           onChange={(e) => void run("setLanguage", { language: e.target.value })}
-          options={LANGUAGES.map((l) => [l, LANGUAGE_NAMES[l]])}
+          options={LANGUAGES.map((l) => [l, LANGUAGE_DATA[l].ownName])}
         />
         <p className="text-xs text-quiet">
           What the app says by itself (buttons, messages, mails) follows it; your own texts stay as
