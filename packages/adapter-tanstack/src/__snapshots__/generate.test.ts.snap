@@ -8161,25 +8161,29 @@ import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { app } from "#/generated/app";
 import type { Viewer } from "#/kit/access";
+import { finder } from "#/kit/csv-read";
 import { importRows, undoImport } from "#/kit/import.server";
 import { noteUi } from "./note";
 import { noteAccess, noteData } from "./note.server";
 import { noteSchema } from "./note.schema";
 import { projectData } from "./project.server";
 
-/** A referenced record's id by its title, among those the viewer may read. */
+/** A referenced record's id by its name, or its title alone, among those the viewer may read. */
 async function lookup(viewer: Viewer | null) {
-  const titles: Record<string, Map<string, number | "several">> = {};
-  const add = (field: string, options: { value: number; label: string }[]) => {
-    const found = new Map<string, number | "several">();
-    for (const o of options) {
-      const key = o.label.trim().toLowerCase();
-      found.set(key, found.has(key) ? "several" : o.value);
-    }
-    titles[field] = found;
+  const named: Record<string, (name: string) => number[]> = {};
+  const add = (
+    field: string,
+    options: { value: number; label: string }[],
+    titles: { id: number; title: string | null }[] = [],
+  ) => {
+    const title = new Map(titles.map((t) => [t.id, t.title]));
+    named[field] = finder(options.map((o) => ({ id: o.value, name: o.label, title: title.get(o.value) })));
   };
   add("projectId", await projectData.options(viewer));
-  return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
+  return (field: string, name: string) => {
+    const [id, ...others] = named[field]?.(name) ?? [];
+    return others.length ? "several" : id;
+  };
 }
 
 /**
@@ -9871,25 +9875,29 @@ import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { app } from "#/generated/app";
 import type { Viewer } from "#/kit/access";
+import { finder } from "#/kit/csv-read";
 import { importRows, undoImport } from "#/kit/import.server";
 import { taskUi } from "./task";
 import { taskAccess, taskData } from "./task.server";
 import { taskSchema } from "./task.schema";
 import { projectData } from "./project.server";
 
-/** A referenced record's id by its title, among those the viewer may read. */
+/** A referenced record's id by its name, or its title alone, among those the viewer may read. */
 async function lookup(viewer: Viewer | null) {
-  const titles: Record<string, Map<string, number | "several">> = {};
-  const add = (field: string, options: { value: number; label: string }[]) => {
-    const found = new Map<string, number | "several">();
-    for (const o of options) {
-      const key = o.label.trim().toLowerCase();
-      found.set(key, found.has(key) ? "several" : o.value);
-    }
-    titles[field] = found;
+  const named: Record<string, (name: string) => number[]> = {};
+  const add = (
+    field: string,
+    options: { value: number; label: string }[],
+    titles: { id: number; title: string | null }[] = [],
+  ) => {
+    const title = new Map(titles.map((t) => [t.id, t.title]));
+    named[field] = finder(options.map((o) => ({ id: o.value, name: o.label, title: title.get(o.value) })));
   };
   add("projectId", await projectData.options(viewer));
-  return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
+  return (field: string, name: string) => {
+    const [id, ...others] = named[field]?.(name) ?? [];
+    return others.length ? "several" : id;
+  };
 }
 
 /**
@@ -15194,7 +15202,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/keys.test.ts": "04ba9e38 generated",
   "src/generated/mcp.server.ts": "c7d78514 generated",
   "src/generated/my-time.ts": "c315432b generated",
-  "src/generated/note.import.server.ts": "5540e4c1 generated",
+  "src/generated/note.import.server.ts": "d72e7dfa generated",
   "src/generated/note.import.ts": "3e2b3aba generated",
   "src/generated/note.schema.ts": "29aacae4 generated",
   "src/generated/note.server.ts": "c2269170 generated",
@@ -15206,7 +15214,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/project.server.ts": "16ab600d generated",
   "src/generated/project.ts": "c10f6aa2 generated",
   "src/generated/roles.ts": "03e26a94 generated",
-  "src/generated/task.import.server.ts": "bb24e601 generated",
+  "src/generated/task.import.server.ts": "9e55daa0 generated",
   "src/generated/task.import.ts": "ddfa3fd1 generated",
   "src/generated/task.schema.ts": "777642e1 generated",
   "src/generated/task.server.ts": "f77c3720 generated",
@@ -15264,7 +15272,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
-  "src/kit/csv-read.ts": "25268e9e kit",
+  "src/kit/csv-read.ts": "a1676175 kit",
   "src/kit/csv.ts": "76ae846d kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/dictation.ts": "b6c2894e kit",
@@ -15275,7 +15283,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
   "src/kit/import.server.ts": "e089208b kit",
-  "src/kit/import.ts": "1e70bb40 kit",
+  "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
@@ -17134,6 +17142,7 @@ import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { app } from "#/generated/app";
 import type { Viewer } from "#/kit/access";
+import { finder } from "#/kit/csv-read";
 import { importRows, undoImport } from "#/kit/import.server";
 import { appointmentUi } from "./appointment";
 import { appointmentAccess, appointmentData } from "./appointment.server";
@@ -17141,20 +17150,23 @@ import { appointmentSchema } from "./appointment.schema";
 import { serviceData } from "./service.server";
 import { barberData } from "./barber.server";
 
-/** A referenced record's id by its title, among those the viewer may read. */
+/** A referenced record's id by its name, or its title alone, among those the viewer may read. */
 async function lookup(viewer: Viewer | null) {
-  const titles: Record<string, Map<string, number | "several">> = {};
-  const add = (field: string, options: { value: number; label: string }[]) => {
-    const found = new Map<string, number | "several">();
-    for (const o of options) {
-      const key = o.label.trim().toLowerCase();
-      found.set(key, found.has(key) ? "several" : o.value);
-    }
-    titles[field] = found;
+  const named: Record<string, (name: string) => number[]> = {};
+  const add = (
+    field: string,
+    options: { value: number; label: string }[],
+    titles: { id: number; title: string | null }[] = [],
+  ) => {
+    const title = new Map(titles.map((t) => [t.id, t.title]));
+    named[field] = finder(options.map((o) => ({ id: o.value, name: o.label, title: title.get(o.value) })));
   };
   add("serviceId", await serviceData.options(viewer));
   add("barberId", await barberData.options(viewer));
-  return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
+  return (field: string, name: string) => {
+    const [id, ...others] = named[field]?.(name) ?? [];
+    return others.length ? "several" : id;
+  };
 }
 
 /**
@@ -20112,25 +20124,29 @@ import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { app } from "#/generated/app";
 import type { Viewer } from "#/kit/access";
+import { finder } from "#/kit/csv-read";
 import { importRows, undoImport } from "#/kit/import.server";
 import { timeOffUi } from "./time-off";
 import { timeOffAccess, timeOffData } from "./time-off.server";
 import { timeOffSchema } from "./time-off.schema";
 import { barberData } from "./barber.server";
 
-/** A referenced record's id by its title, among those the viewer may read. */
+/** A referenced record's id by its name, or its title alone, among those the viewer may read. */
 async function lookup(viewer: Viewer | null) {
-  const titles: Record<string, Map<string, number | "several">> = {};
-  const add = (field: string, options: { value: number; label: string }[]) => {
-    const found = new Map<string, number | "several">();
-    for (const o of options) {
-      const key = o.label.trim().toLowerCase();
-      found.set(key, found.has(key) ? "several" : o.value);
-    }
-    titles[field] = found;
+  const named: Record<string, (name: string) => number[]> = {};
+  const add = (
+    field: string,
+    options: { value: number; label: string }[],
+    titles: { id: number; title: string | null }[] = [],
+  ) => {
+    const title = new Map(titles.map((t) => [t.id, t.title]));
+    named[field] = finder(options.map((o) => ({ id: o.value, name: o.label, title: title.get(o.value) })));
   };
   add("barberId", await barberData.options(viewer));
-  return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
+  return (field: string, name: string) => {
+    const [id, ...others] = named[field]?.(name) ?? [];
+    return others.length ? "several" : id;
+  };
 }
 
 /**
@@ -25274,7 +25290,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/activity.server.ts": "ba83b41b generated",
   "src/generated/app.ts": "97916622 generated",
   "src/generated/appointment.closes.ts": "16bcb41f generated",
-  "src/generated/appointment.import.server.ts": "1abcc278 generated",
+  "src/generated/appointment.import.server.ts": "19fbf5b7 generated",
   "src/generated/appointment.import.ts": "f0eeac85 generated",
   "src/generated/appointment.schema.ts": "bf958be1 generated",
   "src/generated/appointment.server.ts": "74d47058 generated",
@@ -25298,7 +25314,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/service.server.ts": "55fbd8be generated",
   "src/generated/service.ts": "bf22d532 generated",
   "src/generated/site.ts": "97fb8041 generated",
-  "src/generated/time-off.import.server.ts": "c86689c0 generated",
+  "src/generated/time-off.import.server.ts": "47ba648f generated",
   "src/generated/time-off.import.ts": "48ac1dd9 generated",
   "src/generated/time-off.schema.ts": "3c90c7ca generated",
   "src/generated/time-off.server.ts": "83f6a193 generated",
@@ -25356,7 +25372,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
-  "src/kit/csv-read.ts": "25268e9e kit",
+  "src/kit/csv-read.ts": "a1676175 kit",
   "src/kit/csv.ts": "76ae846d kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
@@ -25367,7 +25383,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/import.server.ts": "e089208b kit",
-  "src/kit/import.ts": "1e70bb40 kit",
+  "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "9821cdd9 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -28519,25 +28535,29 @@ import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { app } from "#/generated/app";
 import type { Viewer } from "#/kit/access";
+import { finder } from "#/kit/csv-read";
 import { importRows, undoImport } from "#/kit/import.server";
 import { bookingUi } from "./booking";
 import { bookingAccess, bookingData } from "./booking.server";
 import { bookingSchema } from "./booking.schema";
 import { sessionData } from "./session.server";
 
-/** A referenced record's id by its title, among those the viewer may read. */
+/** A referenced record's id by its name, or its title alone, among those the viewer may read. */
 async function lookup(viewer: Viewer | null) {
-  const titles: Record<string, Map<string, number | "several">> = {};
-  const add = (field: string, options: { value: number; label: string }[]) => {
-    const found = new Map<string, number | "several">();
-    for (const o of options) {
-      const key = o.label.trim().toLowerCase();
-      found.set(key, found.has(key) ? "several" : o.value);
-    }
-    titles[field] = found;
+  const named: Record<string, (name: string) => number[]> = {};
+  const add = (
+    field: string,
+    options: { value: number; label: string }[],
+    titles: { id: number; title: string | null }[] = [],
+  ) => {
+    const title = new Map(titles.map((t) => [t.id, t.title]));
+    named[field] = finder(options.map((o) => ({ id: o.value, name: o.label, title: title.get(o.value) })));
   };
   add("sessionId", await sessionData.options(viewer));
-  return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
+  return (field: string, name: string) => {
+    const [id, ...others] = named[field]?.(name) ?? [];
+    return others.length ? "several" : id;
+  };
 }
 
 /**
@@ -34166,6 +34186,7 @@ import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { app } from "#/generated/app";
 import type { Viewer } from "#/kit/access";
+import { finder } from "#/kit/csv-read";
 import { importRows, undoImport } from "#/kit/import.server";
 import { sessionUi } from "./session";
 import { sessionAccess, sessionData } from "./session.server";
@@ -34173,20 +34194,23 @@ import { sessionSchema } from "./session.schema";
 import { classTypeData } from "./class-type.server";
 import { instructorData } from "./instructor.server";
 
-/** A referenced record's id by its title, among those the viewer may read. */
+/** A referenced record's id by its name, or its title alone, among those the viewer may read. */
 async function lookup(viewer: Viewer | null) {
-  const titles: Record<string, Map<string, number | "several">> = {};
-  const add = (field: string, options: { value: number; label: string }[]) => {
-    const found = new Map<string, number | "several">();
-    for (const o of options) {
-      const key = o.label.trim().toLowerCase();
-      found.set(key, found.has(key) ? "several" : o.value);
-    }
-    titles[field] = found;
+  const named: Record<string, (name: string) => number[]> = {};
+  const add = (
+    field: string,
+    options: { value: number; label: string }[],
+    titles: { id: number; title: string | null }[] = [],
+  ) => {
+    const title = new Map(titles.map((t) => [t.id, t.title]));
+    named[field] = finder(options.map((o) => ({ id: o.value, name: o.label, title: title.get(o.value) })));
   };
   add("classTypeId", await classTypeData.options(viewer));
   add("instructorId", await instructorData.options(viewer));
-  return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
+  return (field: string, name: string) => {
+    const [id, ...others] = named[field]?.(name) ?? [];
+    return others.length ? "several" : id;
+  };
 }
 
 /**
@@ -43455,7 +43479,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/activity.server.ts": "953789a3 generated",
   "src/generated/app.ts": "7320a04b generated",
   "src/generated/ask.server.ts": "c48fd066 generated",
-  "src/generated/booking.import.server.ts": "470b652d generated",
+  "src/generated/booking.import.server.ts": "b0a98ed8 generated",
   "src/generated/booking.import.ts": "14147db7 generated",
   "src/generated/booking.name.ts": "aba5786c generated",
   "src/generated/booking.schema.ts": "de61c042 generated",
@@ -43493,7 +43517,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/post.ts": "89051551 generated",
   "src/generated/roles.ts": "12ea3da4 generated",
   "src/generated/session.formulas.ts": "26cfcc26 generated",
-  "src/generated/session.import.server.ts": "932f86cb generated",
+  "src/generated/session.import.server.ts": "bd3db692 generated",
   "src/generated/session.import.ts": "32d6ec90 generated",
   "src/generated/session.name.ts": "81a9b22f generated",
   "src/generated/session.schema.ts": "ea859e10 generated",
@@ -43570,7 +43594,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
-  "src/kit/csv-read.ts": "25268e9e kit",
+  "src/kit/csv-read.ts": "a1676175 kit",
   "src/kit/csv.ts": "76ae846d kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
@@ -43583,7 +43607,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
   "src/kit/import.server.ts": "e089208b kit",
-  "src/kit/import.ts": "1e70bb40 kit",
+  "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "9821cdd9 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -46348,25 +46372,29 @@ import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { app } from "#/generated/app";
 import type { Viewer } from "#/kit/access";
+import { finder } from "#/kit/csv-read";
 import { importRows, undoImport } from "#/kit/import.server";
 import { enquiryUi } from "./enquiry";
 import { enquiryAccess, enquiryData } from "./enquiry.server";
 import { enquirySchema } from "./enquiry.schema";
 import { projectData } from "./project.server";
 
-/** A referenced record's id by its title, among those the viewer may read. */
+/** A referenced record's id by its name, or its title alone, among those the viewer may read. */
 async function lookup(viewer: Viewer | null) {
-  const titles: Record<string, Map<string, number | "several">> = {};
-  const add = (field: string, options: { value: number; label: string }[]) => {
-    const found = new Map<string, number | "several">();
-    for (const o of options) {
-      const key = o.label.trim().toLowerCase();
-      found.set(key, found.has(key) ? "several" : o.value);
-    }
-    titles[field] = found;
+  const named: Record<string, (name: string) => number[]> = {};
+  const add = (
+    field: string,
+    options: { value: number; label: string }[],
+    titles: { id: number; title: string | null }[] = [],
+  ) => {
+    const title = new Map(titles.map((t) => [t.id, t.title]));
+    named[field] = finder(options.map((o) => ({ id: o.value, name: o.label, title: title.get(o.value) })));
   };
   add("projectId", await projectData.options(viewer));
-  return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
+  return (field: string, name: string) => {
+    const [id, ...others] = named[field]?.(name) ?? [];
+    return others.length ? "several" : id;
+  };
 }
 
 /**
@@ -47301,25 +47329,29 @@ import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { app } from "#/generated/app";
 import type { Viewer } from "#/kit/access";
+import { finder } from "#/kit/csv-read";
 import { importRows, undoImport } from "#/kit/import.server";
 import { projectUi } from "./project";
 import { projectAccess, projectData } from "./project.server";
 import { projectSchema } from "./project.schema";
 import { serviceData } from "./service.server";
 
-/** A referenced record's id by its title, among those the viewer may read. */
+/** A referenced record's id by its name, or its title alone, among those the viewer may read. */
 async function lookup(viewer: Viewer | null) {
-  const titles: Record<string, Map<string, number | "several">> = {};
-  const add = (field: string, options: { value: number; label: string }[]) => {
-    const found = new Map<string, number | "several">();
-    for (const o of options) {
-      const key = o.label.trim().toLowerCase();
-      found.set(key, found.has(key) ? "several" : o.value);
-    }
-    titles[field] = found;
+  const named: Record<string, (name: string) => number[]> = {};
+  const add = (
+    field: string,
+    options: { value: number; label: string }[],
+    titles: { id: number; title: string | null }[] = [],
+  ) => {
+    const title = new Map(titles.map((t) => [t.id, t.title]));
+    named[field] = finder(options.map((o) => ({ id: o.value, name: o.label, title: title.get(o.value) })));
   };
   add("serviceId", await serviceData.options(viewer));
-  return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
+  return (field: string, name: string) => {
+    const [id, ...others] = named[field]?.(name) ?? [];
+    return others.length ? "several" : id;
+  };
 }
 
 /**
@@ -53004,7 +53036,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "1dc053aa generated",
   "src/generated/enquiry.formulas.ts": "247b77b2 generated",
-  "src/generated/enquiry.import.server.ts": "f4ca0948 generated",
+  "src/generated/enquiry.import.server.ts": "efdfe437 generated",
   "src/generated/enquiry.import.ts": "f07dd5b3 generated",
   "src/generated/enquiry.schema.ts": "0fcaedbc generated",
   "src/generated/enquiry.server.ts": "cb3b9e94 generated",
@@ -53013,7 +53045,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/icons.png.ts": "2649cb6c generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/pages.ts": "d3e2e1f0 generated",
-  "src/generated/project.import.server.ts": "8b54e651 generated",
+  "src/generated/project.import.server.ts": "c12b7de4 generated",
   "src/generated/project.import.ts": "11d441f5 generated",
   "src/generated/project.schema.ts": "384f1118 generated",
   "src/generated/project.server.ts": "a3b514e3 generated",
@@ -53081,7 +53113,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/contact.server.ts": "e8ab0f9d kit",
   "src/kit/contact.test.ts": "0395c6f6 kit",
-  "src/kit/csv-read.ts": "25268e9e kit",
+  "src/kit/csv-read.ts": "a1676175 kit",
   "src/kit/csv.ts": "76ae846d kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
@@ -53092,7 +53124,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/import.server.ts": "e089208b kit",
-  "src/kit/import.ts": "1e70bb40 kit",
+  "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
@@ -59664,7 +59696,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
-  "src/kit/csv-read.ts": "25268e9e kit",
+  "src/kit/csv-read.ts": "a1676175 kit",
   "src/kit/csv.ts": "76ae846d kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
@@ -59675,7 +59707,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/import.server.ts": "e089208b kit",
-  "src/kit/import.ts": "1e70bb40 kit",
+  "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
@@ -63933,25 +63965,29 @@ import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { app } from "#/generated/app";
 import type { Viewer } from "#/kit/access";
+import { finder } from "#/kit/csv-read";
 import { importRows, undoImport } from "#/kit/import.server";
 import { followUpUi } from "./follow-up";
 import { followUpAccess, followUpData } from "./follow-up.server";
 import { followUpSchema } from "./follow-up.schema";
 import { customerData } from "./customer.server";
 
-/** A referenced record's id by its title, among those the viewer may read. */
+/** A referenced record's id by its name, or its title alone, among those the viewer may read. */
 async function lookup(viewer: Viewer | null) {
-  const titles: Record<string, Map<string, number | "several">> = {};
-  const add = (field: string, options: { value: number; label: string }[]) => {
-    const found = new Map<string, number | "several">();
-    for (const o of options) {
-      const key = o.label.trim().toLowerCase();
-      found.set(key, found.has(key) ? "several" : o.value);
-    }
-    titles[field] = found;
+  const named: Record<string, (name: string) => number[]> = {};
+  const add = (
+    field: string,
+    options: { value: number; label: string }[],
+    titles: { id: number; title: string | null }[] = [],
+  ) => {
+    const title = new Map(titles.map((t) => [t.id, t.title]));
+    named[field] = finder(options.map((o) => ({ id: o.value, name: o.label, title: title.get(o.value) })));
   };
   add("customerId", await customerData.options(viewer));
-  return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
+  return (field: string, name: string) => {
+    const [id, ...others] = named[field]?.(name) ?? [];
+    return others.length ? "several" : id;
+  };
 }
 
 /**
@@ -65240,25 +65276,29 @@ import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { app } from "#/generated/app";
 import type { Viewer } from "#/kit/access";
+import { finder } from "#/kit/csv-read";
 import { importRows, undoImport } from "#/kit/import.server";
 import { orderUi } from "./order";
 import { orderAccess, orderData } from "./order.server";
 import { orderSchema } from "./order.schema";
 import { customerData } from "./customer.server";
 
-/** A referenced record's id by its title, among those the viewer may read. */
+/** A referenced record's id by its name, or its title alone, among those the viewer may read. */
 async function lookup(viewer: Viewer | null) {
-  const titles: Record<string, Map<string, number | "several">> = {};
-  const add = (field: string, options: { value: number; label: string }[]) => {
-    const found = new Map<string, number | "several">();
-    for (const o of options) {
-      const key = o.label.trim().toLowerCase();
-      found.set(key, found.has(key) ? "several" : o.value);
-    }
-    titles[field] = found;
+  const named: Record<string, (name: string) => number[]> = {};
+  const add = (
+    field: string,
+    options: { value: number; label: string }[],
+    titles: { id: number; title: string | null }[] = [],
+  ) => {
+    const title = new Map(titles.map((t) => [t.id, t.title]));
+    named[field] = finder(options.map((o) => ({ id: o.value, name: o.label, title: title.get(o.value) })));
   };
   add("customerId", await customerData.options(viewer));
-  return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
+  return (field: string, name: string) => {
+    const [id, ...others] = named[field]?.(name) ?? [];
+    return others.length ? "several" : id;
+  };
 }
 
 /**
@@ -71262,7 +71302,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/customer.ts": "44483d3e generated",
   "src/generated/dev-door.server.ts": "4fab7acd generated",
   "src/generated/follow-up.formulas.ts": "464cc51b generated",
-  "src/generated/follow-up.import.server.ts": "2733d3b3 generated",
+  "src/generated/follow-up.import.server.ts": "ff2c4090 generated",
   "src/generated/follow-up.import.ts": "4e37c3a3 generated",
   "src/generated/follow-up.schema.ts": "385016c4 generated",
   "src/generated/follow-up.server.ts": "adf097e9 generated",
@@ -71272,7 +71312,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/order.formulas.test.ts": "e73715fb generated",
   "src/generated/order.formulas.ts": "f74d6edc generated",
-  "src/generated/order.import.server.ts": "b4f64f0e generated",
+  "src/generated/order.import.server.ts": "7e7c712f generated",
   "src/generated/order.import.ts": "3cda78a8 generated",
   "src/generated/order.schema.ts": "0a39b791 generated",
   "src/generated/order.server.ts": "1835710c generated",
@@ -71342,7 +71382,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
-  "src/kit/csv-read.ts": "25268e9e kit",
+  "src/kit/csv-read.ts": "a1676175 kit",
   "src/kit/csv.ts": "76ae846d kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
@@ -71355,7 +71395,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
   "src/kit/import.server.ts": "e089208b kit",
-  "src/kit/import.ts": "1e70bb40 kit",
+  "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
@@ -77110,25 +77150,29 @@ import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { app } from "#/generated/app";
 import type { Viewer } from "#/kit/access";
+import { finder } from "#/kit/csv-read";
 import { importRows, undoImport } from "#/kit/import.server";
 import { invoiceUi } from "./invoice";
 import { invoiceAccess, invoiceData } from "./invoice.server";
 import { invoiceSchema } from "./invoice.schema";
 import { clientData } from "./client.server";
 
-/** A referenced record's id by its title, among those the viewer may read. */
+/** A referenced record's id by its name, or its title alone, among those the viewer may read. */
 async function lookup(viewer: Viewer | null) {
-  const titles: Record<string, Map<string, number | "several">> = {};
-  const add = (field: string, options: { value: number; label: string }[]) => {
-    const found = new Map<string, number | "several">();
-    for (const o of options) {
-      const key = o.label.trim().toLowerCase();
-      found.set(key, found.has(key) ? "several" : o.value);
-    }
-    titles[field] = found;
+  const named: Record<string, (name: string) => number[]> = {};
+  const add = (
+    field: string,
+    options: { value: number; label: string }[],
+    titles: { id: number; title: string | null }[] = [],
+  ) => {
+    const title = new Map(titles.map((t) => [t.id, t.title]));
+    named[field] = finder(options.map((o) => ({ id: o.value, name: o.label, title: title.get(o.value) })));
   };
   add("clientId", await clientData.options(viewer));
-  return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
+  return (field: string, name: string) => {
+    const [id, ...others] = named[field]?.(name) ?? [];
+    return others.length ? "several" : id;
+  };
 }
 
 /**
@@ -83198,7 +83242,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/invoice-line.ts": "0a5d8b73 generated",
   "src/generated/invoice.document.server.ts": "20f0578f generated",
   "src/generated/invoice.formulas.ts": "6c2fd40e generated",
-  "src/generated/invoice.import.server.ts": "6b9f8ed3 generated",
+  "src/generated/invoice.import.server.ts": "57294d2a generated",
   "src/generated/invoice.import.ts": "972b2177 generated",
   "src/generated/invoice.schema.ts": "e85557d4 generated",
   "src/generated/invoice.server.ts": "209d661f generated",
@@ -83270,7 +83314,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
-  "src/kit/csv-read.ts": "25268e9e kit",
+  "src/kit/csv-read.ts": "a1676175 kit",
   "src/kit/csv.ts": "76ae846d kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
@@ -83283,7 +83327,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
   "src/kit/import.server.ts": "e089208b kit",
-  "src/kit/import.ts": "1e70bb40 kit",
+  "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "9821cdd9 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -84049,6 +84093,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
 import { db } from "./index";
 import * as schema from "./schema";
 import { samplePicture } from "#/kit/uploads";
+import { numbered } from "#/kit/sequence.server";
 import { app } from "#/generated/app";
 import { instantOf } from "#/kit/zoned";
 
@@ -84068,18 +84113,21 @@ if (db.select().from(schema.dishes).limit(1).all().length === 0) {
 }
 
 if (db.select().from(schema.orders).limit(1).all().length === 0) {
-  db.insert(schema.orders)
-    .values([
-    { number: 1, name: "Order 1", phone: "+358 40 120 1000", email: "order.1@example.com", wanted: instantOf("2026-09-01T08:00", app.timeZone), note: "A short description of Order 1.", status: "new", reason: "A short description of Order 1." },
-    { number: 8, name: "Order 2", phone: "+358 40 127 1037", email: "order.2@example.com", wanted: instantOf("2026-09-02T10:00", app.timeZone), note: "A short description of Order 2.", status: "accepted", reason: "A short description of Order 2." },
-    { number: 15, name: "Order 3", phone: "+358 40 134 1074", email: "order.3@example.com", wanted: instantOf("2026-09-03T12:00", app.timeZone), note: "A short description of Order 3.", status: "ready", reason: "A short description of Order 3." },
-    { number: 2, name: "Order 4", phone: "+358 40 141 1111", email: "order.4@example.com", wanted: instantOf("2026-09-04T08:00", app.timeZone), note: "A short description of Order 4.", status: "collected", reason: "A short description of Order 4." },
-    { number: 9, name: "Order 5", phone: "+358 40 148 1148", email: "order.5@example.com", wanted: instantOf("2026-09-05T10:00", app.timeZone), note: "A short description of Order 5.", status: "declined", reason: "A short description of Order 5." },
-    { number: 16, name: "Order 6", phone: "+358 40 155 1185", email: "order.6@example.com", wanted: instantOf("2026-09-06T12:00", app.timeZone), note: "A short description of Order 6.", status: "new", reason: "A short description of Order 6." },
-    { number: 3, name: "Order 7", phone: "+358 40 162 1222", email: "order.7@example.com", wanted: instantOf("2026-09-07T08:00", app.timeZone), note: "A short description of Order 7.", status: "accepted", reason: "A short description of Order 7." },
-    { number: 10, name: "Order 8", phone: "+358 40 169 1259", email: "order.8@example.com", wanted: instantOf("2026-09-08T10:00", app.timeZone), note: "A short description of Order 8.", status: "ready", reason: "A short description of Order 8." },
-    ])
-    .run();
+  type Row = typeof schema.orders.$inferInsert;
+  const rows: (Omit<Row, "number"> & { number: number | null })[] = [
+      { number: null, name: "Order 1", phone: "+358 40 120 1000", email: "order.1@example.com", wanted: instantOf("2026-09-01T08:00", app.timeZone), note: "A short description of Order 1.", status: "new", reason: "A short description of Order 1." },
+      { number: null, name: "Order 2", phone: "+358 40 127 1037", email: "order.2@example.com", wanted: instantOf("2026-09-02T10:00", app.timeZone), note: "A short description of Order 2.", status: "accepted", reason: "A short description of Order 2." },
+      { number: null, name: "Order 3", phone: "+358 40 134 1074", email: "order.3@example.com", wanted: instantOf("2026-09-03T12:00", app.timeZone), note: "A short description of Order 3.", status: "ready", reason: "A short description of Order 3." },
+      { number: null, name: "Order 4", phone: "+358 40 141 1111", email: "order.4@example.com", wanted: instantOf("2026-09-04T08:00", app.timeZone), note: "A short description of Order 4.", status: "collected", reason: "A short description of Order 4." },
+      { number: null, name: "Order 5", phone: "+358 40 148 1148", email: "order.5@example.com", wanted: instantOf("2026-09-05T10:00", app.timeZone), note: "A short description of Order 5.", status: "declined", reason: "A short description of Order 5." },
+      { number: null, name: "Order 6", phone: "+358 40 155 1185", email: "order.6@example.com", wanted: instantOf("2026-09-06T12:00", app.timeZone), note: "A short description of Order 6.", status: "new", reason: "A short description of Order 6." },
+      { number: null, name: "Order 7", phone: "+358 40 162 1222", email: "order.7@example.com", wanted: instantOf("2026-09-07T08:00", app.timeZone), note: "A short description of Order 7.", status: "accepted", reason: "A short description of Order 7." },
+      { number: null, name: "Order 8", phone: "+358 40 169 1259", email: "order.8@example.com", wanted: instantOf("2026-09-08T10:00", app.timeZone), note: "A short description of Order 8.", status: "ready", reason: "A short description of Order 8." },
+  ];
+  db.transaction((tx) => {
+    const records = numbered(tx, rows, "number", () => "Order.number");
+    if (records.length) tx.insert(schema.orders).values(records).run();
+  });
 }
 
 if (db.select().from(schema.orderLines).limit(1).all().length === 0) {
@@ -96236,7 +96284,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "5d7dbd46 kit",
   "src/db/schema.ts": "2f6a9349 generated",
-  "src/db/seed.ts": "734ab3ac generated",
+  "src/db/seed.ts": "e22ae765 generated",
   "src/generated/access.test.ts": "61e49920 generated",
   "src/generated/actions/accept.server.ts": "b735a20d generated",
   "src/generated/actions/accept.ts": "9481ce3f generated",
@@ -96347,7 +96395,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
-  "src/kit/csv-read.ts": "25268e9e kit",
+  "src/kit/csv-read.ts": "a1676175 kit",
   "src/kit/csv.ts": "76ae846d kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
@@ -96359,7 +96407,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/hours.ts": "f719b43a kit",
   "src/kit/import.server.ts": "e089208b kit",
-  "src/kit/import.ts": "1e70bb40 kit",
+  "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "9821cdd9 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -96384,7 +96432,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/refusal.ts": "e04c45be kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/sequence.server.ts": "89a0dd0d kit",
+  "src/kit/sequence.server.ts": "3e74183c kit",
   "src/kit/show-window.ts": "33eb84da kit",
   "src/kit/tell.server.ts": "243daf62 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
@@ -102460,7 +102508,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/contact.server.ts": "e8ab0f9d kit",
   "src/kit/contact.test.ts": "0395c6f6 kit",
-  "src/kit/csv-read.ts": "25268e9e kit",
+  "src/kit/csv-read.ts": "a1676175 kit",
   "src/kit/csv.ts": "76ae846d kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
@@ -102473,7 +102521,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
   "src/kit/import.server.ts": "e089208b kit",
-  "src/kit/import.ts": "1e70bb40 kit",
+  "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
@@ -105170,25 +105218,29 @@ import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { app } from "#/generated/app";
 import type { Viewer } from "#/kit/access";
+import { finder } from "#/kit/csv-read";
 import { importRows, undoImport } from "#/kit/import.server";
 import { enquiryUi } from "./enquiry";
 import { enquiryAccess, enquiryData } from "./enquiry.server";
 import { enquirySchema } from "./enquiry.schema";
 import { jobData } from "./job.server";
 
-/** A referenced record's id by its title, among those the viewer may read. */
+/** A referenced record's id by its name, or its title alone, among those the viewer may read. */
 async function lookup(viewer: Viewer | null) {
-  const titles: Record<string, Map<string, number | "several">> = {};
-  const add = (field: string, options: { value: number; label: string }[]) => {
-    const found = new Map<string, number | "several">();
-    for (const o of options) {
-      const key = o.label.trim().toLowerCase();
-      found.set(key, found.has(key) ? "several" : o.value);
-    }
-    titles[field] = found;
+  const named: Record<string, (name: string) => number[]> = {};
+  const add = (
+    field: string,
+    options: { value: number; label: string }[],
+    titles: { id: number; title: string | null }[] = [],
+  ) => {
+    const title = new Map(titles.map((t) => [t.id, t.title]));
+    named[field] = finder(options.map((o) => ({ id: o.value, name: o.label, title: title.get(o.value) })));
   };
   add("jobId", await jobData.options(viewer));
-  return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
+  return (field: string, name: string) => {
+    const [id, ...others] = named[field]?.(name) ?? [];
+    return others.length ? "several" : id;
+  };
 }
 
 /**
@@ -110746,7 +110798,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "044148cd generated",
   "src/generated/enquiry.formulas.ts": "247b77b2 generated",
-  "src/generated/enquiry.import.server.ts": "d8694334 generated",
+  "src/generated/enquiry.import.server.ts": "797c6423 generated",
   "src/generated/enquiry.import.ts": "f07dd5b3 generated",
   "src/generated/enquiry.schema.ts": "6f9d158b generated",
   "src/generated/enquiry.server.ts": "b5807682 generated",
@@ -110817,7 +110869,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/contact-href.ts": "16ebbb07 kit",
   "src/kit/contact.server.ts": "e8ab0f9d kit",
   "src/kit/contact.test.ts": "0395c6f6 kit",
-  "src/kit/csv-read.ts": "25268e9e kit",
+  "src/kit/csv-read.ts": "a1676175 kit",
   "src/kit/csv.ts": "76ae846d kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
@@ -110828,7 +110880,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/import.server.ts": "e089208b kit",
-  "src/kit/import.ts": "1e70bb40 kit",
+  "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "9821cdd9 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -112248,7 +112300,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
-  "src/kit/csv-read.ts": "25268e9e kit",
+  "src/kit/csv-read.ts": "a1676175 kit",
   "src/kit/csv.ts": "76ae846d kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
   "src/kit/drawn-path.ts": "15964342 kit",
@@ -112257,7 +112309,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/import.server.ts": "e089208b kit",
-  "src/kit/import.ts": "1e70bb40 kit",
+  "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
@@ -117045,7 +117097,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
-  "src/kit/csv-read.ts": "25268e9e kit",
+  "src/kit/csv-read.ts": "a1676175 kit",
   "src/kit/csv.ts": "76ae846d kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
@@ -117058,7 +117110,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
   "src/kit/import.server.ts": "e089208b kit",
-  "src/kit/import.ts": "1e70bb40 kit",
+  "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
@@ -118942,25 +118994,29 @@ import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { app } from "#/generated/app";
 import type { Viewer } from "#/kit/access";
+import { finder } from "#/kit/csv-read";
 import { importRows, undoImport } from "#/kit/import.server";
 import { dishUi } from "./dish";
 import { dishAccess, dishData } from "./dish.server";
 import { dishSchema } from "./dish.schema";
 import { menuData } from "./menu.server";
 
-/** A referenced record's id by its title, among those the viewer may read. */
+/** A referenced record's id by its name, or its title alone, among those the viewer may read. */
 async function lookup(viewer: Viewer | null) {
-  const titles: Record<string, Map<string, number | "several">> = {};
-  const add = (field: string, options: { value: number; label: string }[]) => {
-    const found = new Map<string, number | "several">();
-    for (const o of options) {
-      const key = o.label.trim().toLowerCase();
-      found.set(key, found.has(key) ? "several" : o.value);
-    }
-    titles[field] = found;
+  const named: Record<string, (name: string) => number[]> = {};
+  const add = (
+    field: string,
+    options: { value: number; label: string }[],
+    titles: { id: number; title: string | null }[] = [],
+  ) => {
+    const title = new Map(titles.map((t) => [t.id, t.title]));
+    named[field] = finder(options.map((o) => ({ id: o.value, name: o.label, title: title.get(o.value) })));
   };
   add("menuId", await menuData.options(viewer));
-  return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
+  return (field: string, name: string) => {
+    const [id, ...others] = named[field]?.(name) ?? [];
+    return others.length ? "several" : id;
+  };
 }
 
 /**
@@ -125489,7 +125545,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/app.ts": "460919da generated",
   "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "0c8d62da generated",
-  "src/generated/dish.import.server.ts": "5f15766a generated",
+  "src/generated/dish.import.server.ts": "cd1a3877 generated",
   "src/generated/dish.import.ts": "d6c594d4 generated",
   "src/generated/dish.schema.ts": "bbb03cb1 generated",
   "src/generated/dish.server.ts": "81ee60ac generated",
@@ -125559,7 +125615,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
-  "src/kit/csv-read.ts": "25268e9e kit",
+  "src/kit/csv-read.ts": "a1676175 kit",
   "src/kit/csv.ts": "76ae846d kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
@@ -125570,7 +125626,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/formats.ts": "2257fcc1 kit",
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/import.server.ts": "e089208b kit",
-  "src/kit/import.ts": "1e70bb40 kit",
+  "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
@@ -132332,25 +132388,29 @@ import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { app } from "#/generated/app";
 import type { Viewer } from "#/kit/access";
+import { finder } from "#/kit/csv-read";
 import { importRows, undoImport } from "#/kit/import.server";
 import { incidentUi } from "./incident";
 import { incidentAccess, incidentData } from "./incident.server";
 import { incidentSchema } from "./incident.schema";
 import { componentData } from "./component.server";
 
-/** A referenced record's id by its title, among those the viewer may read. */
+/** A referenced record's id by its name, or its title alone, among those the viewer may read. */
 async function lookup(viewer: Viewer | null) {
-  const titles: Record<string, Map<string, number | "several">> = {};
-  const add = (field: string, options: { value: number; label: string }[]) => {
-    const found = new Map<string, number | "several">();
-    for (const o of options) {
-      const key = o.label.trim().toLowerCase();
-      found.set(key, found.has(key) ? "several" : o.value);
-    }
-    titles[field] = found;
+  const named: Record<string, (name: string) => number[]> = {};
+  const add = (
+    field: string,
+    options: { value: number; label: string }[],
+    titles: { id: number; title: string | null }[] = [],
+  ) => {
+    const title = new Map(titles.map((t) => [t.id, t.title]));
+    named[field] = finder(options.map((o) => ({ id: o.value, name: o.label, title: title.get(o.value) })));
   };
   add("componentId", await componentData.options(viewer));
-  return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
+  return (field: string, name: string) => {
+    const [id, ...others] = named[field]?.(name) ?? [];
+    return others.length ? "several" : id;
+  };
 }
 
 /**
@@ -133319,25 +133379,29 @@ import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { app } from "#/generated/app";
 import type { Viewer } from "#/kit/access";
+import { finder } from "#/kit/csv-read";
 import { importRows, undoImport } from "#/kit/import.server";
 import { incidentUpdateUi } from "./incident-update";
 import { incidentUpdateAccess, incidentUpdateData } from "./incident-update.server";
 import { incidentUpdateSchema } from "./incident-update.schema";
 import { incidentData } from "./incident.server";
 
-/** A referenced record's id by its title, among those the viewer may read. */
+/** A referenced record's id by its name, or its title alone, among those the viewer may read. */
 async function lookup(viewer: Viewer | null) {
-  const titles: Record<string, Map<string, number | "several">> = {};
-  const add = (field: string, options: { value: number; label: string }[]) => {
-    const found = new Map<string, number | "several">();
-    for (const o of options) {
-      const key = o.label.trim().toLowerCase();
-      found.set(key, found.has(key) ? "several" : o.value);
-    }
-    titles[field] = found;
+  const named: Record<string, (name: string) => number[]> = {};
+  const add = (
+    field: string,
+    options: { value: number; label: string }[],
+    titles: { id: number; title: string | null }[] = [],
+  ) => {
+    const title = new Map(titles.map((t) => [t.id, t.title]));
+    named[field] = finder(options.map((o) => ({ id: o.value, name: o.label, title: title.get(o.value) })));
   };
   add("incidentId", await incidentData.options(viewer));
-  return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
+  return (field: string, name: string) => {
+    const [id, ...others] = named[field]?.(name) ?? [];
+    return others.length ? "several" : id;
+  };
 }
 
 /**
@@ -134350,25 +134414,29 @@ import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { app } from "#/generated/app";
 import type { Viewer } from "#/kit/access";
+import { finder } from "#/kit/csv-read";
 import { importRows, undoImport } from "#/kit/import.server";
 import { maintenanceUi } from "./maintenance";
 import { maintenanceAccess, maintenanceData } from "./maintenance.server";
 import { maintenanceSchema } from "./maintenance.schema";
 import { componentData } from "./component.server";
 
-/** A referenced record's id by its title, among those the viewer may read. */
+/** A referenced record's id by its name, or its title alone, among those the viewer may read. */
 async function lookup(viewer: Viewer | null) {
-  const titles: Record<string, Map<string, number | "several">> = {};
-  const add = (field: string, options: { value: number; label: string }[]) => {
-    const found = new Map<string, number | "several">();
-    for (const o of options) {
-      const key = o.label.trim().toLowerCase();
-      found.set(key, found.has(key) ? "several" : o.value);
-    }
-    titles[field] = found;
+  const named: Record<string, (name: string) => number[]> = {};
+  const add = (
+    field: string,
+    options: { value: number; label: string }[],
+    titles: { id: number; title: string | null }[] = [],
+  ) => {
+    const title = new Map(titles.map((t) => [t.id, t.title]));
+    named[field] = finder(options.map((o) => ({ id: o.value, name: o.label, title: title.get(o.value) })));
   };
   add("componentId", await componentData.options(viewer));
-  return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
+  return (field: string, name: string) => {
+    const [id, ...others] = named[field]?.(name) ?? [];
+    return others.length ? "several" : id;
+  };
 }
 
 /**
@@ -142055,19 +142123,19 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/dev-door.server.ts": "02f9ba4a generated",
   "src/generated/hooks.ts": "eb1876db generated",
   "src/generated/icons.png.ts": "40bc9a24 generated",
-  "src/generated/incident-update.import.server.ts": "15fefd94 generated",
+  "src/generated/incident-update.import.server.ts": "3059b695 generated",
   "src/generated/incident-update.import.ts": "536b0158 generated",
   "src/generated/incident-update.schema.ts": "cc47d218 generated",
   "src/generated/incident-update.server.ts": "f1a044d0 generated",
   "src/generated/incident-update.ts": "c5ab1dd3 generated",
-  "src/generated/incident.import.server.ts": "ff19c0ad generated",
+  "src/generated/incident.import.server.ts": "58c483ca generated",
   "src/generated/incident.import.ts": "ee487d68 generated",
   "src/generated/incident.schema.ts": "45d7d984 generated",
   "src/generated/incident.server.ts": "097f9dea generated",
   "src/generated/incident.ts": "280b07e3 generated",
   "src/generated/keys.server.ts": "1155d143 generated",
   "src/generated/keys.test.ts": "b988ff14 generated",
-  "src/generated/maintenance.import.server.ts": "75685111 generated",
+  "src/generated/maintenance.import.server.ts": "0a808504 generated",
   "src/generated/maintenance.import.ts": "ee42e48b generated",
   "src/generated/maintenance.schema.ts": "80ec6842 generated",
   "src/generated/maintenance.server.ts": "75feafa9 generated",
@@ -142141,7 +142209,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
-  "src/kit/csv-read.ts": "25268e9e kit",
+  "src/kit/csv-read.ts": "a1676175 kit",
   "src/kit/csv.ts": "76ae846d kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
@@ -142154,7 +142222,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
   "src/kit/import.server.ts": "e089208b kit",
-  "src/kit/import.ts": "1e70bb40 kit",
+  "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
@@ -151354,7 +151422,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
-  "src/kit/csv-read.ts": "25268e9e kit",
+  "src/kit/csv-read.ts": "a1676175 kit",
   "src/kit/csv.ts": "76ae846d kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
@@ -151367,7 +151435,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/formula.ts": "d7e8ad09 kit",
   "src/kit/grounded.ts": "5513d9ac kit",
   "src/kit/import.server.ts": "e089208b kit",
-  "src/kit/import.ts": "1e70bb40 kit",
+  "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "9821cdd9 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -152381,6 +152449,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
 import { db } from "./index";
 import * as schema from "./schema";
 import { samplePicture } from "#/kit/uploads";
+import { numbered } from "#/kit/sequence.server";
 import { app } from "#/generated/app";
 import { instantOf, wallTime } from "#/kit/zoned";
 
@@ -152472,18 +152541,21 @@ if (db.select().from(schema.memberProfiles).limit(1).all().length === 0) {
 }
 
 if (db.select().from(schema.repairs).limit(1).all().length === 0) {
-  db.insert(schema.repairs)
-    .values([
-    { number: 1, item: "item 1", memberEmail: "item.1@example.com", condition: "A short description of item 1.", status: "received", estimate: 12000, paid: false, hours: 1, receivedOn: "2026-04-15", assigneeId: null, assessment: null, attachments: null },
-    { number: 8, item: "item 2", memberEmail: "item.2@example.com", condition: "A short description of item 2.", status: "working", estimate: 48000, paid: true, hours: 4.7, receivedOn: "2026-05-08", assigneeId: null, assessment: null, attachments: null },
-    { number: 15, item: "item 3", memberEmail: "item.3@example.com", condition: "A short description of item 3.", status: "ready", estimate: 125000, paid: true, hours: 4.4, receivedOn: "2026-05-31", assigneeId: null, assessment: null, attachments: null },
-    { number: 2, item: "item 4", memberEmail: "item.4@example.com", condition: "A short description of item 4.", status: "collected", estimate: 230000, paid: false, hours: 4.1, receivedOn: "2026-06-23", assigneeId: null, assessment: null, attachments: null },
-    { number: 9, item: "item 5", memberEmail: "item.5@example.com", condition: "A short description of item 5.", status: "received", estimate: 7500, paid: true, hours: 3.8, receivedOn: "2026-07-16", assigneeId: null, assessment: null, attachments: null },
-    { number: 16, item: "item 6", memberEmail: "item.6@example.com", condition: "A short description of item 6.", status: "working", estimate: 96000, paid: true, hours: 3.5, receivedOn: "2026-08-08", assigneeId: null, assessment: null, attachments: null },
-    { number: 3, item: "item 7", memberEmail: "item.7@example.com", condition: "A short description of item 7.", status: "ready", estimate: 340000, paid: false, hours: 3.2, receivedOn: "2026-08-31", assigneeId: null, assessment: null, attachments: null },
-    { number: 10, item: "item 8", memberEmail: "item.8@example.com", condition: "A short description of item 8.", status: "collected", estimate: 64000, paid: true, hours: 2.9, receivedOn: "2026-09-23", assigneeId: null, assessment: null, attachments: null },
-    ])
-    .run();
+  type Row = typeof schema.repairs.$inferInsert;
+  const rows: (Omit<Row, "number"> & { number: number | null })[] = [
+      { number: null, item: "item 1", memberEmail: "item.1@example.com", condition: "A short description of item 1.", status: "received", estimate: 12000, paid: false, hours: 1, receivedOn: "2026-04-15", assigneeId: null, assessment: null, attachments: null },
+      { number: null, item: "item 2", memberEmail: "item.2@example.com", condition: "A short description of item 2.", status: "working", estimate: 48000, paid: true, hours: 4.7, receivedOn: "2026-05-08", assigneeId: null, assessment: null, attachments: null },
+      { number: null, item: "item 3", memberEmail: "item.3@example.com", condition: "A short description of item 3.", status: "ready", estimate: 125000, paid: true, hours: 4.4, receivedOn: "2026-05-31", assigneeId: null, assessment: null, attachments: null },
+      { number: null, item: "item 4", memberEmail: "item.4@example.com", condition: "A short description of item 4.", status: "collected", estimate: 230000, paid: false, hours: 4.1, receivedOn: "2026-06-23", assigneeId: null, assessment: null, attachments: null },
+      { number: null, item: "item 5", memberEmail: "item.5@example.com", condition: "A short description of item 5.", status: "received", estimate: 7500, paid: true, hours: 3.8, receivedOn: "2026-07-16", assigneeId: null, assessment: null, attachments: null },
+      { number: null, item: "item 6", memberEmail: "item.6@example.com", condition: "A short description of item 6.", status: "working", estimate: 96000, paid: true, hours: 3.5, receivedOn: "2026-08-08", assigneeId: null, assessment: null, attachments: null },
+      { number: null, item: "item 7", memberEmail: "item.7@example.com", condition: "A short description of item 7.", status: "ready", estimate: 340000, paid: false, hours: 3.2, receivedOn: "2026-08-31", assigneeId: null, assessment: null, attachments: null },
+      { number: null, item: "item 8", memberEmail: "item.8@example.com", condition: "A short description of item 8.", status: "collected", estimate: 64000, paid: true, hours: 2.9, receivedOn: "2026-09-23", assigneeId: null, assessment: null, attachments: null },
+  ];
+  db.transaction((tx) => {
+    const records = numbered(tx, rows, "number", (r) => \`Repair.number:\${r.memberEmail ?? null}\`);
+    if (records.length) tx.insert(schema.repairs).values(records).run();
+  });
 }
 
 if (db.select().from(schema.repairUpdates).limit(1).all().length === 0) {
@@ -152532,18 +152604,21 @@ if (db.select().from(schema.repairKits).limit(1).all().length === 0) {
 }
 
 if (db.select().from(schema.kitOrders).limit(1).all().length === 0) {
-  db.insert(schema.kitOrders)
-    .values([
-    { number: 1, name: "Kit order 1", email: "kit.order.1@example.com", notes: "A short description of Kit order 1.", status: "placed" },
-    { number: 8, name: "Kit order 2", email: "kit.order.2@example.com", notes: "A short description of Kit order 2.", status: "packed" },
-    { number: 15, name: "Kit order 3", email: "kit.order.3@example.com", notes: "A short description of Kit order 3.", status: "collected" },
-    { number: 2, name: "Kit order 4", email: "kit.order.4@example.com", notes: "A short description of Kit order 4.", status: "placed" },
-    { number: 9, name: "Kit order 5", email: "kit.order.5@example.com", notes: "A short description of Kit order 5.", status: "packed" },
-    { number: 16, name: "Kit order 6", email: "kit.order.6@example.com", notes: "A short description of Kit order 6.", status: "collected" },
-    { number: 3, name: "Kit order 7", email: "kit.order.7@example.com", notes: "A short description of Kit order 7.", status: "placed" },
-    { number: 10, name: "Kit order 8", email: "kit.order.8@example.com", notes: "A short description of Kit order 8.", status: "packed" },
-    ])
-    .run();
+  type Row = typeof schema.kitOrders.$inferInsert;
+  const rows: (Omit<Row, "number"> & { number: number | null })[] = [
+      { number: null, name: "Kit order 1", email: "kit.order.1@example.com", notes: "A short description of Kit order 1.", status: "placed" },
+      { number: null, name: "Kit order 2", email: "kit.order.2@example.com", notes: "A short description of Kit order 2.", status: "packed" },
+      { number: null, name: "Kit order 3", email: "kit.order.3@example.com", notes: "A short description of Kit order 3.", status: "collected" },
+      { number: null, name: "Kit order 4", email: "kit.order.4@example.com", notes: "A short description of Kit order 4.", status: "placed" },
+      { number: null, name: "Kit order 5", email: "kit.order.5@example.com", notes: "A short description of Kit order 5.", status: "packed" },
+      { number: null, name: "Kit order 6", email: "kit.order.6@example.com", notes: "A short description of Kit order 6.", status: "collected" },
+      { number: null, name: "Kit order 7", email: "kit.order.7@example.com", notes: "A short description of Kit order 7.", status: "placed" },
+      { number: null, name: "Kit order 8", email: "kit.order.8@example.com", notes: "A short description of Kit order 8.", status: "packed" },
+  ];
+  db.transaction((tx) => {
+    const records = numbered(tx, rows, "number", () => "KitOrder.number");
+    if (records.length) tx.insert(schema.kitOrders).values(records).run();
+  });
 }
 
 if (db.select().from(schema.kitLines).limit(1).all().length === 0) {
@@ -158083,25 +158158,29 @@ import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { app } from "#/generated/app";
 import type { Viewer } from "#/kit/access";
+import { finder } from "#/kit/csv-read";
 import { importRows, undoImport } from "#/kit/import.server";
 import { appointmentUi } from "./appointment";
 import { appointmentAccess, appointmentData } from "./appointment.server";
 import { appointmentSchema } from "./appointment.schema";
 import { benchData } from "./bench.server";
 
-/** A referenced record's id by its title, among those the viewer may read. */
+/** A referenced record's id by its name, or its title alone, among those the viewer may read. */
 async function lookup(viewer: Viewer | null) {
-  const titles: Record<string, Map<string, number | "several">> = {};
-  const add = (field: string, options: { value: number; label: string }[]) => {
-    const found = new Map<string, number | "several">();
-    for (const o of options) {
-      const key = o.label.trim().toLowerCase();
-      found.set(key, found.has(key) ? "several" : o.value);
-    }
-    titles[field] = found;
+  const named: Record<string, (name: string) => number[]> = {};
+  const add = (
+    field: string,
+    options: { value: number; label: string }[],
+    titles: { id: number; title: string | null }[] = [],
+  ) => {
+    const title = new Map(titles.map((t) => [t.id, t.title]));
+    named[field] = finder(options.map((o) => ({ id: o.value, name: o.label, title: title.get(o.value) })));
   };
   add("benchId", await benchData.options(viewer));
-  return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
+  return (field: string, name: string) => {
+    const [id, ...others] = named[field]?.(name) ?? [];
+    return others.length ? "several" : id;
+  };
 }
 
 /**
@@ -161938,25 +162017,29 @@ import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { app } from "#/generated/app";
 import type { Viewer } from "#/kit/access";
+import { finder } from "#/kit/csv-read";
 import { importRows, undoImport } from "#/kit/import.server";
 import { benchMaintenanceUi } from "./bench-maintenance";
 import { benchMaintenanceAccess, benchMaintenanceData } from "./bench-maintenance.server";
 import { benchMaintenanceSchema } from "./bench-maintenance.schema";
 import { benchData } from "./bench.server";
 
-/** A referenced record's id by its title, among those the viewer may read. */
+/** A referenced record's id by its name, or its title alone, among those the viewer may read. */
 async function lookup(viewer: Viewer | null) {
-  const titles: Record<string, Map<string, number | "several">> = {};
-  const add = (field: string, options: { value: number; label: string }[]) => {
-    const found = new Map<string, number | "several">();
-    for (const o of options) {
-      const key = o.label.trim().toLowerCase();
-      found.set(key, found.has(key) ? "several" : o.value);
-    }
-    titles[field] = found;
+  const named: Record<string, (name: string) => number[]> = {};
+  const add = (
+    field: string,
+    options: { value: number; label: string }[],
+    titles: { id: number; title: string | null }[] = [],
+  ) => {
+    const title = new Map(titles.map((t) => [t.id, t.title]));
+    named[field] = finder(options.map((o) => ({ id: o.value, name: o.label, title: title.get(o.value) })));
   };
   add("benchId", await benchData.options(viewer));
-  return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
+  return (field: string, name: string) => {
+    const [id, ...others] = named[field]?.(name) ?? [];
+    return others.length ? "several" : id;
+  };
 }
 
 /**
@@ -162807,25 +162890,29 @@ import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { app } from "#/generated/app";
 import type { Viewer } from "#/kit/access";
+import { finder } from "#/kit/csv-read";
 import { importRows, undoImport } from "#/kit/import.server";
 import { bookingUi } from "./booking";
 import { bookingAccess, bookingData } from "./booking.server";
 import { bookingSchema } from "./booking.schema";
 import { sessionData } from "./session.server";
 
-/** A referenced record's id by its title, among those the viewer may read. */
+/** A referenced record's id by its name, or its title alone, among those the viewer may read. */
 async function lookup(viewer: Viewer | null) {
-  const titles: Record<string, Map<string, number | "several">> = {};
-  const add = (field: string, options: { value: number; label: string }[]) => {
-    const found = new Map<string, number | "several">();
-    for (const o of options) {
-      const key = o.label.trim().toLowerCase();
-      found.set(key, found.has(key) ? "several" : o.value);
-    }
-    titles[field] = found;
+  const named: Record<string, (name: string) => number[]> = {};
+  const add = (
+    field: string,
+    options: { value: number; label: string }[],
+    titles: { id: number; title: string | null }[] = [],
+  ) => {
+    const title = new Map(titles.map((t) => [t.id, t.title]));
+    named[field] = finder(options.map((o) => ({ id: o.value, name: o.label, title: title.get(o.value) })));
   };
-  add("sessionId", await sessionData.options(viewer));
-  return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
+  add("sessionId", await sessionData.options(viewer), db.select({ id: schema.sessions.id, title: schema.sessions.title }).from(schema.sessions).where(sessionData.readable(viewer)).all());
+  return (field: string, name: string) => {
+    const [id, ...others] = named[field]?.(name) ?? [];
+    return others.length ? "several" : id;
+  };
 }
 
 /**
@@ -176296,25 +176383,29 @@ import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { app } from "#/generated/app";
 import type { Viewer } from "#/kit/access";
+import { finder } from "#/kit/csv-read";
 import { importRows, undoImport } from "#/kit/import.server";
 import { sessionUi } from "./session";
 import { sessionAccess, sessionData } from "./session.server";
 import { sessionSchema } from "./session.schema";
 import { employeeData } from "./employee.server";
 
-/** A referenced record's id by its title, among those the viewer may read. */
+/** A referenced record's id by its name, or its title alone, among those the viewer may read. */
 async function lookup(viewer: Viewer | null) {
-  const titles: Record<string, Map<string, number | "several">> = {};
-  const add = (field: string, options: { value: number; label: string }[]) => {
-    const found = new Map<string, number | "several">();
-    for (const o of options) {
-      const key = o.label.trim().toLowerCase();
-      found.set(key, found.has(key) ? "several" : o.value);
-    }
-    titles[field] = found;
+  const named: Record<string, (name: string) => number[]> = {};
+  const add = (
+    field: string,
+    options: { value: number; label: string }[],
+    titles: { id: number; title: string | null }[] = [],
+  ) => {
+    const title = new Map(titles.map((t) => [t.id, t.title]));
+    named[field] = finder(options.map((o) => ({ id: o.value, name: o.label, title: title.get(o.value) })));
   };
   add("mentorId", await employeeData.options(viewer));
-  return (field: string, title: string) => titles[field]?.get(title.trim().toLowerCase());
+  return (field: string, name: string) => {
+    const [id, ...others] = named[field]?.(name) ?? [];
+    return others.length ? "several" : id;
+  };
 }
 
 /**
@@ -192877,7 +192968,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "5d7dbd46 kit",
   "src/db/schema.ts": "0808811b generated",
-  "src/db/seed.ts": "b9098af1 generated",
+  "src/db/seed.ts": "9dcfa27b generated",
   "src/generated/access.test.ts": "795feecd generated",
   "src/generated/actions/answered.server.ts": "aea6df8e generated",
   "src/generated/actions/answered.ts": "d17b394a generated",
@@ -192894,14 +192985,14 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/activity.server.ts": "275ff9a3 generated",
   "src/generated/api.server.ts": "c923bcec generated",
   "src/generated/app.ts": "9c6df4b4 generated",
-  "src/generated/appointment.import.server.ts": "4fc0336d generated",
+  "src/generated/appointment.import.server.ts": "db985394 generated",
   "src/generated/appointment.import.ts": "f0eeac85 generated",
   "src/generated/appointment.name.ts": "c4618f7a generated",
   "src/generated/appointment.schema.ts": "8064c91e generated",
   "src/generated/appointment.server.ts": "6f3ed5b5 generated",
   "src/generated/appointment.ts": "c15a5441 generated",
   "src/generated/ask.server.ts": "38a0e5bd generated",
-  "src/generated/bench-maintenance.import.server.ts": "45142018 generated",
+  "src/generated/bench-maintenance.import.server.ts": "6bc79259 generated",
   "src/generated/bench-maintenance.import.ts": "50d7fa84 generated",
   "src/generated/bench-maintenance.schema.ts": "a44415b1 generated",
   "src/generated/bench-maintenance.server.ts": "b0e46591 generated",
@@ -192911,7 +193002,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/bench.schema.ts": "11632ca7 generated",
   "src/generated/bench.server.ts": "493ea19d generated",
   "src/generated/bench.ts": "ae0692e7 generated",
-  "src/generated/booking.import.server.ts": "470b652d generated",
+  "src/generated/booking.import.server.ts": "339357a5 generated",
   "src/generated/booking.import.ts": "14147db7 generated",
   "src/generated/booking.name.ts": "aba5786c generated",
   "src/generated/booking.schema.ts": "0560a9bc generated",
@@ -192984,7 +193075,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/review.server.ts": "0b14deb2 generated",
   "src/generated/review.ts": "52d4fb9b generated",
   "src/generated/roles.ts": "cd2e6f2c generated",
-  "src/generated/session.import.server.ts": "cb14fcb8 generated",
+  "src/generated/session.import.server.ts": "feaa16d9 generated",
   "src/generated/session.import.ts": "32d6ec90 generated",
   "src/generated/session.name.ts": "c02548a0 generated",
   "src/generated/session.schema.ts": "34aaf4da generated",
@@ -193085,7 +193176,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/condition.ts": "a1f3472f kit",
   "src/kit/consent.ts": "d0c2966f kit",
   "src/kit/contact-href.ts": "16ebbb07 kit",
-  "src/kit/csv-read.ts": "25268e9e kit",
+  "src/kit/csv-read.ts": "a1676175 kit",
   "src/kit/csv.ts": "76ae846d kit",
   "src/kit/date-range.ts": "2fb9e90a kit",
   "src/kit/dev-door.server.ts": "f8d865f5 kit",
@@ -193099,7 +193190,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/grounded.ts": "5513d9ac kit",
   "src/kit/hours.ts": "f719b43a kit",
   "src/kit/import.server.ts": "e089208b kit",
-  "src/kit/import.ts": "1e70bb40 kit",
+  "src/kit/import.ts": "7ed6a7fc kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
   "src/kit/live.server.ts": "9821cdd9 kit",
   "src/kit/log.server.ts": "4d493425 kit",
@@ -193124,7 +193215,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/review-mail.server.ts": "653c32e5 kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
-  "src/kit/sequence.server.ts": "89a0dd0d kit",
+  "src/kit/sequence.server.ts": "3e74183c kit",
   "src/kit/show-window.ts": "33eb84da kit",
   "src/kit/slots.ts": "911e04a7 kit",
   "src/kit/speech-words.ts": "f26dcb4b kit",
