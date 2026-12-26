@@ -11,6 +11,8 @@ export interface Command {
   text: string[];
   /** Its options, without the leading dashes, for completion and the command's help. */
   options?: string[];
+  /** Options it takes and does not show: only Smithable's own programs pass them. */
+  unlisted?: string[];
 }
 
 export const COMMANDS: Command[] = [
@@ -60,6 +62,8 @@ export const COMMANDS: Command[] = [
       "area",
       "seed",
     ],
+    // The model key for a hosted workspace's first project, never in its environment.
+    unlisted: ["secrets-stdin"],
   },
   {
     name: "starters",
@@ -120,7 +124,7 @@ export const COMMANDS: Command[] = [
     name: "run",
     usage: "run [dir]",
     text: ["Generate if needed, start the app and open it in the browser (--no-open)"],
-    options: ["no-open"],
+    options: ["no-open", "dir"],
   },
   {
     name: "preview",
@@ -131,7 +135,7 @@ export const COMMANDS: Command[] = [
       "--everything: every move with the values the rules allow and forbid, to find faults;",
       "--for <minutes>, an hour unless said; --port, 3000 unless said)",
     ],
-    options: ["live", "fast", "everything", "for", "port"],
+    options: ["live", "fast", "everything", "for", "port", "dir"],
   },
   {
     name: "op",
@@ -289,7 +293,7 @@ export const COMMANDS: Command[] = [
       "--format json for its facts; --language <code> for another of the app's languages;",
       "--out <file> writes it there",
     ],
-    options: ["format", "language", "out"],
+    options: ["format", "language", "out", "dir"],
   },
   {
     name: "validate",
@@ -302,7 +306,7 @@ export const COMMANDS: Command[] = [
       "unique values are unique, what a conversation reads, and who may run each action;",
       "--write writes what the rules settled into smithable.yml, so it says it all)",
     ],
-    options: ["plugin", "json", "explain", "write"],
+    options: ["plugin", "json", "explain", "write", "dir"],
   },
   {
     name: "affected",
@@ -365,9 +369,14 @@ export const COMMANDS: Command[] = [
     name: "generate",
     usage: "generate [dir]",
     text: ["Regenerate the app from smithable.yml (--force overwrites hand-edited files)"],
-    options: ["force"],
+    options: ["force", "dir"],
   },
-  { name: "build", usage: "build [dir]", text: ["Build the app's container image with Docker"] },
+  {
+    name: "build",
+    usage: "build [dir]",
+    text: ["Build the app's container image with Docker"],
+    options: ["dir"],
+  },
   {
     name: "static",
     usage: "static [dir]",
@@ -537,13 +546,13 @@ export const COMMANDS: Command[] = [
       "Install a private, validated website input from stdin for one generation.",
       "--content is the job's mode as the hosted service set it; the input must carry the same mode.",
     ],
-    options: ["generation", "sha256", "content"],
+    options: ["generation", "sha256", "content", "dir"],
   },
   {
     name: "record-kinds",
     usage: "record-kinds [dir]",
     text: ["The kinds of records the project's database holds, by their plural names, as JSON."],
-    options: [],
+    options: ["dir"],
   },
   {
     name: "custom-code",
@@ -554,7 +563,7 @@ export const COMMANDS: Command[] = [
       "--no-plugins runs none of the project's code: it fails when the project declares a plugin.",
       "--no-own holds the owner's own files (smithable own) to it too, for a host that allows none.",
     ],
-    options: ["no-plugins", "no-own"],
+    options: ["no-plugins", "no-own", "dir"],
   },
   {
     name: "review-assets",
@@ -562,7 +571,9 @@ export const COMMANDS: Command[] = [
     text: [
       "Show the current image review as JSON; --approve records your review of that exact digest.",
     ],
-    options: ["approve"],
+    options: ["approve", "dir"],
+    // Its answer is JSON either way; the hosted service says so.
+    unlisted: ["json"],
   },
 ];
 
@@ -716,6 +727,64 @@ export function unknownOption(option: string, command?: string): string {
     ["help", ...own].map((o) => `--${o}`),
     seeHelp(command),
   );
+}
+
+/** The options of a command that is narrower for a word or an option it was given. */
+function modeOf(command: string, args: string[], values: Record<string, unknown>) {
+  if (command === "theme" && args[0] === "lab")
+    return { name: "theme lab", options: ["app", "project", "port", "starter"] };
+  if (command === "theme" && args[0] === "revision")
+    return { name: "theme revision", options: ["dir"] };
+  if (command === "theme") return { name: "theme --from", options: ["from", "name", "use", "dir"] };
+  if (command === "content" && values.restyle !== undefined)
+    return { name: "content --restyle", options: ["restyle"] };
+  if (command === "verify")
+    return values.kept
+      ? { name: "verify --kept", options: ["kept", "where", "revision", "json", "dir"] }
+      : { name: "verify", options: ["depth", "json", "record", "out", "dir"] };
+  return undefined;
+}
+
+/**
+ * What to say of an option the command does not take, or undefined: one dropped without a word
+ * could be the very one that was to keep it from changing anything (`redo --check`).
+ */
+export function optionNotTaken(
+  command: string,
+  args: string[],
+  values: Record<string, unknown>,
+): string | undefined {
+  const given = Object.keys(values);
+  const typed = (key: string) => `--${values[key] === false ? "no-" : ""}${key}`;
+  // An operation refuses what it does not know itself; these are kept from it (withoutCommon).
+  if (command === "op" || command === "import") {
+    const never = ["secrets-stdin", ...(command === "op" ? [] : ["json", "setup", "verify"])];
+    const kept = given.find((key) => never.includes(key));
+    return kept && unknownOption(typed(kept), command);
+  }
+  const about = COMMANDS.find((c) => c.name === command);
+  const all = [...(about?.options ?? []), ...(about?.unlisted ?? [])];
+  const takes = (options: string[]) => (key: string) =>
+    options.includes(key) || options.includes(`no-${key}`);
+  const foreign = given.find((key) => !takes(all)(key));
+  if (foreign) return unknownOption(typed(foreign), command);
+  const mode = modeOf(command, args, values);
+  const other = mode && given.find((key) => !takes(mode.options)(key));
+  return other && `${mode.name} does not take ${typed(other)}.\n${seeHelp(command)}`;
+}
+
+/** What to say of a project's folder given both as a word and as --dir: neither is dropped. */
+export function folderTwice(command: string, args: string[], dir?: string): string | undefined {
+  const about = COMMANDS.find((c) => c.name === command);
+  const word =
+    command === "media" && args[0] === "in-use"
+      ? args[1]
+      : command === "verify" || /\[(dir|path)\]/.test(about?.usage ?? "")
+        ? args[0]
+        : undefined;
+  return dir === undefined || word === undefined
+    ? undefined
+    : `${command} takes one folder: ${word} or --dir ${dir}.\n${seeHelp(command)}`;
 }
 
 export const unknownOperation = (name: string, operations: AnyOperation[]) =>
