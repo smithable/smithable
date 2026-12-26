@@ -47,6 +47,7 @@ export function smithableLock(ir: SpecIR, options: GenerateOptions): string {
   const lock = {
     smithable: options.smithableVersion,
     ...(options.kitRevision ? { kitRevision: options.kitRevision } : {}),
+    ...(options.generatorRevision ? { generatorRevision: options.generatorRevision } : {}),
     spec: ir.specVersion,
     adapter: "tanstack",
     stackProfile: STACK_PROFILE.id,

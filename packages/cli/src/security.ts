@@ -17,6 +17,7 @@ import { generate } from "./generate.js";
 import { ensureRepository, uncommittedRefusal } from "./git.js";
 import { hostedLevel, levelLine } from "./hosted-level.js";
 import type { Io } from "./io.js";
+import { notAProject } from "./needs-project.js";
 import { declaredPlugins } from "./plugins.js";
 import { projectCommand } from "./project-command.js";
 import { withProjectWrites } from "./project-writes.js";
@@ -773,6 +774,12 @@ export function customCodeCommand(
   io: Io,
   { noPlugins = false, refusesOwn = false }: { noPlugins?: boolean; refusesOwn?: boolean } = {},
 ): number {
+  // Not checked, so 2 as for a spec with errors: 1 means something was found.
+  const missing = notAProject(dir, "smithable.yml");
+  if (missing) {
+    io.err(missing);
+    return 2;
+  }
   if (noPlugins && declaredPlugins(isDirectory(dir) ? dir : dirname(dir)).length) {
     io.err(
       "The app's own code was not checked: the project declares plugins, and none is run here.\n",

@@ -1,6 +1,6 @@
 import { lstatSync, rmSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { git, uncommitted } from "./git.js";
+import { git, indexFollows, uncommitted } from "./git.js";
 import type { Io } from "./io.js";
 import { readTree } from "./secrets.js";
 import { changeTree, type TreeChange } from "./tree-files.js";
@@ -130,16 +130,15 @@ export class ProjectWrites {
   /**
    * Commits what was written, as it was written, and the files of `asNow` as they are now. What
    * anyone else wrote or staged meanwhile stays as it is, uncommitted; in a file written here
-   * too, that is their later edit of it.
+   * too, that is their later edit of it. `behind`: committed, but why the project's index is not.
    */
-  commitWritten(message: string, asNow: string[]): { ok: boolean; out: string } {
+  commitWritten(message: string, asNow: string[]): { ok: boolean; out: string; behind?: string } {
     const gitDir = git(this.dir, ["rev-parse", "--absolute-git-dir"]);
     if (!gitDir.ok) return gitDir;
     // An index of its own: the project's may hold what someone staged meanwhile. Named after the
     // process, so what a killed one leaves (Git's lock on it) stops no later change.
     const index = join(gitDir.out, `smithable-commit-${process.pid}.index`);
-    const literal = { GIT_LITERAL_PATHSPECS: "1" };
-    const env = { ...literal, GIT_INDEX_FILE: index };
+    const env = { GIT_LITERAL_PATHSPECS: "1", GIT_INDEX_FILE: index };
     try {
       const start = git(this.dir, ["read-tree", "HEAD"], env);
       if (!start.ok) return start;
@@ -180,8 +179,8 @@ export class ProjectWrites {
       const result = git(this.dir, ["commit", "-q", "-m", message], env);
       // The project's index follows for these files alone.
       const names = [...asWritten, ...edited.map(([name]) => name)];
-      if (result.ok && names.length) git(this.dir, ["reset", "-q", "--", ...names], literal);
-      return result;
+      const behind = result.ok && names.length ? indexFollows(this.dir, names) : undefined;
+      return { ...result, behind };
     } finally {
       rmSync(index, { force: true });
     }

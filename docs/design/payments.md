@@ -183,9 +183,8 @@ payments: { provider: mollie }       # stripe | mollie | fake
 - One provider per app. Without the key the app uses `fake` in development and preview, and a
   release refuses to start the payments (as it does for mail without its settings): `smithable
   deploy` names what is missing.
-- The settings, never in a file of the project: `PAYMENTS_SECRET_KEY`, `PAYMENTS_WEBHOOK_SECRET`
-  (for a provider that signs its calls with a secret of its own), `PAYMENTS_PUBLIC_KEY` (where
-  the provider has one). Self-hosted, the environment; hosted, the project's Connections page
+- The settings, never in a file of the project: `PAYMENTS_SECRET_KEY` and `PAYMENTS_WEBHOOK_SECRET`
+  (for a provider that signs its calls with a secret of its own). Self-hosted, the environment; hosted, the project's Connections page
   ([integrations.md §6](integrations.md)).
 - `CONTEXT_SCHEMA` gains the key; the context file's "only the keys above" stays true.
 

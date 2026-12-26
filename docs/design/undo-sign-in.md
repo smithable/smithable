@@ -1,6 +1,6 @@
 # Undo does not ask about a sign-in to the preview
 
-Design, 2026-12-25. Nothing here is built. It is about a project's development database only: an undo never touches the database of a published app.
+Design, 2026-12-25. Built as §8 says (T5670), but for the next step in §3. It is about a project's development database only: an undo never touches the database of a published app.
 
 ## 1. What happens today
 

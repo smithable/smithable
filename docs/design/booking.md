@@ -43,7 +43,7 @@ The model's generated data function checks the capacity inside the same database
 When a model has a capacity, the referenced model's record page, and the calendar's panel, get a **reservation block** for signed-in users who may create the model:
 
 - If the viewer has no record of the model for this referenced record: **Book a place** (text from `smithable.content.yml`, `models.Booking.book`, default "Book a place"), which creates it in one step. This needs every other required field of the model to have a default or be filled by the owner; validation reports a model whose other required fields would need a form, and then the button opens the new-record form with the reference filled instead.
-- If the viewer has one: "You're booked" and **Cancel booking** (the model's `cancel` text), which deletes it after a confirmation, through the data function, so only its owner (or staff with delete access) can.
+- If the viewer has one: "You're booked" and **Cancel booking** (the model's `cancel` text), which deletes it after a confirmation, through the data function, so only its owner (or staff with delete access) can. With several of their own (for two guests) each is named and has its own Cancel booking, and the question names it.
 - A full session shows "Full" and no button; the places left come from the formula when there is one, else from the count the block's server function returns.
 
 Visitors see "Sign in to book" linking to the sign-in page, which returns them to the session. The block is part of the kit (`src/kit/Reserve.tsx`), copied only into apps with a capacity.

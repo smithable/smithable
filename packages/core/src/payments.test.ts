@@ -170,7 +170,7 @@ test("the reader's rules", () => {
   );
   // The description's placeholders: fields the record page could show, one reference away.
   expect(messages(swap("{customer.name}", "{customer.cardNumber}"))).toContainEqual(
-    expect.stringContaining("looks like a card number"),
+    expect.stringContaining("looks like a payment card's number"),
   );
   expect(messages(swap("{customer.name}", "{lines}"))).toContainEqual(
     expect.stringContaining("lists other records"),

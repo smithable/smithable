@@ -159,9 +159,9 @@ describe("the support portal: an owner by address, and reading through a referen
     expect(messages).toContain("function shownTo<R extends { ownerId: string | null }>");
     // The case named must be one the viewer may read (checkReferences), on create and on change.
     expect(messages).toContain(
-      "if (values.supportCaseId != null && !supportCaseData.canRead(viewer, values.supportCaseId))",
+      "if (values.supportCaseId != null && values.supportCaseId !== before?.supportCaseId && !supportCaseData.canRead(viewer, values.supportCaseId))",
     );
-    expect(messages).toContain("checkReferences(viewer, updated);");
+    expect(messages).toContain("checkReferences(viewer, updated, before);");
     // And the reference is locked once the message exists.
     expect(messages).toContain(
       '"supportCaseId" in given && JSON.stringify(given.supportCaseId ?? null) !== JSON.stringify(before.supportCaseId ?? null)) throw new BadInput(w.cannotChangeNow("Support case"));',
