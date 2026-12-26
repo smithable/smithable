@@ -19,7 +19,7 @@ import {
 } from "drizzle-orm";
 import { emptyIsNo } from "./condition";
 import { BadInput } from "./refusal";
-import { relatedContains } from "./search";
+import { contains, relatedContains } from "./search";
 
 export { sortOf } from "./condition";
 
@@ -147,12 +147,9 @@ export function whereOf(
         ),
       );
     } else if (field.kind === "text") {
-      // A name as people write it: part of it, whatever the case ("Nordic Timber" finds
-      // "Nordic Timber Oy"); the rows found show what was matched.
-      const pattern = `%${String(v)
-        .toLowerCase()
-        .replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-      parts.push(sql`lower(${field.column}) like ${pattern} escape '\\'`);
+      // A name as people write it: part of it, whatever the case of any letter, as the search box
+      // finds it ("Nordic Timber" finds "Nordic Timber Oy"); the rows found show what was matched.
+      parts.push(contains([field.column], String(v)));
     } else if (v && typeof v === "object" && !Array.isArray(v)) {
       const { from, to, over, under } = v as Record<string, unknown>;
       const given = (x: unknown) => x !== undefined && x !== "";
