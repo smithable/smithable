@@ -59,6 +59,9 @@ const table = (dir, sql) => {
   }
 };
 
+/** What the idea is about, in the middle of the picture where the page is longer. */
+const middle = (part) => part.evaluate((el) => el.scrollIntoView({ block: "center" }));
+
 // Each idea's starter, and where it is seen. `give`: the starter has none of its own.
 const SHOTS = {
   calendar: { starter: "booking", at: (dir) => route(dir, "schedule") },
@@ -79,24 +82,41 @@ const SHOTS = {
     role: "admin",
     give: true,
     at: (dir) => route(dir, "clients"),
-    // Two deleted, as somebody would, so there is something in the trash to see.
-    async before(page, url) {
-      for (let i = 0; i < 2; i++) {
-        await open(page, url);
-        await page.locator("main table tbody tr a, main li a").first().click();
-        await page.getByRole("button", { name: "Delete" }).first().click();
-        await page
-          .getByRole("dialog")
-          .getByRole("button", { name: /Delete|trash/ })
-          .click();
-        await page.waitForLoadState("networkidle");
-      }
-      await open(page, url);
-      await page.getByRole("link", { name: /trash/i }).first().click();
-      await page.waitForLoadState("networkidle");
+    // Two deleted lately, so there is something in the trash to see.
+    async before(page, url, dir) {
+      const db = appDb(dir);
+      const { changes } = db
+        .prepare(
+          "update clients set deleted_at = ? - id * 86400000 where id in (select id from clients order by id limit 2)",
+        )
+        .run(Date.now());
+      db.close();
+      if (changes !== 2) throw new Error(`${changes} of the example's clients are in the trash`);
+      await open(page, `${url}/trash`);
+      await page
+        .getByRole("button", { name: /restore/i })
+        .first()
+        .waitFor();
     },
   },
-  saved: { starter: "marketplace", at: (dir) => route(dir, "catalog") },
+  saved: {
+    starter: "marketplace",
+    role: "member",
+    at: (dir) => route(dir, "catalog"),
+    // One kept, beside one that is not.
+    async before(page, url) {
+      await open(page, url);
+      const heart = page.locator('main [data-part="save"]').first();
+      const kept = page.locator('main [data-part="save"][aria-pressed="true"]').first();
+      for (let i = 0; i < 4 && !(await kept.isVisible()); i++) {
+        await heart.click();
+        await kept.waitFor({ timeout: 20_000 }).catch(() => {});
+      }
+      await kept.waitFor();
+      await middle(heart);
+      await page.mouse.move(0, 0);
+    },
+  },
   window: {
     starter: "barbers",
     role: "admin",
@@ -116,25 +136,26 @@ try {
     const shot = SHOTS[id];
     const dir = newApp(shot.starter, `idea-${id}`);
     const given = shot.give ? await add(dir, id) : {};
-    const stop = await serveDev(dir, Number(opts.port));
+    let stop = () => {};
     const context = await pictureContext(browser, {
       viewport: { width: 960, height: 600 },
       colorScheme: "light",
       reducedMotion: "reduce",
     });
     const page = await context.newPage();
+    // The dev server makes each page's code when it is first asked for: long on a busy machine.
+    page.setDefaultTimeout(180_000);
     try {
+      stop = await serveDev(dir, Number(opts.port));
       if (shot.role) await signIn(page, base, shot.role, dir);
       const url = `${base}${shot.at(dir, given)}`;
-      if (shot.before) await shot.before(page, url);
+      // The dev server loads a page again once it has seen what the page needs: that, first.
+      await open(page, url);
+      await page.waitForTimeout(3000);
+      if (shot.before) await shot.before(page, url, dir);
       else await open(page, url);
-      // What the idea is about, in the middle of the picture where the page is longer.
-      if (id === "chart") await page.locator("main svg").last().scrollIntoViewIfNeeded();
-      if (id === "window")
-        await page
-          .getByLabel(/appear|show from/i)
-          .first()
-          .scrollIntoViewIfNeeded();
+      if (id === "chart") await middle(page.locator("main ol:has(.bg-chart-1)").last());
+      if (id === "window") await middle(page.getByText("On show", { exact: true }).last());
       await page.waitForTimeout(700); // pictures and fonts settle
       const png = await page.screenshot({
         animations: "disabled",
