@@ -322,11 +322,21 @@ const changeField: Operation<{
       parsed.ok && parsed.value.type.kind === "choice" ? parsed.value.type.values : [];
     // A choice value that goes: what the records holding it get instead.
     const renamed: Record<string, string> = {};
-    // A field that must have a value (required, or with a default) cannot be left empty.
+    const path = fieldPath(m, f, ir);
+    const current = spec.get(path);
+    const long =
+      typeof current === "object" && current !== null
+        ? (current as { default?: unknown; required?: unknown })
+        : undefined;
+    // A field that must have a value (required, or with a default) cannot be left empty. The long form
+    // keeps its own keys; a choice starts at its first value unless they say "default: none".
+    const start = (parsed.ok ? parsed.value.defaultText : undefined) ?? long?.default;
     const mustHave =
-      parsed.ok &&
-      (parsed.value.required ||
-        (parsed.value.defaultText !== undefined && parsed.value.defaultText !== "none"));
+      long?.required === true ||
+      (parsed.ok &&
+        (parsed.value.type.kind === "choice"
+          ? start !== "none"
+          : parsed.value.required || (start !== undefined && start !== "none")));
     for (const pair of renames) {
       if (!pair.includes("="))
         throw new OperationError(
@@ -354,9 +364,7 @@ const changeField: Operation<{
       throw new OperationError(`${m} is a calculator page, which has no sample records.`);
     const forSamples =
       samples === undefined ? undefined : sampleValue(model(ir, m), f, type, samples);
-    const path = fieldPath(m, f, ir);
-    const current = spec.get(path);
-    if (typeof current === "object" && current !== null) {
+    if (long) {
       // Long form: replace only the type and keep description, bounds and the rest.
       if (parsed.ok && parsed.value.defaultText !== undefined) {
         throw new OperationError(
@@ -365,7 +373,7 @@ const changeField: Operation<{
       }
       spec.set([...path, "type"], type);
       // Its default follows a renamed value.
-      const byDefault = renamed[String((current as { default?: unknown }).default)];
+      const byDefault = renamed[String(long.default)];
       if (byDefault) spec.set([...path, "default"], byDefault);
     } else {
       spec.set(path, type);
