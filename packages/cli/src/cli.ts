@@ -34,6 +34,7 @@ import {
   help,
   OPTIONS,
   operationHelp,
+  optionNotTaken,
   seeHelp,
   strayThemeWord,
   unknownCommand,
@@ -183,6 +184,12 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
     }
     io.out(about);
     return 0;
+  }
+  // Before anything is read or written: an option the command would drop stops it.
+  const stray = optionNotTaken(command, args, values);
+  if (stray) {
+    io.err(stray);
+    return 2;
   }
   // Before anything is read or written: a folder that is no project is left as it is.
   const missing = noProject(command, args, values);
@@ -414,7 +421,11 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
     );
     return 2;
   }
-  const dir = args[0] ?? ".";
+  if (values.dir !== undefined && args[0] !== undefined) {
+    io.err(`${command} takes one folder: ${args[0]} or --dir ${values.dir}.\n${seeHelp(command)}`);
+    return 2;
+  }
+  const dir = values.dir ?? args[0] ?? ".";
   switch (command) {
     case "validate":
       return validate(
@@ -474,16 +485,6 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         ? approveAssetReviewCommand(dir, values.approve, io)
         : readWebsiteAssetReviewCommand(dir, io);
     case "content": {
-      const known = new Set(COMMANDS.find((entry) => entry.name === "content")?.options);
-      const unused = Object.keys(values).find(
-        (option) => !known.has(option) && !known.has(`no-${option}`),
-      );
-      if (unused) {
-        io.err(
-          `Unknown option for content: --${unused}. Run "smithable content --help" for its options.\n`,
-        );
-        return 2;
-      }
       if (values.restyle) return restyleDraft(args[0] ?? ".", values.restyle, io);
       const { create } = await import("./new.js");
       if (values.from) {
@@ -522,16 +523,6 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
       return code === 0 && values.style ? restyleDraft(args[1], values.style, io) : code;
     }
     case "new": {
-      const known = new Set(COMMANDS.find((entry) => entry.name === "new")?.options);
-      const unused = Object.keys(values).find(
-        (option) => !known.has(option) && !known.has(`no-${option}`),
-      );
-      if (unused) {
-        io.err(
-          `Unknown option for new: --${unused}. Run "smithable new --help" for its options.\n`,
-        );
-        return 2;
-      }
       if (values.content === "full" && hostedLevel()) {
         io.err(
           "Full website content on the hosted service needs the owner's recorded instruction. Use the service form when available.\n",
