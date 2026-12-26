@@ -1411,7 +1411,7 @@ export const w = {
     payments: (on: string) =>
       `Payments for ${on}: made on the payment provider's page (the one the owner sets, PAYMENTS_SECRET_KEY), recorded by its signed word. The app keeps the amount, the state and the provider's reference, never card or bank details.`,
     sentNone: "The text alone goes.",
-    sentAll: "The fields its record page shows go.",
+    sentAction: "What the action was given and what it returned go.",
     sentFields: (fields: string) => `Fields that go: ${fields}.`,
     apiTalks: "The API, for programs with a key.",
     analytics: (provider: string, cookies: boolean) =>

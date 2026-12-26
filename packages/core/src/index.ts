@@ -447,7 +447,7 @@ export {
   RESERVED_WORDS,
 } from "./sections/names.js";
 export { recipientText } from "./sections/outgoing/recipients.js";
-export { notSendable, outgoingText } from "./sections/outgoing.js";
+export { carriesExplained, notSendable, outgoingText, sendable } from "./sections/outgoing.js";
 export { searchableFields } from "./sections/pages.js";
 export {
   PAYMENT_MODEL,

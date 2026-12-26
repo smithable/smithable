@@ -33,7 +33,7 @@ import {
 } from "./ir.js";
 import { humanize, plural } from "./naming.js";
 import { incomingText } from "./sections/incoming.js";
-import { outgoingText } from "./sections/outgoing.js";
+import { carriedBy, outgoingText } from "./sections/outgoing.js";
 import { timerText } from "./sections/timers.js";
 import { type SensitiveKind, sensitiveKind } from "./sensitive.js";
 
@@ -133,8 +133,8 @@ export interface CardSent {
   name: string;
   /** "mail", or the call's target. */
   to: string;
-  /** The fields that go, by label; "none" for the text alone; "all" for the record page's; "list" for a list mail's columns (in `text`). */
-  fields: string[] | "none" | "all" | "list";
+  /** The fields that go, by label; "none" for the text alone; "action" for what a custom action was given and returned; "list" for a list mail's columns (in `text`). */
+  fields: string[] | "none" | "action" | "list";
   /** The entry in words, as `smithable` says it elsewhere. */
   text: string;
 }
@@ -479,18 +479,21 @@ export function appCard(input: CardInput): CardFacts {
     ai?: { policy?: CardFacts["outside"]["aiPolicy"] };
   } | null;
   const analytics = Object.keys(ctx?.analytics ?? {})[0];
-  const sent = (o: SpecIR["outgoing"][number]): CardSent => ({
-    name: o.name,
-    to: o.to,
-    fields: o.list
-      ? "list"
-      : o.show === "none"
-        ? "none"
-        : o.show
-          ? o.show.map((f) => ("model" in o.when ? fieldLabel(o.when.model, f) : humanize(f)))
-          : "all",
-    text: outgoingText(o, lower, ir.timers),
-  });
+  const sent = (o: SpecIR["outgoing"][number]): CardSent => {
+    const carried = carriedBy(o, ir.models);
+    return {
+      name: o.name,
+      to: o.to,
+      fields: !carried
+        ? "action"
+        : o.list
+          ? "list"
+          : carried.fields.length
+            ? carried.fields.map((f) => fieldLabel(carried.model, f))
+            : "none",
+      text: outgoingText(o, lower, ir.timers),
+    };
+  };
 
   const customPages = ir.pages.flatMap((p) =>
     p.pattern.kind === "custom" ? [{ id: p.id, component: p.pattern.component }] : [],

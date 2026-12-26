@@ -1348,7 +1348,7 @@ export const w = {
     payments: (on: string) =>
       `Betalningar för ${on}: görs på betaltjänstens sida (den ägaren väljer, PAYMENTS_SECRET_KEY) och registreras på dess signerade besked. Appen sparar beloppet, läget och betaltjänstens referens, aldrig kort- eller bankuppgifter.`,
     sentNone: "Bara texten skickas.",
-    sentAll: "Fälten som postens sida visar skickas.",
+    sentAction: "Det som åtgärden fick och det den gav tillbaka skickas.",
     sentFields: (fields: string) => `Fält som skickas: ${fields}.`,
     apiTalks: "API:et, för program med en nyckel.",
     analytics: (provider: string, cookies: boolean) =>

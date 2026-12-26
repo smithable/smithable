@@ -153,7 +153,9 @@ interface Consequence {
 - **custom-code**: the files in `src/custom/**` that use what changes (`customUsers`, widened
   from three operations to every effect through the index's `findImplementation`).
 - **outside**: what undo cannot take back: mail or calls that start or stop firing, a timer
-  newly due, an integration's settings; always `undo: none`.
+  newly due, an integration's settings; always `undo: none`. What a mail or a call carries is
+  named when a change alters it, though the entry itself is untouched (a field added, renamed,
+  given another type or removed): "The mail bookingMade to the record's owner will list Note."
 - **media**: each place that loses a stored file (media-storage.md §2), from the operation's
   `lostMedia`: the photo library keeps the file, so `undo: full`.
 

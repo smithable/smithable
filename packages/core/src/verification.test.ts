@@ -125,6 +125,7 @@ test("the consequences: records lost, access gained or lost, custom code, outsid
   expect(changed.consequences.map((c) => [c.about, c.says, c.undo])).toEqual([
     ["access", "sales can no longer read Customer records.", "full"],
     ["outside", "Outgoing welcome changes what the app sends, answers or runs on a clock.", "none"],
+    ["outside", "The mail welcome to every admin will list Name, Phone and Notes.", "none"],
   ]);
   expect(checkOf(changed, "outside")).toMatchObject({ state: "not-run" });
 });

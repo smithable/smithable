@@ -7,6 +7,7 @@ import type { KeptResult } from "./kept-check.js";
 import { keptConsequences, namesAfter } from "./kept-rules.js";
 import { slotName } from "./media.js";
 import type { Effect, OperationArgs } from "./operation.js";
+import { carriesChanged } from "./sections/outgoing.js";
 import { visitorWarnings } from "./visitor-warnings.js";
 
 /**
@@ -330,7 +331,7 @@ export function verificationBefore(
       namesAfter(result.effects),
     ),
     ...customConsequences(v.changed, result.effects, context.custom),
-    ...outsideConsequences(before.ir, after.ir),
+    ...outsideConsequences(before.ir, after.ir, result.effects),
     // A stored file taken out of a place: shown before a proposal's Apply as the CLI's confirmation
     // names it (media-storage.md §2), since the person's Apply is that confirmation.
     ...(result.lostMedia ?? []).map((slot) => ({
@@ -596,20 +597,29 @@ function customConsequences(
   }));
 }
 
-/** Mail, calls and timers that change (§4): undo cannot take back what already went out. */
-function outsideConsequences(before: SpecIR, after: SpecIR): Consequence[] {
+/**
+ * Mail, calls and timers that change, and what a mail or a call carries when the change is to the
+ * record's fields alone (§4): undo cannot take back what already went out.
+ */
+function outsideConsequences(before: SpecIR, after: SpecIR, effects: Effect[]): Consequence[] {
   const lists = [
     ["Outgoing", before.outgoing, after.outgoing],
     ["Incoming", before.incoming, after.incoming],
     ["Timer", before.timers, after.timers],
   ] as const;
-  return lists.flatMap(([label, was, now]) =>
+  const touched = lists.flatMap(([label, was, now]) =>
     differing<{ name: string }>([...was], [...now], (x) => x.name).map((name) => ({
       about: "outside" as const,
       says: `${label} ${name} changes what the app sends, answers or runs on a clock.`,
       undo: "none" as const,
     })),
   );
+  const carried = carriesChanged(before, after, effects).map((c) => ({
+    about: "outside" as const,
+    undo: "none" as const,
+    ...c,
+  }));
+  return [...touched, ...carried];
 }
 
 /**

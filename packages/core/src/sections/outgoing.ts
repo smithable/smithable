@@ -24,6 +24,7 @@ import { FIELD_NAME_PATTERN, nameRule } from "./names.js";
 import "./timers.js";
 
 export { notSendable, workedOutFrom, workedOutRefused } from "./outgoing/body.js";
+export { carriedBy, carriesChanged, carriesExplained, sendable } from "./outgoing/carries.js";
 export { outgoingText } from "./outgoing/text.js";
 
 // The parts load after the modules above, which load in the order they always have: core's
