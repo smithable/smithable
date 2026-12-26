@@ -112,3 +112,19 @@ test("a failed check of the values is said by field, in words", () => {
   // Not such a list: said as it came.
   expect(said("[draft] is not sent")).toBe("[draft] is not sent");
 });
+
+test.each(["en", "sv"])(
+  "in %s, a refusal that named no way on says what to do",
+  async (language) => {
+    const words: string = `../templates/src/kit/words/${language}.ts`;
+    const w = ((await import(words)) as { w: Record<string, unknown> }).w;
+    for (const key of ["cannotBeDoneNow", "couldNotSendCode", "fileNotAdded", "pictureRefused"])
+      expect(w[key], key).toMatch(/again|försök igen|ladda om/i);
+  },
+);
+
+test("an action whose condition no longer fits says the record may have changed", () => {
+  expect(said("This cannot be done now.")).toBe(
+    "This cannot be done now: the record may have changed. Load the page again to see it as it is.",
+  );
+});

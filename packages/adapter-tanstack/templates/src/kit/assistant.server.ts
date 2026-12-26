@@ -275,9 +275,10 @@ async function answered(question: string, parts: Parts): Promise<Answer> {
       });
     } catch (error) {
       const late = error instanceof Error && error.name === "TimeoutError";
+      if (!late) log.warn("The assistant's model could not be reached", { error });
       return done({
         source: steps.length ? "ai" : "none",
-        note: late ? w.modelTimedOut(MODEL_WAIT / 1000) : w.modelNotReached,
+        note: late ? w.modelTimedOut(MODEL_WAIT / 1000) : w.assistantNotNow,
         tokens,
       });
     }
@@ -287,13 +288,12 @@ async function answered(question: string, parts: Parts): Promise<Answer> {
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
     if (!response.ok) {
-      // The host's own text may name the key or the account: logged, and said in the app's words.
-      if (body.error?.message)
-        log.warn("The assistant's model refused", {
-          status: response.status,
-          said: body.error.message,
-        });
-      const said = response.status === 402 ? w.questionsUsedUp : w.modelAnswered(response.status);
+      // The number and the host's own text, which may name the key or the account, are for the log.
+      log.warn("The assistant's model refused", {
+        status: response.status,
+        ...(body.error?.message ? { said: body.error.message } : {}),
+      });
+      const said = response.status === 402 ? w.questionsUsedUp : w.assistantNotNow;
       // 402: the host's questions are used up; the rules still answer what they read.
       const note = response.status === 402 ? `${said} ${w.rulesStillAnswer}` : said;
       return done({ source: steps.length ? "ai" : "none", note, tokens });
