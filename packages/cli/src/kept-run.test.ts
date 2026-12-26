@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -404,7 +405,10 @@ test("a check that waits says so only while the process it waits for is there", 
     mkdirSync(join(dir, "data/.smithable"), { recursive: true });
     writeFileSync(
       join(dir, "data/.smithable/kept-turn.json"),
-      JSON.stringify({ newest: headOf(dir), by: { pid: holder.pid, since: Date.now() } }),
+      JSON.stringify({
+        newest: headOf(dir),
+        by: { pid: holder.pid, since: Date.now(), on: hostname() },
+      }),
     );
     await ask(commit(dir, "while another process checks"));
     expect(of).toHaveLength(0);

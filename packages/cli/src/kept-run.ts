@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, realpathSync, rmdirSync } from "node:fs";
+import { hostname } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { KEPT_CONFIG, KEPT_REACHED, KEPT_REPORT, keptRunFiles } from "@smithable/adapter-tanstack";
@@ -85,7 +86,7 @@ interface Turn {
   /** The newest commit asked for: an older one whose process came later is passed over. */
   newest: string;
   /** The process that checks, and since when. One that is gone, or has hung, has lost the turn. */
-  by?: { pid: number; since: number };
+  by?: { pid: number; since: number; on?: string };
   next?: Asked;
 }
 const TURN = "data/.smithable/kept-turn.json";
@@ -106,12 +107,12 @@ const checking = ({ pid, since }: { pid: number; since: number }): boolean =>
  * waits; of those between, each says that it was passed over. The caller holds the results' lock.
  */
 function takeTurn(root: string, asked: Asked, engine: string): boolean {
-  const say = (one: Asked, says: string, ended: boolean, by?: number) => {
+  const say = (one: Asked, says: string, ended: boolean, by?: Turn["by"]) => {
     const there = readRules(root, one.revision, one.where);
     // A run somebody asked for meanwhile has the word, and so has one that has its answer.
     if (there && there.run !== one.run && (ended || there.ended)) return;
-    const file = { run: one.run, started: Date.now(), engine, ended, by, check: running(says) };
-    writeRules(root, one.revision, one.where, file);
+    const its = { run: one.run, started: Date.now(), engine, ended, by: by?.pid, on: by?.on };
+    writeRules(root, one.revision, one.where, { ...its, check: running(says) });
   };
   const passed = (one: Asked) => say(one, "Not checked: a newer change came right after.", true);
   const turn = readTurn(root);
@@ -130,10 +131,10 @@ function takeTurn(root: string, asked: Asked, engine: string): boolean {
   }
   if (turn?.next) passed(turn.next);
   const busy = turn?.by && checking(turn.by) ? turn.by : undefined;
-  if (busy) say(asked, "Waits for the check of an earlier change.", false, busy.pid);
+  if (busy) say(asked, "Waits for the check of an earlier change.", false, busy);
   const now: Turn = busy
     ? { newest: revision, by: busy, next: asked }
-    : { newest: revision, by: { pid: process.pid, since: Date.now() } };
+    : { newest: revision, by: { pid: process.pid, since: Date.now(), on: hostname() } };
   writeTreeFile(join(root, TURN), JSON.stringify(now));
   return !busy;
 }
@@ -194,7 +195,7 @@ async function checkOne(
   engine: string,
   run: typeof runCopy,
 ): Promise<void> {
-  const mine = { run: id, started: Date.now(), by: process.pid, engine };
+  const mine = { run: id, started: Date.now(), by: process.pid, on: hostname(), engine };
   await withProjectMutation(folder, async () =>
     writeRules(root, revision, where, { ...mine, check: running("Being checked now.") }),
   );

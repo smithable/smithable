@@ -130,8 +130,7 @@ export function readRules(dir: string, revision: string, where: Where): RulesFil
   }
 }
 export function writeRules(dir: string, revision: string, where: Where, file: RulesFile): void {
-  const said = { ...file, on: file.by === undefined ? undefined : (file.on ?? hostname()) };
-  writeTreeFile(rulesPath(dir, revision, where), `${JSON.stringify(said, null, 2)}\n`);
+  writeTreeFile(rulesPath(dir, revision, where), `${JSON.stringify(file, null, 2)}\n`);
 }
 /** The longest a run may take; one that has not ended well after it was cut off. */
 export const RULES_MOST = 3 * 60_000;
@@ -146,10 +145,11 @@ export function alive(pid: number): boolean {
   }
 }
 
-/** Whether a run may still end: within its time, its process not known to be gone. */
-const goesOn = (file: RulesFile): boolean =>
-  Date.now() - file.started < 2 * RULES_MOST &&
-  (file.by === undefined || file.on !== hostname() || alive(file.by));
+/** Whether a run has ended or still may: within its time, its process not known to be gone. */
+const holds = (file: RulesFile): boolean =>
+  file.ended === true ||
+  (Date.now() - file.started < 2 * RULES_MOST &&
+    (file.by === undefined || file.on !== hostname() || alive(file.by)));
 
 /**
  * The `kept` check of a revision: its own run's answer, or why there is none. `noted` is the check
@@ -165,11 +165,15 @@ function rulesCheck(dir: string, revision: string, where: Where, noted?: Check):
   });
   const again = "Run smithable verify --kept.";
   let file = readRules(dir, revision, where);
+  let good = file !== undefined && holds(file);
   // Its process may have ended the run, and itself, since the file was read.
-  if (file && !file.ended && !goesOn(file)) file = readRules(dir, revision, where);
+  if (file && !good) {
+    file = readRules(dir, revision, where);
+    good = file !== undefined && holds(file);
+  }
   // A rule holds for the engine it ran on.
   if (file?.engine === VERSION)
-    return file.ended || goesOn(file)
+    return good
       ? file.check
       : check("inconclusive", "The check was cut off before it ended.", again);
   const had = noted
