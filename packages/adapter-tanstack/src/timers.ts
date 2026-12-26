@@ -132,6 +132,29 @@ test("a timer's custom action that a stopped process left is never run again, an
   expect(tried).toBe(3);
   expect(outcome(fails)).toBe("given up");
 });
+
+test("a timer's run that never answers is given up at its limit, holds up nothing and is not run again (T5591)", async () => {
+  const hangs = \`t5591-hangs-\${RUN}\`;
+  let calls = 0;
+  let answer = () => {};
+  let mine: ((tx: Tx) => void) | undefined;
+  const work = async (owned: (tx: Tx) => void, once: (action: () => Promise<unknown>) => Promise<void>) => {
+    mine = owned;
+    await once(() => new Promise<void>((done) => { calls++; answer = done; }));
+    return "done";
+  };
+  await attempt(runOf(hangs), undefined, work, 20);
+  expect(outcome(hangs)).toBe("given up");
+  await attempt(runOf(hangs), undefined, work, 20);
+  expect(calls).toBe(1);
+  const lines = db.select().from(auditLog).where(and(eq(auditLog.action, "timer given up"), eq(auditLog.who, \`timer:\${TIMER}\`))).all();
+  expect(lines.filter((line) => JSON.stringify(line.details).includes("not done in ten minutes")).length).toBeGreaterThan(0);
+  // Its code goes on by itself, and writes nothing more as this run.
+  answer();
+  await new Promise((done) => setTimeout(done, 5));
+  expect(outcome(hangs)).toBe("given up");
+  expect(() => db.transaction((tx) => mine?.(tx))).toThrow(NotOurs);
+});
 `;
 }
 
@@ -367,6 +390,34 @@ function take(run: Due, model: string | undefined): Date | undefined {
     : undefined;
 }
 
+/** Thrown when a run is not done within its limit. */
+class TooLong extends Error {}
+
+/**
+ * What the work answers, or TooLong once the limit has passed, so one that never answers holds up no
+ * other timer. Its code cannot be stopped: how it ends after that is only said in the log.
+ */
+async function within<T>(limit: number, run: Due, work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let over = false;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      over = true;
+      reject(new TooLong("not done in ten minutes: the app went on without it, and it may not have finished"));
+    }, limit);
+    timer.unref();
+  });
+  work.then(
+    () => over && log.warn("A timer's run ended after its limit", { ...run }),
+    (error) => over && log.error("A timer's run failed after its limit", { ...run, error }),
+  );
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Thrown inside a timer's write when its run is no longer its own (T2245); a Conflict, which the write passes on as it is. Exported for the app's own tests. */
 export class NotOurs extends Conflict {}
 /** The check a timer's write makes first, inside its own transaction. */
@@ -375,8 +426,11 @@ type Owned = (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void;
 /** Runs a custom action once: it is code of its own, with no one write that could take the claim. */
 type Once = (action: () => Promise<unknown>) => Promise<void>;
 
-/** Runs one due thing once; a failure is tried again next tick, then given up with a line in Activity. Exported for the app's own tests (T2274). */
-export async function attempt(run: Due, model: string | undefined, work: (owned: Owned, once: Once) => Promise<string>) {
+/**
+ * Runs one due thing once; a failure is tried again next tick, then given up with a line in Activity. One not
+ * done within \`limit\` is given up at once, since it may still be running. Exported for the app's own tests (T2274).
+ */
+export async function attempt(run: Due, model: string | undefined, work: (owned: Owned, once: Once) => Promise<string>, limit = STALE) {
   const claimed = take(run, model);
   if (!claimed) return;
   // This attempt's row: a run taken over since (left running past STALE) is no longer its to end.
@@ -400,7 +454,7 @@ export async function attempt(run: Due, model: string | undefined, work: (owned:
   };
   try {
     // Part of no request, also when one started the clock.
-    const outcome = await outsideTrace(() => work(owned, once));
+    const outcome = await outsideTrace(() => within(limit, run, work(owned, once)));
     if (db.update(runs).set({ outcome, ranAt: new Date() }).where(mine).run().changes === 0)
       log.warn("A timer's run ended after another took it over", { ...run, outcome });
   } catch (error) {
@@ -413,7 +467,8 @@ export async function attempt(run: Due, model: string | undefined, work: (owned:
     const row = db.select({ tries: runs.tries, outcome: runs.outcome }).from(runs).where(mine).get();
     const tries = (row?.tries ?? 0) + 1;
     // Failed after a write of its own committed: trying again would do that write twice, so it is given up (T2271).
-    const given = tries >= TRIES || row?.outcome === "acting";
+    // The same when it is not done in time: it may still be running.
+    const given = tries >= TRIES || row?.outcome === "acting" || error instanceof TooLong;
     if (db.update(runs).set({ outcome: given ? "given up" : "failed", tries, ranAt: new Date() }).where(mine).run().changes === 0) {
       log.error("A timer's run failed after another took it over", { ...run, error });
       return;
@@ -521,7 +576,8 @@ export async function runTimer(name: string, now = clockNow()): Promise<number> 
 if (import.meta.env.SSR && import.meta.env.PROD) {
   const next = () =>
     setTimeout(() => void tick().catch((error) => log.error("The timers' tick failed", { error })).finally(next), 60_000 - (Date.now() % 60_000) + 1000).unref();
-  next();
+  // Part of no request, also when one loaded this module.
+  outsideTrace(next);
 }
 `;
 }

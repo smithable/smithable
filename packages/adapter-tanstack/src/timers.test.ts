@@ -93,11 +93,15 @@ outgoing:
   expect(timers).toContain(
     'const mine = and(at(run), inArray(runs.outcome, ["running", "acting"]), eq(runs.ranAt, claimed));',
   );
-  expect(timers).toContain('const given = tries >= TRIES || row?.outcome === "acting";');
+  expect(timers).toContain(
+    'const given = tries >= TRIES || row?.outcome === "acting" || error instanceof TooLong;',
+  );
   expect(timers).toMatch(
     /or\(eq\(runs\.outcome, "failed"\), and\(eq\(runs\.outcome, "running"\), lt\(runs\.ranAt, stale\)\)\)/,
   );
-  expect(timers).toContain("const outcome = await outsideTrace(() => work(owned, once));");
+  expect(timers).toContain(
+    "const outcome = await outsideTrace(() => within(limit, run, work(owned, once)));",
+  );
   // The outgoing entry's transaction checks it first; a run no longer its own counts no failed try.
   expect(timers).toMatch(
     /db\.transaction\(\(tx\) => \{\n\s*owned\(tx\);\n\s*const now = tx\.select\(\)/,
@@ -519,4 +523,40 @@ timers:
   const later = file("src/generated/actions/remind-later.server.ts");
   expect(later).toContain('dueOn: asked["dueOn"],');
   expect(later).not.toContain("remindLater_asks> | null");
+});
+
+test("every clock starts with the server: one module loads them, and it asks for its own health (T5591)", () => {
+  const clocks = (more: string, sections = "") => {
+    const ir = validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1\napp: { name: Clocks }\nmodels:\n  Bill:\n    fields: { title: string!${more} }\n${sections}`,
+    }).ir as SpecIR;
+    const auth = validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: shared\n",
+      },
+      ir,
+    ).auth as AuthIR;
+    const files = generateApp(ir, { smithableVersion: "0.0.0", auth });
+    const at = (path: string) => files.find((f) => f.path === path)?.content ?? "";
+    expect(at("src/routes/health.ts")).toContain('import("#/generated/clocks.server")');
+    expect(at("server.mjs")).toContain('app.fetch(new Request("http://localhost/health"))');
+    // What a file of the app starts by itself is among them, whichever file it is in.
+    const starts = files
+      .filter((f) => /^if \(import\.meta\.env\.SSR\b/m.test(f.content))
+      .map((f) => `#/${f.path.slice("src/".length).replace(/\.ts$/, "")}`);
+    const loaded = [...at("src/generated/clocks.server.ts").matchAll(/^import "(.*)";$/gm)].map(
+      ([, module]) => module,
+    );
+    expect(loaded.toSorted()).toEqual(starts.toSorted());
+    return loaded;
+  };
+  expect(clocks("")).not.toContain("#/generated/timers.server");
+  const all = clocks(
+    ", dueOn: date",
+    "timers:\n  due: { on: Bill, at: dueOn }\noutgoing:\n  told: { when: due, to: feed }\n",
+  );
+  expect(all).toContain("#/generated/timers.server");
+  expect(all).toContain("#/kit/outgoing.server");
 });
