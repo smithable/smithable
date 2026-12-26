@@ -4,6 +4,7 @@
 import type { Verification } from "@smithable/core";
 import { useEffect, useState } from "react";
 import { api } from "./api";
+import { useCodeModeOn } from "./code-jump";
 import { cx } from "./ui";
 import {
   checkLines,
@@ -86,6 +87,7 @@ export function Verified({
   newest?: boolean;
   onTested?: (v: Verification) => void;
 }) {
+  const codeMode = useCodeModeOn();
   const [open, setOpen] = useState(false);
   const [testing, setTesting] = useState(false);
   const [said, setSaid] = useState("");
@@ -99,12 +101,12 @@ export function Verified({
         onClick={() => setOpen(!open)}
         className={cx("text-left hover:underline", failed ? "text-red-700" : "text-muted")}
       >
-        {verifiedLine(verification)}
+        {verifiedLine(verification, codeMode)}
       </button>
       {open && (
         <div className="mt-1 space-y-1">
           <ul aria-label="What was checked" className="space-y-0.5 text-muted">
-            {checkLines(verification).map((c) => (
+            {checkLines(verification, codeMode).map((c) => (
               <li key={c.id} className={c.state === "failed" ? "text-red-700" : undefined}>
                 {c.text}
               </li>
@@ -143,7 +145,7 @@ export function Verified({
                         onTested?.(r.verification);
                       else if (r.verification)
                         setSaid("A newer change came since; it was tested instead.");
-                      else setSaid(r.output ?? "");
+                      else setSaid(codeMode ? (r.output ?? "") : "The app could not be tested.");
                     },
                     (e: Error) => setSaid(e.message),
                   )

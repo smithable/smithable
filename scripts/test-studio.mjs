@@ -2722,7 +2722,7 @@ try {
         .locator("[data-verified]")
         .first();
       await verified
-        .getByText(/^Change applied\. Data preserved\. /)
+        .getByText(/^Saved\. Your records were kept\. /)
         .waitFor({ timeout: 30000 * P });
       await verified.getByRole("button").first().click();
       await verified.getByRole("list", { name: "What was checked" }).waitFor();
@@ -2731,7 +2731,7 @@ try {
       await trace
         .locator("[data-verified]")
         .first()
-        .getByText(/^Change applied\. /)
+        .getByText(/^Saved\. /)
         .waitFor({ timeout: 30000 * P });
       // Opened, it says what changed in words.
       await trace.getByRole("button", { name: /^(?:#\d+ )?Customers: added a mobile/ }).click();
