@@ -456,8 +456,7 @@ export async function applyAndCheckpoint(
   for (const says of taken) v.consequences.push({ about: "access", says, undo: "full" });
   const destroys = plan ? lost.length + asks.length > 0 : result.destructive;
   const elsewhere = requiredElsewhere(before, after, result.effects);
-  const destructive =
-    destroys || taken.length > 0 || opens.length > 0 || elsewhere.length > 0;
+  const destructive = destroys || taken.length > 0 || opens.length > 0 || elsewhere.length > 0;
   const reviewedRevision =
     flags.confirmation && (destructive || replacesFile || flags.confirmation.digest !== undefined)
       ? projectRevision(dir)
