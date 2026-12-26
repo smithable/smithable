@@ -308,7 +308,7 @@ describe.each([...examples, OWN])("%s", (name) => {
   });
 });
 
-test("the app of its own has Swedish texts, its theme's colour and its plugin's file", async () => {
+test("the app of its own has Swedish texts, its theme's font and its plugin's file", async () => {
   const { files } = await madeOf(OWN);
   expect(files.map((f) => f.path)).toContain("src/generated/plugins/ledger/hooks.ts");
   expect(files.some((f) => f.content.includes("Kunder"))).toBe(true);
@@ -318,6 +318,7 @@ test("the app of its own has Swedish texts, its theme's colour and its plugin's 
 test("a plugin whose files differ from one making to the next is refused by its name", async () => {
   const { input } = await madeOf(OWN);
   const [ir, options] = input;
+  const RealDate = Date;
   let runs = 0;
   const made = (content: () => string, path = () => "hooks.ts") =>
     compiler.generateApp(ir, {
@@ -345,10 +346,39 @@ test("a plugin whose files differ from one making to the next is refused by its 
       () => `${++runs}.ts`,
     ),
   ).toThrow(/^The ledger plugin does not write/);
-  const now = Date;
   // A date the spec has is no date of the machine's.
   expect(() => made(() => `// ${new Date("2026-01-02T03:04:05Z").toISOString()}\n`)).not.toThrow();
-  expect(Date).toBe(now);
+  // Nor is the way a library tells a date from another value.
+  expect(() => made(() => `// ${new Date(0).constructor === Date}\n`)).not.toThrow();
+  const withFiles = (generate: () => { path: string; content: string }[]) =>
+    compiler.generateApp(ir, {
+      ...options,
+      plugins: (options.plugins ?? []).map((plugin) => ({ ...plugin, generate })),
+    });
+  const path = "src/generated/plugins/ledger/hooks.ts";
+  // One file object kept and changed, and one path written twice with other contents the next time.
+  const kept = { path, content: "" };
+  expect(() =>
+    withFiles(() => {
+      kept.content = `// ${++runs}\n`;
+      return [kept];
+    }),
+  ).toThrow(/^The ledger plugin does not write/);
+  expect(() =>
+    withFiles(() => [
+      { path, content: `// ${++runs}\n` },
+      { path, content: "" },
+    ]),
+  ).toThrow(/^The ledger plugin does not write/);
+  // The clock is put back when the plugin fails on the other day.
+  expect(() =>
+    made(() => {
+      if (Date !== RealDate) throw new Error("not on this day");
+      return "";
+    }),
+  ).toThrow("not on this day");
+  expect(Date).toBe(RealDate);
+  expect(new Date(0).constructor).toBe(RealDate);
 });
 
 test("comparing looks and listing the kit ask nothing of the machine", async () => {

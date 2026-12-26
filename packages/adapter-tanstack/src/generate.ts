@@ -1430,15 +1430,17 @@ const SECTION_GENERATORS: SectionGenerator[] = [
         const value = ir.extensions?.[plugin.key];
         if (value === undefined || !plugin.generate) return [];
         const folder = `src/generated/plugins/${plugin.key}/`;
-        const make = () => plugin.generate?.(value, ir) ?? [];
+        // Copied at once: a plugin may keep its file objects and change them the next time.
+        const make = () =>
+          (plugin.generate?.(value, ir) ?? []).map(({ path, content }) => ({ path, content }));
         const files = make();
-        const again = new Map(onAnotherDay(make).map((file) => [file.path, file.content]));
-        const differs =
-          files.find((file) => again.get(file.path) !== file.content)?.path ??
-          [...again.keys()].find((path) => !files.some((file) => file.path === path));
-        if (differs !== undefined)
+        const again = onAnotherDay(make);
+        const at = Array.from({ length: Math.max(files.length, again.length) }).findIndex(
+          (_, i) => files[i]?.path !== again[i]?.path || files[i]?.content !== again[i]?.content,
+        );
+        if (at >= 0)
           throw new Error(
-            `The ${plugin.key} plugin does not write the same ${differs} twice for the same spec, so the app would change by itself. Take out of its generate what comes from the date, a random value or an earlier run.`,
+            `The ${plugin.key} plugin does not write the same ${(files[at] ?? again[at])?.path} twice for the same spec, so the app would change by itself. Take out of its generate what comes from the date, a random value or an earlier run.`,
           );
         return files.map((file) => {
           if (!file.path.startsWith(folder) || file.path.includes(".."))
@@ -1452,23 +1454,27 @@ const SECTION_GENERATORS: SectionGenerator[] = [
 ];
 
 /**
- * Runs `make` with the clock on another day, for a file that has today's date in it: made twice in
- * the same moment, it would look the same. The clock is one fixed moment, so nothing is asked of
- * the machine.
+ * Runs `make` with `Date` on another day, for a file that has today's date in it: made twice in the
+ * same moment, it would look the same. The day is one fixed moment, so nothing is asked of the
+ * machine. A date's `constructor` is the changed `Date` too, since libraries tell a date by it.
  */
 function onAnotherDay<T>(make: () => T): T {
   const Real = globalThis.Date;
   const moment = Real.UTC(2001, 1, 3, 4, 5, 6);
-  globalThis.Date = new Proxy(Real, {
+  const now = () => moment;
+  const Other = new Proxy(Real, {
     apply: () => new Real(moment).toString(),
     construct: (target, args, self) =>
       Reflect.construct(target, args.length ? args : [moment], self),
-    get: (target, key) => (key === "now" ? () => moment : Reflect.get(target, key)),
+    get: (target, key) => (key === "now" ? now : Reflect.get(target, key)),
   });
   try {
+    globalThis.Date = Other;
+    Real.prototype.constructor = Other;
     return make();
   } finally {
     globalThis.Date = Real;
+    Real.prototype.constructor = Real;
   }
 }
 
