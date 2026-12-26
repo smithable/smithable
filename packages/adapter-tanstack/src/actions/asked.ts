@@ -24,8 +24,8 @@ export function fitsCode(action: StandardActionIR, ir: SpecIR): string {
     const f = model.fields.find((x) => x.name === field);
     if (f?.type.kind === "relation") {
       // A reference: empty, set, the viewer's own, or anyone's but the viewer's (also empty). An
-      // API key is a role and no person (kit/access's personOf): no record is its own, so ME()
-      // never fits it and not ME() always does. api.md says so, and validate warns (key-no-person).
+      // API key is a role and no person (kit/access's personOf): the action's own rule refuses it
+      // (`person`), so neither is ever asked for one.
       const key = dataKey(f);
       if (wanted === "none") return `row.${key} == null`;
       if (wanted === "any") return `row.${key} != null`;

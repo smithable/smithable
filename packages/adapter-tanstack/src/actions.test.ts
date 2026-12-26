@@ -197,35 +197,19 @@ test("a standard action asks for app-filled values with the same field validator
   );
 });
 
-test("a key is nobody to an action: no record is its own, any is somebody else's, and ME() puts in no one", async () => {
-  const fits = (name: string, when: string) => {
-    const module = generate(
-      name,
-      `{ on: Task, when: { assignee: ${when} }, set: { assignee: ME() } }`,
-      emptyContent(),
-      "assignee: User",
-    );
-    expect(module(`src/generated/actions/${name}.server.ts`)).toContain(
-      "assigneeId: personOf(viewer),",
-    );
-    const code = /return (.*);\n\}/.exec(module(`src/generated/actions/${name}.ts`))?.[1];
-    return new Function("row", "viewer", `return ${code};`) as (
-      row: object,
-      viewer: object,
-    ) => boolean;
-  };
-  const key = { id: "key:1", role: "admin" };
-  const [mine, others] = [fits("release", "ME()"), fits("take", "not ME()")];
-  for (const row of [{ assigneeId: "u1" }, { assigneeId: null }]) {
-    expect(mine(row, key)).toBe(false);
-    expect(others(row, key)).toBe(true);
-  }
-  expect(others({ assigneeId: "u1" }, { id: "u1", role: "admin" })).toBe(false);
-  // The kit's own word for who a viewer is: a key and a timer are nobody.
-  const access: string = "../templates/src/kit/access.ts";
-  const { personOf } = (await import(access)) as { personOf(viewer: object | null): string | null };
-  expect(personOf(key)).toBeNull();
-  expect(personOf({ id: "u1", role: "admin" })).toBe("u1");
+test("an action that says who runs it is a person's: its rule says so, however it names them", () => {
+  const rule = (action: string) =>
+    /export const act_access: Rule = (.*);/.exec(
+      generate("act", action, emptyContent(), "assignee: User")("src/generated/actions/act.ts"),
+    )?.[1];
+  for (const action of [
+    "{ on: Task, when: { assignee: ME() }, set: { title: Mine } }",
+    "{ on: Task, when: { assignee: not ME() }, set: { title: Theirs } }",
+    "{ on: Task, set: { assignee: ME() } }",
+    "{ on: Task, copy: { assignee: ME() } }",
+  ])
+    expect(rule(action), action).toContain("person: true");
+  expect(rule("{ on: Task, when: { assignee: any }, set: { assignee: } }")).not.toContain("person");
 });
 
 test("an action's condition on a reference reads the stored key and the viewer: not ME() is anyone's but theirs, or nobody's", () => {
