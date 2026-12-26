@@ -7824,7 +7824,10 @@ exports[`valid specs > ../../../examples/status/smithable.yml 1`] = `
             "monitoring",
           ],
         },
-        "within": "today",
+        "within": {
+          "amount": 1,
+          "unit": "day",
+        },
       },
       "name": "stillOpen",
       "recipient": {

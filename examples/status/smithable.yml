@@ -49,7 +49,7 @@ outgoing:
     when: openIncidents
     to: mail
     recipient: admin
-    list: { model: Incident, when: detectedAt, within: today, where: { status: [investigating, identified, monitoring] }, columns: [title, status, component] }
+    list: { model: Incident, when: detectedAt, within: 1 days, where: { status: [investigating, identified, monitoring] }, columns: [title, status, component] }
     empty: skip
 
 actions:

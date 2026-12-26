@@ -134400,7 +134400,7 @@ const openIncidentsTimer: ClockTimer = {
   clock: {"cron":"0 8,16 * * *"},
   async run(due) {
     await attempt({ timer: "openIncidents", record: 0, due }, undefined, async () => {
-      const mail_stillOpen = (await incidentData.list(as("openIncidents"), inRange(schema.incidents.detectedAt, withinRange(due.slice(0, 10), "today"), "instant", 1, app.timeZone))).sort((a, b) => earlier(a.detectedAt, b.detectedAt));
+      const mail_stillOpen = (await incidentData.list(as("openIncidents"), inRange(schema.incidents.detectedAt, withinRange(due.slice(0, 10), {"amount":1,"unit":"day"}), "instant", 1, app.timeZone))).sort((a, b) => earlier(a.detectedAt, b.detectedAt));
       db.transaction((tx) => {
         listMail(tx, "stillOpen", mail_stillOpen, due.slice(0, 10));
       });
@@ -135832,7 +135832,7 @@ export const CARDS: Record<string, CardFacts> = {
           name: "stillOpen",
           to: "mail",
           fields: "list",
-          text: "On the schedule \\"0 8,16 * * *\\": the day's incidents where status is investigating or identified or monitoring (title, status, component) to the administrators by mail; nothing to send is skipped.",
+          text: "On the schedule \\"0 8,16 * * *\\": the incidents whose detected at comes within 1 day where status is investigating or identified or monitoring (title, status, component) to the administrators by mail; nothing to send is skipped.",
         },
       ],
       push: [],
@@ -139955,7 +139955,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/pages.ts": "bf2f0857 generated",
   "src/generated/roles.ts": "6b44c69a generated",
   "src/generated/site.ts": "39b04dfb generated",
-  "src/generated/timers.server.ts": "1b478e98 generated",
+  "src/generated/timers.server.ts": "4865cf72 generated",
   "src/generated/timers.test.ts": "c7381a0c generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
   "src/generated/use/component.server.ts": "e674546a generated",
@@ -140069,7 +140069,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/words.ts": "dd75b285 kit",
   "src/kit/words/en.ts": "25d15cc1 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
-  "src/lib/app-card.server.ts": "b9877af5 generated",
+  "src/lib/app-card.server.ts": "e0249b77 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "6aa6f8e9 generated",
