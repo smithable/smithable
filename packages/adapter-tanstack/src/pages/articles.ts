@@ -127,7 +127,7 @@ function listRoute(page: ArticlesPage, ctx: GenContext): string {
       .add("#/generated/app", "app")
       .add("#/generated/site", "site");
   else imports.add("#/kit/AppShell", "PageHeader");
-  const header = `<h1 className="mb-6 text-3xl font-bold">{${ctx.t.pageTitleOf(page.id)}}</h1>`;
+  const header = `<h1 className="mb-6 text-3xl">{${ctx.t.pageTitleOf(page.id)}}</h1>`;
   return `${HEADER}${imports.render()}${code}
 const getArticles = createServerFn()
   .validator(z.number().int().min(1))

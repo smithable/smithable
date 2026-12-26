@@ -54,7 +54,7 @@ export function TogetherDialog({
       onClose={onClose}
     >
       <Card className="space-y-4 border-0 p-card shadow-none">
-        <h2 id={title} className="text-lg font-semibold">
+        <h2 id={title} className="text-lg">
           {facts.together ? w.moveToTrashAsk(what) : w.cannotDeleteUsed(facts.title, list)}
         </h2>
         <div className="space-y-2 text-muted-foreground">

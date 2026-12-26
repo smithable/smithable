@@ -374,8 +374,7 @@ test("the cards face sets a card's title and figures, written only when a theme 
   const carded = css("carded"),
     plain = css("plain");
   expect(carded).toMatch(/--font-cards: "Oswald Variable"/);
-  expect(carded).toContain("--card-font-synthesis: none;");
-  expect(carded).toContain("font-synthesis-weight: var(--card-font-synthesis, auto);");
+  expect(carded).toContain("  font-synthesis-weight: none;\n}");
   expect(carded).toContain(
     '[data-slot="card"] :is(h2, h3, .tabular-nums) {\n  font-family: var(--font-cards, var(--font-heading, inherit));',
   );
@@ -414,7 +413,6 @@ test("a role named by one theme of the app never leaks to another: each scope sa
   expect(scope(fromApp, '[data-page="home"]')).toContain("--font-footer-brand: initial;");
   expect(scope(fromApp, '[data-page="home"]')).toContain("--brand-font-synthesis: auto;");
   expect(scope(fromApp, '[data-page="home"]')).toContain("--font-cards: var(--font-heading);");
-  expect(scope(fromApp, '[data-page="home"]')).toContain("--card-font-synthesis: auto;");
   expect(scope(fromApp, '[data-page="home"]')).toContain("--label-font-synthesis: auto;");
   // Only the landing page names them: the rest of the app keeps its headings' face.
   const fromPage = css("plain", "roles");
@@ -563,4 +561,42 @@ test("Ask's circle takes the stars' colours only where motion is welcome, and on
   expect(media).toMatch(
     /^@media \(prefers-reduced-motion: no-preference\) \{\s+\[data-kit="ask-launch"\]\[data-colours\] \{[^}]*$/,
   );
+});
+
+test("titles take the theme's weight from one rule, and a face of one weight is not drawn bold", () => {
+  const styles = TEMPLATES["src/styles.css"];
+  expect(styles).toMatch(
+    /\n {2}h1,\n {2}h2,\n {2}h3 \{[^}]*font-weight: var\(--heading-weight, 700\);\s*font-synthesis-weight: none;/,
+  );
+  // A large title with a weight of its own would leave the theme's; a small one (base and under) says semibold.
+  const own = Object.entries(TEMPLATES).flatMap(([path, source]) =>
+    [...source.matchAll(/<h[1-3]\b[^>]*className="([^"]*)"/g)]
+      .map(([, classes]) => classes as string)
+      .filter((c) => /\btext-(lg|\d?xl)\b/.test(c) && /\bfont-(bold|semibold|medium)\b/.test(c))
+      .map((c) => `${path}: ${c}`),
+  );
+  expect(own).toEqual([]);
+});
+
+test("a box on a page is the kit's Card, so it follows surfaces.cards", () => {
+  // A dialog, a menu and a panel over the page keep a border of their own, whatever the cards are.
+  const over = /\b(backdrop:|absolute|fixed)/;
+  const drawn = Object.entries(TEMPLATES).flatMap(([path, source]) =>
+    [...source.matchAll(/"([^"\n]*\bbg-card\b[^"\n]*)"/g)]
+      .map(([, classes]) => classes as string)
+      .filter((c) => /\brounded-(lg|xl)\b/.test(c) && /(^|\s)border(\s|$)/.test(c) && !over.test(c))
+      .map((c) => `${path}: ${c}`),
+  );
+  expect(drawn).toEqual([]);
+});
+
+test("motion none: no picture grows under the pointer, and a film does not fade in", () => {
+  const css = (motion: "none" | "subtle" | "lively") =>
+    themeCss({ ...emptyUx(), theme: { ...emptyUx().theme, motion } });
+  expect(css("none")).toContain("--picture-grow: 1;");
+  expect(css("subtle")).toContain("--picture-grow: 1.04;");
+  expect(css("lively")).toContain("--picture-grow: 1.04;");
+  expect(TEMPLATES["src/styles.css"]).toContain("scale: var(--picture-grow, 1);");
+  expect(TEMPLATES["src/kit/Landing.tsx"]).toContain("motion-safe:hover:scale-(--picture-grow)");
+  expect(TEMPLATES["src/kit/Film.tsx"]).toContain("transition-opacity duration-(--motion-slow)");
 });

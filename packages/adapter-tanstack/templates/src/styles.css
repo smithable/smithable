@@ -125,10 +125,10 @@
   }
   @media (prefers-reduced-motion: no-preference) and (any-hover: hover) and (any-pointer: fine) {
     [data-link-card] [data-link-card-image] {
-      transition: scale 300ms ease;
+      transition: scale var(--motion-slow) var(--motion-ease);
     }
     [data-link-card]:is(:hover, :focus-visible, :has(a:focus-visible)) [data-link-card-image] {
-      scale: 1.04;
+      scale: var(--picture-grow, 1);
     }
   }
   /* A landing page's content width (its `width` in the ux file sets it on the page): 72rem unsaid. */
@@ -490,6 +490,10 @@
   h2,
   h3 {
     font-family: var(--font-heading, inherit);
+    /* The theme's weight, also inside the app; a small title says its own. A face of one weight is
+       never drawn bold by the browser. */
+    font-weight: var(--heading-weight, 700);
+    font-synthesis-weight: none;
     /* Long compounds must wrap inside their own column, including huge uppercase titles: anywhere,
        since break-word keeps the heading's min-content width, and a grid or flex cell (the hero's
        text column, a card) then grows past its column instead of breaking the word. */

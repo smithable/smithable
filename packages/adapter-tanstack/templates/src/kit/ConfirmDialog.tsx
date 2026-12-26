@@ -33,7 +33,7 @@ export function ConfirmDialog({
       aria-labelledby={`${id}title`}
       className="m-auto w-[calc(100%-2.5rem)] max-w-md rounded-xl border bg-card p-card text-card-foreground backdrop:bg-black/50"
     >
-      <h2 id={`${id}title`} className="text-lg font-semibold">
+      <h2 id={`${id}title`} className="text-lg">
         {title}
       </h2>
       {children}

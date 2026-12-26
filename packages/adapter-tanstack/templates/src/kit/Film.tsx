@@ -94,7 +94,7 @@ function FilmPlayer({
       onPlaying={() => setPlaying(true)}
       onError={() => setFailed(true)}
       className={cn(
-        "absolute inset-0 size-full object-cover transition-opacity duration-500 print:hidden",
+        "absolute inset-0 size-full object-cover transition-opacity duration-(--motion-slow) print:hidden",
         framed ? "rounded-[inherit]" : "-z-10",
         playing ? "opacity-100" : "opacity-0",
       )}
