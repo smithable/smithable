@@ -217,6 +217,7 @@ export {
   isUpload,
   mergeAsked,
   mergedFields,
+  notCopied,
   PAYMENT_MOVES,
   PAYMENT_STATUSES,
   PICTURES_MAX,

@@ -13,6 +13,9 @@ models:
       cook: string
       status: { type: draft | published, default: draft }
       photos: pictures
+      card: file
+      scans: files
+      told: sound
       steps: "Step[]"
     trash: true
   Step:
@@ -54,8 +57,12 @@ actions:
 timers:
   monthly: { on: Table, every: month, at: "08:00", run: charge }
 
+# A copy starts without the uploaded files, its steps' too (src/custom/copy.test.ts).
+actions:
+  again: { on: Recipe, copy: { status: draft }, with: [steps] }
+
 pages:
-  recipes: { crud: Recipe }
+  recipes: { crud: Recipe, actions: [again] }
   albums: { route: /albums, crud: Recipe }
   steps: { crud: Step, search: [text, recipe], filters: [read] }
   shelf: { route: /shelf, crud: Recipe, filters: [status], defaultFilter: { status: published } }

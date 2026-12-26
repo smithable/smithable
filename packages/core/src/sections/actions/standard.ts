@@ -13,13 +13,11 @@ import {
   type ActionValueIR,
   type Condition,
   type FieldIR,
-  isSound,
   type ModelIR,
   type SemanticText,
   type StandardActionIR,
-  storesFiles,
-  storesPictures,
   USER_MODEL,
+  uploadKind,
 } from "../../ir.js";
 import { article, capitalize } from "../../naming.js";
 import { didYouMean } from "../../suggest.js";
@@ -29,9 +27,8 @@ import { readSetValue } from "../field-type.js";
 function unsettable(field: FieldIR): string | undefined {
   if (field.formula) return "it is computed";
   if (field.type.kind === "relation") return "it is a reference";
-  if (storesPictures(field)) return "it is a picture";
-  if (storesFiles(field)) return `it is a ${isSound(field) ? "sound" : "document"}`;
-  return undefined;
+  const kind = uploadKind(field);
+  return kind && `it is a ${kind}`;
 }
 
 export function readStandardAction(
@@ -255,18 +252,17 @@ function requiredBy(
 }
 
 /**
- * Why a record of `model` cannot be copied by an action, if it cannot: a required picture (a copy
- * starts without), or a required unique field the copy does not give a new value. `values` are
- * the copy's own; a list's records (none) get nothing asked.
+ * Why a record of `model` cannot be copied by an action, if it cannot: a required uploaded file
+ * (a copy starts without: notCopied), or a required unique field the copy does not give a new
+ * value. `values` are the copy's own; a list's records (none) get nothing asked.
  */
 function copyGap(model: ModelIR, values: ActionValueIR[] | undefined): string | undefined {
   for (const f of model.fields) {
     // A number counting up is the copy's own already.
     if (!f.required || f.formula || f.sequence) continue;
-    if (storesPictures(f))
-      return `${model.name}.${f.name} is a required picture, which a copy starts without: ${model.name} cannot be copied by an action yet.`;
-    if (storesFiles(f))
-      return `${model.name}.${f.name} is a required ${isSound(f) ? "sound" : "document"}, which a copy starts without: ${model.name} cannot be copied by an action yet.`;
+    const kind = uploadKind(f);
+    if (kind)
+      return `${model.name}.${f.name} is a required ${kind}, which a copy starts without: ${model.name} cannot be copied by an action yet.`;
     const given = values?.find((v) => v.field === f.name);
     if (f.unique && !(given && ("formula" in given || "asked" in given)))
       return values
