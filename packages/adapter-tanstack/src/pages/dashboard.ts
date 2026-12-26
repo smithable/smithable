@@ -14,7 +14,6 @@ import {
   type UxIR,
 } from "@smithable/core";
 import { listArguments } from "../data.js";
-import { makesNone } from "../owners.js";
 import {
   adminPage,
   attr,
@@ -27,6 +26,7 @@ import {
   keyOf,
   kindOfDate,
   literal,
+  makesNone,
   modelNamed,
   names,
   opensAt,

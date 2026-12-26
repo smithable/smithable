@@ -17,8 +17,8 @@ import { analyticsConstants } from "../analytics.js";
 import { hasSignIn } from "../auth.js";
 import { menuRulesProp, placementOf } from "../menu-rules.js";
 import { liveModels, pushEntries, smsEntries } from "../outgoing.js";
-import { activityRule } from "../owners.js";
 import {
+  activityRule,
   adminPage,
   dropUnused,
   HEADER,

@@ -20,8 +20,8 @@ import { importModels, importNames } from "../import-module.js";
 import { hasKeys } from "../keys.js";
 import { nameColumns, nameFunction } from "../names.js";
 import { keepsContact, outgoingOf } from "../outgoing.js";
-import { activityRule } from "../owners.js";
 import {
+  activityRule,
   attr,
   code,
   composedName,
