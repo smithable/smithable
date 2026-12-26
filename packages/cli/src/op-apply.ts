@@ -96,6 +96,7 @@ import {
   browserNotRun,
   countConsequences,
   countModels,
+  countsSaidAfter,
   customUsers,
   dataCheck,
   environment,
@@ -435,8 +436,7 @@ export async function applyAndCheckpoint(
   const consequences = flags.confirmation
     ? v.consequences.filter((c) => !c.asks).map((entry) => ({ ...entry }))
     : [];
-  // Shown with the change made; the question before it has a count of its own, further down.
-  countConsequences(dir, before, result.effects, v.consequences, true);
+  countConsequences(dir, before, result.effects, v.consequences);
 
   lap("apply and validate");
   // A plan's data loss: the stored fields the files no longer have.
@@ -1019,6 +1019,7 @@ export async function applyAndCheckpoint(
     committed = true;
     v.revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
     if (flags.outcome) flags.outcome.change = v.revision;
+    countsSaidAfter(v.consequences);
     lap("commit");
     // Undo goes back through recent changes: their snapshots stay, older ones go.
     const recent = git(dir, [
