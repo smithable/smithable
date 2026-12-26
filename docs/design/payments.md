@@ -257,9 +257,11 @@ payments: { provider: mollie }       # stripe | mollie | fake
    provider refuses or cannot be reached, the Payment is marked `failed` and a held record is
    released at once, so no place stays blocked; the person is told to try again. If the reference
    cannot be saved, the provider's call still finds the Payment by the id in its metadata (§4.3).
-4. **A second click.** While a Payment is pending, Pay leads to its session again if the provider
-   still has it open; else the kit closes it at the provider, marks it `failed` ("left
-   unfinished") and makes a new one.
+4. **A second click.** While a Payment is pending, Pay asks the provider about its session and
+   leads to it again while it is open, or where the provider cannot be reached. One the provider
+   has closed is marked `failed` ("left unfinished") and, for a record that still asks for the
+   same, a new one is made. One that turns out paid is recorded as the provider's call would have
+   been (§4.3), and like one still being processed it leads to the app's own page of it (§4.2).
 
 ### 4.2 Coming back
 
@@ -368,6 +370,11 @@ held).
   time") and removes the record, its place freed. A held record never goes to the trash: it was
   never there. The Payment keeps the record's id as a plain value, not a reference, as the audit
   log does, so the line stays when the record is gone.
+- **A payment for an existing record whose call never came** is asked about by the same timer, once
+  it is past the hold time and then each time its age has doubled, for a month; after the app
+  starts, at the next minute. Paid is recorded as in §4.3, and the call may still come: the record
+  is paid once. Closed is marked `failed` ("not paid in time"), and Pay is offered again. Open and
+  still being processed are left as they are.
 - The hold time should not be shorter than the provider's shortest checkout expiry, so the
   checkout closes by itself before the record is released (Stripe's shortest expiry is
   30 minutes, to check), and the late payment of §4.3 stays rare.

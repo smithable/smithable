@@ -1,0 +1,8 @@
+id: pending-payment-asked-about
+title: A payment for an existing record whose confirmation never reached the app stayed waiting, and Pay could lead to a page the provider had closed.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/payments.server.ts]
+migration: none
