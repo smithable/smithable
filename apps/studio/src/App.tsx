@@ -2184,7 +2184,7 @@ export function App() {
           const named = await api
             .milestone(id, name)
             .catch((e: Error) => ({ ok: false, output: e.message }));
-          if (!named.ok) setMessage({ ok: false, text: plainRefusal(named.output) });
+          if (!named.ok) setMessage({ ok: false, text: plainRefusal(named) });
           await refresh();
         }}
       />

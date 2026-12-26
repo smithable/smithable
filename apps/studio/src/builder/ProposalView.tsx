@@ -223,7 +223,7 @@ export function ProposalView({
       {proposal.kind === "none" && <p className="text-sm">{proposal.reason}</p>}
       {proposal.kind === "failed" && (
         <>
-          <p className="text-sm text-red-700">{plainFailure(proposal.message)}</p>
+          <p className="text-sm text-red-700">{plainFailure(proposal)}</p>
           {proposal.report && <ReportThis of={{ id: proposal.id, kind: "failed", scope }} />}
         </>
       )}

@@ -1,7 +1,9 @@
 // The ux file's calendar operations (../ux-operations.ts): a calendar page's colours, view, own
 // filters and places left.
+
 import type { SpecIR } from "../../ir.js";
 import { type Operation, OperationError, refTo } from "../../operation.js";
+import { noSuch } from "../../plain.js";
 import { UX_CAPABILITIES } from "../../ux-capabilities.js";
 
 /** A calendar's blocks coloured by a field (look-gap §4); none takes the colour away. */
@@ -168,7 +170,7 @@ export const setCalendarCapacity: Operation<{
 /** A calendar page by its name, or the refusal that says what it is instead. */
 function calendarPage(ir: SpecIR, page: string) {
   const found = ir.pages.find((p) => p.id === page);
-  if (!found) throw new OperationError(`There is no page named "${page}".`);
+  if (!found) throw noSuch("page", page, ir);
   if (found.pattern.kind !== "calendar")
     throw new OperationError(`${page} is not a calendar page.`);
 }

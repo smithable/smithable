@@ -1,4 +1,5 @@
 // A standard action (../actions.ts): it sets, adds or copies records, with no code.
+
 import { isScalar, type ParsedNode } from "yaml";
 import { readCondition } from "../../condition.js";
 import {
@@ -20,6 +21,7 @@ import {
   uploadKind,
 } from "../../ir.js";
 import { article, capitalize } from "../../naming.js";
+import { missingIn } from "../../plain.js";
 import { didYouMean } from "../../suggest.js";
 import { readSetValue } from "../field-type.js";
 
@@ -304,7 +306,9 @@ function readWith(
         at,
         "invalid-copy",
         `"with" of ${where}: ${model.name} has no list named "${name}".`,
-        didYouMean(
+        ...missingIn(
+          model.name,
+          "list",
           name,
           model.fields.filter((f) => f.type.kind === "relation" && f.type.many).map((f) => f.name),
         ),
@@ -345,7 +349,9 @@ export function readValues(
         at,
         "unknown-field",
         `${what}: ${target.name} has no field named "${key}".`,
-        didYouMean(
+        ...missingIn(
+          target.name,
+          "field",
           key,
           target.fields.filter((f) => !unsettable(f)).map((f) => f.name),
         ),

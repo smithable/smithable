@@ -15,12 +15,13 @@ import {
   SCALAR_TYPES,
   type ScalarType,
 } from "../ir.js";
+import { plainly, plainNoChoice } from "../plain.js";
 import { didYouMean } from "../suggest.js";
 import { FIELD_NAME_PATTERN, nameRule } from "./names.js";
 
 export type Result<T> =
   | { ok: true; value: T }
-  | { ok: false; code: string; message: string; hint?: string };
+  | { ok: false; code: string; message: string; hint?: string; plain?: string };
 
 export interface FieldShorthand {
   type: FieldType;
@@ -198,7 +199,8 @@ export function readSetValue(
   }
   const converted = parseDefault(field.type, raw, "");
   if (!converted.ok) {
-    ctx.error(at, converted.code, `${where}, ${key}: ${converted.message}`, converted.hint);
+    const { code, message, hint, plain } = converted;
+    ctx.error(at, code, `${where}, ${key}: ${message}`, hint, plain ? plainly(plain) : undefined);
     return undefined;
   }
   return { field: key, value: converted.value };
@@ -223,10 +225,12 @@ export function parseDefault(
   if (type.kind === "choice") {
     return typeof raw === "string" && type.values.includes(raw)
       ? { ok: true, value: raw }
-      : fail(
-          "invalid-default",
-          `${called}"${raw}" is not one of the choices: ${type.values.join(", ")}.`,
-        );
+      : {
+          ok: false,
+          code: "invalid-default",
+          message: `${called}"${raw}" is not one of the choices: ${type.values.join(", ")}.`,
+          plain: plainNoChoice(String(raw), type.values),
+        };
   }
   const text = String(raw);
   const wrong = (text: string, expected: string) =>

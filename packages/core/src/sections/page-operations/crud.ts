@@ -1,9 +1,11 @@
 // The crud pattern's operations (../page-operations.ts): a list page added, and its search,
 // filters, sorting, export, import, favourites, own records, contact and document.
+
 import type { YamlValue } from "../../edit.js";
 import type { DocumentIR } from "../../ir.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../../operation.js";
 import { pageModel } from "../../patterns.js";
+import { called, noSuch, taken } from "../../plain.js";
 import { DOCUMENT_BLOCKS, documentSchema } from "../document.js";
 import { filterThrough, filterValueProblem } from "../list-keys.js";
 import { NAME_PATTERN, nameRule } from "../names.js";
@@ -31,13 +33,15 @@ const addPage: Operation<{ page: string; model: string; route?: string }> = {
     if (!NAME_PATTERN.test(page)) {
       throw new OperationError(nameRule("page", page));
     }
-    if (ir.pages.some((p) => p.id === page))
-      throw new OperationError(`Page "${page}" already exists.`);
+    if (ir.pages.some((p) => p.id === page)) throw taken("page", page);
     if (!ir.models.some((m) => m.name === model)) {
       // "crud=Thing", as smithable.yml writes the page: the operation takes the name alone.
       const alone = /^\w+\s*[=:]\s*(\w+)$/.exec(model)?.[1];
       const meant = ir.models.some((m) => m.name === alone);
-      throw new OperationError(
+      throw noSuch(
+        "model",
+        model,
+        ir,
         `There is no model named "${model}".${meant ? ` Give its name alone: ${alone}.` : ""}`,
       );
     }
@@ -69,8 +73,7 @@ const setSearch: Operation<{ page: string; fields?: string[] }> = {
     fields?.length ? `Search ${page} by ${fields.join(", ")}` : `Remove the search from ${page}`,
   destructive: () => false,
   apply({ spec }, { page, fields = [] }, ir) {
-    if (!ir.pages.some((p) => p.id === page))
-      throw new OperationError(`There is no page named "${page}".`);
+    if (!ir.pages.some((p) => p.id === page)) throw noSuch("page", page, ir);
     const path = ["pages", page, "search"];
     spec.put(path, fields.length ? fields : undefined);
     return [];
@@ -103,8 +106,7 @@ function listKeyOperation(
     destructive: () => false,
     apply(editors, { page, fields = [] }, ir) {
       const { spec } = editors;
-      if (!ir.pages.some((p) => p.id === page))
-        throw new OperationError(`There is no page named "${page}".`);
+      if (!ir.pages.some((p) => p.id === page)) throw noSuch("page", page, ir);
       const path = ["pages", page, key];
       spec.put(path, fields.length ? fields : undefined);
       if (key === "filters") {
@@ -175,7 +177,7 @@ const setDefaultFilter: Operation<{ page: string; field: string; value: string }
   destructive: () => false,
   apply({ spec }, { page, field, value }, ir) {
     const p = ir.pages.find((x) => x.id === page);
-    if (!p) throw new OperationError(`There is no page named "${page}".`);
+    if (!p) throw noSuch("page", page, ir);
     const path = ["pages", page, "defaultFilter", field];
     if (value === "none") {
       if (spec.has(path)) spec.removeAndPrune(path, 3);
@@ -184,10 +186,13 @@ const setDefaultFilter: Operation<{ page: string; field: string; value: string }
     if (!p.filters?.includes(field))
       throw new OperationError(
         `"${field}" is not among the filters of ${page}${p.filters?.length ? ` (${p.filters.join(", ")})` : ""}; add it with setFilters first.`,
+        {
+          plain: `${called(field)} is not among the filters of ${called(page)}. Add it as a filter first.`,
+        },
       );
     const model = ir.models.find((m) => m.name === pageModel(p));
-    const problem = model ? filterValueProblem(model, field, value.trim(), ir.models) : undefined;
-    if (problem) throw new OperationError(problem);
+    const wrong = model ? filterValueProblem(model, field, value.trim(), ir.models) : undefined;
+    if (wrong) throw new OperationError(wrong.problem, wrong);
     // Several values are a list for a choice or a person; a range keeps its decimal comma.
     const away = model && field.includes(".") ? filterThrough(model, field, ir.models) : undefined;
     const f = away && "field" in away ? away.field : model?.fields.find((x) => x.name === field);
@@ -226,7 +231,7 @@ const setExport: Operation<{ page: string; offered: "on" | "off" }> = {
   destructive: () => false,
   apply({ spec, ux }, { page, offered }, ir) {
     const p = ir.pages.find((x) => x.id === page);
-    if (!p) throw new OperationError(`There is no page named "${page}".`);
+    if (!p) throw noSuch("page", page, ir);
     if (p.pattern.kind !== "crud") throw new OperationError(`${page} is not a list page.`);
     const path = ["pages", page, "export"];
     if (offered === "on") {
@@ -267,7 +272,7 @@ const setImport: Operation<{ page: string; offered: "on" | "off" | "rule" }> = {
   destructive: () => false,
   apply({ spec }, { page, offered }, ir) {
     const p = ir.pages.find((x) => x.id === page);
-    if (!p) throw new OperationError(`There is no page named "${page}".`);
+    if (!p) throw noSuch("page", page, ir);
     if (p.pattern.kind !== "crud") throw new OperationError(`${page} is not a list page.`);
     const path = ["pages", page, "import"];
     if (spec.has(path)) spec.remove(path);
@@ -304,8 +309,7 @@ const setFavorites: Operation<{ page: string; mode?: "on" | "only" | "off" }> = 
         : `Let people save records on ${page}`,
   destructive: () => false,
   apply({ spec }, { page, mode = "on" }, ir) {
-    if (!ir.pages.some((p) => p.id === page))
-      throw new OperationError(`There is no page named "${page}".`);
+    if (!ir.pages.some((p) => p.id === page)) throw noSuch("page", page, ir);
     const path = ["pages", page, "favorites"];
     if (mode === "off") {
       if (spec.has(path)) spec.remove(path);
@@ -338,8 +342,7 @@ const setMine: Operation<{ page: string; mode?: "on" | "off" }> = {
       : `Make ${page} list only the viewer's own records`,
   destructive: () => false,
   apply({ spec }, { page, mode = "on" }, ir) {
-    if (!ir.pages.some((p) => p.id === page))
-      throw new OperationError(`There is no page named "${page}".`);
+    if (!ir.pages.some((p) => p.id === page)) throw noSuch("page", page, ir);
     const path = ["pages", page, "mine"];
     spec.put(path, mode === "off" ? undefined : true);
     return [];
@@ -380,8 +383,7 @@ const setContact: Operation<{ page: string; to?: string; keep?: string }> = {
         : `Remove the contact block from ${page}`,
   destructive: () => false,
   apply({ spec }, { page, to, keep }, ir) {
-    if (!ir.pages.some((p) => p.id === page))
-      throw new OperationError(`There is no page named "${page}".`);
+    if (!ir.pages.some((p) => p.id === page)) throw noSuch("page", page, ir);
     const path = ["pages", page, "contact"];
     if (!to && !keep) {
       if (spec.has(path)) spec.remove(path);
@@ -418,7 +420,7 @@ const setDocument: Operation<DocumentArgs> = {
   destructive: () => false,
   apply({ spec }, { page, ...doc }, ir) {
     const p = ir.pages.find((x) => x.id === page);
-    if (!p) throw new OperationError(`There is no page named "${page}".`);
+    if (!p) throw noSuch("page", page, ir);
     if (p.pattern.kind !== "crud") throw new OperationError(`${page} is not a list page.`);
     const path = ["pages", page, "document"];
     if (!doc.show?.length) {

@@ -1,5 +1,6 @@
 // The list mail (../outgoing.ts, reports.md §2.2): an entry on a clock timer that mails a role a
 // table of records. Its list as the spec or an operation gives it, and how it follows a change.
+
 import { isSeq, type ParsedNode } from "yaml";
 import { followRenamed, lostValues, readCondition } from "../../condition.js";
 import {
@@ -14,6 +15,7 @@ import {
 import type { YamlEditor, YamlValue } from "../../edit.js";
 import type { Condition, ModelIR, OutgoingIR, OutgoingListIR, QueryIR, SpecIR } from "../../ir.js";
 import type { Effect, Refusal } from "../../operation.js";
+import { plainMissing } from "../../plain.js";
 import { didYouMean } from "../../suggest.js";
 import { resolveDatePath } from "../timers.js";
 import { readShow } from "./body.js";
@@ -42,7 +44,7 @@ export function readList(
   input: ListInput,
   models: ModelIR[],
   queries: QueryIR[],
-): { list: OutgoingListIR } | { problem: string; key: string; hint?: string } {
+): { list: OutgoingListIR } | { problem: string; key: string; hint?: string; plain?: string } {
   const { model: modelName, query: queryName } = input;
   if (modelName !== undefined && queryName !== undefined)
     return { key: "query", problem: `"list" takes "model" or "query", not both.` };
@@ -65,6 +67,11 @@ export function readList(
         queryName,
         queries.map((q) => q.name),
       ),
+      plain: plainMissing(
+        "query",
+        queryName,
+        queries.map((q) => q.name),
+      ),
     };
   const wanted = query ? query.returns : (modelName as string);
   const model = models.find((m) => m.name === wanted);
@@ -73,6 +80,11 @@ export function readList(
       key: query ? "query" : "model",
       problem: `There is no model named "${wanted}".`,
       hint: didYouMean(
+        wanted,
+        models.map((m) => m.name),
+      ),
+      plain: plainMissing(
+        "model",
         wanted,
         models.map((m) => m.name),
       ),
@@ -135,7 +147,7 @@ export function readList(
     "is worked out when the record is read, which a list mail does not do",
     [model],
   );
-  if ("problem" in columns) return { key: "columns", problem: columns.problem };
+  if ("problem" in columns) return { key: "columns", ...columns };
   list.columns = columns.show;
   return { list };
 }

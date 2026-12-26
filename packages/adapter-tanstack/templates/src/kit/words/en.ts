@@ -298,10 +298,11 @@ export const w = {
   demoNote: "This is a demo: sign in as anyone and try things; the data is reset every hour.",
   getStarted: "Get started",
   readyToStart: "Ready to get started?",
-  cannotBeDoneNow: "This cannot be done now.",
+  cannotBeDoneNow:
+    "This cannot be done now: the record may have changed. Load the page again to see it as it is.",
   cannotBeReached: (who: string) => `The ${who} cannot be reached.`,
   recordGone: (label: string) => `This ${label.toLowerCase()} is not there any more.`,
-  couldNotSendCode: "Could not send a code.",
+  couldNotSendCode: "Could not send a code. Check the address and try again in a moment.",
   couldNotSignIn: "Could not sign in. Please try again.",
   cover: "Cover",
   decline: "Decline",
@@ -334,7 +335,7 @@ export const w = {
     `Exported ${numberText(shown)} of ${numberText(total)} matching records`,
   fieldsMarked: "Fields marked",
   fileKinds: "Choose a PDF, a document, a spreadsheet, a text or a picture.",
-  fileNotAdded: "The file could not be added.",
+  fileNotAdded: "The file could not be added. Try again, or choose another file.",
   fileNotUploaded: "This file was not uploaded here, or too long ago: choose it again.",
   storageFull: "There is no room left for files in this app. Ask its owner.",
   fileTooLarge: "The file is too large (at most 10 MB).",
@@ -441,7 +442,6 @@ export const w = {
   messageKept: "Your message is in the preview's outbox, not sent: the preview sends no mail.",
   messageNotSent: "The message could not be sent, please try again later.",
   messageSent: "Your message is sent.",
-  modelNotReached: "The model could not be reached.",
   month: "Month",
   /** The language switch of an app in several languages. */
   language: "Language",
@@ -560,7 +560,7 @@ export const w = {
   pictureOf: (n: number, of: number) => `Picture ${n} of ${of}`,
   pictureNotAdded: "The picture could not be added.",
   pictureNotRead: "The picture could not be read.",
-  pictureRefused: "The picture was refused.",
+  pictureRefused: "The picture could not be added. Try again, or choose another picture.",
   pictureTooLarge: "The picture is too large (at most 1 MB).",
   pictureTooWide: (side: number) =>
     `The picture is too large (at most ${side} pixels on its longest side).`,
@@ -926,7 +926,7 @@ export const w = {
   /** Followed by the address in bold. */
   invitedAs: (app: string, role: string) => `You were invited to ${app} as ${role}. Sign in with`,
   invitedUntil: (date: string) => `Invited, valid until ${date}`,
-  modelAnswered: (status: number) => `The model answered ${status}.`,
+  assistantNotNow: "The assistant cannot answer right now. Try again in a moment.",
   modelTimedOut: (seconds: number) => `The model did not answer within ${seconds} seconds.`,
   movePictureEarlier: (n: number) => `Move picture ${n} earlier`,
   movePictureLater: (n: number) => `Move picture ${n} later`,

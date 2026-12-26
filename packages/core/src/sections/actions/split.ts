@@ -1,4 +1,5 @@
 // A split (../actions.ts): one record becomes two.
+
 import { type Entry, type ParseContext, readNameList, readString } from "../../context.js";
 import {
   type FieldIR,
@@ -8,7 +9,7 @@ import {
   type StandardActionIR,
 } from "../../ir.js";
 import { capitalize } from "../../naming.js";
-import { didYouMean } from "../../suggest.js";
+import { missingIn, missingName } from "../../plain.js";
 
 /**
  * A split (docs/design/intents.md §4): `split: <Model>` with `move`, the list whose picked records
@@ -37,7 +38,8 @@ export function readSplitAction(
       entry.value,
       "unknown-model",
       `There is no model named "${name}".`,
-      didYouMean(
+      ...missingName(
+        "model",
         name,
         models.map((m) => m.name),
       ),
@@ -62,7 +64,9 @@ export function readSplitAction(
       moveEntry.value,
       "invalid-action",
       `"move" of ${where}: ${name} has no list named "${move}".`,
-      didYouMean(
+      ...missingIn(
+        name,
+        "list",
         move,
         model.fields.filter(isList).map((f) => f.name),
       ),
@@ -84,7 +88,9 @@ export function readSplitAction(
           at,
           "unknown-field",
           `"copy" of ${where}: ${name} has no field named "${key}".`,
-          didYouMean(
+          ...missingIn(
+            name,
+            "field",
             key,
             model.fields.filter((f) => !uncopiable(f)).map((f) => f.name),
           ),

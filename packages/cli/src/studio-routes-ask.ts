@@ -348,6 +348,7 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
       ...result,
       ...(rest ? { rest } : {}),
       ...(outcome.runtime ? { runtime: outcome.runtime } : {}),
+      ...(outcome.plain ? { plain: outcome.plain } : {}),
       ...(retry ? { retry } : {}),
     });
   }

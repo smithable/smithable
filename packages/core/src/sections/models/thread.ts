@@ -1,8 +1,10 @@
 // A model's `thread` (../models.ts): its records as the messages of a conversation, read as
 // written and followed when a field is renamed or removed.
+
 import { checkKeys, type Entry, mapEntries, type ParseContext, readString } from "../../context.js";
 import type { YamlEditor, YamlValue } from "../../edit.js";
 import { type FieldIR, type ModelIR, type ThreadIR, USER_MODEL } from "../../ir.js";
+import { missingIn } from "../../plain.js";
 
 /**
  * A model's `thread` (docs/design/conversation.md §2): which field is a message's body (text,
@@ -22,6 +24,7 @@ export function readThread(ctx: ParseContext, model: ModelIR, { value, keyNode }
         keyNode,
         "unknown-field",
         `${model.name} has no field named "${name}" (${what} of ${where}).`,
+        ...missingIn(model.name, "field", name, []),
       );
       return undefined;
     }

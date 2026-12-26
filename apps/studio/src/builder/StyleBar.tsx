@@ -97,7 +97,7 @@ export function StyleBar({
       (result) => {
         setBusy(false);
         if (result.ok) onClose(result);
-        else setProblem(plainRefusal(result.output));
+        else setProblem(plainRefusal(result));
       },
       (error: Error) => {
         setBusy(false);

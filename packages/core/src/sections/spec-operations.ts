@@ -9,8 +9,14 @@ import {
   type Operation,
   OperationError,
 } from "../operation.js";
+import { called, noAuthFile } from "../plain.js";
 import type { SpecPlugin } from "../plugin.js";
 import { validateSpec } from "../spec.js";
+
+const notThere = (path: (string | number)[], file: string) =>
+  new OperationError(`${path.join(".")} is not in ${file}.`, {
+    plain: `${called(path.slice(-2).join("."))} is not there any more. It may have been renamed or removed: look again before you change it.`,
+  });
 
 /** The spec a text holds, or nothing when it has errors (which the operation's checks then say). */
 const readSpec = (text: string, plugins?: SpecPlugin[]): SpecIR | undefined =>
@@ -134,10 +140,9 @@ const editSpec: Operation<{
       // A list's item by its place, as the YAML library reads a key: "0", "1", …
       const at = path.map(String);
       const editor = editors[EDITABLE_FILES[file]];
-      if (!editor)
-        throw new OperationError(`The project has no ${file}; set up sign-in first (setSignUp).`);
+      if (!editor) throw noAuthFile();
       if (value === null) {
-        if (!editor.has(at)) throw new OperationError(`${path.join(".")} is not in ${file}.`);
+        if (!editor.has(at)) throw notThere(path, file);
         editor.remove(at);
       } else if (editor.has(at)) editor.set(at, value as YamlValue);
       else {
@@ -147,8 +152,7 @@ const editSpec: Operation<{
         // path is named; a list takes no item by path, and a scalar takes no key.
         const parent = at.slice(0, -1);
         for (let i = 1; i <= parent.length; i++)
-          if (!editor.has(parent.slice(0, i)))
-            throw new OperationError(`${parent.slice(0, i).join(".")} is not in ${file}.`);
+          if (!editor.has(parent.slice(0, i))) throw notThere(parent.slice(0, i), file);
         const node = parent.length ? editor.get(parent) : editor.get([]);
         const key = path[path.length - 1];
         if (typeof key !== "string" || Array.isArray(node))
@@ -173,8 +177,7 @@ const editSpec: Operation<{
       return editEffects(ir, readSpec(text, editors.plugins));
     }
     const editor = editors[EDITABLE_FILES[file]];
-    if (!editor)
-      throw new OperationError(`The project has no ${file}; set up sign-in first (setSignUp).`);
+    if (!editor) throw noAuthFile();
     editor.replaceAll(text);
     return [];
   },

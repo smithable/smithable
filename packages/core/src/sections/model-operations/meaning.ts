@@ -1,8 +1,10 @@
 // The meaning of a concept for the assistant and developers (../model-operations.ts): setMeaning,
 // and where each concept's semantic text sits in the spec.
+
 import type { YamlValue } from "../../edit.js";
 import type { SpecIR } from "../../ir.js";
 import { type Operation, OperationError } from "../../operation.js";
+import { called, noField, noSuch } from "../../plain.js";
 import { longForm } from "./field-rules.js";
 import { fieldPath } from "./shared.js";
 
@@ -15,8 +17,7 @@ function meaningPath(
   // A query's name may also be a page's or an action's: query:<name> says which.
   const query = concept.startsWith("query:") ? concept.slice(6) : undefined;
   if (query !== undefined) {
-    if (!ir.queries.some((q) => q.name === query))
-      throw new OperationError(`There is no query named "${query}".`);
+    if (!ir.queries.some((q) => q.name === query)) throw noSuch("query", query, ir);
     return { path: ["queries", query] };
   }
   if (
@@ -37,13 +38,15 @@ function meaningPath(
     const m = concept.slice(0, dot);
     const f = concept.slice(dot + 1);
     const found = ir.models.find((x) => x.name === m);
-    if (!found) throw new OperationError(`There is no model named "${m}".`);
-    if (!found.fields.some((x) => x.name === f))
-      throw new OperationError(`${m} has no field named "${f}".`);
+    if (!found) throw noSuch("model", m, ir);
+    if (!found.fields.some((x) => x.name === f)) throw noField(m, f, ir);
     return { path: fieldPath(m, f, ir), field: { model: m, name: f } };
   }
   throw new OperationError(
     `There is no "${concept}" to explain: say app, a model, a field as Model.field, an action, a page or a query.`,
+    {
+      plain: `There is nothing called ${called(concept)} to describe. It may have been renamed or removed: choose one that is there.`,
+    },
   );
 }
 

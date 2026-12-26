@@ -1,10 +1,12 @@
 // The operations on what happens to a model's records (../model-operations.ts): how many each
 // referenced record may have, importing them, a trash, a time to appear and go, and review.
+
 import { conditionArgs } from "../../condition.js";
 import type { YamlValue } from "../../edit.js";
 import { isUpload, USER_MODEL } from "../../ir.js";
 import { humanize, plural } from "../../naming.js";
 import { type Editors, type Operation, OperationError, refTo } from "../../operation.js";
+import { called, noSuch } from "../../plain.js";
 import { WINDOW_KEY } from "../../show-window.js";
 import { readDeadline } from "../models.js";
 import { isCalculator, model, name } from "./shared.js";
@@ -78,7 +80,7 @@ export const setCapacity: Operation<{
   destructive: () => false,
   apply({ spec }, { model, per, max, where, closes, cancelUntil, closesChanges }, ir) {
     const on = ir.models.find((m) => m.name === model);
-    if (!on) throw new OperationError(`There is no model named "${model}".`);
+    if (!on) throw noSuch("model", model, ir);
     const path = ["models", model, "capacity"];
     if (per === "none") {
       if (spec.has(path)) spec.removeAndPrune(path, 0);
@@ -190,7 +192,7 @@ export const setTrash: Operation<{ model: string; trash: boolean }> = {
     !trash && ir.models.find((m) => m.name === model)?.trash === true,
   apply({ spec }, { model, trash }, ir) {
     const found = ir.models.find((m) => m.name === model);
-    if (!found) throw new OperationError(`There is no model named "${model}".`);
+    if (!found) throw noSuch("model", model, ir);
     if (Boolean(found.trash) === trash)
       throw new OperationError(trash ? `${model} has a trash already.` : `${model} has no trash.`);
     const path = ["models", model, "trash"];
@@ -238,7 +240,7 @@ export const setWindow: Operation<{ model: string; window: boolean }> = {
         `${USER_MODEL} is the people who sign in: they have no time to appear and go.`,
       );
     const found = ir.models.find((m) => m.name === model);
-    if (!found) throw new OperationError(`There is no model named "${model}".`);
+    if (!found) throw noSuch("model", model, ir);
     if (Boolean(found.window) === window)
       throw new OperationError(
         window
@@ -312,7 +314,7 @@ export const setReview: Operation<{ model: string; fields: string[] }> = {
   destructive: () => false,
   apply({ spec }, { model, fields }, ir) {
     const found = ir.models.find((m) => m.name === model);
-    if (!found) throw new OperationError(`There is no model named "${model}".`);
+    if (!found) throw noSuch("model", model, ir);
     const uploads = found.fields.filter(isUpload).map((f) => f.name);
     const path = ["models", model, "review"];
     if (fields.length === 0 || fields[0] === "none") {
@@ -328,6 +330,9 @@ export const setReview: Operation<{ model: string; fields: string[] }> = {
         if (!uploads.includes(f))
           throw new OperationError(
             `${f} is not a picture or file field of ${model}: ${uploads.join(", ")}.`,
+            {
+              plain: `${called(f)} is no picture or file of ${called(model)}. Choose ${uploads.map(called).join(" or ")}.`,
+            },
           );
     spec.put(path, value);
     return [];

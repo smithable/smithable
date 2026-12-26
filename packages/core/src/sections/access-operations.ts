@@ -3,6 +3,7 @@ import type { YamlValue } from "../edit.js";
 import { ownerShape } from "../ir.js";
 import { humanize, plural } from "../naming.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../operation.js";
+import { called, noAuthFile, plainMissing } from "../plain.js";
 import { didYouMean } from "../suggest.js";
 
 const WHATS = ["all", "none", ...GRANT_KEYS] as const;
@@ -80,10 +81,12 @@ const grant: Operation<{ role: string; what: string; names?: string[] }> = {
   },
   destructive: () => false,
   apply({ auth }, { role, what, names = [] }, ir) {
-    if (!auth) throw new OperationError("This project has no smithable.auth.yml.");
+    if (!auth) throw noAuthFile();
     if (role === "admin") throw new OperationError("Administrators do everything already.");
     if (!auth.has(["roles", role]))
-      throw new OperationError(`There is no role named "${role}": setRoles adds one.`);
+      throw new OperationError(`There is no role named "${role}": setRoles adds one.`, {
+        plain: plainMissing("role", role, Object.keys((auth.get(["roles"]) ?? {}) as object)),
+      });
     if (!(WHATS as readonly string[]).includes(what))
       throw new OperationError(`Say what to grant: ${WHATS.join(", ")}.`);
     const path = ["roles", role];
@@ -112,6 +115,7 @@ const grant: Operation<{ role: string; what: string; names?: string[] }> = {
       if (name !== "all" && name !== "none" && !known.includes(name))
         throw new OperationError(
           `There is no ${kind} named "${name}". ${didYouMean(name, known) ?? ""}`.trim(),
+          { plain: plainMissing(kind, name, known) },
         );
     // "actions: none" is written: no action at all, the role's own records included
     // (docs/design/support-portal-path.md §3); any other grant of nothing is the key left out.
@@ -185,6 +189,13 @@ const setOwner: Operation<{ model: string; field?: string }> = {
             ir.models.map((m) => m.name),
           ) ?? ""
         }`.trim(),
+        {
+          plain: plainMissing(
+            "model",
+            model,
+            ir.models.map((m) => m.name),
+          ),
+        },
       );
     const path = ["models", model, "ownedBy"];
     if (!field) {
@@ -203,6 +214,13 @@ const setOwner: Operation<{ model: string; field?: string }> = {
             ? `The owner is one of ${model}'s fields that can own it: ${able.join(", ")}.`
             : `${model} has no field that can own it. Add one first, e.g. addField ${model} handledBy User.`
         }`,
+        {
+          plain: `${called(field)} ${shape ? "cannot say" : `is no field of ${called(model)}, so it cannot say`} whose each record is. ${
+            able.length
+              ? `Choose ${able.map(called).join(" or ")}.`
+              : "Add a field that links to a user first."
+          }`,
+        },
       );
     }
     if (spec.has(path)) spec.set(path, field);

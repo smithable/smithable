@@ -11,6 +11,7 @@ import type { YamlEditor, YamlValue } from "../edit.js";
 import type { SpecIR } from "../ir.js";
 import { mediaSlots } from "../media.js";
 import { type Operation, OperationError, refTo } from "../operation.js";
+import { noSection } from "../plain.js";
 import { put } from "./content-edit.js";
 
 /**
@@ -149,7 +150,7 @@ export const setSectionPicture: Operation<{
     // Either names the new picture; the checks below that ask whether one is given ask of both.
     const src = file ?? asset;
     const found = ir.pages.find((p) => p.id === page)?.sections.find((s) => s.name === section);
-    if (!found) throw new OperationError(`The ${page} page has no section named "${section}".`);
+    if (!found) throw noSection(page, section, ir);
     const picturePath =
       item === undefined
         ? ["pages", page, section, "image"]
@@ -485,7 +486,7 @@ export const setSectionFilm: Operation<{
   destructive: () => false,
   apply({ content }, { page, section, src, asset, record }, ir) {
     const found = ir.pages.find((p) => p.id === page)?.sections.find((s) => s.name === section);
-    if (!found) throw new OperationError(`The ${page} page has no section named "${section}".`);
+    if (!found) throw noSection(page, section, ir);
     if (found.kind !== "hero")
       throw new OperationError(`Only a hero takes a film; ${section} is a ${found.kind} section.`);
     if (src !== undefined && asset !== undefined)
@@ -609,7 +610,7 @@ export const keepPicture: Operation<{
   destructive: () => false,
   apply({ content }, { page, section, item, kept = true, was }, ir) {
     const found = ir.pages.find((p) => p.id === page)?.sections.find((s) => s.name === section);
-    if (!found) throw new OperationError(`The ${page} page has no section named "${section}".`);
+    if (!found) throw noSection(page, section, ir);
     // Only a picture the release review asks about: kept ahead elsewhere, it would go unasked
     // once its section is said to be the owner's work.
     if (found.kind !== "hero" && found.pictures !== "work")

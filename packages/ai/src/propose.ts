@@ -14,6 +14,7 @@ import {
   operationsFor,
   PEOPLE_PATH,
   type ProjectFiles,
+  plainReason,
   type SpecIR,
   type SpecPlugin,
   STYLE_PROPERTIES,
@@ -119,6 +120,8 @@ export type Proposal =
   | {
       kind: "failed";
       message: string;
+      /** The refusal in it for a person who does not read the spec, when it was written. */
+      plain?: string;
       usage: Usage[];
       /** The operations of the last answer that had any, by name. */
       tried?: string[];
@@ -525,6 +528,8 @@ export async function proposeChange(options: {
       usage,
     };
   let problem = "";
+  // The last refusal that says in plain words why, for the person when it is the one they are told.
+  let refusal: { message: string; plain?: string | undefined } | undefined;
   // What the model before said when it gave up: the next one gets it as a claim to check.
   let claim = "";
   // Said to every model asked after an answer that was cut off or could not be read.
@@ -536,7 +541,7 @@ export async function proposeChange(options: {
   let steps: string[] = [];
   const tries = () => (steps.length ? { tried: steps } : {});
   /** The end when no model managed it: a plan when parts were named, and else that he failed. */
-  const ended = (message: string): Proposal =>
+  const ended = (message: string, plain?: string): Proposal =>
     named.gaps.length
       ? {
           ...planOf(named, {
@@ -545,7 +550,14 @@ export async function proposeChange(options: {
           }),
           usage,
         }
-      : { kind: "failed", message: `${message}${held}`, usage, ...tries(), ...unreached() };
+      : {
+          kind: "failed",
+          message: `${message}${held}`,
+          ...(plain ? { plain: `${plain}${held}` } : {}),
+          usage,
+          ...tries(),
+          ...unreached(),
+        };
   const gaveUp = (said: string) => {
     if (named.gaps.length) {
       claim = `\n\n${gapClaim(named)}`;
@@ -888,14 +900,18 @@ export async function proposeChange(options: {
       problem = checked.ok
         ? ((refused ?? shut ?? (lost.length ? lossProblem(lost) : astray?.problem)) as string)
         : checked.message;
+      if (!checked.ok) refusal = checked;
       hear(answer);
       again(answer, checked.ok ? undefined : checked.hinted);
     }
   }
   const message = `No model found a change that applies. ${problem}`;
+  const plain = refusal?.message === problem ? refusal.plain : undefined;
   // A model that could not be reached has checked nothing: he did not manage it, and what a smaller
   // one named is no gap yet.
-  return reached ? ended(message) : { kind: "failed", message, usage, ...tries(), ...unreached() };
+  return reached
+    ? ended(message, plain)
+    : { kind: "failed", message, ...(plain ? { plain } : {}), usage, ...tries(), ...unreached() };
 }
 
 /**
@@ -1168,14 +1184,14 @@ export function buildOf(
 
 /**
  * Applies the operations one after the other to copies of the files. A refusal's `hinted` is for
- * the model that answers again: its message with each error's hint.
+ * the model that answers again: its message with each hint; its `plain` for the person.
  */
 function dryRun(
   files: ProjectFiles,
   operations: { op?: string; args?: OperationArgs }[],
 ):
   | { ok: true; operations: ProposedOperation[]; files: ProjectFiles; effects: Effect[] }
-  | { ok: false; message: string; hinted?: string } {
+  | { ok: false; message: string; hinted?: string; plain?: string | undefined } {
   if (operations.length === 0) return { ok: false, message: "The answer has no operations." };
   let current = files;
   const proposed: ProposedOperation[] = [];
@@ -1188,9 +1204,15 @@ function dryRun(
       const said = (hints: boolean) =>
         [
           `${op}: ${result.message}`,
+          ...(hints && result.hint ? [result.hint] : []),
           ...errors.map((d) => (hints && d.hint ? `${d.message} ${d.hint}` : d.message)),
         ].join(" ");
-      return { ok: false, message: said(false), hinted: said(true) };
+      return {
+        ok: false,
+        message: said(false),
+        hinted: said(true),
+        plain: plainReason(result),
+      };
     }
     // A step that leaves every file as it was is no change (T4660): a model repeating what is
     // done already, like a title set to the text it has, would otherwise be applied and traced.

@@ -307,6 +307,26 @@ describe("proposeChange", () => {
     for (const { summary } of OPERATIONS) expect(model.prompts[0]).not.toContain(summary);
   });
 
+  test("a refusal no model mends is told in plain words too, and the model is given its hint", async () => {
+    const wrong = {
+      kind: "operations",
+      operations: [{ op: "setDefaultAccess", args: { access: "private" } }],
+    };
+    const model = scripted(Array(12).fill(wrong));
+    const proposal = await proposeChange({
+      request: "Keep records private",
+      files: { spec },
+      context: buildContext(index, "Keep records private"),
+      providers: [model],
+    });
+    expect(proposal).toMatchObject({
+      kind: "failed",
+      message: expect.stringContaining("This project has no smithable.auth.yml."),
+      plain: expect.stringContaining("settings for sign-in and access are missing"),
+    });
+    expect(model.prompts[1]).toContain("Put it back from the project's history");
+  });
+
   test("an ambiguous request becomes a question, not a guess", async () => {
     const proposal = await propose("Add a date", [
       scripted([

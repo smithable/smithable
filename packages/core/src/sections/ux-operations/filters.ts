@@ -1,8 +1,10 @@
 // The ux file's filter operations (../ux-operations.ts): which of a page's filters show, how they
 // look, and how a filter on a reference is picked.
+
 import type { SpecIR } from "../../ir.js";
 import { type Operation, OperationError, refTo } from "../../operation.js";
 import { pageModel } from "../../patterns.js";
+import { plainMissingIn } from "../../plain.js";
 import { notPickable } from "../../ux.js";
 import { UX_CAPABILITIES } from "../../ux-capabilities.js";
 import { pageNamed } from "./shared.js";
@@ -38,6 +40,7 @@ export const setFiltersShown: Operation<{ page: string; fields?: string[] }> = {
     if (wrong !== undefined)
       throw new OperationError(
         `${page} has no filter named "${wrong}"; its filters are ${offered.length ? offered.join(", ") : "none"}.`,
+        { plain: plainMissingIn(page, "filter", wrong, offered) },
       );
     editors.ux.put(
       ["pages", page, "filters", "shown"],
@@ -118,6 +121,7 @@ const setFilterPick: Operation<{ page: string; filter: string; pick: "list" | "s
       if (!offered.includes(filter))
         throw new OperationError(
           `${page} has no filter named "${filter}"; its filters are ${offered.length ? offered.join(", ") : "none"}.`,
+          { plain: plainMissingIn(page, "filter", filter, offered) },
         );
       const model = ir.models.find((m) => m.name === pageModel(found));
       const field = model?.fields.find((x) => x.name === filter);

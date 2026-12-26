@@ -1,4 +1,5 @@
 import { isScalar, isSeq, LineCounter, type ParsedNode, parseDocument } from "yaml";
+import { called } from "./plain.js";
 import "./access.js";
 import type { AuthIR } from "./auth.js";
 import "./confirm-text.js";
@@ -320,6 +321,7 @@ export function validateContent(
     return done();
   }
   const known = checkKeys(ctx, entries, "smithable.content.yml", {
+    textsOf: "The app",
     allowed: [
       "smithableContent",
       // A language file holds the texts only: the app's languages and its mark are the content file's.
@@ -437,6 +439,7 @@ export function validateContent(
       )) {
         const where = `action "${action.key}"`;
         const texts = checkKeys(ctx, mapEntries(ctx, action.value, where) ?? [], where, {
+          textsOf: `The action ${called(action.key)}`,
           allowed: ["label", "help", "confirm"],
         });
         content.actions[action.key] = readTexts(ctx, action.value, where, [], texts);
@@ -453,6 +456,7 @@ export function validateContent(
       )) {
         const where = `outgoing "${o.key}"`;
         const texts = checkKeys(ctx, mapEntries(ctx, o.value, where) ?? [], where, {
+          textsOf: `The message ${called(o.key)}`,
           allowed: ["subject", "text"],
         });
         content.outgoing[o.key] = readTexts(ctx, o.value, where, ["subject", "text"], texts);

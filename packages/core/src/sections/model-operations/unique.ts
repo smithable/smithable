@@ -1,8 +1,10 @@
 // setUnique (../model-operations.ts): two or more fields of a model unique together, among one
 // owner's records or in the whole app.
+
 import type { YamlValue } from "../../edit.js";
 import { isUpload } from "../../ir.js";
 import { type Operation, OperationError, refTo } from "../../operation.js";
+import { called, noField, noSuch } from "../../plain.js";
 
 /**
  * Fields unique together (docs/design/uniqueness.md): no two records of the model hold the same
@@ -54,12 +56,12 @@ export const setUnique: Operation<{
   destructive: () => false,
   apply({ spec }, { model, fields, scope, remove }, ir) {
     const found = ir.models.find((m) => m.name === model);
-    if (!found) throw new OperationError(`There is no model named "${model}".`);
+    if (!found) throw noSuch("model", model, ir);
     const names = [...new Set(fields)];
     if (names.length < 2) throw new OperationError("Name two or more different fields.");
     for (const name of names) {
       const f = found.fields.find((x) => x.name === name);
-      if (!f) throw new OperationError(`${model} has no field named "${name}".`);
+      if (!f) throw noField(model, name, ir);
       if (remove) continue;
       if (f.formula || isUpload(f) || (f.type.kind === "relation" && f.type.many))
         throw new OperationError(
@@ -80,7 +82,10 @@ export const setUnique: Operation<{
     );
     const at = entries.findIndex((e) => same(e.fields));
     if (remove) {
-      if (at < 0) throw new OperationError(`${model} has no such rule for ${names.join(" and ")}.`);
+      if (at < 0)
+        throw new OperationError(`${model} has no such rule for ${names.join(" and ")}.`, {
+          plain: `${called(model)} has no rule that ${names.map(called).join(" and ")} are unique together. It may have been removed already.`,
+        });
       entries.splice(at, 1);
     } else if (at < 0) entries.push({ fields: names, scope });
     else entries[at] = { fields: names, scope };
