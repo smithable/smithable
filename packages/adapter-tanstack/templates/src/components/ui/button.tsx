@@ -28,6 +28,9 @@ const never = () => () => {};
 type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 const ticks = (field: Field): field is HTMLInputElement => /^(checkbox|radio)$/.test(field.type);
 
+/** The forms whose early values a submit button has taken. */
+const taken = new WeakSet<HTMLFormElement>();
+
 /** What was entered in the form's fields before the page was ready, and what each held at first. */
 function enteredEarly(form: HTMLFormElement) {
   return (
@@ -45,7 +48,10 @@ function enteredEarly(form: HTMLFormElement) {
         entered: field.value,
         first:
           field instanceof HTMLSelectElement
-            ? ([...field.options].find((o) => o.defaultSelected) ?? field.options[0])?.value
+            ? (
+                [...field.options].find((o) => o.defaultSelected) ??
+                [...field.options].find((o) => !o.disabled)
+              )?.value
             : field.defaultValue,
       }))
       .filter(({ field, entered, first }) =>
@@ -100,7 +106,22 @@ export function Button({
   // Read before anything draws the form again: the fields would be empty then.
   const entered = React.useRef<ReturnType<typeof enteredEarly>>([]);
   React.useLayoutEffect(() => {
-    if (early && own.current?.form) entered.current = enteredEarly(own.current.form);
+    const form = own.current?.form;
+    // Of a form's submit buttons the first one does it.
+    if (!early || !form || taken.has(form)) return;
+    taken.add(form);
+    entered.current = enteredEarly(form);
+    // What the person changes from here on React hears of itself, and it counts.
+    const since = ({ isTrusted, target }: Event) => {
+      if (isTrusted)
+        entered.current = entered.current.filter(
+          ({ field }) =>
+            field !== target &&
+            !(field.type === "radio" && field.name === (target as HTMLInputElement).name),
+        );
+    };
+    form.addEventListener("input", since);
+    return () => form.removeEventListener("input", since);
   }, [early]);
   React.useEffect(() => {
     if (!early) return;
