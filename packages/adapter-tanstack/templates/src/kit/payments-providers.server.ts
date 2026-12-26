@@ -139,6 +139,34 @@ const idIn = (value: unknown) =>
     ? String((value as { id?: unknown }).id ?? "")
     : String(value ?? "");
 
+/**
+ * A checkout asked about that is paid, as the event the provider's call would be, from what the
+ * provider says and never from what the app stored. While any of it is missing, or it names another
+ * app, "unsaid": nothing is recorded from it.
+ */
+function askedPaid(
+  found: Record<string, unknown>,
+  app: string,
+  amount: number | undefined,
+  currency: unknown,
+  mode: PaymentEvent["mode"] | undefined,
+): PaymentEvent | "unsaid" {
+  const metadata = (found.metadata ?? {}) as Record<string, unknown>;
+  const payment = idOf(metadata.payment);
+  const { id } = found;
+  if (metadata.app !== app || !Number.isInteger(payment) || typeof id !== "string") return "unsaid";
+  if (!amount || !Number.isInteger(amount) || !currency || !mode) return "unsaid";
+  return {
+    id: `asked:${id}`,
+    payment,
+    reference: id,
+    kind: "paid",
+    amount,
+    currency: String(currency).toUpperCase(),
+    mode,
+  };
+}
+
 const stripeKey = () => process.env.PAYMENTS_SECRET_KEY ?? "";
 
 async function stripe(
@@ -306,9 +334,14 @@ export const stripeProvider: Provider = {
         return [];
     }
   },
-  async status(reference) {
+  async status(reference, app) {
     const session = await stripe("GET", `/v1/checkout/sessions/${encodeURIComponent(reference)}`);
-    if (session.payment_status === "paid") return "paid";
+    if (session.payment_status === "paid") {
+      const { amount_total: total, currency, livemode } = session;
+      const amount = typeof total === "number" ? fromStripe(total, String(currency)) : undefined;
+      const mode = livemode === true ? "live" : livemode === false ? "test" : undefined;
+      return askedPaid(session, app, amount, currency, mode);
+    }
     if (session.status === "open") return "open";
     // Complete but not yet paid: a method that settles later.
     return session.status === "complete" ? "processing" : "closed";
@@ -497,10 +530,14 @@ export const mollieProvider: Provider = {
       });
     return events;
   },
-  async status(reference) {
+  async status(reference, app) {
     const found = await mollie("GET", `/payments/${encodeURIComponent(reference)}`);
     const status = String(found.status);
-    if (status === "paid") return "paid";
+    if (status === "paid") {
+      const amount = found.amount as { value: string; currency: string } | undefined;
+      const mode = found.mode === "live" || found.mode === "test" ? found.mode : undefined;
+      return askedPaid(found, app, fromMollie(amount), amount?.currency, mode);
+    }
     if (status === "pending" || status === "authorized") return "processing";
     return status === "open" ? "open" : "closed";
   },

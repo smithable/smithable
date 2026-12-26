@@ -4,5 +4,5 @@ severity: fix
 exposure: none
 introduced: unknown
 affects:
-  kit: [src/kit/payments.server.ts]
+  kit: [src/kit/payments.server.ts, src/kit/payments-providers.server.ts]
 migration: none

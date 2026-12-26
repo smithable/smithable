@@ -261,7 +261,8 @@ payments: { provider: mollie }       # stripe | mollie | fake
    leads to it again while it is open, or where the provider cannot be reached. One the provider
    has closed is marked `failed` ("left unfinished") and, for a record that still asks for the
    same, a new one is made. One that turns out paid is recorded as the provider's call would have
-   been (§4.3), and like one still being processed it leads to the app's own page of it (§4.2).
+   been (§4.3, the paragraph on asking), and like one still being processed it leads to the app's
+   own page of it (§4.2).
 
 ### 4.2 Coming back
 
@@ -316,6 +317,12 @@ held).
   writes the outbox rows of outgoing entries on the payment (below) and of the record's waiting
   `created` entries. Then it answers 200. A failure before the commit answers 500, so the
   provider tries again.
+- **Asked instead of called.** Where the app asks (Pay, §4.1, and the timer, §4.5), a payment that
+  is paid is recorded from the provider's answer and never from what the app stored: the answer
+  must name the app, the payment, the amount, the currency and the mode, and it passes the same
+  checks as the call. Another amount or currency is "amount differs" (§4.6). An answer that leaves
+  one of them out, or does not fit the payment, records nothing: the payment stays pending, with a
+  line in the log, and the provider's call may still settle it.
 - **Outgoing hears it:** an outgoing entry's `when` may name the payments entry
   (`when: orderPayment`), fired when a payment of it succeeds, on the paid record, with `where`
   as for an action. So a receipt mail or a call to the kitchen is an ordinary outgoing entry. The
@@ -433,6 +440,7 @@ and the hosted page shows it the next time someone pays.
   currency), or a refusal.
 - `refund(payment)`: asks for a refund.
 - `close(payment)`: closes an open checkout, where the provider can.
+- `status(reference)`: how a checkout stands, and for one that is paid the event its call would be.
 - `methodsLine()`: what the pay button says beside the amount.
 
 Each provider is one module of a few hundred lines on plain HTTPS, through the kit's guarded

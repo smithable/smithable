@@ -9,6 +9,7 @@ type Provider = {
   mode(): string;
   createCheckout(asked: Record<string, unknown>): Promise<{ reference: string; url: string }>;
   verifyEvent(request: Request, body: string, app: string): Promise<Event[] | null>;
+  status(reference: string, app: string): Promise<Event | string>;
   refund(asked: Record<string, unknown>): Promise<{ reference: string; done: boolean }>;
 };
 const path: string = "../../adapter-tanstack/templates/src/kit/payments-providers.server.ts";
@@ -310,4 +311,56 @@ test("a dispute is noted: Stripe's from the dispute's payment intent, Mollie's f
     ["tr_1:paid", "paid"],
     ["chb_1:chargeback", "disputed"],
   ]);
+});
+
+test("a paid checkout asked about says what was paid in the provider's words; one that leaves something out says nothing (T5593)", async () => {
+  const metadata = { payment: "7", app: "app-1" };
+  const paid = { payment: 7, kind: "paid", mode: "test" };
+  const session = {
+    id: "cs_1",
+    status: "complete",
+    payment_status: "paid",
+    amount_total: 1500,
+    currency: "jpy",
+    livemode: false,
+    metadata,
+  };
+  const payment = {
+    id: "tr_1",
+    status: "paid",
+    mode: "test",
+    amount: { currency: "EUR", value: "44.00" },
+    metadata,
+  };
+  const says = async (provider: Provider, reference: string, answer: Record<string, unknown>) => {
+    answers = [answer];
+    return provider.status(reference, "app-1");
+  };
+  const { stripeProvider: stripe, mollieProvider: mollie } = kit;
+  expect(await says(stripe, "cs_1", session)).toEqual({
+    ...paid,
+    id: "asked:cs_1",
+    reference: "cs_1",
+    amount: 150000,
+    currency: "JPY",
+  });
+  expect(await says(mollie, "tr_1", payment)).toEqual({
+    ...paid,
+    id: "asked:tr_1",
+    reference: "tr_1",
+    amount: 4400,
+    currency: "EUR",
+  });
+  for (const key of ["id", "amount_total", "currency", "livemode", "metadata"])
+    expect(await says(stripe, "cs_1", { ...session, [key]: undefined }), key).toBe("unsaid");
+  for (const key of ["id", "mode", "amount", "metadata"])
+    expect(await says(mollie, "tr_1", { ...payment, [key]: undefined }), key).toBe("unsaid");
+  for (const amount of [{ currency: "EUR" }, { value: "44.00" }])
+    expect(await says(mollie, "tr_1", { ...payment, amount })).toBe("unsaid");
+  // Another app's on the same account.
+  const other = { payment: "7", app: "app-2" };
+  expect(await says(stripe, "cs_1", { ...session, metadata: other })).toBe("unsaid");
+  expect(await says(mollie, "tr_1", { ...payment, metadata: other })).toBe("unsaid");
+  expect(await says(stripe, "cs_1", { ...session, payment_status: "unpaid" })).toBe("processing");
+  expect(await says(mollie, "tr_1", { ...payment, status: "expired" })).toBe("closed");
 });

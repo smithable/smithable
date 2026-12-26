@@ -119,8 +119,14 @@ export interface Provider {
   verifyEvent: (request: Request, body: string, app: string) => Promise<PaymentEvent[] | null>;
   /** Closes an open checkout before its held record is released, where the provider can. */
   close?: (reference: string) => Promise<void>;
-  /** Asked by the hold timer before a held record is released: open (closed first), or closed. */
-  status?: (reference: string) => Promise<"paid" | "open" | "processing" | "closed">;
+  /**
+   * How a checkout stands: one that is paid as the event its call would be, with the provider's own
+   * amount, currency and mode, or "unsaid" where the provider leaves any of them out.
+   */
+  status?: (
+    reference: string,
+    app: string,
+  ) => Promise<PaymentEvent | "unsaid" | "open" | "processing" | "closed">;
   /** A refund of a paid payment: done when the provider says so at once, else its call says so later. */
   refund: (asked: {
     reference: string;
@@ -324,32 +330,27 @@ export function askPayment(
 }
 
 /**
- * What the provider says of a pending Payment's checkout, a payment it has recorded as its call
- * would have been; undefined where nothing can be asked (no checkout yet, or another provider's).
+ * What the provider says of a pending Payment's checkout; undefined where nothing can be asked (no
+ * checkout yet, or another provider's). One that is paid is recorded as its call would have been,
+ * by the same checks: another amount is money that came for nothing (§4.6). One whose word does
+ * not fit the Payment, or leaves something out, is as one still being processed: its call may say.
  */
 async function askState(payment: Payment, chosen: Provider | undefined, close = false) {
   if (!chosen?.status || !payment.reference || chosen.name !== payment.provider) return undefined;
-  let state = await chosen.status(payment.reference);
+  let state = await chosen.status(payment.reference, appId());
   // Closed at the provider first, so it cannot be paid after the place is gone; then asked
   // again, since it may have been paid between the two (a refused close says so).
   if (close && state === "open" && chosen.close) {
     await chosen.close(payment.reference).catch(() => undefined);
-    state = await chosen.status(payment.reference);
+    state = await chosen.status(payment.reference, appId());
   }
-  if (state === "paid")
-    applyEvent(
-      {
-        id: `asked:${payment.id}`,
-        payment: payment.id,
-        reference: payment.reference,
-        kind: "paid",
-        amount: payment.amount,
-        currency: payment.currency,
-        mode: payment.providerMode,
-      },
-      chosen,
-    );
-  return state;
+  if (typeof state === "string" && state !== "unsaid") return state;
+  if (state !== "unsaid" && state.payment === payment.id && applyEvent(state, chosen) !== "unknown")
+    return "paid";
+  log.error("A payment is paid, but what its provider says of it does not fit", {
+    payment: payment.id,
+  });
+  return "processing";
 }
 
 /**

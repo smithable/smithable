@@ -21,6 +21,8 @@ const MINUTE = 60_000;
 /** What the provider says of each checkout it made, by its reference, and how often it was asked. */
 const said = new Map<string, "open" | "paid" | "processing" | "closed">();
 const asked: string[] = [];
+/** What each checkout was made with, as the provider says it back; a test may change it. */
+const facts = new Map<string, Record<string, unknown>>();
 let reached = true;
 
 beforeAll(() => {
@@ -33,6 +35,13 @@ beforeAll(() => {
     if (init?.method === "POST") {
       const id = `cs_test_${said.size + 1}`;
       said.set(id, "open");
+      const sent = new URLSearchParams(String(init.body));
+      facts.set(id, {
+        amount_total: Number(sent.get("line_items[0][price_data][unit_amount]")),
+        currency: sent.get("line_items[0][price_data][currency]"),
+        livemode: false,
+        metadata: { payment: sent.get("metadata[payment]"), app: sent.get("metadata[app]") },
+      });
       return answer({ id, url: `https://pay.test/${id}` });
     }
     const id = /cs_test_\d+/.exec(address)?.[0] ?? "";
@@ -40,6 +49,7 @@ beforeAll(() => {
     const state = said.get(id);
     return answer({
       id,
+      ...facts.get(id),
       payment_status: state === "paid" ? "paid" : "unpaid",
       status: state === "open" ? "open" : state === "closed" ? "expired" : "complete",
     });
@@ -134,6 +144,55 @@ test("Pay on one that turns out paid records it once, also when the call comes l
   expect(paymentsOf(order.id).map((p) => [p.status, p.note])).toEqual([["paid", null]]);
   expect(paidLines(order.id)).toBe(1);
 });
+
+// Pay and the timer both ask, and record by what the provider says, never by what is stored.
+const ways = {
+  Pay: (order: Awaited<ReturnType<typeof asking>>["order"]) =>
+    startPayment("orderPayment", order, "Again"),
+  "the timer": () => releaseExpired(Date.now() + 31 * MINUTE),
+};
+for (const [way, ask] of Object.entries(ways)) {
+  test(`${way}: another amount or currency than asked pays no order, nor does its later call (T5593)`, async () => {
+    for (const other of [{ amount_total: 4_400 }, { currency: "sek" }]) {
+      const { order, reference } = await asking();
+      said.set(reference, "paid");
+      facts.set(reference, { ...facts.get(reference), ...other });
+      await ask(order);
+      const after = () => paymentsOf(order.id).map((p) => [p.status, p.note]);
+      expect(after()).toEqual([["paid", "amount differs"]]);
+      expect(isPaid(order.id)).toBe(false);
+      called(paymentsOf(order.id)[0]?.id as number, reference);
+      expect(after()).toEqual([["paid", "amount differs"]]);
+      expect(isPaid(order.id)).toBe(false);
+      expect(paidLines(order.id)).toBe(1);
+    }
+  });
+
+  test(`${way}: an answer that leaves something out records nothing, and the call settles it (T5593)`, async () => {
+    const without = [
+      { amount_total: null },
+      { currency: null },
+      { livemode: undefined },
+      { livemode: true },
+      { metadata: {} },
+      { metadata: { payment: "999999", app: "another" } },
+    ];
+    for (const missing of without) {
+      const { order, reference } = await asking();
+      said.set(reference, "paid");
+      facts.set(reference, { ...facts.get(reference), ...missing });
+      await ask(order);
+      const [payment] = paymentsOf(order.id);
+      expect([payment?.status, isPaid(order.id)], JSON.stringify(missing)).toEqual([
+        "pending",
+        false,
+      ]);
+      called(payment?.id as number, reference);
+      expect([paymentsOf(order.id)[0]?.status, isPaid(order.id)]).toEqual(["paid", true]);
+      expect(paidLines(order.id)).toBe(1);
+    }
+  });
+}
 
 test("a payment whose call never came is asked about, less and less often (T5593)", async () => {
   const { order, reference } = await asking();
