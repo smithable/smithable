@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   type ColumnConversion,
@@ -188,6 +188,12 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
     ...(samples ? { samples } : {}),
     ...(people?.length ? { people } : {}),
   });
+  // Without the record nobody can tell an edit from what Smithable wrote: nothing is written then.
+  const lost = flags.force ? undefined : lostRecord(dir);
+  if (lost) {
+    io.err(lost);
+    return 1;
+  }
   const previous = readRecord(dir);
 
   // Never overwrite or delete a Smithable-owned file that was edited by hand. A file that is
@@ -218,6 +224,25 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
               : [];
           })
           .join(""),
+    );
+    return 1;
+  }
+
+  // Nor a file of the project's own where Smithable now makes one of the same name: no record
+  // says that Smithable wrote it. One that is already what is written now loses nothing.
+  const own = files
+    .filter(({ path, zone, content }) => {
+      if (zone === "scaffold" || zone === "custom" || Object.hasOwn(previous.files, path))
+        return false;
+      if (flags.overwrite?.includes(path)) return false;
+      const stat = statSync(join(dir, path), { throwIfNoEntry: false });
+      return stat && !(stat.isFile() && readFileSync(join(dir, path), "utf8") === content);
+    })
+    .map((f) => f.path);
+  if (own.length > 0 && !flags.force) {
+    io.err(
+      `These files are the project's own, and Smithable now makes files with the same names:\n${own.map((p) => `  ${p}\n`).join("")}` +
+        "Nothing was written. Give yours another name (code of your own belongs in src/custom/), or run with --force to replace them.\n",
     );
     return 1;
   }
@@ -610,7 +635,8 @@ const KIT = ["--dialect", "sqlite", "--schema", "./src/db/schema.ts", "--casing"
 /**
  * Has migrations made in a copy of the project's own, and moves in what is new, the journal last.
  * drizzle-kit lists a migration before it is whole (a rename is written into an empty one), and the
- * app's server may start at any moment and apply what is listed (T5788).
+ * app's server may start at any moment and apply what is listed (T5788). The journal is renamed into
+ * place, never read half; where the move stops before that, what it brought goes again (T5796).
  */
 function stagedMigrations(dir: string, make: (stage: string) => boolean): boolean {
   const [stage, own] = [join(dir, STAGE), join(dir, "drizzle")];
@@ -625,13 +651,26 @@ function stagedMigrations(dir: string, make: (stage: string) => boolean): boolea
         )
       : [];
     const journal = join("meta", "_journal.json");
+    const beside = join(own, `${journal}.new`);
     const changes = [...files.filter((f) => f !== journal), journal].flatMap((file) => {
-      const data = readTreeText(join(made, file));
-      return data === undefined || data === readTreeText(join(own, file))
-        ? []
-        : [{ path: join(own, file), data }];
+      const [path, data] = [join(own, file), readTreeText(join(made, file))];
+      if (data === undefined || data === readTreeText(path)) return [];
+      return file === journal
+        ? [
+            { path: beside, data },
+            { path, from: beside },
+          ]
+        : [{ path, data }];
     });
-    changeTree(changes);
+    const fresh = changes.map(({ path }) => path).filter((path) => !existsSync(path));
+    try {
+      changeTree(changes);
+    } catch (error) {
+      // Not when the journal is in place and lists them: the child that moved them can end badly after.
+      if (readTreeText(join(own, journal)) !== readTreeText(join(made, journal)))
+        changeTree([...fresh, beside].map((path) => ({ path, data: null })));
+      throw error;
+    }
     return true;
   } finally {
     removeTree(stage);
@@ -817,24 +856,54 @@ export const appCard = createServerFn().handler(async () => {
 });
 `;
 
+/**
+ * Why the record of what Smithable wrote cannot be used in a project that must have one, or
+ * undefined: it is there but cannot be read (Git's marks of a merge in it), or it is gone from a
+ * project that was generated before, as its lock says, readable or not.
+ */
+function lostRecord(dir: string): string | undefined {
+  const there = existsSync(join(dir, RECORD));
+  if (there ? savedRecord(dir) : !existsSync(join(dir, "smithable.lock"))) return undefined;
+  return (
+    `${RECORD} ${there ? "cannot be read" : "is missing"}: it says which files Smithable wrote, and without it your edits of them cannot be told from Smithable's own text. Nothing was written.\n` +
+    `Get it back from Git (git checkout HEAD -- ${RECORD}), or run with --force to write every file of Smithable's anew.\n`
+  );
+}
+
 export function readRecord(dir: string): FileRecord {
+  return savedRecord(dir) ?? { files: {} };
+}
+
+/** The record as saved; undefined when there is none, or any part of it is not what one holds. */
+function savedRecord(dir: string): FileRecord | undefined {
   try {
-    const saved = JSON.parse(treeText(join(dir, RECORD))) as {
-      files: Record<string, string> | { path: string; sha256: string }[];
-      contractStubs?: { path: string; sha256: string }[];
-    };
-    // A list of { path, sha256 }; records written before 2026-09-28 map paths to hashes.
-    return {
-      files: Array.isArray(saved.files)
-        ? Object.fromEntries(saved.files.map((f) => [f.path, f.sha256]))
-        : saved.files,
-      ...(Array.isArray(saved.contractStubs)
-        ? { contractStubs: Object.fromEntries(saved.contractStubs.map((f) => [f.path, f.sha256])) }
-        : {}),
-    };
+    const saved = JSON.parse(treeText(join(dir, RECORD)));
+    const files = hashes(saved?.files);
+    const contractStubs = saved?.contractStubs && hashes(saved.contractStubs);
+    if (!files || (saved.contractStubs !== undefined && !contractStubs)) return undefined;
+    return { files, ...(contractStubs ? { contractStubs } : {}) };
   } catch {
-    return { files: {} };
+    return undefined;
   }
+}
+
+/**
+ * Paths and their hashes: a list of { path, sha256 }; records written before 2026-09-28 map paths
+ * to hashes. Undefined when an entry is neither.
+ */
+function hashes(saved: unknown): Record<string, string> | undefined {
+  if (!saved || typeof saved !== "object") return undefined;
+  const entries: unknown[][] = Array.isArray(saved)
+    ? saved.map((f) => [f?.path, f?.sha256])
+    : Object.entries(saved);
+  const whole = entries.every(
+    ([path, sha256]) =>
+      typeof path === "string" &&
+      path !== "" &&
+      typeof sha256 === "string" &&
+      /^[a-f0-9]{64}$/.test(sha256),
+  );
+  return whole ? Object.fromEntries(entries) : undefined;
 }
 
 /**

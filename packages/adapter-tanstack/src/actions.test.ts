@@ -197,6 +197,21 @@ test("a standard action asks for app-filled values with the same field validator
   );
 });
 
+test("an action that says who runs it is a person's: its rule says so, however it names them", () => {
+  const rule = (action: string) =>
+    /export const act_access: Rule = (.*);/.exec(
+      generate("act", action, emptyContent(), "assignee: User")("src/generated/actions/act.ts"),
+    )?.[1];
+  for (const action of [
+    "{ on: Task, when: { assignee: ME() }, set: { title: Mine } }",
+    "{ on: Task, when: { assignee: not ME() }, set: { title: Theirs } }",
+    "{ on: Task, set: { assignee: ME() } }",
+    "{ on: Task, copy: { assignee: ME() } }",
+  ])
+    expect(rule(action), action).toContain("person: true");
+  expect(rule("{ on: Task, when: { assignee: any }, set: { assignee: } }")).not.toContain("person");
+});
+
 test("an action's condition on a reference reads the stored key and the viewer: not ME() is anyone's but theirs, or nobody's", () => {
   const take = generate(
     "assignToMe",

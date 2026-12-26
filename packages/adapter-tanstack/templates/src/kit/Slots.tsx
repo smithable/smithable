@@ -1,8 +1,10 @@
 // Smithable app kit: choosing a time someone has free (docs/design/appointments.md §1, §4). It is
-// the start field's own control: a strip of days from today and the chosen day's free times, the
-// first day with any chosen at first. Who (or anyone, when the form leaves it empty) and how long
-// come from the form; a time chosen for anyone sets who in the form too. The server checks the
-// time again where the record is written. To change it, copy this file into src/custom/components/.
+// the start field's own control: a strip of two weeks of days, with Previous and Next, and the
+// chosen day's free times, the first day with any chosen at first. Who (or anyone, when the form
+// leaves it empty) and how long come from the form; a time chosen for anyone sets who in the form
+// too. The server checks the time again where the record is written. To change it, copy this file
+// into src/custom/components/.
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { cn } from "#/lib/utils";
@@ -63,6 +65,7 @@ export function asksBooked(
   };
 }
 
+/** The days the strip shows at a time. */
 const DAYS = 14;
 
 function Slots({
@@ -73,6 +76,7 @@ function Slots({
   values = {},
   set,
   timeZone,
+  refused,
   load,
   keys,
   "aria-describedby": describedBy,
@@ -89,11 +93,20 @@ function Slots({
   // The times that could not be read are said so, never as none; each look again counts one.
   const [failed, setFailed] = useState(false);
   const [look, setLook] = useState(0);
-  // A new choice of what to book looks again from today, for the first day with a free time.
+  // A new choice of what to book keeps the day of the time chosen; with none it looks again from
+  // today, for the first day with a free time.
   const [lengthSeen, setLengthSeen] = useState(length);
   if (length !== lengthSeen) {
     setLengthSeen(length);
-    setDay(undefined);
+    setDay(chosen.slice(0, 10) || undefined);
+  }
+  // A refused save looks again (below), and a time refused as not free is not shown as one.
+  const [refusedSeen, setRefusedSeen] = useState(refused);
+  const [gone, setGone] = useState<string>();
+  if (refused !== refusedSeen) {
+    setRefusedSeen(refused);
+    if (refused instanceof Error && /^(not-free:|time-passed$)/.test(refused.message))
+      setGone(value);
   }
   useEffect(() => {
     if (length === null) return setTimes(null);
@@ -115,7 +128,7 @@ function Slots({
     return () => {
       current = false;
     };
-  }, [load, resource, length, day, today, look, record]);
+  }, [load, resource, length, day, today, look, refused, record]);
 
   /** A time as the person's clock shows it ("2026-10-21T10:15"), beside the app's wall time. */
   const clock = (own: string, wall: string) => {
@@ -142,20 +155,32 @@ function Slots({
       </div>
     );
   const shown = day ?? today;
-  // The time chosen (a booking's own, which its own record takes) is always among those shown.
+  // The strip's two weeks, counted from today's: those that hold the day shown.
+  const page = (date: string) =>
+    Math.floor((Date.parse(date) - Date.parse(today)) / 86_400_000 / DAYS);
+  const days = Array.from({ length: DAYS }, (_, i) => addDays(today, page(shown) * DAYS + i));
+  // Back to today's, or to a past booking's own.
+  const earliest = Math.min(0, page(chosen.slice(0, 10) || today));
+  // The time chosen (a booking's own, which its own record takes) is among those shown, until a
+  // save says it is not free.
   const listed = (times?.times ?? []).map((t) => ({
     resource: t.resource,
     wall: wallTime(new Date(t.at), timeZone),
     own: wallTime(new Date(t.at), zone),
   }));
-  if (value && chosen.slice(0, 10) === shown && !listed.some((t) => t.own === value))
+  if (
+    value &&
+    value !== gone &&
+    chosen.slice(0, 10) === shown &&
+    !listed.some((t) => t.own === value)
+  )
     listed.push({ resource: resource ?? 0, wall: chosen, own: value });
   listed.sort((a, b) => a.wall.localeCompare(b.wall));
   return (
     <div {...group} data-kit="slots" className="min-w-0 space-y-3">
       <fieldset className="flex w-0 min-w-full gap-2 overflow-x-auto pb-1">
         <legend className="sr-only">{w.day}</legend>
-        {Array.from({ length: DAYS }, (_, i) => addDays(today, i)).map((date) => (
+        {days.map((date) => (
           <button
             key={date}
             type="button"
@@ -172,6 +197,28 @@ function Slots({
           </button>
         ))}
       </fieldset>
+      {/* Two weeks on or back, to the same weekday: the day whose times are shown is in the strip. */}
+      <div className="flex justify-between gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={page(shown) <= earliest}
+          onClick={() => setDay(addDays(shown, -DAYS))}
+        >
+          <ChevronLeft aria-hidden />
+          {w.previous}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setDay(addDays(shown, DAYS))}
+        >
+          {w.next}
+          <ChevronRight aria-hidden />
+        </Button>
+      </div>
       {failed && (
         <div className="flex flex-wrap items-center gap-3">
           <p role="alert" className="text-sm text-destructive">

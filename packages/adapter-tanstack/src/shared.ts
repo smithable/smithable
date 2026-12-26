@@ -29,12 +29,14 @@ import { momentText } from "./moments.js";
 import { addressOwned, addressOwnedForm, closedToVisitors, ownerKey } from "./owners.js";
 
 export {
+  activityRule,
   addressFrom,
   addressOwned,
   addressOwnedForm,
   closedToVisitors,
   creatorOwned,
   guard,
+  makesNone,
   mineCondition,
   ownCondition,
   ownerArg,
@@ -210,6 +212,8 @@ export function texts(content: ContentIR) {
       (section
         ? content.pages[page]?.sections?.[section]?.fields?.[field]
         : content.pages[page]?.fields?.[field]) ?? {},
+    /** A menu's label as its author wrote it; menuLabel makes one of its name without. */
+    ownMenuLabel: (name: string) => content.menus[name]?.label,
     menuLabel: (name: string) =>
       content.menus[name]?.label ?? (name === "main" ? undefined : humanize(name)),
   };
@@ -421,6 +425,19 @@ export function modelNamed(ir: SpecIR, name: string): ModelIR {
   if (!model) throw new Error(`Unknown model ${name}`);
   return model;
 }
+
+/**
+ * Conditions, as code, for the records of a model that are there: not in the trash (trash.md), and
+ * not waiting for their payment (payments.md §3.2). What each reader may read comes on top.
+ */
+export const there = (model: ModelIR, table: string): string[] => [
+  ...(model.trash ? [`isNull(${table}.deletedAt)`] : []),
+  ...(model.heldByPayment ? [`isNull(${table}.payHeldAt)`] : []),
+];
+
+/** Several conditions as one, as code. */
+export const allOf = (conditions: string[]): string =>
+  conditions.length > 1 ? `and(${conditions.join(", ")})` : (conditions[0] ?? "undefined");
 
 /** Fields stored on the model itself: not lists of related records, not computed fields. */
 export function storedFields(model: ModelIR): FieldIR[] {

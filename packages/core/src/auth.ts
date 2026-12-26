@@ -6,6 +6,7 @@ import {
   listReaderProblem,
   modelAccess,
   readAccess,
+  runnerIn,
   uniqueScope,
 } from "./access.js";
 import { readCondition } from "./condition.js";
@@ -133,7 +134,8 @@ export function apiOffers(auth: AuthIR, ir: SpecIR): ApiOffers {
       ? known.filter((m) => !api.except.includes(m))
       : api.models.filter((m) => known.includes(m));
   // A merge or a split goes with its model like any standard action (docs/design/intents.md §3, §4).
-  const standard = ir.actions.filter((a) => !a.custom && models.includes(a.on));
+  // One that says who runs it is a person's to run, never a key's.
+  const standard = ir.actions.filter((a) => !a.custom && models.includes(a.on) && !runnerIn(a));
   const actions =
     api.actions === "all"
       ? standard.map((a) => a.name)
@@ -901,6 +903,25 @@ function checkApi(ctx: ParseContext, auth: AuthIR, ir: SpecIR, nodes: ApiNodes):
         `"${name}" changes ${article(action.on)}, which "api" does not offer: add ${action.on} to "models".`,
       );
   }
+  // A key is a role and no person: an action that says who runs it is not offered to one.
+  for (const action of ir.actions) {
+    const runner = runnerIn(action);
+    if (!runner || action.custom || !offered.includes(action.on)) continue;
+    const named = nodes.actionNames.find((a) => a.name === action.name);
+    if (!named && auth.api?.actions !== "all") continue;
+    const says = [
+      ...(runner.when.length ? [`its "when" has ${runner.when.join(" and ")}`] : []),
+      ...(runner.sets.length ? [`it puts ME() in ${runner.sets.join(" and ")}`] : []),
+    ];
+    ctx.warning(
+      named?.at ?? nodes.models,
+      "key-no-person",
+      `"${action.name}" is not offered to other programs: ${says.join(", and ")}, so a person must run it, and a key is no person.`,
+      named
+        ? `Leave "${action.name}" out of "actions" in "api"; people run it in the app.`
+        : 'People run it in the app; "actions" in "api" may also name the ones offered.',
+    );
+  }
   // A key with a role that may read the model reads its personal data too.
   for (const name of offered) {
     const model = ir.models.find((m) => m.name === name);
@@ -1145,6 +1166,21 @@ function checkGrants(
       );
   }
   if (auth.signIn === "none") return;
+  // Only the users page gives a person, or a key, a role: without it nobody gets any but the
+  // default one and the admins'. (Closed sign-up without the page is an error of its own, and so is
+  // a default role that is missing or wrong, which leaves "admin" here.)
+  const ungiven = auth.roles
+    .map((r) => r.name)
+    .filter((name) => name !== "admin" && name !== auth.defaultRole);
+  const [first] = ungiven;
+  const known = auth.signIn.selfSignUp && auth.defaultRole !== "admin";
+  if (first && known && !ir.pages.some((p) => p.pattern.kind === "users"))
+    ctx.warning(
+      roleNodes.get(first) ?? at,
+      "role-never-given",
+      `Nobody can be given the role${ungiven.length > 1 ? "s" : ""} ${ungiven.join(", ")}: new users get ${auth.defaultRole}, and no page changes a person's role.`,
+      "Add a users page, where an administrator gives roles: smithable op addUsersPage.",
+    );
   const closed = ir.pages.filter((p) => !auth.public.pages.includes(p.id));
   // A role for keys: with an api block, a role granted something on a model the API offers is
   // used through the API (docs/design/integrations.md §2) and needs no page.

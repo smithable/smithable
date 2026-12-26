@@ -25,10 +25,11 @@ models:
   Message:
     description: What a visitor wrote from the contact form.
     fields:
-      name: string!
-      email: email!
-      phone: phone
-      message: text!
+      # The visitor's words stay as they wrote them.
+      name: { type: string!, locked: true }
+      email: { type: email!, locked: true }
+      phone: { type: phone, locked: true }
+      message: { type: text!, locked: true }
       # The business's own: never asked of the visitor.
       status: { type: new | answered, default: new, by: app }
 
