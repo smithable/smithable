@@ -13,9 +13,10 @@ export function changedDefaults(before: SpecIR, after: SpecIR, effects: Effect[]
   return before.models.flatMap((model) => {
     const on = names.model(model.name);
     const now = after.models.find((m) => m.name === on);
+    if (!now) return [];
     return model.fields.flatMap((field) => {
       const name = names.field(model.name, field.name);
-      const next = now?.fields.find((f) => f.name === name);
+      const next = now.fields.find((f) => f.name === name);
       if (field.type.kind !== "choice" || next?.type.kind !== "choice") return [];
       const renamed = effects.flatMap((e) =>
         e.kind === "change-field" && e.model === model.name && e.field === field.name
@@ -24,7 +25,7 @@ export function changedDefaults(before: SpecIR, after: SpecIR, effects: Effect[]
       )[0];
       if (next.default === (renamed || field.default)) return [];
       const as = (value: unknown) => (value === undefined ? "empty" : `as ${value}`);
-      return `new ${humanize(plural(on)).toLowerCase()} now start ${as(next.default)}, not ${field.default ?? "empty"} (${humanize(name).toLowerCase()})`;
+      return `new ${humanize(plural(now.name)).toLowerCase()} now start ${as(next.default)}, not ${field.default ?? "empty"} (${humanize(next.name).toLowerCase()})`;
     });
   });
 }
