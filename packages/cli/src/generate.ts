@@ -500,8 +500,8 @@ export async function runTools(
           );
           return 1;
         }
+        sayTakenBack(dir, known, migration?.takesBack);
       }
-      sayTakenBack(dir, known, migration?.takesBack);
     } finally {
       finish?.();
     }
