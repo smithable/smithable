@@ -54,10 +54,12 @@ const SETUP_OPS = ["setAdmins", "setApp"];
  * A change that sets the project up for its owner (OpFlags.setup) stays out of the owner's history,
  * so only the hosted service may ask for one. Studio's token alone does not show that: the proxy
  * adds it to what a person's browser sends too. The proof is derived from the token, which no
- * browser sees, so a person cannot send it through the proxy either.
+ * browser sees, so a person cannot send it through the proxy either. The request names the change
+ * inside `setup` and holds nothing beside it but `confirm`: a Studio too old to know the word would
+ * make a change named outside it as the owner's own.
  */
 export function setupRefusal(
-  name: unknown,
+  asks: Record<string, unknown>,
   headers: IncomingHttpHeaders,
   token: string | undefined,
 ): Refusal | undefined {
@@ -69,7 +71,11 @@ export function setupRefusal(
     !timingSafeEqual(digest(given), digest(setupTokenFor(token)))
   )
     return { status: 403, output: "Only the service that runs Studio can set the project up." };
-  return SETUP_OPS.includes(String(name))
+  const beside = Object.keys(asks).find((key) => key !== "setup" && key !== "confirm");
+  if (beside)
+    return { status: 400, output: `A change that sets the project up takes no "${beside}".` };
+  const { name } = (asks.setup ?? {}) as { name?: unknown };
+  return typeof name === "string" && SETUP_OPS.includes(name)
     ? undefined
     : { status: 400, output: `"${String(name)}" is not a change that sets the project up.` };
 }

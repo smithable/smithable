@@ -182,8 +182,9 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
     // the source revision its draft was opened on and its request id (OpFlags).
     const asks = await body();
     const { setup } = asks;
-    // Named inside `setup` and nowhere else: a Studio too old to know the word finds no change to
-    // make, instead of making it as one of the owner's.
+    const notSetup =
+      setup === undefined ? undefined : setupRefusal(asks, req.headers, studioToken());
+    if (notSetup) return json({ ok: false, output: notSetup.output }, notSetup.status);
     const { name, args } = (setup ?? asks) as { name?: unknown; args?: unknown };
     const {
       confirm,
@@ -195,9 +196,6 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
       pictureOffer,
       inkWashOffer,
     } = asks;
-    const notSetup =
-      setup === undefined ? undefined : setupRefusal(name, req.headers, studioToken());
-    if (notSetup) return json({ ok: false, output: notSetup.output }, notSetup.status);
     const openedProject = ctx.lookProject;
     const timing = timeChange(String(name));
     const op = {

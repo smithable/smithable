@@ -107,6 +107,24 @@ test("only what sets a project up may be asked for so", async () => {
   expect(git1("rev-parse", "HEAD")).toBe(start);
 });
 
+test("a setup request names its change inside the word, and holds nothing beside it", async () => {
+  const start = git1("rev-parse", "HEAD");
+  const picture = { path: "public/a.png", data: "" };
+  for (const asks of [
+    { ...ZONE, setup: ZONE },
+    { ...ZONE, setup: null },
+    { setup: ZONE, args: {} },
+    { setup: ZONE, file: picture },
+    { setup: ZONE, pictureOffer: "1" },
+    { setup: null },
+    { setup: "setApp" },
+    { setup: [ZONE] },
+    { setup: { ...ZONE, name: ["setApp"] } },
+  ])
+    expect((await op(asks, PROOF)).status, JSON.stringify(asks)).toBe(400);
+  expect(git1("rev-parse", "HEAD")).toBe(start);
+});
+
 test("a Studio that does not know the word finds no change in the same request", async () => {
   const start = git1("rev-parse", "HEAD");
   // As such a one reads it: the name and the arguments beside `setup`, and there are none.
