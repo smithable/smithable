@@ -1,4 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
+import { insertRecord, nextNumbers } from "@smithable/adapter-tanstack";
+import { type AuthIR, type ModelIR, validateAuth, validateSpec } from "@smithable/core";
 import { expect, test, vi } from "vitest";
 import { Column, type SQL } from "./test-drizzle.js";
 
@@ -15,8 +17,7 @@ const kit = (await import(path)) as {
 };
 
 /** A new counter table, and the one statement the kit makes on it, run by SQLite. */
-function counter() {
-  const database = new DatabaseSync(":memory:");
+function counter(database = new DatabaseSync(":memory:")) {
   database.exec("create table sequences (key text primary key, last integer not null)");
   const tx = {
     insert: (table: unknown) => ({
@@ -70,3 +71,49 @@ test("each field, and each owner, has a counter of its own", () => {
   expect(next("Order.number:u2", 0)).toBe(1);
   expect(next("Receipt.number", 0)).toBe(1);
 });
+
+test.each([
+  ["the app", "none", "Order.number", null],
+  ["each owner", "{ providers: [email] }\ndefaultAccess: private", "Order.number:u1", "u1"],
+])(
+  "an import takes the next numbers of %s, and the app goes on after them",
+  (_, signIn, key, owner) => {
+    const ir = validateSpec({
+      path: "smithable.yml",
+      text: "smithable: 0.1\napp: { name: Kiosk }\nmodels:\n  Order:\n    fields: { number: { type: int!, sequence: true }, name: string! }\n",
+    }).ir;
+    const auth = validateAuth({
+      path: "smithable.auth.yml",
+      text: `smithableAuth: 0.1\nsignIn: ${signIn}\n`,
+    }).auth as AuthIR;
+    const model = ir?.models[0] as ModelIR;
+    const database = new DatabaseSync(":memory:");
+    database.exec(
+      "create table orders (id integer primary key, number integer not null, name text, owner_id text, created_at integer, updated_at integer)",
+    );
+    const next = counter(database);
+    const highest = () =>
+      Number(
+        database
+          .prepare("select coalesce(max(number), 0) as n from orders where owner_id is ?")
+          .get(owner)?.n,
+      );
+    // The app has given 1 and 2, and the second is gone; another owner's records count for nothing.
+    next(key, 0);
+    next(key, 1);
+    database.exec(`insert into orders (number, owner_id) values (1, ${owner ? "'u1'" : "null"})`);
+    if (owner) database.exec("insert into orders (number, owner_id) values (90, 'u2')");
+    const numbers = ["a", "b"].map((name) => {
+      const [taken, ...more] = nextNumbers(model, auth, { name }, owner);
+      if (!taken || more.length) throw new Error("one number is taken");
+      const number = Number(database.prepare(taken.sql).get(...taken.params)?.last);
+      const row = insertRecord(model, auth, { name, number }, owner, 0);
+      database.prepare(row.sql).run(...row.params);
+      return number;
+    });
+    expect(numbers).toEqual([3, 4]);
+    expect(next(key, highest())).toBe(5);
+    // One the file brings is its own.
+    expect(nextNumbers(model, auth, { name: "c", number: 40 }, owner)).toEqual([]);
+  },
+);

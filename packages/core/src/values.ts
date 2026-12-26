@@ -19,8 +19,9 @@ function numberOf(value: unknown): number | undefined {
   return /^-?\d+(\.\d+)?$/.test(normal) ? Number(normal) : undefined;
 }
 
-const TRUE = ["true", "yes", "1"];
-const FALSE = ["false", "no", "0"];
+// Yes and no in the kit's languages too: an app's export writes them in its own.
+const TRUE = ["true", "yes", "1", "ja"];
+const FALSE = ["false", "no", "0", "nej"];
 
 /**
  * The value of a field's kind, or what it should have been ("an amount, like 12.50"). Null

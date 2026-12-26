@@ -169,6 +169,7 @@ export {
   paymentsProviderNote,
   validateContext,
 } from "./context-file.js";
+export { finder, type Named } from "./csv.js";
 export { THREE_DECIMAL_CURRENCIES } from "./currencies.js";
 export { cutoutFindings, cutoutLayout } from "./cutout.js";
 export { type DiffTable, dataDiffSql, restoreOrder } from "./data-diff.js";
@@ -399,6 +400,7 @@ export {
   type SummaryPart,
   summaryEligible,
 } from "./record-emphasis.js";
+export { recordNames, type StoredRow } from "./record-name.js";
 export {
   IMPORT_MAX,
   type ImportRecords,

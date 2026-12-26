@@ -747,7 +747,22 @@ function seedRows(model: ModelIR, options: Pick<GenerateOptions, "samples" | "co
       }
       return row;
     });
-  return own.map((row) =>
+  // A number counting up that a record does not give is the next after the highest given.
+  const next = new Map(
+    model.fields
+      .filter((f) => f.sequence)
+      .map((f) => [f.name, Math.max(0, ...own.map((row) => Number(row[f.name] ?? 0)))]),
+  );
+  const numbered = own.map((row) => {
+    const full = { ...row };
+    for (const [name, last] of next)
+      if ((full[name] ?? null) === null) {
+        full[name] = last + 1;
+        next.set(name, last + 1);
+      }
+    return full;
+  });
+  return numbered.map((row) =>
     Object.fromEntries(
       Object.entries(row).map(([name, value]) => {
         const field = model.fields.find((f) => f.name === name);

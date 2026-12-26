@@ -16,6 +16,7 @@ import { DatabaseSync } from "node:sqlite";
 import {
   fieldColumn,
   insertRecord,
+  nextNumbers,
   recordTable,
   type StoredValue,
 } from "@smithable/adapter-tanstack";
@@ -28,8 +29,9 @@ import {
   type ModelIR,
   plural,
   readRecords,
+  recordNames,
   type SpecIR,
-  titleField,
+  type StoredRow,
 } from "@smithable/core";
 import { asProject } from "./as-project.js";
 import { readBeta } from "./beta.js";
@@ -38,6 +40,9 @@ import { git, ownRepository } from "./git.js";
 import { placesRefused } from "./import-places.js";
 
 type ImportEffect = Extract<Effect, { kind: "import-records" }>;
+
+/** Where a row read for its name keeps whether it waits for its payment: no field's name. */
+const HELD = "@held";
 
 /** The records an import adds, ready to insert; or every reason it cannot. */
 export interface PreparedImport {
@@ -109,6 +114,37 @@ function prepareImportHere(
     : undefined;
   const rows: Record<string, StoredValue>[] = [];
   try {
+    // Every record of a referenced model by its name, read once: those in the trash are not there,
+    // and one that waits for its payment is not chosen.
+    const tables = new Map<string, Map<string | number, StoredRow>>();
+    const rowsOf = (name: string) => {
+      const known = tables.get(name);
+      if (known || !db) return known ?? new Map<string | number, StoredRow>();
+      const target = ir.models.find((m) => m.name === name);
+      const held = new Map<string | number, StoredRow>();
+      const all = target
+        ? db
+            .prepare(
+              `SELECT * FROM "${recordTable(target)}"${target.trash ? " WHERE deleted_at IS NULL" : ""}`,
+            )
+            .all()
+        : db.prepare(`SELECT * FROM "user"`).all();
+      for (const from of all as StoredRow[]) {
+        const own = target
+          ? Object.fromEntries(target.fields.map((f) => [f.name, from[fieldColumn(f)]]))
+          : from;
+        held.set(from.id as string | number, { ...own, [HELD]: from.pay_held_at });
+      }
+      tables.set(name, held);
+      return held;
+    };
+    const names = recordNames(ir, content, rowsOf);
+    const finders = new Map<string, ReturnType<typeof names.find>>();
+    const idsOf = (target: ModelIR, name: string) => {
+      const find = finders.get(target.name) ?? names.find(target, (r) => !r[HELD]);
+      finders.set(target.name, find);
+      return find(name);
+    };
     read.rows.forEach((row, i) => {
       const out: Record<string, StoredValue> = {};
       for (const [name, value] of Object.entries(row)) {
@@ -116,19 +152,15 @@ function prepareImportHere(
           out[name] = value;
           continue;
         }
-        // A reference: the record of the referenced model with this title, exactly one.
+        // A reference: the record of the referenced model with this name or title, exactly one.
         const field = model.fields.find((f) => f.name === name);
         const target = ir.models.find(
           (m) => field?.type.kind === "relation" && m.name === field.type.model,
         );
         if (!target || !db) continue;
-        const titled = target.fields.find((f) => f.name === titleField(target));
-        const column = titled ? fieldColumn(titled) : "id";
-        const found = db
-          .prepare(`SELECT id FROM "${recordTable(target)}" WHERE "${column}" = ? LIMIT 3`)
-          .all(value.title) as { id: number }[];
+        const found = idsOf(target, value.title);
         const at = read.columns.find((c) => c.field === name)?.column;
-        if (found.length === 1) out[name] = Number(found[0]?.id);
+        if (found.length === 1) out[name] = found[0] as number;
         else
           refusals.push({
             line: i + 2,
@@ -136,7 +168,7 @@ function prepareImportHere(
             message:
               found.length === 0
                 ? `There is no ${humanize(target.name).toLowerCase()} called "${value.title}".`
-                : `More than one ${humanize(target.name).toLowerCase()} is called "${value.title}" (numbers ${found.map((r) => r.id).join(", ")}); make the names unique first.`,
+                : `More than one ${humanize(target.name).toLowerCase()} is called "${value.title}" (numbers ${found.slice(0, 3).join(", ")}${found.length > 3 ? " and more" : ""}); make the names unique first.`,
           });
       }
       rows.push(out);
@@ -150,6 +182,9 @@ function prepareImportHere(
   const shown = [
     `${rows.length} ${label} from columns ${read.columns.map((c) => `${c.column} → ${c.field}`).join(", ") || "(none)"}.`,
     ...(read.ignored.length ? [`Left out (no field): ${read.ignored.join(", ")}.`] : []),
+    ...(read.workedOut.length
+      ? [`Left out (the app fills them itself): ${read.workedOut.join(", ")}.`]
+      : []),
     ...rows.slice(0, 5).map((row, i) => `  ${i + 2}: ${JSON.stringify(row)}`),
   ].join("\n");
   return { model, text, rows, shown, refusals: refusals.sort((a, b) => a.line - b.line) };
@@ -182,7 +217,15 @@ function insertImportHere(
   db.exec("BEGIN");
   try {
     prepared.rows.forEach((row, i) => {
-      const { sql, params } = insertRecord(prepared.model, auth, row, owner, now, ir.app.timezone);
+      const { model } = prepared;
+      const numbers = Object.fromEntries(
+        nextNumbers(model, auth, row, owner).map(({ field, sql, params }) => [
+          field,
+          Number(db.prepare(sql).get(...params)?.last),
+        ]),
+      );
+      const whole = { ...row, ...numbers };
+      const { sql, params } = insertRecord(model, auth, whole, owner, now, ir.app.timezone);
       try {
         db.prepare(sql).run(...params);
       } catch (error) {

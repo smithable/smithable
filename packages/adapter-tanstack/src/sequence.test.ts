@@ -1,6 +1,7 @@
 import {
   type AuthIR,
   emptyContent,
+  type SamplesIR,
   type SpecIR,
   validateAuth,
   validateSpec,
@@ -161,4 +162,14 @@ pages:
   // A merge into one of the picked makes no record, so it takes no number.
   const merged = files.find((f) => f.path === "src/generated/actions/merge-bills.server.ts");
   expect(merged?.content).not.toMatch(/nextInSequence|\bmax\b/);
+});
+
+test("a sample record without its number is seeded with the next after the highest given", () => {
+  const seeded = (samples?: SamplesIR) =>
+    generateApp(ir, { smithableVersion: "0.0.0", auth: noSignIn, content: emptyContent(), samples })
+      .find((f) => f.path === "src/db/seed.ts")
+      ?.content.match(/\{ number: \d+, name: "[^"]*"/g);
+  expect(
+    seeded({ Order: [{ name: "a" }, { number: 7, name: "b" }, { number: null, name: "c" }] }),
+  ).toEqual(['{ number: 8, name: "a"', '{ number: 7, name: "b"', '{ number: 9, name: "c"']);
 });
