@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { actionAccess, importOffer, modelAccess, pageAccess } from "./access.js";
 import type { AuthIR } from "./auth.js";
-import { validateAuth } from "./auth.js";
+import { apiOffers, validateAuth } from "./auth.js";
 import type { ActionIR, SpecIR, StandardActionIR } from "./ir.js";
 import { validateSpec } from "./spec.js";
 
@@ -1123,6 +1123,57 @@ pages:
   expect(codes("pages: [courses]", "api: { models: [Request] }\n")).not.toContain(
     "public-create-unreached",
   );
+});
+
+test("an action that says who runs it is not offered to a key, by name or among all, and that is said", () => {
+  const read = (action: string, api = "{ models: all, actions: all }") => {
+    const { ir, diagnostics } = validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1
+app: { name: Works }
+models:
+  Request:
+    fields: { title: string!, asker: User, decidedBy: User, state: open | approved }
+pages:
+  requests: { crud: Request, actions: [approve] }
+actions:
+  approve: { on: Request, ${action} }
+`,
+    });
+    if (!ir) throw new Error(diagnostics.map((d) => d.message).join());
+    const checked = validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: `smithableAuth: 0.1
+signIn: { providers: [google] }
+defaultAccess: shared
+roles: { admin: all }
+api: ${api}
+`,
+      },
+      ir,
+    );
+    if (!checked.auth) throw new Error(checked.diagnostics.map((d) => d.message).join());
+    return {
+      offered: apiOffers(checked.auth, ir).actions,
+      said: checked.diagnostics.filter((d) => d.code === "key-no-person").map((d) => d.message),
+    };
+  };
+  const eyes = "when: { state: open, asker: not ME() }, set: { state: approved, decidedBy: ME() }";
+  const said = (why: string) => [
+    `"approve" is not offered to other programs: ${why}, so a person must run it, and a key is no person.`,
+  ];
+  const both = said('its "when" has asker: not ME(), and it puts ME() in decidedBy');
+  expect(read(eyes)).toEqual({ offered: [], said: both });
+  expect(read(eyes, "{ models: all, actions: [approve] }")).toEqual({ offered: [], said: both });
+  expect(read("set: { decidedBy: ME() }")).toEqual({
+    offered: [],
+    said: said("it puts ME() in decidedBy"),
+  });
+  expect(read("when: { asker: ME() }, set: { state: approved }").offered).toEqual([]);
+  // Never offered, nothing to say; naming no person, offered as before.
+  expect(read(eyes, "{ models: all }")).toEqual({ offered: [], said: [] });
+  expect(read("set: { state: approved }")).toEqual({ offered: ["approve"], said: [] });
 });
 
 test("a role given an action it can never complete, for whose record it is, is said (T5810)", () => {
