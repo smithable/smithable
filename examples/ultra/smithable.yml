@@ -222,6 +222,7 @@ payments:
     amount: estimate
     when: { status: ready }
     paid: { set: { paid: true } }
+    refund: { by: [staff] }
     description: "Repair {number}"
 
 incoming:

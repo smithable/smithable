@@ -56,6 +56,7 @@ pages:
         your practice, there is time for that after class.
       caption: Small classes in a bright studio by the harbour.
       button: See the schedule
+    week: { title: This week's classes }
       image:
         src: images/hero.webp
         alt: Three people doing a seated side stretch on mats beside tall studio windows
@@ -129,6 +130,13 @@ pages:
           caption: Our Tuesday evening class
         - image: { src: images/gallery/coast.webp, alt: A runner following a coastal path at sunset, generated: true, kind: ai-drawn }
           caption: Summer sessions by the sea
+    testimonials:
+      eyebrow: From the mat
+      title: What members say
+      items:
+        - { quote: "I came stiff and nervous, and left looking forward to the next week.", name: Aino, role: Member }
+        - { quote: "Small classes mean the teacher really sees what you are doing.", name: Mikael, role: Member }
+        - { quote: "Booking a mat takes a moment, and cancelling is just as easy.", name: Liv, role: Member }
     contact:
       title: Questions? Write to us
       text: We answer within a day, usually the same evening. If you need to change a booking for today, call the desk instead.

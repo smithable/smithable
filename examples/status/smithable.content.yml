@@ -13,6 +13,7 @@ pages:
     open: { title: Going on now, text: Times are Åland time. }
     recent: { title: Recently resolved }
     planned: { title: Planned maintenance, text: Times are Åland time. }
+    perMonth: { title: Incidents by month }
   history:
     title: Incident history
   overview:
