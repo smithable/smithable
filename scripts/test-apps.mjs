@@ -6487,6 +6487,18 @@ async function renamedFilesFlow(dir, base) {
     });
     if (kept() !== "Saved by a program") throw new Error(`a program's change left "${kept()}"`);
 
+    // The dev server reloads the first page opened after a change once more: the form is filled in
+    // only when no reload has come for two seconds (T5891).
+    let moved = 0;
+    page.on("framenavigated", () => {
+      moved = Date.now();
+    });
+    await open(page, `${base}/admin/memos/${id}`);
+    for (let i = 0; Date.now() - moved < 2000 * P; i++) {
+      if (i > 600 * P) throw new Error("the renamed record's page is reloaded again and again");
+      await new Promise((r) => setTimeout(r, 100));
+    }
+
     const save = async (title) => {
       await open(page, `${base}/admin/memos/${id}`);
       const form = page.locator('[data-kit="model-form"]');
