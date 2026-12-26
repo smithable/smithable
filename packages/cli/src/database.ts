@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -6,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import type { SignInRows } from "@smithable/adapter-tanstack";
 import { asProject } from "./as-project.js";
 import { type AppliedMigration, repeatedEnd } from "./repeated-migrations.js";
+import { childOptions } from "./secrets.js";
 import { projectMigrations, takenBack } from "./taken-back.js";
 
 /** The development database, as the app's src/db/index.ts opens it. */
@@ -122,6 +124,33 @@ function migratedCopy(dir: string, id: string): string | undefined {
   } catch {
     rmSync(path, { force: true });
     return undefined;
+  }
+}
+
+/**
+ * Whether a migration ran on the dev database since the snapshot `id`, by its tables and its list of
+ * applied ones. A migration that fails takes itself back and leaves both as they were. True when it
+ * cannot be told.
+ */
+function migratedSinceHere(dir: string, id: string): boolean {
+  const shape = (path: string) => {
+    const db = new DatabaseSync(path, { readOnly: true, timeout: BUSY_MS });
+    try {
+      const tables = db
+        .prepare(
+          "SELECT type, name, sql FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' ORDER BY type, name",
+        )
+        .all();
+      const listed = tables.some((t) => t.name === "__drizzle_migrations");
+      return JSON.stringify([tables, listed ? appliedIn(path) : []]);
+    } finally {
+      db.close();
+    }
+  };
+  try {
+    return shape(databasePath(dir)) !== shape(snapshotPath(dir, id));
+  } catch {
+    return true;
   }
 }
 
@@ -336,6 +365,35 @@ function dropEndedSessions(dir: string, path: string, { snapshot, signIn }: Toda
 }
 
 /**
+ * SQLite's own backup of one database into another, tried until it has the lock: `from`, `to` and
+ * for how many milliseconds. node:sqlite has it as a promise only, so it runs in a child.
+ */
+const COPY_INTO = `const { DatabaseSync, backup } = require("node:sqlite");
+const [from, to, ms] = process.argv.slice(1);
+const source = new DatabaseSync(from, { readOnly: true });
+const end = Date.now() + Number(ms);
+const copy = () => backup(source, to, { rate: 0x7fffffff }).then(
+  () => process.exit(0),
+  () => (Date.now() < end ? setTimeout(copy, 50) : process.exit(1)),
+);
+copy();`;
+
+/** Whether a file can be read as a database: one that cannot is of no use to who has it open. */
+function isDatabase(path: string): boolean {
+  let db: DatabaseSync | undefined;
+  try {
+    db = new DatabaseSync(path, { timeout: BUSY_MS });
+    db.prepare("SELECT count(*) FROM sqlite_master").get();
+    return true;
+  } catch (error) {
+    // SQLITE_CORRUPT and SQLITE_NOTADB; anything else (a lock) says nothing of the file.
+    return ![11, 26].includes((error as { errcode?: number }).errcode ?? 0);
+  } finally {
+    db?.close();
+  }
+}
+
+/**
  * Puts a snapshot back as the dev database. Returns whether the snapshot existed. For an undo,
  * `today` is the database it takes the place of: who is no longer signed in there is not here either.
  */
@@ -343,17 +401,27 @@ function restoreDatabaseHere(dir: string, id: string, today?: Today): boolean {
   const source = snapshotPath(dir, id);
   if (!existsSync(source)) return false;
   const target = databasePath(dir);
-  // As another file that takes the old one's place, not written over it: a preview that has the
-  // database open keeps reading the one it opened, whole, until it opens this one.
-  copyFileSync(source, `${target}.incoming`);
+  const incoming = `${target}.incoming`;
+  copyFileSync(source, incoming);
   try {
-    if (today) dropEndedSessions(dir, `${target}.incoming`, today);
-  } catch (error) {
-    rmSync(`${target}.incoming`, { force: true });
-    throw error;
+    if (today) dropEndedSessions(dir, incoming, today);
+    if (existsSync(target) && isDatabase(target)) {
+      // Into the file that is there, in one transaction: an app that has it open reads the copy at
+      // its next query, and what it writes from then on is in the file its next start opens.
+      const run = spawnSync(
+        process.execPath,
+        ["-e", COPY_INTO, incoming, target, String(BUSY_MS)],
+        { ...childOptions(), stdio: "ignore" },
+      );
+      if (run.error) throw run.error;
+      if (run.status !== 0) throw new Error("database is locked");
+    } else {
+      for (const suffix of ["-wal", "-shm"]) rmSync(`${target}${suffix}`, { force: true });
+      renameSync(incoming, target);
+    }
+  } finally {
+    rmSync(incoming, { force: true });
   }
-  for (const suffix of ["-wal", "-shm"]) rmSync(`${target}${suffix}`, { force: true });
-  renameSync(`${target}.incoming`, target);
   return true;
 }
 
@@ -556,6 +624,7 @@ export function importedThere(dir: string, { table, at }: ImportedRows): boolean
 export const roleHolders = asProject("roleHolders", roleHoldersHere);
 export const snapshotDatabase = asProject("snapshotDatabase", snapshotDatabaseHere);
 export const snapshotRows = asProject("snapshotRows", snapshotRowsHere);
+export const migratedSince = asProject("migratedSince", migratedSinceHere);
 export const snapshotBeforeRepeat = asProject("snapshotBeforeRepeat", snapshotBeforeRepeatHere);
 export const restoreDatabase = asProject("restoreDatabase", restoreDatabaseHere);
 export const signInsGone = asProject("signInsGone", signInsGoneHere);

@@ -49,6 +49,28 @@ describe("the examples", () => {
     expect(auth.auth).toMatchSnapshot();
   });
 
+  test("every example's roles can be given, and the stages of its records are the app's", () => {
+    const names = Object.keys(examples)
+      .filter((path) => path.endsWith("/smithable.auth.yml"))
+      .map((path) => path.split("/").at(-2) as string);
+    expect(names.length).toBeGreaterThan(10);
+    const file = (name: string, part: string) =>
+      examples[`../../../examples/${name}/smithable${part}.yml`] as string;
+    const told = names.flatMap((name) =>
+      load(file(name, ""), file(name, ".auth"))
+        .auth.diagnostics.filter(
+          (d) => d.code === "role-never-given" || d.code === "public-create-stage",
+        )
+        .map((d) => `${name}: ${d.message}`),
+    );
+    expect(told).toEqual([]);
+    // Declining a kiosk order still asks for the reason, which no form does.
+    const decline = load(file("kiosk", ""), file("kiosk", ".auth")).ir?.actions.find(
+      (x) => x.name === "decline",
+    ) as StandardActionIR;
+    expect(decline.set).toContainEqual({ field: "reason", asked: true });
+  });
+
   test("CRM: sales edit anyone's customers and orders, delete their own, and only admins merge", () => {
     const { ir, auth } = load(
       examples["../../../examples/crm/smithable.yml"] as string,
@@ -203,6 +225,35 @@ public: { pages: [customer], read: [Customers], write: [Note] }
       "warning open-shared-access",
       "warning public-personal-data",
     ]);
+  });
+
+  test("a role nobody can be given is told of: only the users page gives one", () => {
+    const with_ = (roles: string, rest = "", signIn = "providers: [email]") =>
+      `smithableAuth: 0.1\nsignIn: { ${signIn} }\ndefaultAccess: private\nroles: { admin: all, ${roles} }\n${rest}admins: [owner@studio.ax]\n`;
+    const two = "desk: { pages: all }, member: { pages: all }";
+    const found = load(SPEC, with_(two, "defaultRole: member\n")).auth.diagnostics;
+    expect(found.map((d) => [d.code, d.message])).toEqual([
+      [
+        "role-never-given",
+        "Nobody can be given the role desk: new users get member, and no page changes a person's role.",
+      ],
+    ]);
+    // Told by which role new users get, never by its name.
+    expect(
+      load(SPEC, with_(two, "defaultRole: desk\n")).auth.diagnostics.map((d) => d.message),
+    ).toEqual([
+      "Nobody can be given the role member: new users get desk, and no page changes a person's role.",
+    ]);
+    // Nothing to say: the default role alone, or a users page.
+    expect(codes(with_("member: { pages: all }"))).toEqual([]);
+    const team = `${SPEC}  team: { users: manage }\n`;
+    expect(load(team, with_(two, "defaultRole: member\n")).auth.diagnostics).toEqual([]);
+    // Without a default role that error is said, and nothing of what new users get.
+    expect(codes(with_(two))).toEqual(["error missing-key"]);
+    // Closed sign-up says the page is missing once, as an error.
+    expect(
+      codes(with_(two, "defaultRole: member\n", "providers: [email], selfSignUp: false")),
+    ).toEqual(["error no-users-page"]);
   });
 
   describe("a formula that takes an address from another record", () => {
@@ -360,6 +411,11 @@ defaultRole: sales
         "warning",
         "read-with-shared",
         'Remove it, or use "defaultAccess: private" and grant reading to the roles that read everyone\'s records.',
+      ],
+      [
+        "warning",
+        "role-never-given",
+        "Add a users page, where an administrator gives roles: smithable op addUsersPage.",
       ],
       [
         "warning",

@@ -1,7 +1,7 @@
 // The app's own tools run in this process (T991): the route generator, drizzle-kit's API on the
 // app's schema, and its migrator, each loaded from the project. Studio holding a secret never
 // calls these itself: they run in the project worker (project-worker.ts), a child without them.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -222,12 +222,11 @@ export async function createMigration(
       internal: current.internal,
     };
     // Whole before the journal lists it: the app's server may start at any moment and apply it, and
-    // a file that changes after that is no longer what the database applied (T5786).
-    writeFileSync(
-      join(root, "drizzle", `${tag}.sql`),
-      line + statements.join("--> statement-breakpoint\n"),
-    );
-    writeFileSync(join(meta, `${numbered(idx)}_snapshot.json`), JSON.stringify(snapshot, null, 2));
+    // a file that changes after that is no longer what the database applied (T5786). The journal is
+    // renamed into place, never read half; where that fails, the files it does not list go (T5796).
+    const sql = join(root, "drizzle", `${tag}.sql`);
+    const shape = join(meta, `${numbered(idx)}_snapshot.json`);
+    const beside = join(meta, "_journal.json.new");
     // Later than the one before even if the clock was put back since: the migrator skips an older one.
     journal.entries.push({
       idx,
@@ -236,7 +235,15 @@ export async function createMigration(
       tag,
       breakpoints: true,
     });
-    writeFileSync(join(meta, "_journal.json"), JSON.stringify(journal, null, 2));
+    try {
+      writeFileSync(sql, line + statements.join("--> statement-breakpoint\n"));
+      writeFileSync(shape, JSON.stringify(snapshot, null, 2));
+      writeFileSync(beside, JSON.stringify(journal, null, 2));
+      renameSync(beside, join(meta, "_journal.json"));
+    } catch (error) {
+      for (const path of [sql, shape, beside]) rmSync(path, { force: true });
+      throw error;
+    }
     return true;
   } catch {
     return undefined;

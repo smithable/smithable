@@ -57,8 +57,8 @@ export function timersTestModule(): string {
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { db } from "#/db";
-import { timerRuns } from "#/db/schema";
-import { attempt, NotOurs } from "./timers.server";
+import { auditLog, timerRuns } from "#/db/schema";
+import { attempt, leftActing, NotOurs } from "./timers.server";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const TIMER = "app test", EFFECT = "app test effect";
@@ -102,6 +102,33 @@ test("a timer's write committed and then interrupted is given up, its effect onc
   expect(calls).toBe(1);
   expect(effects(due)).toBe(1);
   expect(outcome(due)).toBe("acting");
+});
+
+test("a timer's custom action that a stopped process left is never run again, and Activity says so; one that fails is tried three times (T5799)", async () => {
+  const left = \`t5799-left-\${RUN}\`;
+  let calls = 0;
+  const seen: (string | undefined)[] = [];
+  await attempt(runOf(left), undefined, async (_owned, once) => {
+    await once(async () => { calls++; seen.push(outcome(left)); });
+    return "done";
+  });
+  // Marked before the action began: a process that stopped in it left the run so.
+  expect(seen).toEqual(["acting"]);
+  db.update(timerRuns).set({ outcome: "acting", ranAt: new Date(Date.now() - 24 * 60 * 60 * 1000) }).where(at(left)).run();
+  leftActing(TIMER);
+  leftActing(TIMER);
+  await attempt(runOf(left), undefined, async (_owned, once) => { await once(async () => { calls++; }); return "done"; });
+  expect(calls).toBe(1);
+  expect(outcome(left)).toBe("given up");
+  const lines = db.select().from(auditLog).where(and(eq(auditLog.action, "timer given up"), eq(auditLog.who, \`timer:\${TIMER}\`))).all();
+  expect(lines.filter((line) => line.recordId === 1 && JSON.stringify(line.details).includes("may not have finished")).length).toBeGreaterThan(0);
+
+  const fails = \`t5799-fails-\${RUN}\`;
+  let tried = 0;
+  for (let tick = 0; tick < 5; tick++)
+    await attempt(runOf(fails), undefined, async (_owned, once) => { await once(async () => { tried++; throw new Error("no answer"); }); return "done"; });
+  expect(tried).toBe(3);
+  expect(outcome(fails)).toBe("given up");
 });
 `;
 }
@@ -259,8 +286,8 @@ const ${camel(timer.name)}Timer: ClockTimer = {
 const ${camel(timer.name)}Timer: ClockTimer = {
   clock: ${JSON.stringify(clock)},
   async run(due) {
-    await attempt({ timer: ${JSON.stringify(timer.name)}, record: 0, due }, undefined, async (${lists.length ? "owned" : ""}) => {
-      await ${names_.ownRun}(as(${JSON.stringify(timer.name)}), {});${listRuns}
+    await attempt({ timer: ${JSON.stringify(timer.name)}, record: 0, due }, undefined, async (${lists.length ? "owned" : "_owned"}, once) => {
+      await once(() => ${names_.ownRun}(as(${JSON.stringify(timer.name)}), {}));${listRuns}
       return "done";
     });
   },
@@ -342,8 +369,11 @@ export class NotOurs extends Conflict {}
 /** The check a timer's write makes first, inside its own transaction. */
 type Owned = (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void;
 
+/** Runs a custom action once: it is code of its own, with no one write that could take the claim. */
+type Once = (action: () => Promise<unknown>) => Promise<void>;
+
 /** Runs one due thing once; a failure is tried again next tick, then given up with a line in Activity. Exported for the app's own tests (T2274). */
-export async function attempt(run: Due, model: string | undefined, work: (owned: Owned) => Promise<string>) {
+export async function attempt(run: Due, model: string | undefined, work: (owned: Owned, once: Once) => Promise<string>) {
   const claimed = take(run, model);
   if (!claimed) return;
   // This attempt's row: a run taken over since (left running past STALE) is no longer its to end.
@@ -354,8 +384,19 @@ export async function attempt(run: Due, model: string | undefined, work: (owned:
   const owned: Owned = (tx) => {
     if (tx.update(runs).set({ outcome: "acting" }).where(mine).run().changes === 0) throw new NotOurs();
   };
+  // Marked acting before the action is called: a process that stops anywhere in it does not run it again.
+  // Only an action that failed itself is tried again (T5799).
+  const once: Once = async (action) => {
+    db.transaction(owned);
+    try {
+      await action();
+    } catch (error) {
+      db.update(runs).set({ outcome: "running" }).where(mine).run();
+      throw error;
+    }
+  };
   try {
-    const outcome = await work(owned);
+    const outcome = await work(owned, once);
     if (db.update(runs).set({ outcome, ranAt: new Date() }).where(mine).run().changes === 0)
       log.warn("A timer's run ended after another took it over", { ...run, outcome });
   } catch (error) {
@@ -384,6 +425,21 @@ export async function attempt(run: Due, model: string | undefined, work: (owned:
   }
 }
 
+/** The runs a stopped process left acting: never run again, and Activity says which. Exported for the app's own tests (T5799). */
+export function leftActing(timer: string, model?: string): void {
+  const left = and(eq(runs.timer, timer), eq(runs.outcome, "acting"), lt(runs.ranAt, new Date(Date.now() - STALE)));
+  for (const run of db.select().from(runs).where(left).all())
+    db.transaction((tx) => {
+      if (tx.update(runs).set({ outcome: "given up" }).where(and(eq(runs.id, run.id), left)).run().changes === 0) return;
+      audit(tx, as(timer), {
+        action: "timer given up",
+        model,
+        record: run.record || undefined,
+        details: { ...(run.record ? {} : { due: run.due.replace("T", " ") }), error: "started, but the app stopped: it may not have finished" },
+      });
+    });
+}
+
 /** When a timer was first seen, written then: a new timer never runs for a time before it. */
 function seen(timer: string, now: Date): number {
   const row = db.select({ ranAt: runs.ranAt }).from(runs).where(and(eq(runs.timer, timer), eq(runs.record, 0), eq(runs.due, "seen"))).get();
@@ -396,6 +452,9 @@ const RECORD_TIMERS: Record<string, RecordTimer> = {${record.map((x) => `\n  ${J
 };
 const CLOCK_TIMERS: Record<string, ClockTimer> = {${clock.map((x) => `\n  ${JSON.stringify(x.name)}: ${camel(x.name)}Timer,`).join("")}
 };
+/** The model of each timer that runs for records. */
+const MODELS: Record<string, string> = {${ir.timers.flatMap((x) => (x.on ? [`\n  ${JSON.stringify(x.name)}: ${JSON.stringify(x.on)},`] : [])).join("")}
+};
 
 /** The last tick, kept as the row of timer "": a server down for a while catches up from it. */
 const LAST = { timer: "", record: 0, due: "tick" };
@@ -405,6 +464,7 @@ export async function tick(now = clockNow()): Promise<void> {
   const last = db.select({ ranAt: runs.ranAt }).from(runs).where(at(LAST)).get()?.ranAt.getTime() ?? now.getTime();
   for (const [name, timer] of Object.entries(RECORD_TIMERS)) {
     try {
+      leftActing(name, MODELS[name]);
       const first = seen(name, now);
       // Due within the last day runs late; older is skipped, said once per tick.
       const missed = await timer(now, Math.max(first, now.getTime() - DAY), Math.max(first, last - DAY));
@@ -415,6 +475,7 @@ export async function tick(now = clockNow()): Promise<void> {
   }
   for (const [name, timer] of Object.entries(CLOCK_TIMERS)) {
     try {
+      leftActing(name, MODELS[name]);
       const since = Math.max(seen(name, now), last);
       const due = latestDue(timer.clock, new Date(since), now, app.timeZone);
       if (due) await timer.run(due);

@@ -128,7 +128,7 @@ describe("booking: a private app with public pages and records", () => {
     expect(() => ask({ as: "teacher" }, { kind: "page", page: "schedule" }, "open")).toThrow(
       'no role named "teacher"',
     );
-    expect(() => ask({}, { kind: "page", page: "team" }, "open")).toThrow('no page named "team"');
+    expect(() => ask({}, { kind: "page", page: "rota" }, "open")).toThrow('no page named "rota"');
     expect(() => ask({}, { kind: "page", page: "schedule" }, "read")).toThrow("A page is opened");
     expect(() => ask({}, { kind: "model", model: "Booking" }, "run")).toThrow(
       "Records are not run",
