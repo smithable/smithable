@@ -1,9 +1,11 @@
 import { isScalar, LineCounter, type ParsedNode, parseDocument, visit } from "yaml";
+import { neverImported } from "./access.js";
 import { advise } from "./advice.js";
 import { checkKeys, mapEntries, type NameReference, ParseContext, TAKEN_NAME } from "./context.js";
 import { type Diagnostic, hasErrors } from "./diagnostics.js";
 import { reportOtherVersion } from "./format-version.js";
 import type { SpecIR } from "./ir.js";
+import { humanize } from "./naming.js";
 import { applyPlugins, type PluginAdditions, type SpecPlugin } from "./plugin.js";
 import type { SpecSection } from "./section.js";
 import { actionsSection, checkActionNames } from "./sections/actions.js";
@@ -293,6 +295,22 @@ function unfilled(ctx: ParseContext, parsed: Partial<SpecIR>): void {
     if (!entry.create) continue;
     for (const v of entry.set) given.add(`${entry.create}.${v.field}`);
     for (const field of Object.values(entry.mail ?? {})) given.add(`${entry.create}.${field}`);
+  }
+  // Import asked for on a list whose records no file can hold: it is not offered, and that is said.
+  for (const page of parsed.pages ?? []) {
+    const { pattern } = page;
+    const model =
+      page.import && pattern.kind === "crud"
+        ? parsed.models?.find((m) => m.name === pattern.model)
+        : undefined;
+    const needs = model ? neverImported(model, "app") : [];
+    if (model && needs.length)
+      ctx.warning(
+        ctx.at(`import:${page.id}`),
+        "import-never",
+        `${page.id} offers no Import: every ${humanize(model.name).toLowerCase()} needs ${needs.map((f) => `"${f.name}"`).join(" and ")}, which no file can give.`,
+        `Make it optional, or take "import" away from the page.`,
+      );
   }
   for (const model of parsed.models ?? [])
     for (const f of model.fields) {

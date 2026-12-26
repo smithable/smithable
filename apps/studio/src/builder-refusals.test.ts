@@ -125,6 +125,10 @@ const GONE: Record<string, OperationArgs[]> = {
     { page: "goneThing", field: "title" },
     { page: "sessions", field: "goneThing" },
   ],
+  setCardText: [
+    { page: "goneThing", field: "title" },
+    { page: "sessions", field: "goneThing" },
+  ],
   setFiltersShown: [
     { page: "goneThing", fields: ["topic"] },
     { page: "sessions", fields: ["goneThing"] },

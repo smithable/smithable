@@ -206,6 +206,7 @@ export const w = {
     push: "push",
     reason: "reason",
     record: "record",
+    reached: "rows read",
     records: "records",
     removed: "removed",
     role: "role",
@@ -942,6 +943,14 @@ export const w = {
     `"${written}" has the ${other === "month-day" ? "month" : "day"} first, and this app reads the ${other === "month-day" ? "day" : "month"} first. No date in this column is read: write them all as ${date}, or set the column to Ignore.`,
   importNotNumber: "Not a number.",
   importRowFailed: "This row could not be added.",
+  importStopped: (row: number, of: number, n: number) =>
+    `An import of this file stopped after ${row} of its ${of} rows, with ${n === 1 ? "1 record" : `${n} records`} added. Undo it before you import the file again, or they are added twice.`,
+  importStillGoing: (row: number, of: number) =>
+    `This file is being imported now: ${row} of its ${of} rows so far. Choose it again in a while to see how it went.`,
+  importGoing: "This import is still going on. Try again when it has ended.",
+  importUnfollowed: (rows: string) =>
+    `Added, but what the app does after a new record failed for these lines of the file: ${rows}. Do not import them again.`,
+  importItemUnfollowed: "It was added, but what the app does after a new record failed.",
   importUndoGone: "There is no such import.",
   importListTooLong: (max: number) => `At most ${max} records in one list.`,
   importUndoneAlready: "This import was taken back already.",
@@ -1017,6 +1026,8 @@ export const w = {
   requiredNow: (label: string) => `${label} is required now.`,
   notYoursToFill: (label: string) =>
     `${label} must be filled in, and your role may not choose it. Ask someone who may.`,
+  notYoursToChoose: (label: string) =>
+    `Your role may not choose ${label}. Leave it as it is, or ask someone who may.`,
   /** Under a time the change to summer time skips: the one that is saved for it. */
   timeSkipped: (taken: string) =>
     `The clocks go forward then, so there is no such time: ${taken} is saved.`,

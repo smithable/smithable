@@ -1,0 +1,8 @@
+id: own-work-mails-address
+title: Mail to an address from an app's own timer or daily job, sent with tellMail, waits in the outbox like any other, and Activity names the job.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/tell.server.ts]
+migration: none

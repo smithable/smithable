@@ -8,7 +8,7 @@ import { migrationConsequences, migrationKind, type SchemaSnapshot } from "./fix
 import { generate, projectProfile } from "./generate.js";
 import { ensureRepository, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
-import { rulesSaid, ruleTexts, writeRules } from "./older-rules.js";
+import { ruleChanges, rulesSaid, ruleTexts, writeRules } from "./older-rules.js";
 import { projectCommand } from "./project-command.js";
 import { type ProjectWrites, withProjectWrites } from "./project-writes.js";
 import { childOptions } from "./secrets.js";
@@ -52,9 +52,8 @@ async function upgradeFiles(dir: string, io: Io, writes: ProjectWrites): Promise
   const loaded = loadSpec(dir, io);
   const texts = ruleTexts(dir);
   const rules = writeRules(dir, texts, loaded);
-  if (rules.spec !== texts.spec) writes.change([{ path: specPath, data: rules.spec }]);
-  if (rules.auth !== undefined && rules.auth !== texts.auth)
-    writes.change([{ path: join(dir, "smithable.auth.yml"), data: rules.auth }]);
+  const ruled = ruleChanges(dir, texts, rules);
+  if (ruled.length) writes.change(ruled);
   // The migrations the upgrade writes, for what they do to the build before it (fixes.ts).
   const drizzle = join(dir, "drizzle");
   const sqlFiles = () =>
@@ -110,7 +109,7 @@ async function upgradeFiles(dir: string, io: Io, writes: ProjectWrites): Promise
   const consequences = migration === "destructive" ? schemaLosses(drizzle, before) : undefined;
   const said = rulesSaid(rules);
   const commit = writes.commit(
-    `smithable: Upgrade to stack profile ${STACK_PROFILE.id}\n\n${said ? `${said}\n` : ""}Smithable-Upgrade: ${JSON.stringify({ from, to: STACK_PROFILE.id, smithable: VERSION, spec: migrated.applied, titles: rules.titles, unique: rules.scopes, grants: rules.grants, migration, ...namesRecord({ names, unsure }), ...(consequences ? { consequences } : {}) })}\n`,
+    `smithable: Upgrade to stack profile ${STACK_PROFILE.id}\n\n${said ? `${said}\n` : ""}Smithable-Upgrade: ${JSON.stringify({ from, to: STACK_PROFILE.id, smithable: VERSION, spec: migrated.applied, titles: rules.titles, cards: rules.cards, unique: rules.scopes, grants: rules.grants, migration, ...namesRecord({ names, unsure }), ...(consequences ? { consequences } : {}) })}\n`,
   );
   if (!commit.ok) {
     io.err(`Could not checkpoint the upgrade: ${commit.out}\n`);

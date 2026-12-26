@@ -190,8 +190,14 @@ test("a date in numbers is read in the app's order alone, one with the month's n
 });
 
 // The server side, with the app's database, the activity log and the mail mode stood in.
-vi.mock("drizzle-orm", () => ({ and() {}, eq() {}, sql() {} }));
-vi.mock("#/db", () => ({ db: {} }));
+vi.mock("drizzle-orm", () => ({ and() {}, desc() {}, eq() {}, gt() {}, sql() {} }));
+vi.mock("#/db", () => {
+  // Every step of a statement gives the statement; nothing is found.
+  const statement: Record<string, () => unknown> = { get: () => undefined, run: () => undefined };
+  for (const step of ["select", "from", "where", "orderBy", "limit", "update", "set"])
+    statement[step] = () => statement;
+  return { db: { ...statement, transaction: (work: (tx: unknown) => unknown) => work(statement) } };
+});
 vi.mock("#/db/schema", () => ({ auditLog: {} }));
 vi.mock("../templates/src/kit/audit.server", () => ({ audit: () => 7 }));
 vi.mock("../templates/src/kit/log.server", () => ({ log: { warn() {}, info() {}, error() {} } }));
@@ -205,7 +211,7 @@ const { importRows, importItems } = (await import(serverPath)) as {
     viewer: unknown,
     model: string,
     items: unknown[],
-    create: (item: unknown) => Promise<{ id: number }>,
+    create: (item: unknown) => { row: { id: number }; after: () => Promise<void> },
   ) => Promise<unknown>;
 };
 const admin = { id: "u1", role: "admin" };
@@ -216,9 +222,9 @@ const run = (made: unknown[], o: Record<string, unknown>) =>
     access: { roles: ["admin"] },
     remove: { roles: ["admin"] },
     schema: { safeParse: (data: unknown) => ({ success: true, data }) },
-    create: async (_viewer: unknown, values: unknown) => {
+    create: (_viewer: unknown, values: unknown) => {
       made.push(values);
-      return { id: made.length };
+      return { row: { id: made.length }, after: async () => {} };
     },
     lookup: async () => () => undefined,
     file: "orders.csv",
@@ -308,7 +314,10 @@ test("a visitor imports nothing, even where anyone may add the records one at a 
 test("a visitor imports no list through the API either", async () => {
   let made = 0;
   await expect(
-    importItems(null, "Order", [{ number: "A-1" }], async () => ({ id: ++made })),
+    importItems(null, "Order", [{ number: "A-1" }], () => ({
+      row: { id: ++made },
+      after: async () => {},
+    })),
   ).rejects.toThrow();
   expect(made).toBe(0);
 });

@@ -72,7 +72,7 @@ export function ContactOwner({
   }
   return (
     <Card data-kit="contact-owner" className="mt-10 max-w-3xl p-card">
-      <h2 id={`${id}-title`} className="text-lg font-semibold">
+      <h2 id={`${id}-title`} className="text-lg">
         {title ?? w.contactThe(recipient)}
       </h2>
       {text && <p className="mt-2 whitespace-pre-line text-muted-foreground">{text}</p>}

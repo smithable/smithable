@@ -307,3 +307,27 @@ test("automatic cards place stacked contact details beside neither the badge nor
   expect(part(cards, "mark")).toHaveLength(1);
   expect(cards.map(text)).toEqual([`AdaRetail${email}${phone}`]);
 });
+
+test("card text and phone fields are independent in a cards view", async () => {
+  const props = {
+    ui: {
+      ...ui,
+      descriptionField: "summary",
+      fields: [...ui.fields, field("summary", "text"), field("notes", "text")],
+    },
+    view: "cards",
+    rows: [{ id: 1, name: "Ada", summary: "Summary", notes: "Notes", phone: "123" }],
+    phone: { fields: ["phone"] },
+    text: "notes",
+  };
+  const { cards } = await table(props);
+  const [description] = part(cards, "description");
+  expect(description && text(description)).toBe("Notes");
+  expect(classes(description)).toContain("hidden");
+  expect(classes(description)).toContain("md:line-clamp-2");
+  expect(part(cards, "phone-fields").map(text)).toEqual(["Phone123"]);
+
+  const withoutText = await table({ ...props, text: false });
+  expect(part(withoutText.cards, "description")).toEqual([]);
+  expect(part(withoutText.cards, "phone-fields").map(text)).toEqual(["Phone123"]);
+});
