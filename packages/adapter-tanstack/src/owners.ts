@@ -7,6 +7,7 @@ import {
   modelAccess,
   type PageIR,
   pageAccess,
+  readingRoles,
 } from "@smithable/core";
 import type { names } from "./shared.js";
 
@@ -132,4 +133,38 @@ export function closedToVisitors(page: PageIR, model: ModelIR, auth: AuthIR | un
   return (
     auth !== undefined && pageAccess(page, auth).public && !modelAccess(model, auth).read.public
   );
+}
+
+/**
+ * The rule of Activity, beside the users page and the data page: who opens that page, and of them
+ * administrators only, since its lines name every model's records. The menu, the links and the
+ * page itself all ask this one.
+ */
+export const activityRule = (page: PageIR): string =>
+  `{ ...pageAccess[${JSON.stringify(page.id)}], among: ["admin"] }`;
+
+/**
+ * The roles that open the page, read only what they made themselves of the model, and may make
+ * none: they can have records only from before (an earlier role) or by an action that adds one.
+ * Where the owner is a field, someone else can make a record theirs, so no role is among them.
+ */
+export function makesNone(
+  page: PageIR,
+  model: ModelIR,
+  models: ModelIR[],
+  auth: AuthIR | undefined,
+): string[] {
+  if (!auth || auth.signIn === "none" || model.ownedBy) return [];
+  const { read, create } = modelAccess(model, auth);
+  if (read.public || create.public) return [];
+  const opens = pageAccess(page, auth);
+  const reads = readingRoles(model, models, auth);
+  return auth.roles
+    .map((r) => r.name)
+    .filter(
+      (r) =>
+        (opens.public || opens.roles.includes(r)) &&
+        !reads.includes(r) &&
+        !create.roles.includes(r),
+    );
 }

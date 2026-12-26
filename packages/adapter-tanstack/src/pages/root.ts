@@ -18,6 +18,7 @@ import { hasSignIn } from "../auth.js";
 import { menuRulesProp, placementOf } from "../menu-rules.js";
 import { liveModels, pushEntries, smsEntries } from "../outgoing.js";
 import {
+  activityRule,
   adminPage,
   dropUnused,
   HEADER,
@@ -152,15 +153,29 @@ export function rootRoute(
       ...(team ? ["History", ...(trash ? ["Trash2"] : [])] : []),
     ]),
   ].sort();
-  const item = (to: string, label: string, icon: string, id: string, editable = true) =>
-    `      {\n        to: ${JSON.stringify(to)},\n        label: ${label},\n        icon: ${icon},\n        access: pageAccess[${JSON.stringify(id)}],${editable ? `\n        page: ${JSON.stringify(id)},` : ""}\n      },`;
+  const item = (
+    to: string,
+    label: string,
+    icon: string,
+    id: string,
+    editable = true,
+    access = `pageAccess[${JSON.stringify(id)}]`,
+  ) =>
+    `      {\n        to: ${JSON.stringify(to)},\n        label: ${label},\n        icon: ${icon},\n        access: ${access},${editable ? `\n        page: ${JSON.stringify(id)},` : ""}\n      },`;
   const admin = team
     ? `  {\n    name: "admin",\n    label: w.admin,\n    items: [\n${[
         item(team.route, t.pageTitleOf(team.id), iconOf(team.id), team.id),
         ...(trash
           ? [item(join(team.route, "trash"), "w.trashView", "Trash2", team.id, false)]
           : []),
-        item(join(team.route, "activity"), "w.activity", "History", team.id, false),
+        item(
+          join(team.route, "activity"),
+          "w.activity",
+          "History",
+          team.id,
+          false,
+          activityRule(team),
+        ),
       ].join("\n")}\n    ],\n  },`
     : undefined;
   const menus = ir.navigation.flatMap((menu) => {

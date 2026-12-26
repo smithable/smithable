@@ -8,7 +8,8 @@ public:
 # Who may change everyone's, who only runs the actions on them, who only reads, and who has their own.
 roles:
   admin: all
-  desk: { read: all, write: [Sheet, Profile], actions: all }
+  desk: { pages: [team, numbers], read: all, write: [Sheet, Profile], actions: all }
   helper: { read: all, actions: all }
   viewer: { read: all }
   worker: { create: all, actions: all }
+  guest: { pages: [numbers] }
