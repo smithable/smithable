@@ -20,6 +20,9 @@ roles:
 defaultRole: agent
 admins: [support@harbour.example]
 
+public:
+  pages: [privacy]                 # an internal tool: only the privacy page is public
+
 # Ask, the assistant in the app, for everyone who signs in (setAssistant).
 assistant:
   for: signed-in

@@ -105,7 +105,7 @@ test("a value's fixed choices, and the app's own names where they fit", () => {
       "smithable.auth.yml",
     )?.suggestions.map((s) => s.label);
   };
-  expect(grant("pages: [‸")).toEqual(["all", "customers", "orders", "followUps", "team", "start"]);
+  expect(grant("pages: [‸")).toEqual(["all", "customers", "orders", "followUps", "team", "start", "privacy"]);
   expect(grant("write: [Cu‸")).toEqual(["Customer"]);
   expect(grant("actions: [‸")).toEqual(["all", "mergeCustomers", "scheduleFollowUps"]);
   expect(at(withLine("  customers:", "    mine: ‸")).labels).toEqual(["true", "false"]);
@@ -201,6 +201,7 @@ test("a companion file is helped from its own schema, with the spec's names", ()
     "followUps",
     "team",
     "start",
+    "privacy",
   ]);
   expect(auth("smithableAuth: 0.1\npublic:\n  read: [‸")).toEqual([
     "Customer",
@@ -221,6 +222,7 @@ test("a companion file is helped from its own schema, with the spec's names", ()
     "followUps",
     "team",
     "start",
+    "privacy",
   ]);
   expect(ux("smithableUx: 0.1\npages:\n  orders:\n    table:\n      columns: [‸")).toEqual(
     expect.arrayContaining(["number", "customer", "status", "total"]),

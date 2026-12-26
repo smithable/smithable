@@ -36,6 +36,9 @@ pages:
     actions: [assignToMe, assignTo, startWork, close, reopen]
   team:
     users: manage
+  privacy:
+    route: /privacy
+    legal: privacy
 
 navigation: [cases, team]
 
