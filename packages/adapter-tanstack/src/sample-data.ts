@@ -175,7 +175,8 @@ function titleFor(model: ModelIR, i: number, label: string | undefined): string 
     const round = Math.floor(i / examples.length);
     return round === 0 ? example : `${example} ${round + 1}`;
   }
-  const what = label ?? words(model.name).join(" ");
+  if (label) return `${label} ${i + 1}`;
+  const what = words(model.name).join(" ");
   return `${what.charAt(0).toUpperCase()}${what.slice(1)} ${i + 1}`;
 }
 

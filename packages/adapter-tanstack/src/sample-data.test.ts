@@ -45,11 +45,11 @@ test("a label's marks are text in a Markdown sample, not a link or formatting", 
   const marked = validateContent(
     {
       path: "smithable.content.yml",
-      text: 'smithableContent: 0.1\nmodels:\n  Jobb: { label: "[Visit](https://example.com)", fields: {} }\n',
+      text: 'smithableContent: 0.1\nmodels:\n  Jobb: { label: "i[Visit](https://example.com)", fields: {} }\n',
     },
     ir,
   ).content;
   const job = ir.models.find((m) => m.name === "Jobb");
   const row = job && sampleRows({ ...job, fields: job.fields.slice(-1) }, marked)[0];
-  expect(row?.beskrivning).toContain("**\\[Visit\\](https://example.com) 1**");
+  expect(row?.beskrivning).toContain("**i\\[Visit\\](https://example.com) 1**");
 });
