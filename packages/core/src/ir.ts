@@ -1141,6 +1141,23 @@ export const FILES_MAX = 10;
 /** A field whose value is an uploaded file: a picture, a document or a sound, one or several. */
 export const isUpload = (f: FieldIR): boolean => storesPictures(f) || storesFiles(f);
 
+/** What an uploaded file is called in a sentence; undefined for a field that holds none. */
+export const uploadKind = (f: FieldIR): "picture" | "sound" | "document" | undefined =>
+  storesPictures(f) ? "picture" : isSound(f) ? "sound" : storesFiles(f) ? "document" : undefined;
+
+/**
+ * Why a new record made from another (an action's copy, a split) starts without this field's
+ * value; undefined when it takes it. The one rule for what is allowed and what is generated.
+ */
+export function notCopied(f: FieldIR): string | undefined {
+  if (f.formula) return "it is computed";
+  if (f.type.kind === "relation" && f.type.many) return "it is a list";
+  if (f.unique) return "it is unique, so the new record gets its own";
+  if (f.sequence) return "the app gives it";
+  const kind = uploadKind(f);
+  return kind && `it is a ${kind}`;
+}
+
 // Payments (docs/design/payments.md §3, §4.3).
 
 /** A payments entry: what a record of `on` is paid for, how much, when, and what follows. */

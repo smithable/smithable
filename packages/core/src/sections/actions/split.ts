@@ -2,12 +2,10 @@
 import { type Entry, type ParseContext, readNameList, readString } from "../../context.js";
 import {
   type FieldIR,
-  isSound,
   type ModelIR,
+  notCopied,
   type SemanticText,
   type StandardActionIR,
-  storesFiles,
-  storesPictures,
 } from "../../ir.js";
 import { capitalize } from "../../naming.js";
 import { didYouMean } from "../../suggest.js";
@@ -71,21 +69,8 @@ export function readSplitAction(
     );
     return undefined;
   }
-  // Why a field is not copied: it is no stored value of its own, or the new record gets its own.
-  const uncopiable = (f: FieldIR) =>
-    f.formula
-      ? "it is computed"
-      : isList(f)
-        ? "it is a list"
-        : f.unique
-          ? "it is unique, so the new record gets its own"
-          : f.sequence || f.byApp
-            ? "the app gives it"
-            : storesPictures(f)
-              ? "it is a picture"
-              : storesFiles(f)
-                ? `it is a ${isSound(f) ? "sound" : "document"}`
-                : undefined;
+  // What no copy takes, and what the app fills.
+  const uncopiable = (f: FieldIR) => notCopied(f) ?? (f.byApp ? "the app gives it" : undefined);
   const copyEntry = byKey.get("copy");
   const copy: string[] = [];
   if (!copyEntry) copy.push(...model.fields.filter((f) => !uncopiable(f)).map((f) => f.name));
