@@ -32,7 +32,7 @@ import { readGenerationLock, recordedStackPins, stackPinsNotice } from "./genera
 import { handEdits, keepsPayments } from "./hand-edits.js";
 import { exec, execQuiet, type Io, lap, note, tool } from "./io.js";
 import { looseColumns } from "./loose-columns.js";
-import { runtimeUpgradeInstruction, templateKitRevision } from "./maintenance.js";
+import { engineRecord, runtimeUpgradeInstruction } from "./maintenance.js";
 import { taggedContent } from "./picture-style.js";
 import { contextFacts } from "./privacy-review.js";
 import { projectCommand } from "./project-command.js";
@@ -44,7 +44,6 @@ import { sayTakenBack } from "./taken-back.js";
 import { valueSql } from "./tool-steps.js";
 import { changeTree, type TreeChange, writeTreeFile } from "./tree-files.js";
 import { loadSpec } from "./validate.js";
-import { VERSION } from "./version.js";
 import { installing } from "./vite-cache.js";
 
 const RECORD = ".smithable/files.json";
@@ -68,6 +67,8 @@ export interface GenerateFlags {
   force: boolean;
   /** Hand-edited files that may be overwritten anyway, because their edit moved elsewhere. */
   overwrite?: string[];
+  /** Hand-edited files left as they are, and still recorded as edited: their edit moves next. */
+  keep?: string[];
   /** How to create the migration; operations know about renames and apply it right away. */
   migration?: MigrationPlan;
   /**
@@ -165,8 +166,7 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
   const contextPath = join(dir, "smithable.context.yml");
   const contextText = existsSync(contextPath) ? treeText(contextPath) : undefined;
   const files = generateApp(ir, {
-    smithableVersion: VERSION,
-    kitRevision: templateKitRevision,
+    ...engineRecord,
     // The same reading as the privacy page's review (privacy-review.ts), so they agree.
     ...contextFacts(contextText),
     ...(Object.keys(packages).length ? { packages } : {}),
@@ -197,7 +197,7 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
       return text !== writing.get(path) && !(path === OLD_CARD_PATH && text === OLD_CARD);
     })
     .map(([path]) => path)
-    .filter((path) => !flags.overwrite?.includes(path));
+    .filter((path) => !flags.overwrite?.includes(path) && !flags.keep?.includes(path));
   if (edited.length > 0 && !flags.force) {
     io.err(
       `These files are owned by Smithable but were edited by hand:\n${edited.map((p) => `  ${p}\n`).join("")}` +
@@ -252,7 +252,9 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
       changed.push(file.path);
       continue;
     }
-    next.files[file.path] = hash(file.content);
+    const recorded = flags.keep?.includes(file.path) ? previous.files[file.path] : undefined;
+    next.files[file.path] = recorded ?? hash(file.content);
+    if (recorded) continue;
     if (existsSync(path) && readFileSync(path, "utf8") === file.content) continue;
     changes.push({ path, data: file.content });
     written++;
