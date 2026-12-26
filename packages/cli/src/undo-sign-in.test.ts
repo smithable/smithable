@@ -8,7 +8,7 @@ import { git } from "./git.js";
 import type { Outcome } from "./op.js";
 import { projectRevision } from "./project-revision.js";
 import { captureIo } from "./test-io.js";
-import { undo, undoLatest } from "./undo.js";
+import { type UndoPreview, undo, undoLatest } from "./undo.js";
 
 // The tables the app makes for sign-in and its log, as migrated (adapter-tanstack's auth.test.ts
 // holds the names undo goes by to the generator's), and one of a model's.
@@ -88,9 +88,9 @@ function project(before = SIGN_IN + LOG + user("ada") + session("s-old", "ada"))
 }
 
 /** An undo without a yes: what it asked, or what it said once done. */
-async function undone({ dir }: { dir: string }) {
+async function undone({ dir }: { dir: string }, onPreview?: (preview: UndoPreview) => void) {
   const [io, outcome] = [captureIo(), {} as Outcome];
-  const code = await undoLatest(dir, io, { outcome });
+  const code = await undoLatest(dir, io, { outcome, ...(onPreview ? { onPreview } : {}) });
   return {
     code,
     said: io.stdout,
@@ -185,9 +185,25 @@ test("somebody's work beside a sign-in is asked about, and only it", async () =>
   people.sql(`${signIn("s-new", "ada")} UPDATE user SET role = 'admin' WHERE id = 'ada';
     ${line("ada", "role changed", "'User'")}
     INSERT INTO invitation VALUES ('i', 'bo@example.test', 'sales', 'k', NULL, 1, ${LATER});`);
-  expect((await undone(people)).asked).toBe(
+  let terminal: UndoPreview | undefined;
+  expect((await undone(people, (next) => (terminal = next))).asked).toBe(
     "Undo also drops 2 records added since the snapshot (audit_log: 1, invitation: 1). It puts back the earlier values of 1 record edited since (user: 1).",
   );
+  const outcome: Outcome = {};
+  let preview: UndoPreview | undefined;
+  const cli = captureIo();
+  expect(
+    await undoLatest(people.dir, cli, {
+      studio: {},
+      outcome,
+      onPreview: (next) => (preview = next),
+    }),
+  ).toBe(1);
+  expect(cli.stderr).toContain("audit_log: 1");
+  expect(preview?.warning).toContain("audit log: 1");
+  expect(preview?.warning).not.toContain("audit_log");
+  expect(preview?.confirmation).toBe(terminal?.confirmation);
+  expect(outcome.summary).toBe(preview?.warning);
   // The time zone somebody chose is their own, not what a provider told.
   const zone = project();
   zone.sql("UPDATE user SET timezone = 'Europe/Mariehamn' WHERE id = 'ada'");
