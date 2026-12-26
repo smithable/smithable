@@ -108,9 +108,9 @@ export function Button({
   React.useLayoutEffect(() => {
     const form = own.current?.form;
     // Of a form's submit buttons the first one does it.
-    if (!early || !form || taken.has(form)) return;
+    if (!early || !form) return;
+    if (!taken.has(form)) entered.current = enteredEarly(form);
     taken.add(form);
-    entered.current = enteredEarly(form);
     // What the person changes from here on React hears of itself, and it counts.
     const since = ({ isTrusted, target }: Event) => {
       if (isTrusted)
