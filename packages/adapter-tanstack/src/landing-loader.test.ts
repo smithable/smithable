@@ -136,13 +136,13 @@ pages:
   }
 });
 
-test("a card's line is a date after its label, or a start and an end, in the app's zone (T3591)", () => {
+test("a card's line is a date or a number after its label, or a start and an end, in the app's zone (T3591)", () => {
   const ir = validateSpec({
     path: "smithable.yml",
     text: `smithable: 0.1
 app: { name: Status, timezone: Europe/Mariehamn }
 models:
-  Work: { fields: { title: string!, day: date, lastDay: date, startsAt: datetime!, endsAt: datetime! } }
+  Work: { fields: { title: string!, day: date, lastDay: date, startsAt: datetime!, endsAt: datetime!, minutes: int, hours: decimal } }
 pages:
   home: { route: /, landing: { planned: { records: Work } } }
   works: { crud: Work }
@@ -177,6 +177,11 @@ pages:
     "spanText(row.startsAt, row.endsAt, false, app.timeZone)",
   );
   expect(line("[day, lastDay]")).toBe("spanText(row.day, row.lastDay, true)");
+  // A bare "20" says nothing (T5846). Zero is a value, and a year keeps its four figures.
+  expect(line("minutes")).toBe(
+    'row.minutes == null ? undefined : [workUi.fields.find((f) => f.name === "minutes")?.label, String(row.minutes)].filter(Boolean).join(" ")',
+  );
+  expect(line("hours")).toContain("numberText(row.hours)");
 });
 
 test("a section whose records the viewer may not read is left out, not the whole page (T4653)", () => {
