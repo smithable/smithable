@@ -466,15 +466,21 @@ test("an undo with somebody else's migration after the change says which values 
     "what the change removed comes back empty: the values of dishes.allergens (1 record).",
   );
   const studio: StudioUndoWords = {};
+  const outcome: { summary?: string } = {};
   let preview: UndoPreview | undefined;
   expect(
-    await undoLatest(dir, captureIo(), { studio, onPreview: (value) => (preview = value) }),
+    await undoLatest(dir, captureIo(), {
+      studio,
+      outcome,
+      onPreview: (value) => (preview = value),
+    }),
   ).toBe(1);
   expect(preview?.confirmation).toBe(terminal?.confirmation);
-  expect(preview?.warning).toContain("Nothing has been undone yet.");
+  expect(preview?.warning).toContain("This change is still in place.");
   expect(preview?.warning).toContain("1 allergy note on menu items");
-  expect(preview?.warning).toContain("Choose Undo anyway");
+  expect(preview?.warning).toContain("Continue only if you can leave those values as described.");
   expect(preview?.warning).not.toContain("dishes.allergens");
+  expect(outcome.summary).toBe(preview?.warning);
   const yes = captureIo();
   expect(await undoLatest(dir, yes, { yes: true }), yes.stderr).toBe(0);
   const rows = [{ id: 1, name: "Soup", allergens: null, place: null }];

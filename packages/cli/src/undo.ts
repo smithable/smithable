@@ -3,6 +3,7 @@ import { existsSync, lstatSync, rmSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import { SIGN_IN_ROWS } from "@smithable/adapter-tanstack";
 import {
+  humanize,
   keptAfterUndo,
   signInsGoneText,
   validateAuth,
@@ -724,7 +725,10 @@ async function undoLocked(
         confirmation,
         warning,
       };
-      if (flags.studio && gap) flags.studio.preview = warningFor(gap.label, gap.warning);
+      if (flags.studio) {
+        const label = gap?.label ?? ((name: string) => humanize(name).toLowerCase() || "records");
+        flags.studio.preview = warningFor(label, gap?.warning);
+      }
       flags.onPreview?.(
         flags.studio?.preview ? { ...preview, warning: flags.studio.preview } : preview,
       );
@@ -758,7 +762,10 @@ async function undoLocked(
       : flags.yes === true && !flags.requirePreview && !flags.mcp;
   if (preview && !agreed) {
     if (flags.outcome)
-      Object.assign(flags.outcome, { needsConfirm: true, summary: preview.warning });
+      Object.assign(flags.outcome, {
+        needsConfirm: true,
+        summary: flags.studio?.preview ?? preview.warning,
+      });
     io.err(
       flags.mcp
         ? agentQuestion(

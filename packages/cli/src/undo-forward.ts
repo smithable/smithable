@@ -315,7 +315,7 @@ function studioUndoLoss(
   const models = new Map(ir?.models.map((m) => [columnOf(m.name, "id").table, m]));
   const label = (table: string, count = 2) => {
     const model = models.get(table);
-    if (!model) return count === 1 ? "record" : "records";
+    if (!model) return humanize(table).toLowerCase() || (count === 1 ? "record" : "records");
     const words = content?.models[model.name];
     const one = words?.label ?? humanize(model.name);
     return (count === 1 ? one : (words?.pluralLabel ?? plural(one))).toLowerCase();
@@ -340,10 +340,10 @@ function studioUndoLoss(
   return {
     label,
     warning: [
-      "Nothing has been undone yet.",
+      "This change is still in place.",
       names.length ? `If you continue, these will come back empty (${names.join(", ")}).` : "",
       stays,
-      "Choose Undo anyway only if you can leave those values as described.",
+      "Continue only if you can leave those values as described.",
     ]
       .filter(Boolean)
       .join(" "),
@@ -417,7 +417,7 @@ export function goesBetween(
       words = {
         label: () => "records",
         warning:
-          "Nothing has been undone yet. Some earlier values won’t come back if you continue. Report the problem before undoing this change.",
+          "This change is still in place. Some earlier values won’t come back if you continue. Report the problem before undoing this change.",
       };
     }
     showInStudio(words);

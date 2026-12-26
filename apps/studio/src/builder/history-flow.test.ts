@@ -17,6 +17,7 @@ const daemon = vi.hoisted(() => ({
   trace: [] as unknown[],
   offline: false,
   refusal: "",
+  warning: "",
   check: vi.fn(),
   undo: vi.fn(),
   redo: vi.fn(),
@@ -29,7 +30,16 @@ vi.mock("../api", () => ({
     },
     undoCheck: async (id: string) => {
       daemon.check(id);
-      return daemon.refusal ? { ok: false, output: daemon.refusal } : { ok: true, output: "" };
+      if (daemon.refusal) return { ok: false, output: daemon.refusal };
+      return {
+        ok: true,
+        output: "",
+        ...(daemon.warning
+          ? {
+              undoPreview: { warning: daemon.warning, confirmation: "shown" },
+            }
+          : {}),
+      };
     },
     redo: async (digest?: string) => {
       daemon.redo(digest);
@@ -78,7 +88,7 @@ const settled = () => new Promise((done) => setTimeout(done, 0));
 
 beforeEach(() => {
   kept.values = [];
-  Object.assign(daemon, { trace: before, offline: false, refusal: "" });
+  Object.assign(daemon, { trace: before, offline: false, refusal: "", warning: "" });
   daemon.check.mockClear();
   daemon.undo.mockClear();
   daemon.redo.mockClear();
@@ -107,6 +117,19 @@ test("a confirmation goes by the history it was made from, not by the older one 
   flow(before).interrupt("yes");
   await settled();
   expect(daemon.undo).toHaveBeenCalledWith(id(91));
+});
+
+test("Builder shows the data-loss guidance with its own confirmation buttons", async () => {
+  daemon.warning =
+    "This change is still in place. If you continue, these will come back empty (12 prices on order lines). Continue only if you can leave those values as described.";
+  flow(before).take("undo #92");
+  await settled();
+  expect(said(before)).toContain(daemon.warning);
+  expect(said(before)).toMatch(/\bYes\b.*\bNo\b/);
+  expect(daemon.undo).not.toHaveBeenCalled();
+  flow(before).interrupt("yes");
+  await settled();
+  expect(daemon.undo).toHaveBeenCalledWith(id(92));
 });
 
 test("a change undone elsewhere while its confirmation waited is said by number, though the old history is shown", async () => {
