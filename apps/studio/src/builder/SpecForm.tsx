@@ -75,6 +75,7 @@ import { narrowedOf } from "./spec-narrowed";
 import { schemaAt, specSchema } from "./spec-schema";
 import { box, TextBox } from "./TextBox";
 import { TimerForm } from "./TimerForm";
+import { actionsKeyQuestion } from "./who-can";
 
 const FILES: [Exclude<keyof Project["files"], "translations">, EditableFile, string][] = [
   ["spec", "smithable.yml", "What the app does"],
@@ -348,8 +349,12 @@ export function SpecForm({
         const schema = schemas[file];
         if (!schema || !parts.includes(key) || (key !== "spec" && files[key] === undefined))
           return null;
-        const write = (path: Path, value: unknown, onRead?: (read: number) => void) =>
-          writeKey(run, file, path, value, read(files[key]), onRead);
+        const write = async (path: Path, value: unknown, onRead?: (read: number) => void) => {
+          const question =
+            file === "smithable.auth.yml" && ir && actionsKeyQuestion(ir, files.auth, path, value);
+          if (question && !confirm(question)) return false;
+          return writeKey(run, file, path, value, read(files[key]), onRead);
+        };
         return (
           <section key={file} aria-label={title}>
             <h2 className="mb-2 border-b border-line pb-1 text-xs font-semibold tracking-wide text-quiet uppercase">
@@ -652,18 +657,21 @@ function Value({
       }
       const either = wordOrList(control.options);
       if (either) {
-        const whole = value === either.word;
+        const whole = either.words.some(({ word }) => word === value);
         return (
           <div className="space-y-1">
-            <label className="flex items-center gap-1.5 text-xs">
-              <input
-                type="checkbox"
-                aria-label={`${short}: ${either.word}`}
-                checked={whole}
-                onChange={() => void write(path, whole ? undefined : either.word)}
-              />
-              {either.word}
-            </label>
+            {either.words.map(({ word, says }) => (
+              <label key={word} className="flex items-center gap-1.5 text-xs">
+                <input
+                  type="checkbox"
+                  aria-label={`${short}: ${word}`}
+                  checked={value === word}
+                  onChange={() => void write(path, value === word ? undefined : word)}
+                />
+                {word}
+                {says && <span className="text-muted">{says}</span>}
+              </label>
+            ))}
             {!whole && (
               <Value schema={either.list} value={value} path={path} labelOverride={label} />
             )}
