@@ -255,7 +255,7 @@ export function listParts(
   for (const a of offered)
     view.add(
       actionNames(a).module,
-      a.name,
+      actionNames(a).call,
       actionNames(a).access,
       actionNames(a).fits,
       ...(askedFields(a).length ? [actionNames(a).askUi, actionNames(a).asks] : []),
@@ -308,7 +308,7 @@ export function listParts(
       view
         .add(
           actionNames(a).module,
-          a.name,
+          actionNames(a).call,
           actionNames(a).access,
           actionNames(a).keep,
           actionNames(a).previewFn,
@@ -319,7 +319,7 @@ export function listParts(
     for (const a of onRows)
       view.add(
         actionNames(a).module,
-        a.name,
+        actionNames(a).call,
         actionNames(a).access,
         ...(a.input.length > 1 ? [actionNames(a).askUi, actionNames(a).asks] : []),
       );
@@ -472,7 +472,7 @@ ${actions.length || offered.length || importRoles || selecting || filtering?.min
   }${actions
     .map(
       (a) => `
-  const ${a.name}Button = allows(${actionNames(a).access}, viewer) && (
+  const ${actionNames(a).button} = allows(${actionNames(a).access}, viewer) && (
     <Link to=${attr(join(page.route, `actions/${kebab(a.name)}`))}${t.actionHelp(a) ? ` title=${attr(t.actionHelp(a) as string)}` : ""} className={buttonVariants({ variant: "outline" })}>
       {${JSON.stringify(t.action(a))}}
     </Link>
@@ -483,7 +483,7 @@ ${actions.length || offered.length || importRoles || selecting || filtering?.min
     <>
       <PageHeader${within ? "" : `\n        page=${attr(page.id)}`}
         ${within ? `title={${n.ui}.pluralLabel}` : t.pageHeader(page.id)}
-        actions={${actions.length || !within ? `<>${actions.map((a) => `{${a.name}Button}`).join("")}${importing ? "{importButton}" : ""}${reading}{newButton}</>` : "newButton"}}
+        actions={${actions.length || !within ? `<>${actions.map((a) => `{${actionNames(a).button}}`).join("")}${importing ? "{importButton}" : ""}${reading}{newButton}</>` : "newButton"}}
       />
 ${
   favorites === "all"
@@ -542,7 +542,7 @@ ${
               // Run once on every row picked, by whoever may run it.
               applies: allows(${actionNames(a).access}, viewer) ? chosen.length : 0,${a.input.length > 1 ? `\n              ask: { ui: ${actionNames(a).askUi}, schema: ${actionNames(a).asks} },` : ""}
               run: async (${a.input.length > 1 ? "values" : ""}) => {
-                await ${a.name}({ data: { ${a.input.length > 1 ? "...(values as object), " : ""}${a.rows?.field}: chosen.map((row) => row.id) } as never });
+                await ${actionNames(a).call}({ data: { ${a.input.length > 1 ? "...(values as object), " : ""}${a.rows?.field}: chosen.map((row) => row.id) } as never });
                 return { changed: chosen.length, skipped: 0 };
               },
             },`,
@@ -565,7 +565,7 @@ ${merges.length ? "          extra={\n            <>\n" : ""}${merges
                 mode={${actionNames(a).keep}}
                 sides={chosen.slice(0, 50).map((row) => ({ id: row.id, title: String(${shownTitle(model, `row.${titleField(model) === "id" ? "id" : keyOf(model, titleField(model))}`)}) }))}
                 preview={(ids) => ${actionNames(a).previewFn}({ data: { ids } })}
-                run={(ids, choices${a.merge?.into === "new" ? ", remove" : ""}) => ${a.name}({ data: { ids, choices${a.merge?.into === "new" ? ", remove" : ""} } })}
+                run={(ids, choices${a.merge?.into === "new" ? ", remove" : ""}) => ${actionNames(a).call}({ data: { ids, choices${a.merge?.into === "new" ? ", remove" : ""} } })}
                 onDone={async (${a.merge?.into === "new" || model.trash ? "merged" : ""}) => {
                   setSelected(new Set());${
                     a.merge?.into === "new"

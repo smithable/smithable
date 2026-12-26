@@ -251,14 +251,14 @@ const ${camel(timer.name)}Timer: ClockTimer = {
     const a = run as ActionIR;
     const names_ = actionNames(a);
     // The way every run of it goes: the records it is given, what it tells (customActionServer).
-    use(`${names_.module}.server`, names_.run);
+    use(`${names_.module}.server`, `${names_.run} as ${names_.ownRun}`);
     return `
 /** ${timer.name}: on its clock, runs "${a.name}" once. */
 const ${camel(timer.name)}Timer: ClockTimer = {
   clock: ${JSON.stringify(clock)},
   async run(due) {
     await attempt({ timer: ${JSON.stringify(timer.name)}, record: 0, due }, undefined, async () => {
-      await ${names_.run}(as(${JSON.stringify(timer.name)}), {});${listRuns}
+      await ${names_.ownRun}(as(${JSON.stringify(timer.name)}), {});${listRuns}
       return "done";
     });
   },
@@ -552,7 +552,7 @@ function recordRun(
     const a = actionNames(run);
     use(n.module.replace("#/generated/", "./").concat(".server"), n.data);
     use(a.module.replace("#/generated/", "./"), a.fits);
-    use(`./actions/${kebab(run.name)}.server`, a.run);
+    use(`./actions/${kebab(run.name)}.server`, `${a.run} as ${a.ownRun}`);
     steps.push(`  const row = await ${n.data}.get(${actor}, id);
   if (!row) return "gone";
   // A record its action's condition does not fit is skipped, and Activity says so.
@@ -564,7 +564,7 @@ function recordRun(
     return "skipped";
   }
   // The claim and the due time checked again inside the action's own write (T2245).
-  await ${a.run}(${actor}, id, ${!run.custom && askedFields(run).length ? "null, " : ""}owned);`);
+  await ${a.ownRun}(${actor}, id, ${!run.custom && askedFields(run).length ? "null, " : ""}owned);`);
   }
   if (told)
     steps.push(`  db.transaction((tx) => {

@@ -10,13 +10,18 @@ const booking = Object.values(
   }),
 )[0] as string;
 
-const crm = Object.values(
-  import.meta.glob("../../../examples/crm/smithable.yml", {
-    query: "?raw",
-    import: "default",
-    eager: true,
-  }),
-)[0] as string;
+// The CRM without its saved query, timer and mail: these tests add their own.
+const crm = (
+  Object.values(
+    import.meta.glob("../../../examples/crm/smithable.yml", {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    }),
+  )[0] as string
+)
+  .replace(/^queries:\n[\s\S]*?(?=^pages:)/m, "")
+  .replace(/^ {6}quiet: .*\n/m, "");
 
 /** The suggestions at the "‸" in a text (the spec itself has "|" in it, in its choices). */
 const at = (marked: string, roles?: string[]) => {
