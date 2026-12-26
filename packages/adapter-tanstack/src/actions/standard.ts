@@ -147,7 +147,7 @@ async function writer() {
   return viewer;
 }
 
-export const ${action.name} = createServerFn({ method: "POST" })
+export const ${a.call} = createServerFn({ method: "POST" })
   .validator(${asked.length ? `z.object({ id: z.number().int(), values: ${a.asks} })` : "z.number().int()"})
   .handler(async ({ data }) => ${
     makesRecords(action)

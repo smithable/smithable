@@ -82,7 +82,7 @@ async function writer() {
 }
 
 /** Splits the ${inert(n.label.toLowerCase())}: the picked records go to a new one, whose id it returns. */
-export const ${action.name} = createServerFn({ method: "POST" })
+export const ${a.call} = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), picked: z.array(z.number().int()).min(1).max(1000) }))
   .handler(async ({ data }) => ${a.run}(await writer(), data.id, data.picked));
 ${

@@ -137,7 +137,7 @@ export const ${a.previewFn} = createServerFn({ method: "POST" })
   .validator(z.object({ ids }))
   .handler(async ({ data }) => ${a.preview}(await currentViewer(), data.ids));
 
-export const ${action.name} = createServerFn({ method: "POST" })
+export const ${a.call} = createServerFn({ method: "POST" })
   .validator(z.object({ ids, choices${into === "new" ? ", remove: z.boolean().default(false)" : ""} }))
   .handler(async ({ data }) => {
     const viewer = await currentViewer();

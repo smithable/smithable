@@ -121,7 +121,7 @@ outgoing:
   expect(timers).toContain(
     "instantOf(`${new Date(Date.parse(`${row.at}T00:00:00Z`) + 604800000).toISOString().slice(0, 10)}T00:00`, app.timeZone).getTime()",
   );
-  expect(timers).toContain('if (!markOverdueFits(row, as("markOverdue"))) {');
+  expect(timers).toContain('if (!markOverdue_fits(row, as("markOverdue"))) {');
   expect(timers).toContain('await runMarkOverdue(as("markOverdue"), id, owned);');
   // A retry, or a run a stopped process left running, is taken by one tick only.
   expect(timers).toContain(
@@ -308,7 +308,7 @@ timers:
   expect(timers).toMatch(/await runMarkOverdue\(as\("overdue"\), id, null, owned\);/);
   expect(timers).toMatch(/await runAgain\(as\("monthly"\), id, null, owned\);/);
   const overdue = file("src/generated/actions/mark-overdue.server.ts");
-  expect(overdue).toContain("asked: z.output<typeof markOverdueAsks> | null");
+  expect(overdue).toContain("asked: z.output<typeof markOverdue_asks> | null");
   expect(overdue).toContain('...(asked && { clientId: asked["clientId"] }),');
   expect(overdue).toContain('...(asked && { text: asked["Note.text"] }),');
   expect(file("src/generated/actions/again.server.ts")).toContain(
@@ -328,5 +328,5 @@ timers:
   // An action no timer runs is always given what was asked.
   const later = file("src/generated/actions/remind-later.server.ts");
   expect(later).toContain('dueOn: asked["dueOn"],');
-  expect(later).not.toContain("remindLaterAsks> | null");
+  expect(later).not.toContain("remindLater_asks> | null");
 });

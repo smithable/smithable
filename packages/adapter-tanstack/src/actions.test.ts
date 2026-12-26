@@ -206,7 +206,7 @@ test("an action's condition on a reference reads the stored key and the viewer: 
   );
   const module = take("src/generated/actions/assign-to-me.ts");
   expect(module).toContain(
-    "export function assignToMeFits(row: { assigneeId?: unknown }, viewer: { id: string } | null): boolean {\n  return (viewer == null || row.assigneeId !== viewer.id);\n}",
+    "export function assignToMe_fits(row: { assigneeId?: unknown }, viewer: { id: string } | null): boolean {\n  return (viewer == null || row.assigneeId !== viewer.id);\n}",
   );
   expect(take("src/generated/actions/assign-to-me.server.ts")).toContain("Fits(row, viewer)");
   expect(take("src/routes/tasks/$id.tsx")).toContain("Fits(row, viewer)");
@@ -219,7 +219,7 @@ test("an action's condition on a reference reads the stored key and the viewer: 
     "assistant: { for: signed-in, may: change }\n",
   )("src/generated/ask.server.ts");
   expect(asked).toContain(
-    "fits: assignToMeFits as (row: never, viewer: { id: string } | null) => boolean",
+    "fits: assignToMe_fits as (row: never, viewer: { id: string } | null) => boolean",
   );
   expect(asked).toContain("run.fits(row as never, viewer)");
   const release = generate(
