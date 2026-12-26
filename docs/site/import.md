@@ -23,7 +23,13 @@ Before anything goes in, the panel shows every problem, by line and column, and 
 
 ## Take it back
 
-For a day, **Undo the import** takes the records back, in the panel and on the line the import left on the app's activity page. On a kind of record with a trash, they go to the trash. On one without, the records nobody has changed since are deleted, and the panel names the ones that were kept. An import is undone once. Undo takes back records, not what was sent about them: a mail or a call the import set off stays sent, and one still waiting in the outbox goes all the same.
+For a day, **Undo the import** takes the records back, in the panel and on the line the import left on the app's activity page. On a kind of record with a trash, they go to the trash. On one without, the records nobody has changed since are deleted, and the panel names the ones that were kept. An import is undone once.
+
+Each record goes on the import's line together with the record itself. So when an import stops on the way (the app was restarted, say), what went in can be taken back as well: choose the same file again, and the panel says after how many of its rows the import stopped and offers **Undo the import**. Do that before you import the file again, or those records are added twice. An import that is still going on can be taken back once it has ended.
+
+Where the app does something of its own after a new record (code in `src/custom/hooks.ts`) and that fails, the record is in all the same: it is counted as added, and the panel names its line.
+
+Undo takes back records, not what was sent about them: a mail or a call the import set off stays sent, and one still waiting in the outbox goes all the same.
 
 ## From the command line, and from other programs
 
