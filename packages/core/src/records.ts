@@ -3,6 +3,7 @@
 // as a sample's is (values.ts). Pure, so the CLI, MCP and Studio read a file the same way and a
 // dry run shows exactly what would land. References come out as titles for the host to look up.
 
+import { neverImported } from "./access.js";
 import type { ContentIR } from "./content.js";
 import { parseCsv, unguard } from "./csv.js";
 import type { Condition, FieldIR, ModelIR } from "./ir.js";
@@ -138,6 +139,11 @@ export function readRecords(
     }
     columns.push({ column, field: field.name, at });
   });
+  for (const field of neverImported(model, "terminal"))
+    refusals.push({
+      line: 1,
+      message: `No column can fill "${field.name}", which every ${humanize(model.name).toLowerCase()} needs: ${isUpload(field) ? "pictures, documents and sounds" : "people who sign in"} are not imported.`,
+    });
   for (const field of fields)
     if (
       field.required &&

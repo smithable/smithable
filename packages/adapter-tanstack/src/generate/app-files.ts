@@ -43,11 +43,18 @@ export function packageJson(ir: SpecIR, packages: Record<string, string> = {}): 
   return `${JSON.stringify(pkg, null, 2)}\n`;
 }
 
+/**
+ * The rules by which what a spec leaves unsaid is chosen. Raised when one of them changes, so an
+ * upgrade can write out what an app made before it had. 1: the text on a card is chosen by its shape.
+ */
+const RULES = 1;
+
 export function smithableLock(ir: SpecIR, options: GenerateOptions): string {
   const lock = {
     smithable: options.smithableVersion,
     ...(options.kitRevision ? { kitRevision: options.kitRevision } : {}),
     ...(options.generatorRevision ? { generatorRevision: options.generatorRevision } : {}),
+    rules: RULES,
     spec: ir.specVersion,
     adapter: "tanstack",
     stackProfile: STACK_PROFILE.id,

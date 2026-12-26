@@ -122,7 +122,7 @@ export function ${i.rows}(
     access: ${n.access}.create,
     remove: ${n.access}.delete,
     schema: ${n.schema},
-    create: (who, values) => ${n.data}.create(who, values),
+    create: (who, values) => ${n.data}.createNow(who, values),
     lookup,
     file,
     rows,

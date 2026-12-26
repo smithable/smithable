@@ -225,6 +225,11 @@ export const UX_SCHEMA: JsonSchema = {
                 enum: ["table", "cards"],
                 description: "On a wide screen: a table, or cards (a phone shows cards anyway).",
               },
+              text: {
+                anyOf: [{ type: "string" }, { enum: [false] }],
+                description:
+                  "The long text each card says under its title, or false for no text. Unsaid, the model's first required long text. For a table too: a phone shows it as cards.",
+              },
               cover: text(
                 "The picture field on top of each card. Unsaid, the model's first picture field. Cards only.",
               ),
@@ -237,6 +242,20 @@ export const UX_SCHEMA: JsonSchema = {
                 enum: UX_CAPABILITIES.mark.values,
                 description:
                   "A round mark before each record's title: its initials on a colour of their own, or the model's first picture.",
+              },
+              phone: {
+                type: "object",
+                additionalProperties: false,
+                description: "Presentation overrides for a list's narrow cards.",
+                properties: {
+                  fields: strings(
+                    "The fields shown under the title, in order. An empty list shows the title alone.",
+                  ),
+                  mark: {
+                    enum: UX_CAPABILITIES.mark.values,
+                    description: "The record mark on narrow cards. Unsaid, use the list's mark.",
+                  },
+                },
               },
               read: {
                 description:

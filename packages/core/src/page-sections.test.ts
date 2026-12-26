@@ -38,6 +38,30 @@ pages:
 const read = (text: string) => validateSpec({ path: "smithable.yml", text });
 const codes = (text: string) => read(text).diagnostics.map((d) => `${d.code}: ${d.message}`);
 
+test("records beside a page's own section are warned of, being not shown there (T5470)", () => {
+  const warned = (text: string) => {
+    const { ir, diagnostics } = read(text);
+    // A warning, so an app that has it still builds.
+    expect(ir).toBeDefined();
+    return diagnostics.map((d) => `${d.severity} ${d.code}: ${d.message}`);
+  };
+  const beside = (options: string) =>
+    spec.replace(
+      "      notice: { text: }\n",
+      `      notice: { text: }\n      team: { records: Instructor${options} }\n`,
+    );
+  const said = [
+    expect.stringMatching(/^warning records-not-shown: Section "team" of page "sessions" is not/),
+  ];
+  expect(warned(beside(""))).toEqual(said);
+  expect(warned(beside(", view: table"))).toEqual(said);
+  // Where they are shown, nothing is said: the page of sections has them already, and a landing page.
+  expect(warned(spec)).toEqual([]);
+  expect(
+    warned(`${spec}  start:\n    landing:\n      hero:\n      team: { records: Instructor }\n`),
+  ).toEqual([]);
+});
+
 test("a page of sections has no kind; a kind's page lists its own section first unless placed", () => {
   const { ir, diagnostics } = read(spec);
   expect(diagnostics).toEqual([]);

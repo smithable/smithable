@@ -3,10 +3,13 @@ import { and, desc, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { db } from "#/db";
 import { auditLog, outgoingMail, timerRuns } from "#/db/schema";
+import { runDaily } from "#/generated/hooks";
 import { runTimer, tick } from "#/generated/timers.server";
 import { tellMail } from "#/kit/tell.server";
 import { caller } from "#/kit/testing";
+import { traced } from "#/kit/trace.server";
 import { ran } from "./actions/count-orders";
+import { job } from "./hooks";
 
 test("tellMail queues a mail for everyone with the role", async () => {
   caller("admin");
@@ -15,6 +18,28 @@ test("tellMail queues a mail for everyone with the role", async () => {
   const [newest] = db.select().from(outgoingMail).orderBy(desc(outgoingMail.id)).all();
   expect(db.select().from(outgoingMail).all().length).toBeGreaterThan(before);
   expect(JSON.stringify(newest)).toContain("Late orders");
+});
+
+test("a daily job's mail to an address waits in the outbox, and Activity names the job (T5589)", async () => {
+  const to = "customer@example.com";
+  job.run = () => tellMail(to, "Your invoice", "It is due.");
+  try {
+    await runDaily();
+    // The same when a request started the clock the job runs by.
+    await traced(new Request("http://app.test/"), undefined, async () => {
+      await runDaily();
+      return new Response();
+    });
+  } finally {
+    job.run = undefined;
+  }
+  const mails = db.select().from(outgoingMail).where(eq(outgoingMail.to, to)).all();
+  expect(mails.map((mail) => mail.subject)).toEqual(["Your invoice", "Your invoice"]);
+  const lines = db.select().from(auditLog).where(eq(auditLog.action, "mailed")).all();
+  expect(lines.filter((line) => line.who === "timer:daily").map((line) => line.details)).toEqual([
+    { to: "an address" },
+    { to: "an address" },
+  ]);
 });
 
 test("a timer runs a custom action as its button does: as the app, and what it tells is told", async () => {

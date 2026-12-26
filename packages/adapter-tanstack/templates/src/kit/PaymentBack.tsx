@@ -49,16 +49,16 @@ export function PaymentBack({
     <main className="mx-auto max-w-lg p-5">
       <Card data-kit="payment-back" className="space-y-4 p-card" aria-live="polite">
         {payment.unmatched ? (
-          <h1 className="flex items-center gap-2 text-xl font-semibold">
+          <h1 className="flex items-center gap-2 text-xl">
             <CircleX aria-hidden className="size-6 text-destructive" /> {w.paymentUnmatched}
           </h1>
         ) : payment.status === "paid" || payment.status === "refunding" ? (
-          <h1 className="flex items-center gap-2 text-xl font-semibold">
+          <h1 className="flex items-center gap-2 text-xl">
             <CircleCheck aria-hidden className="size-6 text-primary-text" /> {w.paymentPaid(amount)}
           </h1>
         ) : payment.status === "pending" ? (
           <>
-            <h1 className="flex items-center gap-2 text-xl font-semibold">
+            <h1 className="flex items-center gap-2 text-xl">
               <Clock aria-hidden className="size-6 text-muted-foreground" /> {w.paymentWaiting}
             </h1>
             {asked >= 20 && <p>{w.paymentReceiptLater}</p>}
@@ -79,7 +79,7 @@ export function PaymentBack({
             </Button>
           </>
         ) : (
-          <h1 className="flex items-center gap-2 text-xl font-semibold">
+          <h1 className="flex items-center gap-2 text-xl">
             <CircleX aria-hidden className="size-6 text-destructive" />
             {payment.status === "refunded" ? w.paymentRefunded : w.paymentNotMade}
           </h1>

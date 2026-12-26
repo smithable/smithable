@@ -43,7 +43,7 @@ ${lists
   .map(
     ({ model, page, n, fns }) => `      {rows.${camel(model.name)}.length > 0 && (
         <section data-model=${JSON.stringify(model.name)} className="space-y-3 pb-8">
-          <h2 className="text-lg font-semibold">{${n.ui}.pluralLabel}</h2>
+          <h2 className="text-lg">{${n.ui}.pluralLabel}</h2>
           <TrashTable
             ui={${n.ui}}
             app={app}

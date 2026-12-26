@@ -196,7 +196,7 @@ export function App() {
     lastShown.current = project;
   });
   const hint = useStudioHint();
-  const { reveal } = hint;
+  const { reveal, clear: clearHint } = hint;
   const [lookWasKept, setLookWasKept] = useState(false);
   // How many times the look editor kept what Look had tried on: Look's draft is spent then.
   const [labKept, setLabKept] = useState(0);
@@ -211,8 +211,12 @@ export function App() {
     publishReviewed,
   } = usePublishCheck({ project, hint, reveal, setProject });
   const [codeMode, setCodeMode] = useCodeMode();
-  const [chosenManual, setManual] = useManualView();
+  const [chosenManual, saveManual] = useManualView();
   const manual = codeMode ? chosenManual : "nocode";
+  const setManual = (view: typeof chosenManual) => {
+    if (view !== manual) clearHint();
+    saveManual(view);
+  };
   const [settingsOpen, setSettingsOpen] = useSettingsOpen();
   const [leftClosed, setLeftClosed] = useState(false);
   const [changesBeside, setChangesBeside] = useChangesBesideSmith();
@@ -636,7 +640,13 @@ export function App() {
         : "preview";
   const [phoneSmithSheet, setPhoneSmithSheet] = useState(false);
   const showWindow = (window: WindowId | PhoneWindow) => {
-    if (narrow && window !== "manual" && !isManualView(window)) hint.dismiss("settings-opened");
+    const next =
+      window === "changes" && phone.changesUnderSmith
+        ? "smith"
+        : isManualView(window)
+          ? "manual"
+          : window;
+    if (next !== place.window || window === "changes" || phoneSmithSheet) clearHint();
     setPhoneSmithSheet(false);
     if (window === "changes" && !phone.changesUnderSmith) {
       setChangesView("details");
@@ -644,15 +654,7 @@ export function App() {
     }
     if (window === "smith" || window === "changes") setPhoneSub(window);
     if (isManualView(window)) setManual(window);
-    setPlace((p) => ({
-      ...p,
-      window:
-        window === "changes" && phone.changesUnderSmith
-          ? "smith"
-          : isManualView(window)
-            ? "manual"
-            : window,
-    }));
+    setPlace((p) => ({ ...p, window: next }));
   };
   // A content draft not yet built opens on its proposal (T2344): No code, Content. Only in a
   // session with no place of its own, so a person who moved on is never moved back.
@@ -735,14 +737,11 @@ export function App() {
     return phoneList[(current + direction + phoneList.length) % phoneList.length] as PhoneWindow;
   };
   const showPhonePane = (window: PhoneWindow) => {
-    if (
-      window !== "smith" &&
-      (phoneSmithSheet || (phoneWindow === "smith" && phoneSub === "smith"))
-    ) {
-      hint.reveal("smith-hidden");
-    }
+    const leaveSmith =
+      window !== "smith" && (phoneSmithSheet || (phoneWindow === "smith" && phoneSub === "smith"));
     showWindow(window);
     if (window === "manual" && phoneWindow !== "manual") reveal("settings-opened");
+    else if (leaveSmith && window === "preview") reveal("smith-hidden");
   };
   const rowPan = usePan({
     enabled: narrow && !project?.making && !lookAlone,
@@ -801,6 +800,7 @@ export function App() {
   });
 
   const workIn = (window: WindowId) => {
+    clearHint();
     if (isManualView(window)) {
       setManual(window);
       setSettingsOpen(true);
@@ -1029,6 +1029,7 @@ export function App() {
         const next: Selection = event.data;
         if (!selectingCode && selectedNow.current?.concept !== next.concept) {
           changeSelection((guarded) => {
+            clearHint();
             setSelectedPart(next);
             if (guarded) reselectInPreview(next.concept);
             reveal("selection");
@@ -1041,7 +1042,15 @@ export function App() {
     };
     window.addEventListener("message", receiveSelection);
     return () => window.removeEventListener("message", receiveSelection);
-  }, [changeSelection, clearSelection, escapeSelection, stopSelecting, reveal, selectingCode]);
+  }, [
+    changeSelection,
+    clearSelection,
+    escapeSelection,
+    stopSelecting,
+    clearHint,
+    reveal,
+    selectingCode,
+  ]);
   const projectKey = project ? onboardingProject(project) : "";
   const welcomeOriginProject = project?.localDir ?? "studio";
   const welcomeKey = JSON.stringify([welcomeOriginProject, project?.name]);
@@ -1359,6 +1368,7 @@ export function App() {
   };
   // Every way into Look: the panel, or, with no readable look file, what is wrong (T4298).
   const openLook = () => {
+    clearHint();
     pauseGuide();
     showWindow("preview");
     if (spec.ux) setLookOpen(true);
@@ -2173,7 +2183,7 @@ export function App() {
   const openPreviewWindow = () => (narrow ? showWindow("preview") : workIn("preview"));
   const openSettings = () => {
     if (narrow ? phoneWindow === "manual" : settingsOpen) {
-      hint.dismiss("settings-opened");
+      clearHint();
       if (narrow) showWindow("preview");
       else setSettingsOpen(false);
       return;
@@ -2754,7 +2764,10 @@ export function App() {
                               ["changes", "Changes"],
                             ]}
                             value={phoneSub}
-                            onChange={setPhoneSub}
+                            onChange={(next) => {
+                              if (next !== phoneSub) clearHint();
+                              setPhoneSub(next);
+                            }}
                           />
                         </div>
                       )}
@@ -2781,7 +2794,10 @@ export function App() {
                                 type="checkbox"
                                 data-part="code-mode"
                                 checked={codeMode}
-                                onChange={(event) => setCodeMode(event.target.checked)}
+                                onChange={(event) => {
+                                  clearHint();
+                                  setCodeMode(event.target.checked);
+                                }}
                               />
                               Code mode, for developers
                             </label>
