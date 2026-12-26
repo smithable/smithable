@@ -778,7 +778,7 @@ export function folderTwice(command: string, args: string[], dir?: string): stri
   const word =
     command === "media" && args[0] === "in-use"
       ? args[1]
-      : command === "verify" || about?.usage.includes("[dir]")
+      : command === "verify" || /\[(dir|path)\]/.test(about?.usage ?? "")
         ? args[0]
         : undefined;
   return dir === undefined || word === undefined

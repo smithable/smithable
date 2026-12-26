@@ -2,7 +2,7 @@ import { cpSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { run } from "./cli.js";
-import { COMMANDS, OPTIONS, optionNotTaken } from "./help.js";
+import { COMMANDS, folderTwice, OPTIONS, optionNotTaken } from "./help.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 
@@ -142,6 +142,21 @@ test("a preview asked of a command that has none changes nothing", async () => {
     expect(io.stdout).toBe("");
   }
   expect(contents(dir)).toEqual(before);
+});
+
+test("a folder given as a word and as --dir is refused by every command that takes it as a word", () => {
+  // Told by the command's usage line: a line written another way must not switch this off.
+  const commands =
+    "studio run preview themes card validate verify test security generate build static deploy android backup restore upgrade update detach mcp website-input record-kinds custom-code review-assets".split(
+      " ",
+    );
+  const refuses = COMMANDS.filter((c) => folderTwice(c.name, ["a"], "b")).map((c) => c.name);
+  expect(refuses.sort()).toEqual(commands.sort());
+  expect(folderTwice("media", ["in-use", "a"], "b")).toContain(
+    "media takes one folder: a or --dir b.",
+  );
+  expect(folderTwice("run", ["a"])).toBeUndefined();
+  expect(folderTwice("run", [], "b")).toBeUndefined();
 });
 
 test("--dir names the folder for the commands that take it as a word too", async () => {
