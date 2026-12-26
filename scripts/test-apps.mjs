@@ -10865,7 +10865,7 @@ async function recordDocumentFlow(dir, base) {
     const id = (number) => query(dir, `select id from invoices where number = '${number}'`)[0].id;
     await open(page, `${base}/invoices/${id("DOC-001")}`);
     await hydrated(page);
-    // Duplicate was installed earlier in this app test, so Print is in the overflow.
+    // An invoice has several actions, so Print is in the overflow.
     await page
       .locator("summary")
       .filter({ hasText: /^More$/ })
@@ -13045,16 +13045,16 @@ for (const [index, example] of examples.entries()) {
           );
         },
       );
-    // A copy (actions.md §8): duplicate an invoice with its lines, asking for its own number.
+    // A copy (actions.md §8) beside the example's own Duplicate, which copyFlow uses.
     if (example === "invoicing")
       step(
-        "op addAction --copy gives invoices a duplicate action that takes their lines along",
+        "op addAction --copy gives invoices a second copy action that takes their lines along",
         () => {
           const added = smithable(
             dir,
             "op",
             "addAction",
-            "duplicate",
+            "copyAsDraft",
             "--on",
             "Invoice",
             "--copy",
