@@ -405,7 +405,7 @@ const OUTGOING_TABLE = `export const outgoingMail = sqliteTable(
   {
     id: integer().primaryKey({ autoIncrement: true }),
     createdAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
-    /** The outgoing entry's name in smithable.yml. */
+    /** The outgoing entry's name in the spec. */
     entry: text().notNull(),
     /** The record told about; none for a custom action's or custom code's (integrations.md §4.3). */
     model: text(),
