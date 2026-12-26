@@ -477,7 +477,7 @@ jobs:
           pnpm_config_frozen_lockfile: "false"
           TMPDIR: ${{ runner.temp }}
       - if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: studio-smoke-failure
           path: |
@@ -508,7 +508,7 @@ jobs:
         # A pull request's plan compares with its merge base (scripts/gate-plan.mjs), which takes
         # the history. Main's runs stay shallow: they run everything.
         with: { fetch-depth: "${{ github.event_name == 'pull_request' && '0' || '1' }}" }
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: .node-version }
       # The labels this run was started with, for scripts/full-run.mjs: a run for full-ci alone draws a
       # sample of the apps, and never stands in for all-apps.
@@ -569,7 +569,7 @@ jobs:
           pnpm_config_frozen_lockfile: "false"
           TMPDIR: ${{ runner.temp }}
       - if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: full-apps-failure-${{ strategy.job-index }}
           path: ${{ runner.temp }}/smithable-*/failure.png
@@ -599,7 +599,7 @@ jobs:
           pnpm_config_frozen_lockfile: "false"
           TMPDIR: ${{ runner.temp }}
       - if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: full-studio-failure-${{ matrix.part }}
           path: ${{ runner.temp }}/smithable-studio-*/failure.png
