@@ -41,8 +41,9 @@ function enteredEarly(form: HTMLFormElement) {
           e instanceof HTMLTextAreaElement ||
           e instanceof HTMLSelectElement,
       )
-      // A file is chosen through a button, which works only once the page is ready.
-      .filter((field) => field.type !== "file")
+      // A file is chosen through a button, which works only once the page is ready. A list of several
+      // choices has more than its one value, so it is left as it is.
+      .filter((field) => field.type !== "file" && field.type !== "select-multiple")
       .map((field) => ({
         field,
         entered: field.value,
