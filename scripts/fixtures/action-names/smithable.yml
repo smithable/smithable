@@ -11,7 +11,14 @@ models:
   Mark:
     trash: true
     fields: { parcel: Parcel!, word: string! }
+  Trip:
+    fields: { name: string!, startsAt: datetime!, places: int! = 12, seats: "Seat[]" }
+  # Its owner may not give it up late, so its page asks whose right an action is.
+  Seat:
+    fields: { trip: Trip!, state: held | released, note: string }
+    capacity: { per: trip, max: trip.places, where: { state: held }, cancelUntil: 24 hours before trip.startsAt, closesChanges: true }
 actions:
+  closed: { on: Seat, when: { state: held }, set: { state: released } }
   sort: { on: Parcel, set: { state: sent, sentOn: }, confirm: true }
   sortMany: { on: Parcel, set: { state: packed } }
   once: { on: Parcel, copy: { state: packed }, with: [marks] }
@@ -88,6 +95,8 @@ pages:
     sortable: [name, sentOn]
     actions: [sort, sortMany, once, onceRecord, merge, into, split, chosen, timer, text, contains, inRange, orderOf, did, fieldTexts, detailTexts, inArray, trashed, q, desc, asc, check, choices, ids, or, found, where, options, order, people, beside, canAdd, other, threads, data, run, formatValue, isNull, search, undo, z, w, writer, page, createServerFn, currentViewer, row, rows, count, download, router, user, values, viewer, app, selected, setSelected, deleteParcel, listParcels, parcelData, parcelUi, allows, navigate, db, eq, schema, many, action]
   customers: { crud: Customer }
+  trips: { crud: Trip }
+  seats: { crud: Seat, actions: [closed] }
   # Its page is the app's own (src/custom/pages/marks.tsx), made when the names were others.
   marks: { crud: Mark }
 timers:

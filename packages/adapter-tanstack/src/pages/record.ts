@@ -683,7 +683,7 @@ export function detailRoute(
     ...(reading ? [reading] : []),
     ...offered.map(
       (a) =>
-        `{allows(${actionNames(a).access}, viewer${ownerArg(Boolean(auth && hasSignIn(auth)), model, n)}) && ${actionNames(a).fits}(row, viewer)${keeps && actionGivesUp(a, model) ? ` && !(closed && !${byRole(`${a.name}Access`)})` : ""} && (
+        `{allows(${actionNames(a).access}, viewer${ownerArg(Boolean(auth && hasSignIn(auth)), model, n)}) && ${actionNames(a).fits}(row, viewer)${keeps && actionGivesUp(a, model) ? ` && !(closed && !${byRole(actionNames(a).access)})` : ""} && (
               ${actionButton(a, "row", page.route, t, ir)}
             )}`,
     ),

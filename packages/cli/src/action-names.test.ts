@@ -38,7 +38,8 @@ test("a page made before takes an action's parts by their earlier names", () => 
     "closeAskUi",
     "closeUserOptions",
   ]);
-  const made = imports(customPageSource(ir, "parcels", options));
+  const source = customPageSource(ir, "parcels", options);
+  const made = imports(source);
   expect(made.length).toBeGreaterThan(100);
   const module = (customPages: string[], file?: string) =>
     generateApp(ir, { ...options, customPages }).find(
@@ -52,6 +53,8 @@ test("a page made before takes an action's parts by their earlier names", () => 
         ?.content.includes(`\n  ${name} as ${earlierActionName(name)},\n`),
   );
   expect(without).toEqual([]);
+  // An action's input is its own page's alone, and customize takes a list or a dashboard only.
+  expect(source).not.toContain('.input"');
   // An app with no page of its own has the one name.
   expect(module([], "w")).not.toContain("export {");
   expect(module(["parcels"], "w")).toContain("  w_action as w,\n");
@@ -71,6 +74,17 @@ test("what a file takes from an action has a name no spec can give", () => {
   expect(taken.length).toBeGreaterThan(200);
   expect(taken.filter((name) => !/: (type [A-Z]\w*|[a-z][A-Za-z0-9]*_\w+)$/.test(name))).toEqual(
     [],
+  );
+  // Nor does a file say an earlier name anywhere, where nothing would bring it in.
+  const earlier = new RegExp(
+    `\\b(?:${ir.actions.map((a) => a.name).join("|")})(?:Ui|Access|Fits|Asks|AskUi|AskOptions|Many|Question|Keep|Preview|Undo|Input|Button)\\b`,
+    "g",
+  );
+  expect(
+    files.flatMap((f) => [...f.content.matchAll(earlier)].map((m) => `${f.path}: ${m[0]}`)),
+  ).toEqual([]);
+  expect(files.find((f) => f.path === "src/routes/seats/$id.tsx")?.content).toContain(
+    "!(closed && !(!!viewer && (!!viewer.system || closed_access.roles.includes(viewer.role))))",
   );
   // A file with its own run… takes an action's run under another name.
   const timers = files.find((f) => f.path === "src/generated/timers.server.ts")?.content ?? "";
