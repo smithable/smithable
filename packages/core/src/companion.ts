@@ -4,7 +4,7 @@
 
 import type { ProjectFiles } from "./apply.js";
 import { validateAuth } from "./auth.js";
-import { followRenamed, lostValues } from "./condition.js";
+import { conditionText, foldedWith, followRenamed, lostValues } from "./condition.js";
 import { validateContent } from "./content.js";
 import { validateContext } from "./context-file.js";
 import type { Diagnostic } from "./diagnostics.js";
@@ -42,6 +42,12 @@ export interface Companion {
 
 const fieldPath = (m: string, f: string) => ["models", m, "fields", f];
 
+/** A choice field's values; none for another field. */
+function choiceValues(ir: SpecIR, model: string, field: string): string[] {
+  const type = ir.models.find((m) => m.name === model)?.fields.find((f) => f.name === field)?.type;
+  return type?.kind === "choice" ? type.values : [];
+}
+
 /**
  * A map keyed by a choice field's values (their texts, their tones) after the field changed: a
  * renamed value's entry moves to its new name, and entries of values that are gone are removed.
@@ -56,10 +62,7 @@ function followValueKeys(
   effect: Extract<Effect, { kind: "change-field" }>,
   ir: SpecIR,
 ): void {
-  const before = ir.models
-    .find((m) => m.name === effect.model)
-    ?.fields.find((f) => f.name === effect.field)?.type;
-  const had = before?.kind === "choice" ? before.values : [];
+  const had = choiceValues(ir, effect.model, effect.field);
   const keys = Object.keys(editor.get(path) as object);
   const taken = new Set(keys);
   for (const value of keys) {
@@ -639,7 +642,7 @@ const auth: Companion = {
   file: "smithable.auth.yml",
   check: (text, ir) => validateAuth({ path: "smithable.auth.yml", text }, ir).diagnostics,
   operations: authOperations,
-  follow(editor, effect) {
+  follow(editor, effect, ir) {
     // Grants, the public block and the api block name models and pages: rewritten where the
     // parser saw them.
     if (effect.kind === "rename-model" || effect.kind === "rename-page") {
@@ -713,7 +716,17 @@ const auth: Companion = {
           refusal: `Visitors read ${model} only where ${field} fits; change "read" under "public" in smithable.auth.yml first.`,
         };
       if (effect.kind === "change-field") {
-        // A renamed value is followed; one that is gone would widen what visitors read.
+        // A renamed value is followed, but not onto one visitors do not read: its records would
+        // open with it. One that is gone would widen what they read too.
+        const folded = foldedWith(
+          where[field] as Condition[string],
+          effect.renamed,
+          choiceValues(ir, model, field),
+        );
+        if (folded.length)
+          return {
+            refusal: `Visitors read ${model} only where ${conditionText({ [field]: where[field] as Condition[string] })}; this would let them read the records where ${field} is ${folded.join(" or ")} too. If they may, change "read" under "public" in smithable.auth.yml first.`,
+          };
         const wanted = followRenamed(
           editor,
           [...read, String(i), model, "where", field],
