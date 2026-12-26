@@ -23,7 +23,7 @@ pages:
       columns: [number, name, status, wanted, total]
       sort: wanted                       # the kitchen works to pickup time
   dishes:
-    table: { view: cards }             # dishes are pictures and prices, not rows
+    table: { view: cards, text: description }             # dishes are pictures and prices, not rows
   stops:
     table: { view: cards }
   enquiries:

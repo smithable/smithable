@@ -95,6 +95,14 @@ function losePicture(editor: YamlEditor, ir: SpecIR, m: string, gone: string): v
   }
 }
 
+/** A field that is no longer a long text (removed, or its type changed): a card's text naming it goes. */
+function loseCardText(editor: YamlEditor, ir: SpecIR, m: string, gone: string): void {
+  for (const page of ir.pages.filter((p) => pageModel(p) === m)) {
+    const text = ["pages", page.id, "table", "text"];
+    if (editor.has(text) && editor.get(text) === gone) editor.removeAndPrune(text, 0);
+  }
+}
+
 /** Whether a link is to this address, a part of it or what is under it. */
 const under = (link: string, route: string) =>
   route === "/"
@@ -339,13 +347,17 @@ const ux: Companion = {
       const tones = ["tones", `${effect.model}.${effect.field}`];
       if (editor.has(tones)) followValueKeys(editor, tones, effect, ir);
       if (!effect.picture) losePicture(editor, ir, effect.model, effect.field);
+      if (!effect.longText) loseCardText(editor, ir, effect.model, effect.field);
       return undefined;
     }
     if (effect.kind !== "rename-field" && effect.kind !== "remove-field") return undefined;
     const m = effect.model;
     const from = effect.kind === "rename-field" ? effect.from : effect.field;
     const to = effect.kind === "rename-field" ? effect.to : undefined;
-    if (!to) losePicture(editor, ir, m, from);
+    if (!to) {
+      losePicture(editor, ir, m, from);
+      loseCardText(editor, ir, m, from);
+    }
     // A week's `by` names its date field (A 215), a card's `line` its second line (T1945):
     // renamed with it, gone with it.
     for (const page of ir.pages)
@@ -569,6 +581,8 @@ const ux: Companion = {
       // The cards' cover follows a rename; removed, the rule picks the next picture field.
       const cover = ["pages", page.id, "table", "cover"];
       if (to && editor.has(cover) && editor.get(cover) === from) editor.set(cover, to);
+      const cardText = ["pages", page.id, "table", "text"];
+      if (to && editor.has(cardText) && editor.get(cardText) === from) editor.set(cardText, to);
       // The list's order, a field's control, and the form's sections follow the field too.
       const sort = ["pages", page.id, "table", "sort"];
       const sorted = editor.has(sort) ? (editor.get(sort) as string) : undefined;

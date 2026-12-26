@@ -1109,6 +1109,10 @@ export function titleFieldByRule(model: ModelIR): string {
   );
 }
 
+/** A long text, which a card can say under its title (cardText). */
+export const isLongText = (f: Pick<FieldIR, "type">): boolean =>
+  f.type.kind === "scalar" && (f.type.name === "text" || f.type.name === "markdown");
+
 /** A field that stores a picture (a file with its description and size). */
 export const isPicture = (f: FieldIR): boolean =>
   f.type.kind === "scalar" && f.type.name === "picture";

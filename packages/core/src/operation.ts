@@ -68,6 +68,8 @@ export type Effect =
       samples?: string | number | boolean;
       /** The field is a picture or pictures field after the change. */
       picture: boolean;
+      /** The field is a long text after the change. */
+      longText?: true;
     }
   /** A model gone, told after its fields: its texts go with it. */
   | { kind: "remove-model"; model: string }

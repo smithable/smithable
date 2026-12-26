@@ -86,6 +86,7 @@ export type {
 } from "./card.js";
 export { appCard, CARD_VERSION, cardHash, personalFields } from "./card.js";
 export { renderCard } from "./card-render.js";
+export { writeCardTexts } from "./card-text.js";
 export {
   clamp,
   contrast,
@@ -534,6 +535,8 @@ export {
   CONTROLS,
   cardCover,
   cardLine,
+  cardText,
+  cardTexts,
   controlUnfit,
   emptyUx,
   FONTS,
@@ -545,6 +548,7 @@ export {
   LANDING_WIDTHS,
   type LandingWidth,
   LIST_READ_KEYS,
+  modelCardText,
   orderOnly,
   pageIcon,
   pageTokens,

@@ -31,6 +31,8 @@ pages:
       columns: 2
       control: { classType: select, instructor: select, capacity: stepper }
   class-types:
-    table: { view: cards, sort: name }
+    table: { view: cards, sort: name, text: summary }
+  posts:
+    table: { text: summary }
   instructors:
     table: { columns: [name, portrait], view: cards }
