@@ -83,7 +83,7 @@ No given-when-then language: it would be a second spec. A second kind of `about`
 
 - With uncommitted edits the state is *not run*, and says why.
 - The result has a file of its own beside the revision's other results, written by the run alone and under a lock of its own. So no change, undo or other check waits for a run, and none puts an older answer back. A run marks the file when it starts, and writes its answer only when no other run of the same revision and place has started since: an older run that ends late is dropped. One that never ended is inconclusive.
-- A run is started for the revision that was committed, and reads its rules there. A change made meanwhile has a run of its own.
+- A run is started for the revision that was committed, and reads its rules there. After changes one check runs at a time for a project, since each copies the app with its packages. A change made meanwhile waits, and says so. When the run ends, the newest change is next, and those between are passed over, each saying that a newer one came right after. A process that is gone, or has had the turn for six minutes, holds up no later one. `smithable verify --kept` typed by a person does not wait.
 
 **Nothing recorded is replayed.** A recorded scenario belongs to the source it was recorded on and is refused on any other ([sample-scenarios.md](../sample-scenarios.md)); that stays as it is, and this neither reads nor writes one. What lasts here is the example. The test is thrown away and made again.
 

@@ -981,3 +981,52 @@ pages:
     "public-create-unreached",
   );
 });
+
+test("a role that adds records, or runs an action, needing a person it may not choose is said", () => {
+  const warned = (foreman: string, roles: string, owned = "") => {
+    const { ir, diagnostics } = validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1
+app: { name: Works }
+models:
+  Task:
+${owned}    fields: { title: string!, foreman: ${foreman} }
+pages:
+  tasks: { crud: Task }
+actions:
+  handOver: { on: Task, set: { foreman: } }
+`,
+    });
+    if (!ir) throw new Error(diagnostics.map((d) => d.message).join());
+    return validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: `smithableAuth: 0.1
+signIn: { providers: [google] }
+defaultAccess: private
+defaultRole: worker
+roles:
+  admin: all
+  worker: { ${roles} }
+`,
+      },
+      ir,
+    )
+      .diagnostics.filter((d) => d.code === "person-not-to-choose")
+      .map((d) => d.message.split(",")[0]);
+  };
+  const adds = "worker may add a Task";
+  expect(warned("User!", "pages: all, create: [Task]")).toEqual([adds]);
+  expect(warned("User!", "pages: all, create: [Task], actions: [handOver]")).toEqual([
+    adds,
+    'worker may run "handOver"',
+  ]);
+  // Who may change everyone's is given the people; a person may be left out, or be the owner.
+  expect(
+    warned("User!", "pages: all, create: [Task], read: [Task], write: [Task], actions: [handOver]"),
+  ).toEqual([]);
+  expect(warned("User", "pages: all, create: [Task]")).toEqual([]);
+  expect(warned("User!", "pages: all, create: [Task]", "    ownedBy: foreman\n")).toEqual([]);
+  // A role that opens no page has no form.
+  expect(warned("User!", "create: [Task]")).toEqual([]);
+});

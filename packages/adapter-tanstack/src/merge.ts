@@ -32,6 +32,7 @@ import {
   ownerInsert,
   ownerKey,
   SCHEMA_IMPORT,
+  sequenceDrizzle,
   sequenceEntries,
   shownTitleKey,
   type Texts,
@@ -275,15 +276,21 @@ export function mergeActionServer(
   // Their words are their models' own (words-once.md): read from each model's ui.
   const counted = `[${others.map((m) => `{ model: ${JSON.stringify(m.name)}, label: ${names(m, t).ui}.label, plural: ${names(m, t).ui}.pluralLabel }`).join(", ")}]`;
   const readers = others.map((m) => names(m, t));
-  const numbered = sequenceEntries(
-    model,
-    auth,
-    n.table,
-    ownerExpr(model, n, "values", addressFrom(model, "raw[0]")),
-  )
-    .map((e) => `, ${e}`)
-    .join("");
   const combine = into === "new";
+  // Only a new record takes a number: a merge into one of the picked makes none.
+  const numbered = combine
+    ? sequenceEntries(
+        model,
+        auth,
+        n.table,
+        ownerExpr(model, n, "values", addressFrom(model, "raw[0]")),
+      )
+        .map((e) => `, ${e}`)
+        .join("")
+    : "";
+  const orm = [
+    ...new Set(["eq", "inArray", ...(combine ? sequenceDrizzle([model], auth) : ["and"])]),
+  ].sort();
   // The references between its own records that a record may require as it is.
   const needed = referrers
     .filter((r) => !combine && r.model.name === model.name && r.field.requiredWhen)
@@ -298,7 +305,7 @@ export function mergeActionServer(
     ...(linked.some((m) => m.trash) ? ["endLinks"] : []),
     ...(linked.some((m) => !m.trash) ? ["removeCopies"] : []),
   ];
-  return `${HEADER}import { ${combine ? "" : "and, "}eq, inArray${numbered ? ", max" : ""} } from "drizzle-orm";
+  return `${HEADER}import { ${orm.join(", ")} } from "drizzle-orm";
 import { db } from "#/db";
 ${SCHEMA_IMPORT}
 import { AccessDenied, addressOf, addressOwner, allows, check, Conflict, personOf, type Viewer } from "#/kit/access";

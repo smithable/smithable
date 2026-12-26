@@ -1082,8 +1082,8 @@ async function bookingFlow(dir, base) {
     await panel.getByText(/^Cancelling closed at /).waitFor({ timeout: 10000 * P });
     if (await panel.getByRole("button", { name: "Cancel booking" }).count())
       throw new Error("a started class still offers to cancel");
-    // Nor on the booking's own page (closesChanges): no Delete, its class shown unchanged, and
-    // the same words; the studio's staff still may.
+    // Nor on the booking's own page (closesChanges): no Delete, nothing to save, its class shown
+    // as text since the member has nothing left to change, and the same words; staff still may.
     step = "the started class's booking on its own page";
     const [own] = query(
       dir,
@@ -1095,8 +1095,10 @@ async function bookingFlow(dir, base) {
     const away = page.getByRole("button", { name: "Move to trash" });
     if (await away.count()) throw new Error("a started class's booking still offers Delete");
     const classField = page.getByRole("combobox", { name: "Session" });
-    if (await classField.isEnabled())
-      throw new Error("a started class's booking can still be moved");
+    if (await classField.count())
+      throw new Error("a started class's booking still has its class to choose");
+    if (await page.getByRole("button", { name: "Save changes" }).count())
+      throw new Error("a started class's booking still offers to save");
     await signInAs(page, base, "admin");
     await open(page, `${base}/bookings/${own.id}`);
     await away.waitFor({ timeout: 10000 * P });
