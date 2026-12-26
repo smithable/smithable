@@ -57,7 +57,7 @@ test("a mail that says {pay} makes the pay page, a link per recipient and the bo
   expect(functions).toContain("viewAllowed(headers, undefined, w.payLinkViews);");
   expect(functions).toContain("if (!shown) viewMissed(headers);");
   expect(functions).toContain("writeAllowed(await currentViewer(), headers);");
-  expect(functions).toContain("return payByLink(token, DESCRIBE);");
+  expect(functions).toContain("return payByLink(token, describePayment);");
   // The amount the invoice asks for now, worked out from its lines.
   const entries = file("src/generated/payments.server.ts");
   expect(entries).toContain("due(tx, record) {");

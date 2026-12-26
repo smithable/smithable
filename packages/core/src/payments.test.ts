@@ -175,6 +175,18 @@ test("the reader's rules", () => {
   expect(messages(swap("{customer.name}", "{lines}"))).toContainEqual(
     expect.stringContaining("lists other records"),
   );
+  // Of another record, only what names it: whoever pays has no role in the app.
+  const known = "Customer\n      seller: User\n      status: placed";
+  const about = (said: string) =>
+    messages(swap("{customer.name}", said).replace("Customer\n      status: placed", known), [
+      "admin",
+    ]);
+  for (const fine of ["{customer}", "{customer.name}", "{seller}", "{seller.name}"])
+    expect(about(fine)).toEqual([]);
+  for (const told of ["{customer.email}", "{seller.email}"])
+    expect(about(told)).toContainEqual(
+      expect.stringMatching(/would tell whoever pays what .* only its name\. Write \{/),
+    );
   expect(messages(swap("{customer.name}", "{link}"))).toContainEqual(
     expect.stringContaining("means nothing on the provider's page"),
   );
