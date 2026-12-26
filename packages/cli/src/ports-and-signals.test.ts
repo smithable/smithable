@@ -1,6 +1,14 @@
 // What a command says and exits with when its port is taken or no port at all, when the server it
 // started ends, and while its checks run.
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -50,6 +58,8 @@ beforeEach(() => {
 const { existsSync, readFileSync } = require("node:fs");
 const args = process.argv;
 const ends = existsSync("ends") ? readFileSync("ends", "utf8") : "";
+if (ends === "never") process.on("SIGTERM", () => {});
+require("node:fs").appendFileSync("pids", process.pid + "\\n");
 require("node:http").createServer((req, res) => {
   res.end("{}");
   if (ends === "killed") setTimeout(() => process.kill(process.pid, "SIGKILL"), 300);
@@ -138,6 +148,100 @@ test("a preview whose server is killed does not end well; one stopped with Ctrl+
   expect(await ended).toBe(0);
 }, 40_000);
 
+test("Studio ends a preview that is stuck: Retry gives one that answers, Ctrl+C leaves none", async () => {
+  writeFileSync(join(dir, "ends"), "never");
+  const pids = () => readFileSync(join(dir, "pids"), "utf8").trim().split("\n").map(Number);
+  const alive = () =>
+    pids().filter((pid) => {
+      try {
+        return process.kill(pid, 0);
+      } catch {
+        return false;
+      }
+    });
+  // Raw, so that calling one takes it away as the signal does.
+  const before = process.rawListeners("SIGINT");
+  const own = () => process.rawListeners("SIGINT").filter((listener) => !before.includes(listener));
+  const io = captureIo();
+  const ended = studio(dir, io, port);
+  const answers = () => fetch(`http://127.0.0.1:${port + 1}/`).then((r) => r.ok);
+  try {
+    await vi.waitFor(async () => expect(await answers()).toBe(true), { timeout: 20_000 });
+    const [first] = pids();
+    const retry = await fetch(`http://127.0.0.1:${port}/api/preview/restart`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-smithable": "1" },
+      body: "{}",
+    });
+    expect(retry.ok).toBe(true);
+    await vi.waitFor(() => expect(alive()).not.toContain(first), { timeout: 10_000 });
+    await vi.waitFor(async () => expect(await answers()).toBe(true), { timeout: 10_000 });
+    // One start for one Retry: none that met the old server's port.
+    expect(pids()).toHaveLength(2);
+    expect(alive()).toEqual([pids()[1]]);
+
+    // Ctrl+C, and once more by someone who does not wait: gone at once, well within the grace.
+    own()[0]?.("SIGINT");
+    await vi.waitFor(() => expect(own()).toHaveLength(1));
+    const asked = Date.now();
+    own()[0]?.("SIGINT");
+    expect(await ended).toBe(0);
+    expect(Date.now() - asked).toBeLessThan(4000);
+    expect(alive()).toEqual([]);
+    expect(own()).toEqual([]);
+  } finally {
+    // Studio first, or it starts another for the one killed here.
+    for (const listener of own()) listener("SIGINT");
+    for (const pid of alive()) process.kill(pid, "SIGKILL");
+    await ended;
+  }
+}, 60_000);
+
+test("Studio says that the project's folder has moved, and makes no new one where it was", async () => {
+  const before = process.rawListeners("SIGINT");
+  const own = () => process.rawListeners("SIGINT").filter((listener) => !before.includes(listener));
+  const io = captureIo();
+  const ended = studio(dir, io, port);
+  const at = (path: string) => `http://127.0.0.1:${port}${path}`;
+  const post = (path: string, body: object) =>
+    fetch(at(path), {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-smithable": "1" },
+      body: JSON.stringify(body),
+    });
+  const moved = `${dir}-moved`;
+  try {
+    await vi.waitFor(() => expect(io.stdout).toContain("Smithable Studio:"), { timeout: 20_000 });
+    expect((await fetch(at("/api/project"))).status).toBe(200);
+    renameSync(dir, moved);
+    for (const ask of [
+      () => fetch(at("/api/project")),
+      () =>
+        post("/api/op", { op: "addField", args: { model: "Booking", field: "x", type: "text" } }),
+      () => post("/api/undo", {}),
+      () => post("/api/preview/stuck", {}),
+      () => post("/api/preview/restart", {}),
+      () => post("/mcp", { jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    ]) {
+      const answer = await ask();
+      expect(await answer.json()).toEqual({
+        ok: false,
+        output: `The project is no longer at ${dir}. Start Studio again where it is now.`,
+      });
+      expect(answer.status).toBe(409);
+      expect(existsSync(dir)).toBe(false);
+    }
+    // The page itself still comes, to say it.
+    expect((await fetch(at("/"))).headers.get("content-type")).toContain("text/html");
+    // Moved back, it goes on.
+    renameSync(moved, dir);
+    expect((await fetch(at("/api/project"))).status).toBe(200);
+  } finally {
+    for (const listener of own()) listener("SIGINT");
+    await ended;
+  }
+}, 40_000);
+
 test.each(["killed", "by itself"])(
   "preview --live ends when its server ends, %s",
   async (ends) => {
@@ -176,4 +280,28 @@ test("timers refuses a word it does not know, and lists the timers without one",
   const list = captureIo();
   expect(await run(["timers", "--dir", dir], list)).toBe(0);
   expect(list.stdout).not.toBe("");
+});
+
+test("a timer whose runs failed is not said to have run, and ends above 0", async () => {
+  // Stands for the app's own Vite, whose timers module says how many runs failed.
+  const vite = join(dir, "node_modules/vite");
+  mkdirSync(vite);
+  writeFileSync(join(vite, "package.json"), '{ "name": "vite", "main": "index.cjs" }\n');
+  const says = (failed: string) =>
+    writeFileSync(
+      join(vite, "index.cjs"),
+      `exports.createServer = async () => ({ ssrLoadModule: async () => ({ runTimer: async () => ${failed} }), close: async () => {} });\n`,
+    );
+  const ran = async () => {
+    const io = captureIo();
+    const code = await run(["timers", "run", "morning", "--dir", dir], io);
+    return { code, said: io.stdout.startsWith("Ran the timer morning as of ") };
+  };
+  says("2");
+  expect(await ran()).toEqual({ code: 1, said: false });
+  says("0");
+  expect(await ran()).toEqual({ code: 0, said: true });
+  // An app generated before its runs were counted.
+  says("undefined");
+  expect(await ran()).toEqual({ code: 0, said: true });
 });

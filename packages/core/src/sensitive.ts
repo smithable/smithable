@@ -101,6 +101,14 @@ export function sensitiveKind(
   return undefined;
 }
 
+/** Why a field of the kind stays in the app, after its name: "Booking.ssn looks like …". */
+export const SENSITIVE_REASON: Record<SensitiveKind, string> = {
+  "card-data": "looks like a payment card's number, security code or expiry",
+  "secret-field": "looks like a password or a key",
+  "identity-number": "looks like a national identity or passport number",
+  "special-category-data": "looks like health or other specially protected data about a person",
+};
+
 /** The warning's words for a field of a model. */
 export function sensitiveMessage(kind: SensitiveKind, model: string, field: string): string {
   const what = `"${model}.${field}"`;

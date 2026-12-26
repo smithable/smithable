@@ -28,6 +28,7 @@ import { PictureDialog } from "./PictureDialog";
 import { problemText, refusalText, wrongFields } from "./refusal";
 import { WINDOW_FIELDS, windowLine } from "./show-window";
 import { type InUse, inUseFacts, TogetherDialog } from "./Together";
+import { InTextZone } from "./text-zone";
 import { w } from "./words";
 
 /**
@@ -116,11 +117,11 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
     typeof initial?.id === "number" &&
     field.locked !== undefined &&
     (field.locked === true || fits(field.locked, initial));
-  // A record with no field left to change (each locked, worked out or filled by the app) is read,
-  // the app's own fields with it, and has nothing to save.
+  // A record with no field left to change (each locked, worked out, filled by the app or not this
+  // person's to fill) is read, the app's own fields with it, and has nothing to save.
   const settled =
     typeof initial?.id === "number" &&
-    all.fields.every((f) => f.computed || f.byApp || fixed?.includes(f.name) || locked(f));
+    all.fields.every((f) => f.computed || !left(f) || fixed?.includes(f.name) || locked(f));
   const ui =
     readOnly || settled || all.fields.every(left)
       ? all
@@ -181,6 +182,8 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
     changes: { label: string; from: string; to: string }[];
     /** Each list the save mails: how many records it has and what they are called. */
     told: { count: number; label: string }[];
+    /** What the model itself asks before these values are saved (ui.asks). */
+    question?: string;
   }>();
   // Ids unique to this form: a page may show the same form twice (a row's action dialog in the
   // phone list and in the table), and a label must reach its own field.
@@ -196,7 +199,16 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
 
   /** What is wrong with the values, by field, in words a non-developer understands. */
   function problems(values: Record<string, unknown>) {
-    const result = schema.safeParse(values);
+    let result = schema.safeParse(values);
+    // A required field this person may not fill is not in the form: a saved record keeps its own.
+    const refused = result.error?.issues.map((issue) => issue.path[0]);
+    const unfilled = all.fields.filter((f) => !ui.fields.includes(f) && refused?.includes(f.name));
+    const own = unfilled.filter((f) => typeof initial?.id === "number" && initial[f.name] != null);
+    if (own.length)
+      result = schema.safeParse({
+        ...values,
+        ...Object.fromEntries(own.map((f) => [f.name, initial?.[f.name]])),
+      });
     const messages: Record<string, string> = {};
     if (!result.success)
       for (const issue of result.error.issues) {
@@ -218,14 +230,21 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
       )
         messages[field.name] = w.requiredNow(field.label);
     }
-    return { result, messages, ok: result.success && Object.keys(messages).length === 0 };
+    return {
+      result,
+      messages,
+      ok: result.success && Object.keys(messages).length === 0,
+      // What only someone else can fill, which no field of the form can say.
+      missing: unfilled.find((f) => !own.includes(f)),
+    };
   }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (hold || working) return;
-    const { result, messages, ok } = problems(storedValues(ui, inputs, app.timeZone));
+    const { result, messages, ok, missing } = problems(storedValues(ui, inputs, app.timeZone));
     setErrors(messages);
+    setFailure(missing && w.notYoursToFill(missing.label));
     const wrong = ui.fields.filter((f) => messages[f.name]).map((f) => f.name);
     setSummary(wrong);
     if (ok && result.success) {
@@ -239,15 +258,24 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
       }
       // A change that tells people asks first (A 134).
       const tell = initial && tellsOf(result.data as Record<string, unknown>);
-      if (tell) {
-        setTelling({ values: result.data, ...tell });
+      let question: string | undefined;
+      // What could not be asked is not saved unasked.
+      if (
+        ui.asks &&
+        !(await run(async () => {
+          question = await ui.asks?.(result.data as Record<string, unknown>, initial);
+        }))
+      )
+        return;
+      if (tell || question) {
+        setTelling({ values: result.data, changes: [], told: [], ...tell, question });
         confirmTell.current?.showModal();
       } else await save(result.data);
       return;
     }
     // The first field to fix gets the focus; the summary over the form is read out.
     const first = wrong[0];
-    if (first) document.getElementById(`${formId}field-${first}`)?.focus();
+    if (first) focusField(`${formId}field-${first}`);
   }
 
   async function save(values: z.output<S>) {
@@ -333,11 +361,11 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
       else setFailure(failureMessage(ui, error, app.timeZone));
       // What is wrong with a field (another record has its value): the field says so too, as a
       // required one left empty does.
-      const wrong = wrongFields(ui.fields, error, ui.label);
+      const wrong = wrongFields(ui.fields, error, ui.label, app.timeZone);
       const first = Object.keys(wrong)[0];
       if (first) {
         setErrors((before) => ({ ...before, ...wrong }));
-        document.getElementById(`${formId}field-${first}`)?.focus();
+        focusField(`${formId}field-${first}`);
       }
       return false;
     } finally {
@@ -417,14 +445,20 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
           </Label>
         )}
         {settled && initial ? (
-          <div id={id}>{shown(ui, field, { ...initial, ...computed }, app)}</div>
+          <div id={id}>
+            <InTextZone app={app}>
+              {(app) => shown(ui, field, { ...initial, ...computed }, app)}
+            </InTextZone>
+          </div>
         ) : field.computed ? (
           <p
             id={id}
             className="flex min-h-control items-center gap-2 rounded-md bg-muted px-3 text-sm font-semibold tabular-nums"
           >
             <Calculator aria-hidden className="size-5 text-muted-foreground" />
-            {formatValue(field, computed[field.name], app)}
+            <InTextZone app={app}>
+              {(app) => formatValue(field, computed[field.name], app)}
+            </InTextZone>
             <span className="sr-only">{w.calculated}</span>
           </p>
         ) : fixed?.includes(field.name) || locked(field) ? (
@@ -561,7 +595,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
                           field.kind === "money" && "text-xl font-semibold tabular-nums",
                         )}
                       >
-                        {shown(ui, field, record, app)}
+                        <InTextZone app={app}>{(app) => shown(ui, field, record, app)}</InTextZone>
                       </dd>
                     </div>
                   ))}
@@ -623,7 +657,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
                       className="underline"
                       onClick={(event) => {
                         event.preventDefault();
-                        document.getElementById(`${formId}field-${f.name}`)?.focus();
+                        focusField(`${formId}field-${f.name}`);
                       }}
                     >
                       {f.label}
@@ -654,15 +688,19 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
               </div>
               {group.window && (
                 <p data-part="window-line" className="text-sm text-muted-foreground">
-                  {windowLine(
-                    ...(WINDOW_FIELDS.map((name) => {
-                      const field = group.fields.find((x) => x.name === name);
-                      return field
-                        ? (fromInput(field, inputs[name] ?? "", app.timeZone) as Date | null)
-                        : null;
-                    }) as [Date | null, Date | null]),
-                    app.timeZone,
-                  )}
+                  <InTextZone app={app}>
+                    {(shownIn) =>
+                      windowLine(
+                        ...(WINDOW_FIELDS.map((name) => {
+                          const field = group.fields.find((x) => x.name === name);
+                          return field
+                            ? (fromInput(field, inputs[name] ?? "", app.timeZone) as Date | null)
+                            : null;
+                        }) as [Date | null, Date | null]),
+                        shownIn.timeZone,
+                      )
+                    }
+                  </InTextZone>
                 </p>
               )}
             </div>
@@ -672,7 +710,11 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
               <p className="text-sm font-medium" data-part="label">
                 {field.label}
               </p>
-              <div>{shown(all, field, { ...initial, ...computed }, app)}</div>
+              <div>
+                <InTextZone app={app}>
+                  {(app) => shown(all, field, { ...initial, ...computed }, app)}
+                </InTextZone>
+              </div>
             </div>
           ))}
         </fieldset>
@@ -745,14 +787,14 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
               }}
             />
           )}
-          {tells && (
+          {(tells || ui.asks) && (
             <dialog
               ref={confirmTell}
               aria-labelledby={`${formId}tell`}
               className="m-auto w-[calc(100%-2.5rem)] max-w-md rounded-lg border bg-card p-card text-card-foreground backdrop:bg-black/50"
             >
               <h2 id={`${formId}tell`} className="text-lg font-semibold">
-                {w.saveTheChange}
+                {initial ? w.saveTheChange : w.saveAnyway}
               </h2>
               <ul className="mt-2 space-y-1">
                 {telling?.changes.map((c) => (
@@ -761,6 +803,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
                   </li>
                 ))}
               </ul>
+              {telling?.question && <p className="mt-2">{telling.question}</p>}
               {telling?.told.map((t) => (
                 <p key={t.label} className="mt-2 text-muted-foreground">
                   {w.eachIsTold(t.count, t.label)}
@@ -815,6 +858,14 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
       </form>
     </Card>
   );
+}
+
+/** Puts the focus on a field: its control, or the first one in a field of several (radio buttons, free times). */
+function focusField(id: string) {
+  const field = document.getElementById(id);
+  const control = "a[href], button, input, select, textarea";
+  const first = field?.matches(control) ? field : field?.querySelector<HTMLElement>(control);
+  (first ?? field)?.focus();
 }
 
 /** Leaving a form with edits not saved: stay (the default, Escape) or leave without them. */

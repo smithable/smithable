@@ -14,7 +14,7 @@ import { mcpServer } from "./mcp.js";
 import { runOperation } from "./op.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
-import { undoChange } from "./undo.js";
+import { undoChange, undoLatest } from "./undo.js";
 import { specAt, takenBack } from "./undo-forward.js";
 
 vi.mock("./generate.js", async (actual) => ({
@@ -106,7 +106,8 @@ test.each([
   expect(asked.stderr).toContain("--yes");
   const agent = captureIo();
   expect(await undoChange(dir, agent, change, { mcp: true })).toBe(1);
-  expect(agent.stderr).toContain(`${question}\nRun again with confirm: true to apply it.`);
+  expect(agent.stderr).toContain(question);
+  expect(agent.stderr).toMatch(/\nRun again with confirm: true and plan: "\w{12}" /);
   expect(agent.stderr).not.toContain("--yes");
   expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toBe(text);
 
@@ -134,7 +135,10 @@ test("a type goes back only after a yes, with the number of values that do not f
   expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toContain("score: int");
 });
 
-test("an agent is asked before records added since are lost, and goes on with confirm", async () => {
+/** The plan a question names, for the agent's yes. */
+const planIn = (says: string) => says.match(/and plan: "([0-9a-f]{12})"/)?.[1] ?? "";
+
+test("an agent is asked before records added since are lost, and goes on with what was shown", async () => {
   const dir = project();
   records(dir, [["Ada", 7, "low"]]);
   await op(dir, "changeField", type("level", "low | mid | top"));
@@ -158,26 +162,62 @@ test("an agent is asked before records added since are lost, and goes on with co
   const { tools } = await client.listTools();
   const { inputSchema } = tools.find((t) => t.name === "smithable_undo") ?? {};
   expect(inputSchema).toMatchObject({ additionalProperties: false });
-  expect(Object.keys(inputSchema?.properties ?? {})).toEqual(["confirm"]);
+  expect(Object.keys(inputSchema?.properties ?? {})).toEqual(["confirm", "plan"]);
   const undo = async (args: Record<string, unknown>) => {
     const result = await client.callTool({ name: "smithable_undo", arguments: args });
     return { failed: result.isError, says: (result.content as { text: string }[])[0]?.text ?? "" };
   };
-  for (const args of [{}, { confirm: false }]) {
+  let plan = "";
+  // A yes with no plan says yes to nothing that was shown.
+  for (const args of [{}, { confirm: false }, { confirm: true }]) {
     const asked = await undo(args);
     expect(asked.failed).toBe(true);
     expect(asked.says).toContain("Undo also drops 1 record added since");
-    expect(asked.says).toContain("Run again with confirm: true to undo anyway.");
+    expect(asked.says).toContain('Undoing "');
+    expect(asked.says).toContain("to undo it, once the user has agreed to this.");
+    plan = planIn(asked.says);
+    expect(plan).not.toBe("");
     expect(asked.says).not.toContain("--yes");
   }
   expect(head()).toBe(start);
   expect(names()).toHaveLength(2);
 
-  const undone = await undo({ confirm: true });
+  // The plan alone is no yes, and one record more is another question.
+  expect((await undo({ plan })).failed).toBe(true);
+  names("Cy");
+  const moved = await undo({ confirm: true, plan });
+  expect(moved.failed).toBe(true);
+  expect(moved.says).toContain(`This is not what plan ${plan} was shown for; nothing was changed.`);
+  expect(moved.says).toContain("Undo also drops 2 records added since");
+  expect(planIn(moved.says)).not.toBe(plan);
+  expect(head()).toBe(start);
+  expect(names()).toHaveLength(3);
+
+  const undone = await undo({ confirm: true, plan: planIn(moved.says) });
   expect(undone.failed, undone.says).toBe(false);
   expect(undone.says).toContain("Undid: ");
   expect(names()).toEqual([{ name: "Ada" }]);
   expect(readFileSync(join(dir, "smithable.yml"), "utf8")).not.toContain("top");
+});
+
+test("an agent's yes to one undo takes back no other change that came since", async () => {
+  const dir = project();
+  records(dir, [["Ada", 7, "low"]]);
+  await op(dir, "changeField", type("level", "low | mid | top"));
+  const { table } = columnOf("Customer", "id");
+  const db = new DatabaseSync(databasePath(dir));
+  db.prepare(`INSERT INTO "${table}" (name) VALUES (?)`).run("Bo");
+  db.close();
+  const asked = captureIo();
+  expect(await undoLatest(dir, asked, { mcp: true })).toBe(1);
+  const plan = planIn(asked.stderr);
+  expect(plan).not.toBe("");
+
+  const newest = await later(dir);
+  const io = captureIo();
+  expect(await undoLatest(dir, io, { mcp: true, yes: true, confirmation: plan })).toBe(1);
+  expect(io.stderr).toContain(`This is not what plan ${plan} was shown for`);
+  expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(newest);
 });
 
 test("nothing is asked when no record holds what goes", async () => {
@@ -239,4 +279,49 @@ test("a name that goes back to one of the app's own columns takes no column with
       expect({ effects, lost }).toEqual({ effects: [], lost: ["Customer.score"] });
     else expect(effects).toMatchObject([{ kind: "rename-field", from: "score", to: "ownerId" }]);
   }
+});
+
+test("a database that cannot be compared refuses the undo and says why", async () => {
+  const dir = project();
+  records(dir, [["Ada", 7, "low"]]);
+  const change = await later(dir);
+  writeFileSync(databasePath(dir), "not a database, ".repeat(100));
+  const io = captureIo();
+  expect(await undoChange(dir, io, change, { yes: true })).toBe(1);
+  expect(io.stderr).toContain(
+    "with the undo snapshot (file is not a database). Nothing was undone.",
+  );
+  expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(change);
+});
+
+test.each([
+  ["an error", new Error("/srv/secret: Grace")],
+  ["a plain object", { errstr: "/srv/secret: Grace" }],
+  ["nothing", null],
+  [
+    "one made to look like SQLite's",
+    Object.assign(new Error(), { code: "ERR_SQLITE_ERROR", errstr: "/srv/secret: Grace" }),
+  ],
+  [
+    "one that throws when read",
+    Object.defineProperty(new Error(), "code", {
+      get: () => {
+        throw new Error("/srv/secret: Grace");
+      },
+    }),
+  ],
+])("a refused compare never repeats the words of %s", async (_, thrown) => {
+  const dir = project();
+  records(dir, [["Ada", 7, "low"]]);
+  const change = await later(dir);
+  const db = new DatabaseSync(databasePath(dir));
+  db.exec(`INSERT INTO "${columnOf("Customer", "id").table}" (name) VALUES ('Grace')`);
+  db.close();
+  const onPreview = () => {
+    throw thrown;
+  };
+  const io = captureIo();
+  expect(await undoChange(dir, io, change, { yes: true, onPreview })).toBe(1);
+  expect(io.stderr).toContain("with the undo snapshot. Nothing was undone.");
+  expect(io.stderr).not.toContain("Grace");
 });

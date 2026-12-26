@@ -128,9 +128,9 @@ type Kit = {
   smsChoices(viewer: object, offered: string[]): { phone: string | null; confirmed: boolean };
 };
 const lanes = globalThis as {
-  smithableSmsLane?: (now: number) => Promise<number>;
-  smithableSmsAgain?: (id: number) => boolean;
-  smithableSmsSending?: boolean;
+  appSmsLane?: (now: number) => Promise<number>;
+  appSmsAgain?: (id: number) => boolean;
+  appSmsSending?: boolean;
 };
 // The kit's sms.server.ts, as the generated apps get it (a path the build does not follow).
 const path: string = "../../adapter-tanstack/templates/src/kit/sms.server.ts";
@@ -138,12 +138,12 @@ let kit: Kit;
 let starts = 0;
 /** The app started anew: only what the database holds is left. */
 async function start() {
-  delete lanes.smithableSmsSending;
+  delete lanes.appSmsSending;
   kit = (await import(`${path}?${starts++}`)) as Kit;
 }
 /** The outbox sends what is due. */
 const send = async () => {
-  await lanes.smithableSmsLane?.(Date.now());
+  await lanes.appSmsLane?.(Date.now());
 };
 
 const SECOND = 1000;
@@ -212,7 +212,7 @@ test("an app texts at most SMS_MAX_PER_DAY times a day; the rest are given up an
   later(DAY + 1);
   await send();
   expect(provider).toHaveBeenCalledTimes(3);
-  expect(lanes.smithableSmsAgain?.(over)).toBe(true);
+  expect(lanes.appSmsAgain?.(over)).toBe(true);
   await send();
   expect(asked().slice(3)).toEqual([phone(3)]);
 });
@@ -352,7 +352,7 @@ test("a text the provider gave no answer to is not sent again by itself, only by
   expect(provider).toHaveBeenCalledTimes(1);
 
   // Send again is a new text beside the old one, which stays as it was.
-  expect(lanes.smithableSmsAgain?.(id)).toBe(true);
+  expect(lanes.appSmsAgain?.(id)).toBe(true);
   await send();
   expect(asked()).toEqual([phone(0), phone(0)]);
   expect(text(id)).toMatchObject({ sentAt: null, unknown: true });
@@ -407,7 +407,7 @@ test("a text on its way is not taken by a second round, nor sent again when it h
   expect(asked()).toEqual([phone(0), phone(1)]);
   for (const id of ids) {
     expect(text(id)).toMatchObject({ failedAt: null, unknown: false, error: null });
-    expect(lanes.smithableSmsAgain?.(id)).toBe(false);
+    expect(lanes.appSmsAgain?.(id)).toBe(false);
   }
 });
 

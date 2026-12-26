@@ -1,7 +1,7 @@
 // Smithable app kit: the refusals a program or an assistant can act on, in the app's words. The
 // API answers them as 400 and 404, the tools as their error, the panel as a line under the answer.
 
-import { clockText, whenAt } from "./time-text";
+import { clockText, dateText, whenAt } from "./time-text";
 import { w } from "./words";
 
 /** A value or a request the app cannot take: what is wrong, and what there is. */
@@ -107,6 +107,7 @@ export function conflict(code: string): string {
     return "The business details the document is from are not filled in, so nothing was changed and nothing was sent.";
   if (code === "closed") return "Booking has closed.";
   if (code === "cancel-closed") return "Cancelling has closed.";
+  if (code === "time-passed") return "That time has passed.";
   if (code === "change-closed") return "It is too late for its owner to move or cancel this.";
   const booked = /^booked:(\d+)$/.exec(code)?.[1];
   if (booked) return `${booked} are already taken.`;
@@ -184,12 +185,28 @@ function schemaProblems(fields: readonly Named[], error: unknown) {
   return [...found.values()];
 }
 
+/** An order's wanted time refused ("too-early:wanted:<ISO time>", "outside-hours:wanted"): its field and why. */
+function wrongTime(error: unknown, timeZone?: string) {
+  const [, name, earliest] =
+    /^(?:too-early|outside-hours):(\w+)(?::(.+))?$/.exec(
+      error instanceof Error ? error.message : "",
+    ) ?? [];
+  if (!name) return undefined;
+  const text = earliest
+    ? w.orderEarliest(dateText(whenAt(earliest, timeZone), { time: true }))
+    : w.orderOutsideHours;
+  return { name, text };
+}
+
 /** The fields a refused change names, each with what is wrong with it, to mark only those. */
 export function wrongFields(
   fields: readonly Named[],
   error: unknown,
   label: string,
+  timeZone?: string,
 ): Record<string, string> {
+  const time = wrongTime(error, timeZone);
+  if (time && fields.some((f) => f.name === time.name)) return { [time.name]: time.text };
   const taken = takenField(fields, error);
   if (taken) return { [taken.name]: w.alreadyHas(label, taken.label) };
   return Object.fromEntries(
@@ -242,6 +259,10 @@ export function refusalText(
   if (message === "full") return on.full ?? w.noPlacesLeft;
   const sold = /^sold-out:(.*)$/.exec(message)?.[1];
   if (sold) return w.orderSoldOut(sold);
+  if (message === "order-item") return w.orderGone;
+  if (message === "order-closed") return w.orderClosed();
+  const time = wrongTime(error, on.timeZone);
+  if (time) return time.text;
   // A worked-out value a mail names, with no value (record-documents.md §3).
   const missing = /^no-value:(.+)$/.exec(message)?.[1];
   if (missing) return w.noValue(missing);
@@ -253,6 +274,7 @@ export function refusalText(
   if (message === "This cannot be done now.") return w.cannotBeDoneNow;
   if (message === "cancel-closed") return w.cancellingClosed;
   if (message === "change-closed") return w.changingClosed;
+  if (message === "time-passed") return w.timePassed;
   const booked = /^booked:(\d+)$/.exec(message)?.[1];
   if (booked) return w.alreadyTaken(booked);
   // A time someone does not have free, with the next free times that day.

@@ -10,7 +10,6 @@ import {
   type SpecIR,
   storageOf,
   typeKey,
-  validateSpec,
   YamlEditor,
 } from "@smithable/core";
 import { conversionFills, conversions, misfits, saysMisfits } from "./convert-fields.js";
@@ -21,6 +20,7 @@ import { SPEC_FILES, showAt } from "./managed.js";
 import { namesIn } from "./op-data.js";
 import { loadPlugins } from "./plugins.js";
 import { type RecordedStep, renamesOf, stepsDone, undoneNames } from "./recorded-steps.js";
+import { specOf } from "./spec-of.js";
 import { migrationsOf, named, projectMigrations, tablesAt } from "./taken-back.js";
 import { trashGoes, trashImpact } from "./trash-off.js";
 
@@ -34,7 +34,7 @@ export function specAt(dir: string, rev: string): SpecIR | undefined {
   const text = showAt(dir, rev, SPEC_FILES.spec);
   return text === null
     ? undefined
-    : validateSpec({ path: SPEC_FILES.spec, text }, { plugins: loadPlugins(dir) }).ir;
+    : specOf({ spec: text, auth: showAt(dir, rev, SPEC_FILES.auth), plugins: loadPlugins(dir) });
 }
 
 const fieldOf = (ir: SpecIR, model: string, field: string): FieldIR | undefined =>

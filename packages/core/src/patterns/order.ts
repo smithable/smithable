@@ -19,7 +19,18 @@ import { didYouMean } from "../suggest.js";
 import { fieldEffect } from "./shared.js";
 
 /** The order page's keys besides from and into (docs/design/orders.md §2). */
-const ORDER_KEYS = ["from", "into", "ask", "hours", "lead", "price", "quantity", "available"];
+const ORDER_KEYS = [
+  "from",
+  "into",
+  "ask",
+  "hours",
+  "lead",
+  "wanted",
+  "group",
+  "price",
+  "quantity",
+  "available",
+];
 
 /** A page where visitors compose an order from a model's records (docs/design/orders.md §3). */
 export const order: PagePattern<"order"> = {
@@ -73,6 +84,16 @@ export const order: PagePattern<"order"> = {
         minimum: 0,
         description: "Minutes from now to the earliest time a customer may want the order.",
       },
+      wanted: {
+        type: "string",
+        description:
+          'The date-and-time field in "ask" that is when the order is wanted, when there are several: it is held to "lead" and "hours"; none for no such field.',
+      },
+      group: {
+        type: "string",
+        description:
+          'The choice field of "from" the page shows its records under, when it has several (else its first); none for one list.',
+      },
     },
   },
   example: "order: { from: <Model>, into: <Model> }",
@@ -93,7 +114,9 @@ export const order: PagePattern<"order"> = {
     for (const [key, model] of [
       ["price", p.from],
       ["available", p.from],
+      ["group", p.from],
       ["quantity", p.line],
+      ["wanted", p.into],
     ] as const) {
       const at = ["pages", page.id, "order", key];
       if (f.to && model === f.model && p[key] === f.from && spec.has(at)) spec.set(at, f.to);
@@ -354,6 +377,56 @@ function readOrder(
     "yes/no",
     false,
   );
+  // When the order is wanted: named, else the one time the customer is asked for on a page that says
+  // when orders are taken or how long they need. Without either, a time asked for is any time.
+  const times = intoModel.fields.filter(
+    (f) => ask.includes(f.name) && f.type.kind === "scalar" && f.type.name === "datetime",
+  );
+  let wanted: string | undefined;
+  const wantedEntry = byKey.get("wanted");
+  if (wantedEntry) {
+    const name = readString(ctx, wantedEntry.value, `"wanted" in ${orderWhere}`);
+    if (times.some((f) => f.name === name)) wanted = name;
+    else if (name !== undefined && name !== "none")
+      ctx.error(
+        wantedEntry.value,
+        intoModel.fields.some((f) => f.name === name) ? "invalid-value" : "unknown-field",
+        `"wanted" of ${orderWhere} is a date-and-time field the customer is asked for; "${name}" is not one.`,
+        times.length ? `It can be ${names(times)}.` : 'Add one to "ask".',
+      );
+  } else if (hours || lead !== undefined) {
+    if (times.length === 1) wanted = times[0]?.name;
+    else if (times.length)
+      ctx.warning(
+        node,
+        "order-wanted-unclear",
+        `The customer is asked for several times (${names(times)}), so none of them is held to the ${hours ? "hours" : "lead"} of ${orderWhere}.`,
+        `Write "wanted: ${times[0]?.name}" under the order page, or "wanted: none".`,
+      );
+  }
+  if (lead && !wanted && !wantedEntry && !times.length)
+    ctx.warning(
+      leadEntry?.keyNode ?? node,
+      "order-lead-unused",
+      `"lead" of ${orderWhere} does nothing: the customer is not asked when the order is wanted.`,
+      `Add a date-and-time field of ${into.name} to "ask", or take "lead" away.`,
+    );
+
+  // The choice field the records stand under: named, else the first.
+  const choices = fromModel.fields.filter((f) => !f.formula && f.type.kind === "choice");
+  let group = choices[0]?.name;
+  const groupEntry = byKey.get("group");
+  if (groupEntry) {
+    const name = readString(ctx, groupEntry.value, `"group" in ${orderWhere}`);
+    group = choices.find((f) => f.name === name)?.name;
+    if (!group && name !== undefined && name !== "none")
+      ctx.error(
+        groupEntry.value,
+        fromModel.fields.some((f) => f.name === name) ? "invalid-value" : "unknown-field",
+        `"group" of ${orderWhere} is a choice field of ${from.name}; "${name}" is not one.`,
+        choices.length ? `It can be ${names(choices)}, or none.` : undefined,
+      );
+  }
   return {
     kind: "order",
     from: from.name,
@@ -361,6 +434,8 @@ function readOrder(
     ask,
     ...(hours ? { hours } : {}),
     ...(lead !== undefined ? { lead } : {}),
+    ...(wanted ? { wanted } : {}),
+    ...(group ? { group } : {}),
     price: price.name,
     ...(available ? { available: available.name } : {}),
     lines: lines.name,

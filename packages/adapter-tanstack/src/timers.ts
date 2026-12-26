@@ -61,7 +61,7 @@ import { timerRuns } from "#/db/schema";
 import { attempt, NotOurs } from "./timers.server";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-const TIMER = "smithable test", EFFECT = "smithable test effect";
+const TIMER = "app test", EFFECT = "app test effect";
 // Each run its own keys, so a second run against the same database starts clean.
 const RUN = \`\${Date.now()}-\${Math.random().toString(36).slice(2)}\`;
 const runOf = (due: string) => ({ timer: TIMER, record: 1, due });
@@ -138,7 +138,7 @@ export function timersModule(ir: SpecIR, t: Texts): string {
       db.transaction((tx) => {${lists
         .map(
           (o) => `
-        listMail(tx, ${JSON.stringify(o.name)}, ${camel(o.name)}, due.slice(0, 10));`,
+        listMail(tx, ${JSON.stringify(o.name)}, ${listName(o)}, due.slice(0, 10));`,
         )
         .join("")}
       });`
@@ -432,18 +432,22 @@ export async function tick(now = clockNow()): Promise<void> {
 }
 
 /**
- * Runs one timer as if its time had come (\`smithable timers run\`): a record timer for what fell
- * due in the day before \`now\`, a clock timer once, keyed by \`now\`'s minute.
+ * Runs one timer as if its time had come (the timers command): a record timer for what fell
+ * due in the day before \`now\`, a clock timer once, keyed by \`now\`'s minute. Returns how many of
+ * its runs failed, each said in the log.
  */
-export async function runTimer(name: string, now = clockNow()): Promise<void> {
+export async function runTimer(name: string, now = clockNow()): Promise<number> {
+  const began = new Date();
   const record = RECORD_TIMERS[name];
-  if (record) {
-    await record(now, now.getTime() - DAY, now.getTime() - DAY);
-    return;
-  }
   const clock = CLOCK_TIMERS[name];
-  if (!clock) throw new Error(\`There is no timer \${name}.\`);
-  await clock.run(wallTime(now, app.timeZone));
+  if (record) await record(now, now.getTime() - DAY, now.getTime() - DAY);
+  else if (clock) await clock.run(wallTime(now, app.timeZone));
+  else throw new Error(\`There is no timer \${name}.\`);
+  return db
+    .select({ id: runs.id })
+    .from(runs)
+    .where(and(eq(runs.timer, name), inArray(runs.outcome, ["failed", "given up"]), gte(runs.ranAt, began)))
+    .all().length;
 }
 
 // Every minute in production, from a second past the minute.
@@ -576,6 +580,9 @@ ${steps.join("\n")}
 `;
 }
 
+/** A list mail's records in the written code: with "_", which no name in the spec may have. */
+const listName = (o: OutgoingIR) => `mail_${camel(o.name)}`;
+
 /**
  * One list mail's run inside its timer's attempt: the records of the entry's `list`, read as the app,
  * for the transaction that queues the mail.
@@ -589,7 +596,7 @@ function listRun(
   drizzle: Set<string>,
 ): string {
   const list = o.list as OutgoingListIR;
-  const name = camel(o.name);
+  const name = listName(o);
   if (list.query) {
     use(`#/custom/queries/${kebab(list.query)}`, list.query);
     use("#/kit/caller.server", "asCaller");
@@ -621,7 +628,7 @@ function listRun(
   const far = tableRef(target);
   for (const name of ["inArray", ...(target.trash ? ["and", "isNull"] : [])]) drizzle.add(name);
   const key = dataKey(ref);
-  const at = `${name}At`;
+  const at = `${name}_at`;
   return `
       const ${at} = new Map(db.select({ id: ${far}.id, at: ${far}.${second} }).from(${far}).where(${target.trash ? `and(${inside(target, second)}, isNull(${far}.deletedAt))` : inside(target, second)}).all().map((r) => [r.id, r.at]));
       const ${name} = (await ${n.data}.list(as(${JSON.stringify(timer)}), inArray(${tableRef(model)}.${key}, [...${at}.keys()]))).sort((a, b) => earlier(${at}.get(a.${key} as number), ${at}.get(b.${key} as number)));`;

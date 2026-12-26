@@ -3,7 +3,7 @@
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { findOperation } from "@smithable/core";
-import { COMMANDS } from "./help.js";
+import { COMMANDS, strayThemeWord } from "./help.js";
 import { isDirectory } from "./validate.js";
 
 /** The commands that need a project, by the file that shows the folder is one. */
@@ -52,7 +52,8 @@ function doesWithout(command: string, args: string[], values: Values): boolean {
   // `op` alone lists the operations, and a wrong name is answered as one.
   if (command === "op") return !args[0] || !findOperation(args[0], []);
   // The lab makes an app of its own to show.
-  if (command === "theme") return args[0] === "lab";
+  // A word that is no theme command is answered as one, wherever it is typed.
+  if (command === "theme") return args[0] === "lab" || strayThemeWord(args[0], values.from);
   // Whether reports are offered is the person's setting, not the project's.
   if (command === "report") return (values.never || values.ask) === true && !values.send;
   // The stream needs the app's data folder alone (--data), and says when there is none.
@@ -69,7 +70,11 @@ export function noProject(command: string, args: string[], values: Values): stri
   // --dir where the command has it, else the path it takes as a word, else the current folder.
   const named = about?.options?.includes("dir") ? values.dir : undefined;
   const word = about?.usage.includes("[dir]") || command === "verify" ? args[0] : undefined;
-  const dir = String(named ?? word ?? ".");
+  return notAProject(String(named ?? word ?? "."), file);
+}
+
+/** The same line for a folder a command was given, by the file that would show it is a project. */
+export function notAProject(dir: string, file: keyof typeof NEEDS): string | undefined {
   if (existsSync(join(dir, file))) return undefined;
   // Those that read the spec take its file for the folder too.
   if (file === "smithable.yml" && existsSync(dir) && !isDirectory(dir)) return undefined;

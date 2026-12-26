@@ -14,8 +14,10 @@ import {
   type ModelIR,
   mergeAsked,
   modelAccess,
+  ownedThrough,
   pascal,
   plural,
+  readingRoles,
   type SpecIR,
   type StandardActionIR,
   threadBindings,
@@ -35,6 +37,7 @@ import {
   keepsPlace,
   TEST_MINUTES,
   testStart,
+  timeAway,
 } from "./occupies.js";
 import { settingsModel } from "./pages/document.js";
 import {
@@ -51,6 +54,7 @@ import {
   tableNames,
   tableRef,
   threadLists,
+  titleField,
   userFields,
 } from "./shared.js";
 import { useModule } from "./use.js";
@@ -185,13 +189,18 @@ function ownSide(
  * only, since the tests make several for the same person.
  */
 const heldOnce = (model: ModelIR): UniqueIR[] => {
-  const owner = model.fields.find((f) => f.name === model.ownedBy);
-  const one = owner?.unique && owner.type.kind === "relation" && owner.type.model === USER_MODEL;
+  const owner = oneEach(model);
   return [
     ...(model.unique ?? []),
-    ...(one ? [{ fields: [owner.name], scope: "app" as const }] : []),
+    ...(owner ? [{ fields: [owner.name], scope: "app" as const }] : []),
   ];
 };
+
+/** The field that says whose record it is, a user or an address, where each may have one record only. */
+const oneEach = (model: ModelIR): FieldIR | undefined =>
+  model.ownerKind === "user" || model.ownerKind === "address"
+    ? model.fields.find((f) => f.name === model.ownedBy && f.unique)
+    : undefined;
 
 /** Whether a capacity reads its number from this field of the model (booking.md §2). */
 const holdsPlaces = (field: FieldIR, model: ModelIR, ir: SpecIR): boolean =>
@@ -212,6 +221,9 @@ function testValue(
   vary = false,
 ): string {
   if (field.type.kind === "choice") return JSON.stringify(field.type.values[0]);
+  // Time away ends after it starts, which has the common time below.
+  if (timeAway(model, ir)?.until === field)
+    return vary ? "new Date(Date.UTC(2099, 0, 16 + n, 10))" : 'new Date("2099-01-16T10:00:00Z")';
   // A booking of someone's time (appointments.md §4) at a time it fits, for a length that fits.
   const start = model.occupies?.starts === field.name ? testStart(model, ir) : undefined;
   if (start) return `instantOf(${JSON.stringify(start)}, app.timeZone)`;
@@ -371,7 +383,7 @@ export function accessTestSource(
           ? model.ownerKind === "address"
             ? // The owner's address, as the test's users have them (mailOf).
               f.required || requiredOnTest(model, f)
-              ? "mailOf(owner ?? stranger.id)"
+              ? `mailOf(owner ?? ${f.unique ? `signedIn(${JSON.stringify(auth.defaultRole)})` : "stranger"}.id)`
               : "owner === null ? null : mailOf(owner)"
             : f.required || requiredOnTest(model, f)
               ? "owner ?? stranger.id"
@@ -403,11 +415,20 @@ export function accessTestSource(
   if (!fixture) return undefined;`
       : "";
     const make = groups.length ? `tryInsert${model.name}` : `insert${model.name}`;
+    // Someone who may have one record only has it already: that one, with the values asked for.
+    const each = oneEach(model);
+    // A visitor's needs somebody's too, where the field is required (as its values give it).
+    const id =
+      each?.required || (each && requiredOnTest(model, each)) ? "(owner ?? stranger.id)" : "owner";
+    const whose = model.ownerKind === "address" ? `mailOf(${id})` : id;
+    const theirs = each
+      ? ` ?? ${id === "owner" ? "(owner === null ? undefined : " : ""}db.update(${table}).set({ ...values, ${dataKey(each)}: ${whose} }).where(eq(${table}.${dataKey(each)}, ${whose})).returning().get()${id === "owner" ? ")" : ""}`
+      : "";
     const requireFixture = groups.length
       ? `
 
 function insert${model.name}(owner: string | null, values: Record<string, unknown> = {}) {
-  const row = ${make}(owner, values);
+  const row = ${make}(owner, values)${theirs};
   if (!row) throw new Error(${JSON.stringify(`No unused compound fixture for ${model.name}.`)});
   return row;
 }`
@@ -446,6 +467,36 @@ function ${make}(owner: string | null, values: Record<string, unknown> = {}${gro
       : `String(${row}.id)`;
     return `${by}${at}${address}`;
   };
+  // Who reads a model's records, those who read them with the record they belong to included.
+  const readWith = (model: ModelIR): ModelAllowed => {
+    const access = modelAccess(model, auth);
+    return { ...access, read: { ...access.read, roles: readingRoles(model, ir.models, auth) } };
+  };
+  // A visitor makes one that is paid for when it is made only by paying (payments.md §4.7).
+  const expectedOf = (model: ModelIR, role: string | null): Expected => {
+    const can = expected(readWith(model), role);
+    return role === null && model.heldByPayment ? { ...can, create: false } : can;
+  };
+  /**
+   * The record another person's belongs to, as an entry of its test values: one its readers read,
+   * where the values alone leave it out or may give one that is not public. Someone else's, since
+   * a person may be let to have one only.
+   */
+  const heldUnder = (model: ModelIR): string => {
+    const above = ownedThrough(model, ir.models);
+    const field = model.fields.find((f) => f.name === model.ownedBy);
+    if (!above || !field) return "";
+    const open = modelAccess(above, auth).read.where;
+    const more = readWith(model).read.roles.length > modelAccess(model, auth).read.roles.length;
+    if (!more || (field.required && !open)) return "";
+    const shown = Object.entries(open ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]);
+    return `${dataKey(field)}: insert${above.name}(signedIn(${JSON.stringify(auth.defaultRole)}).id${shown.length ? `, ${JSON.stringify(Object.fromEntries(shown))}` : ""}).id`;
+  };
+  /** Values as a literal, with the entry above. */
+  const heldValues = (model: ModelIR, values: string): string => {
+    const under = heldUnder(model);
+    return under ? `{ ...${values}, ${under} }` : values;
+  };
   let updates = false;
   // Whether an administrator can take somebody else's record out of the trash and is told of its place or
   // time (`held`, the fields that name it), not first that a value only one record may have is taken.
@@ -476,6 +527,10 @@ function ${make}(owner: string | null, values: Record<string, unknown> = {}${gro
         )
       : undefined;
     const fits = where ? `, ${JSON.stringify(where)}` : "";
+    const under = heldUnder(model);
+    const othersFit = under
+      ? `, { ${where ? `...${JSON.stringify(where)}, ` : ""}${under} }`
+      : fits;
     const ownFits = (role: string | null) => {
       const held = { ...where, ...(role === null ? {} : ownSide(model, ir, auth, ux, role)) };
       return Object.keys(held).length ? `, ${JSON.stringify(held)}` : "";
@@ -485,13 +540,13 @@ function ${make}(owner: string | null, values: Record<string, unknown> = {}${gro
       const title = role === null ? "a visitor who has not signed in" : role;
       const own = role !== null;
       const by = sendsFiles(model) ? `, ${role === null ? "null" : "viewer.id"}` : "";
-      const expectedRows = Object.entries(expected(access, role))
+      const expectedRows = Object.entries(expectedOf(model, role))
         .map(([k, v]) => `      ${k}: ${v},`)
         .join("\n");
       if (heldOnce(model).length) {
         // Only one record may fit a compound key. Test the owners and creation on separate rows.
         const check = (owner: string, mine = false) => `await isolatedFixture(async () => {
-      const row = insert${model.name}(${owner}${mine ? ownFits(role) : fits});
+      const row = insert${model.name}(${owner}${mine ? ownFits(role) : othersFit});
       return {
         read: await reads(${used}, viewer, row.id),
         change: await can(() => ${used}.update(viewer, row.id, ${mine ? keepLocked(model, `${values}(${owner}${by})`, "row") : othersChange(model, ir, auth, role, `${values}(${owner}${by})`, "row")})),
@@ -518,7 +573,7 @@ ${expectedRows}
       // (ownedBy), setting it to the viewer would make "delete others" a delete of their own.
       return `  test(${JSON.stringify(title)}, async () => {
     const viewer = ${viewer};
-    const others = insert${model.name}(${signedIn ? "stranger.id" : "null"}${fits});
+    const others = insert${model.name}(${signedIn ? "stranger.id" : "null"}${othersFit});
 ${own ? `    const own = insert${model.name}(viewer.id${ownFits(role)});\n` : ""}    expect({
       readOthers: await reads(${used}, viewer, others.id),
       readOwn: ${own ? `await reads(${used}, viewer, own.id)` : "false"},
@@ -555,7 +610,7 @@ ${expectedRows}
       !heldOnce(above).some(({ fields }) =>
         fields.every((name) => {
           const f = above.fields.find((g) => g.name === name) as FieldIR;
-          return name in parentWhere || !differs(f);
+          return name in parentWhere || f === oneEach(above) || !differs(f);
         }),
       );
     const mover =
@@ -586,6 +641,44 @@ ${expectedRows}
     await expect(moved).rejects.toThrow(BadInput);
     await expect(moved).rejects.toThrow(new RegExp(w.cannotChangeNow(".+")));
     expect((await ${data}.get(viewer, row.id))?.${key}).toBe(first.id);
+  });`);
+    }
+    // A person's own record may refer to one they may not read: a change that keeps the reference
+    // is theirs to make, one that names another such record is refused.
+    const hidden = references(model).flatMap((field) => {
+      const target = modelNamed(ir, field.type.model);
+      const kept =
+        lockOf(model, field) ||
+        field.unique ||
+        field.byApp ||
+        field.formula ||
+        model.capacity?.per === field.name ||
+        model.occupies?.resource === field.name ||
+        target === model ||
+        heldOnce(target).length > 0;
+      const role =
+        !kept &&
+        roles.find(
+          (r) =>
+            r !== null &&
+            expected(access, r).changeOwn &&
+            !expected(modelAccess(target, auth), r).readOthers,
+        );
+      return role ? [{ field, target, role }] : [];
+    })[0];
+    if (hidden) {
+      const key = dataKey(hidden.field);
+      const held = JSON.stringify({ ...where, ...ownSide(model, ir, auth, ux, hidden.role) }).slice(
+        1,
+        -1,
+      );
+      tests.push(`  test("a ${humanize(model.name).toLowerCase()} keeps a ${humanize(hidden.field.name).toLowerCase()} its owner may not read, and is not given another", async () => {
+    const viewer = signedIn(${JSON.stringify(hidden.role)});
+    const kept = insert${hidden.target.name}(stranger.id);
+    const other = insert${hidden.target.name}(stranger.id);
+    const row = insert${model.name}(viewer.id, { ${key}: kept.id${held ? `, ${held}` : ""} });
+    expect((await ${used}.update(viewer, row.id, { ${key}: kept.id })).${key}).toBe(kept.id);
+    await expect(${used}.update(viewer, row.id, { ${key}: other.id })).rejects.toThrow(AccessDenied);
   });`);
     }
     // A list is for the records themselves: related records it adds up stay out of it, since
@@ -647,7 +740,7 @@ ${added && childBack ? `    insert${added.name}(stranger.id, { ${dataKey(childBa
     }
     // The people a User field can hold (an assignee): their names only for a role that may change
     // everyone's records, with a proven address; nobody else gets a name from the server (T3261).
-    if (signedIn && userFields(model).some((f) => f.name !== model.ownedBy)) {
+    if (signedIn && userFields(model).length) {
       const checks = roles.map((role) => {
         if (role === null) return `    expect(${data}.people(null)).toBeNull();`;
         const named = access.write.roles.includes(role);
@@ -683,6 +776,14 @@ ${checks.join("\n")}
     }
     // Visitors' records stop at the cap (data.ts, VISITOR_ROWS): for an address-owned model they
     // are counted in the audit log, as audit() writes them (who "visitor", or "the app" without a request).
+    // One that is paid for when it is made is made by paying, as its payment does.
+    const lines = ir.pages.some((p) => p.pattern.kind === "order" && p.pattern.into === model.name);
+    const paying = model.heldByPayment ? `${lines ? ", undefined" : ""}, true` : "";
+    if (access.create.public && paying)
+      tests.push(`  test("a visitor makes one only by paying", async () => {
+    expect(await can(() => ${data}.create(null, ${values}(null${sendsFiles(model) ? ", null" : ""})))).toBe(false);
+    expect(await can(() => ${data}.create(null, ${values}(null${sendsFiles(model) ? ", null" : ""})${paying}))).toBe(true);
+  });`);
     if (access.create.public && model.ownerKind === "address") {
       flooded.push(model.name);
       tests.push(`  test("visitors' ${humanize(plural(model.name)).toLowerCase()} stop at the cap, counted in the audit log", async () => {
@@ -690,9 +791,9 @@ ${checks.join("\n")}
     const made = () => db.select({ n: count() }).from(schema.auditLog).where(and(inArray(schema.auditLog.who, ["visitor", "the app"]), eq(schema.auditLog.action, "created"), eq(schema.auditLog.model, ${JSON.stringify(model.name)}), gt(schema.auditLog.at, new Date(Date.now() - 24 * 60 * 60 * 1000)))).get()?.n ?? 0;
     process.env.VISITOR_ROWS = String(made() + 2);
     try {
-      await ${data}.create(null, ${values}(null));
-      await ${data}.create(null, ${values}(null));
-      await expect(${data}.create(null, ${values}(null))).rejects.toThrow(AccessDenied);
+      await ${data}.create(null, ${values}(null)${paying});
+      await ${data}.create(null, ${values}(null)${paying});
+      await expect(${data}.create(null, ${values}(null)${paying})).rejects.toThrow(AccessDenied);
     } finally {
       delete process.env.VISITOR_ROWS;
     }
@@ -738,8 +839,11 @@ ${checks.join("\n")}
       const hiddenFrom = (r: string | null) =>
         !expected(targetAccess, r).readOthers ||
         (tOther !== undefined && !(r !== null && targetAccess.read.roles.includes(r)));
+      // Nor one they read with the record it belongs to.
+      const neverShown = (r: string | null) =>
+        hiddenFrom(r) && !(r !== null && readingRoles(target, ir.models, auth).includes(r));
       const role = [...roles.filter((r) => r !== null), null].find(
-        (r) => expected(access, r).readOthers && hiddenFrom(r),
+        (r) => expected(access, r).readOthers && neverShown(r),
       );
       if (role !== undefined)
         tests.push(`  test("${role === null ? "a visitor" : role} reading a ${model.name.toLowerCase()} is not shown the ${ref.name} it may not read", async () => {
@@ -810,7 +914,7 @@ ${checks.join("\n")}
           access.read.where ?? {},
         )}", async () => {
     const fitting = insert${model.name}(${signedIn ? "stranger.id" : "null"}, ${JSON.stringify(where)});
-    const hidden = insert${model.name}(${signedIn ? "stranger.id" : "null"}, ${JSON.stringify({ ...where, [field]: other })});
+    const hidden = insert${model.name}(${oneEach(model) ? `signedIn(${JSON.stringify(auth.defaultRole)}).id` : signedIn ? "stranger.id" : "null"}, ${JSON.stringify({ ...where, [field]: other })});
     expect(await reads(${data}, null, fitting.id)).toBe(true);
     expect(await reads(${data}, null, hidden.id)).toBe(false);
     expect((await ${data}.list(null)).map((r) => r.id)).not.toContain(hidden.id);${
@@ -1267,7 +1371,7 @@ ${cases.join("\n")}
       );
       if (!child || !back || !creatorOwned(child)) continue;
       const parentAccess = modelAccess(model, auth);
-      const childAccess = modelAccess(child, auth);
+      const childAccess = readWith(child);
       const role = roles.find((r) => {
         if (r === null) return false;
         const parent = expected(parentAccess, r);
@@ -1308,15 +1412,64 @@ ${cases.join("\n")}
     const allowed = actionAccess(action, auth, ir.models);
     const run = `run${pascal(action.name)}`;
     // A record the condition fits (a list of values fits with its first one), and one it does not.
+    // What it wants of a reference is given by `held`: a person or a record, never the word.
+    const wants = Object.entries(action.when ?? {}).flatMap(([name, wanted]) => {
+      const f = model.fields.find((x) => x.name === name);
+      return f?.type.kind === "relation" ? [{ f, model: f.type.model, wanted }] : [];
+    });
     const fits = Object.fromEntries(
-      Object.entries(action.when ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]),
+      Object.entries(action.when ?? {})
+        .filter(([k]) => !wants.some(({ f }) => f.name === k))
+        .map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]),
     );
     const readable = access.read.where
       ? Object.fromEntries(
           Object.entries(access.read.where).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]),
         )
       : {};
-    const values = JSON.stringify({ ...readable, ...fits });
+    // What the condition wants of whose record it is, which each test decides by the owner.
+    const ofOwner = wants.find(({ f }) => f.name === model.ownedBy && !creatorOwned(model))?.wanted;
+    // A record it fits may not be one that is shown to all: only who reads every one reads it then.
+    const hidden = Object.entries(access.read.where ?? {}).some(
+      ([k, v]) => k in fits && ![v].flat().includes(fits[k] as string),
+    );
+    const readsOthers = (role: string | null) => {
+      const { read } = readWith(model);
+      return hidden
+        ? role !== null && read.roles.includes(role)
+        : expected(readWith(model), role).readOthers;
+    };
+    /** Whether a record of the runner's own, or of someone else, can fit it. */
+    const fitsOwn = ofOwner === undefined || ofOwner === "any" || ofOwner === "ME()";
+    const fitsOthers = ofOwner !== "ME()";
+    /** The values of a record of `owner` that it fits, for a run by `runner` (code for their ids). */
+    const held = (owner: string, runner: string, more: Record<string, unknown> = {}) => {
+      const plain = { ...readable, ...fits, ...more };
+      const given = wants
+        // Whose record it is, the owner says: nobody's is one of someone else's without them.
+        .filter(
+          ({ f }) =>
+            ofOwner === undefined ||
+            f.name !== model.ownedBy ||
+            (ofOwner === "none" && owner !== "viewer.id"),
+        )
+        .map(({ f, model: target, wanted }) => {
+          const value =
+            wanted === "none"
+              ? "null"
+              : wanted === "ME()"
+                ? runner
+                : target === USER_MODEL
+                  ? "stranger.id"
+                  : `insert${target}(${owner}).id`;
+          return `${JSON.stringify(dataKey(f))}: ${value}`;
+        });
+      if (!given.length) return JSON.stringify(plain);
+      const entries = Object.entries(plain).map(
+        ([k, v]) => `${JSON.stringify(k)}: ${JSON.stringify(v)}`,
+      );
+      return `{ ${[...entries, ...given].join(", ")} }`;
+    };
     // A merge (intents.md §3): two of the viewer's own records, merged by whoever its rule lets.
     // A split needs records of a list to pick: its rule is core's, its run the app's flows.
     if (action.split) continue;
@@ -1349,8 +1502,8 @@ ${cases.join("\n")}
       singletonMergeChecks ||=
         compound && roles.some((role) => role !== null && allowed.roles.includes(role));
       const extra = otherKeys(model, access.read.where);
-      const pairOf = (owner: string) =>
-        `    const one = insert${model.name}(${owner}, ${values});\n    const two = ${compound ? "tryInsert" : "insert"}${model.name}(${owner}, ${values}${extra});\n`;
+      const pairOf = (owner: string, runner = owner) =>
+        `    const one = insert${model.name}(${owner}, ${held(owner, runner)});\n    const two = ${compound ? "tryInsert" : "insert"}${model.name}(${owner}, ${held(owner, runner)}${extra});\n`;
       describes.push(`describe(${JSON.stringify(`the ${action.name} action`)}, () => {
 ${roles
   .map((role) => {
@@ -1363,7 +1516,7 @@ ${roles
       : "";
     return `  test(${JSON.stringify(role === null ? "a visitor who has not signed in" : role)}, async () => {
     const viewer = ${role === null ? "null" : `signedIn(${JSON.stringify(role)})`};
-${pairOf(role === null ? (signedIn ? "stranger.id" : "null") : "viewer.id")}${oneRow}    expect(await can(() => ${run}(viewer, [one.id, two.id], ${choices}))).toBe(${mayMerge && mayMake(role)});
+${role === null ? pairOf(signedIn ? "stranger.id" : "null", "null") : pairOf("viewer.id")}${oneRow}    expect(await can(() => ${run}(viewer, [one.id, two.id], ${choices}))).toBe(${mayMerge && mayMake(role)});
   });`;
   })
   .join("\n\n")}
@@ -1376,6 +1529,12 @@ ${pairOf(role === null ? (signedIn ? "stranger.id" : "null") : "viewer.id")}${on
         const { type } = fieldSpec;
         const target = modelNamed(ir, on);
         const give = (value: string) => `${JSON.stringify(key)}: ${value}`;
+        // A copy takes the same room or person's time: a week on, where that is free.
+        const again =
+          action.copy && target === model && model.occupies?.starts === fieldSpec.name
+            ? testStart(model, ir, true)
+            : undefined;
+        if (again) return give(`instantOf(${JSON.stringify(again)}, app.timeZone)`);
         if (type.kind === "choice") return give(`${testValue(fieldSpec, target, ir)} as const`);
         if (type.kind !== "relation" || type.model === USER_MODEL)
           return give(testValue(fieldSpec, target, ir, "stranger.id"));
@@ -1423,7 +1582,7 @@ ${pairOf(role === null ? (signedIn ? "stranger.id" : "null") : "viewer.id")}${on
     const tests = roles.map((role) => {
       const { asked, counter } = askedFor(role);
       const viewer = role === null ? "null" : `signedIn(${JSON.stringify(role)})`;
-      const can = expected(access, role);
+      const can = expected(readWith(model), role);
       const listed = role !== null && allowed.roles.includes(role);
       // A role whose block writes `actions: none` is left out of `among`: not even as owner.
       const asOwner =
@@ -1431,20 +1590,35 @@ ${pairOf(role === null ? (signedIn ? "stranger.id" : "null") : "viewer.id")}${on
         allowed.owner &&
         (!allowed.among || allowed.among.includes(role)) &&
         mayAdd(role);
-      const othersOk = can.readOthers && listed && mayMake(role);
-      const ownOk = can.readOwn && (listed || asOwner) && mayMake(role);
+      // Who may run it on a record the condition cannot fit is told so, before what it makes is asked.
+      const told = {
+        others: !fitsOthers && readsOthers(role) && listed,
+        own:
+          !fitsOwn &&
+          can.readOwn &&
+          (listed || (role !== null && allowed.owner && (allowed.among?.includes(role) ?? true))),
+      };
+      const othersOk = fitsOthers && readsOthers(role) && listed && mayMake(role);
+      const ownOk = fitsOwn && can.readOwn && (listed || asOwner) && mayMake(role);
+      const runs = (record: "others" | "own") =>
+        told[record]
+          ? `await ${run}(viewer, ${record}.id${asked}).catch((error: Error) => error.message)`
+          : `await can(() => ${run}(viewer, ${record}.id${asked}))`;
+      const gives = (record: "others" | "own", ok: boolean) =>
+        told[record] ? '"This cannot be done now."' : ok;
+      const runner = role === null ? "null" : "viewer.id";
       return `  test(${JSON.stringify(role === null ? "a visitor who has not signed in" : role)}, async () => {
     const viewer = ${viewer};
-${counter}    const others = insert${model.name}(${signedIn ? "stranger.id" : "null"}, ${values});
+${counter}    const others = insert${model.name}(${signedIn ? "stranger.id" : "null"}, ${heldValues(model, held(signedIn ? "stranger.id" : "null", runner))});
 ${othersOk ? "" : before("others")}${
   role !== null
-    ? `    const own = insert${model.name}(viewer.id, ${values});
+    ? `    const own = insert${model.name}(viewer.id, ${held("viewer.id", runner)});
 ${ownOk ? "" : before("own")}`
     : ""
 }    expect({
-      others: await can(() => ${run}(viewer, others.id${asked})),
-      own: ${role !== null ? `await can(() => ${run}(viewer, own.id${asked}))` : "false"},
-    }).toEqual({ others: ${othersOk}, own: ${ownOk} });
+      others: ${runs("others")},
+      own: ${role !== null ? runs("own") : "false"},
+    }).toEqual({ others: ${gives("others", othersOk)}, own: ${gives("own", ownOk)} });
 ${othersOk ? "" : unchanged("others")}${role !== null && !ownOk ? unchanged("own") : ""}  });`;
     });
     const [field, wanted] = Object.entries(action.when ?? {})[0] ?? [];
@@ -1465,31 +1639,42 @@ ${othersOk ? "" : unchanged("others")}${role !== null && !ownOk ? unchanged("own
         role !== null &&
         allowed.roles.includes(role) &&
         !access.write.roles.includes(role) &&
-        expected(access, role).readOthers,
+        (hidden ? readsOthers(role) : expected(access, role).readOthers),
     );
     const ownerColumn =
       model.ownedBy && model.ownerKind === "user" ? `${model.ownedBy}Id` : undefined;
-    if (signedIn && nonWriter && ownerColumn && !action.add?.length && !action.copy) {
+    if (signedIn && nonWriter && ownerColumn && !action.add?.length && !action.copy && fitsOthers) {
       const { asked, counter } = askedFor(nonWriter);
       tests.push(`  test("run by ${nonWriter}, the record stays its owner's", async () => {
 ${counter}    const viewer = signedIn(${JSON.stringify(nonWriter)});
-    const record = insert${model.name}(stranger.id, ${values});
+    const record = insert${model.name}(stranger.id, ${held("stranger.id", "viewer.id")});
     expect(await can(() => ${run}(viewer, record.id${asked}))).toBe(true);
-    expect(db.select({ owner: ${table}.${ownerColumn} }).from(${table}).where(eq(${table}.id, record.id)).get()?.owner).toBe(stranger.id);
+    expect(db.select({ owner: ${table}.${ownerColumn} }).from(${table}).where(eq(${table}.id, record.id)).get()?.owner).toBe(${ofOwner === "none" ? "null" : "stranger.id"});
   });`);
     }
     const { asked, counter } = askedFor(runner ?? null);
-    if (field !== undefined && other !== undefined && runner)
+    // A record it fits but for that field is the runner's own, or a stranger's where they run it on
+    // those; where neither is, there is none to try.
+    const reads = Boolean(runner && readsOthers(runner));
+    const owner = fitsOwn ? "viewer.id" : reads ? "stranger.id" : undefined;
+    if (field !== undefined && other !== undefined && runner && owner)
       tests.push(`  test("refused on a record where ${field} is not ${Array.isArray(wanted) ? wanted.join(" or ") : String(wanted)}", async () => {
 ${counter}    const viewer = signedIn(${JSON.stringify(runner)});
-    const record = insert${model.name}(viewer.id, ${JSON.stringify({ ...readable, ...fits, [field]: other })});
+    const record = insert${model.name}(${owner}, ${held(owner, "viewer.id", { [field]: other })});
     await expect(${run}(viewer, record.id${asked})).rejects.toThrow("This cannot be done now.");
   });`);
     // Over chosen records (actions.md §9): the ones it fits change, the others are skipped,
     // and a visitor's run changes nothing.
-    if (field !== undefined && other !== undefined && runner && !action.copy) {
+    // Who may have one record only runs it over other people's, one each.
+    const each = oneEach(model) && signedIn;
+    const whose = !each
+      ? owner
+      : reads && fitsOthers
+        ? `signedIn(${JSON.stringify(auth.defaultRole)}).id`
+        : undefined;
+    if (field !== undefined && other !== undefined && runner && whose && !action.copy) {
       overMany.add(action.name);
-      const strangers = signedIn && !expected(access, runner).readOthers;
+      const strangers = signedIn && !reads;
       // A visitor's own values where they differ, a file's receipt for one.
       const none = askedFor(null);
       const visitor =
@@ -1498,10 +1683,10 @@ ${counter}    const viewer = signedIn(${JSON.stringify(runner)});
           : askedFor(null, "askAsVisitor");
       tests.push(`  test("over chosen records, only those it fits and may run on change", async () => {
 ${counter}${visitor.counter}    const viewer = signedIn(${JSON.stringify(runner)});
-    const fitting = insert${model.name}(viewer.id, ${values});
-    const notFitting = insert${model.name}(viewer.id, ${JSON.stringify({ ...readable, ...fits, [field]: other })});
-${strangers ? `    const others = insert${model.name}(stranger.id, ${values});\n` : ""}${before("notFitting")}    expect(await ${run}Many(viewer, [fitting.id, fitting.id, notFitting.id${strangers ? ", others.id" : ""}]${asked})).toEqual({ changed: 1, skipped: ${strangers ? 2 : 1} });
-${unchanged("notFitting")}    const again = insert${model.name}(viewer.id, ${values});
+    const fitting = insert${model.name}(${whose}, ${held(whose, "viewer.id")});
+    const notFitting = insert${model.name}(${whose}, ${held(whose, "viewer.id", { [field]: other })});
+${strangers ? `    const others = insert${model.name}(stranger.id, ${held("stranger.id", "viewer.id")});\n` : ""}${before("notFitting")}    expect(await ${run}Many(viewer, [fitting.id, fitting.id, notFitting.id${strangers ? ", others.id" : ""}]${asked})).toEqual({ changed: 1, skipped: ${strangers ? 2 : 1} });
+${unchanged("notFitting")}    const again = insert${model.name}(${whose}, ${held(whose, "viewer.id")});
 ${before("again")}    await ${run}Many(null, [again.id]${visitor.asked}).catch(() => undefined);
 ${unchanged("again")}  });`);
     }
@@ -1530,6 +1715,10 @@ ${tests.join("\n\n")}
   ].sort();
   if (audited) {
     const { model, role } = audited;
+    // The test's record has a name where its values give one.
+    const title = model.fields.find((f) => f.name === titleField(model));
+    const named =
+      !title || title.formula || title.required || title.unique || requiredOnTest(model, title);
     const data = `${camel(model.name)}Data`;
     const values = `${camel(model.name)}Values`;
     describes.push(`describe("the audit log", () => {
@@ -1548,9 +1737,9 @@ ${tests.join("\n\n")}
       ["changed", viewer.id, viewer.role],
       [${JSON.stringify(model.trash ? "trashed" : "deleted")}, viewer.id, viewer.role],
     ]);
-    // Only the line that deleted it keeps the record's name (its title by then); no field's
+    // Only the line that deleted it keeps the record's name (its title by then${named ? "" : ", none here"}); no field's
     // value is stored.
-    expect(lines.map((l) => Boolean(l.title))).toEqual([false, false, true]);
+    expect(lines.map((l) => Boolean(l.title))).toEqual([false, false, ${Boolean(named)}]);
     expect(JSON.stringify(lines[1]?.fields ?? [])).not.toContain(":");
 
     // Forget in the log: administrators only; it blanks the deleted record's name and is logged by id.
@@ -1594,6 +1783,12 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
       .join("");
     const viewer = creator === null || !signedIn ? "null" : `signedIn(${JSON.stringify(creator)})`;
     const id = viewer === "null" ? "null" : "viewer.id";
+    // Who books but does not change everyone's: a time that has passed is not theirs to take.
+    const { create, write } = modelAccess(m, auth);
+    const books = write.public
+      ? undefined
+      : roles.find((r) => r !== null && create.roles.includes(r) && !write.roles.includes(r));
+    const away = modelNamed(ir, resource).schedule?.away;
     describes.push(`describe("${m.name} takes its ${o.resource}'s time", () => {
   test("the same time twice is refused", async () => {
     const viewer = ${viewer};
@@ -1607,7 +1802,27 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
     expect(() => ${camel(m.name)}Data.restore(signedIn("admin"), [trashed.id])).toThrow(/^not-free:/);`
         : ""
     }
-  });
+  });${
+    books
+      ? `
+  test("a time that has passed is refused to who books it", async () => {
+    const viewer = signedIn(${JSON.stringify(books)});
+    await expect(${camel(m.name)}Data.create(viewer, { ...${camel(m.name)}Values(viewer.id), ${o.resource}Id: insert${resource}(viewer.id).id${holds}, ${o.starts}: new Date(Date.now() - 86_400_000) })).rejects.toThrow("time-passed");
+  });`
+      : ""
+  }${
+    away
+      ? `
+  test("a time away over it counts it", async () => {
+    const viewer = ${viewer};
+    const ${o.resource}Id = insert${resource}(${id}).id;
+    const { ${o.starts} } = await ${camel(m.name)}Data.create(viewer, { ...${camel(m.name)}Values(${id}), ${o.resource}Id${holds} });
+    const hours = (n: number) => new Date(${o.starts}.getTime() + n * 3_600_000);
+    expect(${camel(m.name)}Data.bookedUnder(viewer, ${o.resource}Id, hours(-1), hours(1))).toBe(1);
+    expect(${camel(m.name)}Data.bookedUnder(viewer, ${o.resource}Id, hours(1), hours(2))).toBe(0);
+  });`
+      : ""
+  }
 });`);
   }
   // A booking closed to its owner (appointments.md §10): by the clock, to the millisecond.

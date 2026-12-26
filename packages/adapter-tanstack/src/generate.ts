@@ -74,13 +74,14 @@ import {
   paymentRoutes,
   paymentsFunctions,
   paymentsServerModule,
+  paymentTextModule,
 } from "./payments.js";
 import { pushModule, SERVICE_WORKER, smsModule } from "./push.js";
 import { reviewed, reviewRolesModule, reviewServerModule } from "./review.js";
 import { schemaModule, seedModule, tableClash } from "./schema.js";
 import {
   dataKey,
-  dropUnused,
+  dropUnusedImports,
   type GenContext,
   type GeneratedFile,
   type GenerateOptions,
@@ -254,15 +255,7 @@ export function generateApp(spec: SpecIR, given: GenerateOptions): GeneratedFile
   // and keeps what its body names, so the app's type-check stays clean.
   for (const file of files)
     if (file.zone === "generated" && /\.tsx?$/.test(file.path))
-      file.content = dropUnused(file.content, [
-        "personOf",
-        "addressOf",
-        "addressOwner",
-        "fits",
-        "AccessDenied",
-        "and",
-        "inArray",
-      ]);
+      file.content = dropUnusedImports(file.content);
   if (content?.languages?.length) translatedApp(files, ctx);
   if (hasOutbox(ir)) outboxStart(files);
   if (files.some((f) => f.path === "src/lib/auth.ts")) personTime(files);
@@ -723,6 +716,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
               "src/generated/payments.server.ts",
               paymentsServerModule(ir, options.paymentProvider ?? "fake"),
             ),
+            generated("src/generated/payments.text.server.ts", paymentTextModule(ir, t)),
             generated(
               "src/generated/payments.ts",
               paymentsFunctions(ir, t, payEntries(ir, options.content).length > 0),

@@ -161,6 +161,25 @@ export function lostValues(wanted: Condition[string], choices: string[]): string
   return (Array.isArray(wanted) ? wanted : [wanted]).filter((v) => !choices.includes(v));
 }
 
+/** What a condition wants of a choice field, as a list. */
+export const wantedValues = (wanted: Condition[string] | undefined): string[] =>
+  Array.isArray(wanted) ? wanted : typeof wanted === "string" ? [wanted] : [];
+
+/**
+ * The values of `values` a condition did not fit and would fit by following a renamed value: the
+ * records of the value it names and theirs hold the same one afterwards.
+ */
+export function foldedWith(
+  wanted: Condition[string],
+  renamed: Record<string, string> = {},
+  values: string[],
+): string[] {
+  const named = wantedValues(wanted);
+  return values.filter(
+    (v) => !named.includes(v) && named.some((w) => renamed[w] && renamed[w] === (renamed[v] ?? v)),
+  );
+}
+
 /**
  * Follows a choice field's renamed values in a condition stored at `path` (its "where" and the
  * field), and returns what it wants now. A value whose records were left empty ("" in `renamed`)
@@ -194,3 +213,13 @@ export function conditionText(where: Condition): string {
     .map(([k, v]) => `${k} is ${said(v)}`)
     .join(" and ");
 }
+
+/** The word "none", or an empty mapping, for a part that is taken away. */
+export const isNone = (v: unknown) =>
+  v === "none" ||
+  (Array.isArray(v) && v.length === 1 && v[0] === "none") ||
+  (typeof v === "object" &&
+    v !== null &&
+    !Array.isArray(v) &&
+    (!Object.keys(v).length ||
+      (Object.keys(v).length === 1 && "none" in v && !(v as Record<string, unknown>).none)));

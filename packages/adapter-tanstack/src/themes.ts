@@ -7,6 +7,7 @@ import {
   hexOf,
   hexToRgb,
   pageLookUx,
+  paperWashStrength,
   primaryText,
   resolveLook,
   rgbToOklch,
@@ -456,6 +457,7 @@ ${block(look.tokens.light, "  ")}
 ${block(askColors(look.tokens.light, false), "  ")}
   --primary-text: ${primaryText(look.tokens.light)};
   --wash-strength: ${brandWashStrength(look.tokens.light, "light")};
+  --paper-strength: ${paperWashStrength(look.tokens.light)};
   --picture-filter: ${pictureFilter(theme, look.tokens.light.primary)};
   --radius: ${theme.radius};
   --font-body: ${fontStack(font)};
@@ -498,6 +500,7 @@ ${block(look.tokens.dark, "  ")}
 ${block(askColors(look.tokens.dark, true), "  ")}
   --primary-text: ${primaryText(look.tokens.dark)};
   --wash-strength: ${brandWashStrength(look.tokens.dark, "dark")};
+  --paper-strength: ${paperWashStrength(look.tokens.dark)};
   --picture-filter: ${pictureFilter(theme, look.tokens.dark.primary)};
 ${HOVER.dark}
 }`,

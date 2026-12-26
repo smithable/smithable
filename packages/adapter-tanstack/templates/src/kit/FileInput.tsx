@@ -80,6 +80,7 @@ export function FileInput({
   set: _set,
   working,
   timeZone: _timeZone,
+  "aria-describedby": describedBy,
   ...aria
 }: FieldControlProps & {
   model: string;
@@ -115,6 +116,12 @@ export function FileInput({
       ? `/files/${model}/${record}/${field}`
       : undefined;
   const href = address && versioned(address, current);
+  // What a person reaches is the button: it is the field's control, named by its words and the label.
+  const button = {
+    id,
+    "aria-labelledby": `${id} ${id}-label`,
+    "aria-describedby": describedBy,
+  };
   return (
     <div className="space-y-2" {...aria}>
       {current && address && player?.(current, address)}
@@ -122,6 +129,7 @@ export function FileInput({
         <div className="flex flex-wrap items-center gap-3">
           <Shown value={current} href={href} />
           <Button
+            {...button}
             type="button"
             variant="outline"
             disabled={busy}
@@ -129,12 +137,20 @@ export function FileInput({
           >
             {w.replace}
           </Button>
-          <Button type="button" variant="ghost" disabled={busy} onClick={() => onChange("")}>
+          <Button
+            id={`${id}-remove`}
+            type="button"
+            variant="ghost"
+            aria-labelledby={`${id}-remove ${id}-label`}
+            disabled={busy}
+            onClick={() => onChange("")}
+          >
             <X aria-hidden className="size-4" /> {w.remove}
           </Button>
         </div>
       ) : (
         <Button
+          {...button}
           type="button"
           variant="outline"
           disabled={busy}
@@ -145,9 +161,9 @@ export function FileInput({
       )}
       <input
         ref={fileInput}
-        id={id}
         name={name}
         type="file"
+        aria-hidden
         disabled={busy}
         accept={accept}
         className="sr-only"
@@ -187,6 +203,7 @@ export function FilesInput({
   set: _set,
   working,
   timeZone: _timeZone,
+  "aria-describedby": describedBy,
   ...aria
 }: FieldControlProps & { model: string; field: string; max: number }) {
   const files = parseList(value);
@@ -240,8 +257,16 @@ export function FilesInput({
     if (taken) next.splice(to, 0, taken);
     set(next);
   };
+  // The field's control is the button that adds, named by its words and the label; with no room for
+  // more there is none, and the list is the field.
+  const full = files.length >= max;
+  const named = {
+    id,
+    "aria-labelledby": full ? `${id}-label` : `${id} ${id}-label`,
+    "aria-describedby": describedBy,
+  };
   return (
-    <div className="space-y-2" {...aria}>
+    <div className="space-y-2" {...aria} {...(full && { role: "group", ...named })}>
       {files.length > 0 && (
         <ul className="space-y-1">
           {files.map((f, i) => {
@@ -292,8 +317,9 @@ export function FilesInput({
           })}
         </ul>
       )}
-      {files.length < max && (
+      {!full && (
         <Button
+          {...named}
           type="button"
           variant="outline"
           disabled={busy}
@@ -304,9 +330,9 @@ export function FilesInput({
       )}
       <input
         ref={fileInput}
-        id={id}
         name={name}
         type="file"
+        aria-hidden
         disabled={busy}
         multiple
         accept={ACCEPT}

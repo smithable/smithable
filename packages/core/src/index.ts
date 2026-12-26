@@ -2,9 +2,13 @@ export type { Allowed, ModelAllowed } from "./access.js";
 export {
   actionAccess,
   adminOnly,
+  formForVisitors,
   importOffer,
   modelAccess,
+  ownedThrough,
   pageAccess,
+  readAccess,
+  readingRoles,
   reviewRoles,
   roleMay,
   uniquePerOwner,
@@ -213,6 +217,7 @@ export {
   isUpload,
   mergeAsked,
   mergedFields,
+  notCopied,
   PAYMENT_MOVES,
   PAYMENT_STATUSES,
   PICTURES_MAX,
@@ -479,6 +484,7 @@ export {
   hardToRead,
   lowContrast,
   oppositeMode,
+  paperWashStrength,
   parseTheme,
   primaryText,
   SHADOWS,
@@ -507,6 +513,7 @@ export {
 } from "./theme-style.js";
 export { type ThreadBindings, threadBindings } from "./thread.js";
 export { type GroupEdge, looseReferrers, type Referrer, trashGroup } from "./trash-group.js";
+export { signInsGoneText } from "./undo-words.js";
 export { writeUniqueScopes } from "./unique-scopes.js";
 export type {
   Band,
@@ -591,10 +598,6 @@ export {
   deepen,
   newVisitorWarnings,
   noKeptRule,
-  operationsHash,
-  type PlanBase,
-  planBase,
-  planMoved,
   setCheck,
   testsCheck,
   unverified,

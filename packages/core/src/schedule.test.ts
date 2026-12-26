@@ -99,6 +99,19 @@ test("what a schedule names is checked", () => {
   ).toEqual(["error invalid-schedule"]);
 });
 
+test("a length the app fills in needs a default, since the form cannot say it", () => {
+  const own = (minutes: string, startsAt = "datetime!") =>
+    problems(
+      spec(SCHEDULE, "occupies: { resource: barber, starts: startsAt, duration: minutes }")
+        .replace("startsAt: datetime!", `startsAt: ${startsAt}`)
+        .replace("      status:", `      minutes: ${minutes}\n      status:`),
+    ).map((d) => `${d.severity} ${d.code}`);
+  expect(own("{ type: int!, default: 120, by: app }")).toEqual([]);
+  expect(own("int! = 120")).toEqual([]);
+  expect(own("int!")).toEqual([]);
+  expect(own("{ type: int, by: app }")).toEqual(["error invalid-occupies"]);
+});
+
 test("what an occupies names is checked, and its Cancel's value", () => {
   const occupies = (rest: string) =>
     `occupies: { resource: barber, starts: startsAt, duration: service.minutes${rest} }`;

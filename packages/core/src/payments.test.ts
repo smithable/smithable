@@ -170,11 +170,23 @@ test("the reader's rules", () => {
   );
   // The description's placeholders: fields the record page could show, one reference away.
   expect(messages(swap("{customer.name}", "{customer.cardNumber}"))).toContainEqual(
-    expect.stringContaining("looks like a card number"),
+    expect.stringContaining("looks like a payment card's number"),
   );
   expect(messages(swap("{customer.name}", "{lines}"))).toContainEqual(
     expect.stringContaining("lists other records"),
   );
+  // Of another record, only what names it: whoever pays has no role in the app.
+  const known = "Customer\n      seller: User\n      status: placed";
+  const about = (said: string) =>
+    messages(swap("{customer.name}", said).replace("Customer\n      status: placed", known), [
+      "admin",
+    ]);
+  for (const fine of ["{customer}", "{customer.name}", "{seller}", "{seller.name}"])
+    expect(about(fine)).toEqual([]);
+  for (const told of ["{customer.email}", "{seller.email}"])
+    expect(about(told)).toContainEqual(
+      expect.stringMatching(/would tell whoever pays what .* only its name\. Write \{/),
+    );
   expect(messages(swap("{customer.name}", "{link}"))).toContainEqual(
     expect.stringContaining("means nothing on the provider's page"),
   );
@@ -478,4 +490,37 @@ test("a payment follows a renamed field and refuses the removal of one it uses",
     to: "price",
   });
   expect(renamedLine.ok && renamedLine.files.spec).toContain("total: SUM(lines.price)");
+});
+
+test("the only entry of a section, added and removed, gives the file back byte for byte", () => {
+  const bare = `smithable: 0.1
+app: { name: Shop, currency: EUR }
+
+models:
+  Order:
+    fields: { number: string, email: email, total: money, sent: bool }
+
+pages:
+  orders: { crud: Order }
+`;
+  const run = (text: string, name: string, args: Record<string, unknown>) => {
+    const done = applyOperation({ spec: text }, name, args as never);
+    if (!done.ok) throw new Error(done.message);
+    return done.files.spec;
+  };
+  const payment = { name: "orderPayment" };
+  const added = run(bare, "addPayment", {
+    ...payment,
+    on: "Order",
+    amount: "total",
+    when: { sent: true },
+  });
+  expect(added).toContain("orderPayment");
+  expect(run(added, "removePayment", payment)).toBe(bare);
+  // Between two other sections, as a file written by hand has them.
+  const between = (section: string) => bare.replace("\npages:\n", `\n${section}\npages:\n`);
+  const paid = "payments:\n  orderPayment: { on: Order, amount: total, when: { sent: true } }\n";
+  expect(run(between(paid), "removePayment", payment)).toBe(bare);
+  const told = "outgoing:\n  orderMade: { when: Order created, to: mail, recipient: email }\n";
+  expect(run(between(told), "removeOutgoing", { outgoing: "orderMade" })).toBe(bare);
 });

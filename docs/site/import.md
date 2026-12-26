@@ -23,16 +23,18 @@ Before anything goes in, the panel shows every problem, by line and column, and 
 
 ## Take it back
 
-For a day, **Undo the import** takes the records back, in the panel and on the line the import left on the app's activity page. On a kind of record with a trash, they go to the trash. On one without, the records nobody has changed since are deleted, and the panel names the ones that were kept. An import is undone once.
+For a day, **Undo the import** takes the records back, in the panel and on the line the import left on the app's activity page. On a kind of record with a trash, they go to the trash. On one without, the records nobody has changed since are deleted, and the panel names the ones that were kept. An import is undone once. Undo takes back records, not what was sent about them: a mail or a call the import set off stays sent, and one still waiting in the outbox goes all the same.
 
 ## From the command line, and from other programs
 
 On your own machine, the same file goes into the app's own data with
 
 ```sh
-smithable import Order orders.csv --dry-run   # what would go in, and every problem
-smithable import Order orders.csv
+smithable import Order data/orders.csv --dry-run   # what would go in, and every problem
+smithable import Order data/orders.csv
 ```
+
+Put the file in the project's `data` folder, as here, or anywhere outside the project. `data` is where the app keeps its own database, and it is never part of the project's history; a file among the project's own files would be, so it is refused there.
 
 It checks the file the same way but adds every record or none: one refused row and nothing goes in, with every problem listed. There, a date must be written `2026-11-04`, and a calculated field's column is taken out of the file first.
 

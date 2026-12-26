@@ -369,7 +369,6 @@ pages:
       available: available
       quantity: quantity
       hours: { tue-fri: "09:00-17:00", sat: "10:00-15:00" }
-      lead: 30
   kits:
     crud: RepairKit
     search: [name, description]

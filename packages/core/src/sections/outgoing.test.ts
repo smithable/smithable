@@ -528,3 +528,29 @@ test("a model's word takes the article English needs", () => {
     "When a booking is added: tells status feed.",
   ]);
 });
+
+test("a recipient that is a field and a role is the field, and a note says so", () => {
+  const entry = "  made:\n    when: Booking created\n    to: mail\n    recipient: contact\n";
+  const notes = (roles?: string[]) => {
+    const r = validateSpec(
+      { path: "smithable.yml", text: `${SPEC}outgoing:\n${entry}` },
+      roles ? { roles } : {},
+    );
+    expect(r.ir?.outgoing[0]?.recipient).toEqual({
+      kind: "field",
+      path: ["contact"],
+      via: "email",
+    });
+    return r.diagnostics.filter((d) => d.code === "recipient-field-not-role");
+  };
+  expect(notes(["admin", "contact"])).toMatchObject([
+    {
+      severity: "note",
+      message:
+        'Outgoing "made" goes to the contact of the Booking, not to everyone with the role contact: a field goes before a role of the same name.',
+      line: `${SPEC}outgoing:\n${entry}`.split("\n").findIndex((l) => l.includes("recipient:")) + 1,
+    },
+  ]);
+  expect(notes(["admin"])).toEqual([]);
+  expect(notes()).toEqual([]);
+});

@@ -6,7 +6,20 @@ type Hours = Record<string, [number, number][]>;
 const kit = (await import(path)) as {
   openAt(hours: Hours, now: Date, timeZone?: string): boolean;
   nextOpening(hours: Hours, now: Date, timeZone?: string): Date | undefined;
-  wantedTimes(hours: Hours, now: Date, timeZone?: string, lead?: number): Date[];
+  earliestWanted(
+    hours: Hours | undefined,
+    now: Date,
+    zone?: string,
+    lead?: number,
+  ): Date | undefined;
+  wantedRefusal(
+    field: string,
+    at: Date,
+    hours: Hours | undefined,
+    now: Date,
+    zone?: string,
+    lead?: number,
+  ): string | undefined;
 };
 
 const ZONE = "Europe/Helsinki";
@@ -21,8 +34,10 @@ const hours: Hours = {
 const open = (moment: string, of = hours) => kit.openAt(of, new Date(moment), ZONE);
 const next = (moment: string, of = hours) =>
   kit.nextOpening(of, new Date(moment), ZONE)?.toISOString();
-const wanted = (moment: string, of: Hours, lead?: number) =>
-  kit.wantedTimes(of, new Date(moment), ZONE, lead).map((t) => t.toISOString().slice(11, 16));
+const earliest = (now: string, lead?: number, of: Hours | undefined = hours) =>
+  kit.earliestWanted(of, new Date(now), ZONE, lead)?.toISOString();
+const refused = (at: string, now: string, lead?: number, of: Hours | undefined = hours) =>
+  kit.wantedRefusal("wanted", new Date(at), of, new Date(now), ZONE, lead);
 
 test("open from the minute it opens to the minute before it closes", () => {
   expect(open("2026-10-12T07:59:59Z")).toBe(false);
@@ -48,21 +63,42 @@ test("the next opening is after now: later today, or up to a week from it", () =
   expect(next("2026-10-12T08:00:00Z", {})).toBeUndefined();
 });
 
-test("an order is wanted at a quarter hour, from the lead time to the close", () => {
-  // 11:05 to 11:30, asked at 11:00.
-  const short: Hours = { mon: [[665, 690]] };
-  expect(wanted("2026-10-12T08:00:00Z", short)).toEqual(["08:15", "08:30"]);
-  expect(wanted("2026-10-12T08:00:00Z", short, 15)).toEqual(["08:15", "08:30"]);
-  expect(wanted("2026-10-12T08:00:00Z", short, 16)).toEqual(["08:30"]);
-  expect(wanted("2026-10-12T08:30:00Z", short)).toEqual(["08:30"]);
-  expect(wanted("2026-10-12T08:31:00Z", short)).toEqual([]);
-  expect(wanted("2026-10-13T08:00:00Z", short)).toEqual([]);
-  // The spans still open: the last quarter of the first, and the second whole.
-  const two: Hours = {
-    mon: [
-      [660, 690],
-      [720, 735],
-    ],
-  };
-  expect(wanted("2026-10-12T08:20:00Z", two)).toEqual(["08:30", "09:00", "09:15"]);
+test("the earliest wanted time is the lead from now, or when the hours next open after it", () => {
+  // Asked at 11:01, 20 minutes ahead: 11:25, on a five-minute step.
+  expect(earliest("2026-10-12T08:01:00Z", 20)).toBe("2026-10-12T08:25:00.000Z");
+  // 13:50 and 20 minutes is in the gap: the evening's opening. The close itself can be wanted.
+  expect(earliest("2026-10-12T10:50:00Z", 20)).toBe("2026-10-12T14:00:00.000Z");
+  expect(earliest("2026-10-12T10:40:00Z", 20)).toBe("2026-10-12T11:00:00.000Z");
+  expect(earliest("2026-10-12T19:00:00Z", 90)).toBe("2026-10-19T08:00:00.000Z");
+  // Always open: the lead alone. Never open: no time.
+  expect(kit.earliestWanted(undefined, new Date("2026-10-12T01:00:00Z"), ZONE, 20)).toEqual(
+    new Date("2026-10-12T01:20:00Z"),
+  );
+  expect(earliest("2026-10-12T08:00:00Z", 0, {})).toBeUndefined();
+});
+
+test("a wanted time past, too soon or outside the hours is refused, and one within them is not", () => {
+  const now = "2026-10-12T08:01:00Z";
+  const early = "too-early:wanted:2026-10-12T08:25:00.000Z";
+  expect(refused("2026-10-11T09:00:00Z", now, 20)).toBe(early);
+  expect(refused("2026-10-12T08:20:00Z", now, 20)).toBe(early);
+  expect(refused("2026-10-12T08:21:00Z", now, 20)).toBeUndefined();
+  expect(refused("2026-10-12T11:00:00Z", now, 20)).toBeUndefined();
+  expect(refused("2026-10-12T11:01:00Z", now, 20)).toBe("outside-hours:wanted");
+  expect(refused("2026-10-13T09:00:00Z", now, 20)).toBe("outside-hours:wanted");
+  expect(refused("2026-10-19T09:00:00Z", now, 20)).toBeUndefined();
+  // Without hours the lead still holds, and any later time will do.
+  expect(kit.wantedRefusal("wanted", new Date(now), undefined, new Date(now), ZONE, 20)).toBe(
+    "too-early:wanted:2026-10-12T08:25:00.000Z",
+  );
+  expect(
+    kit.wantedRefusal(
+      "wanted",
+      new Date("2026-10-13T01:00:00Z"),
+      undefined,
+      new Date(now),
+      ZONE,
+      20,
+    ),
+  ).toBeUndefined();
 });

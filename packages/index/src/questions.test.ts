@@ -108,3 +108,31 @@ test("where a model or a field is used, and what a deletion does", () => {
     "An order can be deleted; nothing else refers to it.",
   );
 });
+
+test("who can see what belongs to a record: whoever reads the record", () => {
+  const spec = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: House }
+models:
+  Fault: { fields: { title: string!, resident: User }, ownedBy: resident }
+  Remark: { fields: { body: text!, fault: Fault! }, ownedBy: fault }
+`,
+  }).ir as SpecIR;
+  const rules = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: `smithableAuth: 0.1
+signIn: { providers: [email] }
+defaultAccess: private
+roles: { admin: all, board: { read: [Fault] }, resident: { create: all } }
+defaultRole: resident
+`,
+    },
+    spec,
+  ).auth as AuthIR;
+  const answer = (q: string) => answerQuestion(spec, q, rules)?.text;
+  expect(answer("who can see remarks?")).toMatch(/board/i);
+  expect(answer("who can delete remarks?")).not.toMatch(/board/i);
+  expect(answer("are remarks public?")).toMatch(/board/i);
+});

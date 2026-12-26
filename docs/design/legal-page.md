@@ -28,7 +28,7 @@ pages:
 |---|---|
 | Who runs it | the content file's `operator` (name, address, email, country), or its `business` (name, address, email) when the page names no operator; the app's purpose from `app.description` |
 | Your account | the auth file: sign-in providers (a code by mail, Google), invited-only; what an account holds (name, address, role) and the session cookie |
-| Information in records | every model with an email or phone field or a field referring to a user: the model's label, the fields' labels, who may read them (visitors, signed-in people, or the roles), from the access rules |
+| Information in records | every model with an email or phone field or a field referring to a user: the model's label, the labels of every field it holds (lists and worked-out fields left out), who may read them (visitors, signed-in people, or the roles), from the access rules; a record owned through another is read by whoever may read that one ([support-portal-path.md](support-portal-path.md) §2) |
 | Uploads | whether any model has pictures or documents |
 | Cookies | one session cookie when there is sign-in, none otherwise; the analytics setting: a cookie-free counter is named, Google Analytics with the consent bar |
 | Mail | sign-in and invitations; each crud page's `contact`: that what is written there is mailed, with the sender's name and address, to the record's own person, and the model a copy is kept as; the `outgoing` entries' models, and that a custom action mails when its input names no record; for an app with any of these, the mail service from the running app's settings (`SMTP_URL` or `SMTP_HOST`, the server's name alone, and only when it is a known public service's: another name may be private to its network) |

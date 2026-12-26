@@ -13,7 +13,9 @@ import crmAuth from "../../../../examples/crm/smithable.auth.yml?raw";
 import crmSpec from "../../../../examples/crm/smithable.yml?raw";
 import supportAuth from "../../../../examples/support/smithable.auth.yml?raw";
 import supportSpec from "../../../../examples/support/smithable.yml?raw";
+import { operationFor } from "./spec-form";
 import {
+  actionsKeyQuestion,
   actionsQuestion,
   type GrantEdit,
   granted,
@@ -321,7 +323,7 @@ const support = (...grants: { what: string; names: string[] }[]) => {
     const { own, granted } = roleActions(ir, auth, role);
     return { own: own.map((a) => a.name), granted: granted.map((a) => a.name) };
   };
-  return { ir, auth, runs };
+  return { files: result.files, ir, auth, runs };
 };
 const OWN =
   "On any records of their own they may also run: assign to me, assign to, start work, close and reopen (support cases).";
@@ -374,6 +376,60 @@ test("a change of the actions grant that takes or gives back more than was ticke
   // The same kind of grant before and after changes only what was ticked.
   expect(actionsQuestion(some.ir, some.auth, "customer", ["all"], custom)).toBeUndefined();
   expect(actionsQuestion(none.ir, none.auth, "customer", ["none"], custom)).toBeUndefined();
+});
+
+test("the settings form writes a role's actions as it shows them, and asks where that changes more (T5767)", () => {
+  const file = "smithable.auth.yml";
+  const path = ["roles", "customer", "actions"];
+  const { ir, files } = support({ what: "actions", names: ["shareCase"] });
+  /** The access file after the form has written the key, and what it asks before. */
+  const write = (auth: string, value: unknown) => {
+    const [op, args] = operationFor(file, path, value) ?? [
+      "editSpec",
+      { file, path, value: value ?? null },
+    ];
+    const done = applyOperations({ ...files, auth }, [{ op, args }]);
+    if (!done.ok) throw new Error(done.message);
+    const text = done.files.auth as string;
+    const role = validateAuth({ path: file, text }, ir).auth?.roles.find(
+      (r) => r.name === "customer",
+    );
+    return { text, role, asked: actionsKeyQuestion(ir, auth, path, value) };
+  };
+  const named = files.auth ?? "";
+  expect(write(named, ["shareCase"]).text).toBe(named);
+  // The last one taken away: no key, so what they run on their own records stays, unasked.
+  const cleared = write(named, undefined);
+  expect(cleared.role?.actionsNone).toBeUndefined();
+  expect(cleared.role?.grants).not.toHaveProperty("actions");
+  expect(cleared.asked).toBeUndefined();
+  expect(cleared.text).not.toMatch(/actions: *(none|\[)/);
+  // None is its own choice, asked first, and so is leaving it.
+  const none = write(named, "none");
+  expect(none.role?.actionsNone).toBe(true);
+  expect(none.asked).toContain("Customers will run no action at all");
+  for (const next of [undefined, ["shareCase"], "all"]) {
+    const back = write(none.text, next);
+    expect(back.role?.actionsNone).toBeUndefined();
+    expect(back.asked).toContain("Customers run no action today");
+  }
+  expect(actionsKeyQuestion(ir, named, ["roles", "customer", "pages"], undefined)).toBeUndefined();
+  // Asked also where the role runs nothing yet, and not where none is what the file says.
+  const bare = validateSpec({
+    path: "smithable.yml",
+    text: "smithable: 0.1\napp: { name: Notes }\nmodels: { Note: { fields: { title: string! } } }\npages: { notes: { crud: Note } }\n",
+  }).ir as SpecIR;
+  const roles = (grants: string) =>
+    `smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\nroles:\n  admin: all\n  customer: { ${grants} }\n`;
+  expect(actionsKeyQuestion(bare, roles("pages: all"), path, "none")).toBe(
+    "Customers run no action today. With none they will run no action added later either, not on their own records. Undo puts it back.",
+  );
+  expect(
+    actionsKeyQuestion(bare, roles("pages: all, actions: none"), path, "none"),
+  ).toBeUndefined();
+  expect(
+    actionsKeyQuestion(bare, roles("pages: all, actions: none"), path, undefined),
+  ).toBeUndefined();
 });
 
 test("the question is about the grant as it is when the tick's turn comes; refused, nothing is written (T3527)", async () => {

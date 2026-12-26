@@ -130,6 +130,61 @@ test("hours: days and ranges, lists of spans, and what is not one", () => {
   ]);
 });
 
+const pattern = (text: string) =>
+  read(text).ir?.pages.find((p) => p.id === "menu")?.pattern as PatternOf<"order">;
+
+test("the wanted time is the one asked for, named when there are two, and free without hours or lead", () => {
+  expect(pattern(KIOSK)).toMatchObject({ wanted: "wanted", group: "section" });
+  const two = KIOSK.replace("      wanted: datetime\n", "$&      ends: datetime\n").replace(
+    "phone, wanted, note]",
+    "phone, wanted, ends, note]",
+  );
+  const warned = (text: string) =>
+    read(text)
+      .diagnostics.filter((d) => d.severity === "warning")
+      .map((d) => d.code);
+  expect(warned(KIOSK)).toEqual([]);
+  expect(warned(two)).toEqual(["order-wanted-unclear"]);
+  expect(pattern(two).wanted).toBeUndefined();
+  const named = two.replace("      lead: 20\n", "$&      wanted: ends\n");
+  expect([...errors(named), ...warned(named)]).toEqual([]);
+  expect(pattern(named).wanted).toBe("ends");
+  expect(read(named.replace("wanted: ends\n", "wanted: note\n")).diagnostics).toContainEqual(
+    expect.objectContaining({ severity: "error", hint: "It can be wanted, ends." }),
+  );
+  const free = KIOSK.replace(/ {6}(hours|lead): .*\n/g, "");
+  expect(pattern(free).wanted).toBeUndefined();
+  expect(warned(KIOSK.replace("phone, wanted, note]", "phone, note]"))).toEqual([
+    "order-lead-unused",
+  ]);
+});
+
+test("the records stand under a choice field, named or none, and setOrder sets both keys", () => {
+  const two = KIOSK.replace("      available: bool = true\n", "$&      size: small | large\n");
+  expect(pattern(two).group).toBe("section");
+  const set = (args: object) => {
+    const made = applyOperation({ spec: two }, "setOrder", { page: "menu", ...args });
+    if (!made.ok) throw new Error(made.message);
+    return made.files.spec;
+  };
+  expect(pattern(set({ group: "size" })).group).toBe("size");
+  expect(pattern(set({ group: "none", wanted: "none" }))).not.toHaveProperty("group");
+  expect(pattern(set({ group: "none", wanted: "none" }))).not.toHaveProperty("wanted");
+  expect(errors(two.replace("      lead: 20\n", "$&      group: name\n")).join()).toContain(
+    '"group" of',
+  );
+});
+
+test("an order page has no order of its own to set, and the refusal says where it is set", () => {
+  const set = applyOperation({ spec: KIOSK, ux: "smithableUx: 0.1\n" }, "setSort", {
+    page: "menu",
+    field: "name",
+  });
+  expect(set.ok).toBe(false);
+  expect(JSON.stringify(set)).not.toContain("undefined");
+  expect(JSON.stringify(set)).toContain("Sort the list page of Dish instead.");
+});
+
 test("setOrder keeps both spans of a day given twice", () => {
   for (const hours of [
     "thu 11:00-20:00, fri 11:00-14:00, fri 17:00-22:00",

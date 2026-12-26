@@ -154,7 +154,22 @@
     --wash-from: 1;
     --wash-to: 0;
   }
+  /* Paper: the page's own background under the page's own text, as strong as that text needs on a
+     white or a black picture (--paper-strength, core's paperWashStrength, in the theme's css). */
+  [data-wash="paper"] {
+    --wash-color: var(--background);
+    --wash-from: var(--paper-strength, 1);
+    --wash-to: 0;
+  }
   @media (width >= 64rem) {
+    /* The picture's foot fades into the page too: no edge between them. */
+    [data-wash="paper"]::after {
+      content: "";
+      position: absolute;
+      inset: auto 0 0;
+      height: 10rem;
+      background: linear-gradient(to top, var(--background), transparent);
+    }
     [data-wash="dark"] {
       --wash-to: 0.04;
     }
@@ -489,7 +504,7 @@
     text-transform: var(--heading-case, none);
     letter-spacing: var(--wordmark-tracking, -0.02em);
   }
-  [data-kit="model-table"] td {
+  [data-kit="model-table"] tbody :is(th, td) {
     font-variant-numeric: var(--table-numbers, normal);
   }
   [data-kit="model-table"] tbody tr {

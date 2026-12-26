@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { parse, parseDocument } from "yaml";
 import { validateContent } from "./content.js";
 import type { SpecIR } from "./ir.js";
@@ -92,6 +92,38 @@ test("a sample naming a field or model that is gone warns and is left out, never
   });
   expect(stale.diagnostics.map((d) => d.severity)).toEqual(["warning", "warning"]);
   expect(stale.samples.Instructor).toEqual([{ name: "Emma" }]);
+});
+
+test("a phone number YAML reads as a number is said, with the quotes it needs", () => {
+  const phones = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Library }
+models:
+  Reader: { fields: { name: string!, phone: phone } }
+pages:
+  readers: { crud: Reader }
+`,
+  }).ir as SpecIR;
+  const read = (phone: string) =>
+    validateSamples(
+      [{ path: "samples/Reader.yml", text: `- name: Ann\n  phone: ${phone}\n` }],
+      phones,
+    );
+  const bare = read("+46701234501");
+  expect(bare.samples.Reader).toEqual([{ name: "Ann", phone: "46701234501" }]);
+  expect(bare.diagnostics).toEqual([
+    expect.objectContaining({
+      severity: "warning",
+      code: "phone-as-number",
+      hint: 'Put it in quotes: phone: "+46701234501".',
+    }),
+  ]);
+  const quoted = read('"+46701234501"');
+  expect(quoted.samples.Reader).toEqual([{ name: "Ann", phone: "+46701234501" }]);
+  expect(quoted.diagnostics).toEqual([]);
+  // Spaces or dashes make it a text already.
+  expect(read("+46 70 123 45 01").diagnostics).toEqual([]);
 });
 
 test("mistakes are reported where they are: model, field, kind, required, reference", () => {
@@ -493,6 +525,23 @@ pages:
     "Record 2 of Appointment takes the time of record 1: one barber cannot be in both (with 10 minutes between).",
     "Record 3 of Appointment takes the time of record 1: one barber cannot be in both (with 10 minutes between).",
   ]);
+  // The night a clock changes, one answer whatever zone the machine is in.
+  const night = (first: string, second: string) =>
+    said(
+      [first, second]
+        .map((time) => `- { service: Cut, barber: Ana, startsAt: "2026-03-29 ${time}" }\n`)
+        .join(""),
+    ).length;
+  for (const zone of ["UTC", "Europe/Stockholm", "Europe/Mariehamn"]) {
+    vi.stubEnv("TZ", zone);
+    expect([
+      zone,
+      night("02:30", "03:30"),
+      night("03:30", "04:30"),
+      night("03:30", "04:20"),
+    ]).toEqual([zone, 0, 0, 1]);
+  }
+  vi.unstubAllEnvs();
   // A length read from the service's default (30), not past it.
   expect(
     said('- { service: Trim, barber: Ana, startsAt: "2026-12-01 09:00" }\n' + at("Ana", "09:40")),

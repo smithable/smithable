@@ -19,6 +19,10 @@ export const cancelNames = (model: ModelIR) => ({
   cancel: `cancelOwn${model.name}`,
 });
 
+/** The server function that says how many bookings lie in a time away, for its form to ask. */
+export const bookedName = (model: ModelIR) =>
+  `${model.name.charAt(0).toLowerCase()}${model.name.slice(1)}Booked`;
+
 /** The server function that answers the picker of a model that occupies someone's time. */
 export const timesName = (model: ModelIR) =>
   `${model.name.charAt(0).toLowerCase()}${model.name.slice(1)}Times`;

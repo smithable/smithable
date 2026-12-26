@@ -14,7 +14,6 @@ import {
   pluginImports,
   themeThumbnail,
   type Verification,
-  validateSpec,
   verificationBefore,
 } from "@smithable/core";
 import { aiDestinations, aiInEu, providersFor, speechProviders } from "./ask.js";
@@ -86,6 +85,7 @@ import {
   readTreeText,
   studioToken,
 } from "./secrets.js";
+import { specOf } from "./spec-of.js";
 import type { StudioContext } from "./studio-context.js";
 import {
   closeStudioServer,
@@ -265,6 +265,8 @@ export async function studio(
     io.err("The Studio app is not built: run `pnpm build` in the Smithable repository.\n");
     return 1;
   }
+  // Where the project is now, in full: a relative folder follows this process when it is moved.
+  const folder = resolve(dir);
   const previewPort = port + 1;
   // Before anything is started. The preview of a Studio that was just stopped may still be ending.
   const taken = options.host
@@ -610,10 +612,8 @@ export async function studio(
       ...(custom ? { custom } : {}),
     });
     if (result.ok) {
-      const ir = (text: string) =>
-        validateSpec({ path: "smithable.yml", text }, { plugins: files.plugins }).ir;
-      const before = ir(files.spec);
-      if (before && ir(result.files.spec))
+      const before = specOf(files);
+      if (before && specOf({ ...result.files, plugins: files.plugins }))
         countConsequences(dir, before, result.effects, v.consequences);
     }
     return { base, verification: v };
@@ -1063,6 +1063,21 @@ export async function studio(
       if (!url) return;
       const refused = refusal(req.headers, options.host, studioToken(), req.method, url.pathname);
       if (refused) return json({ ok: false, output: refused.message }, refused.status);
+      // The person moved the folder: said before anything reads the project or makes the old folder
+      // again. The page itself and its event stream still come. Not on a host, where nobody moves it.
+      if (
+        !options.host &&
+        (url.pathname === "/mcp" || url.pathname.startsWith("/api/")) &&
+        url.pathname !== "/api/events" &&
+        !existsSync(join(folder, "smithable.yml"))
+      )
+        return json(
+          {
+            ok: false,
+            output: `The project is no longer at ${folder}. Start Studio again where it is now.`,
+          },
+          409,
+        );
       const exchange = { req, res, url, json, body };
       // Someone is using Studio: running sample users keep going.
       if (req.method === "POST") people.touch();
@@ -1368,7 +1383,7 @@ export async function studio(
   const fault = await listening(server, port, options.host ?? "127.0.0.1");
   if (fault) {
     io.err(fault);
-    previewServer.close();
+    await previewServer.close();
     return 1;
   }
   if (options.host === "0.0.0.0") {
@@ -1431,8 +1446,16 @@ export async function studio(
         resolve();
       });
   });
-  previewServer.close();
+  // Asked to stop once more: nothing is waited for any longer.
+  const hurry = () => {
+    previewServer.hurry();
+    server.closeAllConnections();
+  };
+  for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, hurry);
+  const previewGone = previewServer.close();
   ctx.inkWash.clear();
   await closeStudioServer(server, clients);
+  await previewGone;
+  for (const signal of ["SIGINT", "SIGTERM"] as const) process.off(signal, hurry);
   return 0;
 }

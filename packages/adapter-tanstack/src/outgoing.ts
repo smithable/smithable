@@ -8,21 +8,20 @@ import {
   channelsOf,
   type FieldIR,
   humanize,
-  isUpload,
   kebab,
   type ModelIR,
+  notSendable,
   type OutgoingIR,
   pageModel,
   placeholdersOf,
   type RecipientIR,
   type SpecIR,
-  sensitiveKind,
   sha256Hex,
   titleField,
   USER_MODEL,
   type UxIR,
 } from "@smithable/core";
-import { apiFields, readCode } from "./api.js";
+import { readCode } from "./api.js";
 import { hasSignIn } from "./auth.js";
 import { wantedCode } from "./data/helpers.js";
 import { fieldUi, liveListWith, windowedLists } from "./data.js";
@@ -70,23 +69,9 @@ export function keepsContact(ir: SpecIR): boolean {
   });
 }
 
-/**
- * The fields a mail may list: nothing a picture or document field holds, nothing sensitive (what
- * looks like a card number, a password or an identity number stays in the app), and no lists of
- * other records.
- */
+/** The fields a mail may list and a call may carry: what core lets leave the app, not worked out. */
 export const sendable = (model: ModelIR): FieldIR[] =>
-  model.fields.filter(
-    (f) =>
-      !f.formula &&
-      !isUpload(f) &&
-      !sensitiveKind(f) &&
-      !(f.type.kind === "relation" && f.type.many),
-  );
-
-/** The fields a call's record may carry: as the API gives it, without what is worked out or sensitive. */
-const sentFields = (model: ModelIR): FieldIR[] =>
-  apiFields(model).filter((f) => !f.formula && !sensitiveKind(f));
+  model.fields.filter((f) => !f.formula && !notSendable(f));
 
 /** An entry on a record's happening, not a custom one. */
 type RecordOutgoing = OutgoingIR & { when: Exclude<OutgoingIR["when"], { custom: string }> };
@@ -240,7 +225,7 @@ export function toldAbout(ir: SpecIR, model: string): boolean {
  */
 export function entryMark(ir: SpecIR, o: RecordOutgoing): string {
   const { when } = o;
-  const sent = sentFields(modelNamed(ir, when.model));
+  const sent = sendable(modelNamed(ir, when.model));
   const shown = o.show === "none" ? [] : (o.show ?? sent.map((f) => f.name));
   const facts = {
     version: 1,
@@ -500,7 +485,7 @@ ${lines.join("\n")}
   const senders = modelsOf(calls).map(
     (model) => `  ${JSON.stringify(model.name)}: (row) => ({
     id: row.id,
-${sentFields(model)
+${sendable(model)
   .map((f) => `    ${f.name}: ${readCode(f)},`)
   .join("\n")}
     createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : row.createdAt,
@@ -758,7 +743,7 @@ ${viewModels.map((m) => `  ${JSON.stringify(m.name)}: ${documentReaderName(m)},`
 `
           : ""
       }
-/** The entries of smithable.yml's outgoing section, with their texts. */
+/** The entries of the spec's outgoing section, with their texts. */
 const ENTRIES: {
   name: string;
   model: string;
@@ -910,7 +895,7 @@ function shownValue(value: unknown): string {
   return value == null || value === "" ? "—" : typeof value === "object" ? JSON.stringify(value) : String(value);
 }
 
-/** The entries of smithable.yml's outgoing section that wait for a custom action. */
+/** The entries of the spec's outgoing section that wait for a custom action. */
 const AFTER: {
   name: string;
   action: string;

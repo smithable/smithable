@@ -13,6 +13,7 @@ import {
   type PageIR,
   pageAccess,
   pageModel,
+  readingRoles,
   type SpecIR,
 } from "@smithable/core";
 import {
@@ -48,6 +49,12 @@ export function looksLikeQuestion(request: string): boolean {
 
 const VERB_WORDS = { read: "see", create: "add", write: "change", delete: "delete" } as const;
 
+/** Who reads a model's records, those who read them with the record they belong to included. */
+const readRule = (model: ModelIR, ir: SpecIR, auth: AuthIR): Allowed => ({
+  ...modelAccess(model, auth).read,
+  roles: readingRoles(model, ir.models, auth),
+});
+
 /**
  * The answer to a question the spec can give, or undefined when a model should read it. The
  * question is matched on its wording; names resolve like the everyday changes' do.
@@ -79,7 +86,7 @@ export function answerQuestion(
     const model = modelFor(ir, m[2] as string);
     const page = !model ? pageFor(ir, m[2] as string) : undefined;
     if (verb && model) {
-      const rule = modelAccess(model, auth)[verb];
+      const rule = verb === "read" ? readRule(model, ir, auth) : modelAccess(model, auth)[verb];
       return {
         text: sentence(rule, `${VERB_WORDS[verb]} ${plural(model)}`),
         concepts: [`model:${model.name}`],
@@ -119,7 +126,7 @@ export function answerQuestion(
     const model = modelFor(ir, m[1] as string);
     const page = !model ? pageFor(ir, m[1] as string) : undefined;
     if (model) {
-      const rule = modelAccess(model, auth).read;
+      const rule = readRule(model, ir, auth);
       const create = modelAccess(model, auth).create.public;
       return {
         text: rule.public

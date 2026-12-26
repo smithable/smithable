@@ -35,6 +35,7 @@ export {
   closedToVisitors,
   creatorOwned,
   guard,
+  mineCondition,
   ownCondition,
   ownerArg,
   ownerExpr,
@@ -81,6 +82,8 @@ export interface GenerateOptions {
   smithableVersion: string;
   /** Template inventory fingerprint supplied by the host; absent in older generated projects. */
   kitRevision?: string;
+  /** Fingerprint of the generator's own built code, supplied by the host like the kit's. */
+  generatorRevision?: string;
   /** Visible text from smithable.content.yml; anything missing is derived from names. */
   content?: ContentIR;
   auth: AuthIR;
@@ -365,6 +368,35 @@ export function dropUnused(text: string, names: string[]): string {
       .replace(new RegExp(`^import \\{ ${name} \\} from .*\\n`, "m"), "");
   }
   return out;
+}
+
+/**
+ * `text` without any named import its code never names: what a generated file imports for a part the
+ * spec may leave out. A property (`.max`), a key (`max:`) and the string "max" are not the import;
+ * anything else that spells it is taken for a use, so an import in doubt stays. Strings, patterns and
+ * comments go whole, read once from start to end, so none opens inside another: a label may hold
+ * a slash and a star. One that holds "${" may be part of a template string, and is read as code.
+ */
+export function dropUnusedImports(text: string): string {
+  const named = /^import (type )?\{([^}]*)\} from ("[^"\n]*");\n/gm;
+  const code = text
+    .replace(named, "")
+    .replace(
+      /"(?:[^"\\\n]|\\.)*"|(?<=[(,=:?+[]\s*)(?:'(?:[^'\\\n]|\\.)*'|\/(?![*/])(?:[^/\\\n[]|\\.|\[(?:[^\]\\\n]|\\.)*\])+\/)|(?:^|(?<=[;,{}()[\]]))[ \t]*\/\/.*|\/\*[\s\S]*?\*\//gm,
+      (skipped) => (skipped.includes("${") ? skipped : " "),
+    )
+    .replace(/(?<!\.)\.[A-Za-z_$][\w$]*/g, "")
+    .replace(/([{,]\s*)[\w$]+:/g, "$1");
+  const used = new Set(code.match(/[\w$]+/g));
+  return text.replace(named, (line, type: string | undefined, list: string, from: string) => {
+    const names = list
+      .split(",")
+      .map((n) => n.trim())
+      .filter(Boolean);
+    const kept = names.filter((n) => used.has(n.replace(/^type /, "").replace(/^.* as /, "")));
+    if (kept.length === names.length) return line;
+    return kept.length ? `import ${type ?? ""}{ ${kept.join(", ")} } from ${from};\n` : "";
+  });
 }
 
 /** Fields that refer to a user, e.g. an account manager. */
@@ -881,13 +913,9 @@ export function mergeActions(page: PageIR, ir: SpecIR): StandardActionIR[] {
  * A new record's numbers counting up (`sequence: true`, orders.md §4), as entries of its insert:
  * each from its counter through the kit's nextInSequence, in the change's transaction (`tx`), kept
  * ahead of the records' highest; one counter per owner where unique fields are per owner, `owner`
- * being the code of the record's owner. The module needs `max` (and `eq` and `isNull` per owner) from
- * drizzle-orm and nextInSequence from the kit when the list is not empty.
+ * being the code of the record's owner. The module needs sequenceDrizzle()'s names from drizzle-orm
+ * and nextInSequence from the kit when the list is not empty.
  */
-/** Whether a model counts a sequence per owner: its module then needs eq and isNull. */
-export const sequencePerOwner = (model: ModelIR, auth: AuthIR): boolean =>
-  model.fields.some((f) => f.sequence && uniqueScope(f.unique || true, model, auth) === "owner");
-
 export function sequenceEntries(
   model: ModelIR,
   auth: AuthIR,
@@ -908,6 +936,17 @@ export function sequenceEntries(
       const top = `tx.select({ n: max(${table}.${dataKey(f)}) }).from(${table})${perOwner ? `.where(((o) => (o == null ? isNull(${col}) : eq(${col}, o)))(${owner}))` : ""}.get()?.n ?? 0`;
       return `${dataKey(f)}: nextInSequence(tx, ${key}, ${top})`;
     });
+}
+
+/** What sequenceEntries()'s code for these models uses from drizzle-orm. */
+export function sequenceDrizzle(models: ModelIR[], auth: AuthIR): string[] {
+  const counted = models.flatMap((m) =>
+    m.fields.filter((f) => f.sequence).map((f) => uniqueScope(f.unique || true, m, auth)),
+  );
+  return [
+    ...(counted.length ? ["max"] : []),
+    ...(counted.includes("owner") ? ["eq", "isNull"] : []),
+  ];
 }
 
 /** A model's first stored field of one of these scalar kinds (a picture, a text), if any. */

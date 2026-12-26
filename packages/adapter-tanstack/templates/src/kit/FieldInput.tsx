@@ -2,7 +2,7 @@
 import { Button } from "#/components/ui/button";
 import { Checkbox, Input, NativeSelect, Textarea } from "#/components/ui/input";
 import { Combobox } from "./Combobox";
-import { readNumber } from "./format";
+import { fromInput, instantText, readNumber, toInput } from "./format";
 import type { FieldUi, Options } from "./model";
 import { w } from "./words";
 
@@ -53,6 +53,7 @@ export function FieldInput({
   timeZone,
   onChange,
 }: FieldInputProps) {
+  const skipped = field.kind === "datetime" ? skippedTime(field, value, timeZone) : undefined;
   const common = {
     id,
     name: field.name,
@@ -61,7 +62,11 @@ export function FieldInput({
     "aria-invalid": invalid || undefined,
     "aria-required": required || undefined,
     "aria-describedby":
-      [describedBy, field.kind === "money" && currency && `${id}-currency`]
+      [
+        describedBy,
+        field.kind === "money" && currency && `${id}-currency`,
+        skipped && `${id}-skipped`,
+      ]
         .filter(Boolean)
         .join(" ") || undefined,
   };
@@ -96,6 +101,12 @@ export function FieldInput({
     );
   }
   const text = typeof value === "string" ? value : "";
+  // A value the record holds that is no choice now (one renamed in the spec by hand) is shown as it
+  // is stored: a list without it would show its first choice as the record's.
+  const choices =
+    !text || field.choices?.some((c) => c.value === text)
+      ? field.choices
+      : [{ value: text, label: text }, ...(field.choices ?? [])];
   if (field.input) {
     const Control = field.input;
     return (
@@ -126,8 +137,10 @@ export function FieldInput({
           max={field.max}
           step={step}
           value={text === "" || Number.isNaN(readNumber(text)) ? field.min : readNumber(text)}
+          // With no value it stands at its lowest: said, as the dash beside it is seen.
+          aria-valuetext={text === "" ? w.orderEmpty : undefined}
           onChange={(e) => onChange(e.target.value)}
-          className="h-2 grow accent-primary"
+          className="h-6 grow accent-primary pointer-coarse:h-11"
         />
         <output htmlFor={id} className="min-w-12 text-right text-sm tabular-nums">
           {text === "" ? "—" : text}
@@ -183,22 +196,28 @@ export function FieldInput({
       </div>
     );
   }
-  if (field.control === "radio" && field.choices) {
+  if (field.control === "radio" && choices) {
     return (
       <Radios
         {...common}
         value={text}
-        choices={field.choices}
+        choices={choices}
         required={field.required}
         onChange={onChange}
       />
     );
   }
+  const offered = options?.[field.name] ?? [];
+  // A record chosen before may be one this person may not read: the field says it is set, not empty.
+  const records =
+    text && options?.[field.name] && !offered.some((o) => String(o.value) === text)
+      ? [{ value: text, label: w.setNotShown }, ...offered]
+      : offered;
   if ((field.kind === "relation" || field.kind === "user") && field.control === "select") {
     return (
       <NativeSelect {...common} value={text} onChange={(e) => onChange(e.target.value)}>
         {!field.required && <option value="">—</option>}
-        {(options?.[field.name] ?? []).map((option) => (
+        {records.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}
           </option>
@@ -211,7 +230,7 @@ export function FieldInput({
       <Combobox
         id={id}
         value={text}
-        options={options?.[field.name] ?? []}
+        options={records}
         required={field.required}
         invalid={invalid}
         aria-required={common["aria-required"]}
@@ -224,7 +243,7 @@ export function FieldInput({
     return (
       <NativeSelect {...common} value={text} onChange={(e) => onChange(e.target.value)}>
         {!field.required && <option value="">—</option>}
-        {field.choices?.map((choice) => (
+        {choices?.map((choice) => (
           <option key={choice.value} value={choice.value}>
             {choice.label}
           </option>
@@ -237,11 +256,21 @@ export function FieldInput({
     <Input
       {...common}
       type={inputTypes[field.kind] ?? "text"}
+      min={field.earliest && String(toInput(field, field.earliest, timeZone))}
       inputMode={numeric ? (field.kind === "int" ? "numeric" : "decimal") : undefined}
       value={text}
       onChange={(e) => onChange(e.target.value)}
     />
   );
+  if (skipped)
+    return (
+      <>
+        {input}
+        <p id={`${id}-skipped`} role="status" className="text-sm text-muted-foreground">
+          {w.timeSkipped(instantText(skipped, timeZone))}
+        </p>
+      </>
+    );
   // An amount says its currency, as lists and dashboards do; the app has one (app.currency).
   if (field.kind !== "money" || !currency) return input;
   return (
@@ -252,6 +281,14 @@ export function FieldInput({
       </span>
     </div>
   );
+}
+
+/** The time saved for one that does not exist, which the change to summer time skips. */
+function skippedTime(field: FieldUi, value: string | boolean, timeZone?: string) {
+  // Whole, not a year still being typed (0202).
+  if (typeof value !== "string" || !/^[12]\d{3}-\d\d-\d\dT\d\d:\d\d$/.test(value)) return undefined;
+  const taken = fromInput(field, value, timeZone) as Date;
+  return toInput(field, taken, timeZone) === value ? undefined : taken;
 }
 
 /** A choice as radio buttons: a small choice reads at a glance. */
