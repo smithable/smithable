@@ -50,6 +50,7 @@ import {
   toolbarAction,
 } from "./studio-form-checks.mjs";
 import { checkStudioGuideSpeech } from "./studio-guide-speech-checks.mjs";
+import { checkStudioIdea } from "./studio-idea-checks.mjs";
 import {
   checkCompactLook,
   checkSelectAndPages,
@@ -2792,6 +2793,16 @@ try {
         throw new Error("the ready prompts stay active while words are in the box");
       await prompts.getByText("Send or clear the box to use these.").waitFor();
       await page.getByLabel("Describe a change").fill("");
+    },
+  );
+  await step(
+    "Smith has an idea when asked: shown with nothing changed, added as one change, undone whole",
+    async () => {
+      await checkStudioIdea(page, base, {
+        topics: () => openSuggestedTopics(page),
+        undo: undoNewest,
+        patience: P,
+      });
     },
   );
   await step(

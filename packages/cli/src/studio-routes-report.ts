@@ -12,6 +12,7 @@ import {
 } from "./report.js";
 import { buildSmithReport, sendSmithReport, smithParts } from "./smith-report.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
+import { rememberIdeaIn } from "./studio-routes-ideas.js";
 
 /** A failure's report and the person's feedback: shown, then sent. True when one answered. */
 export async function reportRoutes(ctx: StudioContext, x: Exchange): Promise<boolean> {
@@ -86,10 +87,14 @@ export async function reportRoutes(ctx: StudioContext, x: Exchange): Promise<boo
       logs,
     );
     try {
-      return json({
-        ok: true,
-        ...(await sendFeedback(feedback, via === "mail" ? "mail" : "issue")),
-      });
+      const sent = await sendFeedback(feedback, via === "mail" ? "mail" : "issue");
+      // Smith's ideas rest a while after it: a complaint is not answered with a suggestion.
+      try {
+        rememberIdeaIn(dir, { did: "feedback" });
+      } catch {
+        // It was sent, whatever became of this.
+      }
+      return json({ ok: true, ...sent });
     } catch (error) {
       return json({ ok: false, message: (error as Error).message });
     }

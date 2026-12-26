@@ -11,6 +11,18 @@ export {
   searchWords,
   specLines,
 } from "./docs-search.js";
+export {
+  IDEA_PACE,
+  type IdeaEvent,
+  type IdeaMemory,
+  type IdeaMoment,
+  ideaDue,
+  ideaMemory,
+  quietMoment,
+  rememberIdea,
+  unaskedIdeas,
+} from "./idea-offers.js";
+export { IDEAS, type Idea, type IdeaChoice, type IdeaId, type IdeaStep, ideas } from "./ideas.js";
 export type { PhraseMatch, PhraseOperation, PhraseRefusal } from "./phrases.js";
 export { matchRequest, refusalOf } from "./phrases.js";
 export { brief, type Part, present, type WalkStop, walk } from "./present.js";

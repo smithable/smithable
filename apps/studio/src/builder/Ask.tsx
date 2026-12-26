@@ -18,6 +18,7 @@ import { useCloser } from "../closer";
 import { type ReportOf, ReportThis } from "../Feedback";
 import type { GuideChip, GuideLine } from "../GuideTour";
 import { lastLine } from "../history";
+import { asksForIdea } from "../ideas";
 import { usageReceipt } from "../receipt";
 import { plainFailure, plainRefusal } from "../refusal";
 import { afterEdit, type Heard } from "../speech/heard";
@@ -32,6 +33,7 @@ import { SpeechControls } from "../speech/SpeechControls";
 import { type Speech, speechOff } from "../speech/useSpeech";
 import type { StudioQuestion } from "../studio-questions";
 import { Button, cx } from "../ui";
+import type { Ideas } from "../useIdeas";
 import { AiNotice } from "./AiNotice";
 import { type AskDraft, keepAskDraft, readAskDraft } from "./ask-draft";
 import { askInOrder } from "./ask-order";
@@ -47,6 +49,7 @@ import { type Beta, BetaLines, InviteChip, useMinutesLeft } from "./Beta";
 import { CHIP, CHIP_MAIN, MINE, SMITHS } from "./chat-style";
 import type { DocsHit } from "./docs-search";
 import { useHistoryFlow } from "./HistoryFlow";
+import { IdeaLine } from "./Ideas";
 import {
   AssumptionLine,
   answerFirst,
@@ -138,6 +141,7 @@ export function Ask({
   onLook,
   trace,
   ready,
+  ideas,
   peopleRunning = false,
   onShowChanges,
   onFeedback,
@@ -237,6 +241,8 @@ export function Ask({
    * a way to each part, the advice notes with their fixes, where the app is published.
    */
   ready?: Ready;
+  /** Smith's ideas for the app, held by Studio so they outlive this panel's moves. */
+  ideas?: Ideas;
 }) {
   const scope = helpRequest !== undefined ? ("reference-help" as const) : undefined;
   // A request half written stays when the person looks elsewhere (another tab, a mode) and
@@ -772,6 +778,19 @@ export function Ask({
                       : docs || local
                         ? "pointing"
                         : "waiting";
+  // An idea never comes unasked while Smith answers, waits for one, or has something to say first.
+  if (ideas)
+    ideas.smithTaken.current =
+      !questionVisible ||
+      quiet ||
+      busy ||
+      history.busy ||
+      history.waiting ||
+      Boolean(
+        proposal || asking || optionalQuestion || request.trim() || waiting.length || asked,
+      ) ||
+      speech.listening ||
+      speech.call !== "idle";
   const box = useRef<HTMLTextAreaElement>(null);
   // Offered words wait until the box is shown, takes typing and no waiting request is due.
   const boxTakes = !making && !guiding && !asking && stage !== "overlay" && waiting.length === 0;
@@ -834,6 +853,8 @@ export function Ask({
     notTaken.current = undefined;
     clearTimeout(sendLater.current);
     speech.stopSpeaking();
+    ideas?.acted();
+    ideas?.clear();
     if (proposal?.kind === "question") {
       answerQuestion(request.trim());
       return;
@@ -858,6 +879,13 @@ export function Ask({
     if (said !== undefined && onFeedback) {
       setRequest("");
       onFeedback(said);
+      return;
+    }
+    if (!making && ideas && asksForIdea(request)) {
+      setRequest("");
+      setLocal(undefined);
+      setOutput("");
+      void ideas.ask();
       return;
     }
     if (!making && history.interrupt(request.trim())) {
@@ -1259,6 +1287,20 @@ export function Ask({
           <StudioQuestionCard question={optionalQuestion} stopSpeaking={speech.stopSpeaking} />
         )}
         {history.view}
+        {ideas?.view && !making && !quiet && (
+          <IdeaLine
+            view={ideas.view}
+            notes={ready?.notes ?? []}
+            disabled={holding || Boolean(proposal)}
+            onOpen={() => void ideas.open()}
+            onPass={() => void ideas.pass()}
+            onAdd={(answer) => {
+              onBeginChange?.();
+              void ideas.add(answer);
+            }}
+            onNotes={() => setLocal("next")}
+          />
+        )}
         {/* A ready prompt's answer comes last, where the thread is scrolled to (A 200). */}
         {ready && !making && local && <ReadyAnswer shown={local} ready={ready} />}
       </ChatLog>
@@ -1376,7 +1418,14 @@ export function Ask({
                 resting={!busy && Boolean(request.trim())}
                 leftOpen={leftOpen}
                 onReask={setReasked}
+                ideas={ideas !== undefined}
                 onPick={(prompt) => {
+                  ideas?.clear();
+                  if (prompt === "idea") {
+                    setLocal(undefined);
+                    void ideas?.ask();
+                    return;
+                  }
                   // The box gets the start of the request and the cursor after it.
                   if (prompt === "add") {
                     setRequest("Help me add ");
