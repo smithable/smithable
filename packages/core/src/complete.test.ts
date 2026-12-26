@@ -105,7 +105,15 @@ test("a value's fixed choices, and the app's own names where they fit", () => {
       "smithable.auth.yml",
     )?.suggestions.map((s) => s.label);
   };
-  expect(grant("pages: [‸")).toEqual(["all", "customers", "orders", "followUps", "team", "start", "privacy"]);
+  expect(grant("pages: [‸")).toEqual([
+    "all",
+    "customers",
+    "orders",
+    "followUps",
+    "team",
+    "start",
+    "privacy",
+  ]);
   expect(grant("write: [Cu‸")).toEqual(["Customer"]);
   expect(grant("actions: [‸")).toEqual(["all", "mergeCustomers", "scheduleFollowUps"]);
   expect(at(withLine("  customers:", "    mine: ‸")).labels).toEqual(["true", "false"]);
