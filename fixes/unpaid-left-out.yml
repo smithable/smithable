@@ -1,5 +1,5 @@
 id: unpaid-left-out
-title: A record that waits for its payment was counted in totals over a list, was among the receivers of a mail to a list, and stopped a document it was a line of.
+title: A record that waits for its payment was counted in totals over a list, was among the receivers of a mail to a list, stopped a document it was a line of, and lost a timer whose time came meanwhile.
 severity: fix
 exposure: none
 introduced: unknown
