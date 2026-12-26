@@ -560,7 +560,7 @@ test("an import cut off on the way: the panel says how far it came, and takes it
   const draw = () => render(ImportDialog, { ui: { pluralLabel: "People", fields: [] }, run, undo });
   const button = (text: string) =>
     childrenMatching(draw(), (e) => e.props.children === text && !!e.props.onClick)[0];
-  const press = (text: string) => (button(text)?.props.onClick as () => void)();
+  const press = (text: string) => (button(text)?.props.onClick as (() => void) | undefined)?.();
   const said = () => childrenMatching(draw(), (e) => e.props["data-kit"] === "import-stopped");
 
   const people = { name: "people.csv", text: async () => "Name\nAda\n" };
@@ -571,7 +571,9 @@ test("an import cut off on the way: the panel says how far it came, and takes it
 
   press("Import 5 records");
   await vi.waitFor(() => expect(said()).toHaveLength(1));
-  expect(said()[0]?.props.children).toContain("stopped after 3 of its 5 rows, with 3 records added");
+  expect(said()[0]?.props.children).toContain(
+    "stopped after 3 of its 5 rows, with 3 records added",
+  );
   press("Undo the import");
   await vi.waitFor(() => expect(said()).toHaveLength(0));
   expect(undo).toHaveBeenCalledWith(7);

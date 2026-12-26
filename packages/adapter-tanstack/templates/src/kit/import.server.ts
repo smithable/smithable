@@ -167,12 +167,7 @@ const undoneBy = (id: number) =>
     .get();
 
 /** The person's last import of a file of this name within the day that did not end, if not undone. */
-function stoppedImport(
-  viewer: Viewer,
-  model: string | undefined,
-  file: string,
-  mayUndo: boolean,
-) {
+function stoppedImport(viewer: Viewer, model: string | undefined, file: string, mayUndo: boolean) {
   if (!model) return undefined;
   const line = db
     .select({ id: auditLog.id, details: auditLog.details })
