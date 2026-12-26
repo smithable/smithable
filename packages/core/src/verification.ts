@@ -59,6 +59,8 @@ export interface Consequence {
   field?: string;
   /** The kept rule it is about (docs/design/keep-checking.md §6). */
   rule?: string;
+  /** It lets visitors read records they did not: the change asks before it is applied, like a loss. */
+  asks?: true;
 }
 
 export interface Changed {
@@ -572,7 +574,7 @@ const conditionKey = (where: Condition) =>
 
 /**
  * Which records of a kind visitors read, where they read some before and after (§4): the condition
- * changed, or it is the same and records were given a value it fits.
+ * changed, or it is the same and records were given a value it fits. What opens records asks.
  */
 function publicConsequences(
   before: { ir: SpecIR; auth?: AuthIR },
@@ -589,28 +591,48 @@ function publicConsequences(
     const was = modelAccess(m, old).read;
     const now = model && modelAccess(model, auth).read;
     if (!was.public || !now?.public) return [];
-    const says: string[] = [];
-    // Given another value, the records get their own back from the database's copy.
-    const given = now.where ? givenPublicValue(m.name, was.where, effects) : {};
-    if (was.where && !now.where)
-      says.push(
-        `Visitors can now read every ${name} record, not only where ${conditionText(was.where)}.`,
-      );
-    else if (now.where && !was.where)
-      says.push(
-        `Visitors can now read ${name} records only where ${conditionText(now.where)}, no longer every one.`,
-      );
-    else if (was.where && now.where && conditionKey(was.where) !== conditionKey(now.where))
-      says.push(
-        `Visitors now read ${name} records where ${conditionText(now.where)}, no longer where ${conditionText(was.where)}.`,
-      );
-    const line = (text: string, undo: Consequence["undo"]) =>
-      ({ about: "access", says: text, undo, model: name }) as const;
+    const line = (
+      says: string,
+      opens: boolean,
+      undo: Consequence["undo"] = "full",
+    ): Consequence => ({
+      about: "access",
+      says,
+      undo,
+      model: name,
+      ...(opens ? { asks: true } : {}),
+    });
+    if (!was.where)
+      return now.where
+        ? [
+            line(
+              `Visitors can now read ${name} records only where ${conditionText(now.where)}, no longer every one.`,
+              false,
+            ),
+          ]
+        : [];
+    if (!now.where)
+      return [
+        line(
+          `Visitors can now read every ${name} record, not only where ${conditionText(was.where)}.`,
+          true,
+        ),
+      ];
+    const { where, given } = followedPublic(m.name, was.where, effects);
     return [
-      ...says.map((text) => line(text, "full")),
+      ...(conditionKey(was.where) === conditionKey(now.where)
+        ? []
+        : [
+            line(
+              `Visitors now read ${name} records where ${conditionText(now.where)}, no longer where ${conditionText(was.where)}.`,
+              !within(now.where, where),
+            ),
+          ]),
+      // Given another value, the records get their own back from the database's copy.
       ...Object.entries(given).map(([field, values]) =>
         line(
           `Visitors can now read the ${name} records whose ${field} was ${values.join(" or ")}.`,
+          true,
           "data-snapshot",
         ),
       ),
@@ -618,12 +640,25 @@ function publicConsequences(
   });
 }
 
-/** By field, the values whose records a change gives a value the public condition `where` names. */
-function givenPublicValue(
+/** Whether every record that fits `now` fitted `was` too: it asks as much of each field, or more. */
+const within = (now: Condition, was: Condition) =>
+  Object.entries(was).every(([field, wanted]) => {
+    const asked = now[field];
+    if (typeof wanted === "boolean" || typeof asked === "boolean") return asked === wanted;
+    const values = wantedValues(asked);
+    return values.length > 0 && values.every((v) => wantedValues(wanted).includes(v));
+  });
+
+/**
+ * The public condition `where` in the names and values the records have after a change, and by
+ * field the values whose records the change gives a value it names.
+ */
+function followedPublic(
   model: string,
-  where: Condition = {},
+  where: Condition,
   effects: Effect[],
-): Record<string, string[]> {
+): { where: Condition; given: Record<string, string[]> } {
+  const followed: Condition = {};
   const out: Record<string, string[]> = {};
   for (const [key, wanted] of Object.entries(where)) {
     let [on, field, values] = [model, key, wantedValues(wanted)];
@@ -642,9 +677,10 @@ function givenPublicValue(
         values = next;
       }
     }
+    followed[field] = typeof wanted === "boolean" ? wanted : values;
     if (given.length) out[field] = given;
   }
-  return out;
+  return { where: followed, given: out };
 }
 
 /** The custom files that use what changes (§4), named by the host's index. */
