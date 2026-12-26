@@ -169,6 +169,8 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
     ]),
   );
   const [failure, setFailure] = useState<string>();
+  // The refusal itself, for a field's control that asks the server again (the free times).
+  const [refused, setRefused] = useState<unknown>();
   // A delete refused because other records point to the record: the facts, for the dialog.
   const [inUse, setInUse] = useState<InUse>();
   const [busy, setBusy] = useState(false);
@@ -356,6 +358,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
       await action();
       return true;
     } catch (error) {
+      setRefused(error);
       const facts = inUseFacts(error);
       if (facts) setInUse(facts);
       else setFailure(failureMessage(ui, error, app.timeZone));
@@ -414,6 +417,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
         set={(name, value) => setInputs((current) => ({ ...current, [name]: value }))}
         working={(on) => setWorking((count) => count + (on ? 1 : -1))}
         timeZone={app.timeZone}
+        refused={refused}
         onChange={(value) => change(field, value)}
       />
     );

@@ -26,6 +26,8 @@ interface FieldInputProps {
   set?: (name: string, value: string) => void;
   working?: (on: boolean) => void;
   timeZone?: string;
+  /** What the form's last save was refused with. */
+  refused?: unknown;
   onChange: (value: string | boolean) => void;
 }
 
@@ -51,6 +53,7 @@ export function FieldInput({
   set,
   working,
   timeZone,
+  refused,
   onChange,
 }: FieldInputProps) {
   const skipped = field.kind === "datetime" ? skippedTime(field, value, timeZone) : undefined;
@@ -118,6 +121,7 @@ export function FieldInput({
         set={set}
         working={working}
         timeZone={timeZone}
+        refused={refused}
         onChange={onChange}
       />
     );

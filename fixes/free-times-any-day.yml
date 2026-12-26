@@ -1,0 +1,8 @@
+id: free-times-any-day
+title: The picker of free times reached only 14 days ahead, showed another day than the time it was given once a length was chosen, and still offered a time just refused as taken.
+severity: fix
+exposure: none
+introduced: a24fc0daa
+affects:
+  kit: [src/kit/Slots.tsx]
+migration: none

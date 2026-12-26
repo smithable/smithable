@@ -1,7 +1,8 @@
 // Smithable app kit: an app in several languages (docs/design/languages.md §3): each public
 // page tells search engines of its other versions, and a switch goes to the same page in
-// another language; on a signed-in page it keeps the choice, with the person when signed in,
-// and shows the page again.
+// another language, its search and filters kept; on a signed-in page it keeps the choice, with
+// the person when signed in, and shows the page again.
+import { useRouterState } from "@tanstack/react-router";
 import { OFFERED } from "#/generated/languages";
 import { saveLanguage } from "#/generated/my-language";
 import { isPublic, LANGUAGE_COOKIE } from "./language";
@@ -35,6 +36,10 @@ export function LanguageSwitch({ path }: { path: string }) {
   const now = language();
   const others = [OFFERED.main, ...OFFERED.others].filter((code) => code !== now);
   const open = isPublic(path, OFFERED);
+  // The drawn page's search part ("?q=soup"): its search, filters and order go along.
+  const search = useRouterState({
+    select: ({ resolvedLocation, location }) => (resolvedLocation ?? location).searchStr,
+  });
   return (
     <nav aria-label={w.language} data-kit="languages" className="px-5 py-3 text-right text-sm">
       {others.map((code) => (
@@ -42,7 +47,7 @@ export function LanguageSwitch({ path }: { path: string }) {
           key={code}
           lang={code}
           hrefLang={code}
-          href={open ? inLanguage(code, path) : path}
+          href={(open ? inLanguage(code, path) : path) + search}
           onClick={(event) => {
             // A signed-in page keeps its address: the choice is the cookie's, and the person's
             // own (their other browsers and their mails), kept before the page is shown again.
@@ -51,7 +56,7 @@ export function LanguageSwitch({ path }: { path: string }) {
             event.preventDefault();
             void saveLanguage({ data: code })
               .catch(() => undefined)
-              .then(() => location.assign(path));
+              .then(() => location.assign(path + search));
           }}
           className="ml-4 underline-offset-4 hover:underline"
         >
