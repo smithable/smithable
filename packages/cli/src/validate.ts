@@ -35,6 +35,7 @@ import {
   readProject,
   recordPicture,
   recordSummary,
+  requiredPaths,
   resolveLook,
   SAMPLE_OWNER,
   type SamplesIR,
@@ -497,6 +498,16 @@ export function explainSpec(
   initials?: string,
 ): string {
   const lines: string[] = [];
+  const paths = requiredPaths(ir, auth);
+  if (paths.length) {
+    lines.push(
+      "Required fields on new records through list pages and their standard actions (excludes existing records, custom code and edits to generated files):",
+    );
+    for (const path of paths) {
+      const result = path.verdict === "unknown" ? "cannot tell" : path.verdict;
+      lines.push(`  ${path.model}.${path.field} — ${result}. ${path.reason}`);
+    }
+  }
   for (const fact of ux?.inherited?.used ?? [])
     lines.push(`${fact.path.join(".")}: ${fact.value} (theme ${fact.theme} default)`);
   for (const fact of ux?.inherited?.masked ?? [])

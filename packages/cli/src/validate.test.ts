@@ -407,3 +407,31 @@ test("validate --explain names the owner of a record only for the roles that run
   expect(await run(["validate", dir, "--explain"], desk)).toBe(0);
   expect(desk.stdout).toContain("close (on Ticket): run by admin, the record's owner (customer)\n");
 });
+
+test("validate explains a blocked action without rejecting the app", async () => {
+  const dir = tempDir("required-");
+  writeFileSync(
+    join(dir, "smithable.yml"),
+    `smithable: 0.1
+app: { name: Desk }
+models:
+  Ticket:
+    fields:
+      title: string!
+      stage: { type: draft | done, by: app, default: draft }
+      reason: { type: string, locked: true, required: { stage: done } }
+actions:
+  finish: { on: Ticket, when: { stage: draft }, set: { stage: done } }
+pages:
+  desk: { crud: Ticket, actions: [finish] }
+`,
+  );
+  writeFileSync(
+    join(dir, "smithable.auth.yml"),
+    "smithableAuth: 0.1\nsignIn: { providers: [email] }\n",
+  );
+  const io = captureIo();
+  expect(await run(["validate", dir, "--explain"], io)).toBe(0);
+  expect(io.stdout).toContain("Ticket.reason — blocked");
+  expect(io.stderr).toContain("finish → done");
+});
