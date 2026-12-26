@@ -21,6 +21,7 @@ import { customize } from "./customize.js";
 import { describe, TEST_ARGS } from "./inspect.js";
 import { type Io, keepStdoutForProtocol } from "./io.js";
 import { runOperation } from "./op.js";
+import { agentAnswer } from "./op-flags.js";
 import { loadPlugins } from "./plugins.js";
 import { restore } from "./restore.js";
 import { projectIndex } from "./rules.js";
@@ -34,6 +35,7 @@ const INSTRUCTIONS = `This is a Smithable app. What it does is described in smit
 
 - Change the app with the smithable_* operation tools, not by editing files. Each one checks the change, regenerates the code, migrates the database and makes a checkpoint that smithable_undo reverts.
 - An operation's result says what was verified. Its structured content is the change's verification: each check (spec, generate, migrate, data, surface, dependencies, typecheck, tests, browser, outside) is passed, failed, not-run, inconclusive or not-configured, with the reason. Only passed means it ran and found what it looked for: never treat a check that was not run as passed. A successful operation has validated the spec, regenerated the code, migrated the database and counted the stored values; those are deterministic checks, not a test of the app, and an operation is never an end-to-end test. The consequences say what the change does to records, access, custom code and anything outside the app. Do not read files or run commands to check what the result already says.
+- A change or an undo that would lose something is refused first: the refusal says what goes, and names a plan. Show the user what it says. Only when they agree, call it again with confirm: true and that plan. Without the plan, or when the app has changed since, it asks again.
 - To go deeper, call smithable_verify with depth "tests" (the app's type check and the tests that name what changed, on the current revision). Browser checks come from a sampleusers report: when the user hands one over, record it with smithable_verify's record.
 - Find what to change with smithable_context (give it the request) or smithable_inspect; you rarely need to open source files.
 - When no operation fits how a page should look or behave, call smithable_customize_page and edit the file it creates in src/custom/pages/. Custom actions already in the spec are implemented in src/custom/actions/. Never edit src/generated/, src/kit/ or the generated routes: they are overwritten, and a hand edit blocks every later operation.
@@ -57,6 +59,13 @@ interface Tool {
     result: { verification?: Verification },
   ): number | Promise<number>;
 }
+
+/** What binds an agent's yes to what the user was shown. */
+const AGREED_PLAN = {
+  type: "string",
+  description:
+    "The plan the user agreed to, as the first call named it: it counts only while the call still does what was shown.",
+};
 
 const noInput = { type: "object", properties: {}, additionalProperties: false };
 
@@ -109,17 +118,17 @@ function tools(dir: string): Tool[] {
           confirm: {
             type: "boolean",
             description:
-              "Only after the user agreed: confirms a change that loses data, when a first call said so.",
+              "Only after the user agreed, and with plan: confirms a change that loses data, when a first call said so.",
           },
+          plan: AGREED_PLAN,
         },
       },
-      run: async ({ confirm, ...args }, io, result) => {
+      run: async ({ confirm, plan, ...args }, io, result) => {
         if (refusedForSurface(dir, io)) return 1;
         // Looked up before the change: after a rename, custom code still uses the old name.
         const users = customUsers(dir, op.name, args);
         const code = await runOperation(dir, io, op.name, args, {
-          yes: confirm === true,
-          mcp: true,
+          ...agentAnswer(confirm, plan),
           from: "model",
           onResult: (r) => {
             if (r.verification) result.verification = r.verification;
@@ -269,12 +278,18 @@ function tools(dir: string): Tool[] {
           confirm: {
             type: "boolean",
             description:
-              "Only after the user agreed: confirms an undo that loses records or values, when a first call said so.",
+              "Only after the user agreed, and with plan: confirms an undo that loses records or values, when a first call said so.",
           },
+          plan: AGREED_PLAN,
         },
       },
-      run: ({ confirm }, io) =>
-        undoLatest(dir, io, { yes: confirm === true, mcp: true, refuses: refusedForOwn }),
+      run: ({ confirm, plan }, io) =>
+        undoLatest(dir, io, {
+          yes: confirm === true,
+          mcp: true,
+          ...(typeof plan === "string" ? { confirmation: plan } : {}),
+          refuses: refusedForOwn,
+        }),
     },
     {
       name: "smithable_apply_version",
