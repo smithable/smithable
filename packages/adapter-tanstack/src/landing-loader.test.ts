@@ -101,7 +101,7 @@ test("a records section whose line is the model's first text says it once, in ev
     text: `smithable: 0.1
 app: { name: Shop }
 models:
-  Service: { fields: { name: string!, summary: text, notes: text, price: decimal } }
+  Service: { fields: { name: string!, summary: text, notes: text, price: decimal, day: date } }
 pages:
   home: { route: /, landing: { services: { records: Service } } }
   services: { crud: Service }
@@ -126,7 +126,7 @@ pages:
         ir,
       ).ux,
     }).find((f) => f.path === "src/routes/index.tsx")?.content ?? "";
-  for (const layout of ["cards", "list", "ledger"]) {
+  for (const layout of ["cards", "list", "grid", "ledger", "week"]) {
     const once = route(`layout: ${layout}, line: summary`);
     expect(once).toContain("line: row.summary");
     expect(once).not.toContain("text: row.summary");
