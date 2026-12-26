@@ -25,7 +25,7 @@ import { runTools } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
 import { migrationsOf, sayTakenBack } from "./taken-back.js";
 import { captureIo } from "./test-io.js";
-import { undoChange, undoLatest } from "./undo.js";
+import { type StudioUndoWords, type UndoPreview, undoChange, undoLatest } from "./undo.js";
 import { specAt } from "./undo-forward.js";
 
 /** What a test does as soon as the journal lists a new migration. */
@@ -451,13 +451,30 @@ test("an undo gives the database what somebody else's migration added", async ()
 test("an undo with somebody else's migration after the change says which values go, and asks", async () => {
   const dir = await project();
   cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+  write(dir, {
+    "smithable.content.yml":
+      "smithableContent: 0.1\nmodels:\n  Dish:\n    pluralLabel: Menu items\n    fields:\n      allergens: { label: Allergy note }\n",
+  });
+  git(dir, ["add", "smithable.content.yml"]);
+  git(dir, ["commit", "-qm", "Name the app's fields"]);
   await change(dir, { name: "string!" }, removed);
   await pulled(dir, { place: "string", name: "string!" });
   const io = captureIo();
-  expect(await undoLatest(dir, io)).toBe(1);
+  let terminal: UndoPreview | undefined;
+  expect(await undoLatest(dir, io, { onPreview: (value) => (terminal = value) })).toBe(1);
   expect(io.stderr).toContain(
     "what the change removed comes back empty: the values of dishes.allergens (1 record).",
   );
+  const studio: StudioUndoWords = {};
+  let preview: UndoPreview | undefined;
+  expect(
+    await undoLatest(dir, captureIo(), { studio, onPreview: (value) => (preview = value) }),
+  ).toBe(1);
+  expect(preview?.confirmation).toBe(terminal?.confirmation);
+  expect(preview?.warning).toContain("Nothing has been undone yet.");
+  expect(preview?.warning).toContain("1 allergy note on menu items");
+  expect(preview?.warning).toContain("Choose Undo anyway");
+  expect(preview?.warning).not.toContain("dishes.allergens");
   const yes = captureIo();
   expect(await undoLatest(dir, yes, { yes: true }), yes.stderr).toBe(0);
   const rows = [{ id: 1, name: "Soup", allergens: null, place: null }];
@@ -852,7 +869,11 @@ test("an undo whose migration fails leaves the files, the history and the databa
   for (const copy of readdirSync(copies))
     sql(join(copies, copy), "UPDATE __drizzle_migrations SET hash = 'another'");
   const io = captureIo();
-  expect(await undoLatest(dir, io)).toBe(1);
+  const studio: StudioUndoWords = {};
+  expect(await undoLatest(dir, io, { studio })).toBe(1);
+  expect(studio.output).toBe(
+    "The change is still in place. Try Undo again. If the problem continues, report it.",
+  );
   expect(io.stderr).toContain("Nothing was undone.");
   expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(head);
   expect(git(dir, ["status", "--porcelain"]).out).toBe("");
@@ -880,7 +901,11 @@ test.each([
     // The file's old content is gone from the repository, as on a damaged disk.
     rmSync(join(dir, ".git/objects", blob.slice(0, 2), blob.slice(2)), { force: true });
     const io = captureIo();
-    expect(await undoLatest(dir, io, { yes: true })).toBe(1);
+    const studio: StudioUndoWords = {};
+    expect(await undoLatest(dir, io, { yes: true, studio })).toBe(1);
+    expect(studio.output).toBe(
+      "The change is still in place. Try Undo again. If the problem continues, report it.",
+    );
     expect(io.stderr).toContain("Git could not revert it (");
     expect(io.stderr).toContain(blob);
     expect(io.stderr).not.toContain("a later change");

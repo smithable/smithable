@@ -5,11 +5,13 @@ import { columnOf, emptyValue, plural } from "@smithable/adapter-tanstack";
 import {
   type Effect,
   type FieldIR,
+  humanize,
   isOwnColumn,
   namesAfter,
   type SpecIR,
   storageOf,
   typeKey,
+  validateContent,
   YamlEditor,
 } from "@smithable/core";
 import { conversionFills, conversions, misfits, saysMisfits } from "./convert-fields.js";
@@ -169,11 +171,14 @@ interface ChoiceValue {
 }
 
 /** The values that stay as the change left them, in words; undefined when there are none. */
-export function saysStay(stay: ChoiceValue[]): string | undefined {
+export function saysStay(
+  stay: ChoiceValue[],
+  name = (model: string, field: string) => `${model}.${field}`,
+): string | undefined {
   if (!stay.length) return undefined;
   const each = stay.map(
     ({ model, field, value, now }) =>
-      `${model}.${field} "${value}" (now ${now ? `"${now}"` : "empty"})`,
+      `${name(model, field)} "${value}" (now ${now ? `"${now}"` : "empty"})`,
   );
   return `Records that held these values before the change keep what it gave them: ${each.join(", ")}.`;
 }
@@ -286,12 +291,76 @@ export function heldBeyond(
   return { effects, asks };
 }
 
+export interface StudioUndoLoss {
+  label(table: string): string;
+  warning: string;
+}
+
+interface RemovedValues {
+  table: string;
+  column?: string;
+  count: number;
+}
+
+function studioUndoLoss(
+  dir: string,
+  before: string,
+  ir: SpecIR | undefined,
+  removed: RemovedValues[],
+  staying: ChoiceValue[],
+): StudioUndoLoss {
+  const text = showAt(dir, before, SPEC_FILES.content);
+  const content =
+    text && ir ? validateContent({ path: SPEC_FILES.content, text }, ir).content : undefined;
+  const models = new Map(ir?.models.map((m) => [columnOf(m.name, "id").table, m]));
+  const label = (table: string, count = 2) => {
+    const model = models.get(table);
+    if (!model) return count === 1 ? "record" : "records";
+    const words = content?.models[model.name];
+    const one = words?.label ?? humanize(model.name);
+    return (count === 1 ? one : (words?.pluralLabel ?? plural(one))).toLowerCase();
+  };
+  const fieldLabel = (model: string, field: string) =>
+    (content?.models[model]?.fields[field]?.label ?? humanize(field)).toLowerCase();
+  const names = removed.map(({ table, column, count }) => {
+    if (!column) return `${count} ${label(table, count)}`;
+    if (column === "deleted_at") return `${count} ${label(table, count)} in the trash`;
+    const model = models.get(table);
+    const field = model?.fields.find(
+      (f) =>
+        stored(f) && columnOf(model.name, f.name, storageOf(f) === "reference").column === column,
+    );
+    const one = model && field ? fieldLabel(model.name, field.name) : "value";
+    return `${count} ${count === 1 ? one : plural(one)} on ${label(table)}`;
+  });
+  const stays = saysStay(
+    staying,
+    (model, field) => `${fieldLabel(model, field)} on ${label(columnOf(model, "id").table)}`,
+  );
+  return {
+    label,
+    warning: [
+      "Nothing has been undone yet.",
+      names.length ? `If you continue, these will come back empty (${names.join(", ")}).` : "",
+      stays,
+      "Choose Undo anyway only if you can leave those values as described.",
+    ]
+      .filter(Boolean)
+      .join(" "),
+  };
+}
+
 /**
  * What the records do not get back when the newest change is undone and other migrations were
  * written after its own: the database then runs them all, in order, the change's too. In words, with
  * the number of records in the copy from before the change; undefined when nothing goes.
  */
-export function goesBetween(dir: string, sha: string, copy: string): string | undefined {
+export function goesBetween(
+  dir: string,
+  sha: string,
+  copy: string,
+  showInStudio?: (words: StudioUndoLoss) => void,
+): string | undefined {
   const tags = migrationsOf(dir, sha);
   const files = projectMigrations(dir);
   const first = files.findIndex((f) => f.tag === tags[0]);
@@ -317,12 +386,14 @@ export function goesBetween(dir: string, sha: string, copy: string): string | un
       .map((c) => ({ table, column: c.name }));
   });
   const counts = countInSnapshot(dir, copy, gone);
-  const says = gone.flatMap(({ table, column }: { table: string; column?: string }, i) => {
-    const n = counts[i] ?? 0;
-    if (!n) return [];
-    const records = n === 1 ? "1 record" : `${n} records`;
-    if (column === "deleted_at") return [`the trash of ${table} (${records})`];
-    return [column ? `the values of ${table}.${column} (${records})` : `${table} (${records})`];
+  const losses: RemovedValues[] = gone.flatMap((missing, i) => {
+    const count = counts[i] ?? 0;
+    return count ? [{ ...missing, count }] : [];
+  });
+  const says = losses.map(({ table, column, count }) => {
+    const records = count === 1 ? "1 record" : `${count} records`;
+    if (column === "deleted_at") return `the trash of ${table} (${records})`;
+    return column ? `the values of ${table}.${column} (${records})` : `${table} (${records})`;
   });
   // The choice values it took out, of those the copy has records with.
   const [today, then] = [specAt(dir, sha), specAt(dir, `${sha}^`)];
@@ -332,11 +403,25 @@ export function goesBetween(dir: string, sha: string, copy: string): string | un
     copy,
     stay.map(({ model, field, value }) => ({ ...columnOf(model, field), value })),
   );
-  const stays = saysStay(stay.filter((_, i) => holding[i]));
+  const staying = stay.filter((_, i) => holding[i]);
+  const stays = saysStay(staying);
   const removed = says.length
     ? `what the change removed comes back empty: ${says.join(", ")}.`
     : undefined;
   if (!removed && !stays) return undefined;
+  if (showInStudio) {
+    let words: StudioUndoLoss;
+    try {
+      words = studioUndoLoss(dir, `${sha}^`, then, losses, staying);
+    } catch {
+      words = {
+        label: () => "records",
+        warning:
+          "Nothing has been undone yet. Some earlier values won’t come back if you continue. Report the problem before undoing this change.",
+      };
+    }
+    showInStudio(words);
+  }
   const why = "Another migration was written after this change";
   return [removed ? `${why}, so ${removed}` : `${why}.`, stays].filter(Boolean).join(" ");
 }
