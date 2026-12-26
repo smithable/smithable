@@ -12,6 +12,7 @@ import {
   readString,
 } from "../context.js";
 import type { FieldIR, ModelIR, PageIR, PatternOf, SpecIR } from "../ir.js";
+import { isLongText } from "../ir.js";
 import { CARDS_LOOKS, FIELD_LOOKS } from "../look-plugins.js";
 import { capitalize } from "../naming.js";
 import { pageModel } from "../patterns.js";
@@ -499,6 +500,7 @@ function readTable(read: PageRead, part: Entry): void {
       "below",
       "sort",
       "view",
+      "text",
       "cover",
       "open",
       "totals",
@@ -538,6 +540,35 @@ function readTable(read: PageRead, part: Entry): void {
       if (view === "table" || view === "cards") result.view = view;
       else if (view !== undefined)
         ctx.error(option.value, "invalid-value", `"view" is table or cards.`);
+    } else if (option.key === "text") {
+      // What each card says under its title: a long text, named, or false for none, which no field
+      // can be called; unsaid, by rule (cardText).
+      if (isScalar(option.value) && option.value.value === false) {
+        result.cardText = false;
+        continue;
+      }
+      const text = readString(ctx, option.value, `"text" of ${where}`);
+      if (text === undefined) continue;
+      const field = fields.find((f) => f.name === text);
+      if (field && isLongText(field)) result.cardText = text;
+      else if (field)
+        ctx.error(
+          option.value,
+          "invalid-value",
+          `A card's text is a long text (text or markdown); "${text}" is not one. "columns" shows the other fields.`,
+        );
+      else
+        ctx.error(
+          option.value,
+          "unknown-field",
+          `${owner} has no field named "${text}" to show on its cards; false shows no text.`,
+          ...missingIn(
+            owner,
+            "field",
+            text,
+            fields.map((f) => f.name),
+          ),
+        );
     } else if (option.key === "cover") {
       // The picture on top of each card: a picture field, named; unsaid, the first (cardCover).
       const cover = readString(ctx, option.value, `"cover" of ${where}`);

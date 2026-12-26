@@ -231,6 +231,38 @@ export const setView: Operation<{
   },
 };
 
+export const setCardText: Operation<{ page: string; field?: string; noText?: boolean }> = {
+  name: "setCardText",
+  sets: ["smithable.ux.yml:pages.*.table.text"],
+  summary:
+    "Choose the long text each card of a page's list says under its title, or --no-text for none. With neither, the model's first required long text. A phone shows a table as cards too.",
+  schema: {
+    type: "object",
+    required: ["page"],
+    additionalProperties: false,
+    properties: {
+      page: refTo({ ref: "page", label: "Page" }),
+      field: refTo({ ref: "field", page: "page", label: "Text" }),
+      noText: { type: "boolean", description: "Cards without a text." },
+    },
+  },
+  positional: ["page", "field"],
+  describe: ({ page, field, noText }) =>
+    noText
+      ? `Show no text under the titles on the cards of ${page}`
+      : field === undefined
+        ? `Show the first required long text on the cards of ${page}`
+        : `Show ${field} under the titles on the cards of ${page}`,
+  destructive: () => false,
+  apply(editors, { page, field, noText }, ir) {
+    pageNamed(ir, page);
+    if (field !== undefined && noText)
+      throw new OperationError("Give a text field or no text, not both.");
+    editors.ux.put(["pages", page, "table", "text"], noText ? false : field, { prune: 0 });
+    return [];
+  },
+};
+
 export const setSort: Operation<{ page: string; field: string }> = {
   name: "setSort",
   sets: ["smithable.ux.yml:pages.*.table.sort"],

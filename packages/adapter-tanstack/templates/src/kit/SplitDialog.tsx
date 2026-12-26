@@ -90,7 +90,7 @@ export function SplitButton({
       >
         <Card className="space-y-4 rounded-xl p-card text-left">
           <div className="space-y-1">
-            <h2 className="text-lg font-semibold">{tx(label)}</h2>
+            <h2 className="text-lg">{tx(label)}</h2>
             {help && <p className="text-sm text-muted-foreground">{tx(help)}</p>}
           </div>
           <fieldset className="space-y-2">

@@ -20,7 +20,8 @@ models:
   Site: { fields: { name: string! } }
   Visit:
     ownedBy: technician
-    fields: { title: string!, site: Site!, technician: User!, checker: User!, report: text }
+    fields: { title: string!, site: Site!, technician: User!, checker: User!, helper: User, report: text }
+  Call: { fields: { visit: Visit!, taker: User } }
   Renter:
     ownedBy: email
     fields: { name: string!, email: email! }
@@ -46,6 +47,9 @@ models:
       status: { type: booked | cancelled, default: booked }
     occupies: { resource: room, starts: startsAt, duration: minutes, while: { status: booked }, cancelUntil: 1h }
 actions:
+  # Asks for a person of a visit; it writes a call too, which names one of its own.
+  handOver: { on: Visit, set: { checker: }, add: { Call: { taker: } } }
+  sendBack: { on: Visit, set: { helper: ME() } }
   closeOrder:
     custom: true
     input: { order: 'Order!' }
@@ -96,7 +100,7 @@ pages:
   customers: { crud: Customer }
   orders: { crud: Order, actions: [closeOrder] }
   callers: { crud: Caller }
-  visits: { crud: Visit, filters: [technician] }
+  visits: { crud: Visit, filters: [technician], actions: [handOver, sendBack] }
   rentals: { crud: Rental, filters: [owner] }
   renters: { crud: Renter, filters: [owner] }
   myRentals: { crud: Rental, mine: true }

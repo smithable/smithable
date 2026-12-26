@@ -419,7 +419,7 @@ function Panel({
         {at && (
           <>
             <div className="mb-4 flex items-center justify-between gap-3">
-              <h2 className="text-lg font-semibold">{title}</h2>
+              <h2 className="text-lg">{title}</h2>
               <button
                 type="button"
                 aria-label={w.close}
@@ -486,7 +486,7 @@ function Sheet({
         {open && (
           <div className="flex min-h-0 w-full flex-col">
             <div className="flex items-center justify-between gap-3 border-b px-5 py-3">
-              <h2 id={id} className="text-xl font-semibold">
+              <h2 id={id} className="text-xl">
                 {w.filters}
               </h2>
               <button

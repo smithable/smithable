@@ -8,6 +8,8 @@ import {
   BUSINESS_TEXTS,
   type ContentIR,
   cardCover,
+  cardText,
+  cardTexts,
   carriesExplained,
   type Diagnostic,
   DUE_WITHIN,
@@ -732,6 +734,13 @@ export function explainSpec(
       lines.push(
         `${page.id} cards: cover ${cover.field.name} (${cover.byRule ? "by rule: the model's first picture field; say it with cover" : "cover"})${look?.open === "picture" ? "; a card's picture opens whole (open: picture)" : ""}`,
       );
+    // The text under a card's title, for a model with a long text to say: a phone's cards too.
+    if (model && page.pattern.kind === "crud" && cardTexts(model).length) {
+      const text = cardText(model, look);
+      lines.push(
+        `${page.id} cards: ${text.field ? `text ${text.field.name}` : "no text"} (${text.byRule ? "by rule: the model's first required long text; say it with text" : "text"})`,
+      );
+    }
     const sorter = model && orderOnly(model, look);
     if (sorter)
       lines.push(
