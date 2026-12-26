@@ -95,10 +95,13 @@ export function askOptions(action: StandardActionIR, ir: SpecIR, t: Texts) {
     const field = x.fieldSpec;
     if (field.type.kind !== "relation") return [];
     if (field.type.model === USER_MODEL) {
-      // The people only for who may change everyone's records of the field's model (T3261).
-      const own = names(modelNamed(ir, x.model), t);
-      imports.set(own.userOptions, own.module);
-      return [`${JSON.stringify(x.key)}: await ${own.userOptions}()`];
+      // The people only for who may change everyone's records of the field's model (T3261), whose
+      // record it is among them: its form's own list.
+      const asked = modelNamed(ir, x.model);
+      const own = names(asked, t);
+      const options = field.name === asked.ownedBy ? own.ownerOptions : own.userOptions;
+      imports.set(options, own.module);
+      return [`${JSON.stringify(x.key)}: await ${options}()`];
     }
     const target = names(modelNamed(ir, field.type.model), t);
     imports.set(target.options, target.module);
