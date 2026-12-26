@@ -146004,6 +146004,7 @@ const MOVES: Record<string, DoorMove[]> = {
   ],
   agent: [
     { id: "open:cases", kind: "open", page: "cases", route: "/cases" },
+    { id: "open:privacy", kind: "open", page: "privacy", route: "/privacy" },
     {
       id: "add:SupportCase",
       kind: "add",
@@ -147455,7 +147456,7 @@ import { app } from "#/generated/app";
 export const pageAccess = {
   cases: { public: false, roles: ["admin", "agent"], owner: false },
   team: { public: false, roles: ["admin"], owner: false },
-  privacy: { public: false, roles: ["admin"], owner: false },
+  privacy: { public: false, roles: ["admin", "agent"], owner: false },
 } satisfies Record<string, Rule>;
 
 interface PageUi {
@@ -149488,7 +149489,7 @@ export const CARDS: Record<string, CardFacts> = {
               delete: { all: false, own: true },
             },
           ],
-          pages: ["cases"],
+          pages: ["cases", "privacy"],
           actions: [
             { action: "assignToMe", all: true, own: false, while: "assignee is not you" },
             { action: "assignTo", all: true, own: false },
@@ -151927,6 +151928,9 @@ test.describe("signed in as agent", () => {
   test("Cases opens", async ({ page }) => {
     await visit(page, "/cases");
   });
+  test("Privacy opens", async ({ page }) => {
+    await visit(page, "/privacy");
+  });
 });
 
 /** The sign-in code mailed to an address, from the smoke tests' outbox (no mail is sent). */
@@ -152233,7 +152237,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/app.ts": "50242584 generated",
   "src/generated/ask.server.ts": "28f9bf6a generated",
   "src/generated/custom.ts": "a341f8c4 generated",
-  "src/generated/dev-door.server.ts": "874f7fc1 generated",
+  "src/generated/dev-door.server.ts": "dec35d79 generated",
   "src/generated/hooks.ts": "aa34203b generated",
   "src/generated/icons.png.ts": "b2347c4b generated",
   "src/generated/message.schema.ts": "edc4175b generated",
@@ -152241,7 +152245,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/message.ts": "89adb449 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/outgoing.server.ts": "32393c0e generated",
-  "src/generated/pages.ts": "9f604577 generated",
+  "src/generated/pages.ts": "19881f66 generated",
   "src/generated/roles.ts": "19b94e12 generated",
   "src/generated/support-case.formulas.ts": "69dbad97 generated",
   "src/generated/support-case.import.server.ts": "bdc78941 generated",
@@ -152358,7 +152362,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/words.ts": "dd75b285 kit",
   "src/kit/words/en.ts": "853a4842 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
-  "src/lib/app-card.server.ts": "0b73c63d generated",
+  "src/lib/app-card.server.ts": "e75e955b generated",
   "src/lib/app-card.ts": "93f0b476 generated",
   "src/lib/auth-client.ts": "cd1fd98b kit",
   "src/lib/auth.ts": "dcd160a0 generated",
@@ -152394,7 +152398,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "d517344f kit",
   "src/theme.css": "a9b387a5 generated",
-  "tests/smoke.spec.ts": "8d36bacb generated",
+  "tests/smoke.spec.ts": "206025b0 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
   "vite.config.ts": "392c5af4 kit",
