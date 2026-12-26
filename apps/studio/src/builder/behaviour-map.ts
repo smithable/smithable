@@ -5,6 +5,7 @@
 // each off. Read from the IR only.
 import {
   type ActionValueIR,
+  type Channel,
   type Condition,
   channelsOf,
   type OutgoingIR,
@@ -13,11 +14,13 @@ import {
   type TimerScheduleIR,
   words,
 } from "@smithable/core";
+import { shownName } from "../code-jump";
 
 export interface BehaviourNode {
   id: string;
   /** `input`: a custom action's input, on the left of its own picture. */
   kind: "model" | "action" | "custom" | "timer" | "outgoing" | "input";
+  /** Its name as it is shown; the id has the files' own. */
   title: string;
   /** What it does, a line each: its condition, what it sets, when it runs, who is told. */
   lines: string[];
@@ -30,12 +33,19 @@ export interface BehaviourEdge {
   label?: string;
 }
 
-const conditionText = (c: Condition) =>
-  Object.entries(c)
-    .map(([field, v]) => `${field} ${Array.isArray(v) ? `is ${v.join(" or ")}` : `= ${String(v)}`}`)
-    .join(", ");
+/** How the lines say it: the files' own names and values in Code mode, otherwise words. */
+interface Wording {
+  name: (name: string) => string;
+  condition: (c: Condition) => string;
+  /** What an action sets, and what its copy differs in. */
+  sets: (values: ActionValueIR[]) => string;
+  copies: (values: ActionValueIR[]) => string;
+  path: (path: string[]) => string;
+  cron: (cron: string) => string;
+  channel: (channel: Channel) => string;
+}
 
-const valueText = (v: ActionValueIR) =>
+const setText = (v: ActionValueIR) =>
   "value" in v
     ? `${v.field} = ${String(v.value)}`
     : "formula" in v
@@ -44,32 +54,101 @@ const valueText = (v: ActionValueIR) =>
         ? `${v.field}: asked`
         : `${v.field} = whoever pressed it`;
 
-const scheduleText = (s: TimerScheduleIR) =>
+const IN_CODE: Wording = {
+  name: shownName(true),
+  condition: (c) =>
+    Object.entries(c)
+      .map(
+        ([field, v]) => `${field} ${Array.isArray(v) ? `is ${v.join(" or ")}` : `= ${String(v)}`}`,
+      )
+      .join(", "),
+  sets: (values) => `sets ${values.map(setText).join(", ")}`,
+  copies: (values) => `copies it${values.length ? `: ${values.map(setText).join(", ")}` : ""}`,
+  path: (path) => path.join("."),
+  cron: (cron) => `cron ${cron}`,
+  channel: (channel) => channel,
+};
+
+const CHANNELS: Record<Channel, string> = {
+  mail: "mail",
+  push: "notification",
+  sms: "text message",
+};
+
+/** A model's choices are names, said as words; any other value is the owner's own, said as written. */
+function inWords(ir: SpecIR): Wording {
+  const name = shownName(false);
+  const choices = new Set(
+    ir.models.flatMap((m) =>
+      m.fields.flatMap((f) => (f.type.kind === "choice" ? f.type.values : [])),
+    ),
+  );
+  const value = (v: string | number | boolean) =>
+    typeof v === "boolean"
+      ? v
+        ? "yes"
+        : "no"
+      : v === "ME()"
+        ? "the person signed in"
+        : v === "not ME()"
+          ? "someone else than the person signed in"
+          : typeof v === "string" && (choices.has(v) || v === "none" || v === "any")
+            ? name(v)
+            : String(v);
+  const put = (v: ActionValueIR) =>
+    "value" in v
+      ? `${name(v.field)} to ${value(v.value)}`
+      : "formula" in v
+        ? `${name(v.field)} to what it works out`
+        : "asked" in v
+          ? `${name(v.field)} to what it asks for`
+          : `${name(v.field)} to whoever pressed it`;
+  const sets = (values: ActionValueIR[]) => `sets ${values.map(put).join(", ")}`;
+  return {
+    name,
+    condition: (c) =>
+      Object.entries(c)
+        .map(([field, v]) => `${name(field)} is ${[v].flat().map(value).join(" or ")}`)
+        .join(", "),
+    sets,
+    copies: (values) => `copies it${values.length ? ` and ${sets(values)}` : ""}`,
+    // "Email of Client": the field, then the record it is on.
+    path: (path) => [...path].reverse().map(name).join(" of "),
+    cron: () => "on a schedule of its own",
+    channel: (channel) => CHANNELS[channel],
+  };
+}
+
+const scheduleText = (s: TimerScheduleIR, say: Wording) =>
   s.kind === "record"
-    ? `at ${s.path.join(".")}${s.offset ? `, ${s.offset.amount} ${s.offset.unit}${s.offset.amount === 1 ? "" : "s"} ${s.offset.direction}` : ""}`
+    ? `at ${say.path(s.path)}${s.offset ? `, ${s.offset.amount} ${s.offset.unit}${s.offset.amount === 1 ? "" : "s"} ${s.offset.direction}` : ""}`
     : s.kind === "every"
       ? `every ${String(s.every)} at ${s.at}`
-      : `cron ${s.cron}`;
+      : say.cron(s.cron);
 
-const recipientText = (r?: RecipientIR) =>
+const recipientText = (r: RecipientIR | undefined, say: Wording) =>
   !r
     ? "the owner"
     : r.kind === "owner"
       ? "the owner"
       : r.kind === "role"
-        ? `every ${r.role}`
+        ? `every ${say.name(r.role)}`
         : r.kind === "field"
-          ? r.path.join(".")
-          : `each of ${r.list}`;
+          ? say.path(r.path)
+          : `each of ${say.name(r.list)}`;
 
-const told = (o: OutgoingIR) => {
-  const channels = channelsOf(o);
+const told = (o: OutgoingIR, say: Wording) => {
+  const channels = channelsOf(o)?.map(say.channel);
   return channels
-    ? `${channels.join(", ").replace(/, (\w+)$/, " and $1")} to ${recipientText(o.recipient)}`
-    : `call to ${o.to}`;
+    ? `${channels.join(", ").replace(/, ([\w ]+)$/, " and $1")} to ${recipientText(o.recipient, say)}`
+    : `call to ${say.name(o.to)}`;
 };
 
-export function behaviourOf(ir: SpecIR): { nodes: BehaviourNode[]; edges: BehaviourEdge[] } {
+export function behaviourOf(
+  ir: SpecIR,
+  codeMode: boolean,
+): { nodes: BehaviourNode[]; edges: BehaviourEdge[] } {
+  const say = codeMode ? IN_CODE : inWords(ir);
   const nodes: BehaviourNode[] = [];
   const edges: BehaviourEdge[] = [];
   const models = new Set<string>();
@@ -79,7 +158,7 @@ export function behaviourOf(ir: SpecIR): { nodes: BehaviourNode[]; edges: Behavi
       nodes.push({
         id: `action:${a.name}`,
         kind: "custom",
-        title: a.name,
+        title: say.name(a.name),
         lines: [
           "made for this app",
           ...(a.intent ? [a.intent] : []),
@@ -95,7 +174,7 @@ export function behaviourOf(ir: SpecIR): { nodes: BehaviourNode[]; edges: Behavi
           id: `writes:${a.name}:${w.model}`,
           source: `action:${a.name}`,
           target: `model:${w.model}`,
-          label: w.fields?.length ? `writes ${w.fields.join(", ")}` : "writes",
+          label: w.fields?.length ? `writes ${w.fields.map(say.name).join(", ")}` : "writes",
         });
       }
       // One it writes is read too: one arrow, the write's.
@@ -128,13 +207,11 @@ export function behaviourOf(ir: SpecIR): { nodes: BehaviourNode[]; edges: Behavi
     nodes.push({
       id: `action:${a.name}`,
       kind: "action",
-      title: a.name,
+      title: say.name(a.name),
       lines: [
-        ...(a.when ? [`when ${conditionText(a.when)}`] : []),
-        ...(a.copy
-          ? [`copies it${a.copy.length ? `: ${a.copy.map(valueText).join(", ")}` : ""}`]
-          : []),
-        ...(a.set.length ? [`sets ${a.set.map(valueText).join(", ")}`] : []),
+        ...(a.when ? [`when ${say.condition(a.when)}`] : []),
+        ...(a.copy ? [say.copies(a.copy)] : []),
+        ...(a.set.length ? [say.sets(a.set)] : []),
       ],
     });
     edges.push({ id: `on:${a.name}`, source: `model:${a.on}`, target: `action:${a.name}` });
@@ -152,8 +229,8 @@ export function behaviourOf(ir: SpecIR): { nodes: BehaviourNode[]; edges: Behavi
     nodes.push({
       id: `timer:${t.name}`,
       kind: "timer",
-      title: t.name,
-      lines: [scheduleText(t.schedule), ...(t.where ? [`for ${conditionText(t.where)}`] : [])],
+      title: say.name(t.name),
+      lines: [scheduleText(t.schedule, say), ...(t.where ? [`for ${say.condition(t.where)}`] : [])],
     });
     if (t.on) {
       models.add(t.on);
@@ -171,8 +248,8 @@ export function behaviourOf(ir: SpecIR): { nodes: BehaviourNode[]; edges: Behavi
     nodes.push({
       id: `outgoing:${o.name}`,
       kind: "outgoing",
-      title: o.name,
-      lines: [told(o), ...(o.where ? [`for ${conditionText(o.where)}`] : [])],
+      title: say.name(o.name),
+      lines: [told(o, say), ...(o.where ? [`for ${say.condition(o.where)}`] : [])],
     });
     const w = o.when;
     if ("event" in w) {
@@ -217,7 +294,12 @@ export function behaviourOf(ir: SpecIR): { nodes: BehaviourNode[]; edges: Behavi
     nodes: [
       ...ir.models
         .filter((m) => models.has(m.name))
-        .map((m) => ({ id: `model:${m.name}`, kind: "model" as const, title: m.name, lines: [] })),
+        .map((m) => ({
+          id: `model:${m.name}`,
+          kind: "model" as const,
+          title: say.name(m.name),
+          lines: [],
+        })),
       ...nodes,
     ],
     edges,
@@ -232,10 +314,11 @@ export function behaviourOf(ir: SpecIR): { nodes: BehaviourNode[]; edges: Behavi
 export function pictureOf(
   ir: SpecIR,
   action: string,
+  codeMode: boolean,
 ): { nodes: BehaviourNode[]; edges: BehaviourEdge[] } {
   const a = ir.actions.find((x) => x.name === action && x.custom);
   if (!a?.custom) return { nodes: [], edges: [] };
-  const map = behaviourOf(ir);
+  const map = behaviourOf(ir, codeMode);
   const id = `action:${action}`;
   const edges = map.edges.filter((e) => e.source === id || e.target === id);
   const near = new Set([id, ...edges.flatMap((e) => [e.source, e.target])]);
@@ -245,7 +328,9 @@ export function pictureOf(
           id: `input:${action}`,
           kind: "input" as const,
           title: "Input",
-          lines: a.input.map((f) => `${f.name}${f.required ? "" : " (optional)"}`),
+          lines: a.input.map(
+            (f) => `${shownName(codeMode)(f.name)}${f.required ? "" : " (optional)"}`,
+          ),
         },
       ]
     : [];

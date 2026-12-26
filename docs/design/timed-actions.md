@@ -134,6 +134,11 @@ removal of what it names, as outgoing does.
 - Each run goes through the action's data function with no viewer and the timer's name as the
   actor, in its own transaction, the outgoing entries firing as for any action; a failing run is
   noted and tried again next tick, three times, then given up with an Activity line.
+- A clock timer's custom action is started once at most: the run is marked before the action is
+  called, since the action is code of its own that may write several times or call outside. It is
+  tried again only when the action itself fails. A run that a stopped process left begun is not run
+  again; the next tick that finds it, ten minutes later at the earliest, says so in Activity with
+  the time it was due.
 - Development: timers do not fire in the preview and in tests on their own. `smithable timers`
   lists them with their next time; `smithable timers run <name> [--at <time>]` runs one as if the
   time had come, which test-apps uses on the starters (a reminder lands in the outbox, an

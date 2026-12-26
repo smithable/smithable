@@ -180,7 +180,7 @@ export function Wizard({
       if (!edited) {
         const result = await api.applyProposal(proposal.id);
         ok = result.ok;
-        if (!ok) setRefused(plainRefusal(result.output));
+        if (!ok) setRefused(plainRefusal(result));
       }
       // Edited, still one change: the operations as the form has them, in one batch (#703).
       else {
@@ -194,7 +194,7 @@ export function Wizard({
       }
     } catch (error) {
       ok = false;
-      setRefused(plainRefusal(error instanceof Error ? error.message : String(error)));
+      setRefused(plainRefusal({ output: error instanceof Error ? error.message : String(error) }));
     } finally {
       committing.current = false;
       setCreating(false);

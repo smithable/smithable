@@ -14,7 +14,8 @@
 # pull request, and when every changed file is on it, none that a page of the site links to is
 # removed, and the commits hold no secret (Gitleaks, as CI runs it; needs Docker), it merges the
 # pull request itself, as the administrator. Anything else waits for its check as before.
-# Conflicts only in generated files (the embedded templates *.gen.ts, Vitest snapshots) it
+# Conflicts only in generated files (the embedded templates *.gen.ts, Vitest snapshots) and in the
+# kit's size numbers (T5778, scripts/kit-size-merge.mjs) it
 # resolves itself when it runs in the pull request's own worktree, clean: those are build outputs,
 # and two branches that touch the kit clash in them every time (#448 was rebased three times in a
 # day for them, 2026-10-08). It merges main into the branch taking main's side of each, runs the
@@ -305,7 +306,7 @@ fi
 # snapshot tests then put the branch's lines back.
 merge_generated() {
   [ ${#repo[@]} -eq 0 ] || return 1
-  local branch start f files=() tests=() t
+  local branch start f files=() tests=() t sizes= sides=()
   branch=$(gh pr view "$pr" --json headRefName -q .headRefName)
   [ "$(git rev-parse --abbrev-ref HEAD)" = "$branch" ] || { echo "#$pr: run this in its own worktree, on $branch, to merge main into it."; return 1; }
   local holder
@@ -325,6 +326,10 @@ merge_generated() {
     for f in "${files[@]}"; do
       case "$f" in
         *.gen.ts) ;;
+        packages/adapter-tanstack/src/kit-size.test.ts)
+          # One that a side does not have fails below, as a generated file does.
+          mapfile -t sides < <(git rev-parse -q --verify ":1:$f"; git rev-parse -q --verify ":2:$f"; git rev-parse -q --verify ":3:$f")
+          sizes=$f; tests+=("$f") ;;
         */__snapshots__/*.snap) tests+=("$(dirname "$(dirname "$f")")/$(basename "$f" .snap)") ;;
         *) git reset -q --hard "$start"; echo "#$pr: a conflict beyond the generated files: $f"; return 1 ;;
       esac
@@ -335,6 +340,11 @@ merge_generated() {
   fi
   [ -n "$(git rev-parse -q --verify MERGE_HEAD)" ] || { git reset -q --hard "$start"; echo "#$pr: main is already in it, yet GitHub sees conflicts."; return 1; }
   pnpm build >/dev/null 2>&1 || { git reset -q --hard "$start"; echo "#$pr: the build failed after merging main."; return 1; }
+  # The numbers follow from the merged kit, which is embedded now.
+  if [ -n "$sizes" ]; then
+    { node "$(dirname "$0")/kit-size-merge.mjs" "$sizes" "${sides[@]}" && git add -- "$sizes"; } ||
+      { git reset -q --hard "$start"; echo "#$pr: the kit's size numbers could not be merged."; return 1; }
+  fi
   for t in $(printf '%s\n' ${tests[@]+"${tests[@]}"} | sort -u); do
     # -u goes last: before a name it takes the name as its value, and every file runs.
     pnpm exec vitest run "$t" -u >/dev/null 2>&1 || { git reset -q --hard "$start"; echo "#$pr: $t failed after merging main."; return 1; }

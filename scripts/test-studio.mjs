@@ -50,6 +50,7 @@ import {
   toolbarAction,
 } from "./studio-form-checks.mjs";
 import { checkStudioGuideSpeech } from "./studio-guide-speech-checks.mjs";
+import { checkStudioIdea } from "./studio-idea-checks.mjs";
 import {
   checkCompactLook,
   checkSelectAndPages,
@@ -2733,6 +2734,20 @@ try {
         .first()
         .getByText(/^Change applied\. /)
         .waitFor({ timeout: 30000 * P });
+      // Without Code mode the same is said to an owner (T5762); then the mode and the windows as before.
+      const settings = await toolbarAction(page, "All settings");
+      const wasOpen = (await settings.getAttribute("aria-pressed")) === "true";
+      await openSettings(page);
+      await page.locator("[data-part=code-mode]").uncheck();
+      if (!wasOpen) await (await toolbarAction(page, "All settings")).click();
+      await verified
+        .getByText(/^Saved\. Your records were kept\. /)
+        .waitFor({ timeout: 10000 * P });
+      await verified
+        .getByText("Not checked: whether the app's own tests pass.", { exact: true })
+        .waitFor({ timeout: 10000 * P });
+      await codeModeOn();
+      if (!wasOpen) await (await toolbarAction(page, "All settings")).click();
       // Opened, it says what changed in words.
       await trace.getByRole("button", { name: /^(?:#\d+ )?Customers: added a mobile/ }).click();
       await trace
@@ -3250,6 +3265,17 @@ try {
       } finally {
         await fresh.close();
       }
+    },
+  );
+  // After the steps on Undo and Redo: it leaves a change undone, which Redo would still make again.
+  await step(
+    "Smith has an idea when asked: shown with nothing changed, added as one change, undone whole",
+    async () => {
+      await checkStudioIdea(page, base, {
+        topics: () => openSuggestedTopics(page),
+        undo: undoNewest,
+        patience: P,
+      });
     },
   );
   await step(

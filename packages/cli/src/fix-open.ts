@@ -54,7 +54,13 @@ function backFromFixLocked(dir: string): boolean {
   if (!kept) return false;
   const now = git(dir, ["rev-parse", "--abbrev-ref", "HEAD"]).out.trim();
   if (now === kept.branch) return false;
-  const restored = restoreDatabase(dir, kept.snapshot);
+  let restored: boolean;
+  try {
+    restored = restoreDatabase(dir, kept.snapshot);
+  } catch {
+    // Something held the database all along: the next read of the project tries again.
+    return false;
+  }
   changeTree([{ path: record(dir), data: null }]);
   return restored;
 }

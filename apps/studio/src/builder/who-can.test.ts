@@ -77,6 +77,20 @@ test("anyone reading personal data, and a public page whose records anyone canno
   });
 });
 
+test("a value a formula takes from another record is said with where it comes from", () => {
+  const w = {
+    kind: "public-personal-data" as const,
+    model: "Event",
+    fields: [
+      { field: "email", from: [] },
+      { field: "lastSignup", from: [{ model: "Signup", field: "email" }] },
+    ],
+  };
+  expect(warningText(w)).toBe(
+    "Anyone on the internet can read email and last signup (a signup's email).",
+  );
+});
+
 test("a tick writes the grant whole; under all an untick writes the rest", () => {
   const { ir, auth } = read("crm");
   const sales = auth.roles.find((r) => r.name === "sales")?.grants;

@@ -128,7 +128,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         why: `whether it changes a walk cannot be seen here: run this in a clone of ${repo}`,
       };
     }
-    git("fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main", head);
+    const fetch = () =>
+      git("fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main", head);
+    try {
+      fetch();
+    } catch {
+      // Another session's fetch in the same repository can hold the ref for a moment (T5778).
+      fetch();
+    }
     const base = git("merge-base", "refs/remotes/origin/main", head);
     const files = checkWalks(base, head).filter((f) => !f.reason);
     if (!files.length) return { verdict: "pass" };

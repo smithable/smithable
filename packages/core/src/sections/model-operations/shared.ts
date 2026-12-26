@@ -1,7 +1,9 @@
 // What the model operations (../model-operations.ts) share: the model or calculator and the field
 // an operation names, the checks of a field's name and type, and where a field lives.
+
 import type { FieldIR, ModelIR, SpecIR } from "../../ir.js";
 import { OperationError } from "../../operation.js";
+import { noField, noSuch } from "../../plain.js";
 import { parseFieldShorthand } from "../field-type.js";
 import { FIELD_NAME_PATTERN, nameRule } from "../names.js";
 
@@ -17,7 +19,7 @@ export function model(ir: SpecIR, name: string): ModelIR {
   const page = ir.pages.find((p) => p.id === name && p.pattern.kind === "calculator");
   if (page && page.pattern.kind === "calculator")
     return { name, fields: page.pattern.calculator.fields };
-  throw new OperationError(`There is no model named "${name}".`);
+  throw noSuch("model", name, ir);
 }
 
 /** Whether a name is a calculator page's, whose fields live under the page. */
@@ -27,7 +29,7 @@ export function isCalculator(ir: SpecIR, name: string): boolean {
 
 export function field(ir: SpecIR, modelName: string, name: string): FieldIR {
   const found = model(ir, modelName).fields.find((f) => f.name === name);
-  if (!found) throw new OperationError(`${modelName} has no field named "${name}".`);
+  if (!found) throw noField(modelName, name, ir);
   return found;
 }
 

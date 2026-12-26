@@ -113,8 +113,7 @@ jobs:
             # skipped its full job is no check: it ended green without one. A failed one is not
             # retried here, as with the scheduled runs. A run that cannot be read (a GitHub API
             # error), and a run that is going but has no full job (yet or at all), is no check
-            # either, and the full runs. Nor is a push's run: the daily one scans the whole history
-            # and asks for the release.
+            # either, and the full runs. Nor is a push's run: the daily one scans the whole history.
             have=0
             for id in $(gh run list --workflow ci.yml --branch main --commit "$GITHUB_SHA" --limit 20 \
               --json databaseId,event,status,conclusion \
@@ -605,7 +604,7 @@ jobs:
           path: ${{ runner.temp }}/smithable-studio-*/failure.png
           if-no-files-found: ignore
 
-  # What release and `check` need, and what scope's duplicate check reads: green when the plan and
+  # What `check` needs, and what scope's duplicate check reads: green when the plan and
   # every part it planned passed (a part it did not plan is skipped). Skipped (not run) when scope
   # found nothing to run, and for a fork's pull request.
   full-result:
@@ -634,36 +633,6 @@ jobs:
             [ "$SMOKE_RESULT" = success ] || { echo "Studio smoke was required and ended $SMOKE_RESULT."; exit 1; }
             [ "$SITE_RESULT" = success ] || { echo "The site was required and ended $SITE_RESULT."; exit 1; }
           fi
-
-  # Twice a day a main that passed everything goes to the beta (Johan, 2026-10-11): the cloud's
-  # Release images run builds this commit, and skips it when neither repository has moved since
-  # its last release. A scheduled run skipped because main had not moved asks nothing (the run
-  # before it did); the cloud's own daily schedule stays the fallback. CLOUD_RELEASE_TOKEN: a
-  # fine-grained token for smithable/smithable-cloud alone, with Actions read and write.
-  release:
-    needs: [short-result, full-result]
-    if: github.event_name == 'schedule' && needs.short-result.result == 'success' && needs.full-result.result == 'success'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions: {}
-    # A lapsed token must not turn main's scheduled run red (scope then fails the next runs on an
-    # unchanged main): the job shows yellow with a line in the summary, and the fallbacks release.
-    continue-on-error: true
-    steps:
-      - name: Start the cloud's release of this commit
-        env:
-          GH_TOKEN: ${{ secrets.CLOUD_RELEASE_TOKEN }}
-        run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "No CLOUD_RELEASE_TOKEN secret: the cloud releases on its own schedule." | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          # --ref: without it gh first reads the default branch, which the Actions-only token may not.
-          if ! gh workflow run images.yml --repo smithable/smithable-cloud --ref main -f oss_ref="$GITHUB_SHA" -f if_new=true; then
-            echo "::warning::Could not start smithable-cloud's Release images: is CLOUD_RELEASE_TOKEN lapsed? The cloud's own schedule still releases." | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-          echo "Asked smithable-cloud's Release images to release $GITHUB_SHA if anything is new." | tee -a "$GITHUB_STEP_SUMMARY"
 
   # The required status: green when the short checks passed and every other job it needs passed, or was
   # skipped for a reason the scope job gave.

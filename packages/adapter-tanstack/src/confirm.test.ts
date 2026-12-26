@@ -38,7 +38,7 @@ test("the question reads what its text names as the viewer, and checks the mail'
   expect(server).toContain("export async function questionSendInvoice(");
   // Read with the viewer's own rights: the invoice, then its client.
   expect(server).toContain("const row = await invoiceData.get(viewer, id);");
-  expect(server).toContain("check(sendInvoiceAccess, viewer, row.ownerId);");
+  expect(server).toContain("check(sendInvoice_access, viewer, row.ownerId);");
   expect(server).toContain(
     "const clientRecord = row.clientId == null ? null : await clientData.get(viewer, row.clientId);",
   );
@@ -51,9 +51,31 @@ test("the question reads what its text names as the viewer, and checks the mail'
   );
   expect(server.slice(server.indexOf("questionSendInvoice("))).not.toContain("db.select");
   expect(page).toContain(
-    'confirm={{ text: "Send invoice {number} of {total} to {client} at {client.email}?", load: () => sendInvoiceQuestion({ data: row.id }) }}',
+    'confirm={{ text: "Send invoice {number} of {total} to {client} at {client.email}?", load: () => sendInvoice_question({ data: row.id }) }}',
   );
   expect(list).toContain("confirm: true,");
+});
+
+test("a message to a person the record does not name is asked about as usual, and said to tell nobody", () => {
+  const to = (recipient: string, more = "") =>
+    files(
+      at("smithable.yml")
+        .replace("  Client:\n    fields:\n", "  Client:\n    fields:\n      manager: User\n")
+        .replace("    recipient: client.email\n", `    recipient: ${recipient}\n${more}`),
+    ).server;
+  const server = to("client.manager");
+  expect(server).not.toContain("noRecipient");
+  expect(server).toContain("): Promise<{ values: Record<string, string>; toldNobody: boolean }> {");
+  expect(server).toContain(
+    "toldNobody: (row.clientId == null || (clientRecord !== null && !clientRecord.managerId)),",
+  );
+  // An address and a person, both missing: it is still not stopped, since one of them is a person.
+  const both = to(
+    "client.email",
+    "  managerTold:\n    when: sendInvoice\n    to: mail\n    recipient: client.manager\n",
+  );
+  expect(both).not.toContain("noRecipient");
+  expect(both).toMatch(/toldNobody: .*clientRecord\.email.* && .*clientRecord\.managerId/);
 });
 
 test("another mail that may go keeps the question from saying it reaches nobody", () => {
@@ -98,7 +120,7 @@ test("without a text it asks with the title only; without confirm there is no qu
   );
   expect(server).not.toContain('"client.email":');
   expect(server).not.toContain('"number":');
-  expect(page).toContain("confirm={{ load: () => sendInvoiceQuestion({ data: row.id }) }}");
+  expect(page).toContain("confirm={{ load: () => sendInvoice_question({ data: row.id }) }}");
   const plain = files(at("smithable.yml").replace(/\n {4}confirm: true.*\n/, "\n"), content);
   expect(plain.server).not.toContain("questionSendInvoice");
   expect(plain.page).not.toContain("confirm=");

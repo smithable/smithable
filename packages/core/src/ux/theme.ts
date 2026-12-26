@@ -1,6 +1,8 @@
 // The app's theme in the ux file (../ux.ts): the built-in themes' names, and a theme's keys read.
+
 import type { ParsedNode } from "yaml";
 import { checkKeys, mapEntries, type ParseContext, readString } from "../context.js";
+import { plainly, plainMissing } from "../plain.js";
 import { didYouMean } from "../suggest.js";
 import { FONTS, type ThemeIR, themeNamed, themeNames, withBackground } from "../theme.js";
 import { PICKED_THEME_NAMES } from "../theme-picked.js";
@@ -92,6 +94,7 @@ export function readTheme(
           "unknown-preset",
           `There is no theme "${preset}".`,
           didYouMean(preset, names) ?? `Available: ${names.join(", ")}.`,
+          plainly(plainMissing("theme", preset, names)),
         );
       } else if (preset !== undefined) target.preset = preset;
     } else if (entry.key === "area") {

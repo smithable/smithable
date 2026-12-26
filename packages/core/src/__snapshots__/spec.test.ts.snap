@@ -586,6 +586,7 @@ exports[`valid specs > ../../../examples/barbers/smithable.yml 1`] = `
         "services",
         "barbers",
         "time-off",
+        "team",
       ],
     },
   ],
@@ -872,6 +873,21 @@ exports[`valid specs > ../../../examples/barbers/smithable.yml 1`] = `
           "kind": "crud",
           "model": "TimeOff",
           "name": "crud",
+          "own": true,
+        },
+      ],
+    },
+    {
+      "id": "team",
+      "pattern": {
+        "kind": "users",
+        "mode": "manage",
+      },
+      "route": "/team",
+      "sections": [
+        {
+          "kind": "users",
+          "name": "users",
           "own": true,
         },
       ],
@@ -1234,6 +1250,7 @@ exports[`valid specs > ../../../examples/booking/smithable.yml 1`] = `
       "description": "A question a visitor sends from the contact form on the home page.",
       "fields": [
         {
+          "locked": true,
           "name": "name",
           "required": true,
           "type": {
@@ -1243,6 +1260,7 @@ exports[`valid specs > ../../../examples/booking/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": true,
           "name": "email",
           "required": true,
           "type": {
@@ -1252,6 +1270,7 @@ exports[`valid specs > ../../../examples/booking/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": true,
           "name": "message",
           "required": true,
           "type": {
@@ -1299,6 +1318,7 @@ exports[`valid specs > ../../../examples/booking/smithable.yml 1`] = `
     {
       "name": "admin",
       "pages": [
+        "team",
         "admin",
       ],
     },
@@ -1956,6 +1976,21 @@ exports[`valid specs > ../../../examples/booking/smithable.yml 1`] = `
       ],
     },
     {
+      "id": "team",
+      "pattern": {
+        "kind": "users",
+        "mode": "manage",
+      },
+      "route": "/team",
+      "sections": [
+        {
+          "kind": "users",
+          "name": "users",
+          "own": true,
+        },
+      ],
+    },
+    {
       "id": "admin",
       "pattern": {
         "all": true,
@@ -2299,6 +2334,7 @@ exports[`valid specs > ../../../examples/builder/smithable.yml 1`] = `
       "description": "A visitor's request for an estimate, about a project like one shown.",
       "fields": [
         {
+          "locked": true,
           "name": "project",
           "required": false,
           "type": {
@@ -2309,6 +2345,7 @@ exports[`valid specs > ../../../examples/builder/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": true,
           "name": "name",
           "required": true,
           "type": {
@@ -2318,6 +2355,7 @@ exports[`valid specs > ../../../examples/builder/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": true,
           "name": "email",
           "required": true,
           "type": {
@@ -2327,6 +2365,7 @@ exports[`valid specs > ../../../examples/builder/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": true,
           "name": "phone",
           "required": false,
           "type": {
@@ -2336,6 +2375,7 @@ exports[`valid specs > ../../../examples/builder/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": true,
           "name": "message",
           "required": true,
           "type": {
@@ -5049,6 +5089,7 @@ exports[`valid specs > ../../../examples/kiosk/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "byApp": true,
           "default": "new",
           "name": "status",
           "required": true,
@@ -5065,6 +5106,7 @@ exports[`valid specs > ../../../examples/kiosk/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "byApp": true,
           "name": "reason",
           "required": false,
           "type": {
@@ -5251,6 +5293,7 @@ exports[`valid specs > ../../../examples/kiosk/smithable.yml 1`] = `
     {
       "fields": [
         {
+          "locked": true,
           "name": "name",
           "required": true,
           "type": {
@@ -5260,6 +5303,7 @@ exports[`valid specs > ../../../examples/kiosk/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": true,
           "name": "email",
           "required": true,
           "type": {
@@ -5288,6 +5332,7 @@ exports[`valid specs > ../../../examples/kiosk/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": true,
           "name": "message",
           "required": true,
           "type": {
@@ -8988,6 +9033,7 @@ exports[`valid specs > ../../../examples/ultra/smithable.yml 1`] = `
       "description": "What a visitor wrote from the contact form.",
       "fields": [
         {
+          "locked": true,
           "name": "name",
           "required": true,
           "type": {
@@ -8997,6 +9043,7 @@ exports[`valid specs > ../../../examples/ultra/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": true,
           "name": "email",
           "required": true,
           "type": {
@@ -9006,6 +9053,7 @@ exports[`valid specs > ../../../examples/ultra/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": true,
           "name": "phone",
           "required": false,
           "type": {
@@ -9015,6 +9063,7 @@ exports[`valid specs > ../../../examples/ultra/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": true,
           "name": "message",
           "required": true,
           "type": {

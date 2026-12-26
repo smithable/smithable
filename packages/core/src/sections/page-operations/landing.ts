@@ -1,10 +1,12 @@
 // The landing pattern's operations (../page-operations.ts): a landing page added, its sections'
 // records, pictures and lists, its shortcuts and its hero's buttons, with the operations on a
 // page's sections.
+
 import { conditionArgs, conditionText } from "../../condition.js";
-import type { SectionKind } from "../../ir.js";
+import type { SectionKind, SpecIR } from "../../ir.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../../operation.js";
 import { isOwnSection, LANDING_SECTIONS, partSections } from "../../patterns.js";
+import { called, noSection, noSuch, plainMissing, taken } from "../../plain.js";
 import { NAME_PATTERN, nameRule } from "../names.js";
 import {
   addChartSection,
@@ -14,6 +16,17 @@ import {
   removeSection,
 } from "./sections.js";
 import { sectionsPath } from "./shared.js";
+
+const noHero = (page: string, ir: SpecIR) =>
+  new OperationError(`The ${page} page has no hero.`, {
+    plain: ir.pages.some((p) => p.id === page)
+      ? `${called(page)} has no hero section. Add one first.`
+      : plainMissing(
+          "page",
+          page,
+          ir.pages.map((p) => p.id),
+        ),
+  });
 
 const addLandingPage: Operation<{ page: string; route?: string; public?: boolean }> = {
   name: "addLandingPage",
@@ -41,8 +54,7 @@ const addLandingPage: Operation<{ page: string; route?: string; public?: boolean
   destructive: () => false,
   apply({ spec, auth }, { page, route, public: open = true }, ir) {
     if (!NAME_PATTERN.test(page)) throw new OperationError(nameRule("page", page));
-    if (ir.pages.some((p) => p.id === page))
-      throw new OperationError(`Page "${page}" already exists.`);
+    if (ir.pages.some((p) => p.id === page)) throw taken("page", page);
     const path = route ?? (ir.pages.some((p) => p.route === "/") ? `/${page}` : "/");
     spec.add(["pages"], page, { route: path, landing: { hero: {}, footer: {} } });
     // A landing page is for visitors: listed as public, so it opens without an account.
@@ -87,8 +99,7 @@ const setSectionWhere: Operation<{
   apply({ spec }, { page, section, where }, ir) {
     const existing = ir.pages.find((p) => p.id === page);
     const found = existing ? partSections(existing).find((s) => s.name === section) : undefined;
-    if (!existing || !found)
-      throw new OperationError(`The ${page} page has no section named "${section}".`);
+    if (!existing || !found) throw noSection(page, section, ir);
     if (!found.model)
       throw new OperationError(`The ${section} section shows no records, so it has no "where".`);
     const at = [...sectionsPath(existing), section];
@@ -131,8 +142,7 @@ const setSectionPictures: Operation<{ page: string; section: string; pictures?: 
   apply({ spec }, { page, section, pictures }, ir) {
     const existing = ir.pages.find((p) => p.id === page);
     const found = existing ? partSections(existing).find((s) => s.name === section) : undefined;
-    if (!existing || !found)
-      throw new OperationError(`The ${page} page has no section named "${section}".`);
+    if (!existing || !found) throw noSection(page, section, ir);
     if (found.kind !== "gallery" && found.kind !== "mediaText")
       throw new OperationError(
         `Only a gallery or mediaText section's pictures can be the owner's work; ${section} is a ${found.kind} section.`,
@@ -177,7 +187,7 @@ const setShortcuts: Operation<{ page: string; pages?: string[] }> = {
   apply({ spec }, { page, pages = [] }, ir) {
     const existing = ir.pages.find((p) => p.id === page);
     const hero = existing?.sections.find((s) => s.kind === "hero");
-    if (!existing || !hero) throw new OperationError(`The ${page} page has no hero.`);
+    if (!existing || !hero) throw noHero(page, ir);
     if (pages.length > 4) throw new OperationError("A hero has at most four shortcuts.");
     const at = [...sectionsPath(existing), hero.name];
     const path = [...at, "shortcuts"];
@@ -275,12 +285,7 @@ const setHeroButtons: Operation<{
   apply({ spec }, { page, section: named, ...wanted }, ir) {
     const existing = ir.pages.find((p) => p.id === page);
     const hero = existing?.sections.find((s) => (named ? s.name === named : s.kind === "hero"));
-    if (!existing || !hero)
-      throw new OperationError(
-        named
-          ? `The ${page} page has no section named "${named}".`
-          : `The ${page} page has no hero.`,
-      );
+    if (!existing || !hero) throw named ? noSection(page, named, ir) : noHero(page, ir);
     const may: Partial<(typeof LANDING_SECTIONS)[SectionKind]> =
       LANDING_SECTIONS[hero.kind as SectionKind] ?? {};
     if (!may.button) throw new OperationError(`The ${named} section has no button.`);
@@ -309,7 +314,7 @@ const setHeroButtons: Operation<{
         continue;
       }
       const to = ir.pages.find((p) => p.id === (target ?? page));
-      if (target !== "none" && !to) throw new OperationError(`There is no page named "${target}".`);
+      if (target !== "none" && !to) throw noSuch("page", target ?? page, ir);
       // With a section, a button of its own page says the section alone.
       let value: false | string | Record<string, string> = false;
       if (section) value = to && to.id !== page ? { page: to.id, section } : { section };
@@ -369,8 +374,7 @@ const setSectionList: Operation<{
   apply({ spec }, { page, section, search, filters, limit }, ir) {
     const existing = ir.pages.find((p) => p.id === page);
     const found = existing?.sections.find((s) => s.name === section);
-    if (!existing || !found)
-      throw new OperationError(`The ${page} page has no section named "${section}".`);
+    if (!existing || !found) throw noSection(page, section, ir);
     if (found.kind !== "records" || isOwnSection(found))
       throw new OperationError(`The ${section} section shows no model's records of its own.`);
     if (search === undefined && filters === undefined && limit === undefined)

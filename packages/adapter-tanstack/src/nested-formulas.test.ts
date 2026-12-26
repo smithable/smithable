@@ -53,8 +53,8 @@ type With = Record<string, true | { with?: With }>;
 const kit: string = "../templates/src/kit/formula.ts";
 const { F } = (await import(kit)) as { F: unknown };
 /** A model's generated formulas object, without its types. */
-const objectOf = (name: string) =>
-  file(`src/generated/${name}.formulas.ts`)
+const objectOf = (name: string, from = file) =>
+  from(`src/generated/${name}.formulas.ts`)
     .match(/^export (const \w+Formulas = \{[\s\S]*?^\};)/m)?.[1]
     ?.replace(/\(r: Row\): number/g, "(r)")
     .replace(/ as number \| undefined/g, "") ?? "";
@@ -195,3 +195,57 @@ pages:
   );
   expect(region).toMatch(/import \{[^}]*requestNow[^}]*\} from "#\/kit\/trace.server";/);
 });
+
+test.each(["", "    trash: true\n"])(
+  "a parent's sum and count take in only what is paid (%j)",
+  (trash) => {
+    const paid = validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1
+app: { name: Fund, currency: EUR }
+models:
+  Campaign:
+    fields:
+      name: string!
+      gifts: Gift[]
+      raised: { type: money, formula: SUM(gifts.amount) }
+      given: { type: int, formula: COUNT(gifts) }
+  Gift:
+${trash}    fields: { campaign: Campaign!, amount: money! }
+payments:
+  gift: { on: Gift, amount: amount, when: created, description: "Gift" }
+pages:
+  campaigns: { crud: Campaign }
+  gifts: { crud: Gift }
+`,
+    }).ir as SpecIR;
+    const app = generateApp(paid, { smithableVersion: "0.0.0", auth, content: emptyContent() });
+    const read = (path: string) => app.find((f) => f.path === path)?.content ?? "";
+    // Every query that loads them, with its own condition run on the rows.
+    const wheres = [
+      ...read("src/generated/campaign.server.ts").matchAll(
+        /with: \{ gifts: \{ where: (\(t, \{[^}]*\}\) => .*?) \} \}/g,
+      ),
+    ].map((m) => m[1]);
+    expect(wheres.length).toBeGreaterThan(1);
+    const { campaign } = new Function(
+      "F",
+      `${objectOf("campaign", read)}\nreturn { campaign: campaignFormulas };`,
+    )(F) as { campaign: Record<"raised" | "given", (row: Row) => number> };
+    const at = new Date();
+    const gifts = [
+      { id: 1, amount: 1000, payHeldAt: null, deletedAt: null },
+      { id: 2, amount: 500_000, payHeldAt: at, deletedAt: null },
+      ...(trash ? [{ id: 3, amount: 70, payHeldAt: null, deletedAt: at }] : []),
+    ];
+    const drizzle = {
+      and: (...all: boolean[]) => all.every(Boolean),
+      isNull: (value: unknown) => value == null,
+    };
+    for (const where of wheres) {
+      const fits = new Function(`return ${where};`)() as (t: Row, with_: typeof drizzle) => boolean;
+      const row = { id: 1, gifts: gifts.filter((g) => fits(g, drizzle)) };
+      expect([campaign.raised(row), campaign.given(row)]).toEqual([1000, 1]);
+    }
+  },
+);

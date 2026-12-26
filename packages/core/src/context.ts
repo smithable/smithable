@@ -9,6 +9,8 @@ import {
   visit,
 } from "yaml";
 import type { Diagnostic, Fix, Severity } from "./diagnostics.js";
+import { humanize } from "./naming.js";
+import { plainly, plainMissing } from "./plain.js";
 import { didYouMean } from "./suggest.js";
 
 /** A key in a YAML mapping together with its value. */
@@ -207,6 +209,7 @@ export class ParseContext {
           `unknown-${kind}`,
           `There is no ${kind} named "${name}".`,
           hint ?? didYouMean(name, names),
+          plainly(plainMissing(kind, name, names)),
         );
       }
     }
@@ -260,6 +263,8 @@ export interface KeyRules {
   later?: readonly string[];
   /** Keys holding visible text, which belongs in smithable.content.yml. */
   content?: readonly string[];
+  /** What a person calls the thing whose texts these keys are, as a sentence starts with it. */
+  textsOf?: string;
   /** Keys that moved to another file: key → where it is said now. */
   moved?: Readonly<Record<string, string>>;
 }
@@ -295,6 +300,11 @@ export function checkKeys(ctx: ParseContext, entries: Entry[], where: string, ru
         `Unknown key "${key}" in ${where}.`,
         // "{ description: Contacts, deals }" makes "deals" a key.
         /\s/.test(key) ? QUOTE_HINT : didYouMean(key, rules.allowed),
+        rules.textsOf === undefined
+          ? undefined
+          : plainly(
+              `${rules.textsOf} has no “${humanize(key).toLowerCase()}” text. Quote the words you want changed, or change them under Content.`,
+            ),
       );
     }
   }

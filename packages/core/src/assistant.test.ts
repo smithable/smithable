@@ -370,7 +370,7 @@ test("people by name only for a key whose role may set a field that refers to a 
   // customer gives it (admin), not sales, who adds customers but owns what it adds.
   expect(has(assistantOffer(ir, auth, { role: "admin" }))).toBe(true);
   expect(has(assistantOffer(ir, auth, { role: "sales" }))).toBe(false);
-  // A user field that is no owner: whoever may add or change the record may look people up.
+  // A user field that is no owner: whoever may add the record, or change everyone's, may look people up.
   const handled = validateSpec({
     path: "smithable.yml",
     text: spec.replace("      rush: bool\n", "      rush: bool\n      handledBy: User\n"),
@@ -421,6 +421,11 @@ test("people by name only for a key whose role may set a field that refers to a 
     return has(assistantOffer(model, a.auth as AuthIR, { role: "clerk" }));
   };
   expect(filled("by: app", "create: [Order], write: [Order]")).toBe(false);
+  // Everyone changes what is their own: that alone gives nobody the names of the others.
+  expect(filled("required: false", "read: [Order]")).toBe(false);
+  expect(filled("required: false", "write: [Order]")).toBe(true);
+  expect(filled("required: false", "create: [Order]")).toBe(true);
+  expect(filled("locked: true", "write: [Order]")).toBe(false);
   expect(filled("locked: true", "create: [Order], write: [Order]")).toBe(true);
 });
 

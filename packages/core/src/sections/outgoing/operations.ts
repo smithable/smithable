@@ -1,4 +1,5 @@
 // The outgoing section's operations (../outgoing.ts): add, change and remove an entry.
+
 import { listReaderProblem } from "../../access.js";
 import { type AuthIR, validateAuth } from "../../auth.js";
 import { conditionArgs } from "../../condition.js";
@@ -6,6 +7,7 @@ import type { YamlEditor, YamlValue } from "../../edit.js";
 import type { Channel, ModelIR, OutgoingListIR, SpecIR } from "../../ir.js";
 import { channelsOf } from "../../ir.js";
 import { type Operation, OperationError } from "../../operation.js";
+import { noSuch, taken } from "../../plain.js";
 import { FIELD_NAME_PATTERN, nameRule } from "../names.js";
 import { readBody, readFields } from "./body.js";
 import {
@@ -86,7 +88,9 @@ function listFromArgs(
     throw new OperationError(emptyProblem(args.empty));
   const read = readList(input, ir.models, ir.queries);
   if ("problem" in read)
-    throw new OperationError(`${read.problem}${read.hint ? ` ${read.hint}` : ""}`);
+    throw new OperationError(`${read.problem}${read.hint ? ` ${read.hint}` : ""}`, {
+      plain: read.plain,
+    });
   return { list: read.list, ...(args.empty === "send" ? { empty: "send" } : {}) };
 }
 
@@ -170,10 +174,12 @@ export const addOutgoing: Operation<
     if (!FIELD_NAME_PATTERN.test(outgoing))
       throw new OperationError(nameRule("outgoing", outgoing));
     if (ir.outgoing.some((o) => o.name === outgoing))
-      throw new OperationError(`"${outgoing}" exists already under outgoing.`);
+      throw taken("outgoing", outgoing, `"${outgoing}" exists already under outgoing.`);
     const read = readWhen(when, ir.models, ir.actions, ir.timers, ir.payments);
     if ("problem" in read)
-      throw new OperationError(`${read.problem}${read.hint ? ` ${read.hint}` : ""}`);
+      throw new OperationError(`${read.problem}${read.hint ? ` ${read.hint}` : ""}`, {
+        plain: read.plain,
+      });
     const t = readTo(toArg(to));
     if ("problem" in t) throw new OperationError(capital(t.problem));
     const value: Record<string, YamlValue> = { when };
@@ -225,13 +231,13 @@ export const addOutgoing: Operation<
     ) as ModelIR;
     if (fields && !("custom" in read.when)) {
       const f = readFields(fields, read.when, model);
-      if ("problem" in f) throw new OperationError(f.problem);
+      if ("problem" in f) throw new OperationError(f.problem, f);
     }
     const body =
       "custom" in read.when
         ? {}
         : readBody({ show, previous }, read.when, model, "channels" in t, ir.models);
-    if ("problem" in body) throw new OperationError(body.problem);
+    if ("problem" in body) throw new OperationError(body.problem, body);
     if ("channels" in t) {
       if (!recipient) throw new OperationError(missingRecipient(t.channels));
       if (!("custom" in read.when)) checkRecipient(recipient, t.channels, model, ir.models);
@@ -280,7 +286,13 @@ export const setOutgoingTo: Operation<{ outgoing: string; to: string; recipient?
   destructive: () => false,
   apply({ spec }, { outgoing, to, recipient }, ir) {
     const o = ir.outgoing.find((x) => x.name === outgoing);
-    if (!o) throw new OperationError(`There is nothing named "${outgoing}" under outgoing.`);
+    if (!o)
+      throw noSuch(
+        "outgoing",
+        outgoing,
+        ir,
+        `There is nothing named "${outgoing}" under outgoing.`,
+      );
     const t = readTo(toArg(to));
     if ("problem" in t) throw new OperationError(capital(t.problem));
     if (o.list) {
@@ -347,7 +359,13 @@ export const setOutgoingList: Operation<{ outgoing: string } & ListArgs> = {
   destructive: () => false,
   apply({ spec, auth }, { outgoing, ...args }, ir) {
     const o = ir.outgoing.find((x) => x.name === outgoing);
-    if (!o) throw new OperationError(`There is nothing named "${outgoing}" under outgoing.`);
+    if (!o)
+      throw noSuch(
+        "outgoing",
+        outgoing,
+        ir,
+        `There is nothing named "${outgoing}" under outgoing.`,
+      );
     if (!o.list || !("timer" in o.when))
       throw new OperationError(
         `"${outgoing}" tells about one record at a time; setOutgoingList is for a list mail on a clock timer.`,
@@ -384,7 +402,12 @@ export const removeOutgoing: Operation<{ outgoing: string }> = {
   destructive: () => false,
   apply({ spec }, { outgoing }, ir) {
     if (!ir.outgoing.some((o) => o.name === outgoing))
-      throw new OperationError(`There is nothing named "${outgoing}" under outgoing.`);
+      throw noSuch(
+        "outgoing",
+        outgoing,
+        ir,
+        `There is nothing named "${outgoing}" under outgoing.`,
+      );
     const fires = ir.actions.find((a) => a.custom && a.triggers?.includes(outgoing));
     if (fires)
       throw new OperationError(
@@ -442,7 +465,13 @@ export const setOutgoingBody: Operation<{
   destructive: () => false,
   apply({ spec }, { outgoing, show, previous, viewDays, replyTo }, ir) {
     const o = ir.outgoing.find((x) => x.name === outgoing);
-    if (!o) throw new OperationError(`There is nothing named "${outgoing}" under outgoing.`);
+    if (!o)
+      throw noSuch(
+        "outgoing",
+        outgoing,
+        ir,
+        `There is nothing named "${outgoing}" under outgoing.`,
+      );
     if ([show, previous, viewDays, replyTo].every((v) => v === undefined))
       throw new OperationError(
         "Say --show (fields in order, none, or default), --previous true|false, --view-days or --reply-to.",
@@ -480,7 +509,7 @@ export const setOutgoingBody: Operation<{
         if (spec.has([...at, "show"])) spec.remove([...at, "show"]);
       } else {
         const r = readBody({ show }, o.when, model, Boolean(channelsOf(o)), ir.models);
-        if ("problem" in r) throw new OperationError(r.problem);
+        if ("problem" in r) throw new OperationError(r.problem, r);
         spec.put([...at, "show"], r.show ?? "none");
       }
     }
