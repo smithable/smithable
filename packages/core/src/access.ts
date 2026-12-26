@@ -3,9 +3,12 @@ import {
   ACCESS_OPERATIONS,
   type AccessOperation,
   type ActionIR,
+  type FieldIR,
+  isUpload,
   type ModelIR,
   type PageIR,
   type UniqueScope,
+  USER_MODEL,
 } from "./ir.js";
 import { patternInfo } from "./patterns.js";
 
@@ -162,19 +165,41 @@ export function readingRoles(model: ModelIR, models: ModelIR[], auth: AuthIR): s
   return read.through ? auth.roles.map((r) => r.name) : read.roles;
 }
 
+/** Whether no file can fill a field: a person who signs in, a picture, a document or a sound. */
+const notInAFile = (f: FieldIR) =>
+  !f.formula && (isUpload(f) || (f.type.kind === "relation" && f.type.model === USER_MODEL));
+
+/**
+ * The fields every record needs that no import can give: neither the file nor a default. The
+ * record's owner is given by whoever imports. `app`: neither are those the app itself fills when
+ * a record is made there (ME(), and what `by: app` leaves to an action or the project's code).
+ */
+export function neverImported(model: ModelIR, by: "app" | "terminal"): FieldIR[] {
+  return model.fields.filter(
+    (f) =>
+      f.required &&
+      notInAFile(f) &&
+      f.name !== model.ownedBy &&
+      (by === "terminal" || !(f.defaultMe || f.byApp)),
+  );
+}
+
 /**
  * Who a list page offers Import from a file to (T1688): `import: true` everyone who may create a
  * record (`all`), `false` nobody; unsaid, the roles that may create one and whose rule for the
  * list is not scoped to their own records (they read everyone's, by a grant or a public read with
  * no `where`, and the page is not `mine`) and who open the page, or everyone who may create when
  * the app has no sign-in. A visitor of an app with sign-in gets it
- * only from the key. The server checks each record's create as before: this is the offer.
+ * only from the key. Nobody where every record needs what no file can give (`needs`), whatever the
+ * key says. The server checks each record's create as before: this is the offer.
  */
 export function importOffer(
   page: PageIR,
   model: ModelIR,
   auth: AuthIR | undefined,
-): { all: true; byRule: boolean } | { roles: string[]; byRule: boolean } {
+): { all: true; byRule: boolean } | { roles: string[]; byRule: boolean; needs?: FieldIR[] } {
+  const needs = neverImported(model, "app");
+  if (needs.length && page.import !== false) return { roles: [], byRule: true, needs };
   if (page.import !== undefined)
     return page.import ? { all: true, byRule: false } : { roles: [], byRule: false };
   if (!auth || auth.signIn === "none") return { all: true, byRule: true };
