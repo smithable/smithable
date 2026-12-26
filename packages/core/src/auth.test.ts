@@ -327,13 +327,13 @@ defaultRole: sales
       ],
       [
         "warning",
-        "role-opens-nothing",
-        'Add "pages: all" (or a list of pages) under roles.viewer in smithable.auth.yml.',
+        "role-never-given",
+        "Add a users page, where an administrator gives roles: smithable op addUsersPage.",
       ],
       [
         "warning",
-        "role-never-given",
-        "Add a users page, where an administrator gives roles: smithable op addUsersPage.",
+        "role-opens-nothing",
+        'Add "pages: all" (or a list of pages) under roles.viewer in smithable.auth.yml.',
       ],
     ]);
   });
