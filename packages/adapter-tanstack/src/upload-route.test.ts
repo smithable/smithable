@@ -73,7 +73,8 @@ test("an upload past the limit is told to wait, in the app's words", async () =>
 
 test("a fault, a refused file and a refused caller are answered in the app's words", async () => {
   const fault = () => {
-    throw new Error("disk");
+    // Worded like the limit, and still a fault: the limit is known by its class.
+    throw new Error("Too many open files");
   };
   expect(await route("picture", { id: "a" }, fault)()).toEqual([500, w.pictureNotAdded]);
   expect(await route("file", { id: "b" }, fault)()).toEqual([500, w.fileNotAdded]);
