@@ -62,6 +62,8 @@ export const COMMANDS: Command[] = [
       "area",
       "seed",
     ],
+    // The model key for a hosted workspace's first project, never in its environment.
+    unlisted: ["secrets-stdin"],
   },
   {
     name: "starters",
@@ -733,6 +735,8 @@ function modeOf(command: string, args: string[], values: Record<string, unknown>
   if (command === "theme" && args[0] === "revision")
     return { name: "theme revision", options: ["dir"] };
   if (command === "theme") return { name: "theme --from", options: ["from", "name", "use", "dir"] };
+  if (command === "content" && values.restyle !== undefined)
+    return { name: "content --restyle", options: ["restyle"] };
   if (command === "verify")
     return values.kept
       ? { name: "verify --kept", options: ["kept", "where", "revision", "json", "dir"] }
@@ -752,9 +756,9 @@ export function optionNotTaken(
   const given = Object.keys(values);
   const typed = (key: string) => `--${values[key] === false ? "no-" : ""}${key}`;
   // An operation refuses what it does not know itself; these are kept from it (withoutCommon).
-  if (command === "op") return undefined;
-  if (command === "import") {
-    const kept = given.find((key) => ["json", "setup", "verify"].includes(key));
+  if (command === "op" || command === "import") {
+    const never = ["secrets-stdin", ...(command === "op" ? [] : ["json", "setup", "verify"])];
+    const kept = given.find((key) => never.includes(key));
     return kept && unknownOption(typed(kept), command);
   }
   const about = COMMANDS.find((c) => c.name === command);
@@ -766,6 +770,20 @@ export function optionNotTaken(
   const mode = modeOf(command, args, values);
   const other = mode && given.find((key) => !takes(mode.options)(key));
   return other && `${mode.name} does not take ${typed(other)}.\n${seeHelp(command)}`;
+}
+
+/** What to say of a project's folder given both as a word and as --dir: neither is dropped. */
+export function folderTwice(command: string, args: string[], dir?: string): string | undefined {
+  const about = COMMANDS.find((c) => c.name === command);
+  const word =
+    command === "media" && args[0] === "in-use"
+      ? args[1]
+      : command === "verify" || about?.usage.includes("[dir]")
+        ? args[0]
+        : undefined;
+  return dir === undefined || word === undefined
+    ? undefined
+    : `${command} takes one folder: ${word} or --dir ${dir}.\n${seeHelp(command)}`;
 }
 
 export const unknownOperation = (name: string, operations: AnyOperation[]) =>

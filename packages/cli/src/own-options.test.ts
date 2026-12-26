@@ -57,6 +57,28 @@ test("every command takes each option in its list, in one of its forms", () => {
     }
 });
 
+test("secrets come on standard input only for the commands that take them, and else are not read", async () => {
+  const secrets = { "secrets-stdin": true };
+  for (const { name } of COMMANDS) {
+    const said = optionNotTaken(name, [], secrets);
+    if (["studio", "new"].includes(name)) expect(said, name).toBeUndefined();
+    else expect(said, name).toContain(`Unknown option for ${name}: --secrets-stdin.`);
+  }
+  const io = captureIo();
+  expect(
+    await run(["generate", "--secrets-stdin", "--dir", tempDir("smithable-secrets-")], io),
+  ).toBe(2);
+  expect(io.stderr).toContain("Unknown option for generate: --secrets-stdin.");
+});
+
+test("a word after -- is a word, never an option taken out", async () => {
+  const io = captureIo();
+  const dir = join(examples, "crm");
+  const words = ["import", "Customer", "customers.csv", "--dir", dir, "--", "--dir", "elsewhere"];
+  expect(await run(words, io)).not.toBe(0);
+  expect(io.stderr).toContain("--dir");
+});
+
 test("a form of a command refuses what only its other forms take", () => {
   for (const [args, values, says] of [
     [["lab"], { dir: "x" }, "theme lab does not take --dir."],
@@ -64,6 +86,9 @@ test("a form of a command refuses what only its other forms take", () => {
     [[], { from: "x", port: "1" }, "theme --from does not take --port."],
   ] as const)
     expect(optionNotTaken("theme", [...args], values)).toContain(says);
+  expect(optionNotTaken("content", ["x"], { restyle: "x", from: "x" })).toContain(
+    "content --restyle does not take --from.",
+  );
   for (const option of ["depth", "record", "out"])
     expect(optionNotTaken("verify", [], { kept: true, [option]: "x" })).toContain(
       `verify --kept does not take --${option}.`,
@@ -134,6 +159,10 @@ test("--dir names the folder for the commands that take it as a word too", async
   const two = await said("validate", dir, "--dir", join(examples, "crm"));
   expect(two.code).toBe(2);
   expect(two.err).toContain(`validate takes one folder: ${dir} or --dir `);
+  for (const words of [["themes"], ["media", "in-use"], ["verify"], ["verify", "--kept"]])
+    expect((await said(...words, dir, "--dir", join(examples, "crm"))).err).toContain(
+      `${words[0]} takes one folder: `,
+    );
   // A folder that is no project is the one named, not the current one.
   const empty = tempDir("smithable-no-project-");
   writeFileSync(join(empty, "note.txt"), "");

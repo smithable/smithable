@@ -31,6 +31,7 @@ import { uncommittedRefusal } from "./git.js";
 import {
   COMMANDS,
   commandHelp,
+  folderTwice,
   help,
   OPTIONS,
   operationHelp,
@@ -90,15 +91,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
   // Or they come on standard input, never in the environment (a hosted workspace's start).
   // Not while a shell completes a line that holds the option: nothing comes, and it would wait.
   const fromStdin = argv[0] === "__complete" ? -1 : argv.indexOf("--secrets-stdin");
-  if (fromStdin >= 0) {
-    argv = argv.filter((_, i) => i !== fromStdin);
-    try {
-      holdSecretsFromJson(readFileSync(0, "utf8"));
-    } catch (error) {
-      io.err(`${(error as Error).message}\n`);
-      return 2;
-    }
-  }
+  if (fromStdin >= 0) argv = argv.filter((_, i) => i !== fromStdin);
   // Children may run under a configured uid (secrets.ts childOptions). A process given one must
   // hold exactly what starts and stops them as that user and pass nothing on, or it does not run:
   // a capability left inheritable or ambient would outlive a child's exec.
@@ -186,11 +179,22 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
     return 0;
   }
   // Before anything is read or written: an option the command would drop stops it.
-  const stray = optionNotTaken(command, args, values);
+  const stray =
+    optionNotTaken(command, args, {
+      ...values,
+      ...(fromStdin >= 0 ? { "secrets-stdin": true } : {}),
+    }) ?? folderTwice(command, args, values.dir);
   if (stray) {
     io.err(stray);
     return 2;
   }
+  if (fromStdin >= 0)
+    try {
+      holdSecretsFromJson(readFileSync(0, "utf8"));
+    } catch (error) {
+      io.err(`${(error as Error).message}\n`);
+      return 2;
+    }
   // Before anything is read or written: a folder that is no project is left as it is.
   const missing = noProject(command, args, values);
   if (missing) {
@@ -419,10 +423,6 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
     io.err(
       `${command === "content" ? "content takes a description and a directory" : `${command} takes at most one path`}.\n${seeHelp(command)}`,
     );
-    return 2;
-  }
-  if (values.dir !== undefined && args[0] !== undefined) {
-    io.err(`${command} takes one folder: ${args[0]} or --dir ${values.dir}.\n${seeHelp(command)}`);
     return 2;
   }
   const dir = values.dir ?? args[0] ?? ".";
@@ -819,11 +819,12 @@ function importWords(argv: string[]): { model?: string; file?: string; rest: str
   return { model, file, rest: [...more, ...options] };
 }
 
-/** Words without the options every command has (--yes, --setup, --dir, --help). */
+/** Words without the options every command has (--yes, --setup, --dir, --help); after "--" all are words. */
 function withoutCommon(argv: string[]): string[] {
   const words: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const word = argv[i] as string;
+    if (word === "--") return [...words, ...argv.slice(i)];
     if (word === "--dir" || word === "--verify") i++;
     else if (!/^(--yes|--setup|--json|--help|-h|--dir=.*|--verify=.*)$/.test(word))
       words.push(word);
