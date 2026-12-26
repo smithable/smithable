@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { db } from "#/db";
 import { recipes, steps, user } from "#/db/schema";
-import { runAgain } from "#/generated/actions/again.server";
+import { runBakeAgain } from "#/generated/actions/bake-again.server";
 import type { Viewer } from "#/kit/access";
 
 const baker = {
@@ -49,7 +49,7 @@ test("a record with a document, a list of them, a sound and pictures is copied w
     .values({ recipeId: id, ownerId: baker.id, text: "Knead", ...stepUploads } as never)
     .run();
 
-  const made = await runAgain(baker, id);
+  const made = await runBakeAgain(baker, id);
 
   const of = (one: number) => db.select().from(recipes).where(eq(recipes.id, one)).get();
   const stepOf = (one: number) => db.select().from(steps).where(eq(steps.recipeId, one)).all();
