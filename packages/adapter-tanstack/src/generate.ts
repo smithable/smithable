@@ -1427,7 +1427,17 @@ const SECTION_GENERATORS: SectionGenerator[] = [
         const value = ir.extensions?.[plugin.key];
         if (value === undefined || !plugin.generate) return [];
         const folder = `src/generated/plugins/${plugin.key}/`;
-        return plugin.generate(value, ir).map((file) => {
+        const make = () => plugin.generate?.(value, ir) ?? [];
+        const files = make();
+        const again = new Map(onAnotherDay(make).map((file) => [file.path, file.content]));
+        const differs =
+          files.find((file) => again.get(file.path) !== file.content)?.path ??
+          [...again.keys()].find((path) => !files.some((file) => file.path === path));
+        if (differs !== undefined)
+          throw new Error(
+            `The ${plugin.key} plugin does not write the same ${differs} twice for the same spec, so the app would change by itself. Take out of its generate what comes from the date, a random value or an earlier run.`,
+          );
+        return files.map((file) => {
           if (!file.path.startsWith(folder) || file.path.includes(".."))
             throw new Error(
               `The ${plugin.key} plugin may only write files in ${folder}, not ${file.path}.`,
@@ -1437,6 +1447,27 @@ const SECTION_GENERATORS: SectionGenerator[] = [
       }),
   },
 ];
+
+/**
+ * Runs `make` with the clock on another day, for a file that has today's date in it: made twice in
+ * the same moment, it would look the same. The clock is one fixed moment, so nothing is asked of
+ * the machine.
+ */
+function onAnotherDay<T>(make: () => T): T {
+  const Real = globalThis.Date;
+  const moment = Real.UTC(2001, 1, 3, 4, 5, 6);
+  globalThis.Date = new Proxy(Real, {
+    apply: () => new Real(moment).toString(),
+    construct: (target, args, self) =>
+      Reflect.construct(target, args.length ? args : [moment], self),
+    get: (target, key) => (key === "now" ? () => moment : Reflect.get(target, key)),
+  });
+  try {
+    return make();
+  } finally {
+    globalThis.Date = Real;
+  }
+}
 
 /** Whether the app has a public site: a landing page, a public blog, or a public catalog at "/". */
 function hasSite(ir: SpecIR, auth: AuthIR, ux: UxIR): boolean {

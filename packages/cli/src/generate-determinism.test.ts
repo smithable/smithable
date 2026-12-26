@@ -1,8 +1,16 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
   type GeneratedFile,
   type GenerateOptions,
@@ -15,7 +23,7 @@ import { generate } from "./generate.js";
 
 // The same project gives the same bytes: every example, made by `smithable generate` itself, so
 // with all the files it has (texts, look, samples, sample users, its own pages). No example has
-// another language, a theme of its own or a plugin yet.
+// another language, a theme of its own or a plugin yet: the app of `OWN` has all three.
 vi.mock("@smithable/adapter-tanstack", async (original) => {
   const real = await original<typeof import("@smithable/adapter-tanstack")>();
   return { ...real, generateApp: vi.fn(real.generateApp) };
@@ -31,6 +39,24 @@ const own = execFileSync("git", ["ls-files", "-z", "examples"], { cwd: repo, enc
   .filter(Boolean)
   .map((path) => path.slice("examples/".length));
 const examples = own.flatMap((path) => /^([^/]+)\/smithable\.yml$/.exec(path)?.[1] ?? []);
+/** The custom-code fixture, which has a plugin, with a second language and a theme of its own. */
+const OWN = "a language, a theme and a plugin";
+const fixture = join(repo, "scripts/fixtures/custom-code");
+const added = {
+  "smithable.content.yml":
+    "smithableContent: 0.1\nlanguage: en\nlanguages: [sv]\nmodels: { Customer: { label: Client, pluralLabel: Clients } }\n",
+  "smithable.content.sv.yml":
+    "smithableContent: 0.1\nmodels: { Customer: { label: Kund, pluralLabel: Kunder } }\n",
+  "smithable.ux.yml": "smithableUx: 0.1\ntheme: { preset: harbour }\n",
+  "themes/harbour.yml": `smithableTheme: 0.1
+name: harbour
+fonts: { body: Nunito Sans, heading: Fraunces }
+radius: 12px
+shadow: soft
+light: { primary: "#2f6b3a", background: "#f6f8f4", foreground: "#1f2a1f" }
+dark: { primary: "#8fd19a", background: "#141a14", foreground: "#e6ece4" }
+`,
+};
 const root = mkdtempSync(join(tmpdir(), "smithable-determinism-"));
 const here = join(root, "here");
 const elsewhere = join(root, "elsewhere");
@@ -42,6 +68,14 @@ afterAll(async () => {
 
 /** An example's own files, copied to a folder. */
 function copy(name: string, to: string) {
+  if (name === OWN) {
+    cpSync(fixture, join(to, name), { recursive: true });
+    for (const [path, text] of Object.entries(added)) {
+      mkdirSync(dirname(join(to, name, path)), { recursive: true });
+      writeFileSync(join(to, name, path), text);
+    }
+    return;
+  }
   for (const path of own.filter((path) => path.startsWith(`${name}/`)))
     cpSync(join(repo, "examples", path), join(to, path));
 }
@@ -249,7 +283,7 @@ function madeElsewhere(name: string): Promise<unknown> {
   });
 }
 
-describe.each(examples)("%s", (name) => {
+describe.each([...examples, OWN])("%s", (name) => {
   test("frozen input gives the same files twice, and nothing is asked of the machine", async () => {
     const { input, files } = await madeOf(name);
     freeze(input);
@@ -272,6 +306,49 @@ describe.each(examples)("%s", (name) => {
       [...written].filter(([p, bytes]) => !others.get(p)?.equals(bytes)).map(([p]) => p),
     ).toEqual([]);
   });
+});
+
+test("the app of its own has Swedish texts, its theme's colour and its plugin's file", async () => {
+  const { files } = await madeOf(OWN);
+  expect(files.map((f) => f.path)).toContain("src/generated/plugins/ledger/hooks.ts");
+  expect(files.some((f) => f.content.includes("Kunder"))).toBe(true);
+  expect(files.some((f) => f.path.endsWith(".css") && f.content.includes("Fraunces"))).toBe(true);
+});
+
+test("a plugin whose files differ from one making to the next is refused by its name", async () => {
+  const { input } = await madeOf(OWN);
+  const [ir, options] = input;
+  let runs = 0;
+  const made = (content: () => string, path = () => "hooks.ts") =>
+    compiler.generateApp(ir, {
+      ...options,
+      plugins: (options.plugins ?? []).map((plugin) => ({
+        ...plugin,
+        generate: () => [
+          { path: `src/generated/plugins/${plugin.key}/${path()}`, content: content() },
+        ],
+      })),
+    });
+  for (const content of [
+    () => `// Made ${new Date().toISOString().slice(0, 10)}\n`,
+    () => `// Made ${Date().slice(0, 15)}\n`,
+    () => `// Made ${new Date(Date.now()).getFullYear()}\n`,
+    () => `// ${Math.random()}\n`,
+    () => `// Run ${++runs}\n`,
+  ])
+    expect(() => made(content), String(content)).toThrow(
+      /^The ledger plugin does not write the same src\/generated\/plugins\/ledger\/hooks\.ts twice/,
+    );
+  expect(() =>
+    made(
+      () => "",
+      () => `${++runs}.ts`,
+    ),
+  ).toThrow(/^The ledger plugin does not write/);
+  const now = Date;
+  // A date the spec has is no date of the machine's.
+  expect(() => made(() => `// ${new Date("2026-01-02T03:04:05Z").toISOString()}\n`)).not.toThrow();
+  expect(Date).toBe(now);
 });
 
 test("comparing looks and listing the kit ask nothing of the machine", async () => {
