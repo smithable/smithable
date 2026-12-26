@@ -28,7 +28,9 @@ outgoing:
   named: { when: Booking created, to: mail, recipient: owner, show: [day] }
   textOnly: { when: Booking deleted, to: mail, recipient: admin, show: none }
   pushed: { when: Booking created, to: push, recipient: admin }
-  ledger: { when: Booking changed, to: ledgerHook }
+  ledger: { when: Booking changed, to: ledgerHook, previous: true }
+  ledgerDay: { when: Booking created, to: ledgerHook, show: [day] }
+  ledgerId: { when: Booking deleted, to: ledgerHook, show: none }
   today: { when: morning, to: mail, recipient: admin, list: { model: Booking, columns: [day] } }
 `;
 const AUTH = `smithableAuth: 0.1
@@ -76,7 +78,10 @@ test("each entry says whom it tells, which fields go and what settled them", () 
     "outgoing named: mails its owner, with day (show)",
     "outgoing textOnly: mails every admin, with the text alone (show: none)",
     "outgoing pushed: pushes to every admin, with its subject alone (a push and a text carry no fields)",
-    `outgoing ledger: tells ledger hook, with day, phone, seats (${RULE})`,
+    // A call says which record it is, whatever its show.
+    `outgoing ledger: tells ledger hook, with its id, day, phone, seats, and when it was created and updated, and what the changed ones were before (${RULE})`,
+    "outgoing ledgerDay: tells ledger hook, with its id, day (show)",
+    "outgoing ledgerId: tells ledger hook, with its id alone (show: none)",
     "outgoing today: mails every admin, with day (columns)",
   ]);
 });
@@ -132,4 +137,7 @@ test("the app card names the fields that go when the entry names none", () => {
   const text = [{ name: "smithable.yml", text: SPEC }];
   const card = renderCard(appCard({ ir, auth, content: emptyContent(), files: text }), "md");
   expect(card).toContain("Fields that go: Day, Phone and Seats.");
+  expect(card).toContain("Fields that go: ID, Day, Phone, Seats, Created at and Updated at.");
+  expect(card).toContain("Fields that go: ID and Day.");
+  expect(card).toContain("Fields that go: ID.");
 });

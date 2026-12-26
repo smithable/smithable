@@ -191,7 +191,7 @@ public:
     expect(facts.outside).toMatchObject({
       aiPolicy: "eu-only",
       analytics: { provider: "plausible", cookies: false },
-      calls: [{ name: "invoiceSent", to: "ledgerHook", fields: ["Number", "Total"] }],
+      calls: [{ name: "invoiceSent", to: "ledgerHook", fields: ["ID", "Number", "Total"] }],
     });
     expect(facts.built.customPages).toEqual([{ id: "planner", component: "Planner" }]);
     expect(facts.responsible).toMatchObject({

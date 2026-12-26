@@ -20,6 +20,13 @@ export interface Carried {
   by: "show" | "columns" | "rule" | "subject";
 }
 
+/**
+ * What a call says of the record beside its fields: its id always, and without `show` when it was
+ * made and changed. A mail names neither.
+ */
+export const carriedBeside = (o: OutgoingIR): ("id" | "createdAt" | "updatedAt")[] =>
+  channelsOf(o) || "custom" in o.when ? [] : o.show ? ["id"] : ["id", "createdAt", "updatedAt"];
+
 /** Undefined for a custom action's entry: it has no record, and sends the input and output. */
 export function carriedBy(o: OutgoingIR, models: readonly ModelIR[]): Carried | undefined {
   if ("custom" in o.when) return undefined;
@@ -43,14 +50,18 @@ const SETTLED: Record<Carried["by"], string> = {
 export function carriesExplained(ir: SpecIR): string[] {
   return ir.outgoing.map((o) => {
     const c = carriedBy(o, ir.models);
+    const beside = carriedBeside(o);
+    const fields = [...(beside.length ? ["its id"] : []), ...(c?.fields ?? [])].join(", ");
+    const times = beside.includes("createdAt") ? ", and when it was created and updated" : "";
+    const before = o.previous ? ", and what the changed ones were before" : "";
     const what =
       !c && "custom" in o.when
         ? `with what the action ${o.when.custom} was given and returned`
         : c?.by === "subject"
           ? `with its subject alone (${SETTLED.subject})`
           : c?.fields.length
-            ? `with ${c.fields.join(", ")} (${SETTLED[c.by]})`
-            : "with the text alone (show: none)";
+            ? `with ${fields}${times}${before} (${SETTLED[c.by]})`
+            : `with ${beside.length ? "its id" : "the text"} alone (show: none)`;
     return `outgoing ${o.name}: ${tellsText(o)}, ${what}`;
   });
 }

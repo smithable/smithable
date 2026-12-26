@@ -33,7 +33,7 @@ import {
 } from "./ir.js";
 import { humanize, plural } from "./naming.js";
 import { incomingText } from "./sections/incoming.js";
-import { carriedBy, outgoingText } from "./sections/outgoing.js";
+import { carriedBeside, carriedBy, outgoingText } from "./sections/outgoing.js";
 import { timerText } from "./sections/timers.js";
 import { type SensitiveKind, sensitiveKind } from "./sensitive.js";
 
@@ -481,6 +481,7 @@ export function appCard(input: CardInput): CardFacts {
   const analytics = Object.keys(ctx?.analytics ?? {})[0];
   const sent = (o: SpecIR["outgoing"][number]): CardSent => {
     const carried = carriedBy(o, ir.models);
+    const beside = carriedBeside(o);
     return {
       name: o.name,
       to: o.to,
@@ -488,8 +489,12 @@ export function appCard(input: CardInput): CardFacts {
         ? "action"
         : o.list
           ? "list"
-          : carried.fields.length
-            ? carried.fields.map((f) => fieldLabel(carried.model, f))
+          : carried.fields.length || beside.length
+            ? [
+                ...(beside.length ? ["ID"] : []),
+                ...carried.fields.map((f) => fieldLabel(carried.model, f)),
+                ...beside.filter((key) => key !== "id").map(humanize),
+              ]
             : "none",
       text: outgoingText(o, lower, ir.timers),
     };
