@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { recordTable, samplePeople } from "@smithable/adapter-tanstack";
+import { recordTable, SIGN_IN_ROWS, samplePeople } from "@smithable/adapter-tanstack";
 import {
   AI_BADGE_OFF_REFUSAL,
   applyOperation,
@@ -37,10 +37,12 @@ import { movedInList, ownTaken } from "./custom-code.js";
 import {
   endSessions,
   type ImportedRows,
+  migratedSince,
   pruneSnapshots,
   restoreDatabase,
   snapshotBeforeRepeat,
   snapshotDatabase,
+  snapshotRows,
 } from "./database.js";
 import { generate, type MigrationPlan } from "./generate.js";
 import {
@@ -727,9 +729,26 @@ export async function applyAndCheckpoint(
   };
   /** A failed change left its files, so its marker stays: the next change tries to put it back. */
   let leftAsIs = false;
-  // An import is one transaction, which takes itself back when it fails: until its rows are in,
-  // the database is as people left it, with what they entered meanwhile, and stays.
-  let databaseStands = operation?.name === "importRecords";
+  // What the change itself wrote in the database beside its migration. Until either is in, the
+  // database is as people left it, with what they entered meanwhile, and a failure leaves it so: a
+  // migration and an import are a transaction each, which takes itself back.
+  let wrote: "import" | "rows" | undefined;
+  let imported: ImportedRows | undefined;
+  /** What people entered since the change began goes with a database that is put back: said here. */
+  const enteredMeanwhile = (): string => {
+    let [some, one] = ["Anything", true];
+    try {
+      const { tables, unknown, reshaped } = snapshotRows(dir, id, imported, SIGN_IN_ROWS);
+      const n = tables.reduce((sum, t) => sum + t.added + t.changed, 0);
+      if (wrote !== "rows" && !unknown.length && !reshaped.length) {
+        if (!n) return "";
+        [some, one] = n === 1 ? ["1 record", true] : [`${n} records`, false];
+      }
+    } catch {
+      // Not to be told: said as something that may be.
+    }
+    return `${some} added or changed in the running app while the change ran ${one ? "is" : "are"} gone: the development database is as it was before the change.\n`;
+  };
   const fail = (message: string) => {
     if (name === "applyTheme" && sourceMoved()) {
       io.err(
@@ -746,11 +765,14 @@ export async function applyAndCheckpoint(
       );
       return FAILED;
     }
+    // Asked before the files go back: the migrations that ran are among them.
+    const goesBack = snapshot && (wrote !== undefined || migratedSince(dir, id));
+    const entered = goesBack ? enteredMeanwhile() : "";
     // A tree that had someone's edits at the start keeps what it kept before (staged ones).
     const discarded = discardChanges(dir, startedClean);
     let ahead: string | undefined;
     try {
-      if (snapshot && !databaseStands) restoreDatabase(dir, id);
+      if (goesBack) restoreDatabase(dir, id);
     } catch (error) {
       // The marker stays, so that the next change puts the database back before anything else.
       leftAsIs = true;
@@ -769,6 +791,7 @@ export async function applyAndCheckpoint(
       );
       return FAILED;
     }
+    if (entered) io.err(entered);
     io.err(
       discarded
         ? `${message} Nothing was changed.\n`
@@ -828,6 +851,7 @@ export async function applyAndCheckpoint(
     else changeTree(changes);
     if (placed) {
       const reseeded = reseedPictures(dir, placed.swaps);
+      if (reseeded) wrote = "rows";
       if (placed.asDrawn) io.out(`${placed.asDrawn}\n`);
       io.out(
         `Pictures placed: ${placed.files.length ? placed.files.map((f) => f.path.replace("public/images/", "")).join(", ") : "none needed changing"}.${placed.kept.length ? ` Your own pictures stay: ${placed.kept.join(", ")}.` : ""}${reseeded ? ` Sample records with the new pictures: ${reseeded}.` : ""}\n`,
@@ -903,7 +927,6 @@ export async function applyAndCheckpoint(
       migration,
       ...(writes ? { writes } : {}),
     });
-    if (migration.outcome === "applied" || migration.outcome === "failed") databaseStands = false;
     if (code !== 0 && migration.outcome === "failed") {
       setCheck(v, "generate", "passed", "The app was regenerated.");
       setCheck(
@@ -986,17 +1009,20 @@ export async function applyAndCheckpoint(
       const gone = listed(files.people).filter(
         (was) => !now.some((is) => is.id === was.id && is.name === was.name),
       );
-      if (gone.length)
+      if (
+        gone.length &&
         endSessions(
           dir,
           gone.map((person) => person.id),
-        );
+        )
+      )
+        wrote = "rows";
     }
-    let imported: ImportedRows | undefined;
     if (prepared && auth) {
-      imported = { table: recordTable(prepared.model), at: Date.now() };
-      insertImport(dir, prepared, before, auth, owner?.id ?? null, imported.at);
-      databaseStands = false;
+      const at = Date.now();
+      insertImport(dir, prepared, before, auth, owner?.id ?? null, at);
+      imported = { table: recordTable(prepared.model), at };
+      wrote = "import";
     }
     if (themeWrites) {
       if (!themeWrites.stage()) return fail("Could not stage the theme change.");
@@ -1079,9 +1105,7 @@ export async function applyAndCheckpoint(
       io.err(`The change was committed, but what followed stopped (${why}).\n`);
       return 1;
     }
-    return fail(
-      `The change stopped halfway (${why}), so it is rolled back${snapshot && !databaseStands ? ` to the database snapshot ${id}` : ""}.`,
-    );
+    return fail(`The change stopped halfway (${why}), so it is rolled back.`);
   } finally {
     if (began && !leftAsIs) endOp(dir);
   }

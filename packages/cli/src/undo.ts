@@ -794,11 +794,13 @@ async function revertNewest(
   const snapshot = database && (forward || copy !== undefined) && snapshotDatabase(dir, id);
   const today = { ...(snapshot ? { snapshot: id } : {}), signIn: SIGN_IN_ROWS };
   let ended = true;
+  // Before the undo's first write there, the database is as people left it and stays.
+  let written = false;
   const fail = (why: string) => {
     git(dir, ["revert", "--quit"]);
     const back = discardChanges(dir);
     try {
-      if (snapshot) restoreDatabase(dir, id);
+      if (snapshot && written) restoreDatabase(dir, id);
     } catch (error) {
       ended = false;
       io.err(
@@ -826,6 +828,7 @@ async function revertNewest(
     if ((forward || !copy) && git(dir, ["diff", "--quiet", "HEAD"]).ok)
       return fail(`Cannot undo "${target.subject}": nothing of it is left to take back.`);
     git(dir, ["revert", "--quit"]);
+    written = true;
     if (copy) restoreDatabase(dir, copy, today);
     if (forward) {
       const name = `undo_${target.sha.slice(0, 7)}`;

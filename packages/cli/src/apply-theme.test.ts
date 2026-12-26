@@ -152,7 +152,8 @@ test("generation failure restores source/theme selection and the database togeth
   db.close();
   vi.mocked(generate).mockImplementationOnce(async () => {
     const current = new DatabaseSync(path);
-    current.exec("INSERT INTO items VALUES ('during')");
+    // A migration is in: without one the database is as people left it, and stays (T5824).
+    current.exec("ALTER TABLE items ADD COLUMN note TEXT; INSERT INTO items VALUES ('during', '')");
     current.close();
     return 1;
   });
@@ -165,7 +166,7 @@ test("generation failure restores source/theme selection and the database togeth
   expect(existsSync(join(dir, "themes", "paper.yml"))).toBe(false);
   expect(readFileSync(join(dir, "smithable.ux.yml"), "utf8")).toContain("modern");
   const restored = new DatabaseSync(path);
-  expect(restored.prepare("SELECT name FROM items").all()).toEqual([{ name: "before" }]);
+  expect(restored.prepare("SELECT * FROM items").all()).toEqual([{ name: "before" }]);
   restored.close();
 });
 
