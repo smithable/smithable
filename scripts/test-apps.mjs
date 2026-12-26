@@ -4620,7 +4620,9 @@ async function earlyInputFlow(dir, port) {
       recursive: true,
       filter: (path) => !["node_modules", "data", ".git"].some((n) => path === join(dir, n)),
     });
-    symlinkSync(join(dir, "node_modules"), join(copy, "node_modules"));
+    // Its own modules, not a link to the app's: on GitHub pnpm installs before it runs anything,
+    // through the link, and the app's own would point into this copy after it is gone.
+    run("pnpm", ["install", "--prefer-offline"], copy);
     const change = (file, from, to) => {
       const text = readFileSync(join(copy, file), "utf8");
       if (!from.test(text)) throw new Error(`${file} has no ${from}`);
