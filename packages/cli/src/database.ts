@@ -1,6 +1,15 @@
 import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
@@ -24,6 +33,12 @@ export function databasePath(dir: string): string {
 function snapshotPath(dir: string, id: string): string {
   return join(dir, "data", ".smithable", "snapshots", `${id}.db`);
 }
+
+/** The copies a person was told of by name: as a cut-off change left the database, and from before one that failed. */
+const TOLD = /^(cut-off|failed)-/;
+/** The newest of them stay, for this long at most. */
+const TOLD_KEPT = 5;
+const TOLD_DAYS = 30;
 
 /** Whether the copy of the dev database a change saved is still there. */
 export function hasSnapshot(dir: string, id: string): boolean {
@@ -502,14 +517,43 @@ function endSessionsHere(dir: string, users: string[]): number {
 /**
  * Deletes the snapshots undo can no longer reach: all but those `keep` names (the snapshots of
  * the latest changes). The one kept while a held fix is open (fix-open.ts) is never one of them:
- * it is what the dev data goes back to. Returns how many it deleted.
+ * it is what the dev data goes back to. Those a message named to a person (TOLD) stay within their
+ * limit. Returns how many it deleted.
  */
+/**
+ * Keeps the copy `id` for the person a message names it to, under a name `pruneSnapshots` spares.
+ * Returns the name to say: `id` itself when that could not be done.
+ */
+function keepForPersonHere(dir: string, id: string): string {
+  const name = `failed-${id}`;
+  const [from, to] = [snapshotPath(dir, id), snapshotPath(dir, name)];
+  try {
+    if (existsSync(to)) return name;
+    try {
+      // The same file under a second name: it takes no room, and a copy is never written to.
+      linkSync(from, to);
+    } catch {
+      copyFileSync(from, to);
+    }
+    return name;
+  } catch {
+    rmSync(to, { force: true });
+    return id;
+  }
+}
+
 function pruneSnapshotsHere(dir: string, keep: Set<string>): number {
   const folder = join(dir, "data", ".smithable", "snapshots");
   if (!existsSync(folder)) return 0;
-  const old = readdirSync(folder).filter(
-    (f) => f.endsWith(".db") && !keep.has(f.slice(0, -3)) && !f.startsWith("fix-open-"),
-  );
+  const files = readdirSync(folder).filter((f) => f.endsWith(".db") && !f.startsWith("fix-open-"));
+  const told = files
+    .filter((f) => TOLD.test(f))
+    .map((f) => ({ f, at: statSync(join(folder, f)).mtimeMs }))
+    .filter(({ at }) => at > Date.now() - TOLD_DAYS * 86_400_000)
+    .sort((a, b) => b.at - a.at)
+    .slice(0, TOLD_KEPT)
+    .map(({ f }) => f);
+  const old = files.filter((f) => !keep.has(f.slice(0, -3)) && !told.includes(f));
   for (const f of old) rmSync(join(folder, f), { force: true });
   return old.length;
 }
@@ -630,6 +674,7 @@ export const restoreDatabase = asProject("restoreDatabase", restoreDatabaseHere)
 export const signInsGone = asProject("signInsGone", signInsGoneHere);
 export const countInSnapshot = asProject("countInSnapshot", countInSnapshotHere);
 export const endSessions = asProject("endSessions", endSessionsHere);
+export const keepForPerson = asProject("keepForPerson", keepForPersonHere);
 export const pruneSnapshots = asProject("pruneSnapshots", pruneSnapshotsHere);
 export const countValue = asProject("countValue", countValueHere);
 export const countValues = asProject("countValues", countValuesHere);
