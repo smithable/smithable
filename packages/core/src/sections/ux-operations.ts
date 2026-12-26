@@ -47,6 +47,7 @@ import {
 import {
   setBelow,
   setColumns,
+  setPhoneCards,
   setRowActions,
   setSort,
   setTableMark,
@@ -84,6 +85,7 @@ export const uxOperations: AnyOperation[] = [
   setFrame,
   setSiteHeader,
   setColumns,
+  setPhoneCards,
   setTotals,
   setRecordList,
   setLandingWidth,

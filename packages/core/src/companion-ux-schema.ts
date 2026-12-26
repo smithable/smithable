@@ -238,6 +238,20 @@ export const UX_SCHEMA: JsonSchema = {
                 description:
                   "A round mark before each record's title: its initials on a colour of their own, or the model's first picture.",
               },
+              phone: {
+                type: "object",
+                additionalProperties: false,
+                description: "Presentation overrides for a list's narrow cards.",
+                properties: {
+                  fields: strings(
+                    "The fields shown under the title, in order. An empty list shows the title alone.",
+                  ),
+                  mark: {
+                    enum: UX_CAPABILITIES.mark.values,
+                    description: "The record mark on narrow cards. Unsaid, use the list's mark.",
+                  },
+                },
+              },
               read: {
                 description:
                   "The list's records read one after another, a picture, a text or both filling the window, in the list's own order and filters: true, or { picture: picture, text: caption, turn: timed }.",

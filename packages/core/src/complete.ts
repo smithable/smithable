@@ -431,6 +431,8 @@ function companionNames(
       }
       if (part === "form" && key === "fieldOrder") return fields;
     }
+    if (section === "pages" && part === "table" && fourth === "phone" && key === "fields")
+      return pageFields(entry);
     // A form section's fields: "- { name: contact, fields: [name, email] }".
     if (section === "pages" && part === "form" && fourth === "sections" && key === "fields")
       return pageFields(entry);

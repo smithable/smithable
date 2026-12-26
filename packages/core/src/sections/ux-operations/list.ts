@@ -106,6 +106,50 @@ export const setColumns: Operation<{ page: string; columns?: string[] }> = {
   },
 };
 
+export const setPhoneCards: Operation<{
+  page: string;
+  fields?: string[];
+  inheritFields?: boolean;
+  mark?: "initials" | "picture" | "none" | "inherit";
+}> = {
+  name: "setPhoneCards",
+  summary:
+    "Choose list card fields in order or a record mark on narrow screens. An empty field list leaves the title alone; inheritFields restores automatic fields. For the mark, none hides it and inherit uses the wide list's mark.",
+  sets: ["smithable.ux.yml:pages.*.table.phone.**"],
+  schema: {
+    type: "object",
+    required: ["page"],
+    additionalProperties: false,
+    properties: {
+      page: refTo({ ref: "page", label: "Page" }),
+      fields: refTo({ ref: "field", page: "page", label: "Phone fields" }, {}, true),
+      inheritFields: {
+        type: "boolean",
+        description: "Return to the list's automatic card fields.",
+      },
+      mark: {
+        enum: [...UX_CAPABILITIES.mark.values, "inherit"],
+        description: "initials, picture, none or inherit.",
+      },
+    },
+  },
+  positional: ["page"],
+  describe: ({ page }) => `Change the phone cards on ${page}`,
+  destructive: () => false,
+  apply({ ux }, { page, fields, inheritFields, mark }, ir) {
+    const found = ir.pages.find((p) => p.id === page);
+    if (!found) throw noSuch("page", page, ir);
+    if (found.pattern.kind !== "crud") throw new OperationError(`${page} has no list of records.`);
+    if (inheritFields && fields) throw new OperationError("Choose phone fields or inherit them.");
+    const path = ["pages", page, "table", "phone"];
+    if (fields || inheritFields)
+      ux.put([...path, "fields"], fields && [...new Set(fields)], { prune: 0 });
+    if (mark !== undefined)
+      ux.put([...path, "mark"], mark === "inherit" ? undefined : mark, { prune: 0 });
+    return [];
+  },
+};
+
 /** The field types a totals row adds up. */
 const NUMBERS = ["int", "decimal", "money"];
 

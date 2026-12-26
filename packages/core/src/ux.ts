@@ -241,6 +241,8 @@ export interface PageUx {
    * or the model's first picture. Unsaid, none.
    */
   mark?: "initials" | "picture";
+  /** Field order and record mark overrides for the narrow cards of a list. */
+  phone?: { fields?: string[]; mark?: "initials" | "picture" | "none" };
   /** Each row's actions as buttons (unsaid) or in a "…" menu at the row's end. */
   rowActions?: "menu";
   /** The form's fields in this order; fields not listed follow. */

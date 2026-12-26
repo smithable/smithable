@@ -489,6 +489,49 @@ function readIcon(read: PageRead, part: Entry): void {
   else if (icon !== undefined) result.icon = icon as Icon;
 }
 
+function readTableMark(read: PageRead, node: ParsedNode | null, where: string) {
+  const { ctx, fields, owner } = read;
+  const mark = readString(ctx, node, `"mark" of ${where}`);
+  if (mark === "initials" || mark === "none") return mark;
+  if (mark === "picture") {
+    const picture = fields.some(
+      (f) =>
+        !f.formula && f.type.kind === "scalar" && ["picture", "pictures"].includes(f.type.name),
+    );
+    if (picture) return mark;
+    ctx.error(
+      node,
+      "invalid-value",
+      `${owner} has no picture field to show; "initials" works for any model.`,
+    );
+  } else if (mark !== undefined) {
+    ctx.error(node, "invalid-value", `"mark" of ${where} is initials, picture or none.`);
+  }
+  return undefined;
+}
+
+function readPhoneCards(read: PageRead, option: Entry): void {
+  const { ctx, names, spec, where, result } = read;
+  if (spec.pattern.kind !== "crud") {
+    ctx.error(
+      option.keyNode,
+      "invalid-key",
+      `A phone card override needs a list page; ${where} is not one.`,
+    );
+    return;
+  }
+  const at = `the phone cards of ${where}`;
+  const phone: NonNullable<PageUx["phone"]> = {};
+  for (const setting of checkKeys(ctx, mapEntries(ctx, option.value, at) ?? [], at, {
+    allowed: ["fields", "mark"],
+  })) {
+    if (setting.key === "fields")
+      phone.fields = [...new Set(names(setting.value, `the fields of ${at}`, true))];
+    if (setting.key === "mark") phone.mark = readTableMark(read, setting.value, at);
+  }
+  if (phone.fields || phone.mark) result.phone = phone;
+}
+
 function readTable(read: PageRead, part: Entry): void {
   const { ctx, spec, model, owner, fields, where, result, cardOnly, names } = read;
   const partWhere = `the table of ${where}`;
@@ -503,6 +546,7 @@ function readTable(read: PageRead, part: Entry): void {
       "open",
       "totals",
       "mark",
+      "phone",
       "actions",
       "read",
     ],
@@ -590,27 +634,10 @@ function readTable(read: PageRead, part: Entry): void {
       else if (open !== undefined)
         ctx.error(option.value, "invalid-value", `"open" of ${where} is picture.`);
     } else if (option.key === "mark") {
-      // A picture mark needs a picture to show: the model's first picture field.
-      const mark = readString(ctx, option.value, `"mark" of ${where}`);
-      const picture = fields.some(
-        (f) =>
-          !f.formula &&
-          f.type.kind === "scalar" &&
-          (f.type.name === "picture" || f.type.name === "pictures"),
-      );
-      if (mark === "initials" || (mark === "picture" && picture)) result.mark = mark;
-      else if (mark === "picture")
-        ctx.error(
-          option.value,
-          "invalid-value",
-          `${owner} has no picture field to show; "initials" works for any model.`,
-        );
-      else if (mark !== undefined && mark !== "none")
-        ctx.error(
-          option.value,
-          "invalid-value",
-          `"mark" of ${where} is initials, picture or none.`,
-        );
+      const mark = readTableMark(read, option.value, where);
+      if (mark && mark !== "none") result.mark = mark;
+    } else if (option.key === "phone") {
+      readPhoneCards(read, option);
     } else if (option.key === "actions") {
       const actions = readString(ctx, option.value, `"actions" of ${where}`);
       if (actions === "menu") result.rowActions = "menu";
