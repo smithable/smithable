@@ -65,7 +65,7 @@ curl -s -X POST https://status.example.com/api/v1/incidents \
 { "id": 3, "title": "Checkout is slow", "status": "investigating", "component": 1, "detectedAt": "2026-10-04T09:30:00.000Z", "resolvedAt": null, "summary": null, "createdAt": "…", "updatedAt": "…" }
 ```
 
-It answers `201` with the new record, its computed fields included. A reference (`component`) is the other record's id. `PATCH /api/v1/incidents/3` changes only the fields it is given, and `DELETE` removes the record, each as the key's role may.
+It answers `201` with the new record, its computed fields included; where the key's role may not read it, with its id and the fields you gave. A reference (`component`) is the other record's id. `PATCH /api/v1/incidents/3` changes only the fields it is given, and `DELETE` removes the record, each as the key's role may.
 
 **Run an action:** the same button a person presses, with the same checks.
 

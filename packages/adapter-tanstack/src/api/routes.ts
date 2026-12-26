@@ -64,7 +64,7 @@ export const Route = createFileRoute("/api/v1/openapi.json")({
     files[`src/routes/api/v1/${path}/index.ts`] =
       `${HEADER}// ${inert(n.pluralLabel)} for programs with a key (docs/design/integrations.md §2): what the key's role may read, a page at a time, and adding one.
 import { createFileRoute } from "@tanstack/react-router";
-import { ${camelName}FromApi, ${camelName}ToApi${model.trash && ir.app.timezone ? ", momentOut" : ""} } from "#/generated/api.server";
+import { ${camelName}FromApi, ${camelName}ToApi${model.trash && ir.app.timezone ? ", momentOut" : ""}, savedAnswer } from "#/generated/api.server";
 import { ${n.data} } from "#/generated/${kebab(model.name)}.server";
 import { ${[...new Set([reads, adds, ...(adds === "openApiCall" ? ["BadInput"] : [])])].sort().join(", ")} } from "#/kit/api.server";
 import { importItems } from "#/kit/import.server";
@@ -130,8 +130,7 @@ ${
             return { results, ...(undo !== undefined ? { undo: \`/api/v1/${path}/imports/\${undo}\` } : {}) };
           }
           const made = await ${n.data}.create(viewer, ${camelName}FromApi(body) as never);
-          // Read again, with what is worked out; one the caller may not read, as it was saved.
-          return ${camelName}ToApi((await ${n.data}.get(viewer, made.id)) ?? made);
+          return savedAnswer(${camelName}ToApi, await ${n.data}.get(viewer, made.id), made, body);
         }, 201),
     },
   },
@@ -196,7 +195,7 @@ export const Route = createFileRoute("/api/v1/${path}.csv")({
     files[`src/routes/api/v1/${path}/$id.ts`] =
       `${HEADER}// One ${inert(n.label.toLowerCase())} for programs with a key: read, change (the fields given) or delete it.
 import { createFileRoute } from "@tanstack/react-router";
-import { ${camelName}FromApi, ${camelName}ToApi } from "#/generated/api.server";
+import { ${camelName}FromApi, ${camelName}ToApi, savedAnswer } from "#/generated/api.server";
 import { ${n.data} } from "#/generated/${kebab(model.name)}.server";
 import { ${[...(reads === "openApiCall" ? ["apiCall", "openApiCall"] : ["apiCall"]), ...(model.trash ? ["Gone"] : []), "NotFound"].sort().join(", ")} } from "#/kit/api.server";
 
@@ -230,8 +229,7 @@ export const Route = createFileRoute("/api/v1/${path}/$id")({
           const changes = ${camelName}FromApi(body, row);
           if (!Object.keys(changes).length) return ${camelName}ToApi(row);
           const changed = await ${n.data}.update(viewer, row.id, changes as never);
-          // Read again, with what is worked out; one the caller may no longer read, as it was saved.
-          return ${camelName}ToApi((await ${n.data}.get(viewer, row.id)) ?? changed);
+          return savedAnswer(${camelName}ToApi, await ${n.data}.get(viewer, row.id), changed, body);
         }),
       DELETE: ({ request, params }) =>
         apiCall(request, async (viewer) => {${
@@ -451,7 +449,7 @@ ${onRows
       files[`src/routes/api/v1/${path}/$id.actions.$action.ts`] =
         `${HEADER}// The standard actions offered on a ${inert(n.label.toLowerCase())}, for programs with a key.
 import { createFileRoute } from "@tanstack/react-router";
-import { ${camelName}ToApi } from "#/generated/api.server";${`\nimport { ${n.data} } from "#/generated/${kebab(model.name)}.server";`}
+import { ${camelName}ToApi${own.some((a) => !a.copy && !a.merge && !a.split) ? ", savedAnswer" : ""} } from "#/generated/api.server";${`\nimport { ${n.data} } from "#/generated/${kebab(model.name)}.server";`}
 ${own.map((a) => `import { ${actionNames(a).run} } from "#/generated/actions/${kebab(a.name)}.server";${!a.merge && !a.split && askedFields(a).length ? `\nimport { ${actionNames(a).asks} } from "#/generated/actions/${kebab(a.name)}";` : ""}`).join("\n")}
 import { apiCall, NotFound } from "#/kit/api.server";${own.some((a) => a.merge || a.split) ? '\nimport { BadInput } from "#/kit/refusal";' : ""}
 
@@ -488,7 +486,7 @@ ${own
     // Any other gives the record as it is now, read again as a change's answer is.
     return `            case ${JSON.stringify(a.name)}: {
               const changed = ${ran};
-              return ${camelName}ToApi((await ${n.data}.get(viewer, id)) ?? changed);
+              return savedAnswer(${camelName}ToApi, await ${n.data}.get(viewer, id), changed, ${askedFields(a).length ? "body" : "undefined"});
             }`;
   })
   .join("\n")}

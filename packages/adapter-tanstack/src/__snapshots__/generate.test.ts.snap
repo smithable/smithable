@@ -1508,6 +1508,17 @@ const userId = (v: unknown, field: string) => {
   throw new BadInput(\`"\${field}" must be a user's id, a nonempty text.\`);
 };
 
+/**
+ * The answer to a save: the record as reading it gives it; where the caller may not read it, its
+ * id and the fields the caller gave, and nothing else of it.
+ */
+export function savedAnswer(toApi: (row: Record<string, any>) => Record<string, unknown>, read: object | null | undefined, saved: object, given: unknown): Record<string, unknown> {
+  if (read) return toApi(read);
+  const { id, ...rest } = toApi(saved);
+  const names = given && typeof given === "object" ? Object.keys(given) : [];
+  return { id, ...Object.fromEntries(Object.entries(rest).filter(([k]) => names.includes(k))) };
+}
+
 /** The body as an object of known fields, or a refusal naming the first unknown one. */
 function fieldsOf(body: unknown, known: readonly string[]): Record<string, unknown> {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new BadInput("The body must be a JSON object.");
@@ -5389,6 +5400,17 @@ const userId = (v: unknown, field: string) => {
   throw new BadInput(\`"\${field}" must be a user's id, a nonempty text.\`);
 };
 
+/**
+ * The answer to a save: the record as reading it gives it; where the caller may not read it, its
+ * id and the fields the caller gave, and nothing else of it.
+ */
+export function savedAnswer(toApi: (row: Record<string, any>) => Record<string, unknown>, read: object | null | undefined, saved: object, given: unknown): Record<string, unknown> {
+  if (read) return toApi(read);
+  const { id, ...rest } = toApi(saved);
+  const names = given && typeof given === "object" ? Object.keys(given) : [];
+  return { id, ...Object.fromEntries(Object.entries(rest).filter(([k]) => names.includes(k))) };
+}
+
 /** The body as an object of known fields, or a refusal naming the first unknown one. */
 function fieldsOf(body: unknown, known: readonly string[]): Record<string, unknown> {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new BadInput("The body must be a JSON object.");
@@ -6084,9 +6106,9 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
-/** A record just saved, read again with what is worked out; one the caller may not read, as it was saved. */
-async function answered(kind: Kind, viewer: Viewer | null, saved: object): Promise<Record<string, unknown>> {
-  return kind.toApi((await kind.data.get(viewer, (saved as { id: number }).id)) ?? saved);
+/** The answer to a save, as the API gives it. */
+async function answered(kind: Kind, viewer: Viewer | null, saved: object, given: unknown): Promise<Record<string, unknown>> {
+  return savedAnswer((row) => kind.toApi(row), await kind.data.get(viewer, (saved as { id: number }).id), saved, given);
 }
 
 /** Calls one tool as the key's role, or as a visitor without a key. */
@@ -6156,7 +6178,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
     }
     case "add": {
       const kind = kindOf(args);
-      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
+      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never), args.values);
     }
     case "change": {
       const kind = kindOf(args);
@@ -6164,7 +6186,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // Nothing that differs from the record is no change: the record as it is.
       const changes = kind.fromApi(args.values ?? {}, row as Record<string, unknown>) as Record<string, unknown>;
       if (!Object.keys(changes).length) return kind.toApi(row);
-      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never));
+      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never), args.values);
     }
     case "delete": {
       const kind = kindOf(args);
@@ -6179,11 +6201,11 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       switch (args.action) {
     case "complete": {
       const row = await found(KINDS.Task, viewer, args.id, "change");
-      return answered(KINDS.Task, viewer, await runComplete(keyed(viewer), row.id));
+      return answered(KINDS.Task, viewer, await runComplete(keyed(viewer), row.id), undefined);
     }
     case "reopen": {
       const row = await found(KINDS.Task, viewer, args.id, "change");
-      return answered(KINDS.Task, viewer, await runReopen(keyed(viewer), row.id));
+      return answered(KINDS.Task, viewer, await runReopen(keyed(viewer), row.id), undefined);
     }
         default:
           throw new NotFound(\`There is no action "\${String(args.action)}".\`);
@@ -7065,7 +7087,7 @@ import { BadInput, NotFound } from "#/kit/refusal";
 import { NoSuchValue, nearest } from "#/kit/where";
 import { peopleNamed } from "./user-choices.server";
 import type { Offer, ToolKind } from "#/kit/tools";
-import { noteFromApi, noteToApi, projectFromApi, projectToApi, taskFromApi, taskToApi } from "./api.server";
+import { noteFromApi, noteToApi, projectFromApi, projectToApi, savedAnswer, taskFromApi, taskToApi } from "./api.server";
 import { projectData } from "./project.server";
 import { taskData } from "./task.server";
 import { noteData } from "./note.server";
@@ -7978,9 +8000,9 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
-/** A record just saved, read again with what is worked out; one the caller may not read, as it was saved. */
-async function answered(kind: Kind, viewer: Viewer | null, saved: object): Promise<Record<string, unknown>> {
-  return kind.toApi((await kind.data.get(viewer, (saved as { id: number }).id)) ?? saved);
+/** The answer to a save, as the API gives it. */
+async function answered(kind: Kind, viewer: Viewer | null, saved: object, given: unknown): Promise<Record<string, unknown>> {
+  return savedAnswer((row) => kind.toApi(row), await kind.data.get(viewer, (saved as { id: number }).id), saved, given);
 }
 
 /** Calls one tool as the key's role, or as a visitor without a key. */
@@ -8050,7 +8072,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
     }
     case "add": {
       const kind = kindOf(args);
-      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
+      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never), args.values);
     }
     case "change": {
       const kind = kindOf(args);
@@ -8058,7 +8080,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // Nothing that differs from the record is no change: the record as it is.
       const changes = kind.fromApi(args.values ?? {}, row as Record<string, unknown>) as Record<string, unknown>;
       if (!Object.keys(changes).length) return kind.toApi(row);
-      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never));
+      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never), args.values);
     }
     case "delete": {
       const kind = kindOf(args);
@@ -8077,11 +8099,11 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       switch (args.action) {
     case "complete": {
       const row = await found(KINDS.Task, viewer, args.id, "change");
-      return answered(KINDS.Task, viewer, await runComplete(keyed(viewer), row.id));
+      return answered(KINDS.Task, viewer, await runComplete(keyed(viewer), row.id), undefined);
     }
     case "reopen": {
       const row = await found(KINDS.Task, viewer, args.id, "change");
-      return answered(KINDS.Task, viewer, await runReopen(keyed(viewer), row.id));
+      return answered(KINDS.Task, viewer, await runReopen(keyed(viewer), row.id), undefined);
     }
         default:
           throw new NotFound(\`There is no action "\${String(args.action)}".\`);
@@ -13480,7 +13502,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sr
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 // One note for programs with a key: read, change (the fields given) or delete it.
 import { createFileRoute } from "@tanstack/react-router";
-import { noteFromApi, noteToApi } from "#/generated/api.server";
+import { noteFromApi, noteToApi, savedAnswer } from "#/generated/api.server";
 import { noteData } from "#/generated/note.server";
 import { NotFound, apiCall } from "#/kit/api.server";
 
@@ -13501,8 +13523,7 @@ export const Route = createFileRoute("/api/v1/notes/$id")({
           const changes = noteFromApi(body, row);
           if (!Object.keys(changes).length) return noteToApi(row);
           const changed = await noteData.update(viewer, row.id, changes as never);
-          // Read again, with what is worked out; one the caller may no longer read, as it was saved.
-          return noteToApi((await noteData.get(viewer, row.id)) ?? changed);
+          return savedAnswer(noteToApi, await noteData.get(viewer, row.id), changed, body);
         }),
       DELETE: ({ request, params }) =>
         apiCall(request, async (viewer) => {
@@ -13538,7 +13559,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sr
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 // Notes for programs with a key (docs/design/integrations.md §2): what the key's role may read, a page at a time, and adding one.
 import { createFileRoute } from "@tanstack/react-router";
-import { noteFromApi, noteToApi } from "#/generated/api.server";
+import { noteFromApi, noteToApi, savedAnswer } from "#/generated/api.server";
 import { noteData } from "#/generated/note.server";
 import { apiCall } from "#/kit/api.server";
 import { importItems } from "#/kit/import.server";
@@ -13588,8 +13609,7 @@ export const Route = createFileRoute("/api/v1/notes/")({
             return { results, ...(undo !== undefined ? { undo: \`/api/v1/notes/imports/\${undo}\` } : {}) };
           }
           const made = await noteData.create(viewer, noteFromApi(body) as never);
-          // Read again, with what is worked out; one the caller may not read, as it was saved.
-          return noteToApi((await noteData.get(viewer, made.id)) ?? made);
+          return savedAnswer(noteToApi, await noteData.get(viewer, made.id), made, body);
         }, 201),
     },
   },
@@ -13668,7 +13688,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sr
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 // One project for programs with a key: read, change (the fields given) or delete it.
 import { createFileRoute } from "@tanstack/react-router";
-import { projectFromApi, projectToApi } from "#/generated/api.server";
+import { projectFromApi, projectToApi, savedAnswer } from "#/generated/api.server";
 import { projectData } from "#/generated/project.server";
 import { NotFound, apiCall } from "#/kit/api.server";
 
@@ -13689,8 +13709,7 @@ export const Route = createFileRoute("/api/v1/projects/$id")({
           const changes = projectFromApi(body, row);
           if (!Object.keys(changes).length) return projectToApi(row);
           const changed = await projectData.update(viewer, row.id, changes as never);
-          // Read again, with what is worked out; one the caller may no longer read, as it was saved.
-          return projectToApi((await projectData.get(viewer, row.id)) ?? changed);
+          return savedAnswer(projectToApi, await projectData.get(viewer, row.id), changed, body);
         }),
       DELETE: ({ request, params }) =>
         apiCall(request, async (viewer) => {
@@ -13726,7 +13745,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sr
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 // Projects for programs with a key (docs/design/integrations.md §2): what the key's role may read, a page at a time, and adding one.
 import { createFileRoute } from "@tanstack/react-router";
-import { projectFromApi, projectToApi } from "#/generated/api.server";
+import { projectFromApi, projectToApi, savedAnswer } from "#/generated/api.server";
 import { projectData } from "#/generated/project.server";
 import { apiCall } from "#/kit/api.server";
 import { importItems } from "#/kit/import.server";
@@ -13776,8 +13795,7 @@ export const Route = createFileRoute("/api/v1/projects/")({
             return { results, ...(undo !== undefined ? { undo: \`/api/v1/projects/imports/\${undo}\` } : {}) };
           }
           const made = await projectData.create(viewer, projectFromApi(body) as never);
-          // Read again, with what is worked out; one the caller may not read, as it was saved.
-          return projectToApi((await projectData.get(viewer, made.id)) ?? made);
+          return savedAnswer(projectToApi, await projectData.get(viewer, made.id), made, body);
         }, 201),
     },
   },
@@ -13830,7 +13848,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sr
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 // The standard actions offered on a task, for programs with a key.
 import { createFileRoute } from "@tanstack/react-router";
-import { taskToApi } from "#/generated/api.server";
+import { taskToApi, savedAnswer } from "#/generated/api.server";
 import { taskData } from "#/generated/task.server";
 import { runComplete } from "#/generated/actions/complete.server";
 import { runReopen } from "#/generated/actions/reopen.server";
@@ -13845,11 +13863,11 @@ export const Route = createFileRoute("/api/v1/tasks/$id/actions/$action")({
           switch (params.action) {
             case "complete": {
               const changed = await runComplete(viewer, id);
-              return taskToApi((await taskData.get(viewer, id)) ?? changed);
+              return savedAnswer(taskToApi, await taskData.get(viewer, id), changed, undefined);
             }
             case "reopen": {
               const changed = await runReopen(viewer, id);
-              return taskToApi((await taskData.get(viewer, id)) ?? changed);
+              return savedAnswer(taskToApi, await taskData.get(viewer, id), changed, undefined);
             }
             default:
               throw new NotFound(\`There is no action "\${params.action}" here.\`);
@@ -13865,7 +13883,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sr
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 // One task for programs with a key: read, change (the fields given) or delete it.
 import { createFileRoute } from "@tanstack/react-router";
-import { taskFromApi, taskToApi } from "#/generated/api.server";
+import { taskFromApi, taskToApi, savedAnswer } from "#/generated/api.server";
 import { taskData } from "#/generated/task.server";
 import { NotFound, apiCall } from "#/kit/api.server";
 
@@ -13886,8 +13904,7 @@ export const Route = createFileRoute("/api/v1/tasks/$id")({
           const changes = taskFromApi(body, row);
           if (!Object.keys(changes).length) return taskToApi(row);
           const changed = await taskData.update(viewer, row.id, changes as never);
-          // Read again, with what is worked out; one the caller may no longer read, as it was saved.
-          return taskToApi((await taskData.get(viewer, row.id)) ?? changed);
+          return savedAnswer(taskToApi, await taskData.get(viewer, row.id), changed, body);
         }),
       DELETE: ({ request, params }) =>
         apiCall(request, async (viewer) => {
@@ -13923,7 +13940,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sr
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 // Tasks for programs with a key (docs/design/integrations.md §2): what the key's role may read, a page at a time, and adding one.
 import { createFileRoute } from "@tanstack/react-router";
-import { taskFromApi, taskToApi } from "#/generated/api.server";
+import { taskFromApi, taskToApi, savedAnswer } from "#/generated/api.server";
 import { taskData } from "#/generated/task.server";
 import { apiCall } from "#/kit/api.server";
 import { importItems } from "#/kit/import.server";
@@ -13973,8 +13990,7 @@ export const Route = createFileRoute("/api/v1/tasks/")({
             return { results, ...(undo !== undefined ? { undo: \`/api/v1/tasks/imports/\${undo}\` } : {}) };
           }
           const made = await taskData.create(viewer, taskFromApi(body) as never);
-          // Read again, with what is worked out; one the caller may not read, as it was saved.
-          return taskToApi((await taskData.get(viewer, made.id)) ?? made);
+          return savedAnswer(taskToApi, await taskData.get(viewer, made.id), made, body);
         }, 201),
     },
   },
@@ -15167,16 +15183,16 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/actions/reopen.server.ts": "bd5fe3b1 generated",
   "src/generated/actions/reopen.ts": "e9318f4c generated",
   "src/generated/activity.server.ts": "1820e92a generated",
-  "src/generated/api.server.ts": "967a7056 generated",
+  "src/generated/api.server.ts": "d304e796 generated",
   "src/generated/app.ts": "547ab03a generated",
-  "src/generated/ask.server.ts": "fad7426b generated",
+  "src/generated/ask.server.ts": "3dcd6db3 generated",
   "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "52303868 generated",
   "src/generated/hooks.ts": "304d6935 generated",
   "src/generated/icons.png.ts": "9e5d0269 generated",
   "src/generated/keys.server.ts": "b247de5f generated",
   "src/generated/keys.test.ts": "04ba9e38 generated",
-  "src/generated/mcp.server.ts": "395b0a51 generated",
+  "src/generated/mcp.server.ts": "c7d78514 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/note.import.server.ts": "5540e4c1 generated",
   "src/generated/note.import.ts": "3e2b3aba generated",
@@ -15323,19 +15339,19 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/admin/tasks/new.tsx": "a2df70d4 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/v1/notes/$id.$field.ts": "78047370 generated",
-  "src/routes/api/v1/notes/$id.ts": "1c161cf5 generated",
+  "src/routes/api/v1/notes/$id.ts": "22a4c8cd generated",
   "src/routes/api/v1/notes/imports.$id.ts": "ce608828 generated",
-  "src/routes/api/v1/notes/index.ts": "084b6d51 generated",
+  "src/routes/api/v1/notes/index.ts": "14ab23de generated",
   "src/routes/api/v1/notes[.]csv.ts": "32e98f13 generated",
   "src/routes/api/v1/openapi[.]json.ts": "ed462bec generated",
-  "src/routes/api/v1/projects/$id.ts": "c03665ad generated",
+  "src/routes/api/v1/projects/$id.ts": "7708a0b5 generated",
   "src/routes/api/v1/projects/imports.$id.ts": "537b11a5 generated",
-  "src/routes/api/v1/projects/index.ts": "97166f28 generated",
+  "src/routes/api/v1/projects/index.ts": "5e4d636b generated",
   "src/routes/api/v1/projects[.]csv.ts": "fde01f42 generated",
-  "src/routes/api/v1/tasks/$id.actions.$action.ts": "c7e617c8 generated",
-  "src/routes/api/v1/tasks/$id.ts": "165eb373 generated",
+  "src/routes/api/v1/tasks/$id.actions.$action.ts": "3af9305b generated",
+  "src/routes/api/v1/tasks/$id.ts": "6292fad7 generated",
   "src/routes/api/v1/tasks/imports.$id.ts": "0a104a2f generated",
-  "src/routes/api/v1/tasks/index.ts": "5a40c09a generated",
+  "src/routes/api/v1/tasks/index.ts": "10456221 generated",
   "src/routes/api/v1/tasks[.]csv.ts": "bdf4b7bc generated",
   "src/routes/api/v1/users.ts": "0798ee24 generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
@@ -26516,6 +26532,17 @@ const moment = (v: unknown, field: string) => {
   throw new BadInput(\`"\${field}" must be a date and time, like "2026-10-04T09:30" (in Europe/Mariehamn) or "2026-10-04T09:30:00Z".\`);
 };
 
+/**
+ * The answer to a save: the record as reading it gives it; where the caller may not read it, its
+ * id and the fields the caller gave, and nothing else of it.
+ */
+export function savedAnswer(toApi: (row: Record<string, any>) => Record<string, unknown>, read: object | null | undefined, saved: object, given: unknown): Record<string, unknown> {
+  if (read) return toApi(read);
+  const { id, ...rest } = toApi(saved);
+  const names = given && typeof given === "object" ? Object.keys(given) : [];
+  return { id, ...Object.fromEntries(Object.entries(rest).filter(([k]) => names.includes(k))) };
+}
+
 /** The body as an object of known fields, or a refusal naming the first unknown one. */
 function fieldsOf(body: unknown, known: readonly string[]): Record<string, unknown> {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new BadInput("The body must be a JSON object.");
@@ -27375,9 +27402,9 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
-/** A record just saved, read again with what is worked out; one the caller may not read, as it was saved. */
-async function answered(kind: Kind, viewer: Viewer | null, saved: object): Promise<Record<string, unknown>> {
-  return kind.toApi((await kind.data.get(viewer, (saved as { id: number }).id)) ?? saved);
+/** The answer to a save, as the API gives it. */
+async function answered(kind: Kind, viewer: Viewer | null, saved: object, given: unknown): Promise<Record<string, unknown>> {
+  return savedAnswer((row) => kind.toApi(row), await kind.data.get(viewer, (saved as { id: number }).id), saved, given);
 }
 
 /** Calls one tool as the key's role, or as a visitor without a key. */
@@ -27447,7 +27474,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
     }
     case "add": {
       const kind = kindOf(args);
-      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
+      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never), args.values);
     }
     case "change": {
       const kind = kindOf(args);
@@ -27455,7 +27482,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // Nothing that differs from the record is no change: the record as it is.
       const changes = kind.fromApi(args.values ?? {}, row as Record<string, unknown>) as Record<string, unknown>;
       if (!Object.keys(changes).length) return kind.toApi(row);
-      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never));
+      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never), args.values);
     }
     case "delete": {
       const kind = kindOf(args);
@@ -27470,7 +27497,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       switch (args.action) {
     case "publish": {
       const row = await found(KINDS.Post, viewer, args.id, "change");
-      return answered(KINDS.Post, viewer, await runPublish(keyed(viewer), row.id));
+      return answered(KINDS.Post, viewer, await runPublish(keyed(viewer), row.id), undefined);
     }
         default:
           throw new NotFound(\`There is no action "\${String(args.action)}".\`);
@@ -41580,7 +41607,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/actions/publish.ts": "f09e1398 generated",
   "src/generated/activity.server.ts": "953789a3 generated",
   "src/generated/app.ts": "7320a04b generated",
-  "src/generated/ask.server.ts": "ebe47c04 generated",
+  "src/generated/ask.server.ts": "c48fd066 generated",
   "src/generated/booking.import.server.ts": "470b652d generated",
   "src/generated/booking.import.ts": "14147db7 generated",
   "src/generated/booking.name.ts": "aba5786c generated",
@@ -59547,6 +59574,17 @@ const moment = (v: unknown, field: string) => {
   throw new BadInput(\`"\${field}" must be a date and time, like "2026-10-04T09:30" (in Europe/Mariehamn) or "2026-10-04T09:30:00Z".\`);
 };
 
+/**
+ * The answer to a save: the record as reading it gives it; where the caller may not read it, its
+ * id and the fields the caller gave, and nothing else of it.
+ */
+export function savedAnswer(toApi: (row: Record<string, any>) => Record<string, unknown>, read: object | null | undefined, saved: object, given: unknown): Record<string, unknown> {
+  if (read) return toApi(read);
+  const { id, ...rest } = toApi(saved);
+  const names = given && typeof given === "object" ? Object.keys(given) : [];
+  return { id, ...Object.fromEntries(Object.entries(rest).filter(([k]) => names.includes(k))) };
+}
+
 /** The body as an object of known fields, or a refusal naming the first unknown one. */
 function fieldsOf(body: unknown, known: readonly string[]): Record<string, unknown> {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new BadInput("The body must be a JSON object.");
@@ -60107,9 +60145,9 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
-/** A record just saved, read again with what is worked out; one the caller may not read, as it was saved. */
-async function answered(kind: Kind, viewer: Viewer | null, saved: object): Promise<Record<string, unknown>> {
-  return kind.toApi((await kind.data.get(viewer, (saved as { id: number }).id)) ?? saved);
+/** The answer to a save, as the API gives it. */
+async function answered(kind: Kind, viewer: Viewer | null, saved: object, given: unknown): Promise<Record<string, unknown>> {
+  return savedAnswer((row) => kind.toApi(row), await kind.data.get(viewer, (saved as { id: number }).id), saved, given);
 }
 
 /** Calls one tool as the key's role, or as a visitor without a key. */
@@ -60189,7 +60227,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
     }
     case "add": {
       const kind = kindOf(args);
-      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
+      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never), args.values);
     }
     case "change": {
       const kind = kindOf(args);
@@ -60197,7 +60235,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // Nothing that differs from the record is no change: the record as it is.
       const changes = kind.fromApi(args.values ?? {}, row as Record<string, unknown>) as Record<string, unknown>;
       if (!Object.keys(changes).length) return kind.toApi(row);
-      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never));
+      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never), args.values);
     }
     case "delete": {
       const kind = kindOf(args);
@@ -69325,7 +69363,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/actions/schedule-follow-ups.ts": "e9ae5f6d generated",
   "src/generated/activity.server.ts": "65621299 generated",
   "src/generated/app.ts": "4f89cb6c generated",
-  "src/generated/ask.server.ts": "61e1810a generated",
+  "src/generated/ask.server.ts": "b9837c32 generated",
   "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/customer.import.server.ts": "205e9c05 generated",
   "src/generated/customer.import.ts": "14b32ff6 generated",
@@ -71792,6 +71830,17 @@ const amount = (v: unknown, field: string) => {
   throw new BadInput(\`"\${field}" must be an amount, like "12.50".\`);
 };
 
+/**
+ * The answer to a save: the record as reading it gives it; where the caller may not read it, its
+ * id and the fields the caller gave, and nothing else of it.
+ */
+export function savedAnswer(toApi: (row: Record<string, any>) => Record<string, unknown>, read: object | null | undefined, saved: object, given: unknown): Record<string, unknown> {
+  if (read) return toApi(read);
+  const { id, ...rest } = toApi(saved);
+  const names = given && typeof given === "object" ? Object.keys(given) : [];
+  return { id, ...Object.fromEntries(Object.entries(rest).filter(([k]) => names.includes(k))) };
+}
+
 /** The body as an object of known fields, or a refusal naming the first unknown one, or one the app fills. */
 function fieldsOf(body: unknown, known: readonly string[], byApp: readonly string[] = []): Record<string, unknown> {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new BadInput("The body must be a JSON object.");
@@ -72436,9 +72485,9 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
-/** A record just saved, read again with what is worked out; one the caller may not read, as it was saved. */
-async function answered(kind: Kind, viewer: Viewer | null, saved: object): Promise<Record<string, unknown>> {
-  return kind.toApi((await kind.data.get(viewer, (saved as { id: number }).id)) ?? saved);
+/** The answer to a save, as the API gives it. */
+async function answered(kind: Kind, viewer: Viewer | null, saved: object, given: unknown): Promise<Record<string, unknown>> {
+  return savedAnswer((row) => kind.toApi(row), await kind.data.get(viewer, (saved as { id: number }).id), saved, given);
 }
 
 /** Calls one tool as the key's role, or as a visitor without a key. */
@@ -72508,7 +72557,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
     }
     case "add": {
       const kind = kindOf(args);
-      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
+      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never), args.values);
     }
     case "change": {
       const kind = kindOf(args);
@@ -72516,7 +72565,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // Nothing that differs from the record is no change: the record as it is.
       const changes = kind.fromApi(args.values ?? {}, row as Record<string, unknown>) as Record<string, unknown>;
       if (!Object.keys(changes).length) return kind.toApi(row);
-      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never));
+      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never), args.values);
     }
     case "delete": {
       const kind = kindOf(args);
@@ -72531,19 +72580,19 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       switch (args.action) {
     case "sendInvoice": {
       const row = await found(KINDS.Invoice, viewer, args.id, "change");
-      return answered(KINDS.Invoice, viewer, await runSendInvoice(keyed(viewer), row.id));
+      return answered(KINDS.Invoice, viewer, await runSendInvoice(keyed(viewer), row.id), undefined);
     }
     case "markSent": {
       const row = await found(KINDS.Invoice, viewer, args.id, "change");
-      return answered(KINDS.Invoice, viewer, await runMarkSent(keyed(viewer), row.id));
+      return answered(KINDS.Invoice, viewer, await runMarkSent(keyed(viewer), row.id), undefined);
     }
     case "markPaid": {
       const row = await found(KINDS.Invoice, viewer, args.id, "change");
-      return answered(KINDS.Invoice, viewer, await runMarkPaid(keyed(viewer), row.id));
+      return answered(KINDS.Invoice, viewer, await runMarkPaid(keyed(viewer), row.id), undefined);
     }
     case "markOverdue": {
       const row = await found(KINDS.Invoice, viewer, args.id, "change");
-      return answered(KINDS.Invoice, viewer, await runMarkOverdue(keyed(viewer), row.id));
+      return answered(KINDS.Invoice, viewer, await runMarkOverdue(keyed(viewer), row.id), undefined);
     }
     case "duplicate": {
       const row = await found(KINDS.Invoice, viewer, args.id, "change");
@@ -81168,7 +81217,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/actions/send-invoice.ts": "cc790134 generated",
   "src/generated/activity.server.ts": "22c86b16 generated",
   "src/generated/app.ts": "74f19a10 generated",
-  "src/generated/ask.server.ts": "795ec936 generated",
+  "src/generated/ask.server.ts": "577bafdc generated",
   "src/generated/business-profile.schema.ts": "7037e2dd generated",
   "src/generated/business-profile.server.ts": "db8d0a80 generated",
   "src/generated/business-profile.ts": "3522a469 generated",
@@ -95251,6 +95300,17 @@ const amount = (v: unknown, field: string) => {
   throw new BadInput(\`"\${field}" must be an amount, like "12.50".\`);
 };
 
+/**
+ * The answer to a save: the record as reading it gives it; where the caller may not read it, its
+ * id and the fields the caller gave, and nothing else of it.
+ */
+export function savedAnswer(toApi: (row: Record<string, any>) => Record<string, unknown>, read: object | null | undefined, saved: object, given: unknown): Record<string, unknown> {
+  if (read) return toApi(read);
+  const { id, ...rest } = toApi(saved);
+  const names = given && typeof given === "object" ? Object.keys(given) : [];
+  return { id, ...Object.fromEntries(Object.entries(rest).filter(([k]) => names.includes(k))) };
+}
+
 /** The body as an object of known fields, or a refusal naming the first unknown one. */
 function fieldsOf(body: unknown, known: readonly string[]): Record<string, unknown> {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new BadInput("The body must be a JSON object.");
@@ -95698,9 +95758,9 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
-/** A record just saved, read again with what is worked out; one the caller may not read, as it was saved. */
-async function answered(kind: Kind, viewer: Viewer | null, saved: object): Promise<Record<string, unknown>> {
-  return kind.toApi((await kind.data.get(viewer, (saved as { id: number }).id)) ?? saved);
+/** The answer to a save, as the API gives it. */
+async function answered(kind: Kind, viewer: Viewer | null, saved: object, given: unknown): Promise<Record<string, unknown>> {
+  return savedAnswer((row) => kind.toApi(row), await kind.data.get(viewer, (saved as { id: number }).id), saved, given);
 }
 
 /** Calls one tool as the key's role, or as a visitor without a key. */
@@ -95770,7 +95830,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
     }
     case "add": {
       const kind = kindOf(args);
-      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
+      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never), args.values);
     }
     case "change": {
       const kind = kindOf(args);
@@ -95778,7 +95838,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // Nothing that differs from the record is no change: the record as it is.
       const changes = kind.fromApi(args.values ?? {}, row as Record<string, unknown>) as Record<string, unknown>;
       if (!Object.keys(changes).length) return kind.toApi(row);
-      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never));
+      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never), args.values);
     }
     case "delete": {
       const kind = kindOf(args);
@@ -100388,7 +100448,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/generated/access.test.ts": "cff2a74e generated",
   "src/generated/activity.server.ts": "68da8048 generated",
   "src/generated/app.ts": "5c3013b9 generated",
-  "src/generated/ask.server.ts": "e43f28d9 generated",
+  "src/generated/ask.server.ts": "73315eef generated",
   "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "bf1566a8 generated",
   "src/generated/hooks.ts": "8587e67b generated",
@@ -111050,6 +111110,17 @@ export function momentOut(v: unknown): string | null {
   return ms ? \`\${text.slice(0, -6)}.\${String(ms).padStart(3, "0")}\${text.slice(-6)}\` : text;
 }
 
+/**
+ * The answer to a save: the record as reading it gives it; where the caller may not read it, its
+ * id and the fields the caller gave, and nothing else of it.
+ */
+export function savedAnswer(toApi: (row: Record<string, any>) => Record<string, unknown>, read: object | null | undefined, saved: object, given: unknown): Record<string, unknown> {
+  if (read) return toApi(read);
+  const { id, ...rest } = toApi(saved);
+  const names = given && typeof given === "object" ? Object.keys(given) : [];
+  return { id, ...Object.fromEntries(Object.entries(rest).filter(([k]) => names.includes(k))) };
+}
+
 /** The body as an object of known fields, or a refusal naming the first unknown one. */
 function fieldsOf(body: unknown, known: readonly string[]): Record<string, unknown> {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new BadInput("The body must be a JSON object.");
@@ -111489,9 +111560,9 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
-/** A record just saved, read again with what is worked out; one the caller may not read, as it was saved. */
-async function answered(kind: Kind, viewer: Viewer | null, saved: object): Promise<Record<string, unknown>> {
-  return kind.toApi((await kind.data.get(viewer, (saved as { id: number }).id)) ?? saved);
+/** The answer to a save, as the API gives it. */
+async function answered(kind: Kind, viewer: Viewer | null, saved: object, given: unknown): Promise<Record<string, unknown>> {
+  return savedAnswer((row) => kind.toApi(row), await kind.data.get(viewer, (saved as { id: number }).id), saved, given);
 }
 
 /** Calls one tool as the key's role, or as a visitor without a key. */
@@ -111561,7 +111632,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
     }
     case "add": {
       const kind = kindOf(args);
-      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
+      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never), args.values);
     }
     case "change": {
       const kind = kindOf(args);
@@ -111569,7 +111640,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // Nothing that differs from the record is no change: the record as it is.
       const changes = kind.fromApi(args.values ?? {}, row as Record<string, unknown>) as Record<string, unknown>;
       if (!Object.keys(changes).length) return kind.toApi(row);
-      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never));
+      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never), args.values);
     }
     case "delete": {
       const kind = kindOf(args);
@@ -114967,7 +115038,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/generated/access.test.ts": "e9328548 generated",
   "src/generated/activity.server.ts": "b67585a1 generated",
   "src/generated/app.ts": "2da3a528 generated",
-  "src/generated/ask.server.ts": "70760622 generated",
+  "src/generated/ask.server.ts": "b5e7cde4 generated",
   "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "c127dc91 generated",
   "src/generated/hooks.ts": "8587e67b generated",
@@ -125500,6 +125571,17 @@ const moment = (v: unknown, field: string) => {
   throw new BadInput(\`"\${field}" must be a date and time, like "2026-10-04T09:30" (in Europe/Mariehamn) or "2026-10-04T09:30:00Z".\`);
 };
 
+/**
+ * The answer to a save: the record as reading it gives it; where the caller may not read it, its
+ * id and the fields the caller gave, and nothing else of it.
+ */
+export function savedAnswer(toApi: (row: Record<string, any>) => Record<string, unknown>, read: object | null | undefined, saved: object, given: unknown): Record<string, unknown> {
+  if (read) return toApi(read);
+  const { id, ...rest } = toApi(saved);
+  const names = given && typeof given === "object" ? Object.keys(given) : [];
+  return { id, ...Object.fromEntries(Object.entries(rest).filter(([k]) => names.includes(k))) };
+}
+
 /** The body as an object of known fields, or a refusal naming the first unknown one. */
 function fieldsOf(body: unknown, known: readonly string[]): Record<string, unknown> {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new BadInput("The body must be a JSON object.");
@@ -127849,6 +127931,17 @@ const moment = (v: unknown, field: string) => {
   throw new BadInput(\`"\${field}" must be a date and time, like "2026-10-04T09:30" (in Europe/Mariehamn) or "2026-10-04T09:30:00Z".\`);
 };
 
+/**
+ * The answer to a save: the record as reading it gives it; where the caller may not read it, its
+ * id and the fields the caller gave, and nothing else of it.
+ */
+export function savedAnswer(toApi: (row: Record<string, any>) => Record<string, unknown>, read: object | null | undefined, saved: object, given: unknown): Record<string, unknown> {
+  if (read) return toApi(read);
+  const { id, ...rest } = toApi(saved);
+  const names = given && typeof given === "object" ? Object.keys(given) : [];
+  return { id, ...Object.fromEntries(Object.entries(rest).filter(([k]) => names.includes(k))) };
+}
+
 /** The body as an object of known fields, or a refusal naming the first unknown one. */
 function fieldsOf(body: unknown, known: readonly string[]): Record<string, unknown> {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new BadInput("The body must be a JSON object.");
@@ -128454,9 +128547,9 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
-/** A record just saved, read again with what is worked out; one the caller may not read, as it was saved. */
-async function answered(kind: Kind, viewer: Viewer | null, saved: object): Promise<Record<string, unknown>> {
-  return kind.toApi((await kind.data.get(viewer, (saved as { id: number }).id)) ?? saved);
+/** The answer to a save, as the API gives it. */
+async function answered(kind: Kind, viewer: Viewer | null, saved: object, given: unknown): Promise<Record<string, unknown>> {
+  return savedAnswer((row) => kind.toApi(row), await kind.data.get(viewer, (saved as { id: number }).id), saved, given);
 }
 
 /** Calls one tool as the key's role, or as a visitor without a key. */
@@ -128526,7 +128619,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
     }
     case "add": {
       const kind = kindOf(args);
-      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
+      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never), args.values);
     }
     case "change": {
       const kind = kindOf(args);
@@ -128534,7 +128627,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // Nothing that differs from the record is no change: the record as it is.
       const changes = kind.fromApi(args.values ?? {}, row as Record<string, unknown>) as Record<string, unknown>;
       if (!Object.keys(changes).length) return kind.toApi(row);
-      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never));
+      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never), args.values);
     }
     case "delete": {
       const kind = kindOf(args);
@@ -128549,15 +128642,15 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       switch (args.action) {
     case "identified": {
       const row = await found(KINDS.Incident, viewer, args.id, "change");
-      return answered(KINDS.Incident, viewer, await runIdentified(keyed(viewer), row.id));
+      return answered(KINDS.Incident, viewer, await runIdentified(keyed(viewer), row.id), undefined);
     }
     case "monitoring": {
       const row = await found(KINDS.Incident, viewer, args.id, "change");
-      return answered(KINDS.Incident, viewer, await runMonitoring(keyed(viewer), row.id));
+      return answered(KINDS.Incident, viewer, await runMonitoring(keyed(viewer), row.id), undefined);
     }
     case "resolve": {
       const row = await found(KINDS.Incident, viewer, args.id, "change");
-      return answered(KINDS.Incident, viewer, await runResolve(keyed(viewer), row.id));
+      return answered(KINDS.Incident, viewer, await runResolve(keyed(viewer), row.id), undefined);
     }
         default:
           throw new NotFound(\`There is no action "\${String(args.action)}".\`);
@@ -133098,7 +133191,7 @@ import { AccessDenied, type Viewer } from "#/kit/access";
 import { BadInput, NotFound } from "#/kit/refusal";
 import { NoSuchValue, nearest } from "#/kit/where";
 import type { Offer, ToolKind } from "#/kit/tools";
-import { componentFromApi, componentToApi, incidentFromApi, incidentToApi } from "./api.server";
+import { componentFromApi, componentToApi, incidentFromApi, incidentToApi, savedAnswer } from "./api.server";
 import { componentData } from "./component.server";
 import { incidentData } from "./incident.server";
 import { runResolve } from "./actions/resolve.server";
@@ -133830,9 +133923,9 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
-/** A record just saved, read again with what is worked out; one the caller may not read, as it was saved. */
-async function answered(kind: Kind, viewer: Viewer | null, saved: object): Promise<Record<string, unknown>> {
-  return kind.toApi((await kind.data.get(viewer, (saved as { id: number }).id)) ?? saved);
+/** The answer to a save, as the API gives it. */
+async function answered(kind: Kind, viewer: Viewer | null, saved: object, given: unknown): Promise<Record<string, unknown>> {
+  return savedAnswer((row) => kind.toApi(row), await kind.data.get(viewer, (saved as { id: number }).id), saved, given);
 }
 
 /** Calls one tool as the key's role, or as a visitor without a key. */
@@ -133902,7 +133995,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
     }
     case "add": {
       const kind = kindOf(args);
-      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
+      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never), args.values);
     }
     case "change": {
       const kind = kindOf(args);
@@ -133910,7 +134003,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // Nothing that differs from the record is no change: the record as it is.
       const changes = kind.fromApi(args.values ?? {}, row as Record<string, unknown>) as Record<string, unknown>;
       if (!Object.keys(changes).length) return kind.toApi(row);
-      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never));
+      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never), args.values);
     }
     case "delete": {
       const kind = kindOf(args);
@@ -133925,7 +134018,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       switch (args.action) {
     case "resolve": {
       const row = await found(KINDS.Incident, viewer, args.id, "change");
-      return answered(KINDS.Incident, viewer, await runResolve(keyed(viewer), row.id));
+      return answered(KINDS.Incident, viewer, await runResolve(keyed(viewer), row.id), undefined);
     }
         default:
           throw new NotFound(\`There is no action "\${String(args.action)}".\`);
@@ -136054,7 +136147,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 // One component for programs with a key: read, change (the fields given) or delete it.
 import { createFileRoute } from "@tanstack/react-router";
-import { componentFromApi, componentToApi } from "#/generated/api.server";
+import { componentFromApi, componentToApi, savedAnswer } from "#/generated/api.server";
 import { componentData } from "#/generated/component.server";
 import { NotFound, apiCall, openApiCall } from "#/kit/api.server";
 
@@ -136075,8 +136168,7 @@ export const Route = createFileRoute("/api/v1/components/$id")({
           const changes = componentFromApi(body, row);
           if (!Object.keys(changes).length) return componentToApi(row);
           const changed = await componentData.update(viewer, row.id, changes as never);
-          // Read again, with what is worked out; one the caller may no longer read, as it was saved.
-          return componentToApi((await componentData.get(viewer, row.id)) ?? changed);
+          return savedAnswer(componentToApi, await componentData.get(viewer, row.id), changed, body);
         }),
       DELETE: ({ request, params }) =>
         apiCall(request, async (viewer) => {
@@ -136112,7 +136204,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 // Components for programs with a key (docs/design/integrations.md §2): what the key's role may read, a page at a time, and adding one.
 import { createFileRoute } from "@tanstack/react-router";
-import { componentFromApi, componentToApi } from "#/generated/api.server";
+import { componentFromApi, componentToApi, savedAnswer } from "#/generated/api.server";
 import { componentData } from "#/generated/component.server";
 import { apiCall, openApiCall } from "#/kit/api.server";
 import { importItems } from "#/kit/import.server";
@@ -136162,8 +136254,7 @@ export const Route = createFileRoute("/api/v1/components/")({
             return { results, ...(undo !== undefined ? { undo: \`/api/v1/components/imports/\${undo}\` } : {}) };
           }
           const made = await componentData.create(viewer, componentFromApi(body) as never);
-          // Read again, with what is worked out; one the caller may not read, as it was saved.
-          return componentToApi((await componentData.get(viewer, made.id)) ?? made);
+          return savedAnswer(componentToApi, await componentData.get(viewer, made.id), made, body);
         }, 201),
     },
   },
@@ -136216,7 +136307,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 // The standard actions offered on a incident, for programs with a key.
 import { createFileRoute } from "@tanstack/react-router";
-import { incidentToApi } from "#/generated/api.server";
+import { incidentToApi, savedAnswer } from "#/generated/api.server";
 import { incidentData } from "#/generated/incident.server";
 import { runResolve } from "#/generated/actions/resolve.server";
 import { apiCall, NotFound } from "#/kit/api.server";
@@ -136230,7 +136321,7 @@ export const Route = createFileRoute("/api/v1/incidents/$id/actions/$action")({
           switch (params.action) {
             case "resolve": {
               const changed = await runResolve(viewer, id);
-              return incidentToApi((await incidentData.get(viewer, id)) ?? changed);
+              return savedAnswer(incidentToApi, await incidentData.get(viewer, id), changed, undefined);
             }
             default:
               throw new NotFound(\`There is no action "\${params.action}" here.\`);
@@ -136246,7 +136337,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 // One incident for programs with a key: read, change (the fields given) or delete it.
 import { createFileRoute } from "@tanstack/react-router";
-import { incidentFromApi, incidentToApi } from "#/generated/api.server";
+import { incidentFromApi, incidentToApi, savedAnswer } from "#/generated/api.server";
 import { incidentData } from "#/generated/incident.server";
 import { NotFound, apiCall, openApiCall } from "#/kit/api.server";
 
@@ -136267,8 +136358,7 @@ export const Route = createFileRoute("/api/v1/incidents/$id")({
           const changes = incidentFromApi(body, row);
           if (!Object.keys(changes).length) return incidentToApi(row);
           const changed = await incidentData.update(viewer, row.id, changes as never);
-          // Read again, with what is worked out; one the caller may no longer read, as it was saved.
-          return incidentToApi((await incidentData.get(viewer, row.id)) ?? changed);
+          return savedAnswer(incidentToApi, await incidentData.get(viewer, row.id), changed, body);
         }),
       DELETE: ({ request, params }) =>
         apiCall(request, async (viewer) => {
@@ -136304,7 +136394,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 // Incidents for programs with a key (docs/design/integrations.md §2): what the key's role may read, a page at a time, and adding one.
 import { createFileRoute } from "@tanstack/react-router";
-import { incidentFromApi, incidentToApi } from "#/generated/api.server";
+import { incidentFromApi, incidentToApi, savedAnswer } from "#/generated/api.server";
 import { incidentData } from "#/generated/incident.server";
 import { apiCall, openApiCall } from "#/kit/api.server";
 import { importItems } from "#/kit/import.server";
@@ -136354,8 +136444,7 @@ export const Route = createFileRoute("/api/v1/incidents/")({
             return { results, ...(undo !== undefined ? { undo: \`/api/v1/incidents/imports/\${undo}\` } : {}) };
           }
           const made = await incidentData.create(viewer, incidentFromApi(body) as never);
-          // Read again, with what is worked out; one the caller may not read, as it was saved.
-          return incidentToApi((await incidentData.get(viewer, made.id)) ?? made);
+          return savedAnswer(incidentToApi, await incidentData.get(viewer, made.id), made, body);
         }, 201),
     },
   },
@@ -139397,9 +139486,9 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/actions/resolve.server.ts": "abf8e972 generated",
   "src/generated/actions/resolve.ts": "b645b202 generated",
   "src/generated/activity.server.ts": "2ff8e6d6 generated",
-  "src/generated/api.server.ts": "df1e5a78 generated",
+  "src/generated/api.server.ts": "72e99522 generated",
   "src/generated/app.ts": "c7fc730f generated",
-  "src/generated/ask.server.ts": "3a185070 generated",
+  "src/generated/ask.server.ts": "21658616 generated",
   "src/generated/component.import.server.ts": "ed7a7b38 generated",
   "src/generated/component.import.ts": "b12379cf generated",
   "src/generated/component.schema.ts": "8a49641f generated",
@@ -139426,7 +139515,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/maintenance.schema.ts": "80ec6842 generated",
   "src/generated/maintenance.server.ts": "d13797b7 generated",
   "src/generated/maintenance.ts": "4e61a934 generated",
-  "src/generated/mcp.server.ts": "a2ba77fa generated",
+  "src/generated/mcp.server.ts": "c5cedea9 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/pages.ts": "bf2f0857 generated",
   "src/generated/roles.ts": "6b44c69a generated",
@@ -139552,14 +139641,14 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
   "src/routes/__root.tsx": "75c25332 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
-  "src/routes/api/v1/components/$id.ts": "3404edd1 generated",
+  "src/routes/api/v1/components/$id.ts": "55b0d883 generated",
   "src/routes/api/v1/components/imports.$id.ts": "3f0d0d7b generated",
-  "src/routes/api/v1/components/index.ts": "3d50dfaa generated",
+  "src/routes/api/v1/components/index.ts": "790b6037 generated",
   "src/routes/api/v1/components[.]csv.ts": "a7517ca4 generated",
-  "src/routes/api/v1/incidents/$id.actions.$action.ts": "ac98ae81 generated",
-  "src/routes/api/v1/incidents/$id.ts": "b5fd781f generated",
+  "src/routes/api/v1/incidents/$id.actions.$action.ts": "8d8ebcf8 generated",
+  "src/routes/api/v1/incidents/$id.ts": "228627e5 generated",
   "src/routes/api/v1/incidents/imports.$id.ts": "a4277996 generated",
-  "src/routes/api/v1/incidents/index.ts": "64b1f6d1 generated",
+  "src/routes/api/v1/incidents/index.ts": "42d53618 generated",
   "src/routes/api/v1/incidents[.]csv.ts": "e4368ac9 generated",
   "src/routes/api/v1/openapi[.]json.ts": "ed462bec generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
@@ -141618,6 +141707,17 @@ const userId = (v: unknown, field: string) => {
   throw new BadInput(\`"\${field}" must be a user's id, a nonempty text.\`);
 };
 
+/**
+ * The answer to a save: the record as reading it gives it; where the caller may not read it, its
+ * id and the fields the caller gave, and nothing else of it.
+ */
+export function savedAnswer(toApi: (row: Record<string, any>) => Record<string, unknown>, read: object | null | undefined, saved: object, given: unknown): Record<string, unknown> {
+  if (read) return toApi(read);
+  const { id, ...rest } = toApi(saved);
+  const names = given && typeof given === "object" ? Object.keys(given) : [];
+  return { id, ...Object.fromEntries(Object.entries(rest).filter(([k]) => names.includes(k))) };
+}
+
 /** The body as an object of known fields, or a refusal naming the first unknown one, or one the app fills. */
 function fieldsOf(body: unknown, known: readonly string[], byApp: readonly string[] = []): Record<string, unknown> {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new BadInput("The body must be a JSON object.");
@@ -142123,9 +142223,9 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
-/** A record just saved, read again with what is worked out; one the caller may not read, as it was saved. */
-async function answered(kind: Kind, viewer: Viewer | null, saved: object): Promise<Record<string, unknown>> {
-  return kind.toApi((await kind.data.get(viewer, (saved as { id: number }).id)) ?? saved);
+/** The answer to a save, as the API gives it. */
+async function answered(kind: Kind, viewer: Viewer | null, saved: object, given: unknown): Promise<Record<string, unknown>> {
+  return savedAnswer((row) => kind.toApi(row), await kind.data.get(viewer, (saved as { id: number }).id), saved, given);
 }
 
 /** Calls one tool as the key's role, or as a visitor without a key. */
@@ -142195,7 +142295,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
     }
     case "add": {
       const kind = kindOf(args);
-      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
+      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never), args.values);
     }
     case "change": {
       const kind = kindOf(args);
@@ -142203,7 +142303,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // Nothing that differs from the record is no change: the record as it is.
       const changes = kind.fromApi(args.values ?? {}, row as Record<string, unknown>) as Record<string, unknown>;
       if (!Object.keys(changes).length) return kind.toApi(row);
-      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never));
+      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never), args.values);
     }
     case "delete": {
       const kind = kindOf(args);
@@ -142218,23 +142318,23 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       switch (args.action) {
     case "assignToMe": {
       const row = await found(KINDS.SupportCase, viewer, args.id, "change");
-      return answered(KINDS.SupportCase, viewer, await runAssignToMe(keyed(viewer), row.id));
+      return answered(KINDS.SupportCase, viewer, await runAssignToMe(keyed(viewer), row.id), undefined);
     }
     case "assignTo": {
       const row = await found(KINDS.SupportCase, viewer, args.id, "change");
-      return answered(KINDS.SupportCase, viewer, await runAssignTo(keyed(viewer), row.id, assignTo_asks.parse(args.input ?? {})));
+      return answered(KINDS.SupportCase, viewer, await runAssignTo(keyed(viewer), row.id, assignTo_asks.parse(args.input ?? {})), args.input);
     }
     case "startWork": {
       const row = await found(KINDS.SupportCase, viewer, args.id, "change");
-      return answered(KINDS.SupportCase, viewer, await runStartWork(keyed(viewer), row.id, startWork_asks.parse(args.input ?? {})));
+      return answered(KINDS.SupportCase, viewer, await runStartWork(keyed(viewer), row.id, startWork_asks.parse(args.input ?? {})), args.input);
     }
     case "close": {
       const row = await found(KINDS.SupportCase, viewer, args.id, "change");
-      return answered(KINDS.SupportCase, viewer, await runClose(keyed(viewer), row.id, close_asks.parse(args.input ?? {})));
+      return answered(KINDS.SupportCase, viewer, await runClose(keyed(viewer), row.id, close_asks.parse(args.input ?? {})), args.input);
     }
     case "reopen": {
       const row = await found(KINDS.SupportCase, viewer, args.id, "change");
-      return answered(KINDS.SupportCase, viewer, await runReopen(keyed(viewer), row.id));
+      return answered(KINDS.SupportCase, viewer, await runReopen(keyed(viewer), row.id), undefined);
     }
         default:
           throw new NotFound(\`There is no action "\${String(args.action)}".\`);
@@ -148616,7 +148716,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/actions/start-work.ts": "58e1578d generated",
   "src/generated/activity.server.ts": "e6128683 generated",
   "src/generated/app.ts": "50242584 generated",
-  "src/generated/ask.server.ts": "cb2ee1cb generated",
+  "src/generated/ask.server.ts": "28f9bf6a generated",
   "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "924d56f8 generated",
   "src/generated/hooks.ts": "aa34203b generated",
@@ -153564,6 +153664,17 @@ const moment = (v: unknown, field: string) => {
   throw new BadInput(\`"\${field}" must be a date and time, like "2026-10-04T09:30" (in Europe/Mariehamn) or "2026-10-04T09:30:00Z".\`);
 };
 
+/**
+ * The answer to a save: the record as reading it gives it; where the caller may not read it, its
+ * id and the fields the caller gave, and nothing else of it.
+ */
+export function savedAnswer(toApi: (row: Record<string, any>) => Record<string, unknown>, read: object | null | undefined, saved: object, given: unknown): Record<string, unknown> {
+  if (read) return toApi(read);
+  const { id, ...rest } = toApi(saved);
+  const names = given && typeof given === "object" ? Object.keys(given) : [];
+  return { id, ...Object.fromEntries(Object.entries(rest).filter(([k]) => names.includes(k))) };
+}
+
 /** The body as an object of known fields, or a refusal naming the first unknown one. */
 function fieldsOf(body: unknown, known: readonly string[]): Record<string, unknown> {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new BadInput("The body must be a JSON object.");
@@ -156541,6 +156652,17 @@ const moment = (v: unknown, field: string) => {
   throw new BadInput(\`"\${field}" must be a date and time, like "2026-10-04T09:30" (in Europe/Mariehamn) or "2026-10-04T09:30:00Z".\`);
 };
 
+/**
+ * The answer to a save: the record as reading it gives it; where the caller may not read it, its
+ * id and the fields the caller gave, and nothing else of it.
+ */
+export function savedAnswer(toApi: (row: Record<string, any>) => Record<string, unknown>, read: object | null | undefined, saved: object, given: unknown): Record<string, unknown> {
+  if (read) return toApi(read);
+  const { id, ...rest } = toApi(saved);
+  const names = given && typeof given === "object" ? Object.keys(given) : [];
+  return { id, ...Object.fromEntries(Object.entries(rest).filter(([k]) => names.includes(k))) };
+}
+
 /** The body as an object of known fields, or a refusal naming the first unknown one, or one the app fills. */
 function fieldsOf(body: unknown, known: readonly string[], byApp: readonly string[] = []): Record<string, unknown> {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new BadInput("The body must be a JSON object.");
@@ -158113,9 +158235,9 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
-/** A record just saved, read again with what is worked out; one the caller may not read, as it was saved. */
-async function answered(kind: Kind, viewer: Viewer | null, saved: object): Promise<Record<string, unknown>> {
-  return kind.toApi((await kind.data.get(viewer, (saved as { id: number }).id)) ?? saved);
+/** The answer to a save, as the API gives it. */
+async function answered(kind: Kind, viewer: Viewer | null, saved: object, given: unknown): Promise<Record<string, unknown>> {
+  return savedAnswer((row) => kind.toApi(row), await kind.data.get(viewer, (saved as { id: number }).id), saved, given);
 }
 
 /** Calls one tool as the key's role, or as a visitor without a key. */
@@ -158195,7 +158317,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
     }
     case "add": {
       const kind = kindOf(args);
-      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
+      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never), args.values);
     }
     case "change": {
       const kind = kindOf(args);
@@ -158203,7 +158325,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // Nothing that differs from the record is no change: the record as it is.
       const changes = kind.fromApi(args.values ?? {}, row as Record<string, unknown>) as Record<string, unknown>;
       if (!Object.keys(changes).length) return kind.toApi(row);
-      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never));
+      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never), args.values);
     }
     case "delete": {
       const kind = kindOf(args);
@@ -158218,27 +158340,27 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       switch (args.action) {
     case "packOrder": {
       const row = await found(KINDS.KitOrder, viewer, args.id, "change");
-      return answered(KINDS.KitOrder, viewer, await runPackOrder(keyed(viewer), row.id));
+      return answered(KINDS.KitOrder, viewer, await runPackOrder(keyed(viewer), row.id), undefined);
     }
     case "collectOrder": {
       const row = await found(KINDS.KitOrder, viewer, args.id, "change");
-      return answered(KINDS.KitOrder, viewer, await runCollectOrder(keyed(viewer), row.id));
+      return answered(KINDS.KitOrder, viewer, await runCollectOrder(keyed(viewer), row.id), undefined);
     }
     case "beginRepair": {
       const row = await found(KINDS.Repair, viewer, args.id, "change");
-      return answered(KINDS.Repair, viewer, await runBeginRepair(keyed(viewer), row.id));
+      return answered(KINDS.Repair, viewer, await runBeginRepair(keyed(viewer), row.id), undefined);
     }
     case "markReady": {
       const row = await found(KINDS.Repair, viewer, args.id, "change");
-      return answered(KINDS.Repair, viewer, await runMarkReady(keyed(viewer), row.id, markReady_asks.parse(args.input ?? {})));
+      return answered(KINDS.Repair, viewer, await runMarkReady(keyed(viewer), row.id, markReady_asks.parse(args.input ?? {})), args.input);
     }
     case "recordCollection": {
       const row = await found(KINDS.Repair, viewer, args.id, "change");
-      return answered(KINDS.Repair, viewer, await runRecordCollection(keyed(viewer), row.id));
+      return answered(KINDS.Repair, viewer, await runRecordCollection(keyed(viewer), row.id), undefined);
     }
     case "answered": {
       const row = await found(KINDS.Message, viewer, args.id, "change");
-      return answered(KINDS.Message, viewer, await runAnswered(keyed(viewer), row.id));
+      return answered(KINDS.Message, viewer, await runAnswered(keyed(viewer), row.id), undefined);
     }
     case "restoreGuide": {
       const id = Number(args.id);
@@ -167308,7 +167430,7 @@ import type { Viewer } from "#/kit/access";
 import { BadInput, NotFound } from "#/kit/refusal";
 import { NoSuchValue, nearest } from "#/kit/where";
 import type { Offer, ToolKind } from "#/kit/tools";
-import { sessionFromApi, sessionToApi } from "./api.server";
+import { savedAnswer, sessionFromApi, sessionToApi } from "./api.server";
 import { sessionData } from "./session.server";
 
 
@@ -168329,9 +168451,9 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
-/** A record just saved, read again with what is worked out; one the caller may not read, as it was saved. */
-async function answered(kind: Kind, viewer: Viewer | null, saved: object): Promise<Record<string, unknown>> {
-  return kind.toApi((await kind.data.get(viewer, (saved as { id: number }).id)) ?? saved);
+/** The answer to a save, as the API gives it. */
+async function answered(kind: Kind, viewer: Viewer | null, saved: object, given: unknown): Promise<Record<string, unknown>> {
+  return savedAnswer((row) => kind.toApi(row), await kind.data.get(viewer, (saved as { id: number }).id), saved, given);
 }
 
 /** Calls one tool as the key's role, or as a visitor without a key. */
@@ -168401,7 +168523,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
     }
     case "add": {
       const kind = kindOf(args);
-      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
+      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never), args.values);
     }
     case "change": {
       const kind = kindOf(args);
@@ -168409,7 +168531,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // Nothing that differs from the record is no change: the record as it is.
       const changes = kind.fromApi(args.values ?? {}, row as Record<string, unknown>) as Record<string, unknown>;
       if (!Object.keys(changes).length) return kind.toApi(row);
-      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never));
+      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never), args.values);
     }
     case "delete": {
       const kind = kindOf(args);
@@ -179535,7 +179657,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 // One session for programs with a key: read, change (the fields given) or delete it.
 import { createFileRoute } from "@tanstack/react-router";
-import { sessionFromApi, sessionToApi } from "#/generated/api.server";
+import { sessionFromApi, sessionToApi, savedAnswer } from "#/generated/api.server";
 import { sessionData } from "#/generated/session.server";
 import { NotFound, apiCall, openApiCall } from "#/kit/api.server";
 
@@ -179556,8 +179678,7 @@ export const Route = createFileRoute("/api/v1/sessions/$id")({
           const changes = sessionFromApi(body, row);
           if (!Object.keys(changes).length) return sessionToApi(row);
           const changed = await sessionData.update(viewer, row.id, changes as never);
-          // Read again, with what is worked out; one the caller may no longer read, as it was saved.
-          return sessionToApi((await sessionData.get(viewer, row.id)) ?? changed);
+          return savedAnswer(sessionToApi, await sessionData.get(viewer, row.id), changed, body);
         }),
       DELETE: ({ request, params }) =>
         apiCall(request, async (viewer) => {
@@ -179593,7 +179714,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
 // Sessions for programs with a key (docs/design/integrations.md §2): what the key's role may read, a page at a time, and adding one.
 import { createFileRoute } from "@tanstack/react-router";
-import { sessionFromApi, sessionToApi } from "#/generated/api.server";
+import { sessionFromApi, sessionToApi, savedAnswer } from "#/generated/api.server";
 import { sessionData } from "#/generated/session.server";
 import { apiCall, openApiCall } from "#/kit/api.server";
 import { importItems } from "#/kit/import.server";
@@ -179643,8 +179764,7 @@ export const Route = createFileRoute("/api/v1/sessions/")({
             return { results, ...(undo !== undefined ? { undo: \`/api/v1/sessions/imports/\${undo}\` } : {}) };
           }
           const made = await sessionData.create(viewer, sessionFromApi(body) as never);
-          // Read again, with what is worked out; one the caller may not read, as it was saved.
-          return sessionToApi((await sessionData.get(viewer, made.id)) ?? made);
+          return savedAnswer(sessionToApi, await sessionData.get(viewer, made.id), made, body);
         }, 201),
     },
   },
@@ -190187,7 +190307,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/actions/record-collection.server.ts": "08d93b60 generated",
   "src/generated/actions/record-collection.ts": "aed81f5a generated",
   "src/generated/activity.server.ts": "275ff9a3 generated",
-  "src/generated/api.server.ts": "9b4b27d2 generated",
+  "src/generated/api.server.ts": "c923bcec generated",
   "src/generated/app.ts": "9c6df4b4 generated",
   "src/generated/appointment.import.server.ts": "4fc0336d generated",
   "src/generated/appointment.import.ts": "f0eeac85 generated",
@@ -190195,7 +190315,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/appointment.schema.ts": "8064c91e generated",
   "src/generated/appointment.server.ts": "6f3ed5b5 generated",
   "src/generated/appointment.ts": "c15a5441 generated",
-  "src/generated/ask.server.ts": "57156ec2 generated",
+  "src/generated/ask.server.ts": "38a0e5bd generated",
   "src/generated/bench-maintenance.import.server.ts": "45142018 generated",
   "src/generated/bench-maintenance.import.ts": "50d7fa84 generated",
   "src/generated/bench-maintenance.schema.ts": "a44415b1 generated",
@@ -190242,7 +190362,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/kit-order.schema.ts": "ecc421eb generated",
   "src/generated/kit-order.server.ts": "5d654ced generated",
   "src/generated/kit-order.ts": "370ecc16 generated",
-  "src/generated/mcp.server.ts": "c246b4a1 generated",
+  "src/generated/mcp.server.ts": "72a1f196 generated",
   "src/generated/member-profile.schema.ts": "38da26ba generated",
   "src/generated/member-profile.server.ts": "c1c2f79f generated",
   "src/generated/member-profile.ts": "5580b9b1 generated",
@@ -190458,9 +190578,9 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/api/live.ts": "3ed45cce generated",
   "src/routes/api/v1/openapi[.]json.ts": "ed462bec generated",
   "src/routes/api/v1/sessions/$id.$field.ts": "755db246 generated",
-  "src/routes/api/v1/sessions/$id.ts": "652fd31d generated",
+  "src/routes/api/v1/sessions/$id.ts": "a0a533b3 generated",
   "src/routes/api/v1/sessions/imports.$id.ts": "83a8e73a generated",
-  "src/routes/api/v1/sessions/index.ts": "9fa000e9 generated",
+  "src/routes/api/v1/sessions/index.ts": "c6071f40 generated",
   "src/routes/api/v1/sessions[.]csv.ts": "86310d71 generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",

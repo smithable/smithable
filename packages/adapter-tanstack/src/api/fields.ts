@@ -184,6 +184,17 @@ const moment = (v: unknown, field: string) => {
 `
     : ""
 }
+/**
+ * The answer to a save: the record as reading it gives it; where the caller may not read it, its
+ * id and the fields the caller gave, and nothing else of it.
+ */
+export function savedAnswer(toApi: (row: Record<string, any>) => Record<string, unknown>, read: object | null | undefined, saved: object, given: unknown): Record<string, unknown> {
+  if (read) return toApi(read);
+  const { id, ...rest } = toApi(saved);
+  const names = given && typeof given === "object" ? Object.keys(given) : [];
+  return { id, ...Object.fromEntries(Object.entries(rest).filter(([k]) => names.includes(k))) };
+}
+
 /** The body as an object of known fields, or a refusal naming the first unknown one${filled ? ", or one the app fills" : ""}. */
 function fieldsOf(body: unknown, known: readonly string[]${filled ? ", byApp: readonly string[] = []" : ""}): Record<string, unknown> {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new BadInput("The body must be a JSON object.");${

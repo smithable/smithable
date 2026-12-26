@@ -302,8 +302,8 @@ test("assistants are offered no tool on an excepted model, and a call that names
   expect(asked).toEqual([]);
 });
 
-/** An app with an amount worked out and a state only its action sets; `readable`: whether the caller may read what it saved. */
-function savingApp(readable = true) {
+/** An app with an amount worked out and a state only its action sets; `readable`: whether the caller may read what it saved, else how many times it is found first. */
+function savingApp(readable = true, found = 1) {
   const files = build(
     `smithable: 0.1
 app: { name: Workshop }
@@ -367,8 +367,7 @@ api: { models: all, actions: all, assistants: true }
       repairData: {
         create: (_: unknown, values: unknown) => save(values),
         update: (_: unknown, _id: number, values: unknown) => save(values),
-        // Found before a change; after one, only while the caller may read it.
-        get: () => (readable || reads++ === 0 ? { ...stored, withTax: 12500 } : null),
+        get: () => (readable || reads++ < found ? { ...stored, withTax: 12500 } : null),
       },
     },
     "src/generated/repair.import.server": { undoRepairsImport: () => ({ removed: 1 }) },
@@ -405,12 +404,27 @@ test("the answer to a save is the record as a read gives it, with what is worked
   expect(app.saved).toHaveLength(6);
 });
 
-test("a save the caller may not read back leaves out what is worked out, never gives it as empty", async () => {
-  const patched = await (
-    await savingApp(false).call("PATCH", "/api/v1/repairs/1", { title: "Brakes" })
-  )?.json();
-  expect(patched).toMatchObject({ id: 1, price: "100.00", state: "open" });
-  expect(patched).not.toHaveProperty("withTax");
+test("the answer to a save the caller may not read back holds its id and what the caller gave", async () => {
+  // Found before a change or an action, and not after it; what is added is never found.
+  const added = savingApp(false, 0);
+  expect(await (await added.call("POST", "/api/v1/repairs", REPAIR))?.json()).toEqual({
+    id: 1,
+    ...REPAIR,
+  });
+  const patched = await savingApp(false).call("PATCH", "/api/v1/repairs/1", { title: "Brakes" });
+  expect(Object.keys((await patched?.json()) as Row)).toEqual(["id", "title"]);
+  const finished = await savingApp(false, 0).call("POST", "/api/v1/repairs/1/actions/finish");
+  expect(await finished?.json()).toEqual({ id: 1 });
+  // The assistants' tools alike: the mechanic, the state and the times are not told.
+  for (const [name, args, found] of [
+    ["add", { kind: "Repair", values: { title: "Gears" } }, 0],
+    ["change", { kind: "Repair", id: 1, values: { title: "Brakes" } }, 1],
+    ["run", { action: "finish", id: 1 }, 1],
+  ] as const) {
+    const text = await savingApp(false, found).tool("tools/call", { name, arguments: args });
+    expect(text, name).not.toContain("isError");
+    expect(text, name).not.toMatch(/mechanic|state|100\.00|125\.00|createdAt/);
+  }
 });
 
 test("a field the app fills is refused with the reason, and nothing is saved", async () => {
