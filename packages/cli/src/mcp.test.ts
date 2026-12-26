@@ -49,6 +49,7 @@ test("an operation's tool takes only the operation's arguments (T1247)", async (
     "before",
     "confirm",
     "page",
+    "plan",
     "section",
   ]);
   const operations = tools.filter((t) => t.inputSchema.properties?.confirm);

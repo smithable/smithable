@@ -41,6 +41,7 @@ import {
   runFilesChange,
   withOperationMutation,
 } from "./op.js";
+import { agentAnswer, agentQuestion } from "./op-flags.js";
 import {
   beginOp,
   endOp,
@@ -97,7 +98,10 @@ const ANOTHER_CAME = "Another change came between. Review the newest change befo
 interface UndoFlags {
   check?: boolean;
   yes?: boolean;
-  /** Asked over MCP: a question names `confirm`, which an agent can answer, not --yes. */
+  /**
+   * Asked over MCP: a question names `confirm` and the plan, which an agent can answer, not --yes,
+   * and its yes counts only with that plan as the `confirmation`.
+   */
   mcp?: boolean;
   requirePreview?: boolean;
   confirmation?: string;
@@ -317,7 +321,7 @@ async function undoChangeLocked(
     io.err("Undo the later app changes first, then undo the runtime update.\n");
     return 1;
   }
-  if (flags.confirmation !== undefined) {
+  if (flags.confirmation !== undefined && !flags.mcp) {
     io.err("The change to undo is no longer the newest. Review it again.\n");
     return 1;
   }
@@ -405,7 +409,7 @@ async function undoChangeLocked(
     },
     {
       yes: flags.yes === true,
-      ...(flags.mcp ? { mcp: true } : {}),
+      ...(flags.mcp ? agentAnswer(flags.yes, flags.confirmation) : {}),
       files: pictures.files.flatMap(({ path, bytes }) => (bytes ? [{ path, bytes }] : [])),
       ...(flags.outcome ? { outcome: flags.outcome } : {}),
     },
@@ -661,7 +665,8 @@ async function undoLocked(
           .join(", ");
       const confirmation = createHash("sha256")
         .update(JSON.stringify([target.sha, target.snapshot, rows, ...(gone ? [gone] : [])]))
-        .digest("hex");
+        .digest("hex")
+        .slice(0, 12);
       const warning = [
         added
           ? `Undo also drops ${records(added)} added since the snapshot (${per("added")}).`
@@ -702,18 +707,29 @@ async function undoLocked(
     return 0;
   }
   if (flags.confirmation !== undefined && !preview) {
-    io.err("The undo preview changed. Review the undo again.\n");
+    io.err(
+      flags.mcp
+        ? `This is not what plan ${flags.confirmation} was shown for; nothing was undone. The newest change is now "${target.subject}", and undoing it loses nothing: run again without a plan to undo it.\n`
+        : "The undo preview changed. Review the undo again.\n",
+    );
     return 1;
   }
-  if (
-    preview &&
-    (!flags.yes || flags.requirePreview) &&
-    flags.confirmation !== preview.confirmation
-  ) {
+  const agreed =
+    flags.confirmation === preview?.confirmation
+      ? !flags.mcp || flags.yes === true
+      : flags.yes === true && !flags.requirePreview && !flags.mcp;
+  if (preview && !agreed) {
     if (flags.outcome)
       Object.assign(flags.outcome, { needsConfirm: true, summary: preview.warning });
     io.err(
-      `${preview.warning}\nRun again with ${flags.mcp ? "confirm: true" : "--yes"} to undo anyway.\n`,
+      flags.mcp
+        ? agentQuestion(
+            `Undoing "${target.subject}": ${preview.warning}`,
+            preview.confirmation,
+            flags.confirmation,
+            "undo it",
+          )
+        : `${preview.warning}\nRun again with --yes to undo anyway.\n`,
     );
     return 1;
   }
