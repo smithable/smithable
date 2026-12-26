@@ -23,7 +23,7 @@ const content = validateContent(
     text: `smithableContent: 0.1
 language: sv
 models:
-  Jobb: { label: Uppdrag, fields: { plats: { label: Adress } } }
+  Jobb: { label: iUppdrag, fields: { plats: { label: Adress } } }
 `,
   },
   ir,
@@ -32,10 +32,10 @@ models:
 test("sample records speak the app's language and use its labels", () => {
   const [, job] = ir.models.map((model) => sampleRows(model, content)[0]);
   expect(job).toEqual({
-    jobbtitle: "Uppdrag 1",
+    jobbtitle: "iUppdrag 1",
     plats: "Adress 1",
-    detaljer: "En kort beskrivning av Uppdrag 1.",
-    beskrivning: "En kort beskrivning av **Uppdrag 1**.\n\n- Vad det är\n- Vem det är för",
+    detaljer: "En kort beskrivning av iUppdrag 1.",
+    beskrivning: "En kort beskrivning av **iUppdrag 1**.\n\n- Vad det är\n- Vem det är för",
   });
   const said = JSON.stringify(ir.models.map((model) => sampleRows(model, content)));
   expect(said).not.toMatch(/short description|What it is|Prefers|Follow up|Jobb \d/);
