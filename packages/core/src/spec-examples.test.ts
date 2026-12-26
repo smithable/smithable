@@ -48,7 +48,7 @@ const APP = `smithable: 0.1
 app: { name: Examples, currency: EUR }
 models:
   Customer:
-    fields: { name: string!, email: email, phone: phone, photo: picture, segment: smb | enterprise, creditLimit: { type: money, min: 0, max: 100000 }, orders: "Order[]" }
+    fields: { name: string!, email: email, phone: phone, photo: picture, notes: text, segment: smb | enterprise, creditLimit: { type: money, min: 0, max: 100000 }, orders: "Order[]" }
   Order: { fields: { number: string!, customer: Customer, client: Client, status: open | shipped | canceled } }
   Client: { fields: { name: string!, email: email } }
   Booking: { capacity: { per: session, max: session.seats }, fields: { number: string!, customer: string, wanted: date, session: Session! } }

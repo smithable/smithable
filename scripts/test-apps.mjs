@@ -6621,8 +6621,11 @@ async function statusFlow(base) {
 async function renamedFilesFlow(dir, base) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
-  const op = (...args) => {
-    const done = smithable(dir, "op", ...args);
+  // The test keeps running beside an operation: a connection the app closes meanwhile is seen as
+  // closed, and the next request does not go out on it (T5891).
+  const op = async (...args) => {
+    ownEdits(dir);
+    const done = await smithableAsync(dir, {}, "op", ...args);
     if (done.code !== 0) throw new Error(`${args.join(" ")}: ${done.out}`);
   };
   const undo = [];
@@ -6655,9 +6658,12 @@ async function renamedFilesFlow(dir, base) {
         throw new Error(`${path} gave ${answer.status}: ${await answer.text()}`);
       return answer.json();
     };
-    op("addField", "Note", "photo", "picture");
+    // No page of the app is open while it changes: the dev server reloads one late, over the step's
+    // own way to the next page (T5891).
+    await page.goto("about:blank");
+    await op("addField", "Note", "photo", "picture");
     undo.unshift(["removeField", "Note", "photo", "--yes"]);
-    op("addField", "Project", "brief", "file");
+    await op("addField", "Project", "brief", "file");
     undo.unshift(["removeField", "Project", "brief", "--yes"]);
     const { id, project } = (await (await api("/notes")).json()).items[0];
     const pdf = (text) => Buffer.from(`%PDF-1.4\n% ${text}\n%%EOF\n`);
@@ -6675,7 +6681,7 @@ async function renamedFilesFlow(dir, base) {
     const attachment = await send(`/notes/${id}/attachment`, "application/pdf", pdf("a note's"));
     const brief = await send(`/projects/${project}/brief`, "application/pdf", pdf("a project's"));
 
-    op("renameModel", "Note", "Memo");
+    await op("renameModel", "Note", "Memo");
     undo.unshift(["renameModel", "Memo", "Note"]);
     const kept = () => {
       const [row] = query(dir, `select title, photo, attachment from memos where id = ${id}`);
@@ -6689,6 +6695,20 @@ async function renamedFilesFlow(dir, base) {
       body: JSON.stringify({ title: "Saved by a program" }),
     });
     if (kept() !== "Saved by a program") throw new Error(`a program's change left "${kept()}"`);
+
+    // The dev server reloads the first page opened after a change once more. This visit is there to
+    // take that reload, also in the middle of its own load; save opens the page anew, and checks it,
+    // when no reload has come for two seconds (T5891).
+    let moved = 0;
+    page.on("framenavigated", (frame) => {
+      if (frame === page.mainFrame()) moved = Date.now();
+    });
+    await page.goto(`${base}/admin/memos/${id}`).catch(() => {});
+    moved = Date.now();
+    for (let i = 0; Date.now() - moved < 2000 * P; i++) {
+      if (i > 600 * P) throw new Error("the renamed record's page is reloaded again and again");
+      await new Promise((r) => setTimeout(r, 100));
+    }
 
     const save = async (title) => {
       await open(page, `${base}/admin/memos/${id}`);
@@ -13980,7 +14000,7 @@ import { postingData } from "./generated/posting.server";
 
 test("a key adding a posting names its poster, or is told to", async () => {
   const key = { id: "key:1", name: "A key", email: "", role: "admin" };
-  await expect(postingData.create(key, { title: "By a key" } as never)).rejects.toThrow("A key owns nothing: name the poster");
+  await expect(postingData.create(key, { title: "By a key" } as never)).rejects.toThrow("An API key cannot own a record. Fill in “poster” to name the owner.");
   db.insert(user).values({ id: "poster-1", name: "Poster", email: "poster@example.com", role: "admin" }).run();
   const made = await postingData.create(key, { title: "By a key, named", posterId: "poster-1" } as never);
   expect(made.posterId).toBe("poster-1");

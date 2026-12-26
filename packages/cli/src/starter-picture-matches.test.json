@@ -1,0 +1,251 @@
+{
+  "version": "2026-12-25.1",
+  "entries": [
+    {
+      "id": "apartment-interior-b",
+      "kind": "sample",
+      "style": "lifelike",
+      "subject": "apartment-interior",
+      "generated": true,
+      "sha256": "43a2030b7adfbe34e6a4bee9fa8108fc1522072f2ec64bc46505fd213d854c66"
+    },
+    {
+      "id": "boat-rowing-b",
+      "kind": "sample",
+      "style": "lifelike",
+      "subject": "boat-rowing",
+      "generated": true,
+      "sha256": "ad899e59910e4314e2157e48fbd49cdba6432699511be7a16b7bc901217eb64e"
+    },
+    {
+      "id": "cafe-cinnamon-buns-b",
+      "kind": "sample",
+      "style": "lifelike",
+      "subject": "cafe-cinnamon-buns",
+      "generated": true,
+      "sha256": "0ba41ae894449ab341fbe7675ab6ea46852cfbc2a086b7586d1d941f3f9288b1"
+    },
+    {
+      "id": "construction-wooden-house-b",
+      "kind": "sample",
+      "style": "lifelike",
+      "subject": "construction-wooden-house",
+      "generated": true,
+      "sha256": "b9d15a80a59991bb2d3d09514447eefa1f33cea9a8f3cfbf3b30bafdb112326b"
+    },
+    {
+      "id": "drink-coffee-b",
+      "kind": "sample",
+      "style": "lifelike",
+      "subject": "drink-coffee",
+      "generated": true,
+      "sha256": "7d991ad44f26e34f80f77619db814d979be6f1dedc3da05f126e25e668fb8a14"
+    },
+    {
+      "id": "drink-juice-b",
+      "kind": "sample",
+      "style": "lifelike",
+      "subject": "drink-juice",
+      "generated": true,
+      "sha256": "ca8044746e6fa062426e869ac8fe81e24c1984814d565cb5fa0d63cc0661118a"
+    },
+    {
+      "id": "drink-tea-b",
+      "kind": "sample",
+      "style": "lifelike",
+      "subject": "drink-tea",
+      "generated": true,
+      "sha256": "7910bfe1b59be0bd44963bde3aa75ff7f49349e19b235921e842ec0b2c4be379"
+    },
+    {
+      "id": "food-bread-b",
+      "kind": "sample",
+      "style": "lifelike",
+      "subject": "food-bread",
+      "generated": true,
+      "sha256": "878e86845a4b05a870b9f25d1865181e141faf2441da948332da23f630c41890"
+    },
+    {
+      "id": "food-burger",
+      "kind": "sample",
+      "style": "lifelike",
+      "subject": "food-burger",
+      "generated": true,
+      "sha256": "48e41c5e4dab0b38476ff55a030ae17e49429c024bb90e60aac269711906750d"
+    },
+    {
+      "id": "food-burger-ink",
+      "kind": "sample",
+      "style": "ink-wash",
+      "subject": "food-burger",
+      "generated": true,
+      "sha256": "efc1262c046e50bed82e4300d02b8768ab15e99515eb76c95bfac607fc763f83"
+    },
+    {
+      "id": "food-cake-b",
+      "kind": "sample",
+      "style": "lifelike",
+      "subject": "food-cake",
+      "generated": true,
+      "sha256": "276dc50c7d45faba6400c25bc10d3cff96a239723b1ea6653e48026323efa8ec"
+    },
+    {
+      "id": "food-cheese-b",
+      "kind": "sample",
+      "style": "lifelike",
+      "subject": "food-cheese",
+      "generated": true,
+      "sha256": "ecb8b31a69ff1040e6cfaaebaffba87042887719b3980429eb16642db1865934"
+    },
+    {
+      "id": "food-fish-b",
+      "kind": "sample",
+      "style": "lifelike",
+      "subject": "food-fish",
+      "generated": true,
+      "sha256": "c86a9626ef83353d53ea1ded22e6c2734472036c5872e229a50242b8f4723eea"
+    },
+    {
+      "id": "food-salad-b",
+      "kind": "sample",
+      "style": "lifelike",
+      "subject": "food-salad",
+      "generated": true,
+      "sha256": "ef87696041baff8c947ad55c43742a2fc5bfec59370c17f8de9ee90c7cb55c1f"
+    },
+    {
+      "id": "food-soup-b",
+      "kind": "sample",
+      "style": "lifelike",
+      "subject": "food-soup",
+      "generated": true,
+      "sha256": "3742ea6561e05a7478889d589e17e70c66f47233a7e5084a789a08b3115d00c5"
+    },
+    {
+      "id": "house-cottage-b",
+      "kind": "sample",
+      "style": "lifelike",
+      "subject": "house-cottage",
+      "generated": true,
+      "sha256": "08208f4ef0e289a1c785fbe20512012f4b9f4f929a292133c2e96c7f4fcd732f"
+    },
+    {
+      "id": "house-modern-b",
+      "kind": "sample",
+      "style": "lifelike",
+      "subject": "house-modern",
+      "generated": true,
+      "sha256": "e10c047038a46945538eccdb56cd49d6b78a4bfb53cdf19a38d874775f2f4c4b"
+    },
+    {
+      "id": "house-red-b",
+      "kind": "sample",
+      "style": "lifelike",
+      "subject": "house-red",
+      "generated": true,
+      "sha256": "20bfa7449bd505778eb69505be42718da08221d0c20273336f6c236b2af019f9"
+    },
+    {
+      "id": "house-terrace-b",
+      "kind": "sample",
+      "style": "lifelike",
+      "subject": "house-terrace",
+      "generated": true,
+      "sha256": "fb53b5bc0360b7d7b978d102de14ea220529888e794f681c54e6705f6f4bc650"
+    },
+    {
+      "id": "house-yellow-b",
+      "kind": "sample",
+      "style": "lifelike",
+      "subject": "house-yellow",
+      "generated": true,
+      "sha256": "1a383d677be946e70b405c9468e21c533a90cf4b85c3ce6dbe2628c00fc317d9"
+    },
+    {
+      "id": "logo-coins-c",
+      "kind": "logo",
+      "generated": true,
+      "sha256": "5af760cc4d95ed486d74d7a7b64bb202b742db1695e1a9164b66ae25619899e2"
+    },
+    {
+      "id": "logo-pulse",
+      "kind": "logo",
+      "generated": true,
+      "sha256": "ddda8b28971e67b45cafdf7e823efe0a488599808492f48de27b9dda749cbfb5"
+    },
+    {
+      "id": "people-portrait-1-b",
+      "kind": "sample",
+      "style": "lifelike",
+      "subject": "people-portrait-1",
+      "generated": true,
+      "sha256": "c85538e34f0ecec25af93eae34309b278a82ee6eda83f77cd15261531032c03c"
+    },
+    {
+      "id": "people-portrait-2-b",
+      "kind": "sample",
+      "style": "lifelike",
+      "subject": "people-portrait-2",
+      "generated": true,
+      "sha256": "1939ac0300c758e92a329ac8678644e9256f731338ac8726c4cbce2041fc483c"
+    },
+    {
+      "id": "room-kitchen-b",
+      "kind": "sample",
+      "style": "lifelike",
+      "subject": "room-kitchen",
+      "generated": true,
+      "sha256": "c1ee68a8d6c9493aa2152201145298d2fd25f07c8c86d215284a81cdbc7c653d"
+    },
+    {
+      "id": "service-painting-b",
+      "kind": "sample",
+      "style": "lifelike",
+      "subject": "service-painting",
+      "generated": true,
+      "sha256": "ffb68922993b7750e074e0d728d035efc0056f40d127d1f8cb2fa8da131cfc20"
+    }
+  ],
+  "expected": {
+    "barbers": {
+      "samples/0.webp": "people-portrait-1-b",
+      "samples/1.webp": "people-portrait-2-b"
+    },
+    "builder": {
+      "samples/boat-rowing-b.webp": "boat-rowing-b",
+      "samples/construction-wooden-house-b.webp": "construction-wooden-house-b",
+      "samples/house-cottage-b.webp": "house-cottage-b",
+      "samples/house-modern-b.webp": "house-modern-b",
+      "samples/room-kitchen-b.webp": "room-kitchen-b"
+    },
+    "business": {
+      "logo.webp": "logo-coins-c"
+    },
+    "kiosk": {
+      "samples/cafe-cinnamon-buns-b.webp": "cafe-cinnamon-buns-b",
+      "samples/drink-coffee-b.webp": "drink-coffee-b",
+      "samples/drink-juice-b.webp": "drink-juice-b",
+      "samples/drink-tea-b.webp": "drink-tea-b",
+      "samples/food-bread-b.webp": "food-bread-b",
+      "samples/food-burger.webp": "food-burger",
+      "samples/food-cake-b.webp": "food-cake-b",
+      "samples/food-cheese-b.webp": "food-cheese-b",
+      "samples/food-fish-b.webp": "food-fish-b",
+      "samples/food-salad-b.webp": "food-salad-b",
+      "samples/food-soup-b.webp": "food-soup-b"
+    },
+    "painter": {
+      "samples/apartment-interior-b.webp": "apartment-interior-b",
+      "samples/construction-wooden-house-b.webp": "construction-wooden-house-b",
+      "samples/house-cottage-b.webp": "house-cottage-b",
+      "samples/house-modern-b.webp": "house-modern-b",
+      "samples/house-red-b.webp": "house-red-b",
+      "samples/house-terrace-b.webp": "house-terrace-b",
+      "samples/house-yellow-b.webp": "house-yellow-b",
+      "samples/service-painting-b.webp": "service-painting-b"
+    },
+    "status": {
+      "logo.webp": "logo-pulse"
+    }
+  }
+}

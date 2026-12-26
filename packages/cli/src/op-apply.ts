@@ -13,6 +13,7 @@ import {
   editRename,
   findOperation,
   formatDiagnostic,
+  humanize,
   KEPT_PATH,
   kebab,
   type OperationArgs,
@@ -83,14 +84,7 @@ import {
 import { AUTH, CONTENT, editedPart, lastValidSpec, projectFiles, SPEC, UX } from "./op-files.js";
 import { agentQuestion, type OpFlags } from "./op-flags.js";
 import { type FilesPlan, type PlanBuilder, planResult } from "./op-plan.js";
-import {
-  beginOp,
-  endOp,
-  keepFailed,
-  markWrite,
-  recoverCutOff,
-  stillCutOff,
-} from "./op-recovery.js";
+import { beginOp, endOp, keepFailed, markWrite, recoverOrAsk, stillCutOff } from "./op-recovery.js";
 import { followInSamples } from "./op-samples.js";
 import { currentHashes, placedRealistic, placeStyle, reseedPictures } from "./picture-style.js";
 import { loadPlugins } from "./plugins.js";
@@ -239,12 +233,19 @@ export async function applyAndCheckpoint(
       return 0;
     }
   }
+  const pastCutOff = () => {
+    const went = recoverOrAsk(dir, io, { ...flags, plan: flags.confirmation?.digest });
+    if (went === "answered" && flags.confirmation) {
+      const { digest: _, ...unanswered } = flags.confirmation;
+      flags = { ...flags, yes: false, confirmation: unanswered };
+    }
+    return went !== "stop";
+  };
   // An interruption after publishing the runtime leaves its commit at HEAD. First recover a
   // possible half-written app edit on top of it, then use the runtime commit's original revision.
   const revisionMoved = !!requestedRevision && projectRevision(dir) !== requestedRevision;
   if (revisionMoved && name !== "applyTheme" && runtimeMatches(dir, requestedRevision)) {
-    const recovered = recoverCutOff(dir);
-    if (recovered) io.err(recovered);
+    if (!pastCutOff()) return 1;
   }
   const resumedRuntime = revisionMoved && runtimeContinues(dir, requestedRevision);
   if (revisionMoved && !resumedRuntime) {
@@ -262,11 +263,11 @@ export async function applyAndCheckpoint(
     return 0;
   }
   // Recover the prior authored operation before evaluating drift against its generation lock.
-  const recovered = name === "applyTheme" ? undefined : recoverCutOff(dir);
-  if (recovered) io.err(recovered);
+  const cutOff = name !== "applyTheme" && stillCutOff(dir);
+  if (cutOff && !pastCutOff()) return 1;
   // Not put back whole: this change would go on from files and a database that do not belong together.
   if (name !== "applyTheme" && stillCutOff(dir)) return 1;
-  if (replacesFile && recovered && !resumedRuntime && projectRevision(dir) !== requestedRevision) {
+  if (replacesFile && cutOff && !resumedRuntime && projectRevision(dir) !== requestedRevision) {
     io.err("The project changed during recovery. Reload the file before saving.\n");
     return 1;
   }
@@ -539,6 +540,14 @@ export async function applyAndCheckpoint(
       prepared.refusals.push({
         line: 0,
         message: `No user "${flags.owner ?? process.env.SMITHABLE_IMPORT_OWNER}" has signed in to the app.`,
+      });
+    // An owner every record needs is whoever imports: with nobody, no record can go in.
+    const { model } = prepared;
+    const owned = model.fields.find((f) => f.name === model.ownedBy);
+    if (!owner && owned?.required && model.ownerKind === "user")
+      prepared.refusals.push({
+        line: 0,
+        message: `Every ${humanize(model.name).toLowerCase()} needs its "${owned.name}", the one who imports, and no admin has signed in to the app yet.`,
       });
     prepared.shown += `\n${owner ? `They will belong to ${owner.email}.` : "They will belong to no one (no admin has signed in yet)."}`;
     if (prepared.refusals.length || importing.dryRun) {

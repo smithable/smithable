@@ -1,6 +1,8 @@
 import { expect, test } from "vitest";
+import { importOffer } from "./access.js";
+import { validateAuth } from "./auth.js";
 import { validateContent } from "./content.js";
-import { guarded } from "./csv.js";
+import { finder, guarded } from "./csv.js";
 import { parseCsv, readRecords } from "./records.js";
 import { validateSpec } from "./spec.js";
 
@@ -241,4 +243,109 @@ models:
       "company;1234567-8;100;500;2026-02-28;2026-02-28 23:59;anna@example.com;https://example.com/a b;+358 40 123;Hello",
     ),
   ).toEqual([]);
+});
+
+test("a column the app fills itself is left out and said; a number counting up is asked of nobody", () => {
+  const fault = validateSpec({
+    path: "smithable.yml",
+    text: "smithable: 0.1\napp: { name: Flats }\nmodels:\n  Fault:\n    fields: { number: { type: int!, sequence: true }, title: string!, cost: money, twice: { type: money, formula: cost * 2 }, at: datetime, urgent: bool }\n",
+  }).ir?.models[0];
+  if (!fault) throw new Error("no model");
+  expect(readRecords("Title\nTap\n", fault).refusals).toEqual([]);
+  const own = readRecords(
+    "Number,Title,Cost,Twice,At,Urgent\n4,Tap,12.50,25.00,2026-11-05T14:30:00+02:00,Ja\n",
+    fault,
+  );
+  expect(own).toMatchObject({ refusals: [], ignored: [], workedOut: ["Number", "Twice"] });
+  expect(own.rows).toEqual([
+    { title: "Tap", cost: 1250, at: "2026-11-05T14:30:00+02:00", urgent: true },
+  ]);
+  // Named for it, the file's own numbers are kept, and an empty cell is the app's to number.
+  const kept = readRecords("No,Title\n40,Tap\n,Door\n", fault, undefined, { No: "number" });
+  expect(kept.refusals).toEqual([]);
+  expect(kept.rows).toEqual([{ number: 40, title: "Tap" }, { title: "Door" }]);
+  // A calculated field is not filled, named for it or not.
+  expect(readRecords("T,Title\n1,Tap\n", fault, undefined, { T: "twice" }).refusals).toHaveLength(
+    1,
+  );
+  expect(readRecords("Title,At\nTap,2026-13-05T14:30:00Z\n", fault).refusals).toEqual([
+    { line: 2, column: "At", message: '"2026-13-05T14:30:00Z" is not a date and time.' },
+  ]);
+});
+
+test("a name is found whole before the title alone, as written before any case, and by all who have it", () => {
+  const find = finder([
+    { id: 1, name: "North · 1101", title: "1101" },
+    { id: 2, name: "South · 1101", title: "1101" },
+    { id: 3, name: "1101", title: "x" },
+    { id: 4, name: "Anna", title: null },
+    { id: 5, name: "anna" },
+    { id: 6, name: "", title: " Bo " },
+  ]);
+  expect(find("south · 1101 ")).toEqual([2]);
+  expect(find("1101")).toEqual([3]);
+  expect([find("Anna"), find("anna"), find("ANNA")]).toEqual([[4], [5], [4, 5]]);
+  expect([find("bo"), find("Cy"), find("")]).toEqual([[6], [], []]);
+});
+
+test("a model whose every record needs what no file can give is refused in words, and nobody is offered Import", () => {
+  const read = (fields: string, page = "crud: Pay", owned = "") =>
+    validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1\napp: { name: Hours }\nmodels:\n  Pay:\n${owned}    fields: { ${fields}, hourly: money! }\npages:\n  pays: { ${page} }\n`,
+    });
+  const about = (fields: string, page?: string, owned?: string) => {
+    const { ir, diagnostics } = read(fields, page, owned);
+    const [model, list] = [ir?.models[0], ir?.pages.find((p) => p.id === "pays")];
+    if (!model || !list) throw new Error(JSON.stringify(diagnostics));
+    const { auth } = validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: shared\n",
+      },
+      ir,
+    );
+    const offer = importOffer(list, model, auth);
+    return {
+      offered: "all" in offer || offer.roles.length > 0,
+      needs: "needs" in offer ? offer.needs?.map((f) => f.name) : undefined,
+      refused: readRecords("Hourly\n12.50\n", model).refusals.map((r) => r.message),
+      warned: diagnostics.filter((d) => d.code === "import-never").map((d) => d.message),
+    };
+  };
+  const person =
+    'No column can fill "worker", which every pay needs: people who sign in are not imported.';
+  expect(about("worker: User!")).toEqual({
+    offered: false,
+    needs: ["worker"],
+    refused: [person],
+    warned: [],
+  });
+  expect(about("slip: picture!")).toMatchObject({
+    offered: false,
+    refused: [
+      'No column can fill "slip", which every pay needs: pictures, documents and sounds are not imported.',
+    ],
+  });
+  // Asked for outright: still not offered, and said. Asked for never: nothing to say.
+  expect(about("worker: User!", "crud: Pay, import: true")).toMatchObject({
+    offered: false,
+    warned: ['pays offers no Import: every pay needs "worker", which no file can give.'],
+  });
+  expect(about("worker: User!", "crud: Pay, import: false")).toMatchObject({
+    offered: false,
+    needs: undefined,
+    warned: [],
+  });
+  // One that may be empty, and the owner, who is the one who imports.
+  expect(about("worker: User")).toMatchObject({ offered: true, refused: [] });
+  expect(about("worker: User!", undefined, "    ownedBy: worker\n")).toMatchObject({
+    offered: true,
+    refused: [],
+  });
+  // ME(): the app fills it in with whoever imports there; the terminal does not.
+  expect(about('worker: { type: User!, by: app, default: "ME()" }')).toMatchObject({
+    offered: true,
+    refused: [person],
+  });
 });

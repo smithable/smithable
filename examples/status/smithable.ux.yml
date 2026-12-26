@@ -11,14 +11,16 @@ pages:
       recent: { layout: list, line: resolvedAt }   # the resolved incidents as quiet rows, with when
       planned: { band: muted, line: [startsAt, endsAt] }   # when it is, from start to end
   incidents:
-    table: { sort: -detectedAt }       # newest first, by when it happened
+    table: { sort: -detectedAt, text: summary }       # newest first, by when it happened
     form:
       columns: 2                       # detected and resolved side by side
       control: { status: radio }       # the four states shown at once
   updates:
     table: { sort: -at }               # a timeline, newest first
   components:
-    table: { view: cards }             # few, and read as a set
+    table: { view: cards, text: description }   # few, and read as a set
+  maintenance:
+    table: { text: description }
 
 tones:
   Component.status: { operational: success, degraded: warning, down: danger, maintenance: neutral }

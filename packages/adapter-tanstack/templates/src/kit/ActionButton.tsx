@@ -150,10 +150,10 @@ export function ActionButton({
         <dialog
           ref={asking}
           aria-label={label}
-          className="m-auto w-full max-w-md bg-transparent p-0 backdrop:bg-black/50"
+          className="m-auto w-full max-w-md whitespace-normal bg-transparent p-0 backdrop:bg-black/50"
         >
           <Card className="space-y-4 rounded-xl p-card text-left">
-            <h2 className="text-lg font-semibold">{label}</h2>
+            <h2 className="text-lg">{label}</h2>
             <p className="text-sm">{question?.text}</p>
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" onClick={() => asking.current?.close()}>
@@ -178,11 +178,11 @@ export function ActionButton({
         <dialog
           ref={dialog}
           aria-label={label}
-          className="m-auto w-full max-w-lg bg-transparent p-0 backdrop:bg-black/50"
+          className="m-auto w-full max-w-lg whitespace-normal bg-transparent p-0 backdrop:bg-black/50"
         >
           <Card className="space-y-4 rounded-xl p-card text-left">
             <div className="space-y-1">
-              <h2 className="text-lg font-semibold">{label}</h2>
+              <h2 className="text-lg">{label}</h2>
               {help && <p className="text-sm text-muted-foreground">{help}</p>}
             </div>
             <ModelForm

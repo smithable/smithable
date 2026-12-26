@@ -8,7 +8,7 @@ import { migrationConsequences, migrationKind, type SchemaSnapshot } from "./fix
 import { generate, projectProfile } from "./generate.js";
 import { ensureRepository, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
-import { rulesSaid, ruleTexts, writeRules } from "./older-rules.js";
+import { ruleChanges, rulesSaid, ruleTexts, writeRules } from "./older-rules.js";
 import { projectCommand } from "./project-command.js";
 import { type ProjectWrites, withProjectWrites } from "./project-writes.js";
 import { childOptions } from "./secrets.js";
@@ -52,9 +52,8 @@ async function upgradeFiles(dir: string, io: Io, writes: ProjectWrites): Promise
   const loaded = loadSpec(dir, io);
   const texts = ruleTexts(dir);
   const rules = writeRules(dir, texts, loaded);
-  if (rules.spec !== texts.spec) writes.change([{ path: specPath, data: rules.spec }]);
-  if (rules.auth !== undefined && rules.auth !== texts.auth)
-    writes.change([{ path: join(dir, "smithable.auth.yml"), data: rules.auth }]);
+  const ruled = ruleChanges(dir, texts, rules);
+  if (ruled.length) writes.change(ruled);
   // The migrations the upgrade writes, for what they do to the build before it (fixes.ts).
   const drizzle = join(dir, "drizzle");
   const sqlFiles = () =>
@@ -96,10 +95,6 @@ async function upgradeFiles(dir: string, io: Io, writes: ProjectWrites): Promise
       return 1;
     }
   }
-  if (rules.unsure.length)
-    io.out(
-      `Not changed, since the app does not tell whether it is from before 21 October 2026, when these had another meaning: ${rules.unsure.join("; ")}. If its titles or a role's rights are not as they were, write that in smithable.yml or smithable.auth.yml.\n`,
-    );
   if (!writes.changed) {
     io.out(`Already up to date (stack profile ${STACK_PROFILE.id}).\n`);
     return 0;
@@ -112,15 +107,16 @@ async function upgradeFiles(dir: string, io: Io, writes: ProjectWrites): Promise
   );
   // What a destructive one loses, from drizzle-kit's snapshots before and after it (A 246).
   const consequences = migration === "destructive" ? schemaLosses(drizzle, before) : undefined;
+  const said = rulesSaid(rules);
   const commit = writes.commit(
-    `smithable: Upgrade to stack profile ${STACK_PROFILE.id}\n\nSmithable-Upgrade: ${JSON.stringify({ from, to: STACK_PROFILE.id, smithable: VERSION, spec: migrated.applied, titles: rules.titles, unique: rules.scopes, grants: rules.grants, migration, ...namesRecord({ names, unsure }), ...(consequences ? { consequences } : {}) })}\n`,
+    `smithable: Upgrade to stack profile ${STACK_PROFILE.id}\n\n${said ? `${said}\n` : ""}Smithable-Upgrade: ${JSON.stringify({ from, to: STACK_PROFILE.id, smithable: VERSION, spec: migrated.applied, titles: rules.titles, cards: rules.cards, unique: rules.scopes, grants: rules.grants, migration, ...namesRecord({ names, unsure }), ...(consequences ? { consequences } : {}) })}\n`,
   );
   if (!commit.ok) {
     io.err(`Could not checkpoint the upgrade: ${commit.out}\n`);
     return 1;
   }
   io.out(
-    `Upgraded from stack profile ${from} to ${STACK_PROFILE.id}; the type check and tests pass. Undo with: smithable undo\n${rulesSaid(rules)}${
+    `Upgraded from stack profile ${from} to ${STACK_PROFILE.id}; the type check and tests pass. Undo with: smithable undo\n${said}${
       names.length
         ? `Renamed earlier: ${names.join(", ")}. What the app keeps beside those records came along.\n`
         : ""

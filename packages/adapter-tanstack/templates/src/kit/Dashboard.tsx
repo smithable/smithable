@@ -107,16 +107,19 @@ export function BarChart({
           {named.map((bar) => (
             <li
               key={bar.key}
-              className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1"
+              className="flex h-full min-w-0 flex-1 flex-col items-center gap-1 pt-5"
             >
-              <span className="text-xs font-semibold tabular-nums">
-                {formatNumber(kind, bar.value, app, true)}
+              {/* A box of the bar's own, so its height is a part of that and never squeezed. */}
+              <span className="flex min-h-0 w-full max-w-16 flex-1 items-end">
+                <span
+                  className="relative w-full rounded-t-md bg-chart-1"
+                  style={{ height: `${((bar.value ?? 0) / max) * 100}%` }}
+                >
+                  <span className="absolute bottom-full left-1/2 -translate-x-1/2 pb-1 text-xs font-semibold whitespace-nowrap tabular-nums">
+                    {formatNumber(kind, bar.value, app, true)}
+                  </span>
+                </span>
               </span>
-              <span
-                aria-hidden
-                className="w-full max-w-16 rounded-t-md bg-chart-1"
-                style={{ height: `${((bar.value ?? 0) / max) * 100}%` }}
-              />
               {/* A long name is cut to its bar's width; the whole name on hover. */}
               <span className="w-full text-center text-xs text-muted-foreground" title={bar.name}>
                 <span className="block truncate">{bar.short}</span>
