@@ -6412,8 +6412,11 @@ async function statusFlow(base) {
 async function renamedFilesFlow(dir, base) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
-  const op = (...args) => {
-    const done = smithable(dir, "op", ...args);
+  // The test keeps running beside an operation: a connection the app closes meanwhile is seen as
+  // closed, and the next request does not go out on it (T5891).
+  const op = async (...args) => {
+    ownEdits(dir);
+    const done = await smithableAsync(dir, {}, "op", ...args);
     if (done.code !== 0) throw new Error(`${args.join(" ")}: ${done.out}`);
   };
   const undo = [];
@@ -6446,9 +6449,12 @@ async function renamedFilesFlow(dir, base) {
         throw new Error(`${path} gave ${answer.status}: ${await answer.text()}`);
       return answer.json();
     };
-    op("addField", "Note", "photo", "picture");
+    // No page of the app is open while it changes: the dev server reloads one late, over the step's
+    // own way to the next page (T5891).
+    await page.goto("about:blank");
+    await op("addField", "Note", "photo", "picture");
     undo.unshift(["removeField", "Note", "photo", "--yes"]);
-    op("addField", "Project", "brief", "file");
+    await op("addField", "Project", "brief", "file");
     undo.unshift(["removeField", "Project", "brief", "--yes"]);
     const { id, project } = (await (await api("/notes")).json()).items[0];
     const pdf = (text) => Buffer.from(`%PDF-1.4\n% ${text}\n%%EOF\n`);
@@ -6466,7 +6472,7 @@ async function renamedFilesFlow(dir, base) {
     const attachment = await send(`/notes/${id}/attachment`, "application/pdf", pdf("a note's"));
     const brief = await send(`/projects/${project}/brief`, "application/pdf", pdf("a project's"));
 
-    op("renameModel", "Note", "Memo");
+    await op("renameModel", "Note", "Memo");
     undo.unshift(["renameModel", "Memo", "Note"]);
     const kept = () => {
       const [row] = query(dir, `select title, photo, attachment from memos where id = ${id}`);
