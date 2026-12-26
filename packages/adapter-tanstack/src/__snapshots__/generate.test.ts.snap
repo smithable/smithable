@@ -100753,8 +100753,6 @@ import { currentViewer } from "#/lib/viewer.server";
 import { type Search, count, listQuery, oneOf, optional, text } from "#/kit/params";
 import { buttonVariants } from "#/components/ui/button";
 import { csvName, csvOf, download } from "#/kit/csv";
-import { ImportDialog } from "#/kit/ImportDialog";
-import { importItems, undoImportItems } from "#/generated/item.import";
 import { useState } from "react";
 import { SelectionBar } from "#/kit/SelectionBar";
 import { deleteItems, itemDeleteRule, itemUi, toggleSavedItem } from "#/generated/item";
@@ -100826,16 +100824,12 @@ function CatalogPage() {
       {w.newOne("item")}
     </Link>
   );
-  // Import is for admin, member (by rule; say it with import).
-  const importButton = canCreate && viewer != null && ["admin","member"].includes(viewer.role) && (
-    <ImportDialog ui={itemUi} run={(data) => importItems({ data })} undo={(id) => undoImportItems({ data: id })} />
-  );
   return (
     <>
       <PageHeader
         page="catalog"
         title={pageUi["catalog"].title}
-        actions={<>{importButton}{newButton}</>}
+        actions={<>{newButton}</>}
       />
       {viewer && (
         <SavedTabs
@@ -101439,8 +101433,6 @@ import { currentViewer } from "#/lib/viewer.server";
 import { type Search, count, listQuery, optional, text } from "#/kit/params";
 import { buttonVariants } from "#/components/ui/button";
 import { csvName, csvOf, download } from "#/kit/csv";
-import { ImportDialog } from "#/kit/ImportDialog";
-import { importItems, undoImportItems } from "#/generated/item.import";
 import { useState } from "react";
 import { SelectionBar } from "#/kit/SelectionBar";
 import { deleteItems, itemDeleteRule, itemUi, toggleSavedItem } from "#/generated/item";
@@ -101504,16 +101496,12 @@ function SavedPage() {
       {w.newOne("item")}
     </Link>
   );
-  // Import is for admin, member (by rule; say it with import).
-  const importButton = canCreate && viewer != null && ["admin","member"].includes(viewer.role) && (
-    <ImportDialog ui={itemUi} run={(data) => importItems({ data })} undo={(id) => undoImportItems({ data: id })} />
-  );
   return (
     <>
       <PageHeader
         page="saved"
         title={pageUi["saved"].title}
-        actions={<>{importButton}{newButton}</>}
+        actions={<>{newButton}</>}
       />
       {selectable && (
         <SelectionBar
@@ -102560,7 +102548,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/health.ts": "362c9904 kit",
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
   "src/routes/icon-512[.]png.ts": "8f1fef93 generated",
-  "src/routes/index.tsx": "cdc038c5 generated",
+  "src/routes/index.tsx": "0e7abae2 generated",
   "src/routes/my-items/$id.tsx": "0caf92d6 generated",
   "src/routes/my-items/index.tsx": "765ec785 generated",
   "src/routes/my-items/new.tsx": "88a27c42 generated",
@@ -102569,7 +102557,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/review/index.tsx": "3fc62105 generated",
   "src/routes/robots[.]txt.ts": "47a830cb generated",
   "src/routes/saved/$id.tsx": "bc8c22cf generated",
-  "src/routes/saved/index.tsx": "61dc271c generated",
+  "src/routes/saved/index.tsx": "d67e3b31 generated",
   "src/routes/saved/new.tsx": "2e1b765a generated",
   "src/routes/sign-in.tsx": "563d1820 generated",
   "src/routes/sitemap[.]xml.ts": "abb491ed generated",

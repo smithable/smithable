@@ -719,7 +719,7 @@ export function explainSpec(
             ? offer.roles.join(", ")
             : "nobody";
       lines.push(
-        `${page.id} import: offered to ${who} (${offer.byRule ? "by rule: the roles that may add one and see everyone's records in the list; say it with import" : "import"})`,
+        `${page.id} import: offered to ${who} (${"needs" in offer && offer.needs ? `every ${humanize(model.name).toLowerCase()} needs ${offer.needs.map((f) => f.name).join(" and ")}, which no file can give` : offer.byRule ? "by rule: the roles that may add one and see everyone's records in the list; say it with import" : "import"})`,
       );
     }
     // The cards' cover: the ux file's, else the model's first picture field.

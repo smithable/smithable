@@ -13,6 +13,7 @@ import {
   editRename,
   findOperation,
   formatDiagnostic,
+  humanize,
   KEPT_PATH,
   kebab,
   type OperationArgs,
@@ -520,6 +521,14 @@ export async function applyAndCheckpoint(
       prepared.refusals.push({
         line: 0,
         message: `No user "${flags.owner ?? process.env.SMITHABLE_IMPORT_OWNER}" has signed in to the app.`,
+      });
+    // An owner every record needs is whoever imports: with nobody, no record can go in.
+    const { model } = prepared;
+    const owned = model.fields.find((f) => f.name === model.ownedBy);
+    if (!owner && owned?.required && model.ownerKind === "user")
+      prepared.refusals.push({
+        line: 0,
+        message: `Every ${humanize(model.name).toLowerCase()} needs its "${owned.name}", the one who imports, and no admin has signed in to the app yet.`,
       });
     prepared.shown += `\n${owner ? `They will belong to ${owner.email}.` : "They will belong to no one (no admin has signed in yet)."}`;
     if (prepared.refusals.length || importing.dryRun) {
