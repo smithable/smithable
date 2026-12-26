@@ -303,7 +303,7 @@ export function SelectedNavigation({
           }
         }}
       >
-        <header className="flex items-center gap-1">
+        <header className="sticky top-0 z-10 -mx-3 -mt-3 flex items-center gap-1 rounded-t-2xl bg-panel px-3 pt-3">
           <h2 id={heading} className="min-w-0 flex-1 text-sm font-semibold">
             {part.label}
           </h2>
