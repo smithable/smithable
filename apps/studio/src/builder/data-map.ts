@@ -9,12 +9,16 @@ import {
   type SpecIR,
   USER_MODEL,
 } from "@smithable/core";
+import { shownName } from "../code-jump";
+import { KINDS } from "./field-kinds";
 
 /** The people who sign in (core's built-in model): a node when a field refers to them or a record is someone's. */
 export const PEOPLE = USER_MODEL;
 
 export interface MapNode {
   id: string;
+  /** Its name as it is shown; the id is the files' own. */
+  title: string;
   /** Its records are their maker's (sign-in, no ownedBy): said in the box, not by an arrow. */
   madeBy?: boolean;
   /** Each field as a name and what it holds: a kind of value, a choice, or the record it refers to. */
@@ -44,16 +48,31 @@ export interface MapEdge {
   list?: string;
 }
 
-const holds = (f: FieldIR): string =>
-  f.type.kind === "scalar"
-    ? f.type.name
+const FIELD_KINDS = new Map(KINDS);
+
+const holds = (f: FieldIR, codeMode: boolean): string => {
+  const name = shownName(codeMode);
+  return f.type.kind === "scalar"
+    ? codeMode
+      ? f.type.name
+      : (FIELD_KINDS.get(f.type.name) ?? name(f.type.name))
     : f.type.kind === "choice"
       ? `one of ${f.type.values.length}`
       : f.type.many
-        ? `${f.type.model} list`
-        : `→ ${f.type.model}`;
+        ? `${name(f.type.model)} list`
+        : `→ ${name(f.type.model)}`;
+};
 
-export function mapOf(ir: SpecIR, auth?: AuthIR): { nodes: MapNode[]; edges: MapEdge[] } {
+/** The names as the files have them in Code mode, otherwise as words; the ids are always the files'. */
+export function mapOf(
+  ir: SpecIR,
+  auth: AuthIR | undefined,
+  codeMode: boolean,
+): { nodes: MapNode[]; edges: MapEdge[] } {
+  const name = shownName(codeMode);
+  // A field on the other side: "Customer.orders", or "Orders of Customer".
+  const of = (model: string, field: string) =>
+    codeMode ? `${model}.${field}` : `${name(field)} of ${name(model)}`;
   const signIn = Boolean(auth && auth.signIn !== "none");
   const edges: MapEdge[] = [];
   for (const model of ir.models) {
@@ -82,40 +101,45 @@ export function mapOf(ir: SpecIR, auth?: AuthIR): { nodes: MapNode[]; edges: Map
         id: `${model.name}.${field.name}`,
         source: model.name,
         target,
-        label: `${field.name}${owner ? " (owns it)" : ""}${list ? ` · ${target}.${list.name}` : ""}`,
+        label: `${name(field.name)}${owner ? " (owns it)" : ""}${list ? ` · ${of(target, list.name)}` : ""}`,
         kind: owner ? "owner" : "reference",
         relation,
         ends: [one ? "0..1" : "*", field.required ? "1" : "0..1"],
-        ...(list ? { list: `${target}.${list.name}` } : {}),
+        ...(list ? { list: of(target, list.name) } : {}),
       });
     }
   }
   // Without ownedBy, a record is its maker's when people sign in: a line in its box (an arrow to
   // the people from every such box crossed the others).
-  const madeBy = (name: string) => signIn && !ir.models.find((m) => m.name === name)?.ownedBy;
+  const madeBy = (model: string) => signIn && !ir.models.find((m) => m.name === model)?.ownedBy;
   const people = edges.some((e) => e.target === PEOPLE) || ir.models.some((m) => madeBy(m.name));
   const linked = new Set(edges.flatMap((e) => [e.source, e.target]));
-  const alone = (name: string): MapNode["alone"] => {
-    const forms = ir.pages.filter((p) => p.sections.some((s) => s.form === name));
+  const alone = (model: string): MapNode["alone"] => {
+    const forms = ir.pages.filter((p) => p.sections.some((s) => s.form === model));
     return {
       from: [
-        ...forms.map((p) => `the contact form on ${p.id}`),
-        ...ir.pages.filter((p) => pageModel(p) === name).map((p) => `the ${p.id} page`),
+        ...forms.map((p) => `the contact form on ${name(p.id)}`),
+        ...ir.pages.filter((p) => pageModel(p) === model).map((p) => `the ${name(p.id)} page`),
       ],
       shown: ir.pages
-        .filter((p) => !forms.includes(p) && pageModel(p) !== name && pageModels(p).includes(name))
-        .map((p) => p.id),
-      actions: ir.actions.flatMap((a) => (!a.custom && a.on === name ? [a.name] : [])),
+        .filter(
+          (p) => !forms.includes(p) && pageModel(p) !== model && pageModels(p).includes(model),
+        )
+        .map((p) => name(p.id)),
+      actions: ir.actions.flatMap((a) => (!a.custom && a.on === model ? [name(a.name)] : [])),
     };
   };
   const nodes: MapNode[] = [
     ...ir.models.map((m) => ({
       id: m.name,
+      title: name(m.name),
       ...(madeBy(m.name) ? { madeBy: true } : {}),
       ...(linked.has(m.name) ? {} : { alone: alone(m.name) }),
-      fields: m.fields.map((f) => ({ name: f.name, holds: holds(f) })),
+      fields: m.fields.map((f) => ({ name: name(f.name), holds: holds(f, codeMode) })),
     })),
-    ...(people && !ir.models.some((m) => m.name === PEOPLE) ? [{ id: PEOPLE, fields: [] }] : []),
+    ...(people && !ir.models.some((m) => m.name === PEOPLE)
+      ? [{ id: PEOPLE, title: name(PEOPLE), fields: [] }]
+      : []),
   ];
   return { nodes, edges };
 }
