@@ -42,18 +42,19 @@ navigation: ${navigation}
 
 test("a menu named admin is the Admin group: one group, with its other pages", () => {
   const group = ["/team", "/records", "/team/activity"];
+  // Without a label of its own it keeps the kit's word, which is in the app's language.
   expect(menus("{ work: [notes], admin: [team, records] }")).toEqual([
-    ["work", undefined, ["/notes"]],
+    ["work", '"Work"', ["/notes"]],
     ["admin", "w.admin", group],
   ]);
   // Last wherever the author put it, and under the label given to it.
   expect(menus("{ admin: [records, team], work: [notes] }", "Office")).toEqual([
-    ["work", undefined, ["/notes"]],
+    ["work", '"Work"', ["/notes"]],
     ["admin", '"Office"', group],
   ]);
   // Another name keeps its own menu.
   expect(menus("{ office: [notes, records, team] }")).toEqual([
-    ["office", undefined, ["/notes", "/records"]],
+    ["office", '"Office"', ["/notes", "/records"]],
     ["admin", "w.admin", ["/team", "/team/activity"]],
   ]);
 });

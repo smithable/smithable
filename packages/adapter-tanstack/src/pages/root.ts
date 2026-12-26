@@ -157,7 +157,7 @@ export function rootRoute(
   const pageItem = (id: string) =>
     item(pageRoute.get(id) ?? "/", t.pageTitleOf(id), iconOf(id), id);
   const own = team && ir.navigation.find((menu) => menu.name === "admin");
-  const ownLabel = own && t.menuLabel(own.name);
+  const ownLabel = own && t.ownMenuLabel(own.name);
   const admin = team
     ? `  {\n    name: "admin",\n    label: ${ownLabel === undefined ? "w.admin" : JSON.stringify(ownLabel)},\n    items: [\n${[
         pageItem(team.id),
