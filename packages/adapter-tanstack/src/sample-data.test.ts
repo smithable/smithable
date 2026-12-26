@@ -40,3 +40,16 @@ test("sample records speak the app's language and use its labels", () => {
   const said = JSON.stringify(ir.models.map((model) => sampleRows(model, content)));
   expect(said).not.toMatch(/short description|What it is|Prefers|Follow up|Jobb \d/);
 });
+
+test("a label's marks are text in a Markdown sample, not a link or formatting", () => {
+  const marked = validateContent(
+    {
+      path: "smithable.content.yml",
+      text: 'smithableContent: 0.1\nmodels:\n  Jobb: { label: "[Visit](https://example.com)", fields: {} }\n',
+    },
+    ir,
+  ).content;
+  const job = ir.models.find((m) => m.name === "Jobb");
+  const row = job && sampleRows({ ...job, fields: job.fields.slice(-1) }, marked)[0];
+  expect(row?.beskrivning).toContain("**\\[Visit\\](https://example.com) 1**");
+});

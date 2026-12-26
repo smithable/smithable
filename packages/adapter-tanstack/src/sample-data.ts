@@ -109,7 +109,9 @@ function sampleValue(
     }
     case "markdown": {
       const title = Object.values(row).find((v) => typeof v === "string");
-      return `${texts.about(`**${title ?? numbered}**`)}\n\n${texts.points.map((p) => `- ${p}`).join("\n")}`;
+      // A label's own marks stay text: it is a name here, not formatting.
+      const name = String(title ?? numbered).replace(/[\\`*_[\]<>]/g, "\\$&");
+      return `${texts.about(`**${name}**`)}\n\n${texts.points.map((p) => `- ${p}`).join("\n")}`;
     }
     case "email": {
       const title = Object.values(row).find((v) => typeof v === "string" && v.includes(" "));
