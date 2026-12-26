@@ -1287,8 +1287,6 @@ export function Ask({
           <StudioQuestionCard question={optionalQuestion} stopSpeaking={speech.stopSpeaking} />
         )}
         {history.view}
-        {/* A ready prompt's answer comes last, where the thread is scrolled to (A 200). */}
-        {ready && !making && local && <ReadyAnswer shown={local} ready={ready} />}
         {ideas?.view && !making && !quiet && (
           <IdeaLine
             view={ideas.view}
@@ -1303,6 +1301,8 @@ export function Ask({
             onNotes={() => setLocal("next")}
           />
         )}
+        {/* A ready prompt's answer comes last, where the thread is scrolled to (A 200). */}
+        {ready && !making && local && <ReadyAnswer shown={local} ready={ready} />}
       </ChatLog>
       <form
         data-chat="dock"
