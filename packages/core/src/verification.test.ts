@@ -3,8 +3,6 @@ import { applyOperation, type ProjectFiles } from "./apply.js";
 import {
   checkOf,
   deepen,
-  planBase,
-  planMoved,
   setCheck,
   testsCheck,
   unverified,
@@ -158,16 +156,4 @@ test("a deeper depth turns the checks it adds from 'not part of' to 'not run yet
   expect(checkOf(v, "tests").reason).toBe("Not run yet.");
   expect(checkOf(v, "browser").reason).toContain("Not part of depth tests");
   expect(deepen(v, "change").depth).toBe("tests");
-});
-
-test("a plan is tied to its base and its operation list", () => {
-  const steps = [{ op: "addField", args: { model: "Customer", field: "email", type: "email" } }];
-  const plan = planBase("rev-1", steps);
-  const reordered = [
-    { op: "addField", args: { type: "email", field: "email", model: "Customer" } },
-  ];
-  expect(planMoved(plan, { base: "rev-1", steps: reordered })).toBeUndefined();
-  expect(planMoved(plan, { base: "rev-2", steps })).toBe("base");
-  const edited = [{ op: "addField", args: { model: "Customer", field: "mail", type: "email" } }];
-  expect(planMoved(plan, { base: "rev-1", steps: edited })).toBe("operations");
 });

@@ -63,8 +63,9 @@ const text = (node: unknown): string => {
 
 afterEach(() => hooks.values.clear());
 
-/** The form of an order with a discount; the reader is sent one line of 300 out of a total of 900. */
-async function form(props: Props) {
+/** The form of an order with a discount, or of these fields; the reader is sent one line of 300 out of a total of 900. */
+async function form(props: Props & { fields?: [string, string, Props?][] }) {
+  const { fields } = props;
   const path: string = "../templates/src/kit/ModelForm.tsx";
   const { ModelForm } = (await import(path)) as { ModelForm: (props: Props) => Element };
   const field = (name: string, kind: string, more: Props = {}) => ({
@@ -81,16 +82,22 @@ async function form(props: Props) {
     pluralLabel: "Orders",
     titleField: "note",
     columns: ["note"],
-    fields: [
+    fields: fields?.map((f) => field(...f)) ?? [
       field("note", "string"),
       field("discount", "int"),
       field("total", "int", { computed: true }),
     ],
-    compute: vi.fn((row: Props) => ({
-      total:
-        ((row.lines as { amount: number }[] | undefined) ?? []).reduce((s, l) => s + l.amount, 0) -
-        Number(row.discount ?? 0),
-    })),
+    compute: vi.fn((row: Props) =>
+      fields
+        ? {}
+        : {
+            total:
+              ((row.lines as { amount: number }[] | undefined) ?? []).reduce(
+                (s, l) => s + l.amount,
+                0,
+              ) - Number(row.discount ?? 0),
+          },
+    ),
   };
   const draw = () => {
     hooks.cursor = 0;
@@ -182,4 +189,65 @@ test("the formulas are worked out once when no computed value was sent to keep",
   hooks.values.clear();
   // The server's total is compared with what the record as given works out to.
   expect((await form({ initial: order })).computes()).toBe(2);
+});
+
+/** A task with a foreman, whom this person may not choose: the form leaves the field out. */
+const task = async (props: Props) => {
+  const onSubmit = vi.fn(async () => {});
+  const drawn = await form({
+    fields: [
+      ["title", "string", { required: true }],
+      ["foremanId", "user", { label: "Foreman", required: true }],
+    ],
+    options: { foremanId: null },
+    schema: {
+      safeParse: (data: { foremanId?: number }) =>
+        data.foremanId
+          ? { success: true, data }
+          : { success: false, error: { issues: [{ code: "invalid_type", path: ["foremanId"] }] } },
+    },
+    onSubmit,
+    ...props,
+  });
+  return { ...drawn, onSubmit };
+};
+
+test("a new record that needs a person someone else must choose says so, and is not sent", async () => {
+  const { draw, enter, save, onSubmit } = await task({});
+  expect(text(draw())).not.toContain("Foreman");
+  enter("title", "Paint the hall");
+  await save();
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(text(all(draw()).filter((e) => e.props.role === "alert"))).toContain(
+    "Foreman must be filled in, and your role may not choose it.",
+  );
+});
+
+test("a saved record keeps the person its form leaves out", async () => {
+  const { draw, enter, save, onSubmit } = await task({
+    initial: { id: 1, title: "Paint", foremanId: 7 },
+  });
+  enter("title", "Paint the hall");
+  await save();
+  expect(onSubmit).toHaveBeenCalledWith(
+    { title: "Paint the hall", foremanId: 7 },
+    expect.anything(),
+  );
+  expect(all(draw()).filter((e) => e.props.role === "alert")).toEqual([]);
+});
+
+test("a record whose every field this person sees is locked has nothing to save", async () => {
+  const saves = async (locked: boolean) => {
+    hooks.values.clear();
+    const { draw } = await task({
+      fields: [
+        ["title", "string", { required: true, ...(locked ? { locked: true } : {}) }],
+        ["foremanId", "user", { label: "Foreman", required: true }],
+      ],
+      initial: { id: 1, title: "Paint", foremanId: 7 },
+    });
+    return all(draw()).filter((e) => e.type === "button" && e.props.type === "submit").length;
+  };
+  expect(await saves(false)).toBe(1);
+  expect(await saves(true)).toBe(0);
 });

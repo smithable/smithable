@@ -170,11 +170,23 @@ test("the reader's rules", () => {
   );
   // The description's placeholders: fields the record page could show, one reference away.
   expect(messages(swap("{customer.name}", "{customer.cardNumber}"))).toContainEqual(
-    expect.stringContaining("looks like a card number"),
+    expect.stringContaining("looks like a payment card's number"),
   );
   expect(messages(swap("{customer.name}", "{lines}"))).toContainEqual(
     expect.stringContaining("lists other records"),
   );
+  // Of another record, only what names it: whoever pays has no role in the app.
+  const known = "Customer\n      seller: User\n      status: placed";
+  const about = (said: string) =>
+    messages(swap("{customer.name}", said).replace("Customer\n      status: placed", known), [
+      "admin",
+    ]);
+  for (const fine of ["{customer}", "{customer.name}", "{seller}", "{seller.name}"])
+    expect(about(fine)).toEqual([]);
+  for (const told of ["{customer.email}", "{seller.email}"])
+    expect(about(told)).toContainEqual(
+      expect.stringMatching(/would tell whoever pays what .* only its name\. Write \{/),
+    );
   expect(messages(swap("{customer.name}", "{link}"))).toContainEqual(
     expect.stringContaining("means nothing on the provider's page"),
   );

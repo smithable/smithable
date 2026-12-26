@@ -245,6 +245,7 @@ export const w = {
   cancellingClosed: "Det är för sent att avboka: kontakta oss för att ändra.",
   changingClosed: "Det är för sent att flytta eller avboka här: kontakta oss för att ändra.",
   cancelYourBooking: "Avboka din plats?",
+  cancelBookingOf: (name: string) => `Avboka platsen ”${name}”?`,
   cannotBeUndone: "Det här går inte att ångra.",
   changes: "ändringar",
   chooseLengthFirst: "Välj först vad du vill boka.",
@@ -900,6 +901,10 @@ export const w = {
   rowNotSaved:
     "En rad på sidan är inte sparad än. Se vad som står under den, rätta den och spara igen.",
   requiredNow: (label: string) => `${label} måste fyllas i nu.`,
+  notYoursToFill: (label: string) =>
+    `${label} måste fyllas i, och din roll får inte välja det. Be någon som får.`,
+  timeSkipped: (taken: string) =>
+    `Klockan ställs fram då, så den tiden finns inte: ${taken} sparas.`,
   requiredValue: (label: string) => `${label} måste fyllas i.`,
   notThere: (label: string) => `${label}: det finns ingen sådan post. Ange id för en som finns.`,
   someNotThere: "En post den hänvisar till finns inte. Ange id för poster som finns.",
@@ -934,6 +939,7 @@ export const w = {
   filters: "Filter",
   inUse: (n: number) => `${n} används`,
   reset: "Återställ",
+  setNotShown: "Ifyllt, visas inte för dig",
   apply: "Använd",
   anyDate: "Alla datum",
   dateRange: "Datumintervall",

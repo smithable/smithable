@@ -226,7 +226,7 @@ test("what a list mail refuses, each with its reason", () => {
     ],
     [
       list("{ model: Booking, columns: [password] }"),
-      'Outgoing "x": Booking.password looks like a card number, a password or an identity number, so it cannot be shown.',
+      'Outgoing "x": Booking.password looks like a password or a key, so it cannot be shown.',
     ],
     [
       list("{ model: Session, columns: [bookings] }"),

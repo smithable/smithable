@@ -107,7 +107,7 @@ Every change goes through an operation, which checks it, regenerates the code, m
 
 ## With an AI agent
 
-`smithable mcp` offers the same operations as tools to Claude Code, Cursor and other MCP clients. Every generated app has an `.mcp.json` that registers it, and an `AGENTS.md` that tells an agent how to work on the app.
+`smithable mcp` offers the same operations as tools to Claude Code, Cursor and other MCP clients. Every generated app has an `.mcp.json` that registers it, and an `AGENTS.md` that tells an agent how to work on the app. A change or an undo that would lose something waits for your word: the agent is told what goes and brings you the question, and its yes counts only for exactly what it was shown.
 
 ## In your editor
 

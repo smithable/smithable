@@ -1,12 +1,12 @@
 import { modelAccess, pageAccess } from "./access.js";
 import { type OperationResult, type ProjectFiles, specBefore } from "./apply.js";
 import { type AuthIR, validateAuth } from "./auth.js";
-import { textHash } from "./hash.js";
-import type { SpecIR } from "./ir.js";
+import { conditionText, wantedValues } from "./condition.js";
+import type { Condition, SpecIR } from "./ir.js";
 import type { KeptResult } from "./kept-check.js";
 import { keptConsequences, namesAfter } from "./kept-rules.js";
 import { slotName } from "./media.js";
-import type { Effect, OperationArgs } from "./operation.js";
+import type { Effect } from "./operation.js";
 import { carriesChanged } from "./sections/outgoing.js";
 import { visitorWarnings } from "./visitor-warnings.js";
 
@@ -60,6 +60,8 @@ export interface Consequence {
   field?: string;
   /** The kept rule it is about (docs/design/keep-checking.md §6). */
   rule?: string;
+  /** It lets visitors read records they did not: the change asks before it is applied, like a loss. */
+  asks?: true;
 }
 
 export interface Changed {
@@ -325,6 +327,7 @@ export function verificationBefore(
     })),
     ...recordConsequences(before.ir, after.ir, result.effects),
     ...accessConsequences(before, after),
+    ...publicConsequences(before, after, result.effects),
     ...keptConsequences(
       { ...before, text: files.kept },
       { ...after, text: result.files.kept },
@@ -562,6 +565,125 @@ function accessConsequences(
   return out;
 }
 
+/** A condition in one form, however its values and fields are ordered. */
+const conditionKey = (where: Condition) =>
+  JSON.stringify(
+    Object.entries(where)
+      .map(([k, v]) => [k, typeof v === "boolean" ? v : [...wantedValues(v)].sort()] as const)
+      .sort(([a], [b]) => (a < b ? -1 : 1)),
+  );
+
+/**
+ * Which records of a kind visitors read, where they read some before and after (§4): the condition
+ * changed, or it is the same and records were given a value it fits. What opens records asks.
+ */
+function publicConsequences(
+  before: { ir: SpecIR; auth?: AuthIR },
+  after: { ir: SpecIR; auth?: AuthIR },
+  effects: Effect[],
+): Consequence[] {
+  const { auth: old } = before;
+  const { auth } = after;
+  if (!old || !auth) return [];
+  const names = namesAfter(effects);
+  return before.ir.models.flatMap((m) => {
+    const name = names.model(m.name);
+    const model = after.ir.models.find((x) => x.name === name);
+    const was = modelAccess(m, old).read;
+    const now = model && modelAccess(model, auth).read;
+    if (!was.public || !now?.public) return [];
+    const line = (
+      says: string,
+      opens: boolean,
+      undo: Consequence["undo"] = "full",
+    ): Consequence => ({
+      about: "access",
+      says,
+      undo,
+      model: name,
+      ...(opens ? { asks: true } : {}),
+    });
+    if (!was.where)
+      return now.where
+        ? [
+            line(
+              `Visitors can now read ${name} records only where ${conditionText(now.where)}, no longer every one.`,
+              false,
+            ),
+          ]
+        : [];
+    if (!now.where)
+      return [
+        line(
+          `Visitors can now read every ${name} record, not only where ${conditionText(was.where)}.`,
+          true,
+        ),
+      ];
+    const { where, given } = followedPublic(m.name, was.where, effects);
+    return [
+      ...(conditionKey(was.where) === conditionKey(now.where)
+        ? []
+        : [
+            line(
+              `Visitors now read ${name} records where ${conditionText(now.where)}, no longer where ${conditionText(was.where)}.`,
+              !within(now.where, where),
+            ),
+          ]),
+      // Given another value, the records get their own back from the database's copy.
+      ...Object.entries(given).map(([field, values]) =>
+        line(
+          `Visitors can now read the ${name} records whose ${field} was ${values.join(" or ")}.`,
+          true,
+          "data-snapshot",
+        ),
+      ),
+    ];
+  });
+}
+
+/** Whether every record that fits `now` fitted `was` too: it asks as much of each field, or more. */
+const within = (now: Condition, was: Condition) =>
+  Object.entries(was).every(([field, wanted]) => {
+    const asked = now[field];
+    if (typeof wanted === "boolean" || typeof asked === "boolean") return asked === wanted;
+    const values = wantedValues(asked);
+    return values.length > 0 && values.every((v) => wantedValues(wanted).includes(v));
+  });
+
+/**
+ * The public condition `where` in the names and values the records have after a change, and by
+ * field the values whose records the change gives a value it names.
+ */
+function followedPublic(
+  model: string,
+  where: Condition,
+  effects: Effect[],
+): { where: Condition; given: Record<string, string[]> } {
+  const followed: Condition = {};
+  const out: Record<string, string[]> = {};
+  for (const [key, wanted] of Object.entries(where)) {
+    let [on, field, values] = [model, key, wantedValues(wanted)];
+    const given: string[] = [];
+    for (const e of effects) {
+      if (e.kind === "rename-model" && e.from === on) on = e.to;
+      else if (e.kind === "rename-field" && e.model === on && e.from === field) field = e.to;
+      else if (e.kind === "change-field" && e.model === on && e.field === field && e.renamed) {
+        const { renamed } = e;
+        const next = values.map((v) => renamed[v] || v);
+        given.push(
+          ...Object.keys(renamed).filter(
+            (v) => !values.includes(v) && next.includes(renamed[v] as string),
+          ),
+        );
+        values = next;
+      }
+    }
+    followed[field] = typeof wanted === "boolean" ? wanted : values;
+    if (given.length) out[field] = given;
+  }
+  return { where: followed, given: out };
+}
+
 /** The custom files that use what changes (§4), named by the host's index. */
 function customConsequences(
   changed: Changed,
@@ -620,43 +742,4 @@ function outsideConsequences(before: SpecIR, after: SpecIR, effects: Effect[]): 
     ...c,
   }));
   return [...touched, ...carried];
-}
-
-/**
- * A plan tied to its base (§4.1): the revision it was made against and a hash of its operation
- * list. The host refuses an Apply whose base moved; a different hash means the plan was edited.
- */
-export interface PlanBase {
-  base: string;
-  operations: string;
-}
-
-export function planBase(base: string, steps: { op: string; args: OperationArgs }[]): PlanBase {
-  return { base, operations: operationsHash(steps) };
-}
-
-/** Why a plan no longer fits the project, or undefined when it does. */
-export function planMoved(
-  plan: PlanBase,
-  now: { base: string; steps: { op: string; args: OperationArgs }[] },
-): "base" | "operations" | undefined {
-  if (plan.base !== now.base) return "base";
-  if (plan.operations !== operationsHash(now.steps)) return "operations";
-  return undefined;
-}
-
-/** A short, stable hash of an operation list: its canonical JSON. */
-export function operationsHash(steps: { op: string; args: OperationArgs }[]): string {
-  return textHash(JSON.stringify(canonical(steps)));
-}
-
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value && typeof value === "object")
-    return Object.fromEntries(
-      Object.keys(value)
-        .sort()
-        .map((key) => [key, canonical((value as Record<string, unknown>)[key])]),
-    );
-  return value;
 }

@@ -94,7 +94,8 @@ payments:
   refunds in the provider's own dashboard, and the app learns of it (§4.4).
 - **`description`** is a text with the `{path}` placeholders outgoing mail has (a field of the
   record, one reference away), shown on the provider's page and in the provider's receipt. Its
-  default is the record's title. Nothing sensitive and no list may be named, as for mail.
+  default is the record's title. Nothing sensitive and no list may be named, as for mail, and of a
+  record one reference away only what names it: whoever pays reads it, with no role in the app.
 
 ### 3.2 `when: created` and `when` as a condition
 
@@ -182,9 +183,8 @@ payments: { provider: mollie }       # stripe | mollie | fake
 - One provider per app. Without the key the app uses `fake` in development and preview, and a
   release refuses to start the payments (as it does for mail without its settings): `smithable
   deploy` names what is missing.
-- The settings, never in a file of the project: `PAYMENTS_SECRET_KEY`, `PAYMENTS_WEBHOOK_SECRET`
-  (for a provider that signs its calls with a secret of its own), `PAYMENTS_PUBLIC_KEY` (where
-  the provider has one). Self-hosted, the environment; hosted, the project's Connections page
+- The settings, never in a file of the project: `PAYMENTS_SECRET_KEY` and `PAYMENTS_WEBHOOK_SECRET`
+  (for a provider that signs its calls with a secret of its own). Self-hosted, the environment; hosted, the project's Connections page
   ([integrations.md §6](integrations.md)).
 - `CONTEXT_SCHEMA` gains the key; the context file's "only the keys above" stays true.
 

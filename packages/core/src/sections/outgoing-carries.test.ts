@@ -105,13 +105,15 @@ test("a renamed field, one with another type and one removed are named too", () 
     "The call ledger to ledger hook will send Phone as Mobile.",
   ]);
   // A name that looks sensitive stays in the app from then on.
-  expect(after("renameField", { model: "Booking", from: "phone", to: "passportNumber" }).says).toEqual([
+  expect(
+    after("renameField", { model: "Booking", from: "phone", to: "passportNumber" }).says,
+  ).toEqual([
     "The mail bookingMade to the record's owner will no longer list Phone.",
     "The call ledger to ledger hook will no longer send Phone.",
   ]);
-  expect(after("changeField", { model: "Booking", field: "seats", type: "text" }).says).toEqual([
-    "The mail bookingMade to the record's owner will list Seats (now text).",
-    "The call ledger to ledger hook will send Seats (now text).",
+  expect(after("changeField", { model: "Booking", field: "seats", type: "money" }).says).toEqual([
+    "The mail bookingMade to the record's owner will list Seats (now money).",
+    "The call ledger to ledger hook will send Seats (now money).",
   ]);
   expect(after("removeField", { model: "Booking", field: "phone" }).says).toEqual([
     "The mail bookingMade to the record's owner will no longer list Phone.",

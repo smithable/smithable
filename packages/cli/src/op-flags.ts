@@ -46,7 +46,7 @@ export interface OpFlags {
   requestId?: string;
   /** Confirms a destructive operation. */
   yes: boolean;
-  /** Studio binds a confirmation to the operation, project revision and impact it showed. */
+  /** Studio and MCP bind a confirmation to the operation, project revision and impact it showed. */
   confirmation?: {
     project: string;
     digest?: string;
@@ -101,3 +101,26 @@ export interface OpFlags {
   /** Named runtime steps through the pending edit, then null when the operation stops. */
   runtimeProgress?: (stage: RuntimeStage | null) => void;
 }
+
+/**
+ * An agent's answer over MCP. It answers for the user, so its `confirm: true` counts only with the
+ * plan the user was shown: the short name the question gave of what the change does.
+ */
+export const agentAnswer = (
+  confirm: unknown,
+  plan: unknown,
+): Pick<OpFlags, "yes" | "mcp"> & Required<Pick<OpFlags, "confirmation">> => ({
+  yes: confirm === true,
+  mcp: true,
+  confirmation: {
+    project: "mcp",
+    mediaChoice: false,
+    // The question itself names the plan (agentQuestion).
+    offer: () => {},
+    ...(typeof plan === "string" ? { digest: plan } : {}),
+  },
+});
+
+/** The question an agent brings to the user, with how to give the answer to exactly this. */
+export const agentQuestion = (shown: string, plan: string, seen: string | undefined, to: string) =>
+  `${seen === undefined || seen === plan ? "" : `This is not what plan ${seen} was shown for; nothing was changed. It is now:\n`}${shown}\nRun again with confirm: true and plan: "${plan}" to ${to}, once the user has agreed to this.\n`;
