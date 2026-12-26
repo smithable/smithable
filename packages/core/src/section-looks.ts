@@ -68,6 +68,7 @@ export const SECTION_LOOKS: Partial<
     band: BANDS,
     heading: HEADING,
     by: "text",
+    figure: "text",
     line: "fields",
     cards: CARDS,
   },

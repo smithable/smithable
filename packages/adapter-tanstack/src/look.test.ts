@@ -299,11 +299,22 @@ pages:
       ).auth as AuthIR,
       ux: validateUx({ path: "smithable.ux.yml", text: uxText }, site, []).ux,
     }).find((f) => f.path === "src/routes/index.tsx")?.content ?? "";
-  const ledger = home(
-    "smithableUx: 0.1\npages: { home: { sections: { rooms: { layout: ledger } } } }\n",
-  );
+  const rows = (option = "") =>
+    home(
+      `smithableUx: 0.1\npages: { home: { sections: { rooms: { layout: ledger${option} } } } }\n`,
+    );
+  const ledger = rows();
   expect(ledger).toContain('layout="ledger"');
   expect(ledger).toContain("amount: row.seats == null ? undefined : numberText(row.seats),");
+  const withUnit = rows(", figure: places");
+  expect(withUnit).toContain(
+    'amount: row.seats == null ? undefined : numberText(row.seats) + " places",',
+  );
+  expect(withUnit).not.toContain("figure=");
+  const hidden = rows(", figure: none");
+  expect(hidden).toContain('layout="ledger"');
+  expect(hidden).not.toContain("amount:");
+  expect(hidden).not.toContain("numberText");
   expect(home("smithableUx: 0.1\n")).not.toContain("amount:");
 });
 

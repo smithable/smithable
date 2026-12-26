@@ -322,6 +322,11 @@ test("a records section may be a ledger: ruled rows with the amount as a figure 
       spec,
     );
   expect(read("{ layout: ledger }").ux?.pages.home?.looks?.prices).toEqual({ layout: "ledger" });
+  expect(read("{ layout: ledger, figure: none }").ux?.pages.home?.looks?.prices?.figure).toBe(
+    "none",
+  );
+  expect(read("{ layout: list, figure: min }").diagnostics[0]?.code).toBe("invalid-key");
+  expect(read("{ layout: ledger, figure: false }").diagnostics[0]?.code).toBe("invalid-value");
   // One row per record: columns are a warning, as for a list.
   expect(read("{ layout: ledger, columns: 3 }").diagnostics.map((d) => d.severity)).toEqual([
     "warning",

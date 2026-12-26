@@ -395,6 +395,10 @@ export function readSectionLooks(
     // A week places each record by a date: the one `by` names, else the model's first.
     if (section.kind === "records") {
       const model = ir.models.find((m) => m.name === section.model);
+      if (look.figure !== undefined && look.layout !== "ledger") {
+        ctx.error(entry.value, "invalid-key", `"figure" goes with layout: ledger.`);
+        delete look.figure;
+      }
       if (look.by !== undefined && look.layout !== "week") {
         ctx.error(entry.value, "invalid-key", `"by" goes with layout: week.`);
         delete look.by;
