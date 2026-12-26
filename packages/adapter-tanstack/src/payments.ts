@@ -571,8 +571,9 @@ export function paymentTextModule(ir: SpecIR, t: Texts): string {
           : scalar(field, `row.${dataKey(field)}`);
       if (field.type.kind !== "relation" || field.type.many) return undefined;
       if (field.type.model === USER_MODEL)
-        return second === "name" || second === "email"
-          ? `${own({ through: first, field: second })}?.${first}?.${second} ?? ""`
+        // Their name alone: a text never tells the payer somebody's address.
+        return second === "name"
+          ? `${own({ through: first, field: second })}?.${first}?.name ?? ""`
           : undefined;
       const target = modelNamed(ir, field.type.model);
       const f = target.fields.find((x) => x.name === second);
