@@ -103,33 +103,54 @@ export async function checkStudioGuideSpeech(browser, base) {
     await card("preview").waitFor({ timeout: 30000 });
     await card("preview").getByText("Preview", { exact: true }).waitFor();
     const input = page.getByRole("textbox", { name: "Describe a change, or ask a question" });
-    assert.ok(await input.isDisabled());
-    assert.ok(await page.getByRole("button", { name: /^Mic:/ }).isDisabled());
-    assert.ok(await page.getByRole("button", { name: "Send", exact: true }).isDisabled());
+    assert.ok(await input.isDisabled(), "the guide's tour left Smith's input enabled");
+    assert.ok(
+      await page.getByRole("button", { name: /^Mic:/ }).isDisabled(),
+      "the guide's tour left the mic button enabled",
+    );
+    assert.ok(
+      await page.getByRole("button", { name: "Send", exact: true }).isDisabled(),
+      "the guide's tour left Send enabled",
+    );
     await page.waitForFunction(() =>
       window.guideFixture.spoken.some((s) => s.text.includes("This is your app, running")),
     );
     const preview = await page.evaluate(() =>
       window.guideFixture.spoken.filter((s) => s.text.includes("This is your app, running")),
     );
-    assert.equal(preview.length, 1);
-    assert.equal(preview[0].voice, "Google UK English Male");
+    assert.equal(preview.length, 1, "the preview stop was not spoken exactly once");
+    assert.equal(
+      preview[0].voice,
+      "Google UK English Male",
+      "the preview stop was not spoken in the saved voice",
+    );
     // The saved 1.5x, times Smith's pace (T2349).
     assert.ok(Math.abs(preview[0].rate - 1.725) < 0.001, `spoken at ${preview[0].rate}`);
     await page.keyboard.press("Control+Shift+Space");
-    assert.equal(await page.evaluate(() => window.guideFixture.starts), 0);
+    assert.equal(
+      await page.evaluate(() => window.guideFixture.starts),
+      0,
+      "the mic shortcut started listening during the tour",
+    );
     await card("preview").getByRole("button", { name: "Next", exact: true }).click();
     await card("behavior").waitFor();
     const step = await card("behavior").locator("p").first().textContent();
-    assert.ok(await input.isDisabled());
+    assert.ok(await input.isDisabled(), "the behavior stop left Smith's input enabled");
     // The guide points at Behavior. Using its tab is still an editing action.
     const editor = page
       .locator('[data-window="manual"]')
       .getByRole("tab", { name: "Behavior", exact: true });
     await editor.click();
     await page.locator("[data-guide-card]:visible").waitFor({ state: "detached" });
-    assert.equal(await page.locator("[data-guide-lit]").count(), 0);
-    assert.ok(await input.isEnabled());
+    assert.equal(
+      await page.locator("[data-guide-lit]").count(),
+      0,
+      "a guide highlight stayed after editing paused the tour",
+    );
+    assert.ok(
+      await input.isEnabled(),
+      "Smith's input stayed disabled after editing paused the tour",
+    );
     console.log("  ✓ Guide pauses when editing starts");
     const resume = async () => {
       await openStudioGuide(page);
@@ -150,8 +171,15 @@ export async function checkStudioGuideSpeech(browser, base) {
       0,
       "guide highlight covers the error",
     );
-    assert.equal(await page.locator("[data-guide-card]:visible").count(), 0);
-    assert.ok(await input.isEnabled());
+    assert.equal(
+      await page.locator("[data-guide-card]:visible").count(),
+      0,
+      "a guide card remained visible during the error",
+    );
+    assert.ok(
+      await input.isEnabled(),
+      "Smith's input stayed disabled while the error paused the tour",
+    );
     await resume();
     assert.equal(await page.locator("[data-guide-lit]").count(), 0, "Guide reopened over an error");
     notice = false;
@@ -195,16 +223,20 @@ export async function checkStudioGuideSpeech(browser, base) {
     assert.ok(await input.isDisabled(), "guide's own Undo paused the remaining tour");
     await done.click();
     await page.locator("[data-guide-card]:visible").waitFor({ state: "detached" });
-    assert.ok(await input.isEnabled());
+    assert.ok(await input.isEnabled(), "Smith's input stayed disabled after Done");
     await resume();
     await reachDemo();
     await visibleCard.getByRole("button", { name: "Keep", exact: true }).click();
     await done.click();
-    assert.ok(await input.isEnabled());
+    assert.ok(await input.isEnabled(), "Smith's input stayed disabled after Keep and Done");
     // Keep is a real local operation; restore the fixture after checking that path too.
     const undo = await write(`${base}/api/undo`, { body: "{}" });
     const undone = await undo.json();
-    assert.equal(undone.ok, true, JSON.stringify(undone));
+    assert.equal(
+      undone.ok,
+      true,
+      `the fixture's undo of the kept change failed: ${JSON.stringify(undone)}`,
+    );
     console.log(
       "  ✓ Guide: selected voice, input lock, edit/error pause, same-stop resume, silent dismissal",
     );

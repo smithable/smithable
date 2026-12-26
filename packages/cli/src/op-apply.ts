@@ -96,6 +96,7 @@ import {
   browserNotRun,
   countConsequences,
   countModels,
+  countsSaidAfter,
   customUsers,
   dataCheck,
   environment,
@@ -1018,6 +1019,7 @@ export async function applyAndCheckpoint(
     committed = true;
     v.revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
     if (flags.outcome) flags.outcome.change = v.revision;
+    countsSaidAfter(v.consequences);
     lap("commit");
     // Undo goes back through recent changes: their snapshots stay, older ones go.
     const recent = git(dir, [

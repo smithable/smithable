@@ -26,7 +26,7 @@ import {
 import type { MigrationPlan } from "./generate.js";
 import { looseColumnsHere } from "./loose-columns.js";
 import { REPEATED_MIGRATIONS, repeatedEnd } from "./repeated-migrations.js";
-import { takenBack, takesBackLine } from "./taken-back.js";
+import { nothingSql, takenBack, takesBackLine } from "./taken-back.js";
 
 /** Where a step says why it failed. */
 export interface Say {
@@ -203,6 +203,9 @@ export async function createMigration(
       ),
       ...valueSql(migration),
     );
+    const known = journal.entries.length;
+    const line = takesBackLine(root, known, migration.takesBack, current.tables);
+    if (statements.length === 0 && line) statements.push(...nothingSql(current.tables));
     if (statements.length === 0) return true;
     const idx = last.idx + 1;
     const tag = `${numbered(idx)}_${migration.name}`;
@@ -221,8 +224,6 @@ export async function createMigration(
     // Whole before the journal lists it: the app's server may start at any moment and apply it, and
     // a file that changes after that is no longer what the database applied (T5786). The journal is
     // renamed into place, never read half; where that fails, the files it does not list go (T5796).
-    const known = journal.entries.length;
-    const line = takesBackLine(root, known, migration.takesBack, current.tables);
     const sql = join(root, "drizzle", `${tag}.sql`);
     const shape = join(meta, `${numbered(idx)}_snapshot.json`);
     const beside = join(meta, "_journal.json.new");
