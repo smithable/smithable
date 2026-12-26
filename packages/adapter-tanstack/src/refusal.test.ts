@@ -29,7 +29,7 @@ test("every surface says a refusal in words, never its code (T1010)", () => {
   expect(said("full")).toBe("No places left.");
   expect(said("no-value:Total")).toMatch(/Total/);
   expect(said("closed")).toBe("Booking for this has closed.");
-  expect(said("cancel-closed")).toMatch(/too late to cancel/);
+  expect(said("cancel-closed")).toBe("It is too late to cancel here. Contact us to change it.");
   expect(said("change-closed")).toMatch(/too late to move or cancel/);
   expect(said("booked:3")).toMatch(/^3 are already taken/);
   expect(said("not-free:2026-11-20T09:00:00Z", { timeZone: "UTC" })).toMatch(/09:00|9:00/);
