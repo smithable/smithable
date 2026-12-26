@@ -348,8 +348,8 @@ export interface SectionLook {
   stage?: string;
   /** A week's date field: each record under its day (A 215); unsaid, the model's first date. */
   by?: string;
-  /** A ledger's unit after a number, or "none" to omit the figure, including money. */
-  figure?: string;
+  /** A ledger's unit after a number, or false to omit the figure, including money. */
+  figure?: string | false;
   /**
    * A records card's second line, under its title: the field it shows, or two dates, from the first
    * to the second; unsaid, none.

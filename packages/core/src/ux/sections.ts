@@ -245,17 +245,19 @@ export function readSectionLooks(
         );
         continue;
       }
-      if (
-        values === "text" || values === "fields"
-          ? typeof value !== "string" || !value.trim()
-          : !values?.includes(value as string | number | boolean)
-      ) {
+      const text = values === "text" || values === "fields" || values === "unit";
+      const valid = text
+        ? (values === "unit" && value === false) || (typeof value === "string" && !!value.trim())
+        : values?.includes(value as string | number | boolean);
+      if (!valid) {
         ctx.error(
           option.value,
           "invalid-value",
-          values === "text" || values === "fields"
-            ? `"${option.key}" of ${at} is a text.`
-            : `"${option.key}" of ${at} is one of ${values?.join(", ")}.`,
+          values === "unit"
+            ? `"${option.key}" of ${at} is a unit or false.`
+            : text
+              ? `"${option.key}" of ${at} is a text.`
+              : `"${option.key}" of ${at} is one of ${values?.join(", ")}.`,
         );
         continue;
       }

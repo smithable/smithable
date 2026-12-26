@@ -630,7 +630,7 @@ ${values.join("\n")}
         // Its first amount of money, stored or computed: for a thing for sale, its price.
         const figure = given.layout === "ledger" ? given.figure : undefined;
         const money =
-          figure === "none"
+          figure === false
             ? undefined
             : model.fields.find((f) => f.type.kind === "scalar" && f.type.name === "money");
         // A week places each card under its day (A 215): `by`, else the model's first date.
@@ -645,9 +645,9 @@ ${values.join("\n")}
         if (dayField?.type.kind === "scalar" && dayField.type.name === "datetime")
           imports.add("#/kit/zoned", "wallTime").add("#/generated/app", "app");
         if (money) imports.add("#/generated/app", "app").add("#/kit/format", "moneyText");
-        // A ledger without money figures its first number, by type (look-breadth §3); none, no figure.
+        // A ledger without money figures its first number, by type (look-breadth §3).
         const count =
-          !money && given.layout === "ledger" && figure !== "none"
+          !money && given.layout === "ledger" && figure !== false
             ? model.fields.find(
                 (f) =>
                   f.type.kind === "scalar" && (f.type.name === "int" || f.type.name === "decimal"),

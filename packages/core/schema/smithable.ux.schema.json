@@ -1000,8 +1000,17 @@
                       "description": "The date field that places each record under its day in a week layout; unsaid, the model's first date field."
                     },
                     "figure": {
-                      "type": "string",
-                      "description": "A ledger's unit after a number, such as min, or none to hide the figure. Money keeps its currency."
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "enum": [
+                            false
+                          ]
+                        }
+                      ],
+                      "description": "A ledger's unit after a number, such as min, or false to hide the figure. Money keeps its currency."
                     },
                     "line": {
                       "anyOf": [

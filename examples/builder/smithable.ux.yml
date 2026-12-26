@@ -11,7 +11,7 @@ pages:
   home:
     sections:
       hero: { layout: photo }
-      services: { layout: ledger, figure: none }   # the services as ruled rows without a price column
+      services: { layout: ledger, figure: false }  # the services as ruled rows without a figure
       latest: { band: muted }
   projects:
     table: { view: cards, sort: year, text: summary }
