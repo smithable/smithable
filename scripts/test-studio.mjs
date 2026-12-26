@@ -2796,16 +2796,6 @@ try {
     },
   );
   await step(
-    "Smith has an idea when asked: shown with nothing changed, added as one change, undone whole",
-    async () => {
-      await checkStudioIdea(page, base, {
-        topics: () => openSuggestedTopics(page),
-        undo: undoNewest,
-        patience: P,
-      });
-    },
-  );
-  await step(
     "phone edge arrows and Studio swipes move between Smith, the app and settings",
     async () => {
       await page.setViewportSize({ width: 800, height: 900 });
@@ -3275,6 +3265,17 @@ try {
       } finally {
         await fresh.close();
       }
+    },
+  );
+  // After the steps on Undo and Redo: it leaves a change undone, which Redo would still make again.
+  await step(
+    "Smith has an idea when asked: shown with nothing changed, added as one change, undone whole",
+    async () => {
+      await checkStudioIdea(page, base, {
+        topics: () => openSuggestedTopics(page),
+        undo: undoNewest,
+        patience: P,
+      });
     },
   );
   await step(
