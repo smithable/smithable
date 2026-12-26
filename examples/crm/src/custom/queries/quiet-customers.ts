@@ -19,7 +19,9 @@ export async function quietCustomers(viewer: Caller | null): Promise<QuietCustom
   const since = Date.now() - QUIET_AFTER;
   const recent = new Set(
     (await orders.list(viewer))
-      .filter((o) => o.status !== "canceled" && o.placedAt && new Date(o.placedAt).getTime() > since)
+      .filter(
+        (o) => o.status !== "canceled" && o.placedAt && new Date(o.placedAt).getTime() > since,
+      )
       .map((o) => o.customerId),
   );
   return (await customers.list(viewer, { order: "name" })).filter((c) => !recent.has(c.id));
