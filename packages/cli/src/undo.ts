@@ -1,13 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, rmSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
-import {
-  keptAfterUndo,
-  validateAuth,
-  validateKept,
-  validateSpec,
-  YamlEditor,
-} from "@smithable/core";
+import { keptAfterUndo, validateAuth, validateKept, YamlEditor } from "@smithable/core";
 import {
   databasePath,
   hasSnapshot,
@@ -53,6 +47,7 @@ import { ProjectBusyError, ProjectLockError, withProjectMutation } from "./proje
 import { projectRevision } from "./project-revision.js";
 import { mayBeAnother, undoneNames } from "./recorded-steps.js";
 import { reopenScratchForCleanup, scratchDir, sealScratch, treeText } from "./secrets.js";
+import { specOf } from "./spec-of.js";
 import { changeTree, copyCoderPackages, removeTree } from "./tree-files.js";
 import { nothingBack, revertedPictures } from "./undo-files.js";
 import {
@@ -375,7 +370,12 @@ async function undoChangeLocked(
   const kept = keptAfter(dir, files, target.sha);
   if (kept !== undefined) files[SPEC_FILES.kept] = kept;
   const spec = files["smithable.yml"];
-  const { effects, lost, asks } = recordsAfter(dir, target.sha, spec);
+  const { effects, lost, asks } = recordsAfter(
+    dir,
+    target.sha,
+    spec,
+    { ...now, ...files }[SPEC_FILES.auth],
+  );
   if (flags.check) {
     io.out(
       `Safe to undo "${target.subject}".${lost.length ? ` It deletes the ${lost.join(", ")} ${lost.length === 1 ? "column" : "columns"} and the values in ${lost.length === 1 ? "it" : "them"}, so it asks first.` : ""}${asks.length ? ` It asks first: ${asks.map((a) => a.says).join(" Also ")}` : ""}\n`,
@@ -416,11 +416,8 @@ function keptAfter(dir: string, files: FilesPlan["files"], undone: string): stri
   if (!text) return undefined;
   const plugins = loadPlugins(dir);
   const read = (all: Record<string, string | null | undefined>) => {
-    const ir = validateSpec(
-      { path: SPEC_FILES.spec, text: all[SPEC_FILES.spec] ?? "" },
-      { plugins },
-    ).ir;
     const auth = all[SPEC_FILES.auth];
+    const ir = specOf({ spec: all[SPEC_FILES.spec] ?? "", auth, plugins });
     return (
       ir && {
         ir,
@@ -496,20 +493,26 @@ export function revertedFiles(
   return { files };
 }
 
-/** What the records go through when a change is taken back and the spec is this text (takenBack). */
+/**
+ * What the records go through when a change is taken back and the spec is this text, with this
+ * sign-in file (takenBack).
+ */
 function recordsAfter(
   dir: string,
   sha: string,
   text: string | null | undefined,
+  auth: string | null | undefined,
 ): ReturnType<typeof takenBack> & Pick<ReturnType<typeof heldBeyond>, "asks"> {
   const none = { effects: [], lost: [], asks: [] };
   if (text === undefined || text === null) return none;
   const plugins = loadPlugins(dir);
-  const now = validateSpec(
-    { path: "smithable.yml", text: treeText(join(dir, "smithable.yml")) },
-    { plugins },
-  ).ir;
-  const then = validateSpec({ path: "smithable.yml", text }, { plugins }).ir;
+  const today = managedOnDisk(dir);
+  const now = specOf({
+    spec: today[SPEC_FILES.spec] ?? "",
+    auth: today[SPEC_FILES.auth],
+    plugins,
+  });
+  const then = specOf({ spec: text, auth, plugins });
   if (!now || !then) return none;
   const taken = takenBack(dir, sha, now, then);
   const held = heldBeyond(dir, now, then, taken.effects);

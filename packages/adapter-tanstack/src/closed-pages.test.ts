@@ -145,3 +145,61 @@ test("an app without sign-in refuses such a page as it does one that is not publ
   expect(guard).toContain("  if (!closed && allows(rule, viewer)) return;");
   expect(guard).not.toMatch(/redirect|\/sign-in|refusedStatus\(401\);/);
 });
+
+/** Tables booked by visitors: they may add one, and read them only when `read` says so. */
+const booked = (open: string, signIn = "signIn: { providers: [email] }") => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Table }
+models:
+  Booking:
+    fields: { name: string!, guests: int!, at: datetime! }
+pages:
+  home: { route: /, landing: { hero: {}, footer: {} } }
+  book: { crud: Booking }
+`,
+  }).ir as SpecIR;
+  const { auth, diagnostics } = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: `smithableAuth: 0.1\n${signIn}\ndefaultAccess: private\npublic: { pages: [home, book], ${open} }\n`,
+    },
+    ir,
+  );
+  const files = generateApp(ir, { smithableVersion: "0.0.0", auth: auth as AuthIR });
+  return {
+    codes: diagnostics.map((d) => d.code),
+    file: (path: string) => files.find((f) => f.path === path)?.content ?? "",
+  };
+};
+
+test("a list visitors add to and may not read is its form to them, with a thanks once it is sent (T5493)", () => {
+  for (const signIn of [undefined, "signIn: none"]) {
+    const { codes, file } = booked("create: [Booking]", signIn);
+    // The address of the list, a hero's button to it included, leads a visitor to the form.
+    expect(file(page("book"))).toContain(
+      'if (!context.viewer) throw redirect({ to: "/book/new" });',
+    );
+    expect(file(page("book"))).not.toContain('"closed"');
+    const form = file("src/routes/book/new.tsx");
+    expect(form).toMatch(/if \(viewer\) await back\(\);\s+else setSent\(true\);/);
+    expect(form).toContain("{w.thankYou}");
+    // Cancel leads whoever signs in to the list; a visitor has none to go to.
+    expect(form).toContain("onCancel={viewer ? back : undefined}");
+    // Search engines are given the form, not an address that sends them on.
+    expect(file("src/routes/sitemap[.]xml.ts")).toContain('const PAGES = ["/","/book/new"];');
+    expect(codes).not.toContain("public-page-closed-records");
+  }
+});
+
+test("a list visitors read, or may not add to, is as it was (T5493)", () => {
+  const read = booked("read: [Booking], create: [Booking]");
+  expect(read.file(page("book"))).not.toContain("redirect(");
+  expect(read.file("src/routes/book/new.tsx")).not.toContain("thankYou");
+  expect(read.file("src/routes/sitemap[.]xml.ts")).toContain('const PAGES = ["/","/book"];');
+  const shut = booked("read: []");
+  expect(shut.file(page("book"))).toContain(closed("book"));
+  expect(shut.file("src/routes/book/new.tsx")).not.toContain("thankYou");
+  expect(shut.codes).toContain("public-page-closed-records");
+});

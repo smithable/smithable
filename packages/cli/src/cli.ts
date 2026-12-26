@@ -199,7 +199,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
     const { model, file, rest } = importWords(argv);
     if (!model || !file) {
       io.err(
-        "import takes the kind of record and the file: smithable import Customer customers.csv\n",
+        "import takes the kind of record and the file: smithable import Customer data/customers.csv\n",
       );
       return 2;
     }

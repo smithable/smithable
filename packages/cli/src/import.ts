@@ -11,7 +11,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   fieldColumn,
@@ -34,6 +34,7 @@ import {
 import { asProject } from "./as-project.js";
 import { readBeta } from "./beta.js";
 import { BUSY_MS, databasePath } from "./database.js";
+import { git, ownRepository } from "./git.js";
 import { placesRefused } from "./import-places.js";
 
 type ImportEffect = Extract<Effect, { kind: "import-records" }>;
@@ -237,6 +238,23 @@ const importPath = (id: string) => {
   if (!SAFE_IMPORT_ID.test(id)) throw new Error(`Invalid import id: ${id}`);
   return join("data", ".smithable", "imports", `${id}.csv`);
 };
+
+/**
+ * Why a file is not imported from where it lies, or undefined: in the project's folder, where Git
+ * sees it and has not got it, the next commit of everything would take it and a failed change's
+ * clean-up would delete it. In data/, which the project's .gitignore names, it is safe from both.
+ */
+export function importFileRefusal(dir: string, from: string): string | undefined {
+  const name = relative(dir, resolve(dir, from));
+  if (!name || isAbsolute(name) || name === ".." || name.startsWith(`..${sep}`)) return undefined;
+  if (!lstatSync(join(dir, name), { throwIfNoEntry: false })) return undefined;
+  const seen = ownRepository(dir)
+    ? git(dir, ["status", "--porcelain", "--", `:(literal)${name}`]).out.startsWith("??")
+    : name.split(sep)[0] !== "data";
+  return seen
+    ? `${from} lies among the project's own files, where it could end up in the project's history. Keep it in data/ or outside the project's folder and import it from there. Nothing was imported.\n`
+    : undefined;
+}
 
 /** Keeps the raw CSV under data/.smithable/imports/ so redo can run it again; returns the path. */
 function keepImportHere(dir: string, id: string, text: string): string {

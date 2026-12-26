@@ -14,7 +14,6 @@ import {
   pluginImports,
   themeThumbnail,
   type Verification,
-  validateSpec,
   verificationBefore,
 } from "@smithable/core";
 import { aiDestinations, aiInEu, providersFor, speechProviders } from "./ask.js";
@@ -86,6 +85,7 @@ import {
   readTreeText,
   studioToken,
 } from "./secrets.js";
+import { specOf } from "./spec-of.js";
 import type { StudioContext } from "./studio-context.js";
 import {
   closeStudioServer,
@@ -610,10 +610,8 @@ export async function studio(
       ...(custom ? { custom } : {}),
     });
     if (result.ok) {
-      const ir = (text: string) =>
-        validateSpec({ path: "smithable.yml", text }, { plugins: files.plugins }).ir;
-      const before = ir(files.spec);
-      if (before && ir(result.files.spec))
+      const before = specOf(files);
+      if (before && specOf({ ...result.files, plugins: files.plugins }))
         countConsequences(dir, before, result.effects, v.consequences);
     }
     return { base, verification: v };
