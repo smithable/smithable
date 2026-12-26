@@ -14,7 +14,8 @@ import { expect, test } from "vitest";
 import { generateApp } from "./generate.js";
 
 // An app in another language has no English left (docs/design/language.md): its pages, its
-// first-time setup, its activity log and the tests written for it. The kit's own components are held by scripts/kit-words.mjs.
+// first-time setup, its activity log and the tests written for it. The kit's own components are held by scripts/kit-words.mjs,
+// and its other files, with the server's of a whole app, by whole-app-words.test.ts.
 
 const SPEC = `smithable: 0.1
 app: { name: Verkstan }
