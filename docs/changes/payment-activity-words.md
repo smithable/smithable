@@ -1,0 +1,1 @@
+- Payment notes and delivery failures in Activity now explain what to check next in the app’s language. Messages from a provider that the app does not recognise stay as received.
