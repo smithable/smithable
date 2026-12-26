@@ -3,7 +3,13 @@
 // change's own rollback would have, and keeps what it put back reachable.
 import { existsSync, lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { databasePath, hasSnapshot, restoreDatabase, snapshotDatabase } from "./database.js";
+import {
+  databasePath,
+  hasSnapshot,
+  migratedSince,
+  restoreDatabase,
+  snapshotDatabase,
+} from "./database.js";
 import { discardChanges, git, indexLock, ownRepository, trailer, uncommitted } from "./git.js";
 import { dropImport } from "./import.js";
 import type { Io } from "./io.js";
@@ -23,6 +29,9 @@ export interface OpMarker {
   clean: true;
   /** It took a database snapshot. */
   snapshot: boolean;
+  /** It was about to write in the database beside its migration, which its tables would not show.
+   * Absent in a marker of an earlier version, which did not say. */
+  wrote?: boolean;
   /** It was importing data (its kept file is dropped on rollback). */
   importing: boolean;
   runtime?: RuntimeDependencies;
@@ -37,15 +46,34 @@ function markerPath(dir: string): string | undefined {
 }
 
 /** Marks a change as begun: only for the project's own repository and a clean tree. */
-export function beginOp(dir: string, marker: Omit<OpMarker, "base" | "branch" | "clean">): boolean {
+export function beginOp(
+  dir: string,
+  marker: Omit<OpMarker, "base" | "branch" | "clean" | "wrote">,
+): boolean {
   if (!ownRepository(dir) || uncommitted(dir).length > 0) return false;
   const path = markerPath(dir);
   const base = git(dir, ["rev-parse", "HEAD"]);
   if (!path || !base.ok) return false;
-  const value: OpMarker = { ...marker, base: base.out, branch: branchOf(dir), clean: true };
+  writeMarker(path, {
+    ...marker,
+    base: base.out,
+    branch: branchOf(dir),
+    clean: true,
+    wrote: false,
+  });
+  return true;
+}
+
+function writeMarker(path: string, value: OpMarker): void {
   writeFileSync(`${path}.incoming`, JSON.stringify(value));
   renameSync(`${path}.incoming`, path);
-  return true;
+}
+
+/** Before a change's first write in the database that is not its migration: cut off from here on, it goes back. */
+export function markWrite(dir: string): void {
+  const path = markerPath(dir);
+  const marker = path && existsSync(path) ? readMarker(path) : undefined;
+  if (path && marker && !marker.wrote) writeMarker(path, { ...marker, wrote: true });
 }
 
 /** Whether a change that was cut off is still not put back, which recoverCutOff said why. */
@@ -125,6 +153,7 @@ function readMarker(path: string): OpMarker | undefined {
       m.clean === true &&
       typeof m.snapshot === "boolean" &&
       typeof m.importing === "boolean" &&
+      (m.wrote === undefined || typeof m.wrote === "boolean") &&
       (m.runtime === undefined || ["keep", "present", "missing"].includes(m.runtime)) &&
       (m.runtimeUndo === undefined ||
         (m.runtime !== undefined &&
@@ -276,11 +305,13 @@ export function recoverCutOff(dir: string): string | undefined {
     // The marker stays: the next change tries again rather than going on half put back.
     const left = (why: string) =>
       `${said.join("\n")}${said.length ? "\n" : ""}A change was cut off before it finished (${marker.id}), and the development database could not be ${why}, so it was left as it is, ahead of the files. The next change tries again.\n`;
-    let restored: boolean;
+    let restored: boolean | undefined;
     try {
-      if (present && !hasSnapshot(dir, name) && !snapshotDatabase(dir, name))
+      // Until something of the change is in, the database is as people left it and stays.
+      const goesBack = marker.wrote !== false || migratedSince(dir, marker.id);
+      if (goesBack && present && !hasSnapshot(dir, name) && !snapshotDatabase(dir, name))
         return left("kept aside");
-      restored = restoreDatabase(dir, marker.id);
+      restored = goesBack ? restoreDatabase(dir, marker.id) : undefined;
     } catch (error) {
       return left(`put back (${error instanceof Error ? error.message : String(error)})`);
     }
@@ -288,10 +319,12 @@ export function recoverCutOff(dir: string): string | undefined {
       said.push(
         `The development database went back to the snapshot ${marker.id}${present || hasSnapshot(dir, name) ? `; as it was, it is kept as the snapshot ${name}` : ""}.`,
       );
-    else
+    else if (restored === false)
       said.push(
         `The development database snapshot ${marker.id} is gone, so the database was left as it is.`,
       );
+    else if (said.length)
+      said.push("It had not reached the development database, which was left as it is.");
   }
   if (marker.importing) dropImport(dir, marker.id);
   if (marker.runtime) finishRuntimeDependencies(dir, marker.runtime, false);

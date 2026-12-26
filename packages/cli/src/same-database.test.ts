@@ -18,6 +18,17 @@ vi.mock("./generate.js", async (actual) => ({
   ...(await actual<typeof import("./generate.js")>()),
   generate: vi.fn(async (_dir: string, _io: unknown, flags: GenerateFlags) => during.run(flags)),
 }));
+const inserting = vi.hoisted(() => ({ before: () => {} }));
+vi.mock("./import.js", async (actual) => {
+  const real = await actual<typeof import("./import.js")>();
+  return {
+    ...real,
+    insertImport: (...args: Parameters<typeof real.insertImport>) => {
+      inserting.before();
+      return real.insertImport(...args);
+    },
+  };
+});
 
 let dir = "";
 /** The running app's connection, and its file as it was at the start. */
@@ -47,6 +58,7 @@ const importing = (io: ReturnType<typeof captureIo>, text: string) =>
 
 beforeEach(() => {
   during.run = () => 0;
+  inserting.before = () => {};
   dir = tempDir("smithable-same-database-");
   writeFileSync(join(dir, ".gitignore"), "data/\n");
   writeFileSync(
@@ -77,6 +89,20 @@ test("an import that is refused leaves the database as it is, with what was ente
   expect(io.stderr).not.toContain("snapshot");
   expect(git(dir, ["status", "--porcelain"]).out).toBe("");
   expect(next()).toEqual(["first", "meanwhile", "later"]);
+});
+
+test("an import says in its marker that it writes in the database, before it does", async () => {
+  const marker = () =>
+    JSON.parse(readFileSync(join(dir, ".git/smithable-op-in-progress.json"), "utf8")).wrote;
+  const wrote: unknown[] = [];
+  during.run = () => {
+    wrote.push(marker());
+    return 0;
+  };
+  inserting.before = () => void wrote.push(marker());
+  const io = captureIo();
+  expect(await importing(io, "reference,payer\nnew,Bo\n"), io.stderr).toBe(0);
+  expect(wrote).toEqual([false, true]);
 });
 
 test("an import whose commit fails takes its rows out again", async () => {
