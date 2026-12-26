@@ -1126,13 +1126,13 @@ pages:
 });
 
 test("an action a key may run that counts on who runs it is said: a key is no person", () => {
-  const warned = (action: string, api = "{ models: all, actions: all }") => {
+  const warned = (action: string, api = "{ models: all, actions: all }", owner = "") => {
     const { ir, diagnostics } = validateSpec({
       path: "smithable.yml",
       text: `smithable: 0.1
 app: { name: Works }
 models:
-  Request:
+  Request:${owner && `\n    ownedBy: ${owner}`}
     fields: { title: string!, asker: User, decidedBy: User, state: open | approved }
 pages:
   requests: { crud: Request, actions: [approve] }
@@ -1162,6 +1162,10 @@ api: ${api}
     `${says}"asker: not ME()" fits every record for it, and ME() leaves decidedBy empty.`,
   ]);
   expect(warned("set: { decidedBy: ME() }")).toEqual([`${says}ME() leaves decidedBy empty.`]);
+  // Whose record it is after takes a person: refused, not left empty (actions.md).
+  expect(warned(eyes, undefined, "decidedBy")).toEqual([
+    `${says}ME() says whose record it is (decidedBy), so the run is refused.`,
+  ]);
   // Offered by name it is said too; left out of the API, or naming no person, it is not. ME() as a
   // condition fits no record for a key, so nothing goes past it.
   expect(warned(eyes, "{ models: all, actions: [approve] }")).toHaveLength(1);

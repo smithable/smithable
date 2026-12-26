@@ -910,10 +910,15 @@ function checkApi(ctx: ParseContext, auth: AuthIR, ir: SpecIR, nodes: ApiNodes):
         a.values.map((v) => ({ v, field: `${a.model}.${v.field}` })),
       ),
     ].filter(({ v }) => "me" in v);
-    const says = [
-      ...not.map(([field]) => `"${field}: not ME()" fits every record for it`),
-      ...(sets.length ? [`ME() leaves ${sets.map((s) => s.field).join(" and ")} empty`] : []),
-    ];
+    // Whose record it is after is refused with nobody to name, and never left empty.
+    const owner = ir.models.find((m) => m.name === action.on)?.ownedBy;
+    const refused = action.set.some((v) => "me" in v && v.field === owner);
+    const says = refused
+      ? [`ME() says whose record it is (${owner}), so the run is refused`]
+      : [
+          ...not.map(([field]) => `"${field}: not ME()" fits every record for it`),
+          ...(sets.length ? [`ME() leaves ${sets.map((s) => s.field).join(" and ")} empty`] : []),
+        ];
     if (says.length)
       ctx.warning(
         nodes.actionNames.find((a) => a.name === name)?.at ?? nodes.models,
