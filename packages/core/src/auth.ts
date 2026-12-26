@@ -1094,6 +1094,19 @@ function checkGrants(
       );
   }
   if (auth.signIn === "none") return;
+  // Only the users page gives a person, or a key, a role: without it nobody gets any but the
+  // default one and the admins'. (With closed sign-up its absence is an error of its own.)
+  const ungiven = auth.roles
+    .map((r) => r.name)
+    .filter((name) => name !== "admin" && name !== auth.defaultRole);
+  const [first] = ungiven;
+  if (first && auth.signIn.selfSignUp && !ir.pages.some((p) => p.pattern.kind === "users"))
+    ctx.warning(
+      roleNodes.get(first) ?? at,
+      "role-never-given",
+      `Nobody can be given the role${ungiven.length > 1 ? "s" : ""} ${ungiven.join(", ")}: new users get ${auth.defaultRole}, and no page changes a person's role.`,
+      "Add a users page, where an administrator gives roles: smithable op addUsersPage.",
+    );
   const closed = ir.pages.filter((p) => !auth.public.pages.includes(p.id));
   // A role for keys: with an api block, a role granted something on a model the API offers is
   // used through the API (docs/design/integrations.md §2) and needs no page.

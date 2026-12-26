@@ -205,6 +205,33 @@ public: { pages: [customer], read: [Customers], write: [Note] }
     ]);
   });
 
+  test("a role nobody can be given is told of: only the users page gives one", () => {
+    const with_ = (roles: string, rest = "", signIn = "providers: [email]") =>
+      `smithableAuth: 0.1\nsignIn: { ${signIn} }\ndefaultAccess: private\nroles: { admin: all, ${roles} }\n${rest}admins: [owner@studio.ax]\n`;
+    const two = "desk: { pages: all }, member: { pages: all }";
+    const found = load(SPEC, with_(two, "defaultRole: member\n")).auth.diagnostics;
+    expect(found.map((d) => [d.code, d.message])).toEqual([
+      [
+        "role-never-given",
+        "Nobody can be given the role desk: new users get member, and no page changes a person's role.",
+      ],
+    ]);
+    // Told by which role new users get, never by its name.
+    expect(
+      load(SPEC, with_(two, "defaultRole: desk\n")).auth.diagnostics.map((d) => d.message),
+    ).toEqual([
+      "Nobody can be given the role member: new users get desk, and no page changes a person's role.",
+    ]);
+    // Nothing to say: the default role alone, or a users page.
+    expect(codes(with_("member: { pages: all }"))).toEqual([]);
+    const team = `${SPEC}  team: { users: manage }\n`;
+    expect(load(team, with_(two, "defaultRole: member\n")).auth.diagnostics).toEqual([]);
+    // Closed sign-up says the page is missing once, as an error.
+    expect(
+      codes(with_(two, "defaultRole: member\n", "providers: [email], selfSignUp: false")),
+    ).toEqual(["error no-users-page"]);
+  });
+
   test("closed sign-up needs a users page, and a users page needs sign-in", () => {
     const team = `${SPEC}  team: { users: manage }\n`;
     const closed =

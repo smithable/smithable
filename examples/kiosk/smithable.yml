@@ -47,11 +47,12 @@ models:
       status: { type: draft | confirmed | cancelled, default: draft }
   CateringEnquiry:
     fields:
-      name: string!
-      email: email!
+      # The visitor's words stay as they wrote them; the date and the guests follow what is agreed.
+      name: { type: string!, locked: true }
+      email: { type: email!, locked: true }
       eventDate: date
       guests: { type: int, min: 1 }
-      message: text!
+      message: { type: text!, locked: true }
       status: { type: new | contacted | booked | closed, default: new, by: app }
       followUpOn: { type: date, default: TODAY(), by: app }
 
