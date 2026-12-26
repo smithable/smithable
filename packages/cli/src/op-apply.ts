@@ -77,7 +77,7 @@ import {
   samplesWithout,
 } from "./op-data.js";
 import { AUTH, CONTENT, editedPart, lastValidSpec, projectFiles, SPEC, UX } from "./op-files.js";
-import type { OpFlags } from "./op-flags.js";
+import { agentQuestion, type OpFlags } from "./op-flags.js";
 import { type FilesPlan, type PlanBuilder, planResult } from "./op-plan.js";
 import { beginOp, endOp, keepFailed, recoverCutOff, stillCutOff } from "./op-recovery.js";
 import { followInSamples } from "./op-samples.js";
@@ -430,7 +430,11 @@ export async function applyAndCheckpoint(
     if (!v.consequences.some((c) => c.says === says))
       v.consequences.push({ about: "custom-code", says, undo: "full" });
   }
-  const consequences = flags.confirmation ? v.consequences.map((entry) => ({ ...entry })) : [];
+  // Records opened to visitors ask as a loss does: said in the question, so not again under it.
+  const opens = v.consequences.filter((c) => c.asks).map((c) => c.says);
+  const consequences = flags.confirmation
+    ? v.consequences.filter((c) => !c.asks).map((entry) => ({ ...entry }))
+    : [];
   countConsequences(dir, before, result.effects, v.consequences);
 
   lap("apply and validate");
@@ -452,7 +456,7 @@ export async function applyAndCheckpoint(
   for (const says of taken) v.consequences.push({ about: "access", says, undo: "full" });
   const destroys = plan ? lost.length + asks.length > 0 : result.destructive;
   const elsewhere = requiredElsewhere(before, after, result.effects);
-  const destructive = destroys || taken.length > 0 || elsewhere.length > 0;
+  const destructive = destroys || taken.length > 0 || opens.length > 0 || elsewhere.length > 0;
   const reviewedRevision =
     flags.confirmation && (destructive || replacesFile || flags.confirmation.digest !== undefined)
       ? projectRevision(dir)
@@ -594,6 +598,7 @@ export async function applyAndCheckpoint(
             : "",
           media,
           ...taken,
+          ...opens,
           ...elsewhere,
         ]
           .filter(Boolean)
@@ -626,11 +631,14 @@ export async function applyAndCheckpoint(
             ]),
           ]),
         )
-        .digest("hex");
+        .digest("hex")
+        .slice(0, 12);
       if (!flags.yes || digest !== confirmation.digest) {
         confirmation.offer(digest, shown);
         if (flags.outcome) Object.assign(flags.outcome, { needsConfirm: true, summary: shown });
-        io.err(`${shown}\n`);
+        io.err(
+          flags.mcp ? agentQuestion(shown, digest, confirmation.digest, "apply it") : `${shown}\n`,
+        );
         return 1;
       }
     } else if (!flags.yes) {

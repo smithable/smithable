@@ -3,9 +3,9 @@ import { stripTypeScriptTypes } from "node:module";
 import { validateSpec } from "@smithable/core";
 import { afterEach, expect, test, vi } from "vitest";
 
-const state = globalThis as typeof globalThis & { smithableOutbox?: unknown };
+const state = globalThis as typeof globalThis & { appOutbox?: unknown };
 afterEach(() => {
-  delete state.smithableOutbox;
+  delete state.appOutbox;
   vi.useRealTimers();
 });
 
