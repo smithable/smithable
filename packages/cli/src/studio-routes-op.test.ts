@@ -67,8 +67,8 @@ async function op(data: Record<string, unknown>, headers: IncomingHttpHeaders = 
 
 test("the service's setup change is made, and undo passes over it", async () => {
   const start = git1("rev-parse", "HEAD");
-  const { answer } = await op({ ...ZONE, setup: true }, PROOF);
-  expect(answer, String(answer.output)).toMatchObject({ ok: true });
+  const { answer } = await op({ setup: ZONE }, PROOF);
+  expect(answer, String(answer.output)).toMatchObject({ ok: true, setup: true });
   expect(git1("rev-parse", "HEAD^")).toBe(start);
   expect(git1("show", "HEAD:smithable.yml")).toContain("Europe/Mariehamn");
   expect(git1("log", "-1", "--format=%B")).toMatch(/^Smithable-Setup: /m);
@@ -90,19 +90,28 @@ test("nobody else can ask for one: Studio's token itself is on a person's reques
     { [SETUP_TOKEN_HEADER]: TOKEN },
     { [SETUP_TOKEN_HEADER]: setupTokenFor("another") },
   ])
-    for (const setup of [true, false, null, "yes"])
+    for (const setup of [ZONE, {}, true, false, "yes"])
       expect((await op({ ...ZONE, setup }, headers)).status).toBe(403);
   // On a person's own machine there is no token, and so no service.
   releaseSecretsForTests();
-  expect((await op({ ...ZONE, setup: true }, PROOF)).status).toBe(403);
+  expect((await op({ setup: ZONE }, PROOF)).status).toBe(403);
   expect(git1("rev-parse", "HEAD")).toBe(start);
 });
 
 test("only what sets a project up may be asked for so", async () => {
   const start = git1("rev-parse", "HEAD");
   const field = { model: "Customer", field: "phone", type: "phone" };
-  expect((await op({ name: "addField", args: field, setup: true }, PROOF)).status).toBe(400);
+  expect((await op({ setup: { name: "addField", args: field } }, PROOF)).status).toBe(400);
   const batch = { operations: [{ op: "setApp", args: ZONE.args }] };
-  expect((await op({ name: "batch", args: batch, setup: true }, PROOF)).status).toBe(400);
+  expect((await op({ setup: { name: "batch", args: batch } }, PROOF)).status).toBe(400);
+  expect(git1("rev-parse", "HEAD")).toBe(start);
+});
+
+test("a Studio that does not know the word finds no change in the same request", async () => {
+  const start = git1("rev-parse", "HEAD");
+  // As such a one reads it: the name and the arguments beside `setup`, and there are none.
+  const { answer } = await op({});
+  expect(answer.ok).toBe(false);
+  expect(answer).not.toHaveProperty("setup");
   expect(git1("rev-parse", "HEAD")).toBe(start);
 });

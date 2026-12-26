@@ -180,9 +180,12 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
   if (req.method === "POST" && url.pathname === "/api/op") {
     // The look editor's Apply brings its envelope beside the arguments: the project it opened,
     // the source revision its draft was opened on and its request id (OpFlags).
+    const asks = await body();
+    const { setup } = asks;
+    // Named inside `setup` and nowhere else: a Studio too old to know the word finds no change to
+    // make, instead of making it as one of the owner's.
+    const { name, args } = (setup ?? asks) as { name?: unknown; args?: unknown };
     const {
-      name,
-      args,
       confirm,
       confirmationDigest,
       file,
@@ -191,8 +194,7 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
       requestId,
       pictureOffer,
       inkWashOffer,
-      setup,
-    } = await body();
+    } = asks;
     const notSetup =
       setup === undefined ? undefined : setupRefusal(name, req.headers, studioToken());
     if (notSetup) return json({ ok: false, output: notSetup.output }, notSetup.status);
@@ -346,7 +348,8 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
         }),
       ),
     );
-    if (unchanged) return json({ ...result, unchanged: true });
+    const forSetup = setup === undefined ? {} : { setup: true };
+    if (unchanged) return json({ ...result, unchanged: true, ...forSetup });
     // The change the edit made, for the Changes window to open at.
     const change =
       result.ok && name === "editSpec" ? git(dir, ["rev-parse", "HEAD"]).out : undefined;
@@ -366,6 +369,7 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
       ...(confirmation ? { confirmation } : {}),
       report,
       ...(change ? { change } : {}),
+      ...forSetup,
       ...themeChange,
       ...(diagnostics ? { diagnostics } : {}),
     });
