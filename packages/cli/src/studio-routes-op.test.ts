@@ -115,3 +115,16 @@ test("a Studio that does not know the word finds no change in the same request",
   expect(answer).not.toHaveProperty("setup");
   expect(git1("rev-parse", "HEAD")).toBe(start);
 });
+
+test("the administrator is set as the service asks for it, with nothing to confirm", async () => {
+  writeFileSync(
+    join(dir, "smithable.auth.yml"),
+    "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\nadmins: [first@example.com]\n",
+  );
+  git1("commit", "-qam", "sign-in");
+  const setup = { name: "setAdmins", args: { admins: ["owner@example.com"] } };
+  const { answer } = await op({ setup, confirm: true }, PROOF);
+  expect(answer, String(answer.output)).toMatchObject({ ok: true, setup: true });
+  expect(git1("show", "HEAD:smithable.auth.yml")).toContain("owner@example.com");
+  expect(git1("log", "-1", "--format=%B")).toMatch(/^Smithable-Setup: /m);
+});
