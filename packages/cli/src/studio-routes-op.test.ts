@@ -110,7 +110,9 @@ test("only what sets a project up may be asked for so", async () => {
 test("a Studio that does not know the word finds no change in the same request", async () => {
   const start = git1("rev-parse", "HEAD");
   // As such a one reads it: the name and the arguments beside `setup`, and there are none.
-  const { answer } = await op({});
+  const { answer, status } = await op({});
+  // What the service tells such a one by: an ordinary answer, no refusal.
+  expect(status).toBe(200);
   expect(answer.ok).toBe(false);
   expect(answer).not.toHaveProperty("setup");
   expect(git1("rev-parse", "HEAD")).toBe(start);
