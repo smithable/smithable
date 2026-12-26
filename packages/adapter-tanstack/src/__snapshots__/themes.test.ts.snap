@@ -55,6 +55,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --motion-slow: 180ms;
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
+  --picture-grow: 1.04;
   --landing-motion: none;
   --landing-finish: none;
   --hero-motion: none;
@@ -243,6 +244,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --motion-slow: 180ms;
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
+  --picture-grow: 1.04;
   --landing-motion: none;
   --landing-finish: none;
   --hero-motion: none;
@@ -429,6 +431,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --motion-slow: 180ms;
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
+  --picture-grow: 1.04;
   --landing-motion: none;
   --landing-finish: none;
   --hero-motion: none;
@@ -613,6 +616,7 @@ exports[`the style layer's new fields render, in the combinations where misses w
   --motion-slow: 180ms;
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
   --motion-distance: 6px;
+  --picture-grow: 1.04;
   --landing-motion: none;
   --landing-finish: none;
   --hero-motion: none;
