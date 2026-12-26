@@ -1,4 +1,5 @@
 // Making, undoing and redoing changes, and applying an old version, one after the other.
+import { signInsGoneText } from "@smithable/core";
 import { describeChange } from "@smithable/index";
 import { useRef } from "react";
 import {
@@ -213,6 +214,7 @@ export function useChanges({
       needsConfirm: false,
       undoPreview: undefined,
       summary: undefined,
+      signInsGone: undefined,
     }));
     if (result.needsConfirm && result.undoPreview) {
       setPending({
@@ -234,8 +236,8 @@ export function useChanges({
       text: !result.ok
         ? plainRefusal(result.output)
         : entry
-          ? `Undid: ${said(entry)}`
-          : (result.summary ?? "Undid the change."),
+          ? `Undid: ${said(entry)}${result.signInsGone ? "." : ""}${signInsGoneText(result.signInsGone)}`
+          : `${result.summary ?? "Undid the change."}${signInsGoneText(result.signInsGone)}`,
     });
   });
 
@@ -250,6 +252,7 @@ export function useChanges({
       const undid: string[] = [];
       let refused = "";
       let ok = true;
+      let gone = 0;
       for (const [at, id] of ids.entries()) {
         const entry = project?.trace.find((t) => t.id === id);
         // The confirmation is for the change that asked (the first left), not the ones after it.
@@ -261,6 +264,7 @@ export function useChanges({
             needsConfirm: false,
             undoPreview: undefined,
             summary: undefined,
+            signInsGone: undefined,
           }));
         if (result.needsConfirm) {
           setPending({
@@ -280,12 +284,19 @@ export function useChanges({
           break;
         }
         undid.push(entry ? said(entry) : "the change");
+        gone += result.signInsGone ?? 0;
       }
       if (ok) setPending(undefined);
       await catchUp();
       setBusy(false);
-      const done = undid.length ? `Undid: ${undid.join("; ")}` : "";
-      if (refused) setMessage({ ok, text: done ? `${done}. Not undone: ${refused}` : refused });
+      const done = undid.length
+        ? `Undid: ${undid.join("; ")}${gone ? "." : ""}${signInsGoneText(gone)}`
+        : "";
+      if (refused)
+        setMessage({
+          ok,
+          text: done ? `${done}${gone ? "" : "."} Not undone: ${refused}` : refused,
+        });
       else if (ok && done) setMessage({ ok, text: done });
     },
   );
