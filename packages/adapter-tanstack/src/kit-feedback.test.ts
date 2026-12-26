@@ -411,9 +411,9 @@ test("sign-in announces the existing server message once when submission fails",
 
 test("the gallery hover follows the motion preference and the down cue stays still", () => {
   const landing = TEMPLATES["src/kit/Landing.tsx"];
-  expect(landing).toContain("motion-safe:hover:scale-105");
+  expect(landing).toContain("motion-safe:hover:scale-(--picture-grow)");
   expect(landing).not.toContain(
-    '"aspect-[3/2] w-full object-cover transition-transform hover:scale-105',
+    '"aspect-[3/2] w-full object-cover transition-transform hover:scale-',
   );
   expect(landing).not.toContain("animate-bounce");
 });

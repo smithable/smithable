@@ -280,6 +280,7 @@ test("every operation a control writes through is one core lists for its key", (
     ["smithable.ux.yml", ["pages", "orders", "table", "totals"], ["total"]],
     ["smithable.ux.yml", ["pages", "orders", "table", "view"], "cards"],
     ["smithable.ux.yml", ["pages", "orders", "table", "sort"], "-total"],
+    ["smithable.ux.yml", ["pages", "orders", "table", "text"], "notes"],
     ["smithable.ux.yml", ["pages", "orders", "table", "actions"], "menu"],
     ["smithable.ux.yml", ["pages", "orders", "filters", "shown"], ["status"]],
     ["smithable.ux.yml", ["pages", "orders", "filters", "look"], "chips"],
@@ -302,6 +303,14 @@ test("every operation a control writes through is one core lists for its key", (
       `${file}:${path.join(".")}`,
     ).toContain(op);
   }
+});
+
+test("a card's text is a field, whatever its name, false for none, or left to the rule (T5736)", () => {
+  const set = (value: unknown) =>
+    operationFor("smithable.ux.yml", ["pages", "orders", "table", "text"], value);
+  expect(set("none")).toEqual(["setCardText", { page: "orders", field: "none" }]);
+  expect(set(false)).toEqual(["setCardText", { page: "orders", noText: true }]);
+  expect(set(undefined)).toEqual(["setCardText", { page: "orders" }]);
 });
 
 test("the Data keys go through their operations, a group's key written with the rest of it", () => {

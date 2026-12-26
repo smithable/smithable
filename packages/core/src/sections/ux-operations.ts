@@ -46,6 +46,7 @@ import {
 } from "./ux-operations/landing.js";
 import {
   setBelow,
+  setCardText,
   setColumns,
   setRowActions,
   setSort,
@@ -122,4 +123,5 @@ export const uxOperations: AnyOperation[] = [
   setCalendarFilters,
   setTableMark,
   setRowActions,
+  setCardText,
 ];
