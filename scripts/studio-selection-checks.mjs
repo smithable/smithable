@@ -287,7 +287,7 @@ export async function checkStudioSelection(browser, base, shot) {
       let element = await markSelecting(target, root, unless);
       for (let tries = 1; element; tries++) {
         const failed = await clickBelowHeader(element, options, unless);
-        if (tries === 5 || !neverSent(failed)) return { failed };
+        if (tries === 5 || !neverSent(failed)) return { element, failed };
         element = await markSelecting(target, SELECTING, unless);
       }
     };
@@ -309,13 +309,22 @@ export async function checkStudioSelection(browser, base, shot) {
       // The click is bound to the element of the document it marks: after a reload in between, the
       // element is gone, and the page then marked and clicked is the new one (T1778).
       // A click that failed is named when nothing opens.
-      const { failed } = await clickSelecting(target, options);
+      let { element, failed } = await clickSelecting(target, options);
       const shown = () =>
         opened.waitFor({ timeout: 5000 }).then(
           () => true,
           () => false,
         );
       if (await shown()) return;
+      // Drawn again as it was clicked, in a page that stays (T5771): pressed on the old element and let
+      // go on the new, the click is their parent's, or the choice went with the old one. The part as
+      // it is now is clicked. A page that went away answers nothing here: it is looked at below.
+      for (let tries = 1; tries <= 3; tries++) {
+        const redrawn = await element.evaluate((node) => !node.isConnected).catch(() => false);
+        if (!redrawn) break;
+        ({ element, failed } = await clickSelecting(target, options));
+        if (await shown()) return;
+      }
       const fresh = frame.locator(UNCLICKED);
       // Whichever comes first: the form, late, or a new page to click again on.
       const next = await Promise.any([
