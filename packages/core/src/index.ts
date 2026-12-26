@@ -373,6 +373,7 @@ export {
   type PersonIR,
   validatePeople,
 } from "./people.js";
+export { type PersonalField, publicPersonal } from "./personal.js";
 export type {
   Patch,
   PluginApi,
