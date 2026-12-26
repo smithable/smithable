@@ -665,7 +665,7 @@
             "type": "object",
             "description": "A landing page's sections' looks, by section name: a hero's layout, a feature list's columns.",
             "additionalProperties": {
-              "oneOf": [
+              "anyOf": [
                 {
                   "type": "object",
                   "additionalProperties": false,

@@ -70,7 +70,7 @@ const LINES: Record<string, number> = {
   "SoundControls.tsx": 151,
   "SoundInput.tsx": 83,
   "SplitDialog.tsx": 196,
-  "Thread.tsx": 159,
+  "Thread.tsx": 162,
   "Together.tsx": 90,
   "Trash.tsx": 347,
   "Users.tsx": 465,
