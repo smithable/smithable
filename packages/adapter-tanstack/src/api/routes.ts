@@ -129,7 +129,9 @@ ${
 }            const { results, undo } = await importItems(viewer, ${JSON.stringify(model.name)}, body, (item) => ${n.data}.create(viewer, ${camelName}FromApi(item) as never));
             return { results, ...(undo !== undefined ? { undo: \`/api/v1/${path}/imports/\${undo}\` } : {}) };
           }
-          return ${camelName}ToApi(await ${n.data}.create(viewer, ${camelName}FromApi(body) as never));
+          const made = await ${n.data}.create(viewer, ${camelName}FromApi(body) as never);
+          // Read again, with what is worked out; one the caller may not read, as it was saved.
+          return ${camelName}ToApi((await ${n.data}.get(viewer, made.id)) ?? made);
         }, 201),
     },
   },
@@ -227,7 +229,9 @@ export const Route = createFileRoute("/api/v1/${path}/$id")({
           // Only what differs from the record is written; nothing that differs is no change.
           const changes = ${camelName}FromApi(body, row);
           if (!Object.keys(changes).length) return ${camelName}ToApi(row);
-          return ${camelName}ToApi(await ${n.data}.update(viewer, row.id, changes as never));
+          const changed = await ${n.data}.update(viewer, row.id, changes as never);
+          // Read again, with what is worked out; one the caller may no longer read, as it was saved.
+          return ${camelName}ToApi((await ${n.data}.get(viewer, row.id)) ?? changed);
         }),
       DELETE: ({ request, params }) =>
         apiCall(request, async (viewer) => {${
@@ -447,7 +451,7 @@ ${onRows
       files[`src/routes/api/v1/${path}/$id.actions.$action.ts`] =
         `${HEADER}// The standard actions offered on a ${inert(n.label.toLowerCase())}, for programs with a key.
 import { createFileRoute } from "@tanstack/react-router";
-import { ${camelName}ToApi } from "#/generated/api.server";${own.some((a) => a.copy || a.merge || a.split) ? `\nimport { ${n.data} } from "#/generated/${kebab(model.name)}.server";` : ""}
+import { ${camelName}ToApi } from "#/generated/api.server";${`\nimport { ${n.data} } from "#/generated/${kebab(model.name)}.server";`}
 ${own.map((a) => `import { ${actionNames(a).run} } from "#/generated/actions/${kebab(a.name)}.server";${!a.merge && !a.split && askedFields(a).length ? `\nimport { ${actionNames(a).asks} } from "#/generated/actions/${kebab(a.name)}";` : ""}`).join("\n")}
 import { apiCall, NotFound } from "#/kit/api.server";${own.some((a) => a.merge || a.split) ? '\nimport { BadInput } from "#/kit/refusal";' : ""}
 
@@ -478,8 +482,14 @@ ${own
             }`;
     const ran = `await ${actionNames(a).run}(viewer, id${askedFields(a).length ? `, ${actionNames(a).asks}.parse(body)` : ""})`;
     // A copy gives the new record's id: the answer is that record.
-    return `            case ${JSON.stringify(a.name)}:
-              return ${a.copy ? `((row) => (row ? ${camelName}ToApi(row) : { done: true, readable: false }))((await ${n.data}.get(viewer, ${ran})) as Record<string, any> | undefined)` : `${camelName}ToApi(${ran})`};`;
+    if (a.copy)
+      return `            case ${JSON.stringify(a.name)}:
+              return ((row) => (row ? ${camelName}ToApi(row) : { done: true, readable: false }))((await ${n.data}.get(viewer, ${ran})) as Record<string, any> | undefined);`;
+    // Any other gives the record as it is now, read again as a change's answer is.
+    return `            case ${JSON.stringify(a.name)}: {
+              const changed = ${ran};
+              return ${camelName}ToApi((await ${n.data}.get(viewer, id)) ?? changed);
+            }`;
   })
   .join("\n")}
             default:

@@ -224,7 +224,7 @@ function toolsModule(
     // A copy gives the new record's id: the answer is that record.
     return `    case ${JSON.stringify(action.name)}: {
       const row = await found(KINDS.${model.name}, viewer, args.id, "change");
-      return ${action.copy ? `((row) => (row ? ${c}ToApi(row) : { done: true, readable: false }))((await KINDS.${model.name}.data.get(keyed(viewer), ${ran})) as Record<string, any> | undefined)` : `${c}ToApi(${ran})`};
+      return ${action.copy ? `((row) => (row ? ${c}ToApi(row) : { done: true, readable: false }))((await KINDS.${model.name}.data.get(keyed(viewer), ${ran})) as Record<string, any> | undefined)` : `answered(KINDS.${model.name}, viewer, ${ran})`};
     }`;
   });
   // A custom action on rows: on the ids given, with what else it asks for.
@@ -435,6 +435,11 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
+/** A record just saved, read again with what is worked out; one the caller may not read, as it was saved. */
+async function answered(kind: Kind, viewer: Viewer | null, saved: object): Promise<Record<string, unknown>> {
+  return kind.toApi((await kind.data.get(viewer, (saved as { id: number }).id)) ?? saved);
+}
+
 /** Calls one tool as the key's role, or as a visitor without a key. */
 export async function callTool(viewer: Viewer | null, name: string, args: Record<string, unknown>): Promise<unknown> {
   switch (name) {
@@ -520,7 +525,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
           ? `\n      // Paid to be made (payments.md §4.7): only on its own page, where it is paid.\n      if (${JSON.stringify(ir.models.filter((m) => m.heldByPayment).map((m) => m.name))}.includes(String(args.kind))) throw new BadInput(\`A \${kind.label} is paid for when it is made, so it is made on its own page.\`);`
           : ""
       }
-      return kind.toApi(await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
+      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
     }
     case "change": {
       const kind = kindOf(args);
@@ -528,7 +533,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // Nothing that differs from the record is no change: the record as it is.
       const changes = kind.fromApi(args.values ?? {}, row as Record<string, unknown>) as Record<string, unknown>;
       if (!Object.keys(changes).length) return kind.toApi(row);
-      return kind.toApi(await kind.data.update(viewer, row.id, changes as never));
+      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never));
     }
     case "delete": {
       const kind = kindOf(args);

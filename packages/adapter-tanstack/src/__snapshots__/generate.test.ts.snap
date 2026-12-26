@@ -6084,6 +6084,11 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
+/** A record just saved, read again with what is worked out; one the caller may not read, as it was saved. */
+async function answered(kind: Kind, viewer: Viewer | null, saved: object): Promise<Record<string, unknown>> {
+  return kind.toApi((await kind.data.get(viewer, (saved as { id: number }).id)) ?? saved);
+}
+
 /** Calls one tool as the key's role, or as a visitor without a key. */
 export async function callTool(viewer: Viewer | null, name: string, args: Record<string, unknown>): Promise<unknown> {
   switch (name) {
@@ -6151,7 +6156,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
     }
     case "add": {
       const kind = kindOf(args);
-      return kind.toApi(await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
+      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
     }
     case "change": {
       const kind = kindOf(args);
@@ -6159,7 +6164,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // Nothing that differs from the record is no change: the record as it is.
       const changes = kind.fromApi(args.values ?? {}, row as Record<string, unknown>) as Record<string, unknown>;
       if (!Object.keys(changes).length) return kind.toApi(row);
-      return kind.toApi(await kind.data.update(viewer, row.id, changes as never));
+      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never));
     }
     case "delete": {
       const kind = kindOf(args);
@@ -6174,11 +6179,11 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       switch (args.action) {
     case "complete": {
       const row = await found(KINDS.Task, viewer, args.id, "change");
-      return taskToApi(await runComplete(keyed(viewer), row.id));
+      return answered(KINDS.Task, viewer, await runComplete(keyed(viewer), row.id));
     }
     case "reopen": {
       const row = await found(KINDS.Task, viewer, args.id, "change");
-      return taskToApi(await runReopen(keyed(viewer), row.id));
+      return answered(KINDS.Task, viewer, await runReopen(keyed(viewer), row.id));
     }
         default:
           throw new NotFound(\`There is no action "\${String(args.action)}".\`);
@@ -7973,6 +7978,11 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
+/** A record just saved, read again with what is worked out; one the caller may not read, as it was saved. */
+async function answered(kind: Kind, viewer: Viewer | null, saved: object): Promise<Record<string, unknown>> {
+  return kind.toApi((await kind.data.get(viewer, (saved as { id: number }).id)) ?? saved);
+}
+
 /** Calls one tool as the key's role, or as a visitor without a key. */
 export async function callTool(viewer: Viewer | null, name: string, args: Record<string, unknown>): Promise<unknown> {
   switch (name) {
@@ -8040,7 +8050,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
     }
     case "add": {
       const kind = kindOf(args);
-      return kind.toApi(await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
+      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
     }
     case "change": {
       const kind = kindOf(args);
@@ -8048,7 +8058,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // Nothing that differs from the record is no change: the record as it is.
       const changes = kind.fromApi(args.values ?? {}, row as Record<string, unknown>) as Record<string, unknown>;
       if (!Object.keys(changes).length) return kind.toApi(row);
-      return kind.toApi(await kind.data.update(viewer, row.id, changes as never));
+      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never));
     }
     case "delete": {
       const kind = kindOf(args);
@@ -8067,11 +8077,11 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       switch (args.action) {
     case "complete": {
       const row = await found(KINDS.Task, viewer, args.id, "change");
-      return taskToApi(await runComplete(keyed(viewer), row.id));
+      return answered(KINDS.Task, viewer, await runComplete(keyed(viewer), row.id));
     }
     case "reopen": {
       const row = await found(KINDS.Task, viewer, args.id, "change");
-      return taskToApi(await runReopen(keyed(viewer), row.id));
+      return answered(KINDS.Task, viewer, await runReopen(keyed(viewer), row.id));
     }
         default:
           throw new NotFound(\`There is no action "\${String(args.action)}".\`);
@@ -13490,7 +13500,9 @@ export const Route = createFileRoute("/api/v1/notes/$id")({
           // Only what differs from the record is written; nothing that differs is no change.
           const changes = noteFromApi(body, row);
           if (!Object.keys(changes).length) return noteToApi(row);
-          return noteToApi(await noteData.update(viewer, row.id, changes as never));
+          const changed = await noteData.update(viewer, row.id, changes as never);
+          // Read again, with what is worked out; one the caller may no longer read, as it was saved.
+          return noteToApi((await noteData.get(viewer, row.id)) ?? changed);
         }),
       DELETE: ({ request, params }) =>
         apiCall(request, async (viewer) => {
@@ -13575,7 +13587,9 @@ export const Route = createFileRoute("/api/v1/notes/")({
             const { results, undo } = await importItems(viewer, "Note", body, (item) => noteData.create(viewer, noteFromApi(item) as never));
             return { results, ...(undo !== undefined ? { undo: \`/api/v1/notes/imports/\${undo}\` } : {}) };
           }
-          return noteToApi(await noteData.create(viewer, noteFromApi(body) as never));
+          const made = await noteData.create(viewer, noteFromApi(body) as never);
+          // Read again, with what is worked out; one the caller may not read, as it was saved.
+          return noteToApi((await noteData.get(viewer, made.id)) ?? made);
         }, 201),
     },
   },
@@ -13674,7 +13688,9 @@ export const Route = createFileRoute("/api/v1/projects/$id")({
           // Only what differs from the record is written; nothing that differs is no change.
           const changes = projectFromApi(body, row);
           if (!Object.keys(changes).length) return projectToApi(row);
-          return projectToApi(await projectData.update(viewer, row.id, changes as never));
+          const changed = await projectData.update(viewer, row.id, changes as never);
+          // Read again, with what is worked out; one the caller may no longer read, as it was saved.
+          return projectToApi((await projectData.get(viewer, row.id)) ?? changed);
         }),
       DELETE: ({ request, params }) =>
         apiCall(request, async (viewer) => {
@@ -13759,7 +13775,9 @@ export const Route = createFileRoute("/api/v1/projects/")({
             const { results, undo } = await importItems(viewer, "Project", body, (item) => projectData.create(viewer, projectFromApi(item) as never));
             return { results, ...(undo !== undefined ? { undo: \`/api/v1/projects/imports/\${undo}\` } : {}) };
           }
-          return projectToApi(await projectData.create(viewer, projectFromApi(body) as never));
+          const made = await projectData.create(viewer, projectFromApi(body) as never);
+          // Read again, with what is worked out; one the caller may not read, as it was saved.
+          return projectToApi((await projectData.get(viewer, made.id)) ?? made);
         }, 201),
     },
   },
@@ -13813,6 +13831,7 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sr
 // The standard actions offered on a task, for programs with a key.
 import { createFileRoute } from "@tanstack/react-router";
 import { taskToApi } from "#/generated/api.server";
+import { taskData } from "#/generated/task.server";
 import { runComplete } from "#/generated/actions/complete.server";
 import { runReopen } from "#/generated/actions/reopen.server";
 import { apiCall, NotFound } from "#/kit/api.server";
@@ -13824,10 +13843,14 @@ export const Route = createFileRoute("/api/v1/tasks/$id/actions/$action")({
         apiCall(request, async (viewer) => {
           const id = Number(params.id);
           switch (params.action) {
-            case "complete":
-              return taskToApi(await runComplete(viewer, id));
-            case "reopen":
-              return taskToApi(await runReopen(viewer, id));
+            case "complete": {
+              const changed = await runComplete(viewer, id);
+              return taskToApi((await taskData.get(viewer, id)) ?? changed);
+            }
+            case "reopen": {
+              const changed = await runReopen(viewer, id);
+              return taskToApi((await taskData.get(viewer, id)) ?? changed);
+            }
             default:
               throw new NotFound(\`There is no action "\${params.action}" here.\`);
           }
@@ -13862,7 +13885,9 @@ export const Route = createFileRoute("/api/v1/tasks/$id")({
           // Only what differs from the record is written; nothing that differs is no change.
           const changes = taskFromApi(body, row);
           if (!Object.keys(changes).length) return taskToApi(row);
-          return taskToApi(await taskData.update(viewer, row.id, changes as never));
+          const changed = await taskData.update(viewer, row.id, changes as never);
+          // Read again, with what is worked out; one the caller may no longer read, as it was saved.
+          return taskToApi((await taskData.get(viewer, row.id)) ?? changed);
         }),
       DELETE: ({ request, params }) =>
         apiCall(request, async (viewer) => {
@@ -13947,7 +13972,9 @@ export const Route = createFileRoute("/api/v1/tasks/")({
             const { results, undo } = await importItems(viewer, "Task", body, (item) => taskData.create(viewer, taskFromApi(item) as never));
             return { results, ...(undo !== undefined ? { undo: \`/api/v1/tasks/imports/\${undo}\` } : {}) };
           }
-          return taskToApi(await taskData.create(viewer, taskFromApi(body) as never));
+          const made = await taskData.create(viewer, taskFromApi(body) as never);
+          // Read again, with what is worked out; one the caller may not read, as it was saved.
+          return taskToApi((await taskData.get(viewer, made.id)) ?? made);
         }, 201),
     },
   },
@@ -15142,14 +15169,14 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/activity.server.ts": "1820e92a generated",
   "src/generated/api.server.ts": "967a7056 generated",
   "src/generated/app.ts": "547ab03a generated",
-  "src/generated/ask.server.ts": "e4ba4dcb generated",
+  "src/generated/ask.server.ts": "fad7426b generated",
   "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "4ab97120 generated",
   "src/generated/hooks.ts": "304d6935 generated",
   "src/generated/icons.png.ts": "9e5d0269 generated",
   "src/generated/keys.server.ts": "b247de5f generated",
   "src/generated/keys.test.ts": "04ba9e38 generated",
-  "src/generated/mcp.server.ts": "ab3f2169 generated",
+  "src/generated/mcp.server.ts": "395b0a51 generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/note.import.server.ts": "5540e4c1 generated",
   "src/generated/note.import.ts": "3e2b3aba generated",
@@ -15296,19 +15323,19 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/admin/tasks/new.tsx": "a2df70d4 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/v1/notes/$id.$field.ts": "78047370 generated",
-  "src/routes/api/v1/notes/$id.ts": "8d8c3986 generated",
+  "src/routes/api/v1/notes/$id.ts": "1c161cf5 generated",
   "src/routes/api/v1/notes/imports.$id.ts": "ce608828 generated",
-  "src/routes/api/v1/notes/index.ts": "6b48f6f2 generated",
+  "src/routes/api/v1/notes/index.ts": "084b6d51 generated",
   "src/routes/api/v1/notes[.]csv.ts": "32e98f13 generated",
   "src/routes/api/v1/openapi[.]json.ts": "ed462bec generated",
-  "src/routes/api/v1/projects/$id.ts": "8d2154b5 generated",
+  "src/routes/api/v1/projects/$id.ts": "c03665ad generated",
   "src/routes/api/v1/projects/imports.$id.ts": "537b11a5 generated",
-  "src/routes/api/v1/projects/index.ts": "043d4826 generated",
+  "src/routes/api/v1/projects/index.ts": "97166f28 generated",
   "src/routes/api/v1/projects[.]csv.ts": "fde01f42 generated",
-  "src/routes/api/v1/tasks/$id.actions.$action.ts": "3afab909 generated",
-  "src/routes/api/v1/tasks/$id.ts": "fa58523b generated",
+  "src/routes/api/v1/tasks/$id.actions.$action.ts": "c7e617c8 generated",
+  "src/routes/api/v1/tasks/$id.ts": "165eb373 generated",
   "src/routes/api/v1/tasks/imports.$id.ts": "0a104a2f generated",
-  "src/routes/api/v1/tasks/index.ts": "da35c448 generated",
+  "src/routes/api/v1/tasks/index.ts": "5a40c09a generated",
   "src/routes/api/v1/tasks[.]csv.ts": "bdf4b7bc generated",
   "src/routes/api/v1/users.ts": "0798ee24 generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
@@ -26571,7 +26598,7 @@ export function instructorFromApi(body: unknown, current?: Record<string, unknow
   );
 }
 
-/** A session as the API gives it. */
+/** A session as the API gives it; what is not worked out on the row is left out, never given as empty. */
 export function sessionToApi(row: Record<string, any>) {
   return {
     id: row.id as number,
@@ -26579,7 +26606,7 @@ export function sessionToApi(row: Record<string, any>) {
     instructor: row.instructorId ?? null,
     startsAt: momentOut(row.startsAt),
     capacity: row.capacity ?? null,
-    placesLeft: row.placesLeft ?? null,
+    placesLeft: row.placesLeft === undefined ? undefined : row.placesLeft ?? null,
     createdAt: momentOut(row.createdAt),
     updatedAt: momentOut(row.updatedAt),
   };
@@ -27348,6 +27375,11 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
+/** A record just saved, read again with what is worked out; one the caller may not read, as it was saved. */
+async function answered(kind: Kind, viewer: Viewer | null, saved: object): Promise<Record<string, unknown>> {
+  return kind.toApi((await kind.data.get(viewer, (saved as { id: number }).id)) ?? saved);
+}
+
 /** Calls one tool as the key's role, or as a visitor without a key. */
 export async function callTool(viewer: Viewer | null, name: string, args: Record<string, unknown>): Promise<unknown> {
   switch (name) {
@@ -27415,7 +27447,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
     }
     case "add": {
       const kind = kindOf(args);
-      return kind.toApi(await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
+      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
     }
     case "change": {
       const kind = kindOf(args);
@@ -27423,7 +27455,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // Nothing that differs from the record is no change: the record as it is.
       const changes = kind.fromApi(args.values ?? {}, row as Record<string, unknown>) as Record<string, unknown>;
       if (!Object.keys(changes).length) return kind.toApi(row);
-      return kind.toApi(await kind.data.update(viewer, row.id, changes as never));
+      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never));
     }
     case "delete": {
       const kind = kindOf(args);
@@ -27438,7 +27470,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       switch (args.action) {
     case "publish": {
       const row = await found(KINDS.Post, viewer, args.id, "change");
-      return postToApi(await runPublish(keyed(viewer), row.id));
+      return answered(KINDS.Post, viewer, await runPublish(keyed(viewer), row.id));
     }
         default:
           throw new NotFound(\`There is no action "\${String(args.action)}".\`);
@@ -41548,7 +41580,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/actions/publish.ts": "21bb5fc0 generated",
   "src/generated/activity.server.ts": "953789a3 generated",
   "src/generated/app.ts": "7320a04b generated",
-  "src/generated/ask.server.ts": "4aa19127 generated",
+  "src/generated/ask.server.ts": "ebe47c04 generated",
   "src/generated/booking.import.server.ts": "470b652d generated",
   "src/generated/booking.import.ts": "14147db7 generated",
   "src/generated/booking.name.ts": "aba5786c generated",
@@ -59576,7 +59608,7 @@ export function customerFromApi(body: unknown, current?: Record<string, unknown>
   );
 }
 
-/** A order as the API gives it. */
+/** A order as the API gives it; what is not worked out on the row is left out, never given as empty. */
 export function orderToApi(row: Record<string, any>) {
   return {
     id: row.id as number,
@@ -59585,7 +59617,7 @@ export function orderToApi(row: Record<string, any>) {
     status: row.status ?? null,
     total: row.total == null ? null : (Number(row.total) / 100).toFixed(2),
     shippingMethod: row.shippingMethod ?? null,
-    shippingCost: row.shippingCost == null ? null : (Number(row.shippingCost) / 100).toFixed(2),
+    shippingCost: row.shippingCost === undefined ? undefined : row.shippingCost == null ? null : (Number(row.shippingCost) / 100).toFixed(2),
     placedAt: momentOut(row.placedAt),
     createdAt: momentOut(row.createdAt),
     updatedAt: momentOut(row.updatedAt),
@@ -60075,6 +60107,11 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
+/** A record just saved, read again with what is worked out; one the caller may not read, as it was saved. */
+async function answered(kind: Kind, viewer: Viewer | null, saved: object): Promise<Record<string, unknown>> {
+  return kind.toApi((await kind.data.get(viewer, (saved as { id: number }).id)) ?? saved);
+}
+
 /** Calls one tool as the key's role, or as a visitor without a key. */
 export async function callTool(viewer: Viewer | null, name: string, args: Record<string, unknown>): Promise<unknown> {
   switch (name) {
@@ -60152,7 +60189,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
     }
     case "add": {
       const kind = kindOf(args);
-      return kind.toApi(await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
+      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
     }
     case "change": {
       const kind = kindOf(args);
@@ -60160,7 +60197,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // Nothing that differs from the record is no change: the record as it is.
       const changes = kind.fromApi(args.values ?? {}, row as Record<string, unknown>) as Record<string, unknown>;
       if (!Object.keys(changes).length) return kind.toApi(row);
-      return kind.toApi(await kind.data.update(viewer, row.id, changes as never));
+      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never));
     }
     case "delete": {
       const kind = kindOf(args);
@@ -69288,7 +69325,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/actions/schedule-follow-ups.ts": "3190ea81 generated",
   "src/generated/activity.server.ts": "65621299 generated",
   "src/generated/app.ts": "4f89cb6c generated",
-  "src/generated/ask.server.ts": "cce708fa generated",
+  "src/generated/ask.server.ts": "61e1810a generated",
   "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/customer.import.server.ts": "205e9c05 generated",
   "src/generated/customer.import.ts": "14b32ff6 generated",
@@ -71754,28 +71791,12 @@ const amount = (v: unknown, field: string) => {
   if (Number.isFinite(n)) return n;
   throw new BadInput(\`"\${field}" must be an amount, like "12.50".\`);
 };
-/**
- * An ISO date and time, on a day the calendar has (JavaScript would roll 30 February over); one
- * without an offset is a wall time in UTC, seconds kept.
- */
-const moment = (v: unknown, field: string) => {
-  const parts =
-    typeof v === "string"
-      ? /^(\\d{4}-\\d{2}-\\d{2})T(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(Z|[+-]\\d{2}:\\d{2})?$/.exec(v)
-      : null;
-  const at = parts ? Date.parse(parts[2] ? parts[0] : \`\${parts[0]}Z\`) : Number.NaN;
-  const day = parts ? Date.parse(\`\${parts[1]}T00:00:00Z\`) : Number.NaN;
-  const d =
-    !parts || !Number.isFinite(at) || !Number.isFinite(day) || new Date(day).toISOString().slice(0, 10) !== parts[1]
-      ? undefined
-      : new Date(at);
-  if (d && !Number.isNaN(d.getTime())) return d;
-  throw new BadInput(\`"\${field}" must be a date and time, like "2026-10-04T09:30:00Z".\`);
-};
 
-/** The body as an object of known fields, or a refusal naming the first unknown one. */
-function fieldsOf(body: unknown, known: readonly string[]): Record<string, unknown> {
+/** The body as an object of known fields, or a refusal naming the first unknown one, or one the app fills. */
+function fieldsOf(body: unknown, known: readonly string[], byApp: readonly string[] = []): Record<string, unknown> {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new BadInput("The body must be a JSON object.");
+  const filled = Object.keys(body).find((k) => byApp.includes(k));
+  if (filled) throw new BadInput(\`"\${filled}" is set by the app, so it cannot be given. Fields: \${known.join(", ")}.\`);
   const unknown = Object.keys(body).find((k) => !known.includes(k));
   if (unknown) throw new BadInput(\`There is no field "\${unknown}" to set. Fields: \${known.join(", ")}.\`);
   return body as Record<string, unknown>;
@@ -71888,7 +71909,7 @@ export function clientFromApi(body: unknown, current?: Record<string, unknown>) 
   );
 }
 
-/** A invoice as the API gives it. */
+/** A invoice as the API gives it; what is not worked out on the row is left out, never given as empty. */
 export function invoiceToApi(row: Record<string, any>) {
   return {
     id: row.id as number,
@@ -71900,10 +71921,10 @@ export function invoiceToApi(row: Record<string, any>) {
     status: row.status ?? null,
     sentAt: row.sentAt instanceof Date ? row.sentAt.toISOString() : (row.sentAt ?? null),
     vatNote: row.vatNote ?? null,
-    total: row.total == null ? null : (Number(row.total) / 100).toFixed(2),
-    netTotal: row.netTotal == null ? null : (Number(row.netTotal) / 100).toFixed(2),
-    daysOverdue: row.daysOverdue ?? null,
-    vatTotal: row.vatTotal == null ? null : (Number(row.vatTotal) / 100).toFixed(2),
+    total: row.total === undefined ? undefined : row.total == null ? null : (Number(row.total) / 100).toFixed(2),
+    netTotal: row.netTotal === undefined ? undefined : row.netTotal == null ? null : (Number(row.netTotal) / 100).toFixed(2),
+    daysOverdue: row.daysOverdue === undefined ? undefined : row.daysOverdue ?? null,
+    vatTotal: row.vatTotal === undefined ? undefined : row.vatTotal == null ? null : (Number(row.vatTotal) / 100).toFixed(2),
     createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : row.createdAt,
     updatedAt: row.updatedAt instanceof Date ? row.updatedAt.toISOString() : row.updatedAt,
   };
@@ -71911,16 +71932,7 @@ export function invoiceToApi(row: Record<string, any>) {
 
 /** A invoice's values from a body: all of them, or a change to \`current\`. */
 export function invoiceFromApi(body: unknown, current?: Record<string, unknown>) {
-  const given = fieldsOf(body, [
-  "number",
-  "client",
-  "issuedOn",
-  "dueOn",
-  "deliveryDate",
-  "status",
-  "sentAt",
-  "vatNote",
-]);
+  const given = fieldsOf(body, ["number", "client", "issuedOn", "dueOn", "deliveryDate", "vatNote"], ["status", "sentAt"]);
   const values: Record<string, unknown> = { ...current };
   for (const [key, v] of Object.entries(given))
     switch (key) {
@@ -71939,12 +71951,6 @@ export function invoiceFromApi(body: unknown, current?: Record<string, unknown>)
       case "deliveryDate":
         values.deliveryDate = v;
         break;
-      case "status":
-        values.status = v;
-        break;
-      case "sentAt":
-        values.sentAt = v === null ? null : moment(v, "sentAt");
-        break;
       case "vatNote":
         values.vatNote = v;
         break;
@@ -71958,7 +71964,7 @@ export function invoiceFromApi(body: unknown, current?: Record<string, unknown>)
   );
 }
 
-/** A invoice line as the API gives it. */
+/** A invoice line as the API gives it; what is not worked out on the row is left out, never given as empty. */
 export function invoiceLineToApi(row: Record<string, any>) {
   return {
     id: row.id as number,
@@ -71966,9 +71972,9 @@ export function invoiceLineToApi(row: Record<string, any>) {
     description: row.description ?? null,
     quantity: row.quantity ?? null,
     unitPrice: row.unitPrice == null ? null : (Number(row.unitPrice) / 100).toFixed(2),
-    amount: row.amount == null ? null : (Number(row.amount) / 100).toFixed(2),
+    amount: row.amount === undefined ? undefined : row.amount == null ? null : (Number(row.amount) / 100).toFixed(2),
     vatRate: row.vatRate ?? null,
-    vatAmount: row.vatAmount == null ? null : (Number(row.vatAmount) / 100).toFixed(2),
+    vatAmount: row.vatAmount === undefined ? undefined : row.vatAmount == null ? null : (Number(row.vatAmount) / 100).toFixed(2),
     createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : row.createdAt,
     updatedAt: row.updatedAt instanceof Date ? row.updatedAt.toISOString() : row.updatedAt,
   };
@@ -72011,7 +72017,7 @@ export function invoiceLineFromApi(body: unknown, current?: Record<string, unkno
  */
 const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
   "admin": {
-    "summary": "Invoicely: Simple invoicing for freelancers. Each user manages their own clients and invoices.\\nBusinessProfile (business profiles): businessName*, businessId, registeredOffice, address, vatNumber, iban, paymentTermDays* (number), invoiceFooter. Title: businessName.\\nClient (clients): name*, email*, address, vatNumber. Title: name.\\nInvoice (invoices): number*, client* -> Client, issuedOn* (date), dueOn* (date), deliveryDate (date), status* (draft | sent | paid | overdue), sentAt (datetime), vatNote, contract (document), total (money, computed), netTotal (money, computed), daysOverdue (number, computed), vatTotal (money, computed). Title: number.\\nInvoiceLine (invoice lines): invoice* -> Invoice, description*, quantity* (number), unitPrice* (money), amount (money, computed), vatRate* (number), vatAmount (money, computed). Title: description.\\n* required. You act as someone with the role admin.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
+    "summary": "Invoicely: Simple invoicing for freelancers. Each user manages their own clients and invoices.\\nBusinessProfile (business profiles): businessName*, businessId, registeredOffice, address, vatNumber, iban, paymentTermDays* (number), invoiceFooter. Title: businessName.\\nClient (clients): name*, email*, address, vatNumber. Title: name.\\nInvoice (invoices): number*, client* -> Client, issuedOn* (date), dueOn* (date), deliveryDate (date), status (draft | sent | paid | overdue), sentAt (datetime), vatNote, contract (document), total (money, computed), netTotal (money, computed), daysOverdue (number, computed), vatTotal (money, computed). Title: number.\\nInvoiceLine (invoice lines): invoice* -> Invoice, description*, quantity* (number), unitPrice* (money), amount (money, computed), vatRate* (number), vatAmount (money, computed). Title: description.\\n* required. You act as someone with the role admin.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
     "tools": [
       {
         "name": "find",
@@ -72165,12 +72171,12 @@ const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
     "describe": {
       "BusinessProfile": "BusinessProfile: The freelancer's own business details, printed on their invoices.\\nFields:\\n- businessName*: Business name.\\n- businessId: Business id.\\n- registeredOffice: Registered office.\\n- address: Address.\\n- vatNumber: Vat number.\\n- iban: Iban.\\n- paymentTermDays* (number): Payment term days. Starts as 30.\\n- invoiceFooter: Invoice footer.",
       "Client": "Client\\nFields:\\n- name*: Name.\\n- email*: Email.\\n- address: Address.\\n- vatNumber: Vat number.",
-      "Invoice": "Invoice\\nFields:\\n- number*: Number. Unique.\\n- client* -> Client: Client.\\n- issuedOn* (date): Issued on.\\n- dueOn* (date): Due on.\\n- deliveryDate (date): Delivery date.\\n- status* (draft | sent | paid | overdue): Status. Starts as draft.\\n- sentAt (datetime): Sent at.\\n- vatNote: Vat note.\\n- contract (document): Contract.\\n- total (money, computed): Total.\\n- netTotal (money, computed): Net total.\\n- daysOverdue (number, computed): Days overdue.\\n- vatTotal (money, computed): Vat total.\\nRules:\\n- Invoice numbers are sequential per user, like 2026-001, 2026-002.\\n- A sent or paid invoice can no longer be edited, only credited.",
+      "Invoice": "Invoice\\nFields:\\n- number*: Number. Unique.\\n- client* -> Client: Client.\\n- issuedOn* (date): Issued on.\\n- dueOn* (date): Due on.\\n- deliveryDate (date): Delivery date.\\n- status (draft | sent | paid | overdue): Status. Starts as draft. Set by the app, never given.\\n- sentAt (datetime): Sent at. Set by the app, never given.\\n- vatNote: Vat note.\\n- contract (document): Contract.\\n- total (money, computed): Total.\\n- netTotal (money, computed): Net total.\\n- daysOverdue (number, computed): Days overdue.\\n- vatTotal (money, computed): Vat total.\\nRules:\\n- Invoice numbers are sequential per user, like 2026-001, 2026-002.\\n- A sent or paid invoice can no longer be edited, only credited.",
       "InvoiceLine": "InvoiceLine\\nFields:\\n- invoice* -> Invoice: Invoice.\\n- description*: Description.\\n- quantity* (number): Quantity. Starts as 1.\\n- unitPrice* (money): Unit price.\\n- amount (money, computed): Amount.\\n- vatRate* (number): Vat rate. Starts as 0.\\n- vatAmount (money, computed): Vat amount."
     }
   },
   "member": {
-    "summary": "Invoicely: Simple invoicing for freelancers. Each user manages their own clients and invoices.\\nBusinessProfile (business profiles): businessName*, businessId, registeredOffice, address, vatNumber, iban, paymentTermDays* (number), invoiceFooter. Title: businessName.\\nClient (clients): name*, email*, address, vatNumber. Title: name.\\nInvoice (invoices): number*, client* -> Client, issuedOn* (date), dueOn* (date), deliveryDate (date), status* (draft | sent | paid | overdue), sentAt (datetime), vatNote, contract (document), total (money, computed), netTotal (money, computed), daysOverdue (number, computed), vatTotal (money, computed). Title: number.\\nInvoiceLine (invoice lines): invoice* -> Invoice, description*, quantity* (number), unitPrice* (money), amount (money, computed), vatRate* (number), vatAmount (money, computed). Title: description.\\n* required. You act as someone with the role member.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
+    "summary": "Invoicely: Simple invoicing for freelancers. Each user manages their own clients and invoices.\\nBusinessProfile (business profiles): businessName*, businessId, registeredOffice, address, vatNumber, iban, paymentTermDays* (number), invoiceFooter. Title: businessName.\\nClient (clients): name*, email*, address, vatNumber. Title: name.\\nInvoice (invoices): number*, client* -> Client, issuedOn* (date), dueOn* (date), deliveryDate (date), status (draft | sent | paid | overdue), sentAt (datetime), vatNote, contract (document), total (money, computed), netTotal (money, computed), daysOverdue (number, computed), vatTotal (money, computed). Title: number.\\nInvoiceLine (invoice lines): invoice* -> Invoice, description*, quantity* (number), unitPrice* (money), amount (money, computed), vatRate* (number), vatAmount (money, computed). Title: description.\\n* required. You act as someone with the role member.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
     "tools": [
       {
         "name": "find",
@@ -72324,7 +72330,7 @@ const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
     "describe": {
       "BusinessProfile": "BusinessProfile: The freelancer's own business details, printed on their invoices.\\nFields:\\n- businessName*: Business name.\\n- businessId: Business id.\\n- registeredOffice: Registered office.\\n- address: Address.\\n- vatNumber: Vat number.\\n- iban: Iban.\\n- paymentTermDays* (number): Payment term days. Starts as 30.\\n- invoiceFooter: Invoice footer.",
       "Client": "Client\\nFields:\\n- name*: Name.\\n- email*: Email.\\n- address: Address.\\n- vatNumber: Vat number.",
-      "Invoice": "Invoice\\nFields:\\n- number*: Number. Unique.\\n- client* -> Client: Client.\\n- issuedOn* (date): Issued on.\\n- dueOn* (date): Due on.\\n- deliveryDate (date): Delivery date.\\n- status* (draft | sent | paid | overdue): Status. Starts as draft.\\n- sentAt (datetime): Sent at.\\n- vatNote: Vat note.\\n- contract (document): Contract.\\n- total (money, computed): Total.\\n- netTotal (money, computed): Net total.\\n- daysOverdue (number, computed): Days overdue.\\n- vatTotal (money, computed): Vat total.\\nRules:\\n- Invoice numbers are sequential per user, like 2026-001, 2026-002.\\n- A sent or paid invoice can no longer be edited, only credited.",
+      "Invoice": "Invoice\\nFields:\\n- number*: Number. Unique.\\n- client* -> Client: Client.\\n- issuedOn* (date): Issued on.\\n- dueOn* (date): Due on.\\n- deliveryDate (date): Delivery date.\\n- status (draft | sent | paid | overdue): Status. Starts as draft. Set by the app, never given.\\n- sentAt (datetime): Sent at. Set by the app, never given.\\n- vatNote: Vat note.\\n- contract (document): Contract.\\n- total (money, computed): Total.\\n- netTotal (money, computed): Net total.\\n- daysOverdue (number, computed): Days overdue.\\n- vatTotal (money, computed): Vat total.\\nRules:\\n- Invoice numbers are sequential per user, like 2026-001, 2026-002.\\n- A sent or paid invoice can no longer be edited, only credited.",
       "InvoiceLine": "InvoiceLine\\nFields:\\n- invoice* -> Invoice: Invoice.\\n- description*: Description.\\n- quantity* (number): Quantity. Starts as 1.\\n- unitPrice* (money): Unit price.\\n- amount (money, computed): Amount.\\n- vatRate* (number): Vat rate. Starts as 0.\\n- vatAmount (money, computed): Vat amount."
     }
   }
@@ -72430,6 +72436,11 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
+/** A record just saved, read again with what is worked out; one the caller may not read, as it was saved. */
+async function answered(kind: Kind, viewer: Viewer | null, saved: object): Promise<Record<string, unknown>> {
+  return kind.toApi((await kind.data.get(viewer, (saved as { id: number }).id)) ?? saved);
+}
+
 /** Calls one tool as the key's role, or as a visitor without a key. */
 export async function callTool(viewer: Viewer | null, name: string, args: Record<string, unknown>): Promise<unknown> {
   switch (name) {
@@ -72497,7 +72508,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
     }
     case "add": {
       const kind = kindOf(args);
-      return kind.toApi(await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
+      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
     }
     case "change": {
       const kind = kindOf(args);
@@ -72505,7 +72516,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // Nothing that differs from the record is no change: the record as it is.
       const changes = kind.fromApi(args.values ?? {}, row as Record<string, unknown>) as Record<string, unknown>;
       if (!Object.keys(changes).length) return kind.toApi(row);
-      return kind.toApi(await kind.data.update(viewer, row.id, changes as never));
+      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never));
     }
     case "delete": {
       const kind = kindOf(args);
@@ -72520,19 +72531,19 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       switch (args.action) {
     case "sendInvoice": {
       const row = await found(KINDS.Invoice, viewer, args.id, "change");
-      return invoiceToApi(await runSendInvoice(keyed(viewer), row.id));
+      return answered(KINDS.Invoice, viewer, await runSendInvoice(keyed(viewer), row.id));
     }
     case "markSent": {
       const row = await found(KINDS.Invoice, viewer, args.id, "change");
-      return invoiceToApi(await runMarkSent(keyed(viewer), row.id));
+      return answered(KINDS.Invoice, viewer, await runMarkSent(keyed(viewer), row.id));
     }
     case "markPaid": {
       const row = await found(KINDS.Invoice, viewer, args.id, "change");
-      return invoiceToApi(await runMarkPaid(keyed(viewer), row.id));
+      return answered(KINDS.Invoice, viewer, await runMarkPaid(keyed(viewer), row.id));
     }
     case "markOverdue": {
       const row = await found(KINDS.Invoice, viewer, args.id, "change");
-      return invoiceToApi(await runMarkOverdue(keyed(viewer), row.id));
+      return answered(KINDS.Invoice, viewer, await runMarkOverdue(keyed(viewer), row.id));
     }
     case "duplicate": {
       const row = await found(KINDS.Invoice, viewer, args.id, "change");
@@ -81157,7 +81168,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/actions/send-invoice.ts": "2efd6b21 generated",
   "src/generated/activity.server.ts": "22c86b16 generated",
   "src/generated/app.ts": "74f19a10 generated",
-  "src/generated/ask.server.ts": "334c1d0e generated",
+  "src/generated/ask.server.ts": "b8f17b58 generated",
   "src/generated/business-profile.schema.ts": "7037e2dd generated",
   "src/generated/business-profile.server.ts": "db8d0a80 generated",
   "src/generated/business-profile.ts": "3522a469 generated",
@@ -95687,6 +95698,11 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
+/** A record just saved, read again with what is worked out; one the caller may not read, as it was saved. */
+async function answered(kind: Kind, viewer: Viewer | null, saved: object): Promise<Record<string, unknown>> {
+  return kind.toApi((await kind.data.get(viewer, (saved as { id: number }).id)) ?? saved);
+}
+
 /** Calls one tool as the key's role, or as a visitor without a key. */
 export async function callTool(viewer: Viewer | null, name: string, args: Record<string, unknown>): Promise<unknown> {
   switch (name) {
@@ -95754,7 +95770,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
     }
     case "add": {
       const kind = kindOf(args);
-      return kind.toApi(await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
+      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
     }
     case "change": {
       const kind = kindOf(args);
@@ -95762,7 +95778,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // Nothing that differs from the record is no change: the record as it is.
       const changes = kind.fromApi(args.values ?? {}, row as Record<string, unknown>) as Record<string, unknown>;
       if (!Object.keys(changes).length) return kind.toApi(row);
-      return kind.toApi(await kind.data.update(viewer, row.id, changes as never));
+      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never));
     }
     case "delete": {
       const kind = kindOf(args);
@@ -100372,7 +100388,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/generated/access.test.ts": "cff2a74e generated",
   "src/generated/activity.server.ts": "68da8048 generated",
   "src/generated/app.ts": "5c3013b9 generated",
-  "src/generated/ask.server.ts": "9f850c69 generated",
+  "src/generated/ask.server.ts": "e43f28d9 generated",
   "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "bf1566a8 generated",
   "src/generated/hooks.ts": "8587e67b generated",
@@ -111473,6 +111489,11 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
+/** A record just saved, read again with what is worked out; one the caller may not read, as it was saved. */
+async function answered(kind: Kind, viewer: Viewer | null, saved: object): Promise<Record<string, unknown>> {
+  return kind.toApi((await kind.data.get(viewer, (saved as { id: number }).id)) ?? saved);
+}
+
 /** Calls one tool as the key's role, or as a visitor without a key. */
 export async function callTool(viewer: Viewer | null, name: string, args: Record<string, unknown>): Promise<unknown> {
   switch (name) {
@@ -111540,7 +111561,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
     }
     case "add": {
       const kind = kindOf(args);
-      return kind.toApi(await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
+      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
     }
     case "change": {
       const kind = kindOf(args);
@@ -111548,7 +111569,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // Nothing that differs from the record is no change: the record as it is.
       const changes = kind.fromApi(args.values ?? {}, row as Record<string, unknown>) as Record<string, unknown>;
       if (!Object.keys(changes).length) return kind.toApi(row);
-      return kind.toApi(await kind.data.update(viewer, row.id, changes as never));
+      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never));
     }
     case "delete": {
       const kind = kindOf(args);
@@ -114946,7 +114967,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/generated/access.test.ts": "e9328548 generated",
   "src/generated/activity.server.ts": "b67585a1 generated",
   "src/generated/app.ts": "2da3a528 generated",
-  "src/generated/ask.server.ts": "4851d80e generated",
+  "src/generated/ask.server.ts": "70760622 generated",
   "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "c127dc91 generated",
   "src/generated/hooks.ts": "8587e67b generated",
@@ -128433,6 +128454,11 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
+/** A record just saved, read again with what is worked out; one the caller may not read, as it was saved. */
+async function answered(kind: Kind, viewer: Viewer | null, saved: object): Promise<Record<string, unknown>> {
+  return kind.toApi((await kind.data.get(viewer, (saved as { id: number }).id)) ?? saved);
+}
+
 /** Calls one tool as the key's role, or as a visitor without a key. */
 export async function callTool(viewer: Viewer | null, name: string, args: Record<string, unknown>): Promise<unknown> {
   switch (name) {
@@ -128500,7 +128526,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
     }
     case "add": {
       const kind = kindOf(args);
-      return kind.toApi(await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
+      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
     }
     case "change": {
       const kind = kindOf(args);
@@ -128508,7 +128534,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // Nothing that differs from the record is no change: the record as it is.
       const changes = kind.fromApi(args.values ?? {}, row as Record<string, unknown>) as Record<string, unknown>;
       if (!Object.keys(changes).length) return kind.toApi(row);
-      return kind.toApi(await kind.data.update(viewer, row.id, changes as never));
+      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never));
     }
     case "delete": {
       const kind = kindOf(args);
@@ -128523,15 +128549,15 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       switch (args.action) {
     case "identified": {
       const row = await found(KINDS.Incident, viewer, args.id, "change");
-      return incidentToApi(await runIdentified(keyed(viewer), row.id));
+      return answered(KINDS.Incident, viewer, await runIdentified(keyed(viewer), row.id));
     }
     case "monitoring": {
       const row = await found(KINDS.Incident, viewer, args.id, "change");
-      return incidentToApi(await runMonitoring(keyed(viewer), row.id));
+      return answered(KINDS.Incident, viewer, await runMonitoring(keyed(viewer), row.id));
     }
     case "resolve": {
       const row = await found(KINDS.Incident, viewer, args.id, "change");
-      return incidentToApi(await runResolve(keyed(viewer), row.id));
+      return answered(KINDS.Incident, viewer, await runResolve(keyed(viewer), row.id));
     }
         default:
           throw new NotFound(\`There is no action "\${String(args.action)}".\`);
@@ -133804,6 +133830,11 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
+/** A record just saved, read again with what is worked out; one the caller may not read, as it was saved. */
+async function answered(kind: Kind, viewer: Viewer | null, saved: object): Promise<Record<string, unknown>> {
+  return kind.toApi((await kind.data.get(viewer, (saved as { id: number }).id)) ?? saved);
+}
+
 /** Calls one tool as the key's role, or as a visitor without a key. */
 export async function callTool(viewer: Viewer | null, name: string, args: Record<string, unknown>): Promise<unknown> {
   switch (name) {
@@ -133871,7 +133902,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
     }
     case "add": {
       const kind = kindOf(args);
-      return kind.toApi(await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
+      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
     }
     case "change": {
       const kind = kindOf(args);
@@ -133879,7 +133910,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // Nothing that differs from the record is no change: the record as it is.
       const changes = kind.fromApi(args.values ?? {}, row as Record<string, unknown>) as Record<string, unknown>;
       if (!Object.keys(changes).length) return kind.toApi(row);
-      return kind.toApi(await kind.data.update(viewer, row.id, changes as never));
+      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never));
     }
     case "delete": {
       const kind = kindOf(args);
@@ -133894,7 +133925,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       switch (args.action) {
     case "resolve": {
       const row = await found(KINDS.Incident, viewer, args.id, "change");
-      return incidentToApi(await runResolve(keyed(viewer), row.id));
+      return answered(KINDS.Incident, viewer, await runResolve(keyed(viewer), row.id));
     }
         default:
           throw new NotFound(\`There is no action "\${String(args.action)}".\`);
@@ -136043,7 +136074,9 @@ export const Route = createFileRoute("/api/v1/components/$id")({
           // Only what differs from the record is written; nothing that differs is no change.
           const changes = componentFromApi(body, row);
           if (!Object.keys(changes).length) return componentToApi(row);
-          return componentToApi(await componentData.update(viewer, row.id, changes as never));
+          const changed = await componentData.update(viewer, row.id, changes as never);
+          // Read again, with what is worked out; one the caller may no longer read, as it was saved.
+          return componentToApi((await componentData.get(viewer, row.id)) ?? changed);
         }),
       DELETE: ({ request, params }) =>
         apiCall(request, async (viewer) => {
@@ -136128,7 +136161,9 @@ export const Route = createFileRoute("/api/v1/components/")({
             const { results, undo } = await importItems(viewer, "Component", body, (item) => componentData.create(viewer, componentFromApi(item) as never));
             return { results, ...(undo !== undefined ? { undo: \`/api/v1/components/imports/\${undo}\` } : {}) };
           }
-          return componentToApi(await componentData.create(viewer, componentFromApi(body) as never));
+          const made = await componentData.create(viewer, componentFromApi(body) as never);
+          // Read again, with what is worked out; one the caller may not read, as it was saved.
+          return componentToApi((await componentData.get(viewer, made.id)) ?? made);
         }, 201),
     },
   },
@@ -136182,6 +136217,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
 // The standard actions offered on a incident, for programs with a key.
 import { createFileRoute } from "@tanstack/react-router";
 import { incidentToApi } from "#/generated/api.server";
+import { incidentData } from "#/generated/incident.server";
 import { runResolve } from "#/generated/actions/resolve.server";
 import { apiCall, NotFound } from "#/kit/api.server";
 
@@ -136192,8 +136228,10 @@ export const Route = createFileRoute("/api/v1/incidents/$id/actions/$action")({
         apiCall(request, async (viewer) => {
           const id = Number(params.id);
           switch (params.action) {
-            case "resolve":
-              return incidentToApi(await runResolve(viewer, id));
+            case "resolve": {
+              const changed = await runResolve(viewer, id);
+              return incidentToApi((await incidentData.get(viewer, id)) ?? changed);
+            }
             default:
               throw new NotFound(\`There is no action "\${params.action}" here.\`);
           }
@@ -136228,7 +136266,9 @@ export const Route = createFileRoute("/api/v1/incidents/$id")({
           // Only what differs from the record is written; nothing that differs is no change.
           const changes = incidentFromApi(body, row);
           if (!Object.keys(changes).length) return incidentToApi(row);
-          return incidentToApi(await incidentData.update(viewer, row.id, changes as never));
+          const changed = await incidentData.update(viewer, row.id, changes as never);
+          // Read again, with what is worked out; one the caller may no longer read, as it was saved.
+          return incidentToApi((await incidentData.get(viewer, row.id)) ?? changed);
         }),
       DELETE: ({ request, params }) =>
         apiCall(request, async (viewer) => {
@@ -136313,7 +136353,9 @@ export const Route = createFileRoute("/api/v1/incidents/")({
             const { results, undo } = await importItems(viewer, "Incident", body, (item) => incidentData.create(viewer, incidentFromApi(item) as never));
             return { results, ...(undo !== undefined ? { undo: \`/api/v1/incidents/imports/\${undo}\` } : {}) };
           }
-          return incidentToApi(await incidentData.create(viewer, incidentFromApi(body) as never));
+          const made = await incidentData.create(viewer, incidentFromApi(body) as never);
+          // Read again, with what is worked out; one the caller may not read, as it was saved.
+          return incidentToApi((await incidentData.get(viewer, made.id)) ?? made);
         }, 201),
     },
   },
@@ -139357,7 +139399,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/activity.server.ts": "2ff8e6d6 generated",
   "src/generated/api.server.ts": "df1e5a78 generated",
   "src/generated/app.ts": "c7fc730f generated",
-  "src/generated/ask.server.ts": "a20048bb generated",
+  "src/generated/ask.server.ts": "3a185070 generated",
   "src/generated/component.import.server.ts": "ed7a7b38 generated",
   "src/generated/component.import.ts": "b12379cf generated",
   "src/generated/component.schema.ts": "8a49641f generated",
@@ -139384,7 +139426,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/maintenance.schema.ts": "80ec6842 generated",
   "src/generated/maintenance.server.ts": "d13797b7 generated",
   "src/generated/maintenance.ts": "4e61a934 generated",
-  "src/generated/mcp.server.ts": "2cc736d9 generated",
+  "src/generated/mcp.server.ts": "a2ba77fa generated",
   "src/generated/my-time.ts": "c315432b generated",
   "src/generated/pages.ts": "bf2f0857 generated",
   "src/generated/roles.ts": "6b44c69a generated",
@@ -139510,14 +139552,14 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
   "src/routes/__root.tsx": "75c25332 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
-  "src/routes/api/v1/components/$id.ts": "cc2ea80b generated",
+  "src/routes/api/v1/components/$id.ts": "3404edd1 generated",
   "src/routes/api/v1/components/imports.$id.ts": "3f0d0d7b generated",
-  "src/routes/api/v1/components/index.ts": "2eeded62 generated",
+  "src/routes/api/v1/components/index.ts": "3d50dfaa generated",
   "src/routes/api/v1/components[.]csv.ts": "a7517ca4 generated",
-  "src/routes/api/v1/incidents/$id.actions.$action.ts": "b5414452 generated",
-  "src/routes/api/v1/incidents/$id.ts": "10f4197a generated",
+  "src/routes/api/v1/incidents/$id.actions.$action.ts": "ac98ae81 generated",
+  "src/routes/api/v1/incidents/$id.ts": "b5fd781f generated",
   "src/routes/api/v1/incidents/imports.$id.ts": "a4277996 generated",
-  "src/routes/api/v1/incidents/index.ts": "df4858f4 generated",
+  "src/routes/api/v1/incidents/index.ts": "64b1f6d1 generated",
   "src/routes/api/v1/incidents[.]csv.ts": "e4368ac9 generated",
   "src/routes/api/v1/openapi[.]json.ts": "ed462bec generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
@@ -141576,15 +141618,17 @@ const userId = (v: unknown, field: string) => {
   throw new BadInput(\`"\${field}" must be a user's id, a nonempty text.\`);
 };
 
-/** The body as an object of known fields, or a refusal naming the first unknown one. */
-function fieldsOf(body: unknown, known: readonly string[]): Record<string, unknown> {
+/** The body as an object of known fields, or a refusal naming the first unknown one, or one the app fills. */
+function fieldsOf(body: unknown, known: readonly string[], byApp: readonly string[] = []): Record<string, unknown> {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new BadInput("The body must be a JSON object.");
+  const filled = Object.keys(body).find((k) => byApp.includes(k));
+  if (filled) throw new BadInput(\`"\${filled}" is set by the app, so it cannot be given. Fields: \${known.join(", ")}.\`);
   const unknown = Object.keys(body).find((k) => !known.includes(k));
   if (unknown) throw new BadInput(\`There is no field "\${unknown}" to set. Fields: \${known.join(", ")}.\`);
   return body as Record<string, unknown>;
 }
 
-/** A support case as the API gives it. */
+/** A support case as the API gives it; what is not worked out on the row is left out, never given as empty. */
 export function supportCaseToApi(row: Record<string, any>) {
   return {
     id: row.id as number,
@@ -141594,7 +141638,7 @@ export function supportCaseToApi(row: Record<string, any>) {
     priority: row.priority ?? null,
     assignee: row.assigneeId ?? null,
     body: row.body ?? null,
-    fromCustomer: row.fromCustomer ?? null,
+    fromCustomer: row.fromCustomer === undefined ? undefined : row.fromCustomer ?? null,
     createdAt: momentOut(row.createdAt),
     updatedAt: momentOut(row.updatedAt),
   };
@@ -141650,7 +141694,7 @@ export function messageToApi(row: Record<string, any>) {
 
 /** A message's values from a body: all of them, or a change to \`current\`. */
 export function messageFromApi(body: unknown, current?: Record<string, unknown>) {
-  const given = fieldsOf(body, ["content", "sender", "agent", "fromEmail", "supportCase"]);
+  const given = fieldsOf(body, ["content", "sender", "fromEmail", "supportCase"], ["agent"]);
   const values: Record<string, unknown> = { ...current };
   for (const [key, v] of Object.entries(given))
     switch (key) {
@@ -141659,9 +141703,6 @@ export function messageFromApi(body: unknown, current?: Record<string, unknown>)
         break;
       case "sender":
         values.sender = v;
-        break;
-      case "agent":
-        values.agentId = v === null ? null : userId(v, "agent");
         break;
       case "fromEmail":
         values.fromEmail = v;
@@ -141830,7 +141871,7 @@ const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
     ],
     "describe": {
       "SupportCase": "SupportCase\\nFields:\\n- subject*: Subject.\\n- customerEmail* (email): Customer email.\\n- status* (open | inProgress | closed | reopened): Status. Starts as open.\\n- priority* (number): Priority. Starts as 3.\\n- assignee -> User: Assignee.\\n- body: Body.\\n- attachments (document): Attachments.\\n- fromCustomer (number, computed): From customer.",
-      "Message": "Message\\nFields:\\n- content*: Content.\\n- sender* (agent | customer): Sender. Starts as agent.\\n- agent -> User: Agent.\\n- fromEmail (email): From email.\\n- attachments (document): Attachments.\\n- supportCase* -> SupportCase: Support case."
+      "Message": "Message\\nFields:\\n- content*: Content.\\n- sender* (agent | customer): Sender. Starts as agent.\\n- agent -> User: Agent. Set by the app, never given.\\n- fromEmail (email): From email.\\n- attachments (document): Attachments.\\n- supportCase* -> SupportCase: Support case."
     }
   },
   "agent": {
@@ -141979,7 +142020,7 @@ const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
     ],
     "describe": {
       "SupportCase": "SupportCase\\nFields:\\n- subject*: Subject.\\n- customerEmail* (email): Customer email.\\n- status* (open | inProgress | closed | reopened): Status. Starts as open.\\n- priority* (number): Priority. Starts as 3.\\n- assignee -> User: Assignee.\\n- body: Body.\\n- attachments (document): Attachments.\\n- fromCustomer (number, computed): From customer.",
-      "Message": "Message\\nFields:\\n- content*: Content.\\n- sender* (agent | customer): Sender. Starts as agent.\\n- agent -> User: Agent.\\n- fromEmail (email): From email.\\n- attachments (document): Attachments.\\n- supportCase* -> SupportCase: Support case."
+      "Message": "Message\\nFields:\\n- content*: Content.\\n- sender* (agent | customer): Sender. Starts as agent.\\n- agent -> User: Agent. Set by the app, never given.\\n- fromEmail (email): From email.\\n- attachments (document): Attachments.\\n- supportCase* -> SupportCase: Support case."
     }
   }
 };
@@ -142082,6 +142123,11 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
+/** A record just saved, read again with what is worked out; one the caller may not read, as it was saved. */
+async function answered(kind: Kind, viewer: Viewer | null, saved: object): Promise<Record<string, unknown>> {
+  return kind.toApi((await kind.data.get(viewer, (saved as { id: number }).id)) ?? saved);
+}
+
 /** Calls one tool as the key's role, or as a visitor without a key. */
 export async function callTool(viewer: Viewer | null, name: string, args: Record<string, unknown>): Promise<unknown> {
   switch (name) {
@@ -142149,7 +142195,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
     }
     case "add": {
       const kind = kindOf(args);
-      return kind.toApi(await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
+      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
     }
     case "change": {
       const kind = kindOf(args);
@@ -142157,7 +142203,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // Nothing that differs from the record is no change: the record as it is.
       const changes = kind.fromApi(args.values ?? {}, row as Record<string, unknown>) as Record<string, unknown>;
       if (!Object.keys(changes).length) return kind.toApi(row);
-      return kind.toApi(await kind.data.update(viewer, row.id, changes as never));
+      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never));
     }
     case "delete": {
       const kind = kindOf(args);
@@ -142172,23 +142218,23 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       switch (args.action) {
     case "assignToMe": {
       const row = await found(KINDS.SupportCase, viewer, args.id, "change");
-      return supportCaseToApi(await runAssignToMe(keyed(viewer), row.id));
+      return answered(KINDS.SupportCase, viewer, await runAssignToMe(keyed(viewer), row.id));
     }
     case "assignTo": {
       const row = await found(KINDS.SupportCase, viewer, args.id, "change");
-      return supportCaseToApi(await runAssignTo(keyed(viewer), row.id, assignToAsks.parse(args.input ?? {})));
+      return answered(KINDS.SupportCase, viewer, await runAssignTo(keyed(viewer), row.id, assignToAsks.parse(args.input ?? {})));
     }
     case "startWork": {
       const row = await found(KINDS.SupportCase, viewer, args.id, "change");
-      return supportCaseToApi(await runStartWork(keyed(viewer), row.id, startWorkAsks.parse(args.input ?? {})));
+      return answered(KINDS.SupportCase, viewer, await runStartWork(keyed(viewer), row.id, startWorkAsks.parse(args.input ?? {})));
     }
     case "close": {
       const row = await found(KINDS.SupportCase, viewer, args.id, "change");
-      return supportCaseToApi(await runClose(keyed(viewer), row.id, closeAsks.parse(args.input ?? {})));
+      return answered(KINDS.SupportCase, viewer, await runClose(keyed(viewer), row.id, closeAsks.parse(args.input ?? {})));
     }
     case "reopen": {
       const row = await found(KINDS.SupportCase, viewer, args.id, "change");
-      return supportCaseToApi(await runReopen(keyed(viewer), row.id));
+      return answered(KINDS.SupportCase, viewer, await runReopen(keyed(viewer), row.id));
     }
         default:
           throw new NotFound(\`There is no action "\${String(args.action)}".\`);
@@ -148570,7 +148616,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/actions/start-work.ts": "dd76c1d2 generated",
   "src/generated/activity.server.ts": "e6128683 generated",
   "src/generated/app.ts": "50242584 generated",
-  "src/generated/ask.server.ts": "c376b501 generated",
+  "src/generated/ask.server.ts": "78b63065 generated",
   "src/generated/custom.ts": "a341f8c4 generated",
   "src/generated/dev-door.server.ts": "f827716a generated",
   "src/generated/hooks.ts": "aa34203b generated",
@@ -156495,9 +156541,11 @@ const moment = (v: unknown, field: string) => {
   throw new BadInput(\`"\${field}" must be a date and time, like "2026-10-04T09:30" (in Europe/Mariehamn) or "2026-10-04T09:30:00Z".\`);
 };
 
-/** The body as an object of known fields, or a refusal naming the first unknown one. */
-function fieldsOf(body: unknown, known: readonly string[]): Record<string, unknown> {
+/** The body as an object of known fields, or a refusal naming the first unknown one, or one the app fills. */
+function fieldsOf(body: unknown, known: readonly string[], byApp: readonly string[] = []): Record<string, unknown> {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new BadInput("The body must be a JSON object.");
+  const filled = Object.keys(body).find((k) => byApp.includes(k));
+  if (filled) throw new BadInput(\`"\${filled}" is set by the app, so it cannot be given. Fields: \${known.join(", ")}.\`);
   const unknown = Object.keys(body).find((k) => !known.includes(k));
   if (unknown) throw new BadInput(\`There is no field "\${unknown}" to set. Fields: \${known.join(", ")}.\`);
   return body as Record<string, unknown>;
@@ -156560,7 +156608,7 @@ export function messageToApi(row: Record<string, any>) {
 
 /** A message's values from a body: all of them, or a change to \`current\`. */
 export function messageFromApi(body: unknown, current?: Record<string, unknown>) {
-  const given = fieldsOf(body, ["name", "email", "phone", "message", "status"]);
+  const given = fieldsOf(body, ["name", "email", "phone", "message"], ["status"]);
   const values: Record<string, unknown> = { ...current };
   for (const [key, v] of Object.entries(given))
     switch (key) {
@@ -156575,9 +156623,6 @@ export function messageFromApi(body: unknown, current?: Record<string, unknown>)
         break;
       case "message":
         values.message = v;
-        break;
-      case "status":
-        values.status = v;
         break;
     }
   // Checked whole, as a form is; a change then writes only what it changes, so a field another
@@ -156668,15 +156713,12 @@ export function bookingToApi(row: Record<string, any>) {
 
 /** A booking's values from a body: all of them, or a change to \`current\`. */
 export function bookingFromApi(body: unknown, current?: Record<string, unknown>) {
-  const given = fieldsOf(body, ["session", "status"]);
+  const given = fieldsOf(body, ["session"], ["status"]);
   const values: Record<string, unknown> = { ...current };
   for (const [key, v] of Object.entries(given))
     switch (key) {
       case "session":
         values.sessionId = v === null ? null : whole(v, "session");
-        break;
-      case "status":
-        values.status = v;
         break;
     }
   // Checked whole, as a form is; a change then writes only what it changes, so a field another
@@ -156804,23 +156846,17 @@ export function repairToApi(row: Record<string, any>) {
 /** A repair's values from a body: all of them, or a change to \`current\`. */
 export function repairFromApi(body: unknown, current?: Record<string, unknown>) {
   const given = fieldsOf(body, [
-  "number",
   "item",
   "memberEmail",
   "condition",
-  "status",
   "estimate",
-  "paid",
   "hours",
   "receivedOn",
   "assignee",
-]);
+], ["number", "status", "paid"]);
   const values: Record<string, unknown> = { ...current };
   for (const [key, v] of Object.entries(given))
     switch (key) {
-      case "number":
-        values.number = v;
-        break;
       case "item":
         values.item = v;
         break;
@@ -156830,14 +156866,8 @@ export function repairFromApi(body: unknown, current?: Record<string, unknown>) 
       case "condition":
         values.condition = v;
         break;
-      case "status":
-        values.status = v;
-        break;
       case "estimate":
         values.estimate = v === null ? null : Math.round(amount(v, "estimate") * 100);
-        break;
-      case "paid":
-        values.paid = v;
         break;
       case "hours":
         values.hours = v;
@@ -156981,7 +157011,7 @@ export function appointmentToApi(row: Record<string, any>) {
 
 /** A appointment's values from a body: all of them, or a change to \`current\`. */
 export function appointmentFromApi(body: unknown, current?: Record<string, unknown>) {
-  const given = fieldsOf(body, ["bench", "startsAt", "minutes", "status", "project"]);
+  const given = fieldsOf(body, ["bench", "startsAt", "minutes", "project"], ["status"]);
   const values: Record<string, unknown> = { ...current };
   for (const [key, v] of Object.entries(given))
     switch (key) {
@@ -156993,9 +157023,6 @@ export function appointmentFromApi(body: unknown, current?: Record<string, unkno
         break;
       case "minutes":
         values.minutes = v;
-        break;
-      case "status":
-        values.status = v;
         break;
       case "project":
         values.project = v;
@@ -157051,7 +157078,7 @@ export function repairKitFromApi(body: unknown, current?: Record<string, unknown
   );
 }
 
-/** A kit order as the API gives it. */
+/** A kit order as the API gives it; what is not worked out on the row is left out, never given as empty. */
 export function kitOrderToApi(row: Record<string, any>) {
   return {
     id: row.id as number,
@@ -157060,7 +157087,7 @@ export function kitOrderToApi(row: Record<string, any>) {
     email: row.email ?? null,
     notes: row.notes ?? null,
     status: row.status ?? null,
-    total: row.total == null ? null : (Number(row.total) / 100).toFixed(2),
+    total: row.total === undefined ? undefined : row.total == null ? null : (Number(row.total) / 100).toFixed(2),
     createdAt: momentOut(row.createdAt),
     updatedAt: momentOut(row.updatedAt),
   };
@@ -157068,13 +157095,10 @@ export function kitOrderToApi(row: Record<string, any>) {
 
 /** A kit order's values from a body: all of them, or a change to \`current\`. */
 export function kitOrderFromApi(body: unknown, current?: Record<string, unknown>) {
-  const given = fieldsOf(body, ["number", "name", "email", "notes", "status"]);
+  const given = fieldsOf(body, ["name", "email", "notes"], ["number", "status"]);
   const values: Record<string, unknown> = { ...current };
   for (const [key, v] of Object.entries(given))
     switch (key) {
-      case "number":
-        values.number = v;
-        break;
       case "name":
         values.name = v;
         break;
@@ -157083,9 +157107,6 @@ export function kitOrderFromApi(body: unknown, current?: Record<string, unknown>
         break;
       case "notes":
         values.notes = v;
-        break;
-      case "status":
-        values.status = v;
         break;
     }
   // Checked whole, as a form is; a change then writes only what it changes, so a field another
@@ -157097,7 +157118,7 @@ export function kitOrderFromApi(body: unknown, current?: Record<string, unknown>
   );
 }
 
-/** A kit line as the API gives it. */
+/** A kit line as the API gives it; what is not worked out on the row is left out, never given as empty. */
 export function kitLineToApi(row: Record<string, any>) {
   return {
     id: row.id as number,
@@ -157105,7 +157126,7 @@ export function kitLineToApi(row: Record<string, any>) {
     kit: row.kitId ?? null,
     quantity: row.quantity ?? null,
     unitPrice: row.unitPrice == null ? null : (Number(row.unitPrice) / 100).toFixed(2),
-    total: row.total == null ? null : (Number(row.total) / 100).toFixed(2),
+    total: row.total === undefined ? undefined : row.total == null ? null : (Number(row.total) / 100).toFixed(2),
     createdAt: momentOut(row.createdAt),
     updatedAt: momentOut(row.updatedAt),
   };
@@ -157145,7 +157166,7 @@ export function kitLineFromApi(body: unknown, current?: Record<string, unknown>)
  */
 const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
   "admin": {
-    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nEmployee (employees): name*, role, about, photo (picture), order (number). Title: name.\\nMessage (messages): name*, email*, phone, message*, status* (new | answered). Title: name.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture), welcome (sound). Title: title.\\nBooking (bookings): session* -> Session, status* (confirmed | canceled). Title: id.\\nGuide (guides): title*, address, summary, body*, cover (picture), publishedOn (date), status* (draft | published), resource (url). Title: title.\\nMemberProfile (member profiles): displayName*, topic (textiles | timber | tools), updates (yes/no), interests. Title: displayName.\\nRepair (repairs): number* (number), item*, memberEmail* (email), condition*, status* (received | working | ready | collected), estimate (money), paid (yes/no), hours (number), receivedOn (date), assignee -> User, assessment (document), attachments (document). Title: item.\\nRepairUpdate (repair updates): repair* -> Repair, note*, attachment (document). Title: note.\\nBench (benches): name*, instructions. Title: name.\\nBenchMaintenance (bench maintenances): bench* -> Bench, startsAt* (datetime), endsAt* (datetime), reason*. Title: reason.\\nAppointment (appointments): bench* -> Bench, startsAt* (datetime), minutes* (number), status* (booked | canceled), project. Title: project.\\nRepairKit (repair kits): name*, description, price* (money), available (yes/no), photo (picture). Title: name.\\nKitOrder (kit orders): number* (number), name*, email*, notes, status* (placed | packed | collected), total (money, computed). Title: name.\\nKitLine (kit lines): order* -> KitOrder, kit* -> RepairKit, quantity* (number), unitPrice* (money), total (money, computed). Title: id.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role admin.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
+    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nEmployee (employees): name*, role, about, photo (picture), order (number). Title: name.\\nMessage (messages): name*, email*, phone, message*, status (new | answered). Title: name.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture), welcome (sound). Title: title.\\nBooking (bookings): session* -> Session, status (confirmed | canceled). Title: id.\\nGuide (guides): title*, address, summary, body*, cover (picture), publishedOn (date), status* (draft | published), resource (url). Title: title.\\nMemberProfile (member profiles): displayName*, topic (textiles | timber | tools), updates (yes/no), interests. Title: displayName.\\nRepair (repairs): number (number), item*, memberEmail* (email), condition*, status (received | working | ready | collected), estimate (money), paid (yes/no), hours (number), receivedOn (date), assignee -> User, assessment (document), attachments (document). Title: item.\\nRepairUpdate (repair updates): repair* -> Repair, note*, attachment (document). Title: note.\\nBench (benches): name*, instructions. Title: name.\\nBenchMaintenance (bench maintenances): bench* -> Bench, startsAt* (datetime), endsAt* (datetime), reason*. Title: reason.\\nAppointment (appointments): bench* -> Bench, startsAt* (datetime), minutes* (number), status (booked | canceled), project. Title: project.\\nRepairKit (repair kits): name*, description, price* (money), available (yes/no), photo (picture). Title: name.\\nKitOrder (kit orders): number (number), name*, email*, notes, status (placed | packed | collected), total (money, computed). Title: name.\\nKitLine (kit lines): order* -> KitOrder, kit* -> RepairKit, quantity* (number), unitPrice* (money), total (money, computed). Title: id.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role admin.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
     "tools": [
       {
         "name": "find",
@@ -157338,23 +157359,23 @@ const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
     ],
     "describe": {
       "Employee": "Employee: A workshop mentor whose profile is shown to visitors.\\nFields:\\n- name*: Name.\\n- role: Role.\\n- about: About.\\n- photo (picture): Photo.\\n- order (number): Order.",
-      "Message": "Message: What a visitor wrote from the contact form.\\nFields:\\n- name*: Name.\\n- email*: Email.\\n- phone: Phone.\\n- message*: Message.\\n- status* (new | answered): Status. Starts as new.",
+      "Message": "Message: What a visitor wrote from the contact form.\\nFields:\\n- name*: Name.\\n- email*: Email.\\n- phone: Phone.\\n- message*: Message.\\n- status (new | answered): Status. Starts as new. Set by the app, never given.",
       "Session": "Session: A scheduled, hands-on class at the workshop.\\nFields:\\n- title*: Title.\\n- introduction: Introduction.\\n- startsAt* (datetime): Starts at.\\n- durationMinutes* (number): Duration minutes. Starts as 90.\\n- seats* (number): Seats. Starts as 6.\\n- topic* (textiles | timber | tools): Topic. Starts as textiles.\\n- listed (yes/no): Listed. Starts as true.\\n- mentor -> Employee: Mentor.\\n- photos (picture): Photos.\\n- welcome (sound): Welcome.",
-      "Booking": "Booking\\nFields:\\n- session* -> Session: Session. Unique.\\n- status* (confirmed | canceled): Status. Starts as confirmed.",
+      "Booking": "Booking\\nFields:\\n- session* -> Session: Session. Unique.\\n- status (confirmed | canceled): Status. Starts as confirmed. Set by the app, never given.",
       "Guide": "Guide\\nFields:\\n- title*: Title.\\n- address: Address. Unique.\\n- summary: Summary.\\n- body*: Body.\\n- cover (picture): Cover.\\n- publishedOn (date): Published on.\\n- status* (draft | published): Status. Starts as draft.\\n- resource (url): Resource.",
       "MemberProfile": "MemberProfile\\nFields:\\n- displayName*: Display name.\\n- topic (textiles | timber | tools): Topic.\\n- updates (yes/no): Updates. Starts as false.\\n- interests: Interests.",
-      "Repair": "Repair\\nFields:\\n- number* (number): Number. Unique.\\n- item*: Item.\\n- memberEmail* (email): Member email.\\n- condition*: Condition.\\n- status* (received | working | ready | collected): Status. Starts as received.\\n- estimate (money): Estimate.\\n- paid (yes/no): Paid. Starts as false.\\n- hours (number): Hours.\\n- receivedOn (date): Received on.\\n- assignee -> User: Assignee.\\n- assessment (document): Assessment.\\n- attachments (document): Attachments.\\nA record belongs to whoever signed in as its memberEmail.",
+      "Repair": "Repair\\nFields:\\n- number (number): Number. Unique. Set by the app, never given.\\n- item*: Item.\\n- memberEmail* (email): Member email.\\n- condition*: Condition.\\n- status (received | working | ready | collected): Status. Starts as received. Set by the app, never given.\\n- estimate (money): Estimate.\\n- paid (yes/no): Paid. Starts as false. Set by the app, never given.\\n- hours (number): Hours.\\n- receivedOn (date): Received on.\\n- assignee -> User: Assignee.\\n- assessment (document): Assessment.\\n- attachments (document): Attachments.\\nA record belongs to whoever signed in as its memberEmail.",
       "RepairUpdate": "RepairUpdate\\nFields:\\n- repair* -> Repair: Repair.\\n- note*: Note.\\n- attachment (document): Attachment.\\nA record belongs to its repair's owner.",
       "Bench": "Bench\\nFields:\\n- name*: Name. Unique.\\n- instructions: Instructions.",
       "BenchMaintenance": "BenchMaintenance: A maintenance window that takes a workbench out of use.\\nFields:\\n- bench* -> Bench: Bench.\\n- startsAt* (datetime): Starts at.\\n- endsAt* (datetime): Ends at.\\n- reason*: Reason.",
-      "Appointment": "Appointment\\nFields:\\n- bench* -> Bench: Bench.\\n- startsAt* (datetime): Starts at.\\n- minutes* (number): Minutes. Starts as 60.\\n- status* (booked | canceled): Status. Starts as booked.\\n- project: Project.",
+      "Appointment": "Appointment\\nFields:\\n- bench* -> Bench: Bench.\\n- startsAt* (datetime): Starts at.\\n- minutes* (number): Minutes. Starts as 60.\\n- status (booked | canceled): Status. Starts as booked. Set by the app, never given.\\n- project: Project.",
       "RepairKit": "RepairKit\\nFields:\\n- name*: Name. Unique.\\n- description: Description.\\n- price* (money): Price.\\n- available (yes/no): Available. Starts as true.\\n- photo (picture): Photo.",
-      "KitOrder": "KitOrder\\nFields:\\n- number* (number): Number. Unique.\\n- name*: Name.\\n- email*: Email.\\n- notes: Notes.\\n- status* (placed | packed | collected): Status. Starts as placed.\\n- total (money, computed): Total.",
+      "KitOrder": "KitOrder\\nFields:\\n- number (number): Number. Unique. Set by the app, never given.\\n- name*: Name.\\n- email*: Email.\\n- notes: Notes.\\n- status (placed | packed | collected): Status. Starts as placed. Set by the app, never given.\\n- total (money, computed): Total.",
       "KitLine": "KitLine\\nFields:\\n- order* -> KitOrder: Order.\\n- kit* -> RepairKit: Kit.\\n- quantity* (number): Quantity. Starts as 1.\\n- unitPrice* (money): Unit price.\\n- total (money, computed): Total."
     }
   },
   "staff": {
-    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nEmployee (employees): name*, role, about, photo (picture), order (number). Title: name.\\nMessage (messages): name*, email*, phone, message*, status* (new | answered). Title: name.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture), welcome (sound). Title: title.\\nBooking (bookings): session* -> Session, status* (confirmed | canceled). Title: id.\\nGuide (guides): title*, address, summary, body*, cover (picture), publishedOn (date), status* (draft | published), resource (url). Title: title.\\nMemberProfile (member profiles): displayName*, topic (textiles | timber | tools), updates (yes/no), interests. Title: displayName.\\nRepair (repairs): number* (number), item*, memberEmail* (email), condition*, status* (received | working | ready | collected), estimate (money), paid (yes/no), hours (number), receivedOn (date), assignee -> User, assessment (document), attachments (document). Title: item.\\nRepairUpdate (repair updates): repair* -> Repair, note*, attachment (document). Title: note.\\nBench (benches): name*, instructions. Title: name.\\nBenchMaintenance (bench maintenances): bench* -> Bench, startsAt* (datetime), endsAt* (datetime), reason*. Title: reason.\\nAppointment (appointments): bench* -> Bench, startsAt* (datetime), minutes* (number), status* (booked | canceled), project. Title: project.\\nRepairKit (repair kits): name*, description, price* (money), available (yes/no), photo (picture). Title: name.\\nKitOrder (kit orders): number* (number), name*, email*, notes, status* (placed | packed | collected), total (money, computed). Title: name.\\nKitLine (kit lines): order* -> KitOrder, kit* -> RepairKit, quantity* (number), unitPrice* (money), total (money, computed). Title: id.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role staff.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
+    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nEmployee (employees): name*, role, about, photo (picture), order (number). Title: name.\\nMessage (messages): name*, email*, phone, message*, status (new | answered). Title: name.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture), welcome (sound). Title: title.\\nBooking (bookings): session* -> Session, status (confirmed | canceled). Title: id.\\nGuide (guides): title*, address, summary, body*, cover (picture), publishedOn (date), status* (draft | published), resource (url). Title: title.\\nMemberProfile (member profiles): displayName*, topic (textiles | timber | tools), updates (yes/no), interests. Title: displayName.\\nRepair (repairs): number (number), item*, memberEmail* (email), condition*, status (received | working | ready | collected), estimate (money), paid (yes/no), hours (number), receivedOn (date), assignee -> User, assessment (document), attachments (document). Title: item.\\nRepairUpdate (repair updates): repair* -> Repair, note*, attachment (document). Title: note.\\nBench (benches): name*, instructions. Title: name.\\nBenchMaintenance (bench maintenances): bench* -> Bench, startsAt* (datetime), endsAt* (datetime), reason*. Title: reason.\\nAppointment (appointments): bench* -> Bench, startsAt* (datetime), minutes* (number), status (booked | canceled), project. Title: project.\\nRepairKit (repair kits): name*, description, price* (money), available (yes/no), photo (picture). Title: name.\\nKitOrder (kit orders): number (number), name*, email*, notes, status (placed | packed | collected), total (money, computed). Title: name.\\nKitLine (kit lines): order* -> KitOrder, kit* -> RepairKit, quantity* (number), unitPrice* (money), total (money, computed). Title: id.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role staff.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
     "tools": [
       {
         "name": "find",
@@ -157547,23 +157568,23 @@ const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
     ],
     "describe": {
       "Employee": "Employee: A workshop mentor whose profile is shown to visitors.\\nFields:\\n- name*: Name.\\n- role: Role.\\n- about: About.\\n- photo (picture): Photo.\\n- order (number): Order.",
-      "Message": "Message: What a visitor wrote from the contact form.\\nFields:\\n- name*: Name.\\n- email*: Email.\\n- phone: Phone.\\n- message*: Message.\\n- status* (new | answered): Status. Starts as new.",
+      "Message": "Message: What a visitor wrote from the contact form.\\nFields:\\n- name*: Name.\\n- email*: Email.\\n- phone: Phone.\\n- message*: Message.\\n- status (new | answered): Status. Starts as new. Set by the app, never given.",
       "Session": "Session: A scheduled, hands-on class at the workshop.\\nFields:\\n- title*: Title.\\n- introduction: Introduction.\\n- startsAt* (datetime): Starts at.\\n- durationMinutes* (number): Duration minutes. Starts as 90.\\n- seats* (number): Seats. Starts as 6.\\n- topic* (textiles | timber | tools): Topic. Starts as textiles.\\n- listed (yes/no): Listed. Starts as true.\\n- mentor -> Employee: Mentor.\\n- photos (picture): Photos.\\n- welcome (sound): Welcome.",
-      "Booking": "Booking\\nFields:\\n- session* -> Session: Session. Unique.\\n- status* (confirmed | canceled): Status. Starts as confirmed.",
+      "Booking": "Booking\\nFields:\\n- session* -> Session: Session. Unique.\\n- status (confirmed | canceled): Status. Starts as confirmed. Set by the app, never given.",
       "Guide": "Guide\\nFields:\\n- title*: Title.\\n- address: Address. Unique.\\n- summary: Summary.\\n- body*: Body.\\n- cover (picture): Cover.\\n- publishedOn (date): Published on.\\n- status* (draft | published): Status. Starts as draft.\\n- resource (url): Resource.",
       "MemberProfile": "MemberProfile\\nFields:\\n- displayName*: Display name.\\n- topic (textiles | timber | tools): Topic.\\n- updates (yes/no): Updates. Starts as false.\\n- interests: Interests.",
-      "Repair": "Repair\\nFields:\\n- number* (number): Number. Unique.\\n- item*: Item.\\n- memberEmail* (email): Member email.\\n- condition*: Condition.\\n- status* (received | working | ready | collected): Status. Starts as received.\\n- estimate (money): Estimate.\\n- paid (yes/no): Paid. Starts as false.\\n- hours (number): Hours.\\n- receivedOn (date): Received on.\\n- assignee -> User: Assignee.\\n- assessment (document): Assessment.\\n- attachments (document): Attachments.\\nA record belongs to whoever signed in as its memberEmail.",
+      "Repair": "Repair\\nFields:\\n- number (number): Number. Unique. Set by the app, never given.\\n- item*: Item.\\n- memberEmail* (email): Member email.\\n- condition*: Condition.\\n- status (received | working | ready | collected): Status. Starts as received. Set by the app, never given.\\n- estimate (money): Estimate.\\n- paid (yes/no): Paid. Starts as false. Set by the app, never given.\\n- hours (number): Hours.\\n- receivedOn (date): Received on.\\n- assignee -> User: Assignee.\\n- assessment (document): Assessment.\\n- attachments (document): Attachments.\\nA record belongs to whoever signed in as its memberEmail.",
       "RepairUpdate": "RepairUpdate\\nFields:\\n- repair* -> Repair: Repair.\\n- note*: Note.\\n- attachment (document): Attachment.\\nA record belongs to its repair's owner.",
       "Bench": "Bench\\nFields:\\n- name*: Name. Unique.\\n- instructions: Instructions.",
       "BenchMaintenance": "BenchMaintenance: A maintenance window that takes a workbench out of use.\\nFields:\\n- bench* -> Bench: Bench.\\n- startsAt* (datetime): Starts at.\\n- endsAt* (datetime): Ends at.\\n- reason*: Reason.",
-      "Appointment": "Appointment\\nFields:\\n- bench* -> Bench: Bench.\\n- startsAt* (datetime): Starts at.\\n- minutes* (number): Minutes. Starts as 60.\\n- status* (booked | canceled): Status. Starts as booked.\\n- project: Project.",
+      "Appointment": "Appointment\\nFields:\\n- bench* -> Bench: Bench.\\n- startsAt* (datetime): Starts at.\\n- minutes* (number): Minutes. Starts as 60.\\n- status (booked | canceled): Status. Starts as booked. Set by the app, never given.\\n- project: Project.",
       "RepairKit": "RepairKit\\nFields:\\n- name*: Name. Unique.\\n- description: Description.\\n- price* (money): Price.\\n- available (yes/no): Available. Starts as true.\\n- photo (picture): Photo.",
-      "KitOrder": "KitOrder\\nFields:\\n- number* (number): Number. Unique.\\n- name*: Name.\\n- email*: Email.\\n- notes: Notes.\\n- status* (placed | packed | collected): Status. Starts as placed.\\n- total (money, computed): Total.",
+      "KitOrder": "KitOrder\\nFields:\\n- number (number): Number. Unique. Set by the app, never given.\\n- name*: Name.\\n- email*: Email.\\n- notes: Notes.\\n- status (placed | packed | collected): Status. Starts as placed. Set by the app, never given.\\n- total (money, computed): Total.",
       "KitLine": "KitLine\\nFields:\\n- order* -> KitOrder: Order.\\n- kit* -> RepairKit: Kit.\\n- quantity* (number): Quantity. Starts as 1.\\n- unitPrice* (money): Unit price.\\n- total (money, computed): Total."
     }
   },
   "mentor": {
-    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nEmployee (employees): name*, role, about, photo (picture), order (number). Title: name.\\nMessage (messages): name*, email*, phone, message*, status* (new | answered). Title: name.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture), welcome (sound). Title: title.\\nBooking (bookings): session* -> Session, status* (confirmed | canceled). Title: id.\\nGuide (guides): title*, address, summary, body*, cover (picture), publishedOn (date), status* (draft | published), resource (url). Title: title.\\nMemberProfile (member profiles): displayName*, topic (textiles | timber | tools), updates (yes/no), interests. Title: displayName.\\nRepair (repairs): number* (number), item*, memberEmail* (email), condition*, status* (received | working | ready | collected), estimate (money), paid (yes/no), hours (number), receivedOn (date), assignee -> User, assessment (document), attachments (document). Title: item.\\nRepairUpdate (repair updates): repair* -> Repair, note*, attachment (document). Title: note.\\nBench (benches): name*, instructions. Title: name.\\nBenchMaintenance (bench maintenances): bench* -> Bench, startsAt* (datetime), endsAt* (datetime), reason*. Title: reason.\\nAppointment (appointments): bench* -> Bench, startsAt* (datetime), minutes* (number), status* (booked | canceled), project. Title: project.\\nRepairKit (repair kits): name*, description, price* (money), available (yes/no), photo (picture). Title: name.\\nKitOrder (kit orders): number* (number), name*, email*, notes, status* (placed | packed | collected), total (money, computed). Title: name.\\nKitLine (kit lines): order* -> KitOrder, kit* -> RepairKit, quantity* (number), unitPrice* (money), total (money, computed). Title: id.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role mentor.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
+    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nEmployee (employees): name*, role, about, photo (picture), order (number). Title: name.\\nMessage (messages): name*, email*, phone, message*, status (new | answered). Title: name.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture), welcome (sound). Title: title.\\nBooking (bookings): session* -> Session, status (confirmed | canceled). Title: id.\\nGuide (guides): title*, address, summary, body*, cover (picture), publishedOn (date), status* (draft | published), resource (url). Title: title.\\nMemberProfile (member profiles): displayName*, topic (textiles | timber | tools), updates (yes/no), interests. Title: displayName.\\nRepair (repairs): number (number), item*, memberEmail* (email), condition*, status (received | working | ready | collected), estimate (money), paid (yes/no), hours (number), receivedOn (date), assignee -> User, assessment (document), attachments (document). Title: item.\\nRepairUpdate (repair updates): repair* -> Repair, note*, attachment (document). Title: note.\\nBench (benches): name*, instructions. Title: name.\\nBenchMaintenance (bench maintenances): bench* -> Bench, startsAt* (datetime), endsAt* (datetime), reason*. Title: reason.\\nAppointment (appointments): bench* -> Bench, startsAt* (datetime), minutes* (number), status (booked | canceled), project. Title: project.\\nRepairKit (repair kits): name*, description, price* (money), available (yes/no), photo (picture). Title: name.\\nKitOrder (kit orders): number (number), name*, email*, notes, status (placed | packed | collected), total (money, computed). Title: name.\\nKitLine (kit lines): order* -> KitOrder, kit* -> RepairKit, quantity* (number), unitPrice* (money), total (money, computed). Title: id.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role mentor.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
     "tools": [
       {
         "name": "find",
@@ -157756,23 +157777,23 @@ const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
     ],
     "describe": {
       "Employee": "Employee: A workshop mentor whose profile is shown to visitors.\\nFields:\\n- name*: Name.\\n- role: Role.\\n- about: About.\\n- photo (picture): Photo.\\n- order (number): Order.",
-      "Message": "Message: What a visitor wrote from the contact form.\\nFields:\\n- name*: Name.\\n- email*: Email.\\n- phone: Phone.\\n- message*: Message.\\n- status* (new | answered): Status. Starts as new.",
+      "Message": "Message: What a visitor wrote from the contact form.\\nFields:\\n- name*: Name.\\n- email*: Email.\\n- phone: Phone.\\n- message*: Message.\\n- status (new | answered): Status. Starts as new. Set by the app, never given.",
       "Session": "Session: A scheduled, hands-on class at the workshop.\\nFields:\\n- title*: Title.\\n- introduction: Introduction.\\n- startsAt* (datetime): Starts at.\\n- durationMinutes* (number): Duration minutes. Starts as 90.\\n- seats* (number): Seats. Starts as 6.\\n- topic* (textiles | timber | tools): Topic. Starts as textiles.\\n- listed (yes/no): Listed. Starts as true.\\n- mentor -> Employee: Mentor.\\n- photos (picture): Photos.\\n- welcome (sound): Welcome.",
-      "Booking": "Booking\\nFields:\\n- session* -> Session: Session. Unique.\\n- status* (confirmed | canceled): Status. Starts as confirmed.",
+      "Booking": "Booking\\nFields:\\n- session* -> Session: Session. Unique.\\n- status (confirmed | canceled): Status. Starts as confirmed. Set by the app, never given.",
       "Guide": "Guide\\nFields:\\n- title*: Title.\\n- address: Address. Unique.\\n- summary: Summary.\\n- body*: Body.\\n- cover (picture): Cover.\\n- publishedOn (date): Published on.\\n- status* (draft | published): Status. Starts as draft.\\n- resource (url): Resource.",
       "MemberProfile": "MemberProfile\\nFields:\\n- displayName*: Display name.\\n- topic (textiles | timber | tools): Topic.\\n- updates (yes/no): Updates. Starts as false.\\n- interests: Interests.",
-      "Repair": "Repair\\nFields:\\n- number* (number): Number. Unique.\\n- item*: Item.\\n- memberEmail* (email): Member email.\\n- condition*: Condition.\\n- status* (received | working | ready | collected): Status. Starts as received.\\n- estimate (money): Estimate.\\n- paid (yes/no): Paid. Starts as false.\\n- hours (number): Hours.\\n- receivedOn (date): Received on.\\n- assignee -> User: Assignee.\\n- assessment (document): Assessment.\\n- attachments (document): Attachments.\\nA record belongs to whoever signed in as its memberEmail.",
+      "Repair": "Repair\\nFields:\\n- number (number): Number. Unique. Set by the app, never given.\\n- item*: Item.\\n- memberEmail* (email): Member email.\\n- condition*: Condition.\\n- status (received | working | ready | collected): Status. Starts as received. Set by the app, never given.\\n- estimate (money): Estimate.\\n- paid (yes/no): Paid. Starts as false. Set by the app, never given.\\n- hours (number): Hours.\\n- receivedOn (date): Received on.\\n- assignee -> User: Assignee.\\n- assessment (document): Assessment.\\n- attachments (document): Attachments.\\nA record belongs to whoever signed in as its memberEmail.",
       "RepairUpdate": "RepairUpdate\\nFields:\\n- repair* -> Repair: Repair.\\n- note*: Note.\\n- attachment (document): Attachment.\\nA record belongs to its repair's owner.",
       "Bench": "Bench\\nFields:\\n- name*: Name. Unique.\\n- instructions: Instructions.",
       "BenchMaintenance": "BenchMaintenance: A maintenance window that takes a workbench out of use.\\nFields:\\n- bench* -> Bench: Bench.\\n- startsAt* (datetime): Starts at.\\n- endsAt* (datetime): Ends at.\\n- reason*: Reason.",
-      "Appointment": "Appointment\\nFields:\\n- bench* -> Bench: Bench.\\n- startsAt* (datetime): Starts at.\\n- minutes* (number): Minutes. Starts as 60.\\n- status* (booked | canceled): Status. Starts as booked.\\n- project: Project.",
+      "Appointment": "Appointment\\nFields:\\n- bench* -> Bench: Bench.\\n- startsAt* (datetime): Starts at.\\n- minutes* (number): Minutes. Starts as 60.\\n- status (booked | canceled): Status. Starts as booked. Set by the app, never given.\\n- project: Project.",
       "RepairKit": "RepairKit\\nFields:\\n- name*: Name. Unique.\\n- description: Description.\\n- price* (money): Price.\\n- available (yes/no): Available. Starts as true.\\n- photo (picture): Photo.",
-      "KitOrder": "KitOrder\\nFields:\\n- number* (number): Number. Unique.\\n- name*: Name.\\n- email*: Email.\\n- notes: Notes.\\n- status* (placed | packed | collected): Status. Starts as placed.\\n- total (money, computed): Total.",
+      "KitOrder": "KitOrder\\nFields:\\n- number (number): Number. Unique. Set by the app, never given.\\n- name*: Name.\\n- email*: Email.\\n- notes: Notes.\\n- status (placed | packed | collected): Status. Starts as placed. Set by the app, never given.\\n- total (money, computed): Total.",
       "KitLine": "KitLine\\nFields:\\n- order* -> KitOrder: Order.\\n- kit* -> RepairKit: Kit.\\n- quantity* (number): Quantity. Starts as 1.\\n- unitPrice* (money): Unit price.\\n- total (money, computed): Total."
     }
   },
   "member": {
-    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nEmployee (employees): name*, role, about, photo (picture), order (number). Title: name.\\nMessage (messages): name*, email*, phone, message*, status* (new | answered). Title: name.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture), welcome (sound). Title: title.\\nBooking (bookings): session* -> Session, status* (confirmed | canceled). Title: id.\\nGuide (guides): title*, address, summary, body*, cover (picture), publishedOn (date), status* (draft | published), resource (url). Title: title.\\nMemberProfile (member profiles): displayName*, topic (textiles | timber | tools), updates (yes/no), interests. Title: displayName.\\nRepair (repairs): number* (number), item*, memberEmail* (email), condition*, status* (received | working | ready | collected), estimate (money), paid (yes/no), hours (number), receivedOn (date), assignee -> User, assessment (document), attachments (document). Title: item.\\nRepairUpdate (repair updates): repair* -> Repair, note*, attachment (document). Title: note.\\nBench (benches): name*, instructions. Title: name.\\nBenchMaintenance (bench maintenances): bench* -> Bench, startsAt* (datetime), endsAt* (datetime), reason*. Title: reason.\\nAppointment (appointments): bench* -> Bench, startsAt* (datetime), minutes* (number), status* (booked | canceled), project. Title: project.\\nRepairKit (repair kits): name*, description, price* (money), available (yes/no), photo (picture). Title: name.\\nKitOrder (kit orders): number* (number), name*, email*, notes, status* (placed | packed | collected), total (money, computed). Title: name.\\nKitLine (kit lines): order* -> KitOrder, kit* -> RepairKit, quantity* (number), unitPrice* (money), total (money, computed). Title: id.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role member.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
+    "summary": "Fallowglass Workshop: A repair workshop's public guides and classes, member bookings, and staff repair desk.\\nEmployee (employees): name*, role, about, photo (picture), order (number). Title: name.\\nMessage (messages): name*, email*, phone, message*, status (new | answered). Title: name.\\nSession (sessions): title*, introduction, startsAt* (datetime), durationMinutes* (number), seats* (number), topic* (textiles | timber | tools), listed (yes/no), mentor -> Employee, photos (picture), welcome (sound). Title: title.\\nBooking (bookings): session* -> Session, status (confirmed | canceled). Title: id.\\nGuide (guides): title*, address, summary, body*, cover (picture), publishedOn (date), status* (draft | published), resource (url). Title: title.\\nMemberProfile (member profiles): displayName*, topic (textiles | timber | tools), updates (yes/no), interests. Title: displayName.\\nRepair (repairs): number (number), item*, memberEmail* (email), condition*, status (received | working | ready | collected), estimate (money), paid (yes/no), hours (number), receivedOn (date), assignee -> User, assessment (document), attachments (document). Title: item.\\nRepairUpdate (repair updates): repair* -> Repair, note*, attachment (document). Title: note.\\nBench (benches): name*, instructions. Title: name.\\nBenchMaintenance (bench maintenances): bench* -> Bench, startsAt* (datetime), endsAt* (datetime), reason*. Title: reason.\\nAppointment (appointments): bench* -> Bench, startsAt* (datetime), minutes* (number), status (booked | canceled), project. Title: project.\\nRepairKit (repair kits): name*, description, price* (money), available (yes/no), photo (picture). Title: name.\\nKitOrder (kit orders): number (number), name*, email*, notes, status (placed | packed | collected), total (money, computed). Title: name.\\nKitLine (kit lines): order* -> KitOrder, kit* -> RepairKit, quantity* (number), unitPrice* (money), total (money, computed). Title: id.\\nTimes are in Europe/Mariehamn: one without an offset, like 2026-10-04T09:30, is read there, and times come back with its offset.\\n* required. You act as someone with the role member.\\nAnswer with what a tool returned; a number, a name or \\"none\\" you did not get from a tool is not an answer.",
     "tools": [
       {
         "name": "find",
@@ -157965,18 +157986,18 @@ const OFFERS: Record<string, Offer & { describe: Record<string, string> }> = {
     ],
     "describe": {
       "Employee": "Employee: A workshop mentor whose profile is shown to visitors.\\nFields:\\n- name*: Name.\\n- role: Role.\\n- about: About.\\n- photo (picture): Photo.\\n- order (number): Order.",
-      "Message": "Message: What a visitor wrote from the contact form.\\nFields:\\n- name*: Name.\\n- email*: Email.\\n- phone: Phone.\\n- message*: Message.\\n- status* (new | answered): Status. Starts as new.",
+      "Message": "Message: What a visitor wrote from the contact form.\\nFields:\\n- name*: Name.\\n- email*: Email.\\n- phone: Phone.\\n- message*: Message.\\n- status (new | answered): Status. Starts as new. Set by the app, never given.",
       "Session": "Session: A scheduled, hands-on class at the workshop.\\nFields:\\n- title*: Title.\\n- introduction: Introduction.\\n- startsAt* (datetime): Starts at.\\n- durationMinutes* (number): Duration minutes. Starts as 90.\\n- seats* (number): Seats. Starts as 6.\\n- topic* (textiles | timber | tools): Topic. Starts as textiles.\\n- listed (yes/no): Listed. Starts as true.\\n- mentor -> Employee: Mentor.\\n- photos (picture): Photos.\\n- welcome (sound): Welcome.",
-      "Booking": "Booking\\nFields:\\n- session* -> Session: Session. Unique.\\n- status* (confirmed | canceled): Status. Starts as confirmed.",
+      "Booking": "Booking\\nFields:\\n- session* -> Session: Session. Unique.\\n- status (confirmed | canceled): Status. Starts as confirmed. Set by the app, never given.",
       "Guide": "Guide\\nFields:\\n- title*: Title.\\n- address: Address. Unique.\\n- summary: Summary.\\n- body*: Body.\\n- cover (picture): Cover.\\n- publishedOn (date): Published on.\\n- status* (draft | published): Status. Starts as draft.\\n- resource (url): Resource.",
       "MemberProfile": "MemberProfile\\nFields:\\n- displayName*: Display name.\\n- topic (textiles | timber | tools): Topic.\\n- updates (yes/no): Updates. Starts as false.\\n- interests: Interests.",
-      "Repair": "Repair\\nFields:\\n- number* (number): Number. Unique.\\n- item*: Item.\\n- memberEmail* (email): Member email.\\n- condition*: Condition.\\n- status* (received | working | ready | collected): Status. Starts as received.\\n- estimate (money): Estimate.\\n- paid (yes/no): Paid. Starts as false.\\n- hours (number): Hours.\\n- receivedOn (date): Received on.\\n- assignee -> User: Assignee.\\n- assessment (document): Assessment.\\n- attachments (document): Attachments.\\nA record belongs to whoever signed in as its memberEmail.",
+      "Repair": "Repair\\nFields:\\n- number (number): Number. Unique. Set by the app, never given.\\n- item*: Item.\\n- memberEmail* (email): Member email.\\n- condition*: Condition.\\n- status (received | working | ready | collected): Status. Starts as received. Set by the app, never given.\\n- estimate (money): Estimate.\\n- paid (yes/no): Paid. Starts as false. Set by the app, never given.\\n- hours (number): Hours.\\n- receivedOn (date): Received on.\\n- assignee -> User: Assignee.\\n- assessment (document): Assessment.\\n- attachments (document): Attachments.\\nA record belongs to whoever signed in as its memberEmail.",
       "RepairUpdate": "RepairUpdate\\nFields:\\n- repair* -> Repair: Repair.\\n- note*: Note.\\n- attachment (document): Attachment.\\nA record belongs to its repair's owner.",
       "Bench": "Bench\\nFields:\\n- name*: Name. Unique.\\n- instructions: Instructions.",
       "BenchMaintenance": "BenchMaintenance: A maintenance window that takes a workbench out of use.\\nFields:\\n- bench* -> Bench: Bench.\\n- startsAt* (datetime): Starts at.\\n- endsAt* (datetime): Ends at.\\n- reason*: Reason.",
-      "Appointment": "Appointment\\nFields:\\n- bench* -> Bench: Bench.\\n- startsAt* (datetime): Starts at.\\n- minutes* (number): Minutes. Starts as 60.\\n- status* (booked | canceled): Status. Starts as booked.\\n- project: Project.",
+      "Appointment": "Appointment\\nFields:\\n- bench* -> Bench: Bench.\\n- startsAt* (datetime): Starts at.\\n- minutes* (number): Minutes. Starts as 60.\\n- status (booked | canceled): Status. Starts as booked. Set by the app, never given.\\n- project: Project.",
       "RepairKit": "RepairKit\\nFields:\\n- name*: Name. Unique.\\n- description: Description.\\n- price* (money): Price.\\n- available (yes/no): Available. Starts as true.\\n- photo (picture): Photo.",
-      "KitOrder": "KitOrder\\nFields:\\n- number* (number): Number. Unique.\\n- name*: Name.\\n- email*: Email.\\n- notes: Notes.\\n- status* (placed | packed | collected): Status. Starts as placed.\\n- total (money, computed): Total.",
+      "KitOrder": "KitOrder\\nFields:\\n- number (number): Number. Unique. Set by the app, never given.\\n- name*: Name.\\n- email*: Email.\\n- notes: Notes.\\n- status (placed | packed | collected): Status. Starts as placed. Set by the app, never given.\\n- total (money, computed): Total.",
       "KitLine": "KitLine\\nFields:\\n- order* -> KitOrder: Order.\\n- kit* -> RepairKit: Kit.\\n- quantity* (number): Quantity. Starts as 1.\\n- unitPrice* (money): Unit price.\\n- total (money, computed): Total."
     }
   }
@@ -158092,6 +158113,11 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
+/** A record just saved, read again with what is worked out; one the caller may not read, as it was saved. */
+async function answered(kind: Kind, viewer: Viewer | null, saved: object): Promise<Record<string, unknown>> {
+  return kind.toApi((await kind.data.get(viewer, (saved as { id: number }).id)) ?? saved);
+}
+
 /** Calls one tool as the key's role, or as a visitor without a key. */
 export async function callTool(viewer: Viewer | null, name: string, args: Record<string, unknown>): Promise<unknown> {
   switch (name) {
@@ -158169,7 +158195,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
     }
     case "add": {
       const kind = kindOf(args);
-      return kind.toApi(await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
+      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
     }
     case "change": {
       const kind = kindOf(args);
@@ -158177,7 +158203,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // Nothing that differs from the record is no change: the record as it is.
       const changes = kind.fromApi(args.values ?? {}, row as Record<string, unknown>) as Record<string, unknown>;
       if (!Object.keys(changes).length) return kind.toApi(row);
-      return kind.toApi(await kind.data.update(viewer, row.id, changes as never));
+      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never));
     }
     case "delete": {
       const kind = kindOf(args);
@@ -158192,27 +158218,27 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       switch (args.action) {
     case "packOrder": {
       const row = await found(KINDS.KitOrder, viewer, args.id, "change");
-      return kitOrderToApi(await runPackOrder(keyed(viewer), row.id));
+      return answered(KINDS.KitOrder, viewer, await runPackOrder(keyed(viewer), row.id));
     }
     case "collectOrder": {
       const row = await found(KINDS.KitOrder, viewer, args.id, "change");
-      return kitOrderToApi(await runCollectOrder(keyed(viewer), row.id));
+      return answered(KINDS.KitOrder, viewer, await runCollectOrder(keyed(viewer), row.id));
     }
     case "beginRepair": {
       const row = await found(KINDS.Repair, viewer, args.id, "change");
-      return repairToApi(await runBeginRepair(keyed(viewer), row.id));
+      return answered(KINDS.Repair, viewer, await runBeginRepair(keyed(viewer), row.id));
     }
     case "markReady": {
       const row = await found(KINDS.Repair, viewer, args.id, "change");
-      return repairToApi(await runMarkReady(keyed(viewer), row.id, markReadyAsks.parse(args.input ?? {})));
+      return answered(KINDS.Repair, viewer, await runMarkReady(keyed(viewer), row.id, markReadyAsks.parse(args.input ?? {})));
     }
     case "recordCollection": {
       const row = await found(KINDS.Repair, viewer, args.id, "change");
-      return repairToApi(await runRecordCollection(keyed(viewer), row.id));
+      return answered(KINDS.Repair, viewer, await runRecordCollection(keyed(viewer), row.id));
     }
     case "answered": {
       const row = await found(KINDS.Message, viewer, args.id, "change");
-      return messageToApi(await runAnswered(keyed(viewer), row.id));
+      return answered(KINDS.Message, viewer, await runAnswered(keyed(viewer), row.id));
     }
     case "restoreGuide": {
       const id = Number(args.id);
@@ -168303,6 +168329,11 @@ async function whyNone(kind: Kind, viewer: Viewer | null, args: Record<string, u
   return \`Nothing has every word of "\${args.search}" in \${kind.searched.join(", ") || "the texts"}.\${near.length ? \` The nearest \${titleWord(kind)}s: \${near.join(", ")}.\` : ""}\${refs.length ? \` A \${refs[0]} is matched with where, e.g. {"\${refs[0]}": "…"}.\` : ""}\`;
 }
 
+/** A record just saved, read again with what is worked out; one the caller may not read, as it was saved. */
+async function answered(kind: Kind, viewer: Viewer | null, saved: object): Promise<Record<string, unknown>> {
+  return kind.toApi((await kind.data.get(viewer, (saved as { id: number }).id)) ?? saved);
+}
+
 /** Calls one tool as the key's role, or as a visitor without a key. */
 export async function callTool(viewer: Viewer | null, name: string, args: Record<string, unknown>): Promise<unknown> {
   switch (name) {
@@ -168370,7 +168401,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
     }
     case "add": {
       const kind = kindOf(args);
-      return kind.toApi(await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
+      return answered(kind, viewer, await kind.data.create(viewer, kind.fromApi(args.values ?? {}) as never));
     }
     case "change": {
       const kind = kindOf(args);
@@ -168378,7 +168409,7 @@ export async function callTool(viewer: Viewer | null, name: string, args: Record
       // Nothing that differs from the record is no change: the record as it is.
       const changes = kind.fromApi(args.values ?? {}, row as Record<string, unknown>) as Record<string, unknown>;
       if (!Object.keys(changes).length) return kind.toApi(row);
-      return kind.toApi(await kind.data.update(viewer, row.id, changes as never));
+      return answered(kind, viewer, await kind.data.update(viewer, row.id, changes as never));
     }
     case "delete": {
       const kind = kindOf(args);
@@ -179524,7 +179555,9 @@ export const Route = createFileRoute("/api/v1/sessions/$id")({
           // Only what differs from the record is written; nothing that differs is no change.
           const changes = sessionFromApi(body, row);
           if (!Object.keys(changes).length) return sessionToApi(row);
-          return sessionToApi(await sessionData.update(viewer, row.id, changes as never));
+          const changed = await sessionData.update(viewer, row.id, changes as never);
+          // Read again, with what is worked out; one the caller may no longer read, as it was saved.
+          return sessionToApi((await sessionData.get(viewer, row.id)) ?? changed);
         }),
       DELETE: ({ request, params }) =>
         apiCall(request, async (viewer) => {
@@ -179609,7 +179642,9 @@ export const Route = createFileRoute("/api/v1/sessions/")({
             const { results, undo } = await importItems(viewer, "Session", body, (item) => sessionData.create(viewer, sessionFromApi(item) as never));
             return { results, ...(undo !== undefined ? { undo: \`/api/v1/sessions/imports/\${undo}\` } : {}) };
           }
-          return sessionToApi(await sessionData.create(viewer, sessionFromApi(body) as never));
+          const made = await sessionData.create(viewer, sessionFromApi(body) as never);
+          // Read again, with what is worked out; one the caller may not read, as it was saved.
+          return sessionToApi((await sessionData.get(viewer, made.id)) ?? made);
         }, 201),
     },
   },
@@ -190160,7 +190195,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/appointment.schema.ts": "8064c91e generated",
   "src/generated/appointment.server.ts": "6f3ed5b5 generated",
   "src/generated/appointment.ts": "c15a5441 generated",
-  "src/generated/ask.server.ts": "7733cb3f generated",
+  "src/generated/ask.server.ts": "3bfee826 generated",
   "src/generated/bench-maintenance.import.server.ts": "45142018 generated",
   "src/generated/bench-maintenance.import.ts": "50d7fa84 generated",
   "src/generated/bench-maintenance.schema.ts": "a44415b1 generated",
@@ -190207,7 +190242,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/kit-order.schema.ts": "ecc421eb generated",
   "src/generated/kit-order.server.ts": "5d654ced generated",
   "src/generated/kit-order.ts": "370ecc16 generated",
-  "src/generated/mcp.server.ts": "1be92f2d generated",
+  "src/generated/mcp.server.ts": "c246b4a1 generated",
   "src/generated/member-profile.schema.ts": "38da26ba generated",
   "src/generated/member-profile.server.ts": "c1c2f79f generated",
   "src/generated/member-profile.ts": "5580b9b1 generated",
@@ -190423,9 +190458,9 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/api/live.ts": "3ed45cce generated",
   "src/routes/api/v1/openapi[.]json.ts": "ed462bec generated",
   "src/routes/api/v1/sessions/$id.$field.ts": "755db246 generated",
-  "src/routes/api/v1/sessions/$id.ts": "56ae2808 generated",
+  "src/routes/api/v1/sessions/$id.ts": "652fd31d generated",
   "src/routes/api/v1/sessions/imports.$id.ts": "83a8e73a generated",
-  "src/routes/api/v1/sessions/index.ts": "09b974c2 generated",
+  "src/routes/api/v1/sessions/index.ts": "9fa000e9 generated",
   "src/routes/api/v1/sessions[.]csv.ts": "86310d71 generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",

@@ -12,8 +12,8 @@ import { inert, literal, type names } from "../shared.js";
 export const apiFields = (model: ModelIR) =>
   model.fields.filter((f) => !isUpload(f) && !(f.type.kind === "relation" && f.type.many));
 
-export const entered = (model: ModelIR) =>
-  apiFields(model).filter((f) => !f.formula && !(f.type.kind === "relation" && f.type.many));
+/** Those a program may set: not what is worked out, nor what the app fills (`by: app`), as in a form. */
+export const entered = (model: ModelIR) => apiFields(model).filter((f) => !f.formula && !f.byApp);
 
 const kind = (f: FieldIR) => (f.type.kind === "scalar" ? f.type.name : f.type.kind);
 
@@ -108,6 +108,11 @@ export function conversionsCode(
     ? [...(uses("datetime") ? ["instantOf"] : []), ...(models.length ? ["isoIn"] : [])]
     : [];
   const zone = JSON.stringify(timeZone);
+  const byApp = (model: ModelIR) =>
+    apiFields(model)
+      .filter((f) => f.byApp)
+      .map((f) => f.name);
+  const filled = models.some(({ model }) => byApp(model).length);
   return `${zoned.length ? `import { ${zoned.join(", ")} } from "#/kit/zoned";\n` : ""}${models.map(({ n }) => `import { ${n.schema} } from "${n.module}.schema";`).join("\n")}
 
 ${
@@ -179,9 +184,15 @@ const moment = (v: unknown, field: string) => {
 `
     : ""
 }
-/** The body as an object of known fields, or a refusal naming the first unknown one. */
-function fieldsOf(body: unknown, known: readonly string[]): Record<string, unknown> {
-  if (!body || typeof body !== "object" || Array.isArray(body)) throw new BadInput("The body must be a JSON object.");
+/** The body as an object of known fields, or a refusal naming the first unknown one${filled ? ", or one the app fills" : ""}. */
+function fieldsOf(body: unknown, known: readonly string[]${filled ? ", byApp: readonly string[] = []" : ""}): Record<string, unknown> {
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new BadInput("The body must be a JSON object.");${
+    filled
+      ? `
+  const filled = Object.keys(body).find((k) => byApp.includes(k));
+  if (filled) throw new BadInput(\`"\${filled}" is set by the app, so it cannot be given. Fields: \${known.join(", ")}.\`);`
+      : ""
+  }
   const unknown = Object.keys(body).find((k) => !known.includes(k));
   if (unknown) throw new BadInput(\`There is no field "\${unknown}" to set. Fields: \${known.join(", ")}.\`);
   return body as Record<string, unknown>;
@@ -192,11 +203,11 @@ ${models
     const writable = entered(model);
     const camelName = model.name[0]?.toLowerCase() + model.name.slice(1);
     return `
-/** A ${inert(n.label.toLowerCase())} as the API gives it. */
+/** A ${inert(n.label.toLowerCase())} as the API gives it${fields.some((f) => f.formula) ? "; what is not worked out on the row is left out, never given as empty" : ""}. */
 export function ${camelName}ToApi(row: Record<string, any>) {
   return {
     id: row.id as number,
-${fields.map((f) => `    ${f.name}: ${readCode(f, timeZone)},`).join("\n")}
+${fields.map((f) => `    ${f.name}: ${f.formula ? `row.${f.name} === undefined ? undefined : ` : ""}${readCode(f, timeZone)},`).join("\n")}
 ${["createdAt", "updatedAt"]
   .map(
     (k) =>
@@ -208,7 +219,7 @@ ${["createdAt", "updatedAt"]
 
 /** A ${inert(n.label.toLowerCase())}'s values from a body: all of them, or a change to \`current\`. */
 export function ${camelName}FromApi(body: unknown, current?: Record<string, unknown>) {
-  const given = fieldsOf(body, ${literal(writable.map((f) => f.name))});
+  const given = fieldsOf(body, ${literal(writable.map((f) => f.name))}${byApp(model).length ? `, ${literal(byApp(model))}` : ""});
   const values: Record<string, unknown> = { ...current };
   for (const [key, v] of Object.entries(given))
     switch (key) {

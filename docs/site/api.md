@@ -65,7 +65,7 @@ curl -s -X POST https://status.example.com/api/v1/incidents \
 { "id": 3, "title": "Checkout is slow", "status": "investigating", "component": 1, "detectedAt": "2026-10-04T09:30:00.000Z", "resolvedAt": null, "summary": null, "createdAt": "…", "updatedAt": "…" }
 ```
 
-It answers `201` with the new record. A reference (`component`) is the other record's id. `PATCH /api/v1/incidents/3` changes only the fields it is given, and `DELETE` removes the record, each as the key's role may.
+It answers `201` with the new record, its computed fields included. A reference (`component`) is the other record's id. `PATCH /api/v1/incidents/3` changes only the fields it is given, and `DELETE` removes the record, each as the key's role may.
 
 **Run an action:** the same button a person presses, with the same checks.
 
@@ -154,6 +154,7 @@ A refusal is a JSON problem (`application/problem+json`) in the app's own words,
 | No key for what needs one, or a revoked, expired or wrong key | 401 | `{"status": 401, "title": "A valid key is needed: Authorization: Bearer <key>."}` |
 | Resolving an incident that is already resolved | 409 | `{"status": 409, "title": "This cannot be done now."}` |
 | A field the record does not have | 400 | `{"status": 400, "title": "There is no field \"colour\" to set. Fields: title, status, component, detectedAt, resolvedAt, summary."}` |
+| A field the app fills itself (`by: app`) | 400 | the field, that the app sets it, and the fields that can be given |
 | A value that does not fit (a missing title, an unknown status) | 422 | the fields and what is wrong with each, under `errors` |
 | What the key's role may not do | 403 | `{"status": 403, "title": "You are not allowed to do this."}` |
 | A record that is not there, or not one the key may read | 404 | `{"status": 404, "title": "No such incident, or not one this key may read."}` |
@@ -188,7 +189,7 @@ The tools are the same seven for every app, whatever its size, with `delete` whe
 | `change` | Change fields of a record |
 | `run` | One of the app's standard actions on a record |
 | `describe` | What a kind of record means: its fields, rules and actions |
-| `people` | People by name, for a key whose role may set a field that refers to a user: two letters or more, at most ten, each as `{ id, name }` |
+| `people` | People by name, for a key whose role may add a record with a field that refers to a user, or change every such record: two letters or more, at most ten, each as `{ id, name }` |
 
 The same lookup is `GET /api/v1/users?name=ma` for programs, for the same keys: give the `id` it returns as the value of a field that refers to a user (an attendee, an account manager). Other keys get a 404, and nobody gets a list of everyone.
 
