@@ -3,6 +3,7 @@ import {
   conditionArgs,
   conditionText,
   followRenamed,
+  isNone,
   lostValues,
   readCondition,
 } from "../condition.js";
@@ -413,16 +414,6 @@ function whenValue(when: NonNullable<PaymentArgs["when"]>): YamlValue {
     throw new OperationError(`"when" is created, or field=value pairs like status=sent.`);
   return conditionArgs(pairs) as YamlValue;
 }
-
-/** The word "none", or an empty mapping, for a part that is taken away. */
-const isNone = (v: unknown) =>
-  v === "none" ||
-  (Array.isArray(v) && v.length === 1 && v[0] === "none") ||
-  (typeof v === "object" &&
-    v !== null &&
-    !Array.isArray(v) &&
-    (!Object.keys(v).length ||
-      (Object.keys(v).length === 1 && "none" in v && !(v as Record<string, unknown>).none)));
 
 const PAYMENT_ARGS = {
   on: refTo(

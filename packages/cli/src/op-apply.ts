@@ -29,7 +29,6 @@ import {
   validateAuth,
   validateContent,
   validatePeople,
-  validateSpec,
   validateUx,
   verificationBefore,
 } from "@smithable/core";
@@ -56,6 +55,7 @@ import {
 import { handEdits } from "./hand-edits.js";
 import {
   dropImport,
+  importFileRefusal,
   importOwner,
   insertImport,
   keepImport,
@@ -87,6 +87,7 @@ import { projectRevision, sourceDigests } from "./project-revision.js";
 import { ProjectWrites } from "./project-writes.js";
 import { RULE_BASELINE, recordRules } from "./rules.js";
 import { runtimeContinues, runtimeMatches, runtimePreflight } from "./runtime-preflight.js";
+import { specOf, specOptions } from "./spec-of.js";
 import { migrationsOf } from "./taken-back.js";
 import { themeTransaction } from "./theme-transaction.js";
 import { trashMayLose, trashStillNeeded } from "./trash-off.js";
@@ -252,13 +253,12 @@ export async function applyAndCheckpoint(
     io.err("The project changed during recovery. Reload the file before saving.\n");
     return 1;
   }
-  const runtime = await runtimePreflight(
-    dir,
-    io,
-    flags.setup,
-    flags.runtimeChecking,
-    flags.runtimeProgress,
-  );
+  // A dry run of an import writes nothing, so nothing uncommitted stands in its way, no history is
+  // started for it and no runtime update made (docs/design/import-file-in-project.md).
+  const onlyShows = operation?.name === "importRecords" && args.dryRun === true;
+  const runtime: Awaited<ReturnType<typeof runtimePreflight>> = onlyShows
+    ? { ok: true }
+    : await runtimePreflight(dir, io, flags.setup, flags.runtimeChecking, flags.runtimeProgress);
   if (runtime.update && flags.outcome)
     flags.outcome.runtime = { commit: runtime.update.commit, revision: projectRevision(dir) };
   if (!runtime.ok) {
@@ -296,12 +296,24 @@ export async function applyAndCheckpoint(
     plan = built;
   }
   lap("start");
-  if (name !== "applyTheme") ensureRepository(dir);
+  if (name !== "applyTheme" && !onlyShows) {
+    // Before the first commit of a new history too, which takes every file in the folder.
+    const inTheWay =
+      operation?.name === "importRecords" && typeof args.from === "string"
+        ? importFileRefusal(dir, args.from)
+        : undefined;
+    if (inTheWay) {
+      io.err(inTheWay);
+      return 1;
+    }
+    ensureRepository(dir);
+  }
   lap("repository");
   const own = ownRepository(dir);
-  const refused = own
-    ? uncommittedRefusal(dir, "so the operation can be undone on its own")
-    : undefined;
+  const refused =
+    own && !onlyShows
+      ? uncommittedRefusal(dir, "so the operation can be undone on its own")
+      : undefined;
   // Only the project's own repository, clean at the start, has nothing staged of someone else's:
   // its rollback may unstage, and only it gets a marker (T1996).
   const startedClean = own && !refused;
@@ -389,16 +401,15 @@ export async function applyAndCheckpoint(
       return 1;
     }
   }
-  const after = validateSpec({ path: SPEC, text: result.files.spec }, { plugins: files.plugins })
-    .ir as SpecIR;
+  const after = specOf({ ...result.files, plugins: files.plugins }) as SpecIR;
   // A mended file with nothing to compare with: core asks first, and nothing here is counted.
-  const before = specBefore(files, { plugins: files.plugins })?.ir ?? after;
+  const before = specBefore(files, specOptions(files))?.ir ?? after;
   // What was edited by hand before this change would go into its migration, unasked. A change that
   // puts back what the edit took is the way on.
-  const byHand = handEdits(dir, before.models);
+  const byHand = handEdits(dir, before);
   if (
     byHand &&
-    (handEdits(dir, after.models) ||
+    (handEdits(dir, after) ||
       result.effects.some((e) => e.kind === "rename-field" || e.kind === "rename-model"))
   ) {
     result.verification = verifyBefore();
@@ -992,7 +1003,7 @@ export async function applyAndCheckpoint(
     const message = `${plan ? plan.subject : `smithable: ${result.description}`}\n\n${plan ? `${plan.body}\n\n` : ""}Smithable-Op: ${JSON.stringify({ op: recordedName, args: recorded })}\n${applied}Smithable-Snapshot: ${snapshot && !lookOnly ? id : "none"}\n${imported ? `Smithable-Imported: ${JSON.stringify(imported)}\n` : ""}Smithable-Duration: ${Date.now() - started} ms\n${flags.setup ? "Smithable-Setup: yes\n" : ""}${flags.trailer ? `${flags.trailer}\n` : ""}`;
     // The log is only ever added to, and the route tree is Studio's generated file, which the
     // preview may have written first (uncommittedRefusal): both as they are now.
-    const commit = writes
+    const commit: ReturnType<ProjectWrites["commitWritten"]> = writes
       ? writes.commitWritten(message, [OPLOG, ROUTE_TREE])
       : git(dir, ["commit", "-q", "-m", message]);
     if (!commit.ok) return fail(`Could not commit the change: ${commit.out}`);
@@ -1033,6 +1044,10 @@ export async function applyAndCheckpoint(
     const summary = `${result.description}${prepared ? `: ${prepared.rows.length} added` : ""}.`;
     if (flags.outcome) flags.outcome.summary = summary;
     io.out(`${summary} Undo with: ${flags.mcp ? "smithable_undo" : "smithable undo"}\n`);
+    if (commit.behind)
+      io.err(
+        `The change is made, but Git's index does not have it yet, and until it does the next change is refused. ${commit.behind}\n`,
+      );
     if (written.gone.length) {
       const to = [...written.moved].map(([from, path]) => `${from} is now ${path}`);
       const taken = written.gone.filter((path) => !written.moved.has(path));

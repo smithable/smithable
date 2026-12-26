@@ -1,9 +1,12 @@
+import { createHash, randomUUID } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
+import type { SignInRows } from "@smithable/adapter-tanstack";
 import { asProject } from "./as-project.js";
 import { type AppliedMigration, repeatedEnd } from "./repeated-migrations.js";
+import { projectMigrations, takenBack } from "./taken-back.js";
 
 /** The development database, as the app's src/db/index.ts opens it. */
 /**
@@ -73,6 +76,55 @@ export interface SnapshotRows {
   reshaped: string[];
 }
 
+/** The migrations a database lists as applied, in their order. */
+function appliedIn(path: string): AppliedMigration[] {
+  const db = new DatabaseSync(path, { readOnly: true, timeout: BUSY_MS });
+  try {
+    return db
+      .prepare("SELECT hash, created_at FROM __drizzle_migrations ORDER BY rowid")
+      .all() as unknown as AppliedMigration[];
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * The saved copy as the migrations that ran on the dev database since would have left it, as another
+ * file beside it, so what they wrote is not taken for somebody's edits. Undefined when none ran, or
+ * when they cannot be told or run again: the copy itself is then compared with.
+ */
+function migratedCopy(dir: string, id: string): string | undefined {
+  // Among the snapshots, so one left behind goes with those undo no longer reaches.
+  const path = snapshotPath(dir, `compare-${randomUUID()}`);
+  try {
+    const had = appliedIn(snapshotPath(dir, id));
+    const now = appliedIn(databasePath(dir));
+    if (now.length <= had.length || had.some((row, i) => row.hash !== now[i]?.hash))
+      return undefined;
+    const files = new Map(
+      projectMigrations(dir).map((f) => [createHash("sha256").update(f.sql).digest("hex"), f]),
+    );
+    const since = now.slice(had.length).map(({ hash }) => files.get(hash));
+    const ran = since.filter((f) => f !== undefined);
+    // One that is not in the project, or listed twice.
+    if (ran.length < since.length || new Set(ran).size < ran.length) return undefined;
+    copyFileSync(snapshotPath(dir, id), path);
+    const db = new DatabaseSync(path);
+    try {
+      db.exec("PRAGMA foreign_keys = OFF; PRAGMA trusted_schema = OFF; BEGIN");
+      // A change and its undo that came together were listed and not run.
+      for (const i of takenBack(ran).open) db.exec(ran[i]?.sql ?? "");
+      db.exec("COMMIT");
+    } finally {
+      db.close();
+    }
+    return path;
+  } catch {
+    rmSync(path, { force: true });
+    return undefined;
+  }
+}
+
 /** The records an import added: those in `table` added, and not changed since, at `at`. */
 export interface ImportedRows {
   table: string;
@@ -81,22 +133,29 @@ export interface ImportedRows {
 
 /**
  * Counts live primary keys absent from the saved copy, and live rows that were there with other
- * values, without returning any row values. The `imported` rows are the change's own, not
- * someone's work since: they are not counted, unless edited after the import.
+ * values, without returning any row values. What the change's own migration wrote and the
+ * `imported` rows are the change's, not someone's work since: they are not counted, unless edited
+ * after it. Nor is what a sign-in to the preview wrote by itself (`signIn`, docs/design/undo-sign-in.md).
  */
-function snapshotRowsHere(dir: string, id: string, imported?: ImportedRows): SnapshotRows {
+function snapshotRowsHere(
+  dir: string,
+  id: string,
+  imported?: ImportedRows,
+  signIn?: SignInRows,
+): SnapshotRows {
   const result: SnapshotRows = { tables: [], unknown: [], reshaped: [] };
   const path = databasePath(dir);
   const snapshot = snapshotPath(dir, id);
   if (!existsSync(path) || !existsSync(snapshot)) return result;
 
+  const migrated = migratedCopy(dir, id);
   const db = new DatabaseSync(path, { readOnly: true, timeout: BUSY_MS });
   const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
   try {
     db.exec("PRAGMA query_only = ON; PRAGMA trusted_schema = OFF");
     // VACUUM INTO creates a self-contained snapshot. Never create or modify one during a check.
     db.prepare("ATTACH DATABASE ? AS past").run(
-      `${pathToFileURL(snapshot).href}?mode=ro&immutable=1`,
+      `${pathToFileURL(migrated ?? snapshot).href}?mode=ro&immutable=1`,
     );
     db.exec("BEGIN");
     const tableList = (schema: "main" | "past") =>
@@ -113,7 +172,7 @@ function snapshotRowsHere(dir: string, id: string, imported?: ImportedRows): Sna
           .prepare("SELECT name FROM pragma_table_info(?, ?) WHERE pk > 0 ORDER BY pk")
           .all(table, schema) as { name: string }[]
       ).map(({ name }) => name);
-    const count = (sql: string, ...params: number[]) =>
+    const count = (sql: string, ...params: (number | string)[]) =>
       (db.prepare(sql).get(...params) as { n: number }).n;
     const columns = (schema: "main" | "past", table: string) =>
       (
@@ -129,10 +188,15 @@ function snapshotRowsHere(dir: string, id: string, imported?: ImportedRows): Sna
         result.unknown.push(table);
         continue;
       }
+      const own = signInTable(signIn, table, columns("main", table));
+      if (own === "session" || own === "account" || own === "verification") continue;
+      const lines = own === "audit_log" ? (signIn?.audit_log.lines ?? []) : [];
+      // A line that is somebody's work, as a condition on the live rows; the sign-in's own are not.
+      const work = lines.length ? `live.action NOT IN (${lines.map(() => "?").join(", ")})` : "1";
       let added: number;
       let changed = 0;
       if (!before) {
-        added = count(`SELECT count(*) AS n FROM ${current}`);
+        added = count(`SELECT count(*) AS n FROM ${current} AS live WHERE ${work}`, ...lines);
       } else {
         const primary = keys("main", table);
         const oldPrimary = keys("past", table);
@@ -143,17 +207,22 @@ function snapshotRowsHere(dir: string, id: string, imported?: ImportedRows): Sna
         const same = primary.map((key) => `old.${quote(key)} IS live.${quote(key)}`).join(" AND ");
         const isNew = `SELECT count(*) AS n FROM ${current} AS live
            WHERE NOT EXISTS (SELECT 1 FROM past.${quote(table)} AS old WHERE ${same})`;
-        added = count(isNew);
+        const allAdded = count(isNew);
+        added = lines.length ? count(`${isNew} AND ${work}`, ...lines) : allAdded;
         // The same columns in the same order: a row there before whose values differ now is an
         // edit the undo takes back. Otherwise those edits cannot be told apart, only said.
         const names = columns("main", table);
         if (JSON.stringify(names) === JSON.stringify(columns("past", table))) {
-          const list = names.map(quote).join(", ");
+          const told: readonly string[] = own === "user" ? (signIn?.user.told ?? []) : [];
+          const list = names
+            .filter((name) => !told.includes(name))
+            .map(quote)
+            .join(", ");
           changed =
             count(
               `SELECT count(*) AS n FROM (SELECT ${list} FROM ${current}
                EXCEPT SELECT ${list} FROM past.${quote(table)})`,
-            ) - added;
+            ) - allAdded;
         } else if (count(`SELECT count(*) AS n FROM ${current}`)) result.reshaped.push(table);
         if (
           imported?.table === table &&
@@ -165,11 +234,14 @@ function snapshotRowsHere(dir: string, id: string, imported?: ImportedRows): Sna
             imported.at,
           );
       }
+      // A new user came with a sign-in, which only a sign-in makes.
+      if (own === "user") added = 0;
       if (added || changed) result.tables.push({ table, added, changed });
     }
     return result;
   } finally {
     db.close();
+    if (migrated) rmSync(migrated, { force: true });
   }
 }
 
@@ -180,19 +252,9 @@ function snapshotRowsHere(dir: string, id: string, imported?: ImportedRows): Sna
  * Reads both, changes neither.
  */
 function snapshotBeforeRepeatHere(dir: string, id: string, known: number): boolean {
-  const applied = (path: string) => {
-    const db = new DatabaseSync(path, { readOnly: true, timeout: BUSY_MS });
-    try {
-      return db
-        .prepare("SELECT hash, created_at FROM __drizzle_migrations ORDER BY rowid")
-        .all() as unknown as AppliedMigration[];
-    } finally {
-      db.close();
-    }
-  };
   try {
-    const now = applied(databasePath(dir));
-    const before = applied(snapshotPath(dir, id));
+    const now = appliedIn(databasePath(dir));
+    const before = appliedIn(snapshotPath(dir, id));
     const again = repeatedEnd(now);
     return (
       again !== undefined &&
@@ -208,18 +270,118 @@ function snapshotBeforeRepeatHere(dir: string, id: string, known: number): boole
   }
 }
 
-/** Puts a snapshot back as the dev database. Returns whether the snapshot existed. */
-function restoreDatabaseHere(dir: string, id: string, prepare?: (path: string) => void): boolean {
+/** The table of `signIn` that a table is, by its name and its columns. */
+function signInTable(
+  signIn: SignInRows | undefined,
+  table: string,
+  columns: string[],
+): keyof SignInRows | undefined {
+  if (!signIn || !Object.hasOwn(signIn, table)) return undefined;
+  const own = table as keyof SignInRows;
+  return signIn[own].columns.every((c) => columns.includes(c)) ? own : undefined;
+}
+
+/** Whether a database has this table of `signIn`. */
+const hasSignInTable = (
+  db: DatabaseSync,
+  schema: "main" | "today",
+  signIn: SignInRows,
+  table: keyof SignInRows,
+) =>
+  signInTable(
+    signIn,
+    table,
+    (
+      db.prepare("SELECT name FROM pragma_table_info(?, ?)").all(table, schema) as {
+        name: string;
+      }[]
+    ).map(({ name }) => name),
+  ) !== undefined;
+
+/** Opens the snapshot `id` for reading beside `db`, as `today`. */
+const attachToday = (db: DatabaseSync, dir: string, id: string) =>
+  db
+    .prepare("ATTACH DATABASE ? AS today")
+    .run(`${pathToFileURL(snapshotPath(dir, id)).href}?mode=ro&immutable=1`);
+
+/** The database as it was just before an undo, by its snapshot; none when there was no database. */
+interface Today {
+  snapshot?: string;
+  signIn: SignInRows;
+}
+
+/**
+ * Takes out of a copy about to be put back every session that today's database no longer has, so one
+ * that was ended stays ended, and every sign-in code (docs/design/undo-sign-in.md §3). Without
+ * today's sessions to compare with, all of them. Throws when it cannot.
+ */
+function dropEndedSessions(dir: string, path: string, { snapshot, signIn }: Today): void {
+  const db = new DatabaseSync(path);
+  try {
+    db.exec("PRAGMA trusted_schema = OFF");
+    let known = false;
+    try {
+      if (snapshot) attachToday(db, dir, snapshot);
+      known = snapshot !== undefined && hasSignInTable(db, "today", signIn, "session");
+    } catch {}
+    if (hasSignInTable(db, "main", signIn, "verification"))
+      db.exec("DELETE FROM main.verification");
+    if (hasSignInTable(db, "main", signIn, "session"))
+      db.exec(
+        `DELETE FROM main.session${known ? " WHERE NOT EXISTS (SELECT 1 FROM today.session AS t WHERE t.id = main.session.id AND t.token = main.session.token)" : ""}`,
+      );
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Puts a snapshot back as the dev database. Returns whether the snapshot existed. For an undo,
+ * `today` is the database it takes the place of: who is no longer signed in there is not here either.
+ */
+function restoreDatabaseHere(dir: string, id: string, today?: Today): boolean {
   const source = snapshotPath(dir, id);
   if (!existsSync(source)) return false;
   const target = databasePath(dir);
   // As another file that takes the old one's place, not written over it: a preview that has the
   // database open keeps reading the one it opened, whole, until it opens this one.
   copyFileSync(source, `${target}.incoming`);
-  prepare?.(`${target}.incoming`);
+  try {
+    if (today) dropEndedSessions(dir, `${target}.incoming`, today);
+  } catch (error) {
+    rmSync(`${target}.incoming`, { force: true });
+    throw error;
+  }
   for (const suffix of ["-wal", "-shm"]) rmSync(`${target}${suffix}`, { force: true });
   renameSync(`${target}.incoming`, target);
   return true;
+}
+
+/**
+ * How many who were signed in just before an undo (the snapshot `id`) are not after it, in an app
+ * that still has sign-in: they sign in again. 0 when it cannot be told.
+ */
+function signInsGoneHere(dir: string, id: string, signIn: SignInRows): number {
+  let db: DatabaseSync | undefined;
+  try {
+    db = new DatabaseSync(databasePath(dir), { readOnly: true, timeout: BUSY_MS });
+    attachToday(db, dir, id);
+    if (
+      !hasSignInTable(db, "main", signIn, "session") ||
+      !hasSignInTable(db, "today", signIn, "session")
+    )
+      return 0;
+    const row = db
+      .prepare(
+        "SELECT count(*) AS n FROM today.session AS t WHERE t.expires_at > ? AND NOT EXISTS (SELECT 1 FROM main.session AS s WHERE s.id = t.id AND s.token = t.token)",
+      )
+      .get(Date.now()) as { n: number };
+    return Number(row.n);
+  } catch {
+    return 0;
+  } finally {
+    db?.close();
+  }
 }
 
 /** How many records of a snapshot have a value in each of these columns, or are in a table that goes. */
@@ -393,6 +555,7 @@ export const snapshotDatabase = asProject("snapshotDatabase", snapshotDatabaseHe
 export const snapshotRows = asProject("snapshotRows", snapshotRowsHere);
 export const snapshotBeforeRepeat = asProject("snapshotBeforeRepeat", snapshotBeforeRepeatHere);
 export const restoreDatabase = asProject("restoreDatabase", restoreDatabaseHere);
+export const signInsGone = asProject("signInsGone", signInsGoneHere);
 export const countInSnapshot = asProject("countInSnapshot", countInSnapshotHere);
 export const endSessions = asProject("endSessions", endSessionsHere);
 export const pruneSnapshots = asProject("pruneSnapshots", pruneSnapshotsHere);

@@ -386,6 +386,7 @@ export const outgoingSection: SpecSection<"outgoing"> = {
         }
         if (r.role) ctx.reference("role", r.role, recipientEntry.value);
         entry.recipient = r.recipient;
+        ctx.mark(`recipient:${entry.name}`, recipientEntry.value);
         neverTexted(ctx, entry, r.recipient, recipientEntry.value);
       } else if (recipientEntry) {
         ctx.error(

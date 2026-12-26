@@ -39,10 +39,28 @@ const hint = (page) => page.getByRole("button", { name: TEXT, exact: true });
 const stored = (page) =>
   page.evaluate((prefix) => Object.keys(localStorage).filter((k) => k.startsWith(prefix)), KEY);
 
+// The title is read again until he has stayed folded for a second: a Smith that opens just after
+// one read is folded too. One click for each time he is seen open, however slowly the title follows.
 async function fold(page) {
-  if ((await face(page).getAttribute("title")) === "Hide Smith") await face(page).click();
-  await page.waitForFunction(() =>
-    document.querySelector('button.smith-chip[aria-pressed][title="Show Smith"]'),
+  await page.waitForFunction(
+    () => {
+      const chip = document.querySelector("button.smith-chip[aria-pressed]");
+      window.folding ??= { clicked: false, held: 0 };
+      const state = window.folding;
+      if (chip?.title === "Hide Smith") {
+        if (!state.clicked) chip.click();
+        Object.assign(state, { clicked: true, held: 0 });
+        return false;
+      }
+      const folded = chip?.title === "Show Smith";
+      if (folded) state.clicked = false;
+      state.held = folded ? state.held + 1 : 0;
+      if (state.held < 5) return false;
+      delete window.folding;
+      return true;
+    },
+    null,
+    { polling: 250 },
   );
 }
 

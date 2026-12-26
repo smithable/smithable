@@ -57,7 +57,7 @@ test("a wrong word gets a short answer with the nearest name, not the whole help
   for (const [words, says] of [
     [["undoo"], 'Unknown command: undoo. Did you mean "undo"?'],
     [["undoo", "a", "b", "--nope"], 'Unknown command: undoo. Did you mean "undo"?'],
-    [["help"], 'Run "smithable --help" for the commands.'],
+    [["help", "undoo"], 'Unknown command: undoo. Did you mean "undo"?'],
     [["undo", "--chek"], 'Unknown option for undo: --chek. Did you mean "--check"?'],
     [["--versoin"], 'Unknown option: --versoin. Did you mean "--version"?'],
     [["preview", "--port"], 'Run "smithable preview --help"'],
@@ -74,6 +74,21 @@ test("a wrong word gets a short answer with the nearest name, not the whole help
     expect(io.stderr.trimEnd().split("\n").length, io.stderr).toBeLessThanOrEqual(5);
     expect(io.stdout).toBe("");
   }
+});
+
+test("help is --help, for the list and for one command", async () => {
+  const said = async (...words: string[]) => {
+    const io = captureIo();
+    expect(await run(words, io), words.join(" ")).toBe(0);
+    return io.stdout;
+  };
+  const list = await said("help");
+  expect(list).toBe(await said("--help"));
+  expect(await said("help", "help")).toBe(list);
+  expect(await said("help", "new")).toBe(await said("new", "--help"));
+  expect(await said("help", "new", "--")).toBe(await said("new", "--help"));
+  expect(await said("help", "op", "addField")).toBe(await said("op", "addField", "--help"));
+  expect(/^ {2}([a-z][\w-]*)/m.exec(list)?.[1]).toBe("new");
 });
 
 test("undo with a change's id names --change, and takes a number or an id, not both", async () => {

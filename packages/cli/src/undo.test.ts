@@ -210,6 +210,55 @@ test("latest undo counts records edited since, and says when a reshaped table hi
   expect(quiet.stderr).toBe("");
 });
 
+test("what the change's own migration wrote is not taken for edits made since", async () => {
+  const project = snapshotHistory();
+  const { dir, sql } = project;
+  const first = "CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT);";
+  // A choice with another name, and a kind of record with another name, one record of it made here.
+  const second = `UPDATE customers SET name = 'shipped' WHERE name = 'deleted';
+--> statement-breakpoint
+ALTER TABLE gifts RENAME TO donations;
+--> statement-breakpoint
+INSERT INTO donations VALUES (3);`;
+  const listed = (text: string, when: number) =>
+    `INSERT INTO __drizzle_migrations VALUES ('${createHash("sha256").update(text).digest("hex")}', ${when});`;
+  sql(`CREATE TABLE gifts (id INTEGER PRIMARY KEY);
+       INSERT INTO gifts VALUES (1), (2);
+       CREATE TABLE __drizzle_migrations (hash TEXT NOT NULL, created_at NUMERIC);
+       ${listed(first, 1)}`);
+  snapshotDatabase(dir, "before");
+  mkdirSync(join(dir, "drizzle/meta"), { recursive: true });
+  writeFileSync(join(dir, "drizzle/0000_first.sql"), first);
+  writeFileSync(join(dir, "drizzle/0001_second.sql"), second);
+  writeFileSync(
+    join(dir, "drizzle/meta/_journal.json"),
+    JSON.stringify({ entries: [{ tag: "0000_first" }, { tag: "0001_second" }] }),
+  );
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "--amend", "-qm", "smithable: Change 1\n\nSmithable-Snapshot: before"]);
+  sql(`${second}\n${listed(second, 2)}`);
+  const look = async () => {
+    let preview: UndoPreview | undefined;
+    const onPreview = (value: UndoPreview) => {
+      preview = value;
+    };
+    expect(await undoLatest(dir, captureIo(), { check: true, onPreview })).toBe(0);
+    return preview?.tables;
+  };
+  expect(await look()).toBeUndefined();
+  sql("UPDATE customers SET name = 'edited' WHERE id = 1; INSERT INTO donations VALUES (4)");
+  expect(await look()).toEqual([
+    { table: "customers", added: 0, changed: 1 },
+    { table: "donations", added: 1, changed: 0 },
+  ]);
+  // A migration that is not the project's cannot be run again: it is asked, as for any difference.
+  sql("INSERT INTO __drizzle_migrations VALUES ('unknown', 3)");
+  expect(await look()).toEqual([
+    { table: "customers", added: 0, changed: 2 },
+    { table: "donations", added: 4, changed: 0 },
+  ]);
+});
+
 /** A project whose newest change imported two customers beside one there before. */
 function importHistory(trailer = true) {
   const project = snapshotHistory();
