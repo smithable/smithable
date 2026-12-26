@@ -93,7 +93,7 @@ const LINES: Record<string, number> = {
   "consent.ts": 120,
   "contact-href.ts": 132,
   "contact.server.ts": 94,
-  "csv-read.ts": 60,
+  "csv-read.ts": 96,
   "csv.ts": 71,
   "date-range.ts": 86,
   "dev-door.server.ts": 106,
