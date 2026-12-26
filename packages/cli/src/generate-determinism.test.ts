@@ -353,6 +353,13 @@ test("a plugin whose files differ from one making to the next is refused by its 
   expect(() =>
     made(() => `// ${new Date(0).constructor === Date} ${new Date(0).constructor === RealDate}\n`),
   ).not.toThrow();
+  // Nor is a plugin that waits a moment, which must come to an end on the days compared.
+  expect(() =>
+    made(() => {
+      for (const start = Date.now(); Date.now() - start < 5; );
+      return "";
+    }),
+  ).not.toThrow();
   const withFiles = (generate: () => { path: string; content: string }[]) =>
     compiler.generateApp(ir, {
       ...options,

@@ -1456,17 +1456,20 @@ const SECTION_GENERATORS: SectionGenerator[] = [
 ];
 
 /**
- * Runs `make` with `Date` at one fixed moment. A plugin's files are compared between two such days,
- * one long past and one far ahead, since a file with today's date in it looks the same when it is
- * made twice in one moment; the files that are written come from a run with the real `Date`.
+ * Runs `make` with `Date` at a fixed moment, a millisecond later each time it is read, so that a
+ * plugin that waits for the clock comes to an end. A plugin's files are compared between two such
+ * days, one long past and one far ahead, since a file with today's date in it looks the same when
+ * it is made twice in one moment; the files that are written come from a run with the real `Date`.
  */
 function onDay<T>(moment: number, make: () => T): T {
   const Real = globalThis.Date;
+  let at = moment;
+  const now = () => at++;
   globalThis.Date = new Proxy(Real, {
-    apply: () => new Real(moment).toString(),
+    apply: () => new Real(now()).toString(),
     construct: (target, args, self) =>
-      Reflect.construct(target, args.length ? args : [moment], self),
-    get: (target, key) => (key === "now" ? () => moment : Reflect.get(target, key)),
+      Reflect.construct(target, args.length ? args : [now()], self),
+    get: (target, key) => (key === "now" ? now : Reflect.get(target, key)),
   });
   try {
     return make();
