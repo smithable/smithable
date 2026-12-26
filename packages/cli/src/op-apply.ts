@@ -18,6 +18,7 @@ import {
   type OperationArgs,
   type OperationResult,
   PEOPLE_PATH,
+  plainReason,
   refusedArgs,
   resolveLook,
   type SpecIR,
@@ -364,7 +365,9 @@ export async function applyAndCheckpoint(
   out.r = result;
   if (!result.ok) {
     result.verification = verifyBefore();
-    io.err(`${result.message}\n`);
+    io.err(`${result.message}\n${result.hint ? `    hint: ${result.hint}\n` : ""}`);
+    const plain = plainReason(result);
+    if (plain && flags.outcome) flags.outcome.plain = plain;
     for (const d of result.diagnostics) io.err(`${formatDiagnostic(d)}\n`);
     // A refusal, said in words: not a failure to report (only what throws below is one).
     return 1;

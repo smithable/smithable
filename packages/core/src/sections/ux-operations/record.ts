@@ -1,8 +1,10 @@
 // The ux file's record operations (../ux-operations.ts): a record page's name lines, lists,
 // pictures, summary, emphasis and what comes first.
+
 import type { YamlValue } from "../../edit.js";
 import { type Operation, OperationError, refTo } from "../../operation.js";
 import { pageModel } from "../../patterns.js";
+import { called, noSuch } from "../../plain.js";
 import { SUMMARY_PARTS } from "../../record-emphasis.js";
 import {
   LIST_READ_KEYS,
@@ -50,7 +52,7 @@ export const setRecordLines: Operation<{ page: string; subtitle?: string; detail
   destructive: () => false,
   apply(editors, { page, subtitle, detail }, ir) {
     const found = ir.pages.find((p) => p.id === page);
-    if (!found) throw new OperationError(`There is no page named "${page}".`);
+    if (!found) throw noSuch("page", page, ir);
     const model = ir.models.find((m) => m.name === pageModel(found));
     if (!model) throw new OperationError(`The ${page} page shows no records to name.`);
     if (subtitle === undefined && detail === undefined)
@@ -58,7 +60,9 @@ export const setRecordLines: Operation<{ page: string; subtitle?: string; detail
     const check = (text: string) => {
       const read = readNamePart(text, model, ir.models);
       if ("problem" in read)
-        throw new OperationError(`${read.problem}${read.hint ? ` ${read.hint}` : ""}`);
+        throw new OperationError(`${read.problem}${read.hint ? ` ${read.hint}` : ""}`, {
+          plain: read.plain,
+        });
       return partText(read.part);
     };
     if (subtitle !== undefined)
@@ -107,8 +111,7 @@ export const setRecordList: Operation<{
         : `Show ${field} on the ${page} page's records as a table`,
   destructive: () => false,
   apply(editors, { page, field, look }, ir) {
-    if (!ir.pages.some((p) => p.id === page))
-      throw new OperationError(`There is no page named "${page}".`);
+    if (!ir.pages.some((p) => p.id === page)) throw noSuch("page", page, ir);
     // A table is the default: setting it takes the key away, and an empty record block with it.
     editors.ux.put(["pages", page, "record", "lists", field], look === "table" ? undefined : look, {
       prune: 0,
@@ -159,8 +162,7 @@ export const setRecordPictures: Operation<{
         : `Show the ${page} page's pictures ${look === "aside" ? "beside the fields" : "across the top"}`,
   destructive: () => false,
   apply(editors, { page, look }, ir) {
-    if (!ir.pages.some((p) => p.id === page))
-      throw new OperationError(`There is no page named "${page}".`);
+    if (!ir.pages.some((p) => p.id === page)) throw noSuch("page", page, ir);
     editors.ux.put(["pages", page, "record", "pictures"], look === "inherit" ? undefined : look, {
       prune: 0,
     });
@@ -199,8 +201,7 @@ export const setRecordSummary: Operation<{
         : `A summary ${place === "header" ? "in the title row" : "beside the form"} of the ${page} page's records`,
   destructive: () => false,
   apply(editors, { page, place, look }, ir) {
-    if (!ir.pages.some((p) => p.id === page))
-      throw new OperationError(`There is no page named "${page}".`);
+    if (!ir.pages.some((p) => p.id === page)) throw noSuch("page", page, ir);
     // Keep an explicit none distinct from inheriting a theme default.
     editors.ux.put(
       ["pages", page, place === "header" ? "record" : "form", place],
@@ -244,8 +245,12 @@ export const setRecordEmphasis: Operation<{
   destructive: () => false,
   apply({ ux }, { page, part, fields }, ir) {
     const found = ir.pages.find((p) => p.id === page);
-    if (!found || !pageModel(found))
-      throw new OperationError(`A summary needs a record page; ${page} has no model.`);
+    const message = `A summary needs a record page; ${page} has no model.`;
+    if (!found) throw noSuch("page", page, ir, message);
+    if (!pageModel(found))
+      throw new OperationError(message, {
+        plain: `${called(page)} shows no records to sum up. Choose a page that does.`,
+      });
     const path = ["pages", page, "record", "summary", part];
     ux.put(path, fields, { prune: 0 });
     return [];
@@ -278,8 +283,7 @@ export const setRecordFirst: Operation<{ page: string; first: "form" | "thread" 
         : `The ${page} page's records lead with their form`,
   destructive: () => false,
   apply(editors, { page, first }, ir) {
-    if (!ir.pages.some((p) => p.id === page))
-      throw new OperationError(`There is no page named "${page}".`);
+    if (!ir.pages.some((p) => p.id === page)) throw noSuch("page", page, ir);
     // Keep an explicit form opening distinct from inheritance.
     editors.ux.put(["pages", page, "record", "first"], first === "inherit" ? undefined : first, {
       prune: 0,
@@ -415,8 +419,7 @@ export const setRecordRead: Operation<RecordReadArgs> = {
   destructive: () => false,
   apply(editors, args, ir) {
     const { page, parts } = args;
-    if (!ir.pages.some((p) => p.id === page))
-      throw new OperationError(`There is no page named "${page}".`);
+    if (!ir.pages.some((p) => p.id === page)) throw noSuch("page", page, ir);
     const at = ["pages", page, "record", "read"];
     if (readOff(args)) {
       editors.ux.put(at, undefined, { prune: 0 });
@@ -480,8 +483,7 @@ export const setListRead: Operation<ReadArgs> = {
   destructive: () => false,
   apply(editors, args, ir) {
     const { page } = args;
-    if (!ir.pages.some((p) => p.id === page))
-      throw new OperationError(`There is no page named "${page}".`);
+    if (!ir.pages.some((p) => p.id === page)) throw noSuch("page", page, ir);
     const at = ["pages", page, "table", "read"];
     if (readOff(args)) {
       editors.ux.put(at, undefined, { prune: 0 });

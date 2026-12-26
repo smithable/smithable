@@ -1,4 +1,5 @@
 import { type Operation, OperationError, refTo } from "../operation.js";
+import { called, noSuch } from "../plain.js";
 import { put } from "./content-edit.js";
 
 /**
@@ -30,8 +31,12 @@ export const reviewPrivacyPage: Operation<{ page: string; facts: string; on: str
   destructive: () => false,
   apply(editors, { page, facts, on }, ir) {
     const found = ir.pages.find((p) => p.id === page);
-    if (found?.pattern.kind !== "legal")
-      throw new OperationError(`"${page}" is not a privacy page.`);
+    const message = `"${page}" is not a privacy page.`;
+    if (!found) throw noSuch("page", page, ir, message);
+    if (found.pattern.kind !== "legal")
+      throw new OperationError(message, {
+        plain: `${called(page)} is no privacy page. Choose the app's privacy page.`,
+      });
     if (!/^[0-9a-f]{16}$/.test(facts))
       throw new OperationError("The facts' fingerprint is sixteen hexadecimal digits.");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(on)) throw new OperationError("The day is written 2026-11-13.");

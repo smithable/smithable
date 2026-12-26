@@ -150,3 +150,18 @@ test("the administrator is set as the service asks for it, with nothing to confi
   expect(git1("show", "HEAD:smithable.auth.yml")).toContain("owner@example.com");
   expect(git1("log", "-1", "--format=%B")).toMatch(/^Smithable-Setup: /m);
 });
+
+test("a refusal comes with its hint, and with plain words beside what the tool printed", async () => {
+  const { answer } = await op({ name: "removePage", args: { page: "customer" } });
+  expect(answer).toMatchObject({
+    ok: false,
+    output: 'There is no page named "customer".\n    hint: Did you mean "customers"?\n',
+    plain: "There is no page called “Customer”. Did you mean “Customers”?",
+  });
+  // Refused for the file it would make: the errors' own plain words.
+  const search = await op({ name: "setSearch", args: { page: "customers", fields: ["nam"] } });
+  expect(search.answer).toMatchObject({
+    ok: false,
+    plain: "“Customer” has no field called “Nam”. Did you mean “Name”?",
+  });
+});

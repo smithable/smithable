@@ -1,10 +1,12 @@
 // A model's `namedBy` (../models.ts): what names a record, read as written and followed when a
 // field it names is renamed or removed.
+
 import { isSeq, type ParsedNode } from "yaml";
 import { type Entry, type ParseContext, readString } from "../../context.js";
 import type { YamlEditor } from "../../edit.js";
 import type { ModelIR, NamePartIR, SpecIR } from "../../ir.js";
 import { capitalize } from "../../naming.js";
+import { plainly } from "../../plain.js";
 import { isTextField, partText, readNamePart } from "../name-parts.js";
 
 /**
@@ -42,6 +44,7 @@ export function readNamedBy(
         read.code ?? "invalid-value",
         `${capitalize(where)}: ${read.problem}`,
         read.hint,
+        read.plain ? plainly(read.plain) : undefined,
       );
       return;
     }

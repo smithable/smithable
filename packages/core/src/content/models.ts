@@ -1,10 +1,12 @@
 // The models' texts in the content file (../content.ts): a model's labels, its fields' labels,
 // help and values, its reservation block's words, and its show window's.
+
 import type { ParsedNode } from "yaml";
 import type { ContentIR, FieldContent, ModelContent } from "../content.js";
 import { checkKeys, mapEntries, type ParseContext, readString } from "../context.js";
 import type { SpecIR } from "../ir.js";
 import { capitalize } from "../naming.js";
+import { called } from "../plain.js";
 import { named, readTexts } from "./shared.js";
 
 /** The reservation block's texts: the buttons, and what it says when full or booked. */
@@ -32,6 +34,7 @@ export function readModels(
     const where = `model "${model.key}"`;
     const entries = mapEntries(ctx, model.value, where) ?? [];
     const known = checkKeys(ctx, entries, where, {
+      textsOf: called(model.key),
       allowed: ["label", "pluralLabel", "fields", "reserve", "window"],
     });
     const result: ModelContent = { fields: {} };
@@ -71,6 +74,7 @@ export function readModels(
         const specField = spec.fields.find((f) => f.name === field.key);
         const fieldEntries = mapEntries(ctx, field.value, fieldWhere) ?? [];
         const fieldKnown = checkKeys(ctx, fieldEntries, fieldWhere, {
+          textsOf: `The field ${called(field.key)}`,
           allowed: ["label", "help", "values"],
         });
         const texts: FieldContent = readTexts(

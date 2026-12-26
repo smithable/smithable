@@ -474,7 +474,7 @@ export function Ask({
           : next.kind === "none"
             ? next.reason
             : next.kind === "failed"
-              ? plainFailure(next.message)
+              ? plainFailure(next)
               : next.kind === "paused"
                 ? pausedWords(next.paused)
                 : undefined;
@@ -624,7 +624,7 @@ export function Ask({
             ].join(" ")
           : result.ok
             ? result.output
-            : plainRefusal(result.output),
+            : plainRefusal(result),
       );
       if (result.retry) return;
       // The part of a plan is in: what is left of it is asked about next, with the request it is of.
@@ -815,7 +815,7 @@ export function Ask({
               onStyle?.(placed, asked);
             } else {
               dismissQuestion(proposal.id);
-              say(asked, placed.kind === "none" ? placed.reason : plainFailure(placed.message));
+              say(asked, placed.kind === "none" ? placed.reason : plainFailure(placed));
             }
           },
           (error: Error) => setOutput(error.message),

@@ -139,7 +139,7 @@ export function OwnCode({
           const lines = result.output.split("\n").filter((l) => l.trim());
           setSaid({
             ok: result.ok,
-            text: result.ok ? (lines.at(-1) ?? "") : plainRefusal(result.output),
+            text: result.ok ? (lines.at(-1) ?? "") : plainRefusal(result),
           });
         }}
       >

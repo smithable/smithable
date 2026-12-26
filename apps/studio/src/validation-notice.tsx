@@ -1,6 +1,6 @@
 import { type Diagnostic, diagnosticPlace } from "@smithable/core";
 import { useCodeModeOn } from "./code-jump";
-import { ownerReason, refusalReason } from "./refusal";
+import { refusalReason } from "./refusal";
 import { Button } from "./ui";
 
 // Additive validator metadata; older engines still get a plain fallback and their Code details.
@@ -34,11 +34,9 @@ export function ValidationNotice({
 }) {
   const codeMode = useCodeModeOn();
   const said = (d: PresentedDiagnostic) =>
-    d.plain?.message ??
-    (refused
+    refused
       ? refusalReason(d)
-      : (ownerReason(d.message, d.file) ??
-        "A setting in this app needs attention before it can run."));
+      : (d.plain?.message ?? "A setting in this app needs attention before it can run.");
   // One reason at several places is one reason to the person, unless each has its own way there.
   const shown =
     refused && !code

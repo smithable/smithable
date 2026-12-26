@@ -26,6 +26,7 @@ import { capitalize } from "../naming.js";
 import type { Effect, Note, Refusal } from "../operation.js";
 // patterns.ts imports this file: PATTERN_KINDS is read only when a page is parsed, never at load.
 import { PATTERN_KINDS, type PagePattern } from "../patterns.js";
+import { called, missingIn, plainly } from "../plain.js";
 import type { JsonSchema } from "../section.js";
 import { checkFilterFields } from "../sections/list-keys.js";
 import { landingOperations, sectionsOperations } from "../sections/page-operations.js";
@@ -373,7 +374,7 @@ export function checkButtonSections(ctx: ParseContext, pages: PageIR[]): void {
             targetNodes.get(section)?.[key] ?? null,
             "unknown-section",
             `Page "${target.id}" has no section "${name}" a button can lead to.`,
-            didYouMean(name, names),
+            ...missingIn(target.id, "section", name, names),
           );
       }
 }
@@ -406,6 +407,9 @@ export function checkForms(ctx: ParseContext, pages: PageIR[], models: ModelIR[]
           "invalid-value",
           `A contact form's model cannot link to other records (${section.form} has ${links.map((f) => f.name).join(", ")}): visitors would have to choose among them.`,
           "Use a model of its own for messages, e.g. Message with name, email and message.",
+          plainly(
+            `The contact form cannot use ${called(section.form ?? "")}: its ${links.length > 1 ? "fields" : "field"} ${links.map((f) => called(f.name)).join(" and ")} ${links.length > 1 ? "link" : "links"} to another record, which a visitor would have to choose. Give the form its own kind of record, such as “Message” with a name, an email and a message.`,
+          ),
         );
     }
 }
@@ -576,6 +580,10 @@ export function readSections(
             optionKey,
             "invalid-dashboard",
             `"chart" in ${sectionWhere} needs a count, sum or average with "by", as in { count: Order, by: placedOn }.`,
+            undefined,
+            plainly(
+              "A chart needs something to count or add up, and a field to group it by. Choose both.",
+            ),
           );
         else if (item) {
           section.chart = item;

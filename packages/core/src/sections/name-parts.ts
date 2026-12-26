@@ -1,5 +1,6 @@
 import type { FieldIR, ModelIR, NamePartIR } from "../ir.js";
 import { humanize } from "../naming.js";
+import { plainMissingIn } from "../plain.js";
 import { didYouMean } from "../suggest.js";
 
 /**
@@ -34,7 +35,9 @@ export function readNamePart(
   text: string,
   model: ModelIR,
   models: ModelIR[],
-): { part: NamePartIR } | { problem: string; hint?: string; code?: "unknown-field" } {
+):
+  | { part: NamePartIR }
+  | { problem: string; hint?: string; plain?: string; code?: "unknown-field" } {
   const path = text.trim();
   if (!NAME_PART_PATH.test(path))
     return {
@@ -47,6 +50,7 @@ export function readNamePart(
       code: "unknown-field",
       problem: `${model.name} has no field named "${first}".`,
       hint: didYouMean(first, candidates(model)),
+      plain: plainMissingIn(model.name, "field", first, candidates(model)),
     };
   if (second === undefined) {
     if (!partKind(field))
@@ -69,6 +73,7 @@ export function readNamePart(
     return {
       code: "unknown-field",
       problem: `${other.name} has no field named "${second}".`,
+      plain: plainMissingIn(other.name, "field", second, candidates(other)),
       hint: didYouMean(
         second,
         candidates(other).filter(

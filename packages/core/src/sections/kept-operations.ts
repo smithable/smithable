@@ -1,5 +1,6 @@
 // The kept rules' operations (docs/design/keep-checking.md §6): the owner's own words and answers,
 // so none of them is offered to a model or an MCP client (`x-not-for-models` on the rule's name).
+
 import { validateAuth } from "../auth.js";
 import type { SpecIR } from "../ir.js";
 import {
@@ -26,6 +27,7 @@ import {
 } from "../kept-rules.js";
 import { humanize } from "../naming.js";
 import { type AnyOperation, type Editors, type Operation, OperationError } from "../operation.js";
+import { called, plainMissing } from "../plain.js";
 import { didYouMean } from "../suggest.js";
 import { FIELD_NAME_PATTERN } from "./names.js";
 
@@ -55,6 +57,7 @@ function ruleNamed(editors: Editors, name: string): KeptRule {
   const names = rules.map((r) => r.name);
   throw new OperationError(
     `There is no kept rule "${name}". ${didYouMean(name, names) ?? (names.length ? `The kept rules: ${names.join(", ")}.` : "There are none.")}`,
+    { plain: `There is no kept rule called ${called(name)}. It may have been dropped already.` },
   );
 }
 
@@ -130,6 +133,9 @@ const keepRule: Operation<{
     if (old && fresh)
       throw new OperationError(
         `There is a kept rule "${name}" already. Read it, then change it or drop it.`,
+        {
+          plain: `There is already a kept rule called ${called(name)}. Change that one or drop it first.`,
+        },
       );
     const app = appOf(editors, ir);
     const moments = examples.map(({ at }) => {
@@ -172,7 +178,15 @@ const keepRule: Operation<{
     };
     const missing = keptMissing(rule, app);
     if (missing.length)
-      throw new OperationError(missingWords(missing).replaceAll("gone", "not there"));
+      throw new OperationError(missingWords(missing).replaceAll("is gone.", "is not there."), {
+        plain: missing
+          .map(({ kind, name }) =>
+            kind === "date"
+              ? `There is no date called ${called(name)}. Choose one that is there.`
+              : plainMissing(kind, name),
+          )
+          .join("\n"),
+      });
     if (!keptDeadline(rule, app)) throw new OperationError(noDeadline(rule, app));
     if (old && keptFingerprint(old) === keptFingerprint(rule)) return [];
     const path = ["rules", name];

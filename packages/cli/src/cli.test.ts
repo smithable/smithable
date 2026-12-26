@@ -343,7 +343,7 @@ test("validate JSON includes plain timer context while text output keeps the det
     severity: "error",
     file: join(dir, "smithable.yml"),
     plain: {
-      message: expect.stringContaining("The timer markOverdue "),
+      message: expect.stringContaining("The timer “Mark overdue” "),
       path: ["timers", "markOverdue"],
     },
   });

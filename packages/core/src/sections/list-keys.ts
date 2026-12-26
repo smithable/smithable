@@ -5,6 +5,14 @@ import { isMap, isScalar, type ParsedNode } from "yaml";
 import type { At, ParseContext } from "../context.js";
 import type { DashboardItem, FieldIR, ModelIR, SpecIR } from "../ir.js";
 import { isUpload } from "../ir.js";
+import {
+  called,
+  missingIn,
+  plainly,
+  plainMissing,
+  plainMissingIn,
+  plainNoChoice,
+} from "../plain.js";
 import { didYouMean } from "../suggest.js";
 
 /** A number or a date: a filter offers a range, "from" and "to". */
@@ -92,6 +100,14 @@ export function readDashboardPeriod(
         value,
         "invalid-value",
         `"period" in ${where} names "${name}", which is not a model.`,
+        undefined,
+        plainly(
+          plainMissing(
+            "model",
+            name,
+            (parsed.models ?? []).map((m) => m.name),
+          ),
+        ),
       );
       fine = false;
       continue;
@@ -105,6 +121,8 @@ export function readDashboardPeriod(
         value,
         "invalid-value",
         `"period" in ${where}: ${name} has no date field named "${fieldName}".`,
+        undefined,
+        plainly(plainMissingIn(name, "date field", fieldName)),
       );
       fine = false;
     }
@@ -115,6 +133,8 @@ export function readDashboardPeriod(
         value,
         "invalid-value",
         `"period" in ${where} says no date field for ${model}, which a tile counts.`,
+        undefined,
+        plainly(`Choose a date of ${called(model)} too: the page counts those records.`),
       );
       fine = false;
     }
@@ -129,11 +149,22 @@ export function filterThrough(
   model: ModelIR,
   name: string,
   models: readonly ModelIR[],
-): { through: FieldIR; target: ModelIR; field: FieldIR } | { problem: string; near?: string[] } {
+):
+  | { through: FieldIR; target: ModelIR; field: FieldIR }
+  | { problem: string; near?: string[]; plain?: string } {
   const [first = "", second = "", ...more] = name.split(".");
   if (more.length) return { problem: `"${name}" goes one reference away at most.` };
   const through = model.fields.find((f) => f.name === first);
-  if (!through) return { problem: `${model.name} has no field named "${first}".` };
+  if (!through)
+    return {
+      problem: `${model.name} has no field named "${first}".`,
+      plain: plainMissingIn(
+        model.name,
+        "field",
+        first,
+        model.fields.map((f) => f.name),
+      ),
+    };
   if (through.type.kind !== "relation" || through.type.many || through.type.model === "User")
     return {
       problem: `"${first}" is not a reference to one record, so "${name}" cannot be a filter.`,
@@ -146,6 +177,12 @@ export function filterThrough(
     return {
       problem: `${target.name} has no field named "${second}".`,
       near: target.fields.map((f) => f.name),
+      plain: plainMissingIn(
+        target.name,
+        "field",
+        second,
+        target.fields.map((f) => f.name),
+      ),
     };
   if (!filterable(field) || (field.type.kind === "relation" && field.type.model === "User"))
     return {
@@ -165,50 +202,72 @@ export function filterValueProblem(
   name: string,
   value: string,
   models: readonly ModelIR[] = [],
-): string | undefined {
+): { problem: string; plain?: string } | undefined {
   if (name.includes(".")) {
     const away = filterThrough(model, name, models);
-    if ("problem" in away) return away.problem;
+    if ("problem" in away) return away;
     return filterValueProblem(away.target, away.field.name, value);
   }
   const range = (text: string, re: RegExp, kind: string) =>
     re.test(text) && text !== ".."
       ? undefined
-      : `"${name}" is ${kind}, so its default is a range like ${kind === "a date" ? "2026-01-01..2026-12-31" : "10..500"}, either side left out${kind === "a date" ? `, or one of ${RELATIVE_DATES.join(", ")}` : ""}; "${value}" is neither.`;
+      : {
+          problem: `"${name}" is ${kind}, so its default is a range like ${kind === "a date" ? "2026-01-01..2026-12-31" : "10..500"}, either side left out${kind === "a date" ? `, or one of ${RELATIVE_DATES.join(", ")}` : ""}; "${value}" is neither.`,
+        };
   if (name === "owner")
-    return value === "mine" ? undefined : `"owner" filters to "mine" only; "${value}" is not that.`;
+    return value === "mine"
+      ? undefined
+      : { problem: `"owner" filters to "mine" only; "${value}" is not that.` };
   if (name === "createdAt" || name === "updatedAt")
     return (RELATIVE_DATES as readonly string[]).includes(value)
       ? undefined
       : range(value, DATE_RANGE, "a date");
   const field = model.fields.find((f) => f.name === name);
-  if (!field) return `${model.name} has no field named "${name}".`;
+  if (!field)
+    return {
+      problem: `${model.name} has no field named "${name}".`,
+      plain: plainMissingIn(
+        model.name,
+        "field",
+        name,
+        model.fields.map((f) => f.name),
+      ),
+    };
   if (field.type.kind === "choice") {
     const values = field.type.values;
     const wrong = value.split(",").find((v) => !values.includes(v.trim()));
     return wrong === undefined
       ? undefined
-      : `"${name}" is one of ${values.join(", ")}; "${wrong}" is not.`;
+      : {
+          problem: `"${name}" is one of ${values.join(", ")}; "${wrong}" is not.`,
+          plain: plainNoChoice(wrong, values),
+        };
   }
   if (field.type.kind === "relation")
     return field.type.model === "User"
       ? value.split(",").every((v) => v.trim() === "me" || v.trim() === "none")
         ? undefined
-        : `"${name}" refers to a person: its default is "me", "none" or both; "${value}" is neither.`
-      : `"${name}" refers to a record, whose id changes with the data: it takes no default.`;
+        : {
+            problem: `"${name}" refers to a person: its default is "me", "none" or both; "${value}" is neither.`,
+          }
+      : {
+          problem: `"${name}" refers to a record, whose id changes with the data: it takes no default.`,
+        };
   if (field.type.kind === "scalar") {
     const kind = field.type.name;
     if (kind === "bool")
       return value === "true" || value === "false"
         ? undefined
-        : `"${name}" is yes or no: its default is true or false; "${value}" is neither.`;
+        : {
+            problem: `"${name}" is yes or no: its default is true or false; "${value}" is neither.`,
+          };
     if (kind === "date" || kind === "datetime")
       return (RELATIVE_DATES as readonly string[]).includes(value)
         ? undefined
         : range(value, DATE_RANGE, "a date");
     if (RANGE.includes(kind)) return range(value, NUMBER_RANGE, "a number");
   }
-  return `"${name}" is not a filter.`;
+  return { problem: `"${name}" is not a filter.` };
 }
 
 /**
@@ -233,12 +292,21 @@ export function checkDefaultFilter(
         "invalid-default-filter",
         `"${name}" is not among the filters of ${where}, so it has no default; add it to "filters" first.`,
         didYouMean(name, filters),
+        plainly(
+          `The page opens filtered by ${called(name)}, which is not one of its filters. Add it as a filter first.`,
+        ),
       );
       continue;
     }
-    const problem = filterValueProblem(target, name, value, parsed.models ?? []);
-    if (problem)
-      ctx.error(at, "invalid-default-filter", `The default filter of ${where}: ${problem}`);
+    const wrong = filterValueProblem(target, name, value, parsed.models ?? []);
+    if (wrong)
+      ctx.error(
+        at,
+        "invalid-default-filter",
+        `The default filter of ${where}: ${wrong.problem}`,
+        undefined,
+        wrong.plain === undefined ? undefined : plainly(wrong.plain),
+      );
     else out[name] = value;
   }
   return out;
@@ -279,6 +347,7 @@ function checkListFields(
           "invalid-filter",
           `The filters of ${where}: ${found.problem}`,
           found.near ? didYouMean(name.split(".")[1] ?? "", found.near) : undefined,
+          found.plain === undefined ? undefined : plainly(found.plain),
         );
       else if (names.includes(name))
         ctx.error(at, "duplicate-field", `"${name}" is listed twice in the ${key} of ${where}.`);
@@ -291,7 +360,9 @@ function checkListFields(
         at,
         "unknown-field",
         `${model} has no field named "${name}" for the ${key} of ${where}.`,
-        didYouMean(
+        ...missingIn(
+          model,
+          "field",
           name,
           target.fields.map((f) => f.name),
         ),

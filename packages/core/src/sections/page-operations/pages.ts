@@ -1,8 +1,10 @@
 // The operations on pages of every pattern (../page-operations.ts): renaming and removing a page,
 // and the menus' pages.
+
 import { LANGUAGES } from "../../content.js";
 import { kebab } from "../../naming.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../../operation.js";
+import { called, noSuch, taken, unknownPages } from "../../plain.js";
 import { byDefault } from "../../site-menu.js";
 import { NAME_PATTERN, nameRule } from "../names.js";
 
@@ -20,8 +22,7 @@ const removePage: Operation<{ page: string }> = {
   describe: ({ page }) => `Remove page ${page}`,
   destructive: () => false,
   apply({ spec }, { page }, ir) {
-    if (!ir.pages.some((p) => p.id === page))
-      throw new OperationError(`There is no page named "${page}".`);
+    if (!ir.pages.some((p) => p.id === page)) throw noSuch("page", page, ir);
     if (ir.pages.length === 1) throw new OperationError("An app needs at least one page.");
     spec.removeAndPrune(["pages", page], 0);
     // Out of every menu: a list (the main menu) or named menus.
@@ -63,10 +64,10 @@ const renamePage: Operation<{ from: string; to: string }> = {
   destructive: () => false,
   apply({ spec }, { from, to }, ir) {
     const page = ir.pages.find((p) => p.id === from);
-    if (!page) throw new OperationError(`There is no page named "${from}".`);
+    if (!page) throw noSuch("page", from, ir);
     if (!NAME_PATTERN.test(to)) throw new OperationError(nameRule("page", to));
     if (to === from) throw new OperationError(`The page is already called ${from}.`);
-    if (ir.pages.some((p) => p.id === to)) throw new OperationError(`Page "${to}" already exists.`);
+    if (ir.pages.some((p) => p.id === to)) throw taken("page", to);
     const now = spec.has(["pages", from, "route"]) ? page.route : `/${kebab(to)}`;
     // The key, the menus and the landing links are rewritten by applyOperation from the effect,
     // and the companions follow it (companion.ts).
@@ -105,14 +106,18 @@ const setRoute: Operation<{ page: string; route?: string }> = {
   destructive: () => false,
   apply({ spec }, { page: id, route }, ir) {
     const page = ir.pages.find((p) => p.id === id);
-    if (!page) throw new OperationError(`There is no page named "${id}".`);
+    if (!page) throw noSuch("page", id, ir);
     const now = route ?? `/${kebab(id)}`;
     const own = ["pages", id, "route"];
     // The address its name gives may be said, so that a later rename keeps it.
     if (now === page.route && spec.has(own) === (route !== undefined))
       throw new OperationError(`The page is already at ${now}.`);
     const other = ir.pages.find((p) => p.route === now && p.id !== id);
-    if (other) throw new OperationError(`The address ${now} is the page "${other.id}"'s.`);
+    if (other)
+      throw new OperationError(`The address ${now} is the page "${other.id}"'s.`, {
+        hint: "Choose another address.",
+        plain: `The address ${now} is taken by the page ${called(other.id)}. Choose another one.`,
+      });
     // The app's own addresses and those a page's records take are refused by the spec's check.
     if (route === undefined) spec.removeAndPrune(own, 0);
     else spec.put(own, route);
@@ -144,10 +149,7 @@ const setNavigation: Operation<{ menu: string; pages: string[] }> = {
   destructive: () => false,
   apply({ spec }, { menu, pages }, ir) {
     const unknown = pages.filter((p) => !ir.pages.some((page) => page.id === p));
-    if (unknown.length)
-      throw new OperationError(
-        `Unknown page${unknown.length > 1 ? "s" : ""}: ${unknown.join(", ")}.`,
-      );
+    if (unknown.length) throw unknownPages(unknown, ir);
     const navigation = spec.get(["navigation"]);
     if (menu === "main" && (navigation === undefined || Array.isArray(navigation))) {
       if (navigation === undefined) spec.add([], "navigation", pages);
@@ -211,10 +213,7 @@ const setSiteNavigation: Operation<{ menu: string; pages?: string[] }> = {
   apply({ spec, content, translations }, { menu, pages = [] }, ir) {
     if (!NAME_PATTERN.test(menu)) throw new OperationError(nameRule("menu", menu));
     const unknown = pages.filter((p) => !ir.pages.some((page) => page.id === p));
-    if (unknown.length)
-      throw new OperationError(
-        `Unknown page${unknown.length > 1 ? "s" : ""}: ${unknown.join(", ")}.`,
-      );
+    if (unknown.length) throw unknownPages(unknown, ir);
     const now = ir.siteNavigation ?? [];
     if (!pages.length && !now.some((m) => m.name === menu))
       throw new OperationError(`The site menu has no group named "${menu}".`);

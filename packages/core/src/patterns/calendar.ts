@@ -5,8 +5,8 @@ import { type At, checkKeys, mapEntries, type ParseContext, readString } from ".
 import type { FieldIR, PatternOf, SpecIR } from "../ir.js";
 import { capitalize } from "../naming.js";
 import type { PagePattern } from "../patterns.js";
+import { missingIn } from "../plain.js";
 import { calendarOperations } from "../sections/page-operations.js";
-import { didYouMean } from "../suggest.js";
 import { DATES, fieldEffect, followInList } from "./shared.js";
 
 /** A model's records on a week or month grid, by the date or date-time that places them. */
@@ -129,7 +129,9 @@ function readCalendar(
       at,
       "unknown-field",
       `${modelName} has no field named "${name}".`,
-      didYouMean(
+      ...missingIn(
+        modelName,
+        "field",
         name,
         model.fields.map((f) => f.name),
       ),

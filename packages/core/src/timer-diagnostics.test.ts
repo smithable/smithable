@@ -146,7 +146,7 @@ test.each(cases)("plain timer diagnostic: %s", (_name, timer, code, detail) => {
   );
   expect(diagnostic).toBeDefined();
   expect(diagnostic?.plain).toEqual({
-    message: expect.stringContaining("The timer markOverdue "),
+    message: expect.stringContaining("The timer “Mark overdue” "),
     path: ["timers", "markOverdue"],
   });
   expect(diagnostic?.plain?.message).not.toMatch(/\bevery\b|\bcron\b|\bat:|ME\(\)|["`{}]/i);
@@ -173,10 +173,10 @@ test("plain metadata survives JSON without replacing detailed CLI text", () => {
   expect(unrelated.every((d) => !("plain" in d))).toBe(true);
 });
 
-test("other timer diagnostic codes keep the detailed fallback", () => {
+test("a timer of a kind of record that is not there says so", () => {
   const diagnostic = read({ on: "Missing", at: "dueOn" }).diagnostics.find(
     (d) => d.code === "unknown-model",
   );
   expect(diagnostic?.message).toBe('There is no model named "Missing".');
-  expect(diagnostic).not.toHaveProperty("plain");
+  expect(diagnostic?.plain?.message).toContain("There is no kind of record called “Missing”.");
 });

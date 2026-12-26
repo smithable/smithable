@@ -20,8 +20,8 @@ import {
 import { article, capitalize, kebab } from "../naming.js";
 import { checkButtonSections, checkForms } from "../patterns/sections.js";
 import { PAGE_PATTERNS, PATTERN_KINDS, patternInfo, readSections } from "../patterns.js";
+import { called, missingIn, plainly, plainMissingIn } from "../plain.js";
 import type { SpecSection } from "../section.js";
-import { didYouMean } from "../suggest.js";
 import { checkDocuments, documentSchema, type PendingFrom, readDocument } from "./document.js";
 import {
   checkDefaultFilter,
@@ -672,7 +672,9 @@ function checkSearch(
         at,
         "unknown-field",
         `${model} has no field named "${name}" to search ${where} by.`,
-        didYouMean(
+        ...missingIn(
+          model,
+          "field",
           name,
           target.fields.map((f) => f.name),
         ),
@@ -735,6 +737,17 @@ function checkContact(
         field
           ? `"${contact.to}" is not a user field of ${model}: a contact block mails the owner, or the user a field like "seller: User" names.`
           : `${model} has no field "${contact.to}": a contact block mails the owner, or the user a field like "seller: User" names.`,
+        undefined,
+        plainly(
+          field
+            ? `${called(field.name)} names no person to write to. Choose the owner, or a field that links to a user.`
+            : plainMissingIn(
+                model,
+                "field",
+                contact.to,
+                target.fields.map((f) => f.name),
+              ),
+        ),
       );
       return {};
     }

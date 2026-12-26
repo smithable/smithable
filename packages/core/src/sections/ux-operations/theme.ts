@@ -1,8 +1,10 @@
 // The ux file's theme operations (../ux-operations.ts): setting the app's or a landing page's
 // theme, resetting one of its keys, and applying or adding a theme.
+
 import { formatDiagnostic } from "../../diagnostics.js";
 import { LOOK_KEYS, type LookKey, type LookReset, sameLookTheme } from "../../look.js";
 import { type Operation, OperationError, refTo } from "../../operation.js";
+import { called } from "../../plain.js";
 import { parseTheme } from "../../theme.js";
 import { resetThemeSetting, writeThemeSettings } from "../../theme-look-edit.js";
 import { FONTS, THEME_AREAS, THEME_PRESETS } from "../../ux.js";
@@ -190,6 +192,9 @@ export const applyTheme: Operation<ApplyThemeArgs> = {
     if (mode !== "select" && THEME_PRESETS.includes(name as never))
       throw new OperationError(
         `The built-in theme "${name}" is immutable. Fork it under a new name.`,
+        {
+          plain: `${called(name)} is a theme that comes with Smithable and stays as it is. Choose another name for yours.`,
+        },
       );
     const parsed = parseTheme({ path: `themes/${name}.yml`, text });
     if (!parsed.theme)
@@ -210,12 +215,17 @@ export const applyTheme: Operation<ApplyThemeArgs> = {
     if (mode === "create" && editors.themes.names.includes(name))
       throw new OperationError(
         `There is already a theme "${name}"; update it or choose a new name.`,
+        {
+          plain: `There is already a theme called ${called(name)}. Update it or choose another name.`,
+        },
       );
     if (
       mode === "update" &&
       (!editors.themes.projectNames?.includes(name) || !editors.themes.update)
     )
-      throw new OperationError(`There is no project theme "${name}" to update.`);
+      throw new OperationError(`There is no project theme "${name}" to update.`, {
+        plain: `There is no theme of your own called ${called(name)} to update. Save it as a new one.`,
+      });
     // Validate every scope before any host file is changed. Only explicitly requested resets go.
     for (const reset of resets) resetThemeOverride.apply(editors, reset, ir);
     setTheme.apply(editors, { preset: name, ...(page ? { page } : {}) }, ir);
@@ -262,6 +272,7 @@ export const addTheme: Operation<{ name: string; text: string; use?: boolean }> 
     if (editors.themes.names.includes(name))
       throw new OperationError(
         `There is already a theme "${name}"${THEME_PRESETS.includes(name as never) ? ", built in" : ` (${path})`}: choose another name.`,
+        { plain: `There is already a theme called ${called(name)}. Choose another name.` },
       );
     editors.themes.add(parsed.theme, text.endsWith("\n") ? text : `${text}\n`);
     if (use) editors.ux.put(["theme", "preset"], name, { prune: 0 });

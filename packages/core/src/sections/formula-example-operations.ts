@@ -1,6 +1,7 @@
 import type { YamlValue } from "../edit.js";
 import type { CalculatorIR, SpecIR } from "../ir.js";
 import { type AnyOperation, type Operation, OperationError } from "../operation.js";
+import { noSuch } from "../plain.js";
 import { fieldPath } from "./model-operations.js";
 
 type Value = string | number | boolean;
@@ -35,7 +36,7 @@ function exampleTarget(
   if (kind === "calculator") {
     const [page = "", section] = name.split(".");
     const p = ir.pages.find((x) => x.id === page);
-    if (!p) throw new OperationError(`There is no page named "${page}".`);
+    if (!p) throw noSuch("page", page, ir);
     if (section === undefined) {
       if (p.pattern.kind !== "calculator")
         throw new OperationError(

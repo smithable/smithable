@@ -17,6 +17,7 @@ import {
   readString,
 } from "../context.js";
 import { THREE_DECIMAL_CURRENCIES } from "../currencies.js";
+import type { Diagnostic } from "../diagnostics.js";
 import type { YamlValue } from "../edit.js";
 import { fieldsUsed, renameInFormula } from "../formula.js";
 import {
@@ -35,8 +36,8 @@ import {
 } from "../ir.js";
 import { article, capitalize, humanize, plural } from "../naming.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../operation.js";
+import { missingIn, missingName, noSuch, taken } from "../plain.js";
 import type { SpecSection } from "../section.js";
-import { didYouMean } from "../suggest.js";
 import { placeholdersOf } from "../template.js";
 import { typedAll } from "./action-operations.js";
 import { readValues } from "./actions.js";
@@ -223,7 +224,8 @@ function readPayment(
       entry("on").value,
       "unknown-model",
       `There is no model named "${on}".`,
-      didYouMean(
+      ...missingName(
+        "model",
         on,
         models.map((m) => m.name),
       ),
@@ -232,8 +234,13 @@ function readPayment(
   }
   ctx.reference("model", on, entry("on").value);
   let failed = false;
-  const fail = (at: ParsedNode | null, message: string, hint?: string) => {
-    ctx.error(at, "invalid-payment", `${capitalize(where)}: ${message}`, hint);
+  const fail = (
+    at: ParsedNode | null,
+    message: string,
+    hint?: string,
+    plain?: Diagnostic["plain"],
+  ) => {
+    ctx.error(at, "invalid-payment", `${capitalize(where)}: ${message}`, hint, plain);
     failed = true;
   };
 
@@ -244,7 +251,9 @@ function readPayment(
     fail(
       entry("amount").value,
       `${on} has no field named "${amount}".`,
-      didYouMean(
+      ...missingIn(
+        on,
+        "field",
         amount,
         model.fields.filter(isMoney).map((f) => f.name),
       ),
@@ -497,9 +506,9 @@ const addPayment: Operation<PaymentArgs> = {
   apply({ spec }, { name, on, amount, when, paidSet, refundBy, refundWhen, description }, ir) {
     if (!FIELD_NAME_PATTERN.test(name)) throw new OperationError(nameRule("payment", name));
     if (ir.payments.some((p) => p.name === name))
-      throw new OperationError(`There is already a payment named "${name}".`);
+      throw taken("payment", name, `There is already a payment named "${name}".`);
     const model = ir.models.find((m) => m.name === on);
-    if (!model) throw new OperationError(`There is no model named "${on}".`);
+    if (!model) throw noSuch("model", String(on), ir);
     if (refundWhen && !refundBy?.length)
       throw new OperationError(`Say who may refund (--refund-by) to say when they may.`);
     const value: Record<string, YamlValue> = {
@@ -550,14 +559,14 @@ const setPayment: Operation<PaymentArgs> = {
   destructive: () => false,
   apply({ spec }, { name, ...args }, ir) {
     const payment = ir.payments.find((p) => p.name === name);
-    if (!payment) throw new OperationError(`There is no payment named "${name}".`);
+    if (!payment) throw noSuch("payment", name, ir);
     if (!Object.values(args).some((v) => v !== undefined))
       throw new OperationError(
         "Say what to change: on, amount, when, paidSet, refundBy, refundWhen or description.",
       );
     const at = ["payments", name];
     const model = ir.models.find((m) => m.name === (args.on ?? payment.on));
-    if (!model) throw new OperationError(`There is no model named "${args.on}".`);
+    if (!model) throw noSuch("model", args.on ?? payment.on, ir);
     const put = (path: string[], value: YamlValue | undefined) =>
       spec.put([...at, ...path], value, { prune: at.length });
     if (args.on) put(["on"], model.name);
@@ -601,8 +610,7 @@ const removePayment: Operation<{ name: string }> = {
   describe: ({ name }) => `Remove the payment ${name}`,
   destructive: () => true,
   apply({ spec }, { name }, ir) {
-    if (!ir.payments.some((p) => p.name === name))
-      throw new OperationError(`There is no payment named "${name}".`);
+    if (!ir.payments.some((p) => p.name === name)) throw noSuch("payment", name, ir);
     const listening = ir.outgoing.filter((o) => "payment" in o.when && o.when.payment === name);
     if (listening.length)
       throw new OperationError(

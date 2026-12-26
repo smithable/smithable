@@ -200,7 +200,7 @@ function applyAll(
         .filter((d) => d.severity === "error")
         .map((d) => `${d.message}${d.hint ? ` ${d.hint}` : ""}`)
         .join(" ");
-      const message = `${result.message}${detail ? ` ${detail}` : ""}`;
+      const message = [result.message, result.hint, detail].filter(Boolean).join(" ");
       // Already there (a model or page added before): skipped. A validation error that only
       // says the words ("every record already has an owner") is a refusal like any other.
       if (/already (?:has|exists)/i.test(message) && !/would make/.test(message)) continue;
