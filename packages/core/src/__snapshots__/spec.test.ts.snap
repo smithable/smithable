@@ -1863,13 +1863,6 @@ exports[`valid specs > ../../../examples/booking/smithable.yml 1`] = `
         },
         {
           "kind": "records",
-          "model": "Session",
-          "name": "week",
-          "starts": "startsAt",
-          "view": "calendar",
-        },
-        {
-          "kind": "records",
           "model": "Instructor",
           "name": "team",
         },

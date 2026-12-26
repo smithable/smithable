@@ -61,7 +61,6 @@ pages:
         alt: Three people doing a seated side stretch on mats beside tall studio windows
         generated: true
         kind: ai-drawn
-    week: { title: This week's classes }
     team: { title: Who teaches }
     callToAction: { title: Still wondering?, text: Write to us and we answer within a day., button: Write to us }
     faq:

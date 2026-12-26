@@ -36495,13 +36495,10 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
 import { createFileRoute } from "@tanstack/react-router";
 import { pageAccess, pageUi, pageHead } from "#/generated/pages";
 import { guardPage } from "#/kit/page-guard";
-import { sessionData } from "#/generated/session.server";
 import { instructorData } from "#/generated/instructor.server";
 import { createServerFn } from "@tanstack/react-start";
 import { currentViewer } from "#/lib/viewer.server";
 import { RecordCards, CallToAction } from "#/kit/Landing";
-import { sessionName } from "#/generated/session.name";
-import { sessionUi } from "#/generated/session";
 import { Users } from "lucide-react";
 import { instructorUi } from "#/generated/instructor";
 import { w } from "#/kit/words";
@@ -36511,7 +36508,6 @@ import { PageHeader } from "#/kit/AppShell";
 const getAboutRows = createServerFn().handler(async () => {
   const viewer = await currentViewer();
   return {
-    "week": await sessionData.list(viewer, undefined, 6),
     "team": await instructorData.list(viewer, undefined, 6),
   };
 });
@@ -36528,15 +36524,6 @@ function AboutPage() {
   return (
     <div data-kit="sections">
       <PageHeader page="about" title={pageUi["about"].title} />
-      <RecordCards
-          texts="pages.about.week"
-          id="week"
-          title={sessionUi.pluralLabel}
-          cards={data["week"].map((row) => ({
-            key: row.id,
-            title: sessionName(row as Record<string, unknown>),
-          }))}
-        />
       <RecordCards
           texts="pages.about.team"
           id="team"
@@ -41740,7 +41727,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/[_dev]/clock.ts": "72446040 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
   "src/routes/__root.tsx": "b41feb48 generated",
-  "src/routes/about/index.tsx": "ad535386 generated",
+  "src/routes/about/index.tsx": "16cbea16 generated",
   "src/routes/admin/activity.tsx": "df1c612f generated",
   "src/routes/admin/bookings/$id.tsx": "98314f48 generated",
   "src/routes/admin/bookings/index.tsx": "6462a36b generated",
