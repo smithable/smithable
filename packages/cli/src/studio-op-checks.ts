@@ -72,12 +72,12 @@ export function setupRefusal(
   )
     return { status: 403, output: "Only the service that runs Studio can set the project up." };
   const beside = Object.keys(asks).find((key) => key !== "setup" && key !== "confirm");
-  if (beside)
+  if (beside !== undefined)
     return { status: 400, output: `A change that sets the project up takes no "${beside}".` };
   const { name } = (asks.setup ?? {}) as { name?: unknown };
   return typeof name === "string" && SETUP_OPS.includes(name)
     ? undefined
-    : { status: 400, output: `"${String(name)}" is not a change that sets the project up.` };
+    : { status: 400, output: "Only setAdmins and setApp set a project up." };
 }
 
 /**

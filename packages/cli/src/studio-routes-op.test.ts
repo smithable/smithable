@@ -113,7 +113,9 @@ test("a setup request names its change inside the word, and holds nothing beside
   for (const asks of [
     { ...ZONE, setup: ZONE },
     { ...ZONE, setup: null },
+    { "": 1, ...ZONE, setup: ZONE },
     { setup: ZONE, args: {} },
+    { setup: { name: { toString: null } } },
     { setup: ZONE, file: picture },
     { setup: ZONE, pictureOffer: "1" },
     { setup: null },
