@@ -42,9 +42,31 @@ vi.mock(import("./tool-steps.js"), async (original) => {
   };
 });
 
+/** What a test does at each moment another process can see: a file half written, whole, or renamed. */
+let seen: (() => void) | undefined;
+/** What a test does before a file is renamed to this path. */
+let renaming: ((to: string) => void) | undefined;
+vi.mock("node:fs", async (original) => {
+  const fs = await original<typeof import("node:fs")>();
+  const writeFileSync: typeof fs.writeFileSync = (file, data, options) => {
+    if (seen && typeof data === "string" && !(options as { flag?: string } | undefined)?.flag) {
+      fs.writeFileSync(file, data.slice(0, data.length / 2), options);
+      seen();
+    }
+    fs.writeFileSync(file, data, options);
+    seen?.();
+  };
+  const renameSync: typeof fs.renameSync = (from, to) => {
+    renaming?.(String(to));
+    fs.renameSync(from, to);
+    seen?.();
+  };
+  return { ...fs, writeFileSync, renameSync, default: { ...fs, writeFileSync, renameSync } };
+});
+
 const roots: string[] = [];
 afterEach(() => {
-  listed = undefined;
+  listed = seen = renaming = undefined;
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
@@ -242,10 +264,17 @@ async function change(
       ? [...conversionFills(today, next, names), ...requiredFills(today, next, names)]
       : [];
   const io = captureIo();
-  const plan = { name: recorded.op, renames, converts, fill, takesBack, apply: true };
+  const pairs = (recorded.args.renames ?? []) as string[];
+  const values = pairs.map((pair) => {
+    const [from = "", to = ""] = pair.split("=");
+    return { model: String(recorded.args.model), field: String(recorded.args.field), from, to };
+  });
+  const plan = { name: recorded.op, renames, values, converts, fill, takesBack, apply: true };
   // As an operation says it: the files that changed.
   const same = readFileSync(join(dir, "src/db/schema.ts"), "utf8") === schema;
-  const files = ["smithable.yml", ...(same ? [] : ["src/db/schema.ts"])];
+  // A real schema.ts lists a choice's values, so it changes with them.
+  const schemaToo = !same || values.length > 0;
+  const files = ["smithable.yml", ...(schemaToo ? ["src/db/schema.ts"] : [])];
   expect(await runTools(dir, io, plan, files), io.stderr).toBe(0);
   git(dir, ["add", "-A"]);
   git(dir, [
@@ -314,6 +343,12 @@ const LOSING: [string, Fields, { op: string; args: Record<string, unknown> }][] 
     "a type narrowed",
     { name: "string!", allergens: "int" },
     { op: "changeField", args: { model: "Dish", field: "allergens", type: "int" } },
+  ],
+  [
+    // The same column: only the values change, and nothing is there to write back.
+    "a text made a date",
+    { name: "string!", allergens: "date" },
+    { op: "changeField", args: { model: "Dish", field: "allergens", type: "date" } },
   ],
 ];
 
@@ -720,6 +755,94 @@ test("the app's own start as soon as drizzle-kit's command line lists a rename f
   expect(existsSync(join(dir, "data/.smithable/migrating"))).toBe(false);
 });
 
+/** An app whose migrations drizzle-kit's API makes, or its command line. */
+async function madeBy(commandLine: boolean): Promise<string> {
+  const dir = await project();
+  write(dir, { "node_modules/.bin/drizzle-kit": COMMAND_LINE });
+  chmodSync(join(dir, "node_modules/.bin/drizzle-kit"), 0o755);
+  if (commandLine) rmSync(join(dir, "node_modules/drizzle-kit/api.js"));
+  return dir;
+}
+
+test.each([
+  ["API", false],
+  ["command line", true],
+])(
+  "with drizzle-kit's %s the journal is whole at every moment, and so is all it lists (T5796)",
+  async (_, commandLine) => {
+    const dir = await madeBy(commandLine);
+    const meta = join(dir, "drizzle/meta");
+    const found = new Set<string>();
+    seen = () => {
+      try {
+        const { entries } = JSON.parse(readFileSync(join(meta, "_journal.json"), "utf8"));
+        for (const { idx, tag } of entries.slice(1)) {
+          JSON.parse(readFileSync(join(meta, `000${idx}_snapshot.json`), "utf8"));
+          if (!readFileSync(join(dir, "drizzle", `${tag}.sql`), "utf8").includes("RENAME COLUMN"))
+            throw new Error(`${tag} is not whole`);
+        }
+        found.add(`${entries.length} listed`);
+      } catch (error) {
+        found.add(String(error));
+      }
+    };
+    await change(dir, { name: "string!", contents: "string" }, renamed, asRename);
+    seen = undefined;
+    expect([...found]).toEqual(["1 listed", "2 listed"]);
+    expect(readdirSync(meta).sort()).toEqual([
+      "0000_snapshot.json",
+      "0001_snapshot.json",
+      "_journal.json",
+    ]);
+  },
+);
+
+test.each([
+  ["API, and then its command line,", false],
+  ["command line", true],
+])(
+  "where the journal cannot be put in place, what drizzle-kit's %s made is taken away again (T5796)",
+  async (_, commandLine) => {
+    const dir = await madeBy(commandLine);
+    let tries = 0;
+    renaming = (to) => {
+      if (!to.endsWith("_journal.json")) return;
+      tries++;
+      throw new Error("no room");
+    };
+    write(dir, app({ name: "string!", contents: "string" }));
+    const plan = { name: "renameField", renames: asRename, apply: true };
+    const files = ["smithable.yml", "src/db/schema.ts"];
+    await expect(runTools(dir, captureIo(), plan, files)).rejects.toThrow("no room");
+    expect(tries).toBe(commandLine ? 1 : 2);
+    expect(git(dir, ["status", "--porcelain", "--", "drizzle"]).out).toBe("");
+    // Tried again, it goes through.
+    renaming = undefined;
+    const io = captureIo();
+    expect(await runTools(dir, io, plan, files), io.stderr).toBe(0);
+    expect(publish(dir, "data")).toBe("");
+  },
+);
+
+test("a move that fails once the journal is in place leaves what it lists (T5796)", async () => {
+  const dir = await madeBy(true);
+  renaming = (to) => {
+    if (!to.endsWith("_journal.json")) return;
+    cpSync(`${to}.new`, to);
+    throw new Error("ended badly");
+  };
+  write(dir, app({ name: "string!", contents: "string" }));
+  const plan = { name: "renameField", renames: asRename, apply: true };
+  await expect(
+    runTools(dir, captureIo(), plan, ["smithable.yml", "src/db/schema.ts"]),
+  ).rejects.toThrow("ended badly");
+  renaming = undefined;
+  expect(publish(dir, "data")).toBe("");
+  expect(sql(databasePath(dir), "SELECT * FROM dishes")).toEqual([
+    { id: 1, name: "Soup", contents: "fish" },
+  ]);
+});
+
 test("an undo whose migration fails leaves the files, the history and the database as they were", async () => {
   const dir = await project();
   await change(dir, { name: "string!" }, removed);
@@ -773,4 +896,125 @@ test("an app whose undo of before took the migration away says at its start what
   expect(publish(dir)).toBe("");
   expect(git(dir, ["revert", "--no-edit", "HEAD"]).ok).toBe(true);
   expect(publish(dir)).toContain("no longer has dishes.allergens, which this version reads");
+});
+
+const COURSES: Fields = {
+  name: "string!",
+  course: "{ type: starter | main | dessert, default: none }",
+};
+/** What the desserts get instead, and what a published app that ran it holds after the undo. */
+const VALUES: [string, string, string | null][] = [
+  ["another value there is", "main", "main"],
+  ["nothing", "", null],
+  ["a new name", "sweet", "dessert"],
+];
+const courses = (file: string) =>
+  sql<{ v: unknown }>(file, "SELECT course AS v FROM dishes ORDER BY id").map((r) => r.v);
+/** An app with a dessert and a main, a copy of its database, and the change that takes dessert out. */
+async function withCourses(to: string) {
+  const dir = await project(COURSES);
+  const db = new DatabaseSync(databasePath(dir));
+  db.exec("UPDATE dishes SET course = 'dessert'; INSERT INTO dishes VALUES (2, 'Stew', 'main')");
+  db.close();
+  cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+  const type = `starter | main${to === "sweet" ? " | sweet" : ""}`;
+  const fields = { name: "string!", course: `{ type: ${type}, default: none }` };
+  const args = { model: "Dish", field: "course", type, renames: [`dessert=${to}`] };
+  const make = () => change(dir, fields, { op: "changeField", args });
+  return { dir, make, here: databasePath(dir), there: join(dir, "live/db/app.db") };
+}
+
+test.each(VALUES)(
+  "a choice value whose records get %s: undone, they hold it again (T5801)",
+  async (_, to, kept) => {
+    const { dir, make, here, there } = await withCourses(to);
+    await make();
+    expect(courses(here)).toEqual([to || null, "main"]);
+    expect(publish(dir)).toBe("");
+    const io = captureIo();
+    expect(await undoLatest(dir, io), io.stderr).toBe(0);
+    expect(io.stdout).toContain("The dev database is back as it was before.");
+    expect(courses(here)).toEqual(["dessert", "main"]);
+    // A published app that ran the change has only what the records hold.
+    expect(publish(dir)).toBe("");
+    expect(courses(there)).toEqual([kept, "main"]);
+    // Both go on from there.
+    await note(dir, COURSES);
+    expect([publish(dir), publish(dir, "data")]).toEqual(["", ""]);
+    expect(courses(here)).toEqual(["dessert", "main"]);
+  },
+);
+
+test.each(VALUES)(
+  "a choice value whose records get %s, undone before anything is published, loses nothing there",
+  async (_, to) => {
+    const { dir, make, here, there } = await withCourses(to);
+    await make();
+    expect(await undoLatest(dir, captureIo())).toBe(0);
+    expect(publish(dir)).toBe("");
+    expect(courses(there)).toEqual(["dessert", "main"]);
+    // The same change made again, and undone again.
+    await make();
+    expect(courses(here)).toEqual([to || null, "main"]);
+    expect(await undoLatest(dir, captureIo())).toBe(0);
+    expect(publish(dir)).toBe("");
+    expect([courses(here), courses(there)]).toEqual([
+      ["dessert", "main"],
+      ["dessert", "main"],
+    ]);
+  },
+);
+
+test("the same where drizzle-kit's command line writes the migrations (T5801)", async () => {
+  const { dir, make, here, there } = await withCourses("main");
+  rmSync(join(dir, "node_modules/drizzle-kit/api.js"));
+  write(dir, { "node_modules/.bin/drizzle-kit": COMMAND_LINE });
+  chmodSync(join(dir, "node_modules/.bin/drizzle-kit"), 0o755);
+  await make();
+  expect(courses(here)).toEqual(["main", "main"]);
+  const io = captureIo();
+  expect(await undoLatest(dir, io), io.stderr).toBe(0);
+  expect(publish(dir)).toBe("");
+  expect([courses(here), courses(there)]).toEqual([
+    ["dessert", "main"],
+    ["dessert", "main"],
+  ]);
+});
+
+test("a choice value whose records cannot get it back is named by the undo, which claims nothing more", async () => {
+  // Somebody else's migration stands after the change: the change's own runs again.
+  const { dir, make, here } = await withCourses("main");
+  await make();
+  await pulled(dir, {
+    place: "string",
+    name: "string!",
+    course: "{ type: starter | main, default: none }",
+  });
+  const says =
+    'Records that held these values before the change keep what it gave them: Dish.course "dessert" (now "main").';
+  const io = captureIo();
+  expect(await undoLatest(dir, io)).toBe(1);
+  expect(io.stderr).toContain(`Another migration was written after this change. ${says}`);
+  const yes = captureIo();
+  expect(await undoLatest(dir, yes, { yes: true }), yes.stderr).toBe(0);
+  expect(yes.stdout).toContain(says);
+  expect(yes.stdout).not.toContain("back as it was before");
+  expect(courses(here)).toEqual(["main", "main"]);
+});
+
+test("an earlier change of a choice's values says, before it is undone, what the records keep", async () => {
+  const { dir, make } = await withCourses("");
+  const sha = await make();
+  const placed = {
+    place: "string",
+    name: "string!",
+    course: "{ type: starter | main, default: none }",
+  };
+  await change(dir, placed, {
+    op: "addField",
+    args: { model: "Dish", field: "place", type: "string" },
+  });
+  const io = captureIo();
+  expect(await undoChange(dir, io, sha, { check: true }), io.stderr).toBe(0);
+  expect(io.stdout).toContain('keep what it gave them: Dish.course "dessert" (now empty).');
 });

@@ -95,7 +95,7 @@ outgoing:
   expect(timers).toMatch(
     /or\(eq\(runs\.outcome, "failed"\), and\(eq\(runs\.outcome, "running"\), lt\(runs\.ranAt, stale\)\)\)/,
   );
-  expect(timers).toContain("const outcome = await work(owned);");
+  expect(timers).toContain("const outcome = await work(owned, once);");
   // The outgoing entry's transaction checks it first; a run no longer its own counts no failed try.
   expect(timers).toMatch(
     /db\.transaction\(\(tx\) => \{\n\s*owned\(tx\);\n\s*const now = tx\.select\(\)/,
@@ -134,7 +134,7 @@ outgoing:
   expect(timers).toContain("gte(runs.tries, TRIES - 1)");
   // A clock timer running a custom action, once.
   expect(timers).toContain('clock: {"every":"monday","at":"08:00"}');
-  expect(timers).toContain('await digest_run(as("weekly"), {});');
+  expect(timers).toContain('await once(() => digest_run(as("weekly"), {}));');
   // The table, the kit's clock, the data modules loading the tick.
   expect(file("src/db/schema.ts")).toContain('"timer_runs"');
   expect(files.some((f) => f.path === "src/kit/clock.ts")).toBe(true);
@@ -254,6 +254,82 @@ ${names.map((n) => `  ${n}: { when: morning, to: mail, recipient: admin, list: {
     // Its records go by a name no entry can have, and nothing the code uses is declared again.
     expect(timers).toContain(`listMail(tx, "${name}", mail_${name}, due.slice(0, 10));`);
     expect(timers).not.toMatch(new RegExp(`const ${name} = await`));
+  }
+});
+
+test("a list mail is queued, and a custom action called, only with their timer's claim (T5794, T5799)", async () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Studio }
+models:
+  Booking: { fields: { title: string! } }
+actions:
+  tidyUp: { custom: true }
+timers:
+  morning: { every: day, at: "06:30" }
+  night: { every: day, at: "23:30", run: tidyUp }
+outgoing:
+  bookings: { when: morning, to: mail, recipient: admin, list: { model: Booking, columns: [title] } }
+  tidied: { when: night, to: mail, recipient: admin, list: { model: Booking, columns: [title] } }
+`,
+  }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\nroles: { admin: {} }\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  const files = generateApp(ir, { smithableVersion: "0.0.0", auth });
+  const timers = files.find((f) => f.path === "src/generated/timers.server.ts")?.content ?? "";
+  for (const [timer, before] of [
+    ["morning", []],
+    ["night", ["claim", "action"]],
+  ] as const) {
+    // The written timer itself, run with stand-ins for the database, the action and the mail.
+    const code = new RegExp(`const ${timer}Timer: ClockTimer = (\\{[\\s\\S]*?^\\});`, "m").exec(
+      timers,
+    )?.[1];
+    const ran = async (ours: boolean) => {
+      const steps: string[] = [];
+      const work = new Function(
+        "attempt",
+        "db",
+        "listMail",
+        "as",
+        "bookingData",
+        "tidyUp_run",
+        `return (${code});`,
+      )(
+        (
+          _run: object,
+          _model: undefined,
+          act: (
+            owned: () => void,
+            once: (action: () => Promise<unknown>) => Promise<void>,
+          ) => Promise<string>,
+        ) => {
+          const owned = () => {
+            steps.push("claim");
+            if (!ours) throw new Error("not ours");
+          };
+          return act(owned, async (action) => {
+            owned();
+            await action();
+          });
+        },
+        { transaction: (write: (tx: object) => void) => write({}) },
+        () => steps.push("mail"),
+        () => ({}),
+        { list: async () => [] },
+        async () => steps.push("action"),
+      ) as { run(due: string): Promise<void> };
+      await work.run("2026-12-26T06:30:00.000Z").catch((error: Error) => steps.push(error.message));
+      return steps;
+    };
+    expect(await ran(true)).toEqual([...before, "claim", "mail"]);
+    expect(await ran(false)).toEqual(["claim", "not ours"]);
   }
 });
 

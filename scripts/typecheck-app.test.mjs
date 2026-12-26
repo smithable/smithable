@@ -62,7 +62,6 @@ test("the default app checks cover product and keep booking as the lockfile samp
   assert.deepEqual(runTypecheck(t, []), [
     "new booking",
     "typecheck booking",
-    "lock booking",
     "new kiosk",
     "typecheck kiosk",
     "new invoicing",
@@ -82,6 +81,7 @@ test("the default app checks cover product and keep booking as the lockfile samp
     "test access-rules",
     "new product",
     "typecheck product",
+    "lock booking",
   ]);
 });
 
@@ -89,9 +89,9 @@ test("explicit app arguments run only those apps in order", (t) => {
   assert.deepEqual(runTypecheck(t, ["painter", "kiosk"]), [
     "new painter",
     "typecheck painter",
-    "lock painter",
     "new kiosk",
     "typecheck kiosk",
+    "lock painter",
   ]);
 });
 

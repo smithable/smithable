@@ -40,7 +40,7 @@ import { stepsFor } from "./project-worker.js";
 import type { ProjectWrites } from "./project-writes.js";
 import { REPEATED_MIGRATIONS } from "./repeated-migrations.js";
 import { readTreeText, treeText } from "./secrets.js";
-import { sayTakenBack } from "./taken-back.js";
+import { nothingSql, sayTakenBack, tablesAt, takesBackLine } from "./taken-back.js";
 import { valueSql } from "./tool-steps.js";
 import {
   changeTree,
@@ -610,7 +610,8 @@ const KIT = ["--dialect", "sqlite", "--schema", "./src/db/schema.ts", "--casing"
 /**
  * Has migrations made in a copy of the project's own, and moves in what is new, the journal last.
  * drizzle-kit lists a migration before it is whole (a rename is written into an empty one), and the
- * app's server may start at any moment and apply what is listed (T5788).
+ * app's server may start at any moment and apply what is listed (T5788). The journal is renamed into
+ * place, never read half; where the move stops before that, what it brought goes again (T5796).
  */
 function stagedMigrations(dir: string, make: (stage: string) => boolean): boolean {
   const [stage, own] = [join(dir, STAGE), join(dir, "drizzle")];
@@ -625,13 +626,26 @@ function stagedMigrations(dir: string, make: (stage: string) => boolean): boolea
         )
       : [];
     const journal = join("meta", "_journal.json");
+    const beside = join(own, `${journal}.new`);
     const changes = [...files.filter((f) => f !== journal), journal].flatMap((file) => {
-      const data = readTreeText(join(made, file));
-      return data === undefined || data === readTreeText(join(own, file))
-        ? []
-        : [{ path: join(own, file), data }];
+      const [path, data] = [join(own, file), readTreeText(join(made, file))];
+      if (data === undefined || data === readTreeText(path)) return [];
+      return file === journal
+        ? [
+            { path: beside, data },
+            { path, from: beside },
+          ]
+        : [{ path, data }];
     });
-    changeTree(changes);
+    const fresh = changes.map(({ path }) => path).filter((path) => !existsSync(path));
+    try {
+      changeTree(changes);
+    } catch (error) {
+      // Not when the journal is in place and lists them: the child that moved them can end badly after.
+      if (readTreeText(join(own, journal)) !== readTreeText(join(made, journal)))
+        changeTree([...fresh, beside].map((path) => ({ path, data: null })));
+      throw error;
+    }
     return true;
   } finally {
     removeTree(stage);
@@ -740,6 +754,13 @@ function migrate(
   // Records holding a choice value that goes get the new one: in the new migration, or in one of
   // its own when the schema did not change (a choice is stored as text).
   const updates = [...own, ...valueSql(migration)];
+  // An undo with nothing to write is written all the same (nothingSql).
+  if (!updates.length && before && tag === before) {
+    const place = journalTags(dir).length;
+    const tables = tablesAt(dir, place - 1);
+    if (tables && takesBackLine(dir, place, migration?.takesBack, tables))
+      updates.push(...nothingSql(tables));
+  }
   if (updates.length) {
     if (!tag || tag === before) {
       if (!kit(["--custom", ...name])) return false;

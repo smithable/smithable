@@ -188,6 +188,7 @@ export const w = {
     call: "anrop",
     column: "kolumn",
     devices: "enheter",
+    due: "skulle köras",
     email: "e-post",
     entry: "utskick",
     error: "fel",
@@ -227,6 +228,8 @@ export const w = {
     because: { "the list of administrators": "listan över administratörer" },
     error: {
       "left running by a process that stopped": "avbröts när appen stannade",
+      "started, but the app stopped: it may not have finished":
+        "startade, men appen stannade: den blev kanske inte klar",
     },
     to: { "an address": "en adress" },
     until: { none: "inget slutdatum" },

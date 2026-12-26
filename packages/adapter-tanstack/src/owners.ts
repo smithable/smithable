@@ -1,12 +1,14 @@
 // Whose a record is and who may open a page, as the generators write it into the app's access
 // checks. On the sensitive list (scripts/sensitive-paths.txt): anything else goes to shared.ts.
 import {
+  type ActionValueIR,
   type AuthIR,
   type FieldIR,
   type ModelIR,
   modelAccess,
   type PageIR,
   pageAccess,
+  type SpecIR,
 } from "@smithable/core";
 import type { names } from "./shared.js";
 
@@ -69,10 +71,20 @@ export function mineCondition(model: ModelIR, n: Names, viewer = "viewer"): stri
 /**
  * The owner a record written beside a form's create gets (an action's add or copy, a split, a
  * merge into a new record), as create() gives it: the creator, or the model's ownerFor (a chooser's
- * choice kept, anyone else their own, a refusal where create() refuses).
+ * choice kept, anyone else their own, a refusal where create() refuses). `named`: the values the
+ * action's spec gives, where an address among them holds for whoever may run it (ownerNamed).
  */
-export function ownerExpr(model: ModelIR, n: Names, values: string, from?: string): string {
+export function ownerExpr(
+  model: ModelIR,
+  n: Names,
+  values: string,
+  from?: string,
+  named: readonly ActionValueIR[] = [],
+): string {
   if (creatorOwned(model)) return "personOf(viewer)";
+  const given = named.find((v) => v.field === model.ownedBy);
+  if (given && "value" in given && addressOwned(model))
+    return JSON.stringify(String(given.value).trim().toLowerCase());
   // An address owner made beside another record takes that record's address, never the viewer's
   // own; a chooser's explicit value still wins (the data function's ownerLike).
   if (addressOwned(model) && from)
@@ -90,6 +102,30 @@ export function addressOwnedForm(model: ModelIR, auth: AuthIR): FieldIR | undefi
   return model.fields.find((f) => f.name === model.ownedBy);
 }
 
+/**
+ * How a standard action's own values name whose record of the model it is (docs/design/actions.md,
+ * Whose record it is after): "given", what the spec itself writes (`ME()`, an address), which holds
+ * for whoever may run the action; "asked", what a person fills in or a formula reads off the record,
+ * which only a role that changes everyone's may change. Nothing where they leave the owner alone.
+ */
+export function ownerNamed(
+  model: ModelIR,
+  values: readonly ActionValueIR[],
+  asksRequired: readonly string[] = [],
+): "given" | "asked" | undefined {
+  if (creatorOwned(model)) return undefined;
+  const v = values.find((x) => x.field === model.ownedBy);
+  if (v) return "me" in v || "value" in v ? "given" : "asked";
+  return asksRequired.includes(model.ownedBy as string) ? "asked" : undefined;
+}
+
+/** Whether a standard action names whose record of the model it changes, so its update is told how. */
+export const ownerNamedBySome = (model: ModelIR, ir: SpecIR): boolean =>
+  ir.actions.some(
+    (a) =>
+      !a.custom && a.on === model.name && ownerNamed(model, a.set, a.asksRequired) !== undefined,
+  );
+
 /** What an insert gives the owner column beside the values checked (ownerExpr). */
 export function ownerInsert(
   signedIn: boolean,
@@ -97,9 +133,10 @@ export function ownerInsert(
   n: Names,
   values: string,
   from?: string,
+  named?: readonly ActionValueIR[],
 ): string {
   if (!signedIn) return "";
-  return `, ${ownerKey(model)}: ${ownerExpr(model, n, values, from)}`;
+  return `, ${ownerKey(model)}: ${ownerExpr(model, n, values, from, named)}`;
 }
 
 /** The values a new record is checked with: its owner too, which the insert gives it, where a rule asks for one. */
@@ -109,10 +146,11 @@ export function withOwner(
   n: Names,
   values: string,
   from?: string,
+  named?: readonly ActionValueIR[],
 ): string {
   const owner = model.fields.find((f) => f.name === model.ownedBy);
   if (!signedIn || creatorOwned(model) || !owner?.requiredWhen) return values;
-  return `{ ...${values}, ${ownerKey(model)}: ${ownerExpr(model, n, values, from)} }`;
+  return `{ ...${values}, ${ownerKey(model)}: ${ownerExpr(model, n, values, from, named)} }`;
 }
 
 /** The address a record made beside `row` of `model` takes as its owner: the row's own, when the model's owner is an address. */
