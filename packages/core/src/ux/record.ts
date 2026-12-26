@@ -1,13 +1,14 @@
 // A record page's looks in the ux file (../ux.ts): its lists, its name's lines and its summary, and
 // its form's groups.
+
 import { isSeq, type ParsedNode } from "yaml";
 import type { AuthIR } from "../auth.js";
 import { checkKeys, mapEntries, type ParseContext, readNameList, readString } from "../context.js";
 import type { ModelIR, NamePartIR, SpecIR } from "../ir.js";
 import { humanize } from "../naming.js";
+import { missingIn, plainly } from "../plain.js";
 import { readSummaryFields, type SummaryFields } from "../record-emphasis.js";
 import { readNamePart } from "../sections/name-parts.js";
-import { didYouMean } from "../suggest.js";
 import { threadBindings } from "../thread.js";
 import { inlineFields, RECORD_LISTS, type RecordList, recordPicture } from "./fields.js";
 import { type ReadIR, readReading } from "./read.js";
@@ -56,6 +57,7 @@ export function readRecord(
         read.code ?? "invalid-value",
         `The record of ${where}: ${read.problem}`,
         read.hint,
+        read.plain ? plainly(read.plain) : undefined,
       );
       return undefined;
     }
@@ -136,7 +138,9 @@ export function readRecord(
           pair.keyNode,
           "unknown-field",
           `${model?.name ?? where} has no list named "${pair.key}".`,
-          didYouMean(
+          ...missingIn(
+            model?.name ?? where,
+            "list",
             pair.key,
             (model?.fields ?? [])
               .filter((f) => f.type.kind === "relation" && f.type.many)

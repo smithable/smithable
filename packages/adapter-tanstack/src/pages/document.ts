@@ -15,6 +15,7 @@ import {
 import { hasSignIn } from "../auth.js";
 import {
   addressOwned,
+  allOf,
   attr,
   creatorOwned,
   guard,
@@ -27,6 +28,7 @@ import {
   ownerKey,
   SCHEMA_IMPORT,
   type Texts,
+  there,
 } from "../shared.js";
 
 /** The route file's name beside the record's own ($id.tsx): not nested in it. */
@@ -124,6 +126,7 @@ function documentParts(page: PageIR, model: ModelIR, ir: SpecIR, t: Texts, auth:
     const list = fieldOf(model, doc.lines.list);
     const listed = modelNamed(ir, list.type.kind === "relation" ? list.type.model : "");
     const ln = names(listed, t);
+    const live = there(listed, "t");
     add(serverImports, server(listed), ln.data);
     add(uiImports, ln.module, ln.ui);
     body.push(`  // Each live line by its own read rule: one the person may not read refuses the document.
@@ -131,7 +134,7 @@ function documentParts(page: PageIR, model: ModelIR, ir: SpecIR, t: Texts, auth:
     .findFirst({
       where: eq(${n.table}.id, id),
       columns: { id: true },
-      with: { ${doc.lines.list}: { columns: { id: true },${listed.trash ? " where: (t, { isNull }) => isNull(t.deletedAt)," : ""} orderBy: (t, { asc }) => [asc(t.id)] } },
+      with: { ${doc.lines.list}: { columns: { id: true },${live.length ? ` where: (t, { ${live[1] ? "and, " : ""}isNull }) => ${allOf(live)},` : ""} orderBy: (t, { asc }) => [asc(t.id)] } },
     })
     .sync();
   const lines: Found[] = [];

@@ -7,7 +7,8 @@ import type { SpecIR } from "./ir.js";
  * Writes a role's `actions: all` out as the list of custom actions where `all` would widen what
  * the role may do (docs/design/actions.md, 2026-10-21): `all` came to mean every action, standard
  * ones included, which a role without `write` on a model with standard actions did not have. Run
- * once by `smithable upgrade`; returns the text unchanged when no role widens.
+ * once, for an app from before that day (the CLI's older-rules.ts); returns the text unchanged when
+ * no role widens.
  */
 export function writeActionGrants(
   text: string,

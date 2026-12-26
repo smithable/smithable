@@ -1,6 +1,8 @@
 // The ux file's menu operations (../ux-operations.ts): a page's icon, and where the menu sits, how
 // it marks the open page and its surface.
+
 import { type Operation, OperationError, refTo } from "../../operation.js";
+import { noSuch } from "../../plain.js";
 import { ACTIVES, CHROMES, ICONS, NAVIGATIONS } from "../../ux.js";
 import { MENU_PLACEMENTS, MENU_TONES } from "../../ux-capabilities.js";
 
@@ -21,8 +23,7 @@ export const setIcon: Operation<{ page: string; icon: string }> = {
   describe: ({ page, icon }) => `Show the ${page} page with the ${icon} icon`,
   destructive: () => false,
   apply(editors, { page, icon }, ir) {
-    if (!ir.pages.some((p) => p.id === page))
-      throw new OperationError(`There is no page named "${page}".`);
+    if (!ir.pages.some((p) => p.id === page)) throw noSuch("page", page, ir);
     editors.ux.put(["pages", page, "icon"], icon === "auto" ? undefined : icon, { prune: 0 });
     return [];
   },
@@ -169,8 +170,7 @@ function menuKey<K extends "placement" | "tone">(
     apply(editors, args, ir) {
       const value = (args as Record<string, string>)[key] as string;
       const page = args.page;
-      if (page && !ir.pages.some((p) => p.id === page))
-        throw new OperationError(`There is no page named "${page}".`);
+      if (page && !ir.pages.some((p) => p.id === page)) throw noSuch("page", page, ir);
       const reset = value === "inherit" || value === "default";
       if (!reset && !words.includes(value))
         throw new OperationError(`The menu ${label} is one of ${words.join(", ")}.`);

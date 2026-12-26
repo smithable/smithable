@@ -5,12 +5,12 @@ import { checkKeys, mapEntries, type ParseContext, readNameList, readString } fr
 import type { OnboardingStep, SpecIR } from "../ir.js";
 import { capitalize } from "../naming.js";
 import type { PagePattern } from "../patterns.js";
+import { missingIn } from "../plain.js";
 import {
   onboardingOperations,
   settingsOperations,
   usersOperations,
 } from "../sections/page-operations.js";
-import { didYouMean } from "../suggest.js";
 import { fieldEffect } from "./shared.js";
 
 export const settings: PagePattern<"settings"> = {
@@ -135,7 +135,9 @@ function readOnboarding(
           at,
           "unknown-field",
           `${modelName} has no field named "${name}".`,
-          didYouMean(
+          ...missingIn(
+            modelName,
+            "field",
             name,
             model.fields.map((f) => f.name),
           ),

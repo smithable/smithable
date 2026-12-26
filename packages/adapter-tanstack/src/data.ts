@@ -83,6 +83,7 @@ import {
   addable,
   addressOwned,
   addressOwnedForm,
+  allOf,
   code,
   composedName,
   creatorOwned,
@@ -120,6 +121,7 @@ import {
   type Texts,
   tableRef,
   templateText,
+  there,
   threadLists,
   titleField,
   userFields,
@@ -190,7 +192,7 @@ export function modelSchemaModule(model: ModelIR, t: Texts, auth: AuthIR): strin
     f.required &&
     (model.ownerKind === "user" || (model.ownerKind === "address" && !visitors));
   const refinements = storedFields(model).flatMap((f) => {
-    const r = refinement(f, visitors, kebab(model.name));
+    const r = refinement(f, visitors);
     // One key per field (T2727): an address owner's own check (z.email) is made optional, never
     // given a second key, which an object literal refuses.
     if (leftOut(f))
@@ -4129,8 +4131,9 @@ interface ImportsBlock extends DataBlock {
 
 /**
  * A list a formula takes in (a count, a sum), as a relational query's `with` entry: what every
- * reader of the list would take, so not what is in the trash, and for a windowed model only what is
- * on show at the request's one time, for the crew too, as on a reading page (show-window.md §4).
+ * reader of the list would take, so not what is in the trash or waits for its payment, and for a
+ * windowed model only what is on show at the request's one time, for the crew too, as on a reading
+ * page (show-window.md §4).
  * The module that uses a windowed one imports requestNow (windowedLists).
  */
 export function liveListWith(
@@ -4146,7 +4149,7 @@ export function liveListWith(
     : [];
   const inner = nested.length ? `with: { ${nested.join(", ")} }` : "";
   const kept = [
-    ...(target?.trash ? ["isNull(t.deletedAt)"] : []),
+    ...(target ? there(target, "t") : []),
     ...(target?.window
       ? [
           "or(isNull(t.windowFrom), lte(t.windowFrom, at))",
@@ -4156,7 +4159,8 @@ export function liveListWith(
   ];
   if (!kept.length) return `${list}: ${inner ? `{ ${inner} }` : "true"}`;
   const also = inner && `, ${inner}`;
-  if (!target?.window) return `${list}: { where: (t, { isNull }) => ${kept[0]}${also} }`;
+  if (!target?.window)
+    return `${list}: { where: (t, { ${kept[1] ? "and, " : ""}isNull }) => ${allOf(kept)}${also} }`;
   return `${list}: { where: (t, { and, gt, isNull, lte, or }) => { const at = requestNow(); return and(${kept.join(", ")}); }${also} }`;
 }
 
