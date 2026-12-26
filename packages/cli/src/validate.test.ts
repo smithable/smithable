@@ -105,6 +105,31 @@ test("validate --explain says where a form's message goes, and that a hero leads
   );
 });
 
+test("validate --explain says the English plural an app in another language is given (T5703)", async () => {
+  const dir = tempDir("smithable-plural-");
+  const write = (name: string, text: string) => writeFileSync(join(dir, name), text);
+  write(
+    "smithable.yml",
+    "smithable: 0.1\napp: { name: Butik }\nmodels:\n  Customer: { fields: { name: string! } }\n  ClassType: { fields: { name: string! } }\n  Order: { fields: { title: string! } }\n",
+  );
+  write("smithable.auth.yml", "smithableAuth: 0.1\nsignIn: none\n");
+  const content =
+    "smithableContent: 0.1\nlanguage: sv\nmodels:\n  Customer: { label: Kund }\n  Order: { label: Order, pluralLabel: Ordrar }\n";
+  write("smithable.content.yml", content);
+  const io = captureIo();
+  expect(await run(["validate", dir, "--explain"], io)).toBe(0);
+  expect(io.stderr).toContain('Customer: the plural would be made by an English rule ("Kunds")');
+  const rule = "(by rule: an English plural; pluralLabel in smithable.content.yml says otherwise)";
+  expect(io.stdout).toContain(`Customer: several are called "Kunds" ${rule}\n`);
+  expect(io.stdout).toContain(`ClassType: several are called "Class types" ${rule}\n`);
+  expect(io.stdout).not.toContain("Order: several are called");
+
+  write("smithable.content.yml", content.replace("language: sv", "language: en"));
+  const english = captureIo();
+  expect(await run(["validate", dir, "--explain"], english)).toBe(0);
+  expect(english.stdout).not.toContain("several are called");
+});
+
 test("validate --explain says which of the firm's details each part takes from business", async () => {
   const io = captureIo();
   const dir = tempDir("smithable-business-");
