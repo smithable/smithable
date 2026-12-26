@@ -735,6 +735,8 @@ export function column(field: FieldIR, timeZone?: string): { expr: string; uses:
  */
 function seedRows(model: ModelIR, options: Pick<GenerateOptions, "samples" | "content">) {
   const own = options.samples?.[model.name];
+  // A number counting up is given when the seed runs, from the app's own counter (seedModule).
+  const counting = model.fields.filter((f) => f.sequence).map((f) => f.name);
   // A generated reference points at one of the related model's rows: a sample file may have
   // fewer than the generated ones (a starter's four clients).
   if (!own)
@@ -745,6 +747,7 @@ function seedRows(model: ModelIR, options: Pick<GenerateOptions, "samples" | "co
         if (rows && typeof id === "number")
           row[field.name] = rows.length ? ((id - 1) % rows.length) + 1 : null;
       }
+      for (const name of counting) row[name] = null;
       return row;
     });
   return own.map((row) =>
@@ -762,6 +765,25 @@ function seedRows(model: ModelIR, options: Pick<GenerateOptions, "samples" | "co
       }),
     ),
   );
+}
+
+/**
+ * A model's numbers counting up, for the seed: each one's key, and the code naming a record's
+ * counter as the app's own create does (sequenceEntries in shared.ts), per owner where it is.
+ */
+function numbersOf(model: ModelIR, auth?: AuthIR) {
+  return model.fields
+    .filter((f) => f.sequence)
+    .map((f) => {
+      const name = `${model.name}.${f.name}`;
+      const perOwner = auth && uniqueScope(f.unique || true, model, auth) === "owner";
+      return {
+        key: dataKey(f),
+        counter: perOwner
+          ? `(r) => \`${name}:\${r.${ownerKey(model)} ?? null}\``
+          : `() => ${JSON.stringify(name)}`,
+      };
+    });
 }
 
 export function seedModule(
@@ -882,17 +904,31 @@ export function seedModule(
     // A required picture may have no sample to come from: such a row is left out, not inserted
     // without its picture (the column refuses it, and the types would too).
     const needed = model.fields.filter((f) => isPicture(f) && f.required).map(dataKey);
-    if (needed.length)
+    // A number counting up that a record does not bring is taken as the app's own create takes it.
+    const counted = numbersOf(model, options.auth);
+    const without = (open: string[]) =>
+      `Omit<Row, ${open.map((k) => JSON.stringify(k.split(":")[0])).join(" | ")}> & { ${open.join("; ")} }`;
+    const numbers = counted.map((c) => `${c.key}: number | null`);
+    if (needed.length || counted.length) {
+      const pictured = needed.length > 0;
+      const list = pictured ? "pictured" : "rows";
       return [
         `if (db.select().from(schema.${n.table}).limit(1).all().length === 0) {
   type Row = typeof schema.${n.table}.$inferInsert;
-  const rows: (Omit<Row, ${needed.map((k) => JSON.stringify(k)).join(" | ")}> & { ${needed.map((k) => `${k}: Picture | null`).join("; ")} })[] = [
+  const rows: (${without([...needed.map((k) => `${k}: Picture | null`), ...numbers])})[] = [
 ${rows.map((r) => `  ${r}`).join("\n")}
   ];
-  const pictured = rows.filter((r) => ${needed.map((k) => `r.${k} !== null`).join(" && ")}) as Row[];
-  if (pictured.length) db.insert(schema.${n.table}).values(pictured).run();
+${pictured ? `  const pictured = rows.filter((r) => ${needed.map((k) => `r.${k} !== null`).join(" && ")}) as ${counted.length ? `(${without(numbers)})` : "Row"}[];\n` : ""}${
+  counted.length
+    ? `  db.transaction((tx) => {
+    const records = ${counted.reduce((of, c) => `numbered(tx, ${of}, ${JSON.stringify(c.key)}, ${c.counter})`, list)};
+    if (records.length) tx.insert(schema.${n.table}).values(records).run();
+  });`
+    : `  if (pictured.length) db.insert(schema.${n.table}).values(pictured).run();`
+}
 }`,
       ];
+    }
     if (some)
       return [
         `if (db.select().from(schema.${n.table}).limit(1).all().length === 0) {
@@ -929,12 +965,13 @@ ${people.map((u) => `      { id: ${JSON.stringify(u.id)}, name: ${JSON.stringify
     .onConflictDoNothing()
     .run();
 }`);
+  const counts = blocks.some((b) => b.includes("numbered(tx, "));
   // Only when a sample row has a picture: samples may leave every picture out.
   const pictures = blocks.some((b) => b.includes("samplePicture("));
   // A model that needs a person who signs in gets no sample rows; with no rows at all, the seed
   // has nothing to import.
   return `${HEADER}// Sample data for development. Run with \`pnpm db:seed\`; tables that already have rows are left alone.
-${blocks.length ? 'import { db } from "./index";\n' : ""}${blocks.length ? 'import * as schema from "./schema";\n' : ""}${pictures ? `import { ${blocks.some((b) => b.includes(": Picture")) ? "type Picture, " : ""}samplePicture } from "#/kit/uploads";\n` : ""}${
+${blocks.length ? 'import { db } from "./index";\n' : ""}${blocks.length ? 'import * as schema from "./schema";\n' : ""}${pictures ? `import { ${blocks.some((b) => b.includes(": Picture")) ? "type Picture, " : ""}samplePicture } from "#/kit/uploads";\n` : ""}${counts ? 'import { numbered } from "#/kit/sequence.server";\n' : ""}${
   helpers.size
     ? `import { app } from "#/generated/app";
 import { ${[...helpers].sort().join(", ")} } from "#/kit/zoned";

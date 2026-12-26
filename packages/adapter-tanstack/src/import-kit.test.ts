@@ -395,3 +395,15 @@ test("the preview and the import say which columns the app works out", async () 
   expect(await run(made, { rows: own, ...sent })).toMatchObject({ count: 1, workedOut: ["Sum"] });
   expect(made).toEqual([{ number: "C-1", total: 1250, note: "x" }]);
 });
+
+test("a column of a field the app fills is left out and said, and still refused when chosen", () => {
+  const number = { name: "number", label: "Number", kind: "int", required: true, byApp: true };
+  const title = { name: "title", label: "Title", kind: "string", required: true };
+  const own = planImport({ fields: [number, title] }, ["Number", "Title"], 1);
+  expect(own).toMatchObject({ workedOut: ["Number"], refusals: [], mapping: [null, "title"] });
+  // The preview's own choice, sent back.
+  expect(planImport({ fields: [number, title] }, ["Number", "Title"], 1, own.mapping)).toEqual(own);
+  expect(
+    planImport({ fields: [number, title] }, ["Number", "Title"], 1, ["number", "title"]).refusals,
+  ).toEqual([{ line: 1, column: "Number", message: '"Number" cannot be filled from a file.' }]);
+});

@@ -1,7 +1,10 @@
 // The ux file's app-wide operations (../ux-operations.ts): the tones of choice values, the AI
 // badge on pictures, the pictures' style and the assistant's voice.
+
 import { AI_BADGE_OFF_REFUSAL, badgedByDefault, type PictureKind } from "../../content.js";
 import { type Operation, OperationError, refTo } from "../../operation.js";
+import { called, noField, noSuch, plainMissingIn } from "../../plain.js";
+import { didYouMean } from "../../suggest.js";
 import { PICTURE_STYLE, TONES, VOICES, type Voice } from "../../ux.js";
 
 export const setTone: Operation<{ model: string; field: string; value: string; tone: string }> = {
@@ -24,13 +27,21 @@ export const setTone: Operation<{ model: string; field: string; value: string; t
   describe: ({ model, field, value, tone }) => `Show ${model}.${field} ${value} as ${tone}`,
   destructive: () => false,
   apply(editors, { model, field, value, tone }, ir) {
-    const type = ir.models
-      .find((m) => m.name === model)
-      ?.fields.find((f) => f.name === field)?.type;
-    if (type?.kind !== "choice")
-      throw new OperationError(`${model}.${field} is not a choice field.`);
+    const fields = ir.models.find((m) => m.name === model)?.fields;
+    const type = fields?.find((f) => f.name === field)?.type;
+    if (type?.kind !== "choice") {
+      const message = `${model}.${field} is not a choice field.`;
+      if (!fields) throw noSuch("model", model, ir, message);
+      if (!type) throw noField(model, field, ir, message);
+      throw new OperationError(message, {
+        plain: `${called(field)} has no choices to give a colour. Choose a field that has.`,
+      });
+    }
     if (!type.values.includes(value))
-      throw new OperationError(`${model}.${field} has no value "${value}".`);
+      throw new OperationError(`${model}.${field} has no value "${value}".`, {
+        hint: didYouMean(value, type.values),
+        plain: plainMissingIn(field, "choice", value, type.values),
+      });
     editors.ux.put(["tones", `${model}.${field}`, value], tone === "neutral" ? undefined : tone, {
       prune: 0,
     });
