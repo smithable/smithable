@@ -351,6 +351,7 @@ const WORTH_NOTING = new Set([
   "public-personal-data",
   "open-shared-access",
   "api-personal-data",
+  "computed-personal-data",
   "visitors-read-drafts",
 ]);
 const list = (names: string[]) =>

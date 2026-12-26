@@ -7,7 +7,11 @@ const crm = import.meta.glob("../../../examples/crm/smithable*.yml", {
   import: "default",
   eager: true,
 }) as Record<string, string>;
-const file = (name: string) => crm[`../../../examples/crm/${name}`] as string;
+// The CRM without its saved query, timer and mail: these tests add their own.
+const file = (name: string) =>
+  (crm[`../../../examples/crm/${name}`] as string)
+    .replace(/^queries:\n[\s\S]*?(?=^pages:)/m, "")
+    .replace(/^ {6}quiet: .*\n/m, "");
 
 test("the CRM in plain language, with labels from the content file", () => {
   const ir = validateSpec({ path: "smithable.yml", text: file("smithable.yml") }).ir;

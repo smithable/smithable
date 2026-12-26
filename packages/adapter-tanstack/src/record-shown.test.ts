@@ -100,6 +100,40 @@ test("what was typed before the page had loaded stays: only a shown time is draw
   expect(thread.count).toBe(0);
   const times = all(thread.drawn).filter((e) => e.type === InTextZone);
   expect(times.map((e) => text(InTextZone?.(e.props)))).toEqual(["20 Dec 2026, 23:30"]);
+  // A time shown as the writer, a badge or a file's name is written like the message's own.
+  const at = (name: string) => ({
+    name,
+    label: name,
+    kind: "datetime",
+    get: (row: Props) => row[name],
+  });
+  const parts = redraws(() =>
+    Thread?.({
+      ui: { fields: ["by", "due", "file", "none"].map(at) },
+      app: {},
+      rows: [
+        {
+          id: 1,
+          createdAt: "2026-12-20T23:30:00Z",
+          by: "2026-12-20T23:31:00Z",
+          due: "2026-12-20T23:32:00Z",
+          file: "2026-12-20T23:33:00Z",
+        },
+      ],
+      text: "content",
+      writer: "by",
+      badges: ["due", "none"],
+      files: ["file", "none"],
+      empty: "",
+      reply: vi.fn(),
+    }),
+  );
+  expect(parts.count).toBe(0);
+  expect(
+    all(parts.drawn)
+      .filter((e) => e.type === InTextZone)
+      .map((e) => text(InTextZone?.(e.props))),
+  ).toEqual(["31", "30", "32", "33"].map((minute) => `20 Dec 2026, 23:${minute}`));
   // So for the form and the rows of a list, which hold every value that is being typed.
   for (const file of ["ModelForm.tsx", "InlineRows.tsx", "Thread.tsx"])
     expect(TEMPLATES[`src/kit/${file}`], file).not.toMatch(/\buseText(App|Zone)\(/);

@@ -6,6 +6,11 @@ reading of the files. The first PR has two parts; the navigation view (pages, me
 menu, may open, may read its records), the behaviour view (actions' `when` and `set`, outgoing
 entries, custom code marked opaque) and a Mermaid export of the same data come after.
 
+In all three maps, and in Who can's Why?, a name is the files' own only in Code mode; otherwise it
+reads as words ("Starts at", "Time off"), a kind of value has the field form's name for it ("Date and
+time"), and a condition or a value set is a phrase ("Status is Sent or Overdue"). A box's id is always
+the files' own, so a click opens the same part and a moved box keeps its place.
+
 ## 1. The Data map (No code → Data map)
 
 - A box per kind of record, its fields folded behind "n fields" (each field with what it holds:

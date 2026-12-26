@@ -105,7 +105,8 @@ payment, and the rest of the app treats it as not there yet.
 
 - A held record counts where counting protects something (a booking's capacity, a sequence's
   number), so a place is not sold twice while someone is on the provider's page. A held record
-  is shown nowhere else: not in lists, tiles, calendars, counts or searches, and not to the API.
+  is shown nowhere else: not in lists, tiles, calendars, counts or searches, and not to the API;
+  nor is it in a formula over a list, among the receivers of a list's mail or on a document.
 - Its `created` events wait: an outgoing `Booking created` entry fires when it is paid, not when
   it was held, so the kitchen's mail and banner come for paid orders only. Timers at its dates
   start then too.

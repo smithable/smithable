@@ -57,17 +57,17 @@ test("the list's selection bar runs it on the rows picked, asking the rest once;
   const out = generateApp(ir, { smithableVersion: "0.0.0", auth, content: emptyContent() });
   const of = (path: string) => out.find((f) => f.path === path)?.content ?? "";
   const action = of("src/generated/actions/tag.ts");
-  expect(action).toContain("export const tagAsks = tagInput.omit({ customers: true });");
+  expect(action).toContain("export const tag_asks = tag_input.omit({ customers: true });");
   // The server function runs the shared run, which records it.
   expect(action).toContain("return runTag(viewer, data);");
   expect(of("src/generated/actions/tag.server.ts")).toContain(
     'audit(db, viewer, { action: "tag", model: "Customer", details: { records: data.customers } });',
   );
   const list = of("src/routes/customers/index.tsx");
-  expect(list).toContain("applies: allows(tagAccess, viewer) ? chosen.length : 0,");
-  expect(list).toContain("ask: { ui: tagAskUi, schema: tagAsks },");
+  expect(list).toContain("applies: allows(tag_access, viewer) ? chosen.length : 0,");
+  expect(list).toContain("ask: { ui: tag_ask_ui, schema: tag_asks },");
   expect(list).toContain(
-    "await tag({ data: { ...(values as object), customers: chosen.map((row) => row.id) } as never });",
+    "await tag_action({ data: { ...(values as object), customers: chosen.map((row) => row.id) } as never });",
   );
   // A page that does not list it has no such button.
   const other = generateApp(
@@ -78,7 +78,7 @@ test("the list's selection bar runs it on the rows picked, asking the rest once;
     { smithableVersion: "0.0.0", auth, content: emptyContent() },
   );
   expect(other.find((f) => f.path === "src/routes/customers/index.tsx")?.content).not.toContain(
-    "tagAccess",
+    "tag_access",
   );
 });
 
@@ -99,16 +99,16 @@ test("programs and assistants run it on ids: the API route, its OpenAPI path, an
   const route = of("src/routes/api/v1/customers/actions.$action.ts");
   expect(route).toContain('createFileRoute("/api/v1/customers/actions/$action")');
   expect(route).toContain(
-    "return (await runTag(viewer, tagInput.parse({ ...rest, customers: ids }))) ?? {};",
+    "return (await runTag(viewer, tag_input.parse({ ...rest, customers: ids }))) ?? {};",
   );
   expect(of("src/generated/api.server.ts")).toContain('"/api/v1/customers/actions/tag"');
   const run =
-    "return (await runTag(keyed(viewer), tagInput.parse({ ...((args.input ?? {}) as object), customers: args.ids }))) ?? {};";
+    "return (await runTag(keyed(viewer), tag_input.parse({ ...((args.input ?? {}) as object), customers: args.ids }))) ?? {};";
   expect(of("src/generated/mcp.server.ts")).toContain(run);
   const ask = of("src/generated/ask.server.ts");
   expect(ask).toContain(run);
   // Ask proposes it with a card saying how many rows, for the person to confirm.
-  expect(ask).toContain('"tag": { access: tagAccess, input: tagInput, field: "customers"');
+  expect(ask).toContain('"tag": { access: tag_access, input: tag_input, field: "customers"');
 });
 
 describe("usesWords (T1943)", () => {

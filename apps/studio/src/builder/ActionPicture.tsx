@@ -5,6 +5,7 @@ import { type Edge, MarkerType, type Node, ReactFlow, useReactFlow, useStore } f
 import "@xyflow/react/dist/style.css";
 import type { SpecIR } from "@smithable/core";
 import { useEffect, useMemo } from "react";
+import { useCodeModeOn } from "../code-jump";
 import { HEIGHT, nodeTypes, WIDTH } from "./BehaviourMap";
 import { type BehaviourNode, pictureOf } from "./behaviour-map";
 import { laidOut, MapView } from "./map-layout";
@@ -37,7 +38,8 @@ export function ActionPicture({
   /** Opens a box's part ("model:Invoice") in Behavior. */
   onOpen: (concept: string) => void;
 }) {
-  const picture = useMemo(() => pictureOf(ir, action), [ir, action]);
+  const codeMode = useCodeModeOn();
+  const picture = useMemo(() => pictureOf(ir, action, codeMode), [ir, action, codeMode]);
   const { nodes, edges } = useMemo(() => {
     const at = laidOut(
       picture.nodes.map((n) => n.id),

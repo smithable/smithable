@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
+import { mergedNumbers } from "./kit-size-merge.mjs";
 
 /** A new folder under the system's temporary one, removed when the test that made it ends, failed or not. */
 const made = [];
@@ -777,6 +778,127 @@ test("a rejected push puts the branch back where it was", () => {
   const run = mergeMain("rejected");
   assert.match(run.stdout, /the push of the merge failed/);
   expectLines(run, ["status 1", "back yes", "pushed yes", "file 2", "clean yes"]);
+});
+
+// The kit's size numbers beside a snapshot (T5778): both sides made Form.tsx longer and gave it a new number, each
+// changed another number too, and the branch has a new file. "beside" also clashes in the test's own code.
+function mergeSizes(mode) {
+  const dir = scratchDir("merge-sizes-");
+  const fn = readFileSync("scripts/merge-green.sh", "utf8").match(
+    /^merge_generated\(\) \{[\s\S]*?^\}$/m,
+  )[0];
+  writeFileSync(join(dir, "gh"), "#!/usr/bin/env bash\necho c/x\n");
+  // The build embeds the kit, and a file of it that stands elsewhere, as Studio's Chat.tsx does.
+  writeFileSync(
+    join(dir, "embed.mjs"),
+    `import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+const at = "packages/adapter-tanstack/", kit = at + "templates/src/kit/";
+const all = readdirSync(kit).map((f) => ["src/kit/" + f, readFileSync(kit + f, "utf8")]);
+all.push(["src/kit/Chat.tsx", "1\\n2\\n3\\n4\\n"]);
+writeFileSync(at + "src/templates.gen.ts", "export const TEMPLATES: Record<string, string> = " + JSON.stringify(Object.fromEntries(all)) + ";\\n");
+`,
+  );
+  writeFileSync(
+    join(dir, "pnpm"),
+    '#!/usr/bin/env bash\necho "$@" >> ../ran\n[ "$1" != build ] || node ../embed.mjs\n',
+  );
+  for (const f of ["gh", "pnpm"]) chmodSync(join(dir, f), 0o755);
+  const sizes = (numbers, end) =>
+    `import x from "x";\n\nconst LINES: Record<string, number> = {\n${Object.entries(numbers)
+      .map(([part, most]) => `  "${part}": ${most},\n`)
+      .join("")}};\n\n// ${end}\n`;
+  const base = {
+    "Card.tsx": 5,
+    "Chat.tsx": 4,
+    "Form.tsx": 6,
+    "Gone.tsx": 1,
+    "Table.tsx": 9,
+    "a.ts": 2,
+  };
+  const side = (name, numbers, end) => writeFileSync(join(dir, name), sizes(numbers, end));
+  const both = mode === "beside";
+  side("base.ts", base, "end");
+  const { "Table.tsx": table, "a.ts": a, ...first } = base;
+  const own = {
+    ...first,
+    "Card.tsx": 7,
+    "Form.tsx": 8,
+    "New.tsx": 3,
+    "Table.tsx": table,
+    "a.ts": a,
+  };
+  side("own.ts", own, both ? "own" : "end");
+  const { "Gone.tsx": _, ...left } = base;
+  side("main.ts", { ...left, "Form.tsx": 7, "Table.tsx": 11 }, both ? "main" : "end");
+  const sh = `set -e
+git init -q --bare -b main origin.git
+git clone -q origin.git w 2>/dev/null; cd w
+git config user.email t@example.invalid; git config user.name t
+p=packages/adapter-tanstack; k=$p/templates/src/kit; mkdir -p $p/src/__snapshots__ $k
+size=$p/src/kit-size.test.ts; snap=$p/src/__snapshots__/generate.test.ts.snap
+cp ../base.ts $size; echo 1 > $snap
+seq 6 > $k/Form.tsx; seq 5 > $k/Card.tsx; seq 9 > $k/Table.tsx; seq 1 > $k/Gone.tsx; seq 2 > $k/a.ts
+node ../embed.mjs; git add -A; git commit -q -m base; git push -q origin HEAD:main
+git checkout -q -b c/x
+cp ../own.ts $size; echo 2 > $snap
+(echo own1; echo own2; seq 6) > $k/Form.tsx; seq 7 > $k/Card.tsx; seq 3 > $k/New.tsx
+node ../embed.mjs; git add -A; git commit -q -m branch; git push -q origin c/x
+git checkout -q main
+cp ../main.ts $size; echo 3 > $snap
+(seq 6; echo main) > $k/Form.tsx; seq 11 > $k/Table.tsx; git rm -q $k/Gone.tsx
+node ../embed.mjs; git add -A; git commit -q -m main; git push -q origin main
+git checkout -q c/x
+before=$(git rev-parse HEAD)
+set +e
+pr=1; repo=()
+${fn}
+merge_generated; echo "status $?"
+echo "back $([ "$(git rev-parse HEAD)" = "$before" ] && echo yes || echo no)"
+echo "pushed $([ "$(git rev-parse HEAD)" = "$(git rev-parse origin/c/x)" ] && echo yes || echo no)"
+echo "clean $([ -z "$(git status --porcelain)" ] && [ ! -e .git/MERGE_HEAD ] && echo yes || echo no)"
+echo "snapshot $(cat $snap)"; echo "form $(wc -l < $k/Form.tsx)"; cat $size; cat ../ran 2>/dev/null`;
+  return spawnSync("bash", ["-c", sh, join(process.cwd(), "scripts", "merge-green.sh")], {
+    cwd: dir,
+    encoding: "utf8",
+    timeout: HANG,
+    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: "/dev/null" },
+  });
+}
+
+test("a clash in the kit's size numbers is resolved from the merged files (T5778)", () => {
+  const run = mergeSizes("numbers");
+  expectLines(run, ["status 0", "back no", "pushed yes", "clean yes", "snapshot 3", "form 9"]);
+  const block = /const LINES[^\n]*\n([\s\S]*?)\};/.exec(run.stdout)?.[1];
+  assert.equal(
+    block,
+    ["Card.tsx: 7", "Chat.tsx: 4", "Form.tsx: 9", "New.tsx: 3", "Table.tsx: 11", "a.ts: 2"]
+      .map((l) => `  "${l.replace(": ", '": ')},\n`)
+      .join(""),
+    run.stdout + run.stderr,
+  );
+  assert.match(
+    run.stdout,
+    /exec vitest run packages\/adapter-tanstack\/src\/kit-size\.test\.ts -u/,
+  );
+});
+
+test("a clash beside the numbers leaves the branch as it was", () => {
+  const run = mergeSizes("beside");
+  assert.match(run.stdout, /the kit's size numbers: /);
+  expectLines(run, ["status 1", "back yes", "pushed yes", "clean yes"]);
+});
+
+test("a number is one side's own, or the merged file's length where both changed it or it is outgrown", () => {
+  const sides = (...all) => all.map((side) => new Map(Object.entries(side)));
+  const lines = (of) => (part) => of[part];
+  const said = (all, of) => Object.fromEntries(mergedNumbers(sides(...all), lines(of)));
+  // Lowered by the branch alone; the room a number leaves is kept.
+  assert.deepEqual(said([{ a: 9 }, { a: 7 }, { a: 9 }], { a: 6 }), { a: 7 });
+  // Both made it 12, each with lines of its own.
+  assert.deepEqual(said([{ a: 9 }, { a: 12 }, { a: 12 }], { a: 15 }), { a: 15 });
+  // Neither changed the number, and the two together are longer.
+  assert.deepEqual(said([{ a: 9 }, { a: 9 }, { a: 9 }], { a: 10 }), { a: 10 });
+  assert.deepEqual(said([{ a: 9 }, { a: 9 }, {}], {}), {});
 });
 
 // Only a merge git makes by itself holds nobody's work. GitHub signs the merges of its conflict editor too, so the

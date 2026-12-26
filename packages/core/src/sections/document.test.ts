@@ -8,7 +8,12 @@ const files = import.meta.glob("../../../../examples/invoicing/smithable.yml", {
   eager: true,
 }) as Record<string, string>;
 // The starter without its own document, so each test gives the page the one it reads.
-const spec = (Object.values(files)[0] as string).replace(/^ {4}document:\n(?: {6}.*\n)+/m, "");
+// Without the duplicate action and the days overdue, which hold the fields these tests remove.
+const starter = (Object.values(files)[0] as string)
+  .replace(/^ {2}duplicate:\n(?: {4}.*\n)+/m, "")
+  .replace(", duplicate]", "]")
+  .replace(/^ {6}daysOverdue: .*\n/m, "");
+const spec = starter.replace(/^ {4}document:\n(?: {6}.*\n)+/m, "");
 const crud = "    crud: Invoice\n";
 if (!spec.includes(crud)) throw new Error("the invoicing starter changed");
 
@@ -120,7 +125,7 @@ test("from needs a settings page, a document belongs to a crud page, and a model
 });
 
 test("a document follows renamed fields, loses removed ones, and keeps the record's own show", () => {
-  const project = { spec: Object.values(files)[0] as string };
+  const project = { spec: starter };
   const document = (spec: string) =>
     validateSpec({ path: "smithable.yml", text: spec }).ir?.pages.find((p) => p.id === "invoices")
       ?.document;

@@ -2,8 +2,8 @@ import { AUTH_VERSION, PROVIDERS } from "./auth.js";
 import { strings, text } from "./companion-schema-fields.js";
 import type { JsonSchema } from "./section.js";
 
-const grant = (description: string): JsonSchema => ({
-  oneOf: [{ enum: ["all"] }, { type: "array", items: { type: "string" } }],
+const grant = (description: string, ...words: JsonSchema[]): JsonSchema => ({
+  oneOf: [{ enum: ["all"] }, ...words, { type: "array", items: { type: "string" } }],
   description,
 });
 
@@ -92,7 +92,10 @@ export const AUTH_SCHEMA: JsonSchema = {
               create: grant("Models the role may add records of."),
               write: grant("Models whose every record the role may change."),
               delete: grant("Models whose every record the role may delete."),
-              actions: grant("Custom actions the role may run (a standard action follows write)."),
+              actions: grant("Custom actions the role may run (a standard action follows write).", {
+                enum: ["none"],
+                description: "No action at all, not on their own records either.",
+              }),
               review: grant(
                 "Models whose waiting pictures and files the role approves or rejects; opens the review page for them.",
               ),

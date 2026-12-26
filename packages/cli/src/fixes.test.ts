@@ -78,7 +78,9 @@ test("a fix affects an app by its kit files, packages or features, read from the
   expect(affects(barbers, fix({ features: ["section:outgoing"] }))).toMatchObject({
     answer: "yes",
   });
-  expect(affects(crm, fix({ features: ["section:outgoing"] }))).toMatchObject({ answer: "no" });
+  expect(affects(project("records"), fix({ features: ["section:outgoing"] }))).toMatchObject({
+    answer: "no",
+  });
   expect(affects(crm, fix({ features: ["any"] }))).toMatchObject({ answer: "yes" });
   expect(affects(crm, fix({ features: ["field:reference"] }))).toMatchObject({ answer: "yes" });
   expect(affects(crm, fix({ features: ["page:crud"] }))).toMatchObject({ answer: "yes" });

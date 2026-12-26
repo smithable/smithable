@@ -17,6 +17,7 @@ models:
     fields:
       netTotal: { label: Total excluding VAT }
       vatTotal: { label: VAT total }
+      daysOverdue: { label: Days overdue }
       vatNote: { label: VAT note, help: Give the reason if no VAT is charged. }
   InvoiceLine:
     fields:

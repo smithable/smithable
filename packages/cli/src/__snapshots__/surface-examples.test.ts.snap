@@ -126,6 +126,9 @@ export interface Rows {
 export type { ScheduleFollowUpsInput } from "./schedule-follow-ups.input";
 export type ScheduleFollowUpsOutput = { created: number };
 
+// #/generated/queries/quiet-customers
+export type QuietCustomersRows = Awaited<ReturnType<typeof customerData.list>>;
+
 // #/generated/custom
 export interface CustomPageProps {
   page: string;

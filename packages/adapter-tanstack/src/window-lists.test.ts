@@ -76,7 +76,11 @@ const support = import.meta.glob("../../../examples/support/smithable*.yml", {
   import: "default",
   eager: true,
 }) as Record<string, string>;
-const desk = (file: string) => support[`../../../examples/support/${file}`] as string;
+// Without the case's count of messages, which asks for the time itself over a windowed list.
+const desk = (file: string) =>
+  (support[`../../../examples/support/${file}`] as string)
+    .replace(/^ {6}fromCustomer: .*\n/m, "")
+    .replace(", fromCustomer]", "]");
 
 function caseData(windowed: boolean): string {
   const spec = windowed

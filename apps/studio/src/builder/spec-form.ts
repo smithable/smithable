@@ -331,16 +331,21 @@ export function semanticDraftReady(schema: JsonSchema, value: unknown, original:
 }
 
 /**
- * Alternatives that are one word or a list (a grant: all, or the names): the word and the list's
- * schema, so the form shows one check for the word and the list's chips otherwise.
+ * Alternatives that are a word or a list (a grant: all, or the names; a role's actions: none
+ * too): the words, each with what it says, and the list's schema, so the form shows a check for
+ * each word and the list's chips otherwise.
  */
-export function wordOrList(options: JsonSchema[]): { word: string; list: JsonSchema } | undefined {
+export function wordOrList(
+  options: JsonSchema[],
+): { words: { word: string; says?: string }[]; list: JsonSchema } | undefined {
   const rest = options.filter((o) => !(types(o).length === 1 && types(o)[0] === "null"));
   const list = rest.find((o) => types(o).includes("array"));
-  const word = (
-    rest.find((o) => Array.isArray(o.enum) && o.enum.length === 1)?.enum as unknown[]
-  )?.[0];
-  return rest.length === 2 && list && typeof word === "string" ? { word, list } : undefined;
+  const words = rest.flatMap((o) => {
+    const word: unknown = Array.isArray(o.enum) && o.enum.length === 1 ? o.enum[0] : undefined;
+    if (typeof word !== "string") return [];
+    return [{ word, ...(typeof o.description === "string" ? { says: o.description } : {}) }];
+  });
+  return list && words.length && rest.length === words.length + 1 ? { words, list } : undefined;
 }
 
 /** A new entry of a named map, as the form's Add writes it: an empty map. */
@@ -693,7 +698,10 @@ export function operationFor(
       path.length === 3 &&
       typeof third === "string" &&
       ["pages", "read", "create", "write", "delete", "actions", "review"].includes(third) &&
-      (Array.isArray(value) || value === "all" || value === undefined)
+      (Array.isArray(value) || value === "all" || value === undefined) &&
+      // No actions named is the key left out, which grant cannot say: its none is no action at all,
+      // the role's own records included, and is written only when it is what was chosen (T5767).
+      !(third === "actions" && !(value as unknown[] | undefined)?.length)
     )
       return [
         "grant",
@@ -703,6 +711,8 @@ export function operationFor(
           names: value === "all" ? ["all"] : value?.length ? value : ["none"],
         },
       ];
+    if (path.length === 3 && third === "actions" && value === "none")
+      return ["grant", { role: key, what: third, names: ["none"] }];
   }
   if (file === "smithable.yml") {
     const model = typeof key === "string" ? key : "";

@@ -4,6 +4,8 @@
 // Run every day by .github/workflows/stack-advisories.yml, and by hand before a release.
 // Exit 1 when a pinned version has a published hole or a list could not be read. It also names
 // the pins with a newer patch release, for the weekly bump (exit 0 for those).
+// The versions smithable android writes are held against their sources too (android-versions.mjs):
+// exit 1 when Google Play asks for a higher target SDK, or what it asks could not be read.
 // GITHUB_TOKEN (any token) lifts GitHub's sixty calls an hour. Node runs the .ts files as they are.
 import { fileURLToPath } from "node:url";
 import { STACK_PROFILE } from "../packages/adapter-tanstack/src/stack.ts";
@@ -14,6 +16,7 @@ import {
   readAdvisories,
   youngPins,
 } from "../packages/cli/src/advisories.ts";
+import { androidReport } from "./android-versions.mjs";
 
 export async function stackReport(
   pins,
@@ -103,7 +106,12 @@ async function main() {
       ? `\n${failed} to deal with: move the pin to the fixed version (stack.ts), through the gate.`
       : "\nNo pinned version has a published hole.",
   );
-  process.exitCode = failed ? 1 : 0;
+  const android = await androidReport();
+  console.log(
+    ["\nThe versions smithable android writes:", ...android.lines].join("\n") +
+      (android.lines.length ? "" : " none is old."),
+  );
+  process.exitCode = failed || android.failed ? 1 : 0;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) await main();

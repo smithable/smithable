@@ -28,9 +28,9 @@ const PER_NUMBER = 10;
 type Writer = Pick<typeof db, "insert" | "select">;
 
 const state = globalThis as {
-  smithableSmsLane?: (now: number) => Promise<number>;
-  smithableSmsAgain?: (id: number) => boolean;
-  smithableSmsSending?: boolean;
+  appSmsLane?: (now: number) => Promise<number>;
+  appSmsAgain?: (id: number) => boolean;
+  appSmsSending?: boolean;
 };
 
 /** A number as the provider takes it: + and 7 to 15 digits; spaces, dashes and brackets dropped. */
@@ -166,8 +166,8 @@ async function deliver(
 
 /** The texts due: each under the day's caps, for the app and for its number. */
 async function sendTexts(now: number): Promise<number> {
-  if (state.smithableSmsSending) return 0;
-  state.smithableSmsSending = true;
+  if (state.appSmsSending) return 0;
+  state.appSmsSending = true;
   try {
     const due = db
       .select()
@@ -185,7 +185,7 @@ async function sendTexts(now: number): Promise<number> {
     for (const row of due) await sendOne(row, now);
     return due.length;
   } finally {
-    state.smithableSmsSending = false;
+    state.appSmsSending = false;
   }
 }
 
@@ -273,10 +273,10 @@ async function sendOne(row: typeof outgoingSms.$inferSelect, now: number): Promi
   });
 }
 
-state.smithableSmsLane = sendTexts;
+state.appSmsLane = sendTexts;
 // Send again: a new row, so the one given up (perhaps billed, when unknown) still counts in the
 // day's caps. Not a code: a code is asked for again under the person's name.
-state.smithableSmsAgain = (id) => {
+state.appSmsAgain = (id) => {
   const row = db
     .select()
     .from(outgoingSms)
