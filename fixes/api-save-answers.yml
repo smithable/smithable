@@ -1,0 +1,8 @@
+id: api-save-answers
+title: The API answered a save with its computed fields empty, left out a value for a field the app fills without saying so, and looked people up by name for roles that only change their own records.
+severity: security
+exposure: Someone with an API key of a role that only changes its own records could have looked up the names of the app's users.
+introduced: unknown
+affects:
+  features: [any]
+migration: none

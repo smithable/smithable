@@ -1,0 +1,8 @@
+id: nobody-to-tell
+title: An action that asks before it runs could not be run on a record that names no person to send its message to.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [section:actions]
+migration: none

@@ -5,8 +5,8 @@ import { type At, checkKeys, mapEntries, type ParseContext, readString } from ".
 import { type FieldIR, type PatternOf, type SpecIR, titleField, USER_MODEL } from "../ir.js";
 import { capitalize } from "../naming.js";
 import type { PagePattern } from "../patterns.js";
+import { missingIn } from "../plain.js";
 import { articlesOperations, legalOperations } from "../sections/page-operations.js";
-import { didYouMean } from "../suggest.js";
 import { DATES, fieldEffect } from "./shared.js";
 
 /** The fields an articles page names, and what each must be (docs/design/articles.md). */
@@ -186,7 +186,9 @@ function readArticles(
           named.at,
           "unknown-field",
           `${modelName} has no field named "${named.value}".`,
-          didYouMean(
+          ...missingIn(
+            modelName,
+            "field",
             named.value,
             model.fields.map((x) => x.name),
           ),

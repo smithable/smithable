@@ -1,7 +1,9 @@
 // The ux file's list operations (../ux-operations.ts): a list page's mark, row actions, columns,
 // totals, second lines, view and order.
+
 import { type Operation, OperationError, refTo } from "../../operation.js";
 import { pageModel } from "../../patterns.js";
+import { noField, noSuch } from "../../plain.js";
 import { UX_CAPABILITIES } from "../../ux-capabilities.js";
 import { pageNamed } from "./shared.js";
 
@@ -96,8 +98,7 @@ export const setColumns: Operation<{ page: string; columns?: string[] }> = {
       : `Show the default columns in the ${page} table`,
   destructive: () => false,
   apply(editors, { page, columns }, ir) {
-    if (!ir.pages.some((p) => p.id === page))
-      throw new OperationError(`There is no page named "${page}".`);
+    if (!ir.pages.some((p) => p.id === page)) throw noSuch("page", page, ir);
     editors.ux.put(["pages", page, "table", "columns"], columns?.length ? columns : undefined, {
       prune: 0,
     });
@@ -130,11 +131,11 @@ export const setTotals: Operation<{ page: string; totals?: string[] }> = {
   destructive: () => false,
   apply(editors, { page, totals }, ir) {
     const found = ir.pages.find((p) => p.id === page);
-    if (!found) throw new OperationError(`There is no page named "${page}".`);
+    if (!found) throw noSuch("page", page, ir);
     const model = ir.models.find((m) => m.name === pageModel(found));
     for (const name of totals ?? []) {
       const field = model?.fields.find((f) => f.name === name);
-      if (!field) throw new OperationError(`${model?.name ?? page} has no field named "${name}".`);
+      if (!field) throw noField(model?.name ?? page, name, ir);
       if (!(field.type.kind === "scalar" && NUMBERS.includes(field.type.name)))
         throw new OperationError(`"${name}" is not a number or an amount, so it has no total.`);
       if (field.formula)
@@ -172,8 +173,7 @@ export const setBelow: Operation<{ page: string; column: string; field: string }
       : `Show ${field} under ${column} in the ${page} table`,
   destructive: () => false,
   apply(editors, { page, column, field }, ir) {
-    if (!ir.pages.some((p) => p.id === page))
-      throw new OperationError(`There is no page named "${page}".`);
+    if (!ir.pages.some((p) => p.id === page)) throw noSuch("page", page, ir);
     editors.ux.put(
       ["pages", page, "table", "below", column],
       field === "none" ? undefined : field,

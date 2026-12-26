@@ -64,7 +64,7 @@ test("only Studio preview loads the background bridge and detach keeps plain Lan
   mkdirSync(join(dir, ".smithable"));
   writeFileSync(
     join(dir, ".smithable", "files.json"),
-    JSON.stringify({ files: [{ path, sha256: "fixture" }] }),
+    JSON.stringify({ files: [{ path, sha256: "0".repeat(64) }] }),
   );
   mkdirSync(join(dir, "src", "kit"), { recursive: true });
   writeFileSync(landing, source);

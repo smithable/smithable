@@ -49,9 +49,12 @@ export function Thread<R extends Row>({
       new Date(String(a.createdAt ?? 0)).getTime() - new Date(String(b.createdAt ?? 0)).getTime() ||
       Number(a.id) - Number(b.id),
   );
+  // A field's value as text, a time in it like the message's own; nothing where it is empty.
   const value = (name: string, row: R) => {
     const f = field(name);
-    return f ? formatValue(f, displayValue(f, row), app) : "";
+    if (!f) return null;
+    const written = (app: AppUi) => formatValue(f, displayValue(f, row), app);
+    return ["", "—"].includes(written(app)) ? null : <InTextZone app={app}>{written}</InTextZone>;
   };
   const when = (row: R, zone?: string) =>
     row.createdAt ? instantText(String(row.createdAt), zone) : "";
@@ -63,7 +66,7 @@ export function Thread<R extends Row>({
         <ol className="space-y-3">
           {shown.map((row) => {
             const ours = side ? String(row[side.field as keyof R] ?? "") === side.ours : false;
-            const by = writer ? value(writer, row) : "";
+            const by = writer && value(writer, row);
             return (
               <li
                 key={String(row.id)}
@@ -78,15 +81,13 @@ export function Thread<R extends Row>({
                   )}
                 >
                   <header className="flex flex-wrap items-baseline gap-x-2 text-sm text-muted-foreground">
-                    {by && by !== "—" && <span className="font-medium text-foreground">{by}</span>}
+                    {by && <span className="font-medium text-foreground">{by}</span>}
                     <time>
                       <InTextZone app={app}>{(app) => when(row, app.timeZone)}</InTextZone>
                     </time>
                     {badges.map((name) => {
                       const shownValue = value(name, row);
-                      return shownValue && shownValue !== "—" ? (
-                        <Badge key={name}>{shownValue}</Badge>
-                      ) : null;
+                      return shownValue && <Badge key={name}>{shownValue}</Badge>;
                     })}
                   </header>
                   <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
@@ -94,11 +95,13 @@ export function Thread<R extends Row>({
                   </p>
                   {files.map((name) => {
                     const names = value(name, row);
-                    return names && names !== "—" ? (
-                      <p key={name} className="text-sm text-muted-foreground">
-                        {names}
-                      </p>
-                    ) : null;
+                    return (
+                      names && (
+                        <p key={name} className="text-sm text-muted-foreground">
+                          {names}
+                        </p>
+                      )
+                    );
                   })}
                 </article>
               </li>

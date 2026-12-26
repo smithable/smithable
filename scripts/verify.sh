@@ -10,7 +10,7 @@
 # The unit tests are the test files the change touched (src/**/*.test.ts under packages/<name>/ and
 # apps/<name>/, from the same changed list as changed_checks), the test beside a snapshot it touched,
 # and the generated-code snapshot test for a change to the kit templates. A change that selects no
-# test runs none (the scripts' own tests are part of lint), and so does a list
+# test runs none (a change to the scripts has their own tests in lint), and so does a list
 # that cannot be made, which gets no end marker either. No package's whole tests run here (Johan, 2026-12-13, T3223): GitHub's units job
 # runs every test and decides the pull request. There is no full local run: pnpm test with no
 # path is refused outside CI and a gate (scripts/test.mjs, T2744).
@@ -114,7 +114,7 @@ changed_checks() {
 # The changed files are named to Biome, from the merge base to the working copy with its new files: the marker is for
 # that tree, and Biome's own --changed reads the commits only, so work not yet committed went unread (T3226).
 lint() {
-  local rest base list changed outside name status=0
+  local rest base list changed outside driving name status=0 tests
   rest=$(node -p 'const l = require("./package.json").scripts.lint; l.startsWith("biome check . && ") ? l.slice(17) : ""' 2>/dev/null) || rest=
   base=$(git merge-base origin/main HEAD 2>/dev/null) || base=
   list=$(mktemp) || return 1
@@ -126,18 +126,23 @@ lint() {
     gently pnpm lint
     return
   fi
-  # T5033: three tests of the scripts and hooks took an hour of a loaded machine, merge-green's alone longer
-  # than all the rest of lint. A change that touches nothing they drive leaves them to CI. Deleted files count.
-  # T5676: Studio's walks with their studio-*-checks.mjs and the fixtures are none of theirs; any other script, a
-  # new one too, runs them.
+  # T5674: the scripts' own tests (the lint line's last part, node --test) take far longer than the rest of lint,
+  # so a change to no script, workflow, hook or package file leaves them all to CI. Deleted files count.
+  # T5033, T5676: the three slowest drive none of Studio's walks, their studio-*-checks.mjs or the fixtures; a
+  # change to those alone runs the rest. A list that cannot be made runs all of them.
   outside='^scripts/(fixtures/.*|test-studio(-look)?\.mjs|test-public-look\.mjs|studio-[a-z-]+-checks\.mjs)$'
-  if changed=$(changed_files) &&
-    ! grep -vE "$outside" <<<"$changed" |
-      grep -E '^(scripts|\.github|\.githooks)/|^(package\.json|pnpm-lock\.yaml|packages/core/src/schema\.test\.ts)$' >/dev/null; then
-    for name in merge-green pre-push verify; do
-      rest=${rest/" scripts/$name.test.mjs"/}
-    done
-    echo "verify: the change touches nothing that the tests of merge-green, the push hook and verify drive: they are left to CI."
+  driving='^(scripts|\.github|\.githooks)/|^(package\.json|pnpm-lock\.yaml|packages/core/src/schema\.test\.ts)$'
+  tests='^(.+) && node --test [^&|;]*$'
+  if changed=$(changed_files); then
+    if ! grep -E "$driving" <<<"$changed" >/dev/null && [[ $rest =~ $tests ]]; then
+      rest=${BASH_REMATCH[1]}
+      echo "verify: the change touches no script, workflow, hook or package file: the scripts' own tests are left to CI."
+    elif ! grep -vE "$outside" <<<"$changed" | grep -E "$driving" >/dev/null; then
+      for name in merge-green pre-push verify; do
+        rest=${rest/" scripts/$name.test.mjs"/}
+      done
+      echo "verify: the change touches nothing that the tests of merge-green, the push hook and verify drive: they are left to CI."
+    fi
   fi
   # Let xargs size each call to the system's argument limit. The prefix also keeps a
   # filename beginning with a dash from becoming an option.

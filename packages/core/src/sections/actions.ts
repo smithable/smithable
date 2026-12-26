@@ -6,12 +6,11 @@ import { fieldsUsed, renameInFormula, renameTextInFormula } from "../formula.js"
 import "../ir.js";
 import type { ActionIR, ModelIR, SpecIR, StandardActionIR } from "../ir.js";
 import { capitalize } from "../naming.js";
-import { pageModel } from "../patterns.js";
 import type { JsonSchema, SpecSection } from "../section.js";
 import "../suggest.js";
 import { actionOperations } from "./action-operations.js";
 import "./field-type.js";
-import { FIELD_NAME_PATTERN, nameRule, ownActionName, RESERVED_WORDS } from "./names.js";
+import { FIELD_NAME_PATTERN, nameRule, RESERVED_WORDS } from "./names.js";
 import { readSemanticText, TEXT_KEYS } from "./text.js";
 import { textSchema } from "./text-schema.js";
 
@@ -413,37 +412,23 @@ export const actionsSection: SpecSection<"actions"> = {
   },
 };
 
-/**
- * Refuses the action names the app's code cannot take as its own (A 159), each with one that fits:
- * read after the pages, since most names the app uses itself are in a page that lists the action.
- */
+/** Refuses an action named as a word the code reserves or as a model (A 159), with a name that fits. */
 export function checkActionNames(ctx: ParseContext, parsed: Partial<SpecIR>): void {
   const models = parsed.models ?? [];
   const actions = parsed.actions ?? [];
   const lower = (name: string) => name.charAt(0).toLowerCase() + name.slice(1);
+  const modelNamed = (name: string) => models.find((m) => lower(m.name) === name)?.name;
   for (const action of actions) {
-    const on = "on" in action ? action.on : undefined;
-    const pages = (parsed.pages ?? []).filter((p) => p.actions?.includes(action.name));
-    const modelOf = (name: string | undefined) => models.find((m) => m.name === name);
-    const own = (name: string) =>
-      ownActionName(name, modelOf(on), false) ||
-      pages.some((p) => ownActionName(name, modelOf(pageModel(p)), true));
-    const modelNamed = (name: string) => models.find((m) => lower(m.name) === name)?.name;
     const clash = modelNamed(action.name);
     const why = clash
       ? `is also the name of the model ${clash}`
       : RESERVED_WORDS.has(action.name)
         ? "is a word the code reserves"
-        : own(action.name)
-          ? "is one the app uses itself"
-          : undefined;
+        : undefined;
     if (!why) continue;
-    const better = `${action.name}${on || "Action"}`;
+    const better = `${action.name}${("on" in action && action.on) || "Action"}`;
     const fits =
-      !RESERVED_WORDS.has(better) &&
-      !own(better) &&
-      !modelNamed(better) &&
-      !actions.some((a) => a.name === better);
+      !RESERVED_WORDS.has(better) && !modelNamed(better) && !actions.some((a) => a.name === better);
     ctx.error(
       ctx.at(`action:${action.name}`),
       TAKEN_NAME,

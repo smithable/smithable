@@ -1,11 +1,13 @@
 // A page's texts in the content file (../content.ts): its title, the texts each kind of section
 // takes, and its sections' and tiles' texts as read.
+
 import { isSeq, type ParsedNode } from "yaml";
 import type { ContentImage, FieldContent, PageContent, SectionContent } from "../content.js";
 import { checkKeys, mapEntries, type ParseContext, readString } from "../context.js";
 import type { SpecIR } from "../ir.js";
 import { capitalize } from "../naming.js";
 import { patternInfo } from "../patterns.js";
+import { called, missingIn } from "../plain.js";
 import { DOCUMENT_TEXTS } from "../sections/document.js";
 import { didYouMean } from "../suggest.js";
 import { readImage } from "./pictures.js";
@@ -107,6 +109,7 @@ export function readPage(
       // form: { sections: { contact: { title: How to reach them } } }
       const formWhere = `"form" of ${where}`;
       const form = checkKeys(ctx, mapEntries(ctx, entry.value, formWhere) ?? [], formWhere, {
+        textsOf: "That part",
         allowed: ["sections"],
       });
       const sections = form.find((e) => e.key === "sections");
@@ -129,6 +132,7 @@ export function readPage(
     if (page?.pattern.kind === "legal" && entry.key === "reviewed") {
       const at = `"reviewed" of ${where}`;
       const keys = checkKeys(ctx, mapEntries(ctx, entry.value, at) ?? [], at, {
+        textsOf: "That part",
         allowed: ["facts", "on"],
       });
       const text = (key: string) => {
@@ -177,6 +181,7 @@ export function readPage(
         for (const [i, item] of entry.value.items.entries()) {
           const itemAt = `service ${i + 1} of ${at}`;
           const keys = checkKeys(ctx, mapEntries(ctx, item as ParsedNode, itemAt) ?? [], itemAt, {
+            textsOf: "That part",
             allowed: ["name", "for", "where"],
           });
           const text = (key: string) => {
@@ -207,7 +212,7 @@ export function readPage(
         entry.keyNode,
         "unknown-key",
         `${capitalize(where)} has no title, subtitle, section or tile named "${entry.key}".`,
-        didYouMean(entry.key, ["title", "subtitle", ...Object.keys(parts)]),
+        ...missingIn(id, "section", entry.key, ["title", "subtitle", ...Object.keys(parts)]),
       );
       continue;
     }
@@ -223,6 +228,7 @@ export function readPage(
       return false;
     });
     const known = checkKeys(ctx, given, partWhere, {
+      textsOf: `The ${called(entry.key)} section`,
       allowed: [
         ...rules.texts,
         ...(rules.items ? ["items"] : []),
@@ -282,6 +288,7 @@ export function readPage(
       )) {
         const at = `tile "${tile.key}" of ${partWhere}`;
         const parts = checkKeys(ctx, mapEntries(ctx, tile.value, at) ?? [], at, {
+          textsOf: "That part",
           allowed: ["label", "image"],
         });
         const read: { label?: string; image?: ContentImage } = readTexts(

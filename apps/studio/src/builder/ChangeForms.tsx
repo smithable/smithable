@@ -6,6 +6,7 @@ import { useState } from "react";
 import type { OperationEnvelope } from "../api";
 import { useCodeModeOn } from "../code-jump";
 import { Button, Check, Input, Label, Select } from "../ui";
+import { KINDS } from "./field-kinds";
 import { usePendingEdit } from "./pending-edit";
 import { ReferencePicker } from "./ReferencePicker";
 import { distinctWords } from "./spec-form";
@@ -23,28 +24,6 @@ export type Run = (
   envelope?: OperationEnvelope,
   options?: { fromGuide?: boolean; onRead?: (read: number) => void },
 ) => Promise<boolean>;
-
-const KINDS: [string, string][] = [
-  ["string", "Text"],
-  ["text", "Long text"],
-  ["markdown", "Formatted text"],
-  ["picture", "Picture"],
-  ["pictures", "Pictures"],
-  ["file", "File"],
-  ["files", "Files"],
-  ["sound", "Sound"],
-  ["int", "Whole number"],
-  ["decimal", "Number"],
-  ["money", "Amount"],
-  ["bool", "Yes or no"],
-  ["date", "Date"],
-  ["datetime", "Date and time"],
-  ["email", "Email address"],
-  ["phone", "Phone number"],
-  ["url", "Web address"],
-  ["choice", "One of a list…"],
-  ["relation", "A link to…"],
-];
 
 /** How a sample record's value is written, for the kinds a person could write in several ways. */
 const SAMPLE_HINTS: Record<string, string> = {

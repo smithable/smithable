@@ -27,6 +27,7 @@ export {
   operationsSetting,
   type ParseWordsOptions,
   parseOperationArgs,
+  plainReason,
   setsKey,
   specBefore,
   translationPath,
@@ -169,6 +170,7 @@ export {
   paymentsProviderNote,
   validateContext,
 } from "./context-file.js";
+export { finder, type Named } from "./csv.js";
 export { THREE_DECIMAL_CURRENCIES } from "./currencies.js";
 export { cutoutFindings, cutoutLayout } from "./cutout.js";
 export { type DiffTable, dataDiffSql, restoreOrder } from "./data-diff.js";
@@ -373,6 +375,7 @@ export {
   type PersonIR,
   validatePeople,
 } from "./people.js";
+export { type PersonalField, publicPersonal } from "./personal.js";
 export type {
   Patch,
   PluginApi,
@@ -398,6 +401,7 @@ export {
   type SummaryPart,
   summaryEligible,
 } from "./record-emphasis.js";
+export { recordNames, type StoredRow } from "./record-name.js";
 export {
   IMPORT_MAX,
   type ImportRecords,
@@ -448,7 +452,7 @@ export {
   RESERVED_WORDS,
 } from "./sections/names.js";
 export { recipientText } from "./sections/outgoing/recipients.js";
-export { notSendable, outgoingText } from "./sections/outgoing.js";
+export { carriesExplained, notSendable, outgoingText, sendable } from "./sections/outgoing.js";
 export { searchableFields } from "./sections/pages.js";
 export {
   PAYMENT_MODEL,

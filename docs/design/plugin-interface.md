@@ -106,7 +106,7 @@ Each plugin's patches are applied to the document after its `expand`: a missing 
 The module imports nothing, so it exports either the plugin or a factory that receives a small API (`PluginApi`: `OperationError`, `didYouMean`, `identifier`, `kebab`, `refTo`):
 
 ```ts
-export default (api: PluginApi) => ({ key: "newsletter", …, operations: [ { name: "addList", schema, summary, positional, describe, destructive: () => false, apply(editors, args, ir) { if (…) throw new api.OperationError("…"); editors.spec.add([…]); return []; } } ] });
+export default (api: PluginApi) => ({ key: "newsletter", …, operations: [ { name: "addList", schema, summary, positional, describe, destructive: () => false, apply(editors, args, ir) { if (…) throw new api.OperationError("…", { hint: "…", plain: "…" }); editors.spec.add([…]); return []; } } ] });
 ```
 
 `operationsFor(plugins)` joins a plugin's operations to the built-in ones, so they appear in `smithable op`, the MCP tool list and what the AI is offered. A name already taken is prefixed with the plugin key (`newsletter:addList`). A form in Studio that runs an operation by name: not built.
