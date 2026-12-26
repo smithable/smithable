@@ -607,6 +607,7 @@ export {
   deepen,
   newVisitorWarnings,
   noKeptRule,
+  opensRecords,
   setCheck,
   testsCheck,
   unverified,

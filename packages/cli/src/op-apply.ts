@@ -672,7 +672,7 @@ export async function applyAndCheckpoint(
         .digest("hex")
         .slice(0, 12);
       if (!flags.yes || digest !== confirmation.digest) {
-        confirmation.offer(digest, shown);
+        confirmation.offer(digest, shown, opens.length > 0);
         if (flags.outcome) Object.assign(flags.outcome, { needsConfirm: true, summary: shown });
         io.err(
           flags.mcp ? agentQuestion(shown, digest, confirmation.digest, "apply it") : `${shown}\n`,

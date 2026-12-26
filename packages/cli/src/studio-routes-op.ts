@@ -282,7 +282,7 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
     const packages = installed();
     let diagnostics: Diagnostic[] | undefined;
     let themeChange: { change: string; revision: string } | undefined;
-    let confirmation: { digest: string; impact: string } | undefined;
+    let confirmation: { digest: string; impact: string; opens?: true } | undefined;
     let unchanged = false;
     const outcome: Outcome = {};
     const result = await during(timing, () =>
@@ -294,8 +294,8 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
             digest: typeof confirmationDigest === "string" ? confirmationDigest : undefined,
             mediaChoice:
               expectedLookProject === openedProject && typeof expectedRevision === "string",
-            offer: (digest, impact) => {
-              confirmation = { digest, impact };
+            offer: (digest, impact, opens) => {
+              confirmation = { digest, impact, ...(opens ? { opens } : {}) };
             },
           },
           skipUnchanged: (root) => {

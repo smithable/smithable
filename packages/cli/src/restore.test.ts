@@ -258,6 +258,40 @@ test("§8.3 admins, allowed domains and the API stay as today; a rule that widen
   ).not.toContain("api");
 });
 
+test("a version that opens records to visitors, or brings back a required field, says so and asks", async () => {
+  const dir = project();
+  const only = (level: string) =>
+    auth(`public:\n  read:\n    - Customer: { where: { level: ${level} } }\n`);
+  await op(dir, "addField", { model: "Customer", field: "level", type: "gold | silver" });
+  const wide = commitEdit(dir, "smithable.auth.yml", only("[gold, silver]"));
+  commitEdit(dir, "smithable.auth.yml", only("gold"));
+  const opens =
+    "Visitors now read Customer records where level is gold or silver, no longer where level is gold.";
+  const checked = captureIo();
+  expect(await restore(dir, checked, wide, { check: true })).toBe(0);
+  expect(checked.stdout).toContain(`Access:\n  ${opens}`);
+  const asked = captureIo();
+  expect(await restore(dir, asked, wide)).toBe(1);
+  expect(asked.stderr).toContain(`This version lets more in:\n  ${opens}`);
+  // An agent's yes without the plan is none, and the question names the plan.
+  const agent = captureIo();
+  expect(await restore(dir, agent, wide, { yes: true, mcp: true })).toBe(1);
+  expect(agent.stderr).toContain(opens);
+  expect(read(dir, "smithable.auth.yml")).toBe(only("gold"));
+  const plan = /confirm: true and plan: "([0-9a-f]{12})"/.exec(agent.stderr)?.[1];
+  expect(plan).toBeDefined();
+  expect(await restore(dir, captureIo(), wide, { yes: true, mcp: true, plan })).toBe(0);
+  expect(read(dir, "smithable.auth.yml")).toBe(only("[gold, silver]"));
+
+  const required = await op(dir, "addField", { model: "Customer", field: "code", type: "string!" });
+  await op(dir, "removeField", { model: "Customer", field: "code" });
+  const back = captureIo();
+  expect(await restore(dir, back, required, { yes: true, mcp: true })).toBe(1);
+  expect(back.stderr).toContain("Customer.code is required and has no default.");
+  expect(back.stderr).toContain("confirm: true and plan:");
+  expect(read(dir, "smithable.yml")).not.toContain("code");
+});
+
 test("§8.4 undo right after the apply gives the files and database of before; redo asks again", async () => {
   const dir = project();
   // As the migrations leave it (generate is mocked here): level is there, empty.

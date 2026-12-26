@@ -64,7 +64,8 @@ export interface OpFlags {
     digest?: string;
     /** A direct media choice in Look already showed the affected slots at this revision. */
     mediaChoice: boolean;
-    offer: (digest: string, impact: string) => void;
+    /** `opens`: it lets visitors read records they did not, which not everyone may agree to. */
+    offer: (digest: string, impact: string, opens: boolean) => void;
   };
   /** Studio's formatting-only check runs on the same revision as a text save. */
   skipUnchanged?: (root: string) => boolean;
