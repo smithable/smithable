@@ -71,6 +71,27 @@ test("a timer never runs an action whose condition names the person signed in", 
   ]);
 });
 
+test("a timer whose action puts in the person signed in leaves it empty, and that is said", () => {
+  const { diagnostics } = validateSpec({
+    path: "smithable.yml",
+    text: `${spec("{ assignee: none }")}timers:
+  nightly:
+    every: day
+    at: "06:00"
+    on: SupportCase
+    run: assignToMe
+`,
+  });
+  expect(diagnostics.filter((d) => d.code === "timer-no-person")).toMatchObject([
+    {
+      severity: "warning",
+      message: expect.stringContaining(
+        'runs "assignToMe", which puts ME() in assignee; a timer runs as the app, for nobody in particular, so it is left empty.',
+      ),
+    },
+  ]);
+});
+
 test("an action cannot ask for a sequence value", () => {
   const text = spec("{ assignee: any }")
     .replace("      subject:", "      number: { type: int!, sequence: true }\n      subject:")

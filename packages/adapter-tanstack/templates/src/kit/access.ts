@@ -31,6 +31,8 @@ export interface Rule {
   where?: Readonly<Record<string, string | boolean | readonly string[]>>;
   /** Only users with one of these roles, whichever way they qualify (a standard action's allow). */
   among?: readonly string[];
+  /** Only a person: the action says who runs it (ME() in the spec), so an API key is refused. */
+  person?: true;
 }
 
 export interface ModelAccess {
@@ -105,6 +107,7 @@ export function allows(rule: Rule, viewer: Viewer | null, ownerId?: string | nul
   // that rule lets nobody in here (the scoped queries answer it, readScope).
   if ((rule.public && !rule.where) || viewer?.system) return true;
   if (!viewer) return false;
+  if (noPerson(rule, viewer)) return false;
   if (rule.among && !rule.among.includes(viewer.role)) return false;
   if (rule.roles.includes(viewer.role)) return true;
   // Only a person owns records: a key acts for its role, never as an owner.
@@ -112,8 +115,13 @@ export function allows(rule: Rule, viewer: Viewer | null, ownerId?: string | nul
   return rule.owner && ownerId != null && person !== null && ownerId === person;
 }
 
+/** Whether a person must do it and the viewer, a key, is none (the app itself is let through). */
+const noPerson = (rule: Rule, viewer: Viewer | null): boolean =>
+  !!rule.person && viewer !== null && !viewer.system && personOf(viewer) === null;
+
 export function check(rule: Rule, viewer: Viewer | null, ownerId?: string | null): void {
-  if (!allows(rule, viewer, ownerId)) throw new AccessDenied(viewer !== null);
+  if (!allows(rule, viewer, ownerId))
+    throw new AccessDenied(viewer !== null, noPerson(rule, viewer) ? w.needsPerson : undefined);
 }
 
 /** Which records the viewer may read: all of them, only their own, or none. */

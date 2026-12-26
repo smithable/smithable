@@ -533,6 +533,7 @@ export const w = {
     `${label} has no value to send, so nothing was changed and nothing was sent.`,
   nobodyYet: "Nobody yet. Invite the first person above.",
   notAllowed: "You are not allowed to do this.",
+  needsPerson: "A person must do this, since it says who did it. A key cannot.",
   notAllowedTitle: "Not for your role",
   notDone: "Not done.",
   notFound: "Not found",

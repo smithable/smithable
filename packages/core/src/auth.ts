@@ -5,6 +5,7 @@ import {
   formForVisitors,
   listReaderProblem,
   modelAccess,
+  runnerIn,
   uniqueScope,
 } from "./access.js";
 import { readCondition } from "./condition.js";
@@ -130,7 +131,8 @@ export function apiOffers(auth: AuthIR, ir: SpecIR): ApiOffers {
       ? known.filter((m) => !api.except.includes(m))
       : api.models.filter((m) => known.includes(m));
   // A merge or a split goes with its model like any standard action (docs/design/intents.md §3, §4).
-  const standard = ir.actions.filter((a) => !a.custom && models.includes(a.on));
+  // One that says who runs it is a person's to run, never a key's.
+  const standard = ir.actions.filter((a) => !a.custom && models.includes(a.on) && !runnerIn(a));
   const actions =
     api.actions === "all"
       ? standard.map((a) => a.name)
@@ -847,28 +849,24 @@ function checkApi(ctx: ParseContext, auth: AuthIR, ir: SpecIR, nodes: ApiNodes):
         `"${name}" changes ${article(action.on)}, which "api" does not offer: add ${action.on} to "models".`,
       );
   }
-  // A key is a role and no person: what an action says of the person who runs it is nobody then.
-  for (const name of apiOffers(auth, ir).actions) {
-    const action = ir.actions.find((a) => a.name === name);
-    if (!action || action.custom) continue;
-    const not = Object.entries(action.when ?? {}).filter(([, w]) => w === "not ME()");
-    const sets = [
-      ...[...action.set, ...(action.copy ?? [])].map((v) => ({ v, field: v.field })),
-      ...(action.add ?? []).flatMap((a) =>
-        a.values.map((v) => ({ v, field: `${a.model}.${v.field}` })),
-      ),
-    ].filter(({ v }) => "me" in v);
+  // A key is a role and no person: an action that says who runs it is not offered to one.
+  for (const action of ir.actions) {
+    const runner = runnerIn(action);
+    if (!runner || action.custom || !offered.includes(action.on)) continue;
+    const named = nodes.actionNames.find((a) => a.name === action.name);
+    if (!named && auth.api?.actions !== "all") continue;
     const says = [
-      ...not.map(([field]) => `"${field}: not ME()" fits every record for it`),
-      ...(sets.length ? [`ME() leaves ${sets.map((s) => s.field).join(" and ")} empty`] : []),
+      ...(runner.when.length ? [`its "when" has ${runner.when.join(" and ")}`] : []),
+      ...(runner.sets.length ? [`it puts ME() in ${runner.sets.join(" and ")}`] : []),
     ];
-    if (says.length)
-      ctx.warning(
-        nodes.actionNames.find((a) => a.name === name)?.at ?? nodes.models,
-        "key-no-person",
-        `"${name}" may be run with a key, and a key is no person: ${says.join(", and ")}.`,
-        `If a person must do it, name the other actions under "actions" in "api" and leave "${name}" out.`,
-      );
+    ctx.warning(
+      named?.at ?? nodes.models,
+      "key-no-person",
+      `"${action.name}" is not offered to other programs: ${says.join(", and ")}, so a person must run it, and a key is no person.`,
+      named
+        ? `Leave "${action.name}" out of "actions" in "api"; people run it in the app.`
+        : 'People run it in the app; "actions" in "api" may also name the ones offered.',
+    );
   }
   // A key with a role that may read the model reads its personal data too.
   for (const name of offered) {
