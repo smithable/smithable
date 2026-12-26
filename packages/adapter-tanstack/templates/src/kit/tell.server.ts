@@ -28,7 +28,7 @@ async function viewerNow(): Promise<{ viewer: Viewer | null; inRequest: boolean 
 /** Calls `target` with `body` (sent as JSON, signed with the target's secret), after now. */
 export async function tell(target: Target, body: unknown): Promise<void> {
   if (!(TARGETS as readonly string[]).includes(target))
-    throw new Error(`"${target}" is not a target of smithable.yml's outgoing section.`);
+    throw new Error(`"${target}" is not a target of the spec's outgoing section.`);
   const { viewer } = await viewerNow();
   db.transaction((tx) => {
     queueCall(tx, { entry: "tell", model: null, record: null, target, body: JSON.stringify(body) });

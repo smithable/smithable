@@ -4502,11 +4502,11 @@ try {
       if ((await editor.evaluate((e) => e.value)) !== good)
         throw new Error("the page offered was not put in the text");
       await page.keyboard.press("ControlOrMeta+End");
-      await page.keyboard.type("qu");
-      await offered.getByText("queries", { exact: true }).waitFor();
-      await offered.getByText(/Records chosen or ordered by code/).waitFor();
+      await page.keyboard.type("pay");
+      await offered.getByText("payments", { exact: true }).waitFor();
+      await offered.getByText(/What a record is paid for/).waitFor();
       await accept();
-      if (!(await editor.evaluate((e) => e.value)).endsWith("queries: "))
+      if (!(await editor.evaluate((e) => e.value)).endsWith("payments: "))
         throw new Error("the key offered was not put in the text with its colon");
       // On an empty indented line, where a key goes, the keys are offered as soon as the cursor
       // lands there, with no keystroke (a phone has no Ctrl-Space); "What goes here?" asks too.
