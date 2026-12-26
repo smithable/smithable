@@ -92,6 +92,8 @@ export interface FieldControlProps {
   working?: (on: boolean) => void;
   /** The app's time zone, for a control that shows times. */
   timeZone?: string;
+  /** What the form's last save was refused with, for a control that then asks the server again. */
+  refused?: unknown;
   "aria-invalid"?: boolean;
   "aria-describedby"?: string;
 }
