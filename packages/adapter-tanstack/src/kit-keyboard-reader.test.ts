@@ -11,6 +11,7 @@ const hooks = vi.hoisted(() => ({
   effects: new Map<number, unknown[]>(),
   pending: [] as (() => void)[],
   cursor: 0,
+  invalidate: vi.fn(),
 }));
 
 vi.mock("react", () => {
@@ -48,7 +49,10 @@ vi.mock("lucide-react", () =>
       .map((name) => [name, "svg"]),
   ),
 );
-vi.mock("@tanstack/react-router", () => ({ useBlocker: () => ({ status: "idle" }) }));
+vi.mock("@tanstack/react-router", () => ({
+  useBlocker: () => ({ status: "idle" }),
+  useRouter: () => ({ invalidate: hooks.invalidate }),
+}));
 vi.mock("#/components/ui/button", () => ({ Button: "button", buttonVariants: () => "" }));
 vi.mock("#/components/ui/card", () => ({ Card: "section" }));
 vi.mock("#/components/ui/input", () => ({
@@ -196,7 +200,7 @@ test.each([
   {
     file: "Reserve",
     component: "Reserve",
-    state: { left: 3, max: 8, mine: 5, canBook: true, signedIn: true },
+    state: { left: 3, max: 8, own: [{ id: 5, name: "Ada" }], canBook: true, signedIn: true },
   },
   { file: "Slots", component: "CancelOwn", state: { can: true, late: false } },
 ])(
@@ -210,8 +214,10 @@ test.each([
     const settle = () => {
       const node = draw();
       for (const b of buttons(node)) {
-        const ref = b.props.ref as { current: unknown } | undefined;
-        if (ref) ref.current = { focus: () => (focused = text(b)) };
+        const ref = b.props.ref as { current: unknown } | ((at: unknown) => void) | undefined;
+        const at = { focus: () => (focused = text(b)) };
+        if (typeof ref === "function") ref(at);
+        else if (ref) ref.current = at;
       }
       for (const frame of frames.splice(0)) frame();
       return node;
@@ -232,6 +238,29 @@ test.each([
     expect(props.cancel).not.toHaveBeenCalled();
   },
 );
+
+test("with several bookings the question names the one asked about, that one is cancelled, and the page is read anew", async () => {
+  const { Reserve } = await kit("Reserve");
+  const [ada, bo] = [
+    { id: 5, name: "Ada" },
+    { id: 9, name: "Bo" },
+  ];
+  const load = vi.fn().mockResolvedValue({ left: 3, max: 8, own: [ada, bo], signedIn: true });
+  const cancel = vi.fn().mockResolvedValue(undefined);
+  const draw = () => render(Reserve as Component, { id: 1, load, cancel });
+  draw();
+  await vi.waitFor(() => expect(buttons(draw())).toHaveLength(2));
+  const second = buttons(draw())[1] as Element;
+  (second.props.onClick as () => void)();
+  expect(text(draw())).toContain("Cancel the booking “Bo”?");
+  // Asked about, not yet done.
+  expect(cancel).not.toHaveBeenCalled();
+  load.mockResolvedValue({ left: 4, max: 8, own: [ada], signedIn: true });
+  press(draw(), "Yes, cancel it");
+  await vi.waitFor(() => expect(hooks.invalidate).toHaveBeenCalledOnce());
+  expect(cancel.mock.calls).toEqual([[{ data: { id: 9 } }]]);
+  expect(buttons(draw()).map(text)).toEqual(["Cancel booking"]);
+});
 
 test("the form tells a screen reader which fields are required, as things stand", async () => {
   const { ModelForm } = await kit("ModelForm");
@@ -323,6 +352,32 @@ test.each([
   expect(control(true).type).toBe(type);
   expect(control(true).props["aria-required"]).toBe(true);
   expect(control(false).props["aria-required"]).toBeUndefined();
+});
+
+test("a reference to a record the person may not read says it is set, never empty", async () => {
+  const { FieldInput } = await kit("FieldInput");
+  const drawn = (value: string, options: object, control?: string) =>
+    render(FieldInput as Component, {
+      field: { name: "site", label: "Site", kind: "relation", required: true, control },
+      id: "site",
+      value,
+      invalid: false,
+      options,
+      onChange: vi.fn(),
+    });
+  const north = { value: 1, label: "North" };
+  const hidden = { value: "7", label: "Set, not shown to you" };
+  expect(drawn("7", { site: [north] }).props.options).toEqual([hidden, north]);
+  expect(drawn("1", { site: [north] }).props.options).toEqual([north]);
+  expect(drawn("", { site: [north] }).props.options).toEqual([north]);
+  // Not told what can be chosen, it claims nothing.
+  expect(drawn("7", {}).props.options).toEqual([]);
+  const select = drawn("7", { site: [north] }, "select");
+  expect(
+    all(select)
+      .filter((e) => e.type === "option")
+      .map((e) => e.props.children),
+  ).toEqual(["Set, not shown to you", "North"]);
 });
 
 /** What a part is called: the text of the parts it is labelled by, the form's own label among them. */

@@ -101,6 +101,21 @@ test("the picker's free times, and the owner's Cancel inside its window", () => 
   expect(file("src/kit/slots.ts")).toBeDefined();
 });
 
+test("a booking owned by an address is cancelled by whoever proved the address", () => {
+  const data = generate(
+    SPEC.replace("  Appointment:\n", "  Appointment:\n    ownedBy: contact\n").replace(
+      /( {2}Appointment:\n[\s\S]*? {4}fields:\n)/,
+      "$1      contact: email!\n",
+    ),
+  )("src/generated/appointment.server.ts");
+  expect(data).toContain(
+    "if (!row || addressOwner(row.contact, viewer) !== viewer.id || !holdsTime(row)) return null;",
+  );
+  expect(file("src/generated/appointment.server.ts")).toMatch(
+    /if \(!row \|\| row\.\w+ !== viewer\.id \|\| !holdsTime\(row\)\) return null;/,
+  );
+});
+
 test("a start that has passed is refused, but to who may change everyone's", () => {
   const data = file("src/generated/appointment.server.ts") ?? "";
   expect(data).toContain(
@@ -126,7 +141,7 @@ test("time off laid over booked visits is asked about with how many, and ends af
     "if (!allows(timeOffAccess.create, viewer) && !allows(timeOffAccess.write, viewer)) return 0;",
   );
   expect(client).toContain(
-    "return appointmentData.bookedUnder(data.resource, data.from, data.until);",
+    "return appointmentData.bookedUnder(viewer, data.resource, data.from, data.until);",
   );
   expect(client).toContain('import { appointmentData } from "./appointment.server";');
   const data = file("src/generated/time-off.server.ts") ?? "";
@@ -136,7 +151,9 @@ test("time off laid over booked visits is asked about with how many, and ends af
   );
   // Only a time away asks.
   expect(file("src/generated/appointment.ts")).not.toContain("asksBooked");
-  expect(file("src/generated/appointment.server.ts")).toContain("bookedUnder(resource: number");
+  expect(file("src/generated/appointment.server.ts")).toMatch(
+    /bookedUnder\(viewer: Viewer \| null, resource: number.*\n {4}if \(!barberData\.canRead\(viewer, resource\)\) return 0;/,
+  );
 });
 
 test("a booking being moved is not in its own way, for who may read it", () => {

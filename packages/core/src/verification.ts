@@ -1,12 +1,11 @@
 import { modelAccess, pageAccess } from "./access.js";
 import { type OperationResult, type ProjectFiles, specBefore } from "./apply.js";
 import { type AuthIR, validateAuth } from "./auth.js";
-import { textHash } from "./hash.js";
 import type { SpecIR } from "./ir.js";
 import type { KeptResult } from "./kept-check.js";
 import { keptConsequences, namesAfter } from "./kept-rules.js";
 import { slotName } from "./media.js";
-import type { Effect, OperationArgs } from "./operation.js";
+import type { Effect } from "./operation.js";
 import { visitorWarnings } from "./visitor-warnings.js";
 
 /**
@@ -610,43 +609,4 @@ function outsideConsequences(before: SpecIR, after: SpecIR): Consequence[] {
       undo: "none" as const,
     })),
   );
-}
-
-/**
- * A plan tied to its base (§4.1): the revision it was made against and a hash of its operation
- * list. The host refuses an Apply whose base moved; a different hash means the plan was edited.
- */
-export interface PlanBase {
-  base: string;
-  operations: string;
-}
-
-export function planBase(base: string, steps: { op: string; args: OperationArgs }[]): PlanBase {
-  return { base, operations: operationsHash(steps) };
-}
-
-/** Why a plan no longer fits the project, or undefined when it does. */
-export function planMoved(
-  plan: PlanBase,
-  now: { base: string; steps: { op: string; args: OperationArgs }[] },
-): "base" | "operations" | undefined {
-  if (plan.base !== now.base) return "base";
-  if (plan.operations !== operationsHash(now.steps)) return "operations";
-  return undefined;
-}
-
-/** A short, stable hash of an operation list: its canonical JSON. */
-export function operationsHash(steps: { op: string; args: OperationArgs }[]): string {
-  return textHash(JSON.stringify(canonical(steps)));
-}
-
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value && typeof value === "object")
-    return Object.fromEntries(
-      Object.keys(value)
-        .sort()
-        .map((key) => [key, canonical((value as Record<string, unknown>)[key])]),
-    );
-  return value;
 }

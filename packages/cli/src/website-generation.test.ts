@@ -16,11 +16,10 @@ import { afterAll, afterEach, expect, test, vi } from "vitest";
 import { cardFiles } from "./card.js";
 import { generationBudget } from "./generation-budget.js";
 import { extractImageContexts } from "./image-context.js";
-import { templateKitRevision } from "./maintenance.js";
+import { engineRecord } from "./maintenance.js";
 import { extractSiteFacts } from "./site-facts.js";
 import { projectSitePersonal } from "./site-personal.js";
 import { tempDir } from "./test-dir.js";
-import { VERSION } from "./version.js";
 import { repairWebsiteCopy } from "./website-copy.js";
 import { prepareWebsiteContext, websitePictures } from "./website-generation.js";
 import { digest, parseWebsiteInput } from "./website-input.js";
@@ -594,8 +593,7 @@ roles:
     if (!ir || !auth) throw new Error("fixture spec invalid");
     replaceWebsitePersonalArtifacts(dir, context, true);
     const files = generateApp(ir, {
-      smithableVersion: VERSION,
-      kitRevision: templateKitRevision,
+      ...engineRecord,
       auth,
       cardFiles: cardFiles(dir, content ?? {}),
       ...(content ? { content } : {}),
@@ -1788,8 +1786,7 @@ pages:
   if (!loaded.ir || !loaded.auth || !loaded.content) throw new Error("fixture spec invalid");
   const written: string[] = [];
   for (const file of generateApp(loaded.ir, {
-    smithableVersion: VERSION,
-    kitRevision: templateKitRevision,
+    ...engineRecord,
     auth: loaded.auth,
     cardFiles: cardFiles(whole, loaded.content),
     content: loaded.content,

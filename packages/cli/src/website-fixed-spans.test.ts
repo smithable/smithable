@@ -5,14 +5,13 @@ import { generateApp } from "@smithable/adapter-tanstack";
 import { expect, test } from "vitest";
 import { cardFiles } from "./card.js";
 import { extractImageContexts } from "./image-context.js";
-import { templateKitRevision } from "./maintenance.js";
+import { engineRecord } from "./maintenance.js";
 import { extractSiteFacts } from "./site-facts.js";
 import { projectSitePersonal } from "./site-personal.js";
 import { sitePersonalReplacer } from "./site-personal-replace.js";
 import type { SitePersonalKind } from "./site-personal-types.js";
 import { tempDir } from "./test-dir.js";
 import { loadSpec } from "./validate.js";
-import { VERSION } from "./version.js";
 import {
   draftedIdentityProblem,
   prepareWebsiteContext,
@@ -99,8 +98,7 @@ async function built(
   const { ir, auth, content, ux } = loadSpec(dir, io);
   if (!ir || !auth) throw new Error("fixture spec invalid");
   for (const file of generateApp(ir, {
-    smithableVersion: VERSION,
-    kitRevision: templateKitRevision,
+    ...engineRecord,
     auth,
     cardFiles: cardFiles(dir, content ?? {}),
     ...(content ? { content } : {}),
