@@ -45,7 +45,7 @@ everyInstance.smithableLive ??= { streams: new Map(), pending: [] };
 const live = everyInstance.smithableLive;
 
 // The outbox tells of each mail it queues; a record's mail is an event for its recipient.
-(globalThis as { smithableOnQueued?: unknown }).smithableOnQueued = (
+(globalThis as { appOnQueued?: unknown }).appOnQueued = (
   proof: { table: "mail" | "push"; id: number },
   to: { id?: string | null; email: string },
   happening: Happening,

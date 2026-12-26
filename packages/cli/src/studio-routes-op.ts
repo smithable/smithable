@@ -9,8 +9,14 @@ import { BATCH_STEPS, type Outcome, runOperation } from "./op.js";
 import { libraryVersion, linkedRecordPath } from "./picture-style.js";
 import { projectRevision } from "./project-revision.js";
 import { traceIdOf } from "./report.js";
+import { studioToken } from "./secrets.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
-import { inkWashVersionRefusal, opRefusal, projectRefusal } from "./studio-op-checks.js";
+import {
+  inkWashVersionRefusal,
+  opRefusal,
+  projectRefusal,
+  setupRefusal,
+} from "./studio-op-checks.js";
 import { pictureHashes, pinnedPictureVersion } from "./studio-picture-styles.js";
 
 /** Look writes whose exact change and source revision are returned to their editor. */
@@ -174,9 +180,13 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
   if (req.method === "POST" && url.pathname === "/api/op") {
     // The look editor's Apply brings its envelope beside the arguments: the project it opened,
     // the source revision its draft was opened on and its request id (OpFlags).
+    const asks = await body();
+    const { setup } = asks;
+    const notSetup =
+      setup === undefined ? undefined : setupRefusal(asks, req.headers, studioToken());
+    if (notSetup) return json({ ok: false, output: notSetup.output }, notSetup.status);
+    const { name, args } = (setup ?? asks) as { name?: unknown; args?: unknown };
     const {
-      name,
-      args,
       confirm,
       confirmationDigest,
       file,
@@ -185,7 +195,7 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
       requestId,
       pictureOffer,
       inkWashOffer,
-    } = await body();
+    } = asks;
     const openedProject = ctx.lookProject;
     const timing = timeChange(String(name));
     const op = {
@@ -293,6 +303,7 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
             return unchanged;
           },
           ...(filled ? { from: "host" as const } : {}),
+          ...(setup === undefined ? {} : { setup: true }),
           onResult: (result) => {
             if (!result.ok && result.diagnostics.length) diagnostics = result.diagnostics;
             if (
@@ -335,7 +346,8 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
         }),
       ),
     );
-    if (unchanged) return json({ ...result, unchanged: true });
+    const forSetup = setup === undefined ? {} : { setup: true };
+    if (unchanged) return json({ ...result, unchanged: true, ...forSetup });
     // The change the edit made, for the Changes window to open at.
     const change =
       result.ok && name === "editSpec" ? git(dir, ["rev-parse", "HEAD"]).out : undefined;
@@ -355,6 +367,7 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
       ...(confirmation ? { confirmation } : {}),
       report,
       ...(change ? { change } : {}),
+      ...forSetup,
       ...themeChange,
       ...(diagnostics ? { diagnostics } : {}),
     });

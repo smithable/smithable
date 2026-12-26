@@ -182,7 +182,7 @@ function storedChecks(
     ),
     "holds its time": run(taken(visit, /const holdsTime = \(row: [^)]*\) => (.*);$/m), "row", row),
     "action's when": run(
-      taken(file("src/generated/actions/touch.ts"), /function touchFits[\s\S]*?return (.*);$/m),
+      taken(file("src/generated/actions/touch.ts"), /function touch_fits[\s\S]*?return (.*);$/m),
       "row",
       row,
     ),
@@ -303,7 +303,7 @@ function loadedChecks(
   };
   return {
     "action's when": run(
-      taken(file("src/generated/actions/touch.ts"), /function touchFits[\s\S]*?return (.*);$/m),
+      taken(file("src/generated/actions/touch.ts"), /function touch_fits[\s\S]*?return (.*);$/m),
       "row",
       loaded,
     ),
@@ -381,7 +381,7 @@ pages:
   );
   return {
     "action's when": run(
-      taken(file("src/generated/actions/touch.ts"), /function touchFits[\s\S]*?return (.*);$/m),
+      taken(file("src/generated/actions/touch.ts"), /function touch_fits[\s\S]*?return (.*);$/m),
       "row",
       { assigneeId: value },
     ),

@@ -1,4 +1,5 @@
 import type { ParsedNode } from "yaml";
+import { runnerIn } from "../access.js";
 import {
   conditionArgs,
   conditionText,
@@ -372,6 +373,18 @@ function readTimer(
       );
       return undefined;
     }
+    // What it sets to ME() is nobody then: said, since the rest of the action still holds. Whose
+    // record it is after takes a person, and without one the run is refused.
+    const nobody = runnerIn(action)?.sets ?? [];
+    const owner = model?.ownedBy;
+    const refused = !action.custom && action.set.some((v) => "me" in v && v.field === owner);
+    if (nobody.length)
+      ctx.warning(
+        at("run"),
+        "timer-no-person",
+        `${capitalize(where)} runs "${run}", which puts ME() in ${nobody.join(" and ")}; a timer runs as the app, for nobody in particular, so ${refused ? `the run is refused: ${owner} says whose record it is` : `${nobody.length === 1 ? "it is" : "they are"} left empty`}.`,
+        "Run an action of its own, which names no person.",
+      );
     if (action.custom) {
       if (model) {
         ctx.error(

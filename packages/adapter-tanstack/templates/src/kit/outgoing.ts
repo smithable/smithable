@@ -205,7 +205,7 @@ export function privateAddress(ip: string): boolean {
  * Fills `{path}` placeholders in an outgoing entry's subject or text (docs/design/
  * outgoing-templates.md §3) from `values` (a map or a function of the path); a value that is
  * missing renders as nothing. `oneLine` (a subject) turns a newline in a value into a space. The
- * same twenty lines as Smithable's own, kept alike by the adapter's test.
+ * same twenty lines as the generator's own, kept alike by the adapter's test.
  */
 export function fillText(
   text: string,

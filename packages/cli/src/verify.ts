@@ -4,10 +4,12 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
+import { hostname } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { columnOf, plural } from "@smithable/adapter-tanstack";
 import {
@@ -111,9 +113,14 @@ export interface RulesFile {
   /** When it started; a run that never ended is told from one that is going on. */
   started: number;
   ended?: boolean;
+  /** The process that runs it, or that it waits for: with that one gone, nobody goes on with it. */
+  by?: number;
+  /** Where `by` is a process (processPlace): its number says nothing in another place. */
+  on?: string;
   engine: string;
   check: Check;
 }
+const CUT_OFF = "The check was cut off before it ended.";
 const rulesPath = (dir: string, revision: string, where: Where) =>
   join(dir, KEPT, `${revision}-${where}.rules.json`);
 export function readRules(dir: string, revision: string, where: Where): RulesFile | undefined {
@@ -130,6 +137,31 @@ export function writeRules(dir: string, revision: string, where: Where, file: Ru
 /** The longest a run may take; one that has not ended well after it was cut off. */
 export const RULES_MOST = 3 * 60_000;
 
+/** Whether a process is there, another user's too. */
+export function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/** Where this process's number means something: the machine, and in Linux the container's own numbers. */
+export function processPlace(): string {
+  try {
+    return `${hostname()} ${readlinkSync("/proc/self/ns/pid")}`;
+  } catch {
+    return hostname();
+  }
+}
+
+/** Whether a run has ended or still may: within its time, its process not known to be gone. */
+const holds = (file: RulesFile): boolean =>
+  file.ended === true ||
+  (Date.now() - file.started < 2 * RULES_MOST &&
+    (file.by === undefined || file.on !== processPlace() || alive(file.by)));
+
 /**
  * The `kept` check of a revision: its own run's answer, or why there is none. `noted` is the check
  * as the revision's other result has it: whether there was a rule then.
@@ -143,12 +175,15 @@ function rulesCheck(dir: string, revision: string, where: Where, noted?: Check):
     ...(reason ? { reason } : {}),
   });
   const again = "Run smithable verify --kept.";
-  const file = readRules(dir, revision, where);
+  let file = readRules(dir, revision, where);
+  let good = file !== undefined && holds(file);
+  // Its process may have ended the run, and itself, since the file was read.
+  if (file && !good) {
+    file = readRules(dir, revision, where);
+    good = file !== undefined && holds(file);
+  }
   // A rule holds for the engine it ran on.
-  if (file?.engine === VERSION)
-    return file.ended || Date.now() - file.started < 2 * RULES_MOST
-      ? file.check
-      : check("inconclusive", "The check was cut off before it ended.", again);
+  if (file?.engine === VERSION) return good ? file.check : check("inconclusive", CUT_OFF, again);
   const had = noted
     ? noted.state !== "not-configured"
     : git(dir, ["cat-file", "-e", `${revision}:${KEPT_PATH}`]).ok;
@@ -174,7 +209,8 @@ export function keptNow(dir: string, hosted = false): Check {
       state: "not-run",
       says: "Not checked: the app has edits that are not committed.",
     };
-  return now.state === "not-run" ? rulesCheck(dir, revision, "local") : now;
+  // The command that a cut-off check names writes its answer as this computer's own.
+  return now.state === "not-run" || now.says === CUT_OFF ? rulesCheck(dir, revision, "local") : now;
 }
 
 /** The kept result of a revision, as this engine may go on from it, or the one it starts with. */
@@ -281,6 +317,15 @@ export function countConsequences(
       ? `${c.says} ${n.filled} of ${n.total} ${noun} have a value.`
       : `${c.says} ${n.total} ${n.total === 1 ? c.model.toLowerCase() : noun} so far.`;
   }
+}
+
+/**
+ * The counts said of a change that is made: it may have emptied some of those counted (T5800). Only
+ * then: a question or a refusal hands the same consequences on with nothing changed.
+ */
+export function countsSaidAfter(consequences: Consequence[]): void {
+  for (const c of consequences)
+    if (c.about === "records") c.says = c.says.replace(/ have a value\.$/, " had a value before.");
 }
 
 /**

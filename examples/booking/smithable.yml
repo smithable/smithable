@@ -65,9 +65,10 @@ models:
   Message:
     description: A question a visitor sends from the contact form on the home page.
     fields:
-      name: string!
-      email: email!
-      message: text!
+      # The visitor's words stay as they wrote them.
+      name: { type: string!, locked: true }
+      email: { type: email!, locked: true }
+      message: { type: text!, locked: true }
 
 actions:
   publish:
@@ -180,6 +181,8 @@ pages:
     crud: Booking
     filters: [session.startsAt, session.classType]
     defaultFilter: { session.startsAt: today }
+  team:                               # who works here: the owner gives reception the staff role
+    users: manage
   admin:
     data: all                      # every model, for administrators
 
@@ -190,4 +193,4 @@ navigation:
   messages: [messages]
   studioSetup: [class-types, instructors]
   website: [blog, about, posts, home]
-  admin: [admin]
+  admin: [team, admin]

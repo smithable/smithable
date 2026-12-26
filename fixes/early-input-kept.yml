@@ -4,5 +4,6 @@ severity: fix
 exposure: none
 introduced: unknown
 affects:
-  kit: [src/components/ui/button.tsx, src/kit/Combobox.tsx]
+  kit: [src/kit/ModelForm.tsx, src/kit/Combobox.tsx]
+  features: [section:contact]
 migration: none

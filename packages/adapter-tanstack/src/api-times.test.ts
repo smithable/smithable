@@ -153,7 +153,7 @@ test("an app without a time zone keeps UTC, and reads only ISO on a real day", a
 test("a trashed record's time of deletion carries the zone's offset too", () => {
   const trash = conversions(", timezone: Europe/Mariehamn", "src/routes/api/v1/lessons/index.ts");
   expect(trash).toContain(
-    'import { lessonFromApi, lessonToApi, momentOut } from "#/generated/api.server";',
+    'import { lessonFromApi, lessonToApi, momentOut, savedAnswer } from "#/generated/api.server";',
   );
   expect(trash).toContain("deletedAt: momentOut(row.deletedAt) }");
 });

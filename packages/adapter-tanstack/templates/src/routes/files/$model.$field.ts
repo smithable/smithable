@@ -7,7 +7,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { UPLOADS } from "#/generated/uploads";
 import { allows } from "#/kit/access";
 import { BodyLimit, bodySize, boundedBody } from "#/kit/bounded-body";
-import { writeAllowed } from "#/kit/limit";
+import { TooMany, writeAllowed } from "#/kit/limit";
 import { log } from "#/kit/log.server";
 import { storeSmaller, storeUpload } from "#/kit/receipts.server";
 import {
@@ -37,12 +37,9 @@ export const Route = createFileRoute("/files/$model/$field")({
         const viewer = await currentViewer();
         const { create, write } = entry.access;
         if (!(allows(create, viewer) || allows(write, viewer) || (viewer && write.owner)))
-          return new Response(
-            viewer ? "You are not allowed to do this." : "Please sign in first.",
-            {
-              status: viewer ? 403 : 401,
-            },
-          );
+          return new Response(viewer ? w.notAllowed : w.signInFirst, {
+            status: viewer ? 403 : 401,
+          });
         // The room held for this upload, given back if it is refused or fails.
         let held: UploadReservation | undefined;
         try {
@@ -88,17 +85,13 @@ export const Route = createFileRoute("/files/$model/$field")({
               status: 413,
             });
           if (error instanceof URIError) return new Response(w.fileNotAdded, { status: 400 });
-          const known =
-            error instanceof BadPicture ||
-            error instanceof BadFile ||
-            (error instanceof Error && error.message.startsWith("Too many "));
-          if (!known) log.error("A picture could not be stored", { error });
-          return new Response(
-            known ? (error as Error).message : "The picture could not be stored.",
-            {
-              status: known ? 400 : 500,
-            },
-          );
+          // These say what is wrong in the app's own words; anything else is a fault.
+          if (error instanceof BadPicture || error instanceof BadFile || error instanceof TooMany)
+            return new Response(error.message, { status: 400 });
+          log.error("A picture could not be stored", { error });
+          return new Response(entry.kind === "file" ? w.fileNotAdded : w.pictureNotAdded, {
+            status: 500,
+          });
         } finally {
           release(held);
         }
