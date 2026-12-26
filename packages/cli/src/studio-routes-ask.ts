@@ -311,14 +311,18 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
           after = revision;
         },
         outcome,
+        cutOffApart: true,
         runtimeChecking: ctx.runtimeChecking,
         runtimeProgress: ctx.runtimeProgress,
       }),
     );
+    // Asked about an interrupted change first: nothing was tried, and the proposal stays.
+    const asks = !result.ok && outcome.cutOff !== undefined;
     const retry =
-      !result.ok && (outcome.runtimeFailed || outcome.runtime?.revision === projectRevision(dir));
+      asks ||
+      (!result.ok && (outcome.runtimeFailed || outcome.runtime?.revision === projectRevision(dir)));
     if (retry && !pending[slot]) pending[slot] = confirmed;
-    proposalOutcome(dir, confirmed.id, result.ok ? "applied" : "failed");
+    if (!asks) proposalOutcome(dir, confirmed.id, result.ok ? "applied" : "failed");
     if (outcome.runtime) ctx.restored(packages);
     else if (result.ok) changed({ description: result.output });
     // The part is in: what is left of its plan can be built now, on the app the part left. One that
@@ -349,6 +353,8 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
       ...(rest ? { rest } : {}),
       ...(outcome.runtime ? { runtime: outcome.runtime } : {}),
       ...(outcome.plain ? { plain: outcome.plain } : {}),
+      ...(outcome.cutOff ? { cutOff: outcome.cutOff } : {}),
+      ...(outcome.recovered ? { recovered: outcome.recovered } : {}),
       ...(retry ? { retry } : {}),
     });
   }

@@ -221,6 +221,68 @@ export const w = {
     why: "why",
     withheld: "withheld",
   },
+  paymentNotes: {
+    "paid after the hold": "The payment arrived too late. Check whether it still needs a refund.",
+    "amount differs":
+      "The amount or currency did not match. Check whether the payment still needs a refund.",
+    "the record no longer asks":
+      "The record no longer requires payment. Check whether the money needs to be returned.",
+    "the record is gone": "The record is gone. Check whether the money needs to be returned.",
+    "left unfinished": "Payment did not finish. Check with the provider before trying again.",
+    "not paid in time": "Time ran out. Start a new payment if one is still needed.",
+    cancelled: "Payment was cancelled. Start a new payment if needed.",
+    declined: "Payment was declined. Ask the payer to check with their bank.",
+    disputed: "The payer disputed the payment. Review the dispute with the provider.",
+    "the provider could not be reached": "The payment service was unavailable. Try again later.",
+    "the fake provider refuses refunds":
+      "The test provider refused the refund. Check the test settings.",
+    "the payment has no charge to refund":
+      "No charge was found to refund. Check the payment with the provider.",
+    "an amount of … cannot be paid in …": (amount: string, currency: string) =>
+      `Check the amount. The provider cannot accept ${amount} ${currency}.`,
+    "the provider answered …": (code: string) =>
+      `The payment service returned ${code}. Check the payment with the provider.`,
+  },
+  deliveryReasons: {
+    "it is not an address": "Enter a valid address.",
+    "it is not http or https": "Use an HTTP or HTTPS address.",
+    "it is not https": "Use an HTTPS address.",
+    "it is the app itself": "Choose an address outside this app.",
+    "it does not resolve": "Check the spelling of the host name. Its address could not be found.",
+    "it is a private or local network": "Use a public address instead of a private or local one.",
+    "the target takes only calls of the outgoing section":
+      "Check the destination. It only accepts calls from the app’s outgoing rules.",
+    "the call cannot be read": "The call could not be read. Check the outgoing rule.",
+    "the entry is not one of those the target may be sent, as it is now or was then":
+      "This destination does not accept this event. Check which events it allows.",
+    "the time from which the target may be sent cannot be read":
+      "Check the start time for this destination. It could not be read.",
+    "it happened before the time from which the target may be sent":
+      "This event was too early. Check the start time for this destination.",
+    "The app's calls for today are used up; tried again in ten minutes.":
+      "The app reached its daily call limit. It retries in ten minutes.",
+    "The app had started again; tried again in a minute.":
+      "The app restarted. It retries in one minute.",
+    "no answer within 10 seconds":
+      "No reply within ten seconds. Check that the service is available.",
+    "The result was not recorded: …": (reason: string) =>
+      `Check delivery before trying again. The result could not be saved. ${reason}`,
+    "Not sent: ….": (reason: string) => `Not sent. ${reason}`,
+    "The hosted service does not let the app call …: connect its address on the project's Connections page.":
+      (target: string) => `Connect the address for ${target} on the project’s Connections page.`,
+    "a browser's push address was refused: …": (reason: string) =>
+      `The browser’s notification address was refused. ${reason}`,
+    "the push service answered …": (code: string) =>
+      `The notification service returned ${code}. Check the service.`,
+    "the egress proxy refused it (…)": (code: string) =>
+      `The network blocked delivery (${code}). Check the allowed destinations.`,
+    "The address of … is refused: ….": (target: string, reason: string) =>
+      `The address for ${target} was refused. ${reason}`,
+    "… answered ….": (target: string, code: string) => `Check ${target}. It returned ${code}.`,
+    "… is on a private or local network (…)": (host: string, address: string) =>
+      `Use a public address. ${host} is on a private network (${address}).`,
+    "Proxy response (…)": (code: string) => `The network returned ${code}. Check the connection.`,
+  },
   /** What the app itself writes as such a value, by the detail's name; anything else is a person's or the spec's. */
   detailSaid: {
     because: { "the list of administrators": "the list of administrators" },
@@ -806,8 +868,8 @@ export const w = {
   smsNotWhole:
     "The number is not in the international form: + and the country's code, then the number.",
   smsNoProvider: (name: string) =>
-    `SMS_PROVIDER names ${name}, which this app cannot send through (46elks).`,
-  smsNoSettings: "SMS_KEY, SMS_SECRET and SMS_FROM are needed beside SMS_PROVIDER.",
+    `Ask the app operator to choose a supported text service. This app cannot use ${name}.`,
+  smsNoSettings: "Ask the app operator to finish setting up text messages.",
   smsRefused: (status: number) => `The text provider answered ${status}.`,
   smsTurnedOff: "Turned off before it was sent.",
   smsOverLimit: "Over the day's limit of texts: Send again works tomorrow.",
