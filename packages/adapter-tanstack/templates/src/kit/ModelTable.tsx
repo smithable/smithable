@@ -64,6 +64,8 @@ interface ModelTableProps<R extends Row> {
   view?: "table" | "cards";
   /** The picture field on top of each card; unsaid, the model's first (the generator names it). */
   cover?: keyof R & string;
+  /** The long text under each card's title, or none: unsaid, the model's (`descriptionField`). */
+  text?: string;
   /**
    * `picture`: a card's picture opens whole, then steps through the pictures of the records shown;
    * the cards are two across and their pictures bigger.
@@ -223,6 +225,7 @@ export function ModelTable<R extends Row>({
   page,
   view = "table",
   cover,
+  text = ui.descriptionField,
   opens,
   icon,
   saved,
@@ -392,7 +395,7 @@ export function ModelTable<R extends Row>({
   const amount = others.find((f) => numeric(f.kind));
   const date = others.find((f) => f.kind === "date" || f.kind === "datetime");
   const secondary = others.find((f) => f !== status && f !== amount && f !== date);
-  const description = ui.fields.find((f) => f.name === ui.descriptionField);
+  const description = ui.fields.find((f) => f.name === text);
   // Where a row does not open, its card is all a phone shows: every other column too, each with its
   // label, and the field under a column's value as one of its own.
   const told = [

@@ -222,6 +222,8 @@ function namesIn(text: string) {
   const choices = new Map<string, string[]>();
   /** "Model.field" of each picture or pictures field: what a card's cover may name. */
   const pictured = new Set<string>();
+  /** "Model.field" of each long text: what a card's text may name. */
+  const long = new Set<string>();
   /** A landing page to its sections, each with its kind (a records section's name is its own). */
   const landing = new Map<string, Map<string, string>>();
   let section = "";
@@ -258,6 +260,8 @@ function namesIn(text: string) {
         );
         for (const m of fields.matchAll(/(?<![A-Za-z0-9])([a-z][A-Za-z0-9]*)\s*:\s*pictures?\b/g))
           pictured.add(`${entry}.${m[1]}`);
+        for (const m of fields.matchAll(/(?<![A-Za-z0-9])([a-z][A-Za-z0-9]*)\s*:\s*(?:text|markdown)\b/g))
+          long.add(`${entry}.${m[1]}`);
       }
     } else if (at === 4 && key && entry) {
       inFields = section === "models" && key === "fields";
@@ -271,6 +275,8 @@ function namesIn(text: string) {
       field = key;
       if (/^:\s*(?:\{\s*type:\s*)?pictures?\b/.test(line.slice(line.indexOf(":"))))
         pictured.add(`${entry}.${key}`);
+      if (/^:\s*(?:\{\s*type:\s*)?(?:text|markdown)\b/.test(line.slice(line.indexOf(":"))))
+        long.add(`${entry}.${key}`);
       const values = choiceValues(line.slice(line.indexOf(":") + 1));
       if (values) choices.set(`${entry}.${key}`, values);
     } else if (at === 6 && key && inLanding) {
@@ -296,7 +302,7 @@ function namesIn(text: string) {
       if (kind && last) landing.get(entry)?.set(last, kind);
     }
   }
-  return { models, pages, actions, choices, landing, pictured };
+  return { models, pages, actions, choices, landing, pictured, long };
 }
 
 /** The app's own names that fit a place: a value's, or (for `keys`) the keys of a map. */
@@ -358,7 +364,7 @@ function companionNames(
   known: Known,
   keys: boolean,
 ): string[] | undefined {
-  const { models, pages, actions, choices, landing, pictured } = namesIn(known.spec ?? "");
+  const { models, pages, actions, choices, landing, pictured, long } = namesIn(known.spec ?? "");
   const kinds = [...models.keys()];
   const pageIds = [...pages.keys()];
   const [section, entry, part, fourth] = place.path;
@@ -428,6 +434,11 @@ function companionNames(
       if (part === "table" && key === "cover") {
         const model = pageModel(entry);
         return fields.filter((f) => model && pictured.has(`${model}.${f}`));
+      }
+      // Its text, one of the model's long ones, or none.
+      if (part === "table" && key === "text") {
+        const model = pageModel(entry);
+        return [...fields.filter((f) => model && long.has(`${model}.${f}`)), "none"];
       }
       if (part === "form" && key === "fieldOrder") return fields;
     }

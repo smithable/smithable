@@ -134,6 +134,15 @@ test("validate --explain says what each articles page reads, none for a part lef
   );
 });
 
+test("validate --explain says what each list's cards say under the title (T5736)", async () => {
+  const io = captureIo();
+  expect(await run(["validate", join(examples, "painter"), "--explain"], io)).toBe(0);
+  expect(io.stdout).toContain("jobs cards: text summary (text)");
+  expect(io.stdout).toContain(
+    "enquiries cards: text message (by rule: the model's first required long text; say it with text)",
+  );
+});
+
 test("validate --explain says each page's frame, by rule or as the ux file says (T1695)", async () => {
   const io = captureIo();
   expect(await run(["validate", join(examples, "invoicing"), "--explain"], io)).toBe(0);

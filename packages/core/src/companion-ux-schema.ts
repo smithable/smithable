@@ -225,6 +225,9 @@ export const UX_SCHEMA: JsonSchema = {
                 enum: ["table", "cards"],
                 description: "On a wide screen: a table, or cards (a phone shows cards anyway).",
               },
+              text: text(
+                "The long text each card says under its title, or none. Unsaid, the model's first required long text. For a table too: a phone shows it as cards.",
+              ),
               cover: text(
                 "The picture field on top of each card. Unsaid, the model's first picture field. Cards only.",
               ),

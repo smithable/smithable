@@ -353,6 +353,7 @@ const UX_PAGE_KEYS: Record<string, [string, string, unknown, boolean?]> = {
   "table.totals": ["setTotals", "totals", undefined, true],
   "table.view": ["setView", "view", "table"],
   "table.sort": ["setSort", "field", "none"],
+  "table.text": ["setCardText", "field", "default"],
   "table.actions": ["setRowActions", "actions", "inherit"],
   "filters.shown": ["setFiltersShown", "fields", [], true],
   "filters.look": ["setFiltersLook", "look", "inherit"],

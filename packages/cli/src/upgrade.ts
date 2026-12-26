@@ -2,7 +2,13 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { STACK_PROFILE } from "@smithable/adapter-tanstack";
-import { migrateSpec, writeActionGrants, writeNamedBy, writeUniqueScopes } from "@smithable/core";
+import {
+  migrateSpec,
+  writeActionGrants,
+  writeCardTexts,
+  writeNamedBy,
+  writeUniqueScopes,
+} from "@smithable/core";
 import { LEFT_NAMES, leftBehind, namesRecord } from "./carried-names.js";
 import { migrationConsequences, migrationKind, type SchemaSnapshot } from "./fixes.js";
 import { generate, projectProfile } from "./generate.js";
@@ -58,6 +64,18 @@ async function upgradeFiles(dir: string, io: Io, writes: ProjectWrites): Promise
       ? writeUniqueScopes(readFileSync(specPath, "utf8"), loaded.ir, loaded.auth)
       : { text: "", written: [] as string[] };
   if (scopes.written.length) writes.change([{ path: specPath, data: scopes.text }]);
+  // A card's text the old rule read from a field's name: said outright too, in the ux file. Read
+  // again, since a title just written may be the text a card said.
+  const uxPath = join(dir, "smithable.ux.yml");
+  const titled = titles.written.length ? loadSpec(dir, io) : loaded;
+  const cards = titled.ir
+    ? writeCardTexts(
+        existsSync(uxPath) ? readFileSync(uxPath, "utf8") : "smithableUx: 0.1\n",
+        titled.ir,
+        titled.ux,
+      )
+    : { text: "", written: [] as string[] };
+  if (cards.written.length) writes.change([{ path: uxPath, data: cards.text }]);
   // A role's `actions: all` where it would now widen (docs/design/actions.md): the list instead.
   const authPath = join(dir, "smithable.auth.yml");
   const grants =
@@ -119,7 +137,7 @@ async function upgradeFiles(dir: string, io: Io, writes: ProjectWrites): Promise
   // What a destructive one loses, from drizzle-kit's snapshots before and after it (A 246).
   const consequences = migration === "destructive" ? schemaLosses(drizzle, before) : undefined;
   const commit = writes.commit(
-    `smithable: Upgrade to stack profile ${STACK_PROFILE.id}\n\nSmithable-Upgrade: ${JSON.stringify({ from, to: STACK_PROFILE.id, smithable: VERSION, spec: migrated.applied, titles: titles.written, unique: scopes.written, grants: grants.written, migration, ...namesRecord({ names, unsure }), ...(consequences ? { consequences } : {}) })}\n`,
+    `smithable: Upgrade to stack profile ${STACK_PROFILE.id}\n\nSmithable-Upgrade: ${JSON.stringify({ from, to: STACK_PROFILE.id, smithable: VERSION, spec: migrated.applied, titles: titles.written, cards: cards.written, unique: scopes.written, grants: grants.written, migration, ...namesRecord({ names, unsure }), ...(consequences ? { consequences } : {}) })}\n`,
   );
   if (!commit.ok) {
     io.err(`Could not checkpoint the upgrade: ${commit.out}\n`);

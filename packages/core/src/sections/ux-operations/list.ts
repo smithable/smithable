@@ -231,6 +231,37 @@ export const setView: Operation<{
   },
 };
 
+export const setCardText: Operation<{ page: string; field: string }> = {
+  name: "setCardText",
+  sets: ["smithable.ux.yml:pages.*.table.text"],
+  summary:
+    "Choose the long text each card of a page's list says under its title: a field, none, or default for the model's first required long text. A phone shows a table as cards too.",
+  schema: {
+    type: "object",
+    required: ["page", "field"],
+    additionalProperties: false,
+    properties: {
+      page: refTo({ ref: "page", label: "Page" }),
+      field: { type: "string", description: "A long text field, none, or default." },
+    },
+  },
+  positional: ["page", "field"],
+  describe: ({ page, field }) =>
+    field === "default"
+      ? `Show the first required long text on the cards of ${page}`
+      : field === "none"
+        ? `Show no text under the titles on the cards of ${page}`
+        : `Show ${field} under the titles on the cards of ${page}`,
+  destructive: () => false,
+  apply(editors, { page, field }, ir) {
+    pageNamed(ir, page);
+    editors.ux.put(["pages", page, "table", "text"], field === "default" ? undefined : field, {
+      prune: 0,
+    });
+    return [];
+  },
+};
+
 export const setSort: Operation<{ page: string; field: string }> = {
   name: "setSort",
   sets: ["smithable.ux.yml:pages.*.table.sort"],

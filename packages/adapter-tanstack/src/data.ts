@@ -22,6 +22,7 @@ import {
   looseReferrers,
   type ModelIR,
   modelAccess,
+  modelCardText,
   type PageIR,
   type PatternOf,
   pageModel,
@@ -258,16 +259,8 @@ export function modelModule(model: ModelIR, t: Texts, ir: SpecIR, auth: AuthIR, 
   const shown = shownFields(model);
   const formulas = hasFormulas(model);
   const titleField = shownTitleKey(ir, model.name);
-  // Never the field the title already shows: a card would say the same thing twice.
-  const long = (f: FieldIR) =>
-    f.type.kind === "scalar" &&
-    ["text", "markdown"].includes(f.type.name) &&
-    dataKey(f) !== titleField;
-  // A card's description: a long text called that (or a summary), else the first required one;
-  // never an optional note.
-  const description =
-    shown.find((f) => long(f) && ["description", "summary"].includes(f.name)) ??
-    shown.find((f) => long(f) && f.required);
+  // What a card says under its title (modelCardText, as validate --explain says).
+  const description = modelCardText(ir, ux, model);
   const ui = {
     model: model.name,
     label: n.label,

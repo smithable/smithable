@@ -1,4 +1,4 @@
-import { type AuthIR, type SpecIR, validateAuth, validateSpec } from "@smithable/core";
+import { type AuthIR, type SpecIR, validateAuth, validateSpec, validateUx } from "@smithable/core";
 import { expect, test } from "vitest";
 import { generateApp } from "./generate.js";
 
@@ -50,4 +50,42 @@ test("a card never shows its title again as the description", () => {
   )?.content;
   expect(module).toContain('titleField: "description"');
   expect(module).not.toContain("descriptionField");
+});
+
+test("each list page's cards say the text that page names; elsewhere the first page's (T5736)", () => {
+  const twice = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Market }
+models:
+  Listing:
+    fields:
+      title: string!
+      description: text
+      terms: text!
+pages:
+  listings: { crud: Listing }
+  desk: { crud: Listing }
+  archive: { crud: Listing }
+`,
+  }).ir as SpecIR;
+  const ux = validateUx(
+    {
+      path: "smithable.ux.yml",
+      text: "smithableUx: 0.1\npages:\n  desk: { table: { text: description } }\n  archive: { table: { text: none } }\n",
+    },
+    twice,
+  ).ux;
+  const files = generateApp(twice, { smithableVersion: "0.0.0", auth, ux });
+  const at = (path: string) => files.find((f) => f.path === path)?.content;
+  expect(at("src/generated/listing.ts")).toContain('descriptionField: "description"');
+  // The page that says nothing goes by the rule, so it differs from the model's own.
+  expect(at("src/routes/listings.tsx")).toContain('text="terms"');
+  expect(at("src/routes/desk.tsx")).not.toContain("text=");
+  expect(at("src/routes/archive.tsx")).toContain('text="none"');
+  // With no page saying one, the name decides nothing.
+  const plain = generateApp(twice, { smithableVersion: "0.0.0", auth });
+  expect(plain.find((f) => f.path === "src/generated/listing.ts")?.content).toContain(
+    'descriptionField: "terms"',
+  );
 });

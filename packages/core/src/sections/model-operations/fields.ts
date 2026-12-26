@@ -5,6 +5,7 @@ import { LANGUAGES } from "../../content.js";
 import {
   type FieldIR,
   type FieldValue,
+  isLongText,
   isUpload,
   type ModelIR,
   storageOf,
@@ -382,6 +383,7 @@ const changeField: Operation<{
           parsed.ok &&
           parsed.value.type.kind === "scalar" &&
           (parsed.value.type.name === "picture" || parsed.value.type.name === "pictures"),
+        ...(parsed.ok && isLongText(parsed.value) ? { longText: true as const } : {}),
       },
     ];
   },

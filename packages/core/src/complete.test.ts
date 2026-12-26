@@ -223,13 +223,20 @@ test("a companion file is helped from its own schema, with the spec's names", ()
   // A card's cover offers only the page model's picture fields.
   const pictured =
     "smithable: 0.1\nmodels:\n  Project:\n    fields:\n      name: string!\n      before: picture\n      plan: file\n  Shot: { fields: { title: string, photos: pictures } }\npages:\n  projects: { crud: Project }\n  shots: { crud: Shot }\n";
-  const cover = (page: string) => {
-    const text = `smithableUx: 0.1\npages:\n  ${page}:\n    table:\n      cover: `;
-    const found = completeSpec(text, text.length, { spec: pictured }, "smithable.ux.yml");
+  const cards = (page: string, key: string, spec: string) => {
+    const text = `smithableUx: 0.1\npages:\n  ${page}:\n    table:\n      ${key}: `;
+    const found = completeSpec(text, text.length, { spec }, "smithable.ux.yml");
     return found?.suggestions.map((s) => s.label) ?? [];
   };
+  const cover = (page: string) => cards(page, "cover", pictured);
   expect(cover("projects")).toEqual(["before"]);
   expect(cover("shots")).toEqual(["photos"]);
+  // Its text offers the long ones, and none.
+  const worded = pictured
+    .replace("plan: file", "plan: { type: markdown! }")
+    .replace("photos: pictures", "about: text");
+  expect(cards("projects", "text", worded)).toEqual(["plan", "none"]);
+  expect(cards("shots", "text", worded)).toEqual(["about", "none"]);
   expect(ux("smithableUx: 0.1\ntheme:\n  density: ‸")).toEqual([
     "comfortable",
     "standard",

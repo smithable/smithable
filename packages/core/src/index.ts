@@ -331,6 +331,7 @@ export {
   walk,
   weightOf,
 } from "./moves.js";
+export { writeCardTexts } from "./card-text.js";
 export { writeNamedBy } from "./named-by.js";
 export {
   article,
@@ -533,6 +534,8 @@ export {
   CONTROLS,
   cardCover,
   cardLine,
+  cardText,
+  cardTexts,
   controlUnfit,
   emptyUx,
   FONTS,
@@ -544,6 +547,7 @@ export {
   LANDING_WIDTHS,
   type LandingWidth,
   LIST_READ_KEYS,
+  modelCardText,
   orderOnly,
   pageIcon,
   pageTokens,
