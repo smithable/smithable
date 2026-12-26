@@ -401,7 +401,7 @@ test("the settings form writes a role's actions as it shows them, and asks where
   // The last one taken away: no key, so what they run on their own records stays, unasked.
   const cleared = write(named, undefined);
   expect(cleared.role?.actionsNone).toBeUndefined();
-  expect(cleared.role?.grants).toMatchObject({ actions: [] });
+  expect(cleared.role?.grants).not.toHaveProperty("actions");
   expect(cleared.asked).toBeUndefined();
   expect(cleared.text).not.toMatch(/actions: *(none|\[)/);
   // None is its own choice, asked first, and so is leaving it.
