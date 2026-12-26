@@ -14,6 +14,7 @@ import {
   type UxIR,
 } from "@smithable/core";
 import { listArguments } from "../data.js";
+import { makesNone } from "../owners.js";
 import {
   adminPage,
   attr,
@@ -89,6 +90,14 @@ export function dashboardParts(
   const refusable = (name: string) => !closed && unread(name);
   if (items.some((i) => i.kind !== "activity" && refusable(i.model)))
     route.add("#/kit/access", "unlessRefused");
+  // Nor for whoever reads only what they made and may make none, unless they have one all the same.
+  const none = (name: string) => `no${pascal(plural(name))}`;
+  const barren = new Map(
+    models.flatMap((name) => {
+      const roles = makesNone(page, modelNamed(ir, name), ir.models, auth);
+      return roles.length ? [[name, roles] as const] : [];
+    }),
+  );
   // A period (reports.md §2.4): the rows inside it beside all of them; what is due and whether
   // there is anything at all look at all of them.
   const period = page.period;
@@ -100,6 +109,11 @@ export function dashboardParts(
   const needsRows = (i: DashboardItem) =>
     i.kind !== "activity" && !i.query && (addsComputed(i, ir) || computedDue(i));
   const listed = (model: string) => items.some((i) => i.model === model && needsRows(i));
+  /** Whether the viewer reads none of the model's records at all. */
+  const isEmpty = (name: string) =>
+    listed(name)
+      ? `${rowsOf(name)}${refusable(name) ? "?" : ""}.length === 0`
+      : `${rowsOf(name)}${refusable(name) ? "?." : ""}[0]?.records === 0`;
   if (period)
     route
       .add("#/db/schema", "* as schema")
@@ -237,12 +251,18 @@ export function dashboardParts(
   };
   const tiles = items.map((item) => {
     const tile = tileOf(item);
-    if (item.kind === "activity" || !refusable(item.model)) return tile;
+    if (item.kind === "activity") return tile;
+    const left = !item.query && barren.has(item.model);
+    if (!left && !refusable(item.model)) return tile;
     const name = item.name;
     // The value is the tile's own expression, after its name (a query's says it itself).
-    if (!item.query)
-      values[values.length - 1] =
-        `${name}: ${needsRows(item) ? within(item.model) : rowsOf(item.model)} && (${(values.at(-1) as string).slice(name.length + 2)})`;
+    if (!item.query) {
+      let value = (values.at(-1) as string).slice(name.length + 2);
+      if (refusable(item.model))
+        value = `${needsRows(item) ? within(item.model) : rowsOf(item.model)} && (${value})`;
+      if (left) value = `${none(item.model)} ? undefined : (${value})`;
+      values[values.length - 1] = `${name}: ${value}`;
+    }
     const drawn = tile.code.startsWith("{") ? `<>${tile.code}</>` : tile.code;
     return { ...tile, code: `{data.${name} !== undefined && (${drawn})}` };
   });
@@ -277,9 +297,14 @@ ${models.map((name) => `  const ${rowsOf(name)} = await ${names(modelNamed(ir, n
       ? `${said}\n  const ${within(name)} = ${inPeriod(name)}${refusable(name) ? ` && ${rowsOf(name)}` : ""} ? await ${n.data}.list(viewer, ${inPeriod(name)}) : ${rowsOf(name)};`
       : said;
   })
+  .join("")}${[...barren]
+  .map(
+    ([name, roles]) =>
+      `\n  // They read only what they made and may make none: without any, no tile over them.\n  const ${none(name)} = ${JSON.stringify(roles)}.includes(viewer?.role ?? "") && ${isEmpty(name)};`,
+  )
   .join("")}
   return {
-${values.map((v) => `    ${v},`).join("\n")}${models.length ? `\n    empty: ${models.map((name) => (listed(name) ? `${rowsOf(name)}${refusable(name) ? "?" : ""}.length === 0` : `${rowsOf(name)}${refusable(name) ? "?." : ""}[0]?.records === 0`)).join(" && ")},` : ""}
+${values.map((v) => `    ${v},`).join("\n")}${models.length ? `\n    empty: ${models.map(isEmpty).join(" && ")},` : ""}
   };
 });`;
 
