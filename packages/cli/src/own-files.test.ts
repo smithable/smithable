@@ -103,3 +103,39 @@ test.each([
   expect(text(dir, KIT)).not.toContain("// my edit");
   expect(readRecord(dir).files).toHaveProperty([KIT]);
 });
+
+test.each([
+  '{ "files": [{}] }',
+  '{ "files": [{ "path": "", "sha256": "HASH" }] }',
+  '{ "files": [{ "path": "src/kit/access.ts", "sha256": "short" }] }',
+  '{ "files": { "src/kit/access.ts": 1 } }',
+  '{ "files": [], "contractStubs": [{ "path": "src/custom/queries/a.ts" }] }',
+  '{ "files": [], "contractStubs": null }',
+  "null",
+])(
+  "a record with a part that is not one is not used, also where no file is edited (%s)",
+  async (saved) => {
+    const dir = project();
+    await run(dir);
+    const record = saved.replace("HASH", "a".repeat(64));
+    put(dir, RECORD, record);
+    const refused = await run(dir);
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain(`${RECORD} cannot be read`);
+    expect(refused.err).toContain(`git checkout HEAD -- ${RECORD}`);
+    expect(text(dir, RECORD)).toBe(record);
+  },
+);
+
+test("a record as the first versions wrote it is read, and a lock that cannot be read still says there was one", async () => {
+  const dir = project();
+  await run(dir);
+  put(dir, RECORD, JSON.stringify({ files: readRecord(dir).files }));
+  expect(await run(dir)).toMatchObject({ code: 0 });
+  rmSync(join(dir, RECORD));
+  put(dir, "smithable.lock", "<<<<<<< HEAD");
+  expect(await run(dir)).toMatchObject({
+    code: 1,
+    err: expect.stringContaining(`${RECORD} is missing`),
+  });
+});

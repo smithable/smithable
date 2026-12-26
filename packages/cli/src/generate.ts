@@ -189,7 +189,7 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
     ...(people?.length ? { people } : {}),
   });
   // Without the record nobody can tell an edit from what Smithable wrote: nothing is written then.
-  const lost = flags.force ? undefined : lostRecord(dir, lock !== undefined);
+  const lost = flags.force ? undefined : lostRecord(dir);
   if (lost) {
     io.err(lost);
     return 1;
@@ -859,11 +859,11 @@ export const appCard = createServerFn().handler(async () => {
 /**
  * Why the record of what Smithable wrote cannot be used in a project that must have one, or
  * undefined: it is there but cannot be read (Git's marks of a merge in it), or it is gone from a
- * project that was generated before, as its lock says.
+ * project that was generated before, as its lock says, readable or not.
  */
-function lostRecord(dir: string, generated: boolean): string | undefined {
+function lostRecord(dir: string): string | undefined {
   const there = existsSync(join(dir, RECORD));
-  if (there ? savedRecord(dir) : !generated) return undefined;
+  if (there ? savedRecord(dir) : !existsSync(join(dir, "smithable.lock"))) return undefined;
   return (
     `${RECORD} ${there ? "cannot be read" : "is missing"}: it says which files Smithable wrote, and without it your edits of them cannot be told from Smithable's own text. Nothing was written.\n` +
     `Get it back from Git (git checkout HEAD -- ${RECORD}), or run with --force to write every file of Smithable's anew.\n`
@@ -874,26 +874,36 @@ export function readRecord(dir: string): FileRecord {
   return savedRecord(dir) ?? { files: {} };
 }
 
-/** The record as saved; undefined when there is none or it is not one. */
+/** The record as saved; undefined when there is none, or any part of it is not what one holds. */
 function savedRecord(dir: string): FileRecord | undefined {
   try {
-    const saved = JSON.parse(treeText(join(dir, RECORD))) as {
-      files: Record<string, string> | { path: string; sha256: string }[];
-      contractStubs?: { path: string; sha256: string }[];
-    };
-    if (!saved.files || typeof saved.files !== "object") return undefined;
-    // A list of { path, sha256 }; records written before 2026-09-28 map paths to hashes.
-    return {
-      files: Array.isArray(saved.files)
-        ? Object.fromEntries(saved.files.map((f) => [f.path, f.sha256]))
-        : saved.files,
-      ...(Array.isArray(saved.contractStubs)
-        ? { contractStubs: Object.fromEntries(saved.contractStubs.map((f) => [f.path, f.sha256])) }
-        : {}),
-    };
+    const saved = JSON.parse(treeText(join(dir, RECORD)));
+    const files = hashes(saved?.files);
+    const contractStubs = saved?.contractStubs && hashes(saved.contractStubs);
+    if (!files || (saved.contractStubs !== undefined && !contractStubs)) return undefined;
+    return { files, ...(contractStubs ? { contractStubs } : {}) };
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Paths and their hashes: a list of { path, sha256 }; records written before 2026-09-28 map paths
+ * to hashes. Undefined when an entry is neither.
+ */
+function hashes(saved: unknown): Record<string, string> | undefined {
+  if (!saved || typeof saved !== "object") return undefined;
+  const entries: unknown[][] = Array.isArray(saved)
+    ? saved.map((f) => [f?.path, f?.sha256])
+    : Object.entries(saved);
+  const whole = entries.every(
+    ([path, sha256]) =>
+      typeof path === "string" &&
+      path !== "" &&
+      typeof sha256 === "string" &&
+      /^[a-f0-9]{64}$/.test(sha256),
+  );
+  return whole ? Object.fromEntries(entries) : undefined;
 }
 
 /**
