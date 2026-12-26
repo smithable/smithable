@@ -236,12 +236,12 @@ test("a companion file is helped from its own schema, with the spec's names", ()
   const cover = (page: string) => cards(page, "cover", pictured);
   expect(cover("projects")).toEqual(["before"]);
   expect(cover("shots")).toEqual(["photos"]);
-  // Its text offers the long ones, and none.
+  // Its text offers the long ones, and false for none.
   const worded = pictured
     .replace("plan: file", "plan: { type: markdown! }")
     .replace("photos: pictures", "about: text");
-  expect(cards("projects", "text", worded)).toEqual(["plan", "none"]);
-  expect(cards("shots", "text", worded)).toEqual(["about", "none"]);
+  expect(cards("projects", "text", worded)).toEqual(["plan", "false"]);
+  expect(cards("shots", "text", worded)).toEqual(["about", "false"]);
   expect(ux("smithableUx: 0.1\ntheme:\n  density: ‸")).toEqual([
     "comfortable",
     "standard",

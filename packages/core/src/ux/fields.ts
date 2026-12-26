@@ -57,8 +57,8 @@ export const cardTexts = (model: ModelIR): FieldIR[] => {
 };
 
 /**
- * The long text a list's cards say under the title: the one `text` names, none for `none`, else the
- * model's first required one in the spec's order: never one picked by its name, nor an optional
+ * The long text a list's cards say under the title: the one `text` names, none for `false`, else
+ * the model's first required one in the spec's order: never one picked by its name, nor an optional
  * note.
  */
 export function cardText(
@@ -66,7 +66,7 @@ export function cardText(
   look: Pick<PageUx, "cardText"> | undefined,
 ): { field?: FieldIR; byRule: boolean } {
   const texts = cardTexts(model);
-  if (look?.cardText) {
+  if (look?.cardText !== undefined) {
     const field = texts.find((f) => f.name === look.cardText);
     return { ...(field ? { field } : {}), byRule: false };
   }
@@ -85,7 +85,9 @@ export function modelCardText(
 ): FieldIR | undefined {
   const page = ir.pages.find(
     ({ id, pattern }) =>
-      pattern.kind === "crud" && pattern.model === model.name && ux?.pages[id]?.cardText,
+      pattern.kind === "crud" &&
+      pattern.model === model.name &&
+      ux?.pages[id]?.cardText !== undefined,
   );
   return cardText(model, page && ux?.pages[page.id]).field;
 }

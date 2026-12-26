@@ -231,33 +231,34 @@ export const setView: Operation<{
   },
 };
 
-export const setCardText: Operation<{ page: string; field: string }> = {
+export const setCardText: Operation<{ page: string; field?: string; noText?: boolean }> = {
   name: "setCardText",
   sets: ["smithable.ux.yml:pages.*.table.text"],
   summary:
-    "Choose the long text each card of a page's list says under its title: a field, none, or default for the model's first required long text. A phone shows a table as cards too.",
+    "Choose the long text each card of a page's list says under its title, or --no-text for none. With neither, the model's first required long text. A phone shows a table as cards too.",
   schema: {
     type: "object",
-    required: ["page", "field"],
+    required: ["page"],
     additionalProperties: false,
     properties: {
       page: refTo({ ref: "page", label: "Page" }),
-      field: { type: "string", description: "A long text field, none, or default." },
+      field: refTo({ ref: "field", page: "page", label: "Text" }),
+      noText: { type: "boolean", description: "Cards without a text." },
     },
   },
   positional: ["page", "field"],
-  describe: ({ page, field }) =>
-    field === "default"
-      ? `Show the first required long text on the cards of ${page}`
-      : field === "none"
-        ? `Show no text under the titles on the cards of ${page}`
+  describe: ({ page, field, noText }) =>
+    noText
+      ? `Show no text under the titles on the cards of ${page}`
+      : field === undefined
+        ? `Show the first required long text on the cards of ${page}`
         : `Show ${field} under the titles on the cards of ${page}`,
   destructive: () => false,
-  apply(editors, { page, field }, ir) {
+  apply(editors, { page, field, noText }, ir) {
     pageNamed(ir, page);
-    editors.ux.put(["pages", page, "table", "text"], field === "default" ? undefined : field, {
-      prune: 0,
-    });
+    if (field !== undefined && noText)
+      throw new OperationError("Give a text field or no text, not both.");
+    editors.ux.put(["pages", page, "table", "text"], noText ? false : field, { prune: 0 });
     return [];
   },
 };

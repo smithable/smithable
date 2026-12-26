@@ -72,7 +72,7 @@ pages:
   const ux = validateUx(
     {
       path: "smithable.ux.yml",
-      text: "smithableUx: 0.1\npages:\n  desk: { table: { text: description } }\n  archive: { table: { text: none } }\n",
+      text: "smithableUx: 0.1\npages:\n  desk: { table: { text: description } }\n  archive: { table: { text: false } }\n",
     },
     twice,
   ).ux;
@@ -82,7 +82,7 @@ pages:
   // The page that says nothing goes by the rule, so it differs from the model's own.
   expect(at("src/routes/listings/index.tsx")).toContain('text="terms"');
   expect(at("src/routes/desk/index.tsx")).not.toContain("text=");
-  expect(at("src/routes/archive/index.tsx")).toContain('text="none"');
+  expect(at("src/routes/archive/index.tsx")).toContain("text={false}");
   // With no page saying one, the name decides nothing.
   const plain = generateApp(twice, { smithableVersion: "0.0.0", auth });
   expect(plain.find((f) => f.path === "src/generated/listing.ts")?.content).toContain(

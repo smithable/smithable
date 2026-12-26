@@ -541,11 +541,16 @@ function readTable(read: PageRead, part: Entry): void {
       else if (view !== undefined)
         ctx.error(option.value, "invalid-value", `"view" is table or cards.`);
     } else if (option.key === "text") {
-      // What each card says under its title: a long text, named; unsaid, by rule (cardText).
+      // What each card says under its title: a long text, named, or false for none, which no field
+      // can be called; unsaid, by rule (cardText).
+      if (isScalar(option.value) && option.value.value === false) {
+        result.cardText = false;
+        continue;
+      }
       const text = readString(ctx, option.value, `"text" of ${where}`);
       if (text === undefined) continue;
       const field = fields.find((f) => f.name === text);
-      if (text === "none" || (field && isLongText(field))) result.cardText = text;
+      if (field && isLongText(field)) result.cardText = text;
       else if (field)
         ctx.error(
           option.value,
@@ -556,7 +561,7 @@ function readTable(read: PageRead, part: Entry): void {
         ctx.error(
           option.value,
           "unknown-field",
-          `${owner} has no field named "${text}" to show on its cards.`,
+          `${owner} has no field named "${text}" to show on its cards; false shows no text.`,
           didYouMean(
             text,
             fields.map((f) => f.name),

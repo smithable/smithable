@@ -29,7 +29,7 @@ export function writeCardTexts(
   const written: string[] = [];
   for (const page of ir.pages) {
     const { pattern } = page;
-    if (pattern.kind !== "crud" || ux?.pages[page.id]?.cardText) continue;
+    if (pattern.kind !== "crud" || ux?.pages[page.id]?.cardText !== undefined) continue;
     const model = ir.models.find((m) => m.name === pattern.model);
     const named = model && cardTextByName(model);
     if (!named || named === cardText(model, undefined).field) continue;

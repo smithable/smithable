@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
-import { applyOperation } from "./apply.js";
+import { applyOperation, findOperation, type ProjectFiles, parseOperationArgs } from "./apply.js";
 import { writeCardTexts } from "./card-text.js";
 import type { SpecIR } from "./ir.js";
+import type { AnyOperation, OperationArgs } from "./operation.js";
 import { validateSpec } from "./spec.js";
 import { cardCover, cardText, modelCardText, orderOnly, validateUx } from "./ux.js";
 
@@ -371,7 +372,7 @@ test("a card's text is the field named, else the first required long text, never
     byRule: false,
   });
   expect(modelCardText(ir, named.ux, model)?.name).toBe("description");
-  expect(cardText(model, textUx(ir, "{ text: none }").ux?.pages.projects)).toEqual({
+  expect(cardText(model, textUx(ir, "{ text: false }").ux?.pages.projects)).toEqual({
     byRule: false,
   });
   // An optional note is no card's text by rule, whatever it is called.
@@ -416,8 +417,73 @@ pages:
   expect(long.ok && long.files.ux).toContain("text: summary");
   const short = applyOperation(set.files, "changeField", { ...project, type: "string" });
   expect(short.ok && short.files.ux).not.toContain("text:");
-  const byRule = applyOperation(set.files, "setCardText", { page: "projects", field: "default" });
+  const byRule = applyOperation(set.files, "setCardText", { page: "projects" });
   expect(byRule.ok && byRule.files.ux).not.toContain("text:");
+});
+
+test("a field called none is a field like any other to a card's text (T5736)", () => {
+  // The rule may pick it, a page may name it, and false is what shows no text.
+  const { ir, model } = texted(
+    "      none: text!\n      story: markdown\n",
+    "  desk: { crud: Project }\n",
+  );
+  expect(cardText(model, undefined).field?.name).toBe("none");
+  expect(cardText(model, textUx(ir, "{ text: none }").ux?.pages.projects)).toMatchObject({
+    field: { name: "none" },
+    byRule: false,
+  });
+  const off = textUx(ir, "{ text: false }");
+  expect(off.diagnostics).toEqual([]);
+  expect(cardText(model, off.ux?.pages.projects)).toEqual({ byRule: false });
+  // The first list page that says anything decides for the lists elsewhere, no text too.
+  expect(modelCardText(ir, off.ux, model)).toBeUndefined();
+
+  const spec = `smithable: 0.1
+app: { name: Builder }
+models:
+  Project:
+    fields:
+      name: string!
+      none: text!
+      story: markdown
+pages:
+  projects: { crud: Project }
+  desk: { crud: Project }
+`;
+  const run = (files: ProjectFiles, op: string, args: OperationArgs) => {
+    const done = applyOperation(files, op, args);
+    if (!done.ok) throw new Error(done.message);
+    return done.files;
+  };
+  // One list without a text, the other with the field: editing the field moves only the second.
+  let files = run({ spec, ux: "smithableUx: 0.1\n" }, "setCardText", {
+    page: "projects",
+    noText: true,
+  });
+  files = run(files, "setCardText", { page: "desk", field: "none" });
+  const texts = (from: ProjectFiles) => {
+    const now = validateSpec({ path: "smithable.yml", text: from.spec }).ir as SpecIR;
+    const { ux, diagnostics } = validateUx({ path: "smithable.ux.yml", text: from.ux ?? "" }, now);
+    expect(diagnostics).toEqual([]);
+    return [ux?.pages.projects?.cardText, ux?.pages.desk?.cardText];
+  };
+  expect(texts(files)).toEqual([false, "none"]);
+  const field = { model: "Project", field: "none" };
+  const renamed = run(files, "renameField", { model: "Project", from: "none", to: "about" });
+  expect(texts(renamed)).toEqual([false, "about"]);
+  const back = run(renamed, "renameField", { model: "Project", from: "about", to: "none" });
+  expect(texts(back)).toEqual([false, "none"]);
+  expect(texts(run(files, "removeField", field))).toEqual([false, undefined]);
+  expect(texts(run(files, "changeField", { ...field, type: "string" }))).toEqual([
+    false,
+    undefined,
+  ]);
+  // The command's words, and both at once refused.
+  const op = findOperation("setCardText") as AnyOperation;
+  expect(parseOperationArgs(op, ["desk", "none"])).toEqual({ page: "desk", field: "none" });
+  expect(parseOperationArgs(op, ["desk", "--no-text"])).toEqual({ page: "desk", noText: true });
+  const both = applyOperation(files, "setCardText", { page: "desk", field: "none", noText: true });
+  expect(both.ok ? "" : both.message).toContain("not both");
 });
 
 test("an upgrade writes a card's text only where its field's name decided it", () => {
@@ -432,7 +498,7 @@ test("an upgrade writes a card's text only where its field's name decided it", (
   expect(now.diagnostics).toEqual([]);
   expect(writeCardTexts(text, ir, now.ux)).toEqual({ text, written: [] });
   // What the file says stays, and a text the rule still picks is not written.
-  const said = textUx(ir, "{ text: none }").ux;
+  const said = textUx(ir, "{ text: false }").ux;
   expect(writeCardTexts(empty, ir, said).written).toEqual(["drafts: text summary"]);
   const required = texted("      summary: text!\n").ir;
   expect(writeCardTexts(empty, required, undefined)).toEqual({ text: empty, written: [] });

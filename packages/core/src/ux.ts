@@ -235,10 +235,10 @@ export interface PageUx {
   /** The picture field on top of each card: unsaid, the model's first (cardCover). Cards only. */
   cover?: string;
   /**
-   * The long text each card says under its title, or `none`: unsaid, the model's first required one
+   * The long text each card says under its title, or false for none: unsaid, the model's first required one
    * (cardText). A phone shows cards of a table too.
    */
-  cardText?: string;
+  cardText?: string | false;
   /**
    * `picture`: a card's picture opens whole, and steps through the pictures of the records shown;
    * the cards are two across and their pictures bigger. Cards only, on a model with a picture.

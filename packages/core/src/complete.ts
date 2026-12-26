@@ -437,10 +437,10 @@ function companionNames(
         const model = pageModel(entry);
         return fields.filter((f) => model && pictured.has(`${model}.${f}`));
       }
-      // Its text, one of the model's long ones, or none.
+      // Its text, one of the model's long ones, or false for none.
       if (part === "table" && key === "text") {
         const model = pageModel(entry);
-        return [...fields.filter((f) => model && long.has(`${model}.${f}`)), "none"];
+        return [...fields.filter((f) => model && long.has(`${model}.${f}`)), "false"];
       }
       if (part === "form" && key === "fieldOrder") return fields;
     }

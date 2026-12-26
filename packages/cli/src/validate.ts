@@ -738,7 +738,7 @@ export function explainSpec(
     if (model && page.pattern.kind === "crud" && cardTexts(model).length) {
       const text = cardText(model, look);
       lines.push(
-        `${page.id} cards: text ${text.field?.name ?? "none"} (${text.byRule ? "by rule: the model's first required long text; say it with text" : "text"})`,
+        `${page.id} cards: ${text.field ? `text ${text.field.name}` : "no text"} (${text.byRule ? "by rule: the model's first required long text; say it with text" : "text"})`,
       );
     }
     const sorter = model && orderOnly(model, look);

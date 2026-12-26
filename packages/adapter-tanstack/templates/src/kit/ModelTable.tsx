@@ -64,8 +64,8 @@ interface ModelTableProps<R extends Row> {
   view?: "table" | "cards";
   /** The picture field on top of each card; unsaid, the model's first (the generator names it). */
   cover?: keyof R & string;
-  /** The long text under each card's title, or none: unsaid, the model's (`descriptionField`). */
-  text?: string;
+  /** The long text under each card's title, or false for none: unsaid, the model's (`descriptionField`). */
+  text?: string | false;
   /**
    * `picture`: a card's picture opens whole, then steps through the pictures of the records shown;
    * the cards are two across and their pictures bigger.
