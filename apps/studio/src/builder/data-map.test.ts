@@ -47,7 +47,11 @@ test("the CRM's map: its kinds of record and the people, references and ownershi
     "Customer.accountManager",
   ]);
   // Each field is listed with what it holds.
-  expect(nodes[0]?.fields).toContainEqual({ name: "accountManager", holds: "→ User" });
+  expect(nodes[0]?.fields).toContainEqual({
+    id: "accountManager",
+    name: "accountManager",
+    holds: "→ User",
+  });
 });
 
 test("without sign-in a record is not its maker's: only ownedBy says whose it is", () => {
@@ -89,13 +93,13 @@ test("outside Code mode the boxes and arrows say names as words and what a field
     ["LostItem", "Lost item"],
   ]);
   expect(nodes[0]?.fields).toEqual([
-    { name: "Full name", holds: "Text" },
-    { name: "Days left", holds: "Whole number" },
-    { name: "Time off", holds: "Time off list" },
+    { id: "fullName", name: "Full name", holds: "Text" },
+    { id: "daysLeft", name: "Days left", holds: "Whole number" },
+    { id: "timeOff", name: "Time off", holds: "Time off list" },
   ]);
   expect(nodes[1]?.fields).toEqual([
-    { name: "Team member", holds: "→ Team member" },
-    { name: "Starts at", holds: "Date and time" },
+    { id: "teamMember", name: "Team member", holds: "→ Team member" },
+    { id: "startsAt", name: "Starts at", holds: "Date and time" },
   ]);
   expect(nodes[2]?.alone?.from).toEqual(["the Lost items page"]);
   expect(edges.map((e) => e.label)).toEqual(["Team member · Time off of Team member"]);
