@@ -74,4 +74,6 @@ pages:
   repairEstimate:
     form: { results: below }
   kits:
-    table: { view: cards, cover: photo, open: picture }
+    table: { view: cards, cover: photo, open: picture, text: description }
+  guideDesk:
+    table: { text: summary }

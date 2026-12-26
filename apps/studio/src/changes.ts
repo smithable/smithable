@@ -230,6 +230,7 @@ export function useChanges({
       undoPreview: undefined,
       summary: undefined,
       signInsGone: undefined,
+      undoWarning: undefined,
       recovered: undefined,
     }));
     hear(result);
@@ -248,13 +249,16 @@ export function useChanges({
     // Also after a refusal: another change may be the newest by now.
     await catchUp();
     setBusy(false);
+    const text = !result.ok
+      ? plainRefusal(result)
+      : entry
+        ? `Undid: ${said(entry)}${result.signInsGone ? "." : ""}${signInsGoneText(result.signInsGone)}`
+        : `${result.summary ?? "Undid the change."}${signInsGoneText(result.signInsGone)}`;
     say({
       ok: result.ok,
-      text: !result.ok
-        ? plainRefusal(result)
-        : entry
-          ? `Undid: ${said(entry)}${result.signInsGone ? "." : ""}${signInsGoneText(result.signInsGone)}`
-          : `${result.summary ?? "Undid the change."}${signInsGoneText(result.signInsGone)}`,
+      text: result.undoWarning
+        ? `${text}${text.endsWith(".") ? "" : "."} ${result.undoWarning}`
+        : text,
     });
   });
 
@@ -267,6 +271,7 @@ export function useChanges({
       setBusy(true);
       setMessage(undefined);
       const undid: string[] = [];
+      const warnings = new Set<string>();
       let refused = "";
       let ok = true;
       let gone = 0;
@@ -282,6 +287,7 @@ export function useChanges({
             undoPreview: undefined,
             summary: undefined,
             signInsGone: undefined,
+            undoWarning: undefined,
             recovered: undefined,
           }));
         hear(result);
@@ -289,7 +295,13 @@ export function useChanges({
           setPending({
             name: "undo",
             args: {},
-            impact: `${undid.length ? `Undid: ${undid.join("; ")}. ` : ""}${result.undoPreview?.warning ?? result.summary ?? ""}`,
+            impact: [
+              undid.length ? `Undid: ${undid.join("; ")}.` : "",
+              ...warnings,
+              result.undoPreview?.warning ?? result.summary ?? "",
+            ]
+              .filter(Boolean)
+              .join(" "),
             undo: ids.slice(at),
             undoConfirmation: result.undoPreview?.confirmation,
           });
@@ -303,20 +315,24 @@ export function useChanges({
           break;
         }
         undid.push(entry ? said(entry) : "the change");
+        if (result.undoWarning) warnings.add(result.undoWarning);
         gone += result.signInsGone ?? 0;
       }
       if (ok) setPending(undefined);
       await catchUp();
       setBusy(false);
       const done = undid.length
-        ? `Undid: ${undid.join("; ")}${gone ? "." : ""}${signInsGoneText(gone)}`
+        ? `Undid: ${undid.join("; ")}${gone || warnings.size ? "." : ""}${signInsGoneText(gone)}`
         : "";
+      const completed = [done, ...warnings].filter(Boolean).join(" ");
       if (refused)
         say({
           ok,
-          text: done ? `${done}${gone ? "" : "."} Not undone: ${refused}` : refused,
+          text: completed
+            ? `${completed}${gone || warnings.size ? "" : "."} Not undone: ${refused}`
+            : refused,
         });
-      else if (ok && done) say({ ok, text: done });
+      else if (ok && completed) say({ ok, text: completed });
     },
   );
 

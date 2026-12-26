@@ -210,6 +210,7 @@ export const w = {
     push: "avisering",
     reason: "anledning",
     record: "post",
+    reached: "lästa rader",
     records: "poster",
     removed: "borttagna",
     role: "roll",
@@ -918,6 +919,14 @@ export const w = {
     `"${written}" har ${other === "month-day" ? "månaden" : "dagen"} först, och den här appen läser ${other === "month-day" ? "dagen" : "månaden"} först. Inget datum i kolumnen läses: skriv alla som ${date}, eller sätt kolumnen till Hoppa över.`,
   importNotNumber: "Inte ett tal.",
   importRowFailed: "Raden kunde inte läggas till.",
+  importStopped: (row: number, of: number, n: number) =>
+    `En import av den här filen stannade efter ${row} av dess ${of} rader, med ${n === 1 ? "1 post" : `${n} poster`} tillagda. Ångra den innan du importerar filen igen, annars läggs de till två gånger.`,
+  importStillGoing: (row: number, of: number) =>
+    `Den här filen importeras just nu: ${row} av dess ${of} rader hittills. Välj den igen om en stund för att se hur det gick.`,
+  importGoing: "Importen pågår fortfarande. Försök igen när den är klar.",
+  importUnfollowed: (rows: string) =>
+    `Tillagda, men det appen gör efter en ny post misslyckades för de här raderna i filen: ${rows}. Importera dem inte igen.`,
+  importItemUnfollowed: "Den lades till, men det appen gör efter en ny post misslyckades.",
   importUndoGone: "Det finns ingen sådan import.",
   importListTooLong: (max: number) => `Högst ${max} poster i en lista.`,
   importUndoneAlready: "Den här importen är redan tagen tillbaka.",
@@ -984,6 +993,8 @@ export const w = {
   requiredNow: (label: string) => `${label} måste fyllas i nu.`,
   notYoursToFill: (label: string) =>
     `${label} måste fyllas i, och din roll får inte välja det. Be någon som får.`,
+  notYoursToChoose: (label: string) =>
+    `Din roll får inte välja ${label}. Låt det vara som det är, eller be någon som får.`,
   timeSkipped: (taken: string) =>
     `Klockan ställs fram då, så den tiden finns inte: ${taken} sparas.`,
   requiredValue: (label: string) => `${label} måste fyllas i.`,

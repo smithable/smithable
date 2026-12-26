@@ -5,6 +5,7 @@ import {
   type SpecIR,
   validateAuth,
   validateSpec,
+  validateUx,
 } from "@smithable/core";
 import { describe, expect, test } from "vitest";
 import { customPageFromEdit, customPageSource, generateApp } from "./generate.js";
@@ -37,6 +38,30 @@ const noSignIn = authOf(
   "smithableAuth: 0.1\nsignIn: none\npublic: { pages: [customers], read: [Customer] }\n",
 );
 const options = { smithableVersion: "0.0.0", auth: noSignIn };
+
+test("phone card options only change the generated list presentation", () => {
+  const path = "../../../examples/crm/smithable.yml";
+  const crm = ir(path, examples[path] as string);
+  const auth = authOf(authFiles[path.replace("smithable.yml", "smithable.auth.yml")] as string);
+  const ux = validateUx(
+    {
+      path: "smithable.ux.yml",
+      text: `smithableUx: 0.1
+pages:
+  customers:
+    table:
+      phone: { fields: [phone, email], mark: none }
+`,
+    },
+    crm,
+  ).ux;
+  expect(ux?.pages.customers?.phone).toBeDefined();
+  const baseline = generateApp(crm, { ...options, auth });
+  const custom = generateApp(crm, { ...options, auth, ux });
+  const changed = custom.filter((file, i) => file.content !== baseline[i]?.content);
+  expect(changed.map((file) => file.path)).toEqual(["src/routes/customers/index.tsx"]);
+  expect(changed[0]?.content).toContain('phone={{ fields: ["phone", "email"], mark: "none" }}');
+});
 
 test("the error page gives guidance without exposing an unknown message", async () => {
   const root = generateApp(

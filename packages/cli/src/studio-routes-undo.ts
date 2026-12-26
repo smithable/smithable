@@ -3,7 +3,24 @@ import type { Outcome } from "./op.js";
 import { goBack } from "./op-recovery.js";
 import { redo } from "./redo.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
-import { type UndoPreview, undo, undoChange, undoLatest } from "./undo.js";
+import { type StudioUndoWords, type UndoPreview, undo, undoChange, undoLatest } from "./undo.js";
+
+function showUndo(
+  result: { ok: boolean; output: string },
+  words: StudioUndoWords,
+  preview = false,
+) {
+  const warning = words.warning;
+  return {
+    ...result,
+    output:
+      words.output ??
+      (warning ? `The change was undone. ${warning}` : undefined) ??
+      (preview ? words.preview : undefined) ??
+      result.output,
+    ...(warning ? { undoWarning: warning } : {}),
+  };
+}
 
 /** Redo (POST /api/redo): the change undone last, made again. True when it answered. */
 export async function redoRoute(ctx: StudioContext, x: Exchange): Promise<boolean> {
@@ -84,12 +101,14 @@ export async function undoRoute(ctx: StudioContext, x: Exchange): Promise<boolea
       let revision: string | undefined;
       let lost: UndoPreview | undefined;
       const outcome: Outcome = {};
+      const studio: StudioUndoWords = {};
       const timing = timeChange("undo");
       const result = await undoing(timing, () =>
         capture((io) => {
           if (keepNewerLook === true)
             return undoChange(dir, io, expectedChange, {
               outcome,
+              studio,
               cutOffApart: true,
               lookRevision: {
                 expected: expectedRevision,
@@ -112,6 +131,7 @@ export async function undoRoute(ctx: StudioContext, x: Exchange): Promise<boolea
             // it says so and leaves the choice to Changes, where it can be confirmed (T2846).
             {
               outcome,
+              studio,
               cutOffApart: true,
               requirePreview: true,
               onPreview: (value: UndoPreview) => {
@@ -133,7 +153,7 @@ export async function undoRoute(ctx: StudioContext, x: Exchange): Promise<boolea
           output: `${lost.warning} Look left its changes in place: undo them from Changes to confirm.`,
         });
       return json({
-        ...result,
+        ...showUndo(result, studio),
         revision,
         ...(outcome.cutOff ? { cutOff: outcome.cutOff } : {}),
       });
@@ -144,9 +164,11 @@ export async function undoRoute(ctx: StudioContext, x: Exchange): Promise<boolea
     let undoPreview: UndoPreview | undefined;
     let restoredSnapshot = false;
     const outcome: Outcome = {};
+    const studio: StudioUndoWords = {};
     const flags = {
       check: check === true,
       outcome,
+      studio,
       cutOffApart: true,
       requirePreview: true,
       ...(typeof undoConfirmation === "string" ? { confirmation: undoConfirmation } : {}),
@@ -176,7 +198,7 @@ export async function undoRoute(ctx: StudioContext, x: Exchange): Promise<boolea
           : changed({ description: result.output }, timing),
       );
     return json({
-      ...result,
+      ...showUndo(result, studio, check === true || outcome.needsConfirm === true),
       ...outcome,
       needsConfirm: outcome.needsConfirm === true,
       undoPreview,
