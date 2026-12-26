@@ -416,6 +416,11 @@ test("a check that waits says so only while the process it waits for is there", 
     holder.kill("SIGKILL");
     await over;
   }
+  // Another machine with the same folder cannot know: a process number is its own machine's.
+  const file = readRules(dir, headOf(dir), "local") as RulesFile;
+  writeRules(dir, headOf(dir), "local", { ...file, on: "another-machine" });
+  expect(kept(dir)).toMatchObject({ says: "Waits for the check of an earlier change." });
+  writeRules(dir, headOf(dir), "local", file);
   // Nobody goes on with it now: said at once, with the command that does.
   expect(kept(dir)).toMatchObject({
     state: "inconclusive",

@@ -8,6 +8,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { hostname } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { columnOf, plural } from "@smithable/adapter-tanstack";
 import {
@@ -113,6 +114,8 @@ export interface RulesFile {
   ended?: boolean;
   /** The process that runs it, or that it waits for: with that one gone, nobody goes on with it. */
   by?: number;
+  /** The machine or container `by` is a process of: its number says nothing on another. */
+  on?: string;
   engine: string;
   check: Check;
 }
@@ -127,7 +130,8 @@ export function readRules(dir: string, revision: string, where: Where): RulesFil
   }
 }
 export function writeRules(dir: string, revision: string, where: Where, file: RulesFile): void {
-  writeTreeFile(rulesPath(dir, revision, where), `${JSON.stringify(file, null, 2)}\n`);
+  const said = { ...file, on: file.by === undefined ? undefined : (file.on ?? hostname()) };
+  writeTreeFile(rulesPath(dir, revision, where), `${JSON.stringify(said, null, 2)}\n`);
 }
 /** The longest a run may take; one that has not ended well after it was cut off. */
 export const RULES_MOST = 3 * 60_000;
@@ -142,6 +146,11 @@ export function alive(pid: number): boolean {
   }
 }
 
+/** Whether a run may still end: within its time, its process not known to be gone. */
+const goesOn = (file: RulesFile): boolean =>
+  Date.now() - file.started < 2 * RULES_MOST &&
+  (file.by === undefined || file.on !== hostname() || alive(file.by));
+
 /**
  * The `kept` check of a revision: its own run's answer, or why there is none. `noted` is the check
  * as the revision's other result has it: whether there was a rule then.
@@ -155,11 +164,12 @@ function rulesCheck(dir: string, revision: string, where: Where, noted?: Check):
     ...(reason ? { reason } : {}),
   });
   const again = "Run smithable verify --kept.";
-  const file = readRules(dir, revision, where);
+  let file = readRules(dir, revision, where);
+  // Its process may have ended the run, and itself, since the file was read.
+  if (file && !file.ended && !goesOn(file)) file = readRules(dir, revision, where);
   // A rule holds for the engine it ran on.
   if (file?.engine === VERSION)
-    return file.ended ||
-      (Date.now() - file.started < 2 * RULES_MOST && (file.by === undefined || alive(file.by)))
+    return file.ended || goesOn(file)
       ? file.check
       : check("inconclusive", "The check was cut off before it ended.", again);
   const had = noted
