@@ -322,7 +322,8 @@ function noOverlap(
   const taken: ({ n: unknown; from: number; until: number } | undefined)[] = [];
   (samples[model.name] ?? []).forEach((row, i) => {
     const n = row[resource.name];
-    // A wall time, compared as one: read as UTC, so no machine's own clock change comes between two.
+    // A wall time (values.ts wrote it with a T), compared as one: read as UTC, so no machine's own
+    // clock change comes between two.
     const from = Date.parse(`${row[o.starts] ?? ""}Z`);
     const minutes = minutesOf(row);
     if (typeof n !== "number" || Number.isNaN(from) || typeof minutes !== "number" || !holds(row))

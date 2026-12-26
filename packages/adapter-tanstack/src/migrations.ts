@@ -633,7 +633,7 @@ export function dropTakenTablesSql(
   const kept = (JSON.parse(snapshot) as Snapshot).tables;
   const gone = Object.keys((JSON.parse(snapshotJson) as Snapshot).tables)
     .filter((t) => !kept[t])
-    .sort((a, b) => b.length - a.length || (a < b ? -1 : 1));
+    .sort((a, b) => b.length - a.length || a.localeCompare(b));
   return { sql: gone.map((t) => `DROP TABLE \`${t}\`;`), snapshot };
 }
 
