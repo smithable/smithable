@@ -338,7 +338,7 @@ export type Proposal = {
       unsettled?: true;
       note?: string;
     }
-  | { kind: "failed"; message: string }
+  | { kind: "failed"; message: string; plain?: string }
   /** Free building paused on the hosted service (B's T745): why, until when, where to invite. */
   | {
       kind: "paused";
@@ -349,6 +349,8 @@ export type Proposal = {
 export interface Result {
   ok: boolean;
   output: string;
+  /** Why it was refused, in core's plain words when it has them. */
+  plain?: string;
   runtime?: { commit: string; revision: string };
   retry?: boolean;
   /** Structured validation refusals, including a plain sentence and editor target when known. */

@@ -10,12 +10,12 @@ import {
   humanize,
   kebab,
   type ModelIR,
-  notSendable,
   type OutgoingIR,
   pageModel,
   placeholdersOf,
   type RecipientIR,
   type SpecIR,
+  sendable,
   sha256Hex,
   titleField,
   USER_MODEL,
@@ -70,10 +70,6 @@ export function keepsContact(ir: SpecIR): boolean {
     return contact?.to !== undefined && contact.keep !== undefined;
   });
 }
-
-/** The fields a mail may list and a call may carry: what core lets leave the app, not worked out. */
-export const sendable = (model: ModelIR): FieldIR[] =>
-  model.fields.filter((f) => !f.formula && !notSendable(f));
 
 /** An entry on a record's happening, not a custom one. */
 type RecordOutgoing = OutgoingIR & { when: Exclude<OutgoingIR["when"], { custom: string }> };

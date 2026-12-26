@@ -2,12 +2,13 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { STACK_PROFILE } from "@smithable/adapter-tanstack";
-import { migrateSpec, writeActionGrants, writeNamedBy, writeUniqueScopes } from "@smithable/core";
+import { migrateSpec } from "@smithable/core";
 import { LEFT_NAMES, leftBehind, namesRecord } from "./carried-names.js";
 import { migrationConsequences, migrationKind, type SchemaSnapshot } from "./fixes.js";
 import { generate, projectProfile } from "./generate.js";
 import { ensureRepository, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
+import { rulesSaid, ruleTexts, writeRules } from "./older-rules.js";
 import { projectCommand } from "./project-command.js";
 import { type ProjectWrites, withProjectWrites } from "./project-writes.js";
 import { childOptions } from "./secrets.js";
@@ -45,26 +46,15 @@ async function upgradeFiles(dir: string, io: Io, writes: ProjectWrites): Promise
     return 1;
   }
   if (migrated.applied.length) writes.change([{ path: specPath, data: migrated.text }]);
-  // Where each unique value is unique, written out once (docs/design/uniqueness.md), so a later
-  // change of roles never moves an index.
+  // What the app has from a rule, said outright (docs/design/inference.md, uniqueness.md, actions.md):
+  // a later change of roles never moves an index, and an app from before the rules of titles and
+  // grants changed keeps the ones it had.
   const loaded = loadSpec(dir, io);
-  // A title the old rule read from a field's name (docs/design/inference.md): said outright.
-  const titles = loaded.ir
-    ? writeNamedBy(readFileSync(specPath, "utf8"), loaded.ir)
-    : { text: "", written: [] as string[] };
-  if (titles.written.length) writes.change([{ path: specPath, data: titles.text }]);
-  const scopes =
-    loaded.ir && loaded.auth
-      ? writeUniqueScopes(readFileSync(specPath, "utf8"), loaded.ir, loaded.auth)
-      : { text: "", written: [] as string[] };
-  if (scopes.written.length) writes.change([{ path: specPath, data: scopes.text }]);
-  // A role's `actions: all` where it would now widen (docs/design/actions.md): the list instead.
-  const authPath = join(dir, "smithable.auth.yml");
-  const grants =
-    loaded.ir && loaded.auth && existsSync(authPath)
-      ? writeActionGrants(readFileSync(authPath, "utf8"), loaded.ir, loaded.auth)
-      : { text: "", written: [] as string[] };
-  if (grants.written.length) writes.change([{ path: authPath, data: grants.text }]);
+  const texts = ruleTexts(dir);
+  const rules = writeRules(dir, texts, loaded);
+  if (rules.spec !== texts.spec) writes.change([{ path: specPath, data: rules.spec }]);
+  if (rules.auth !== undefined && rules.auth !== texts.auth)
+    writes.change([{ path: join(dir, "smithable.auth.yml"), data: rules.auth }]);
   // The migrations the upgrade writes, for what they do to the build before it (fixes.ts).
   const drizzle = join(dir, "drizzle");
   const sqlFiles = () =>
@@ -106,6 +96,10 @@ async function upgradeFiles(dir: string, io: Io, writes: ProjectWrites): Promise
       return 1;
     }
   }
+  if (rules.unsure.length)
+    io.out(
+      `Not changed, since the app does not tell whether it is from before 21 October 2026, when these had another meaning: ${rules.unsure.join("; ")}. If its titles or a role's rights are not as they were, write that in smithable.yml or smithable.auth.yml.\n`,
+    );
   if (!writes.changed) {
     io.out(`Already up to date (stack profile ${STACK_PROFILE.id}).\n`);
     return 0;
@@ -119,14 +113,14 @@ async function upgradeFiles(dir: string, io: Io, writes: ProjectWrites): Promise
   // What a destructive one loses, from drizzle-kit's snapshots before and after it (A 246).
   const consequences = migration === "destructive" ? schemaLosses(drizzle, before) : undefined;
   const commit = writes.commit(
-    `smithable: Upgrade to stack profile ${STACK_PROFILE.id}\n\nSmithable-Upgrade: ${JSON.stringify({ from, to: STACK_PROFILE.id, smithable: VERSION, spec: migrated.applied, titles: titles.written, unique: scopes.written, grants: grants.written, migration, ...namesRecord({ names, unsure }), ...(consequences ? { consequences } : {}) })}\n`,
+    `smithable: Upgrade to stack profile ${STACK_PROFILE.id}\n\nSmithable-Upgrade: ${JSON.stringify({ from, to: STACK_PROFILE.id, smithable: VERSION, spec: migrated.applied, titles: rules.titles, unique: rules.scopes, grants: rules.grants, migration, ...namesRecord({ names, unsure }), ...(consequences ? { consequences } : {}) })}\n`,
   );
   if (!commit.ok) {
     io.err(`Could not checkpoint the upgrade: ${commit.out}\n`);
     return 1;
   }
   io.out(
-    `Upgraded from stack profile ${from} to ${STACK_PROFILE.id}; the type check and tests pass. Undo with: smithable undo\n${
+    `Upgraded from stack profile ${from} to ${STACK_PROFILE.id}; the type check and tests pass. Undo with: smithable undo\n${rulesSaid(rules)}${
       names.length
         ? `Renamed earlier: ${names.join(", ")}. What the app keeps beside those records came along.\n`
         : ""

@@ -22,16 +22,12 @@ const error: Diagnostic = {
   column: 18,
 };
 
-test("a diagnostic with no plain wording still says a reason known to Studio", () => {
-  const markup = notice([
-    {
-      ...error,
-      message:
-        "A contact form's model cannot link to other records (Enquiry has job): visitors would have to choose among them.",
-    },
-  ]);
-  expect(markup).toContain("The contact form cannot use");
+test("a diagnostic's plain words are said, with no place to open", () => {
+  const plain = { message: "The contact form cannot use “Enquiry”.", path: [] };
+  const markup = notice([{ ...error, plain }]);
+  expect(markup).toContain(plain.message);
   expect(markup).not.toContain("needs attention");
+  expect(markup).not.toContain("Open setting");
 });
 
 test("a refused removal says why, once, and that nothing was changed", () => {
@@ -71,5 +67,5 @@ test("the hint of a warning or a note is never in the reason, an error's is", ()
       },
     ].map(formatDiagnostic),
   ].join("\n");
-  expect(plainRefusal(output)).toBe("The error.\nThe error's hint.");
+  expect(plainRefusal({ output })).toBe("The error.\nThe error's hint.");
 });

@@ -229,7 +229,8 @@ export function StudioOverlay({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const close = useRef<HTMLButtonElement>(null);
-  const movement = useOverlayPosition(name, dialog, !narrow);
+  // Before its position: that is measured in the same step, and a dialog not yet shown has no size,
+  // which would draw a window that was moved in the corner first.
   useLayoutEffect(() => {
     const previous = document.activeElement;
     if (modal) dialog.current?.showModal();
@@ -242,6 +243,7 @@ export function StudioOverlay({
         });
     };
   }, [modal]);
+  const movement = useOverlayPosition(name, dialog, !narrow);
   return (
     <dialog
       ref={dialog}

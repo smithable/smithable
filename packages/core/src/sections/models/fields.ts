@@ -1,5 +1,6 @@
 // A model's fields (../models.ts): a field read from its shorthand or its long form, with its
 // bounds, its default and its rules on the record.
+
 import { isMap, isScalar, type ParsedNode } from "yaml";
 import { readCondition } from "../../condition.js";
 import {
@@ -21,6 +22,7 @@ import {
   type SpecIR,
 } from "../../ir.js";
 import { capitalize } from "../../naming.js";
+import { called, plainly } from "../../plain.js";
 import {
   type FieldShorthand,
   needsType,
@@ -172,6 +174,10 @@ function readLongField(
         entry.keyNode,
         "invalid-field",
         `${capitalize(where)}: "${bound}" only applies to numbers (int, decimal, money) and texts (string, text: a length).`,
+        undefined,
+        plainly(
+          `Only a number or a text can have a ${bound === "min" ? "least" : "greatest"} value or length. Take it away from ${called(name)} first.`,
+        ),
       );
       continue;
     }
@@ -430,6 +436,7 @@ function buildField(
       converted.code,
       `${capitalize(where)}: ${converted.message}`,
       computedHint(where, shorthand.type, raw) ?? converted.hint,
+      converted.plain ? plainly(converted.plain) : undefined,
     );
   }
   field.default = converted.ok ? converted.value : String(raw);
