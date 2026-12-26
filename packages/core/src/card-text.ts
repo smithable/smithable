@@ -33,7 +33,7 @@ export function writeCardTexts(
     const model = ir.models.find((m) => m.name === pattern.model);
     const named = model && cardTextByName(model);
     if (!named || named === cardText(model, undefined).field) continue;
-    editor.set(["pages", page.id, "table", "text"], named.name);
+    editor.put(["pages", page.id, "table", "text"], named.name);
     written.push(`${page.id}: text ${named.name}`);
   }
   return { text: written.length ? editor.text : text, written };

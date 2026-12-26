@@ -176,6 +176,10 @@
                 ],
                 "description": "On a wide screen: a table, or cards (a phone shows cards anyway)."
               },
+              "text": {
+                "type": "string",
+                "description": "The long text each card says under its title, or none. Unsaid, the model's first required long text. For a table too: a phone shows it as cards."
+              },
               "cover": {
                 "type": "string",
                 "description": "The picture field on top of each card. Unsaid, the model's first picture field. Cards only."
