@@ -183,6 +183,11 @@ test("an owner's line: saved, the records, then what is wrong or not tested", ()
   expect(line(broken)).toBe(
     "Saved. Your records were kept. The app's code does not fit together after the change.",
   );
+  // A rule that no longer holds hides no other failure.
+  setCheck(broken, "kept", "failed", "A member could cancel late.");
+  expect(line(broken)).toBe(
+    "Saved. Your records were kept. The app's code does not fit together after the change. Rules you keep failed: A member could cancel late.",
+  );
   const refused = unverified("base", { where: "studio", engine: "0.0.0" }, "change");
   setCheck(refused, "spec", "failed", "The spec has errors.");
   expect(line(refused)).toBe(

@@ -114,15 +114,13 @@ function ownerLine(v: Verification): string {
   else if (data?.state === "failed" || data?.state === "inconclusive")
     parts.push(ownerProblem(data));
   else if (applied) parts.push("Your records were not checked.");
-  const bad = v.checks.find(
-    (c) => c.id !== "data" && (c.state === "failed" || c.state === "inconclusive"),
-  );
-  if (bad && bad.id !== "kept") parts.push(ownerProblem(bad));
+  const wrong = v.checks.filter((c) => c.state === "failed" || c.state === "inconclusive");
+  const bad = wrong.find((c) => c.id !== "data" && c.id !== "kept");
+  if (bad) parts.push(ownerProblem(bad));
   // The rules are the owner's own, so they are said alike in both modes.
   const kept = check("kept");
   if (applied && kept && kept.state !== "not-configured") parts.push(sentence(keptSays(kept)));
-  if (!bad && data?.state !== "failed" && data?.state !== "inconclusive")
-    parts.push(...ownerNotTested(v));
+  if (!wrong.length) parts.push(...ownerNotTested(v));
   return parts.join(" ");
 }
 
