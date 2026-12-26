@@ -1,4 +1,4 @@
-import type { FieldIR, FieldValue, ModelIR } from "@smithable/core";
+import type { ContentIR, FieldIR, FieldValue, Language, ModelIR } from "@smithable/core";
 import { kebab, words } from "@smithable/core";
 
 /** Sample value as stored: money in cents, datetimes as ISO strings. */
@@ -26,27 +26,54 @@ const PEOPLE = [
   "Maja Korhonen",
   "William Berg",
 ];
-const SENTENCES = [
-  "Prefers email over phone calls.",
-  "Follow up after the summer break.",
-  "Long-standing relationship, very reliable.",
-  "Interested in the premium offering.",
-  "Asked for a quote in the spring.",
-  "Recommended to us by a partner.",
-  "Needs invoices in English.",
-  "Visited our office in August.",
-];
+/** The sentences of generated samples, in each language an app can be in. */
+const TEXTS: Record<
+  Language,
+  { sentences: string[]; about: (what: string) => string; points: string[] }
+> = {
+  en: {
+    sentences: [
+      "Prefers email over phone calls.",
+      "Follow up after the summer break.",
+      "Long-standing relationship, very reliable.",
+      "Interested in the premium offering.",
+      "Asked for a quote in the spring.",
+      "Recommended to us by a partner.",
+      "Needs invoices in English.",
+      "Visited our office in August.",
+    ],
+    about: (what) => `A short description of ${what}.`,
+    points: ["What it is", "Who it is for"],
+  },
+  sv: {
+    sentences: [
+      "Vill hellre ha e-post än telefonsamtal.",
+      "Följ upp efter sommaruppehållet.",
+      "Långvarig kontakt, mycket pålitlig.",
+      "Intresserad av det större utbudet.",
+      "Bad om en offert i våras.",
+      "Rekommenderad av en samarbetspartner.",
+      "Vill ha fakturor på engelska.",
+      "Besökte kontoret i augusti.",
+    ],
+    about: (what) => `En kort beskrivning av ${what}.`,
+    points: ["Vad det är", "Vem det är för"],
+  },
+};
 const AMOUNTS = [120, 480, 1250, 2300, 75, 960, 3400, 640];
 
 const PERSON_MODELS =
   /instructor|teacher|person|user|member|employee|contact|staff|student|author|coach/i;
 const COMPANY_MODELS = /customer|client|company|supplier|vendor|partner|organi[sz]ation|account/i;
 
-/** Deterministic, plausible sample rows for a model: identical on every run. */
-export function sampleRows(model: ModelIR): Record<string, SampleValue>[] {
+/**
+ * Deterministic, plausible sample rows for a model: identical on every run. Their words are the
+ * app's: its labels, and sentences in its language.
+ */
+export function sampleRows(model: ModelIR, content?: ContentIR): Record<string, SampleValue>[] {
   return Array.from({ length: SAMPLE_COUNT }, (_, i) => {
     const row: Record<string, SampleValue> = {};
-    for (const field of model.fields) row[field.name] = sampleValue(model, field, i, row);
+    for (const field of model.fields) row[field.name] = sampleValue(model, field, i, row, content);
     return row;
   });
 }
@@ -56,8 +83,12 @@ function sampleValue(
   field: FieldIR,
   i: number,
   row: Record<string, SampleValue>,
+  content: ContentIR | undefined,
 ): SampleValue {
   const name = field.name.toLowerCase();
+  const texts = TEXTS[content?.language ?? "en"];
+  const own = content?.models[model.name];
+  const numbered = `${own?.label ?? words(model.name).join(" ")} ${i + 1}`;
   if (field.type.kind === "choice") return field.type.values[i % field.type.values.length] ?? null;
   // A reference points at one of the related model's sample records; ids start at 1.
   if (field.type.kind === "relation") {
@@ -67,18 +98,18 @@ function sampleValue(
   switch (field.type.name) {
     case "string":
       if (/number|code|reference|sku/.test(name)) return `${prefix(model, field)}-${1001 + i}`;
-      if (/name|title/.test(name)) return titleFor(model, i);
-      return `${words(field.name).join(" ")} ${i + 1}`;
+      if (/name|title/.test(name)) return titleFor(model, i, own?.label);
+      return `${own?.fields[field.name]?.label ?? words(field.name).join(" ")} ${i + 1}`;
     case "text": {
       // The notes suit people and companies; elsewhere a plain placeholder.
       if (PERSON_MODELS.test(model.name) || COMPANY_MODELS.test(model.name))
-        return SENTENCES[i % SENTENCES.length] ?? null;
+        return texts.sentences[i % texts.sentences.length] ?? null;
       const title = Object.values(row).find((v) => typeof v === "string");
-      return `A short description of ${title ?? `${words(model.name).join(" ")} ${i + 1}`}.`;
+      return texts.about(title ?? numbered);
     }
     case "markdown": {
       const title = Object.values(row).find((v) => typeof v === "string");
-      return `A short description of **${title ?? `${words(model.name).join(" ")} ${i + 1}`}**.\n\n- What it is\n- Who it is for`;
+      return `${texts.about(`**${title ?? numbered}**`)}\n\n${texts.points.map((p) => `- ${p}`).join("\n")}`;
     }
     case "email": {
       const title = Object.values(row).find((v) => typeof v === "string" && v.includes(" "));
@@ -128,7 +159,7 @@ function sampleValue(
   }
 }
 
-function titleFor(model: ModelIR, i: number): string {
+function titleFor(model: ModelIR, i: number, label: string | undefined): string {
   if (PERSON_MODELS.test(model.name)) return PEOPLE[i % PEOPLE.length] ?? "";
   if (COMPANY_MODELS.test(model.name)) return COMPANIES[i % COMPANIES.length] ?? "";
   // Examples in the description, as in "A kind of class, such as Vinyasa or Yin."
@@ -142,8 +173,8 @@ function titleFor(model: ModelIR, i: number): string {
     const round = Math.floor(i / examples.length);
     return round === 0 ? example : `${example} ${round + 1}`;
   }
-  const label = words(model.name).join(" ");
-  return `${label.charAt(0).toUpperCase()}${label.slice(1)} ${i + 1}`;
+  const what = label ?? words(model.name).join(" ");
+  return `${what.charAt(0).toUpperCase()}${what.slice(1)} ${i + 1}`;
 }
 
 function prefix(model: ModelIR, field: FieldIR): string {

@@ -1,0 +1,42 @@
+import { type SpecIR, validateContent, validateSpec } from "@smithable/core";
+import { expect, test } from "vitest";
+import { sampleRows } from "./sample-data.js";
+
+// An app with no samples of its own gets records in its own words (T5708).
+const ir = validateSpec({
+  path: "smithable.yml",
+  text: `smithable: 0.1
+app: { name: Verkstan }
+models:
+  Kund:
+    fields: { namn: string!, anteckning: text }
+  Jobb:
+    fields: { jobbtitle: string!, plats: string, detaljer: text, beskrivning: markdown }
+pages:
+  start: { crud: Kund }
+  jobb: { crud: Jobb }
+`,
+}).ir as SpecIR;
+const content = validateContent(
+  {
+    path: "smithable.content.yml",
+    text: `smithableContent: 0.1
+language: sv
+models:
+  Jobb: { label: Uppdrag, fields: { plats: { label: Adress } } }
+`,
+  },
+  ir,
+).content;
+
+test("sample records speak the app's language and use its labels", () => {
+  const [, job] = ir.models.map((model) => sampleRows(model, content)[0]);
+  expect(job).toEqual({
+    jobbtitle: "Uppdrag 1",
+    plats: "Adress 1",
+    detaljer: "En kort beskrivning av Uppdrag 1.",
+    beskrivning: "En kort beskrivning av **Uppdrag 1**.\n\n- Vad det är\n- Vem det är för",
+  });
+  const said = JSON.stringify(ir.models.map((model) => sampleRows(model, content)));
+  expect(said).not.toMatch(/short description|What it is|Prefers|Follow up|Jobb \d/);
+});
