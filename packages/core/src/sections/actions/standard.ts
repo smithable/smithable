@@ -258,7 +258,8 @@ function requiredBy(
  */
 function copyGap(model: ModelIR, values: ActionValueIR[] | undefined): string | undefined {
   for (const f of model.fields) {
-    if (!f.required || f.formula) continue;
+    // A number counting up is the copy's own already.
+    if (!f.required || f.formula || f.sequence) continue;
     const kind = uploadKind(f);
     if (kind)
       return `${model.name}.${f.name} is a required ${kind}, which a copy starts without: ${model.name} cannot be copied by an action yet.`;

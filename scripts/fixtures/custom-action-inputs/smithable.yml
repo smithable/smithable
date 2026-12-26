@@ -5,101 +5,50 @@ models:
     fields: { name: string! }
   Invoice:
     fields: { total: money, status: draft | sent, issuedOn: date }
+  # Shapes no example has, one model each, so the types of what they generate are checked here (T5494).
+  Report: { ownedBy: email, fields: { title: string!, email: email! } }
+  Job: { fields: { title: string!, dueOn: date! } }
+  Order:
+    fields: { title: string!, customer: Contact!, status: open | sent, lines: 'Line[]' }
+  Line: { fields: { order: Order!, text: string! } }
+  Contact:
+    fields: { name: string!, email: email!, number: { type: int!, sequence: true } }
   Parcel:
+    namedBy: [number, contact]
+    fields: { number: int!, contact: Contact!, note: string }
+  Delivery: { fields: { parcel: Parcel!, startsAt: datetime!, endsAt: datetime! } }
+  Notice:
     trash: true
-    fields: { name: string!, state: packed | sent, weight: int, sentOn: date, customer: Customer, notes: text, marks: "Mark[]" }
-  Mark:
-    trash: true
-    fields: { parcel: Parcel!, word: string! }
+    fields: { title: string!, email: email!, status: draft | sent }
 actions:
+  sendOrder: { on: Order, when: { status: open }, set: { status: sent }, confirm: true }
+  mergeContacts: { merge: Contact }
+  sendNotice: { on: Notice, when: { status: draft }, set: { status: sent } }
   importRows:
     custom: true
     input: { customer: 'Customer!', label: 'string!', notes: text }
     intent: Parse the supplied rows for a customer.
-  # Every word an action may be called: none is the name of something else in the code (T5710,
-  # packages/cli/src/action-names.test.ts reads them here too).
-  sort: { on: Parcel, set: { state: sent, sentOn: }, confirm: true }
-  sortMany: { on: Parcel, set: { state: packed } }
-  once: { on: Parcel, copy: { state: packed }, with: [marks] }
-  onceRecord: { on: Parcel, set: { state: sent }, add: { Mark: { word: } } }
-  merge: { merge: Parcel, fields: { weight: add } }
-  into: { merge: Parcel, into: new, fields: { weight: add } }
-  split: { split: Parcel, move: marks }
-  chosen: { custom: true, input: { parcels: "Parcel[]", word: string! }, intent: Mark the chosen parcels. }
-  timer: { custom: true, intent: Count the parcels. }
-  text: { on: Parcel, set: { state: sent } }
-  contains: { on: Parcel, set: { state: sent } }
-  inRange: { on: Parcel, set: { state: sent } }
-  orderOf: { on: Parcel, set: { state: sent } }
-  did: { on: Parcel, set: { state: sent } }
-  fieldTexts: { on: Parcel, set: { state: sent } }
-  detailTexts: { on: Parcel, set: { state: sent } }
-  inArray: { on: Parcel, set: { state: sent } }
-  trashed: { on: Parcel, set: { state: sent } }
-  q: { on: Parcel, set: { state: sent } }
-  desc: { on: Parcel, set: { state: sent } }
-  asc: { on: Parcel, set: { state: sent } }
-  check: { on: Parcel, set: { state: sent } }
-  choices: { on: Parcel, set: { state: sent } }
-  ids: { on: Parcel, set: { state: sent } }
-  or: { on: Parcel, set: { state: sent } }
-  found: { on: Parcel, set: { state: sent } }
-  where: { on: Parcel, set: { state: sent } }
-  options: { on: Parcel, set: { state: sent } }
-  order: { on: Parcel, set: { state: sent } }
-  people: { on: Parcel, set: { state: sent } }
-  beside: { on: Parcel, set: { state: sent } }
-  canAdd: { on: Parcel, set: { state: sent } }
-  other: { on: Parcel, set: { state: sent } }
-  threads: { on: Parcel, set: { state: sent } }
-  data: { on: Parcel, set: { state: sent } }
-  run: { on: Parcel, set: { state: sent } }
-  formatValue: { on: Parcel, set: { state: sent } }
-  isNull: { on: Parcel, set: { state: sent } }
-  search: { on: Parcel, set: { state: sent } }
-  undo: { on: Parcel, set: { state: sent } }
-  z: { on: Parcel, set: { state: sent } }
-  w: { on: Parcel, set: { state: sent } }
-  writer: { on: Parcel, set: { state: sent } }
-  page: { on: Parcel, set: { state: sent } }
-  createServerFn: { on: Parcel, set: { state: sent } }
-  currentViewer: { on: Parcel, set: { state: sent } }
-  row: { on: Parcel, set: { state: sent } }
-  rows: { on: Parcel, set: { state: sent } }
-  count: { on: Parcel, set: { state: sent } }
-  download: { on: Parcel, set: { state: sent } }
-  router: { on: Parcel, set: { state: sent } }
-  user: { on: Parcel, set: { state: sent } }
-  values: { on: Parcel, set: { state: sent } }
-  viewer: { on: Parcel, set: { state: sent } }
-  app: { on: Parcel, set: { state: sent } }
-  selected: { on: Parcel, set: { state: sent } }
-  setSelected: { on: Parcel, set: { state: sent } }
-  deleteParcel: { on: Parcel, set: { state: sent } }
-  listParcels: { on: Parcel, set: { state: sent } }
-  parcelData: { on: Parcel, set: { state: sent } }
-  parcelUi: { on: Parcel, set: { state: sent } }
-  allows: { on: Parcel, set: { state: sent } }
-  navigate: { on: Parcel, set: { state: sent } }
-  db: { on: Parcel, set: { state: sent } }
-  eq: { on: Parcel, set: { state: sent } }
-  schema: { on: Parcel, set: { state: sent } }
-  many: { on: Parcel, set: { state: sent } }
-  action: { on: Parcel, set: { state: sent } }
+outgoing:
+  orderSent: { when: sendOrder, to: mail, recipient: customer.email, show: none }
+  noticeSent: { when: sendNotice, to: mail, recipient: email, show: none }
 pages:
   customers: { crud: Customer, actions: [importRows] }
   invoices: { crud: Invoice }
-  parcels:
-    crud: Parcel
-    search: [name, notes]
-    filters: [state, customer, sentOn]
-    sortable: [name, sentOn]
-    actions: [sort, sortMany, once, onceRecord, merge, into, split, chosen, timer, text, contains, inRange, orderOf, did, fieldTexts, detailTexts, inArray, trashed, q, desc, asc, check, choices, ids, or, found, where, options, order, people, beside, canAdd, other, threads, data, run, formatValue, isNull, search, undo, z, w, writer, page, createServerFn, currentViewer, row, rows, count, download, router, user, values, viewer, app, selected, setSelected, deleteParcel, listParcels, parcelData, parcelUi, allows, navigate, db, eq, schema, many, action]
   # Average charts, by a date and by a choice: no example has one, so their types are checked here.
   overview:
     dashboard:
       monthly: { average: Invoice.total, by: issuedOn }
       perStatus: { average: Invoice.total, by: status }
-timers:
-  nightly: { every: day, at: "03:00", run: timer }
-  late: { on: Parcel, at: 2 days after sentOn, run: many }
+  reports: { crud: Report }
+  jobs: { crud: Job }
+  due: { dashboard: { due: { list: Job, when: dueOn, within: 2 weeks } } }
+  orders:
+    crud: Order
+    actions: [sendOrder]
+    document: { show: [title], lines: { list: lines, show: [text] } }
+  lines: { crud: Line }
+  contacts: { crud: Contact, actions: [mergeContacts] }
+  parcels: { crud: Parcel }
+  # Its records have no page of their own, and are named by one with a name of parts.
+  calendar: { calendar: { model: Delivery, starts: startsAt, ends: endsAt, title: parcel } }
+  notices: { crud: Notice, actions: [sendNotice] }

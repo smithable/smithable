@@ -438,7 +438,6 @@ export function detailRoute(
   const rowOptions: string[] = [];
   // A thread the page leads with (record.first, A 215): drawn before the form, not after it.
   const leading = new Set<number>();
-  let gated = false;
   const sections = lists(model).map((field, i) => {
     const target = modelNamed(ir, field.type.model);
     const tn = names(target, t);
@@ -468,7 +467,6 @@ export function detailRoute(
       addPage && auth && hasSignIn(auth)
         ? ` && allows(pageAccess[${JSON.stringify(addPage.id)}], viewer)`
         : "";
-    if (opens) gated = true;
     // Whoever may not open it, a visitor above all, goes to the public order page that adds the
     // same record from this one (order: { from: this model, into: the related one }), if any.
     const order = opens
@@ -670,6 +668,8 @@ export function detailRoute(
   const keys = history && auth ? hasKeys(ir, auth) : false;
   // A page visitors open: what is empty and when it changed are not theirs to read.
   const visitors = Boolean(auth && hasSignIn(auth) && auth.public.pages.includes(page.id));
+  // An "Add" link stands only where the list has one: rows edited in place do not (T5494).
+  const gated = sections.some((s) => s.includes("allows(pageAccess["));
   const viewer =
     visitors ||
     contact ||

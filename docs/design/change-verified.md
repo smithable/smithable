@@ -162,11 +162,12 @@ host adds counts and outside. A destructive change still asks once, now with thi
 
 ### 4.1 A plan is tied to its base
 
-A proposal (Studio's preview, `smithable ask`, the wizard's batch) carries `base` and a hash of
-its operation list. When either moves (another change landed, the person edited a step), the
-consequences are made again and the preview says "The app changed since this plan was made;
-this is what it will do now." Apply sends both; the host refuses when the project moved, as
-theme Apply does, and the person confirms the refreshed plan with one click. The counts are
+A proposal (Studio's preview, `smithable ask`, the wizard's batch) is kept by the host and
+applied by its id, never sent back by the page. When another change has landed since, the host
+refuses the Apply, as theme Apply does, the consequences are made again and the preview says "The
+app changed since this plan was made; this is what it will do now." The person confirms the
+refreshed plan with one click. A change from a form that loses something is agreed to by a digest
+of what was shown. The counts are
 made again at Apply in any case (records change without a commit); when a destructive count
 grew, the confirmation is asked again. This is A 232.
 

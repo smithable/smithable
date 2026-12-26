@@ -513,6 +513,7 @@ export {
 } from "./theme-style.js";
 export { type ThreadBindings, threadBindings } from "./thread.js";
 export { type GroupEdge, looseReferrers, type Referrer, trashGroup } from "./trash-group.js";
+export { signInsGoneText } from "./undo-words.js";
 export { writeUniqueScopes } from "./unique-scopes.js";
 export type {
   Band,
@@ -597,10 +598,6 @@ export {
   deepen,
   newVisitorWarnings,
   noKeptRule,
-  operationsHash,
-  type PlanBase,
-  planBase,
-  planMoved,
   setCheck,
   testsCheck,
   unverified,

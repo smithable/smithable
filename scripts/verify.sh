@@ -114,7 +114,7 @@ changed_checks() {
 # The changed files are named to Biome, from the merge base to the working copy with its new files: the marker is for
 # that tree, and Biome's own --changed reads the commits only, so work not yet committed went unread (T3226).
 lint() {
-  local rest base list changed name status=0
+  local rest base list changed outside name status=0
   rest=$(node -p 'const l = require("./package.json").scripts.lint; l.startsWith("biome check . && ") ? l.slice(17) : ""' 2>/dev/null) || rest=
   base=$(git merge-base origin/main HEAD 2>/dev/null) || base=
   list=$(mktemp) || return 1
@@ -128,12 +128,16 @@ lint() {
   fi
   # T5033: three tests of the scripts and hooks took an hour of a loaded machine, merge-green's alone longer
   # than all the rest of lint. A change that touches nothing they drive leaves them to CI. Deleted files count.
+  # T5676: Studio's walks with their studio-*-checks.mjs and the fixtures are none of theirs; any other script, a
+  # new one too, runs them.
+  outside='^scripts/(fixtures/.*|test-studio(-look)?\.mjs|test-public-look\.mjs|studio-[a-z-]+-checks\.mjs)$'
   if changed=$(changed_files) &&
-    ! grep -qE '^(scripts|\.github|\.githooks)/|^(package\.json|pnpm-lock\.yaml|packages/core/src/schema\.test\.ts)$' <<<"$changed"; then
+    ! grep -vE "$outside" <<<"$changed" |
+      grep -E '^(scripts|\.github|\.githooks)/|^(package\.json|pnpm-lock\.yaml|packages/core/src/schema\.test\.ts)$' >/dev/null; then
     for name in merge-green pre-push verify; do
       rest=${rest/" scripts/$name.test.mjs"/}
     done
-    echo "verify: the change touches no script, hook or workflow: the tests of merge-green, the push hook and verify are left to CI."
+    echo "verify: the change touches nothing that the tests of merge-green, the push hook and verify drive: they are left to CI."
   fi
   # Let xargs size each call to the system's argument limit. The prefix also keeps a
   # filename beginning with a dash from becoming an option.

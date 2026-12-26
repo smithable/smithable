@@ -11,8 +11,9 @@ import { ensureRepository, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
 import { projectCommand } from "./project-command.js";
 import { withProjectWrites } from "./project-writes.js";
+import { type UpdateFirst, updateFirst } from "./runtime-preflight.js";
 import { treeText } from "./secrets.js";
-import { loadSpec } from "./validate.js";
+import { askSpec } from "./validate.js";
 
 /**
  * `smithable customize page:<page>`: gives a page its own component in src/custom/pages/,
@@ -24,8 +25,9 @@ export function customize(
   io: Io,
   target: string | undefined,
   via = "cli",
+  update?: UpdateFirst,
 ): Promise<number> {
-  return projectCommand(dir, io, (root) => customizeLocked(root, io, target, via));
+  return projectCommand(dir, io, (root) => customizeLocked(root, io, target, via, update));
 }
 
 async function customizeLocked(
@@ -33,13 +35,14 @@ async function customizeLocked(
   io: Io,
   target: string | undefined,
   via: string,
+  update: UpdateFirst | undefined,
 ): Promise<number> {
   const pageId = /^page:([\w-]+)$/.exec(target ?? "")?.[1];
   if (!pageId) {
     io.err("customize needs a page, like: smithable customize page:customers\n");
     return 2;
   }
-  const { ir, auth, content, ux } = loadSpec(dir, io);
+  const { ir, auth, content, ux } = askSpec(dir, io);
   if (!ir || !auth) return 1;
   const page = ir.pages.find((p) => p.id === pageId);
   if (!page) {
@@ -89,6 +92,9 @@ async function customizeLocked(
   } else {
     source = customPageSource(ir, pageId, options);
   }
+  // The update refuses a hand edit, and this is the way out of that: the edited route waits for it.
+  if (!(await updateFirst(dir, io, { ...update, ...(edited ? { keep: [routePath] } : {}) })))
+    return 1;
   return withProjectWrites(dir, io, async (writes) => {
     writes.change([
       ...withoutGone(dir),

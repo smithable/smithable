@@ -56,6 +56,7 @@ export {
 export { marksExplained, payLinksExplained, pushEntries } from "./outgoing.js";
 export type { PrivacyFactKey } from "./pages/legal.js";
 export { dataKey, pageTitle, tableNames, titleField } from "./shared.js";
+export { SIGN_IN_ROWS, type SignInRows } from "./sign-in-rows.js";
 export {
   RELEASE_AGE_EXCEPTIONS,
   RELEASE_EXCLUSIONS,

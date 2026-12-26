@@ -24,6 +24,8 @@ export interface Outcome {
   needsConfirm?: boolean;
   /** What it did, or what it asks about, without the command to run next. */
   summary?: string;
+  /** An undo: how many who signed in to the preview since the change are signed out by it. */
+  signInsGone?: number;
   /** The change it made, by its id; none when there was nothing to change. */
   change?: string;
 }

@@ -27,6 +27,7 @@ import {
   ownerKey,
   ownerOf,
   SCHEMA_IMPORT,
+  sequenceDrizzle,
   sequenceEntries,
   shownTitleKey,
   type Texts,
@@ -178,7 +179,17 @@ ${load("back")}  try {
   return { original: split.from, stayed: split.moved.length - back.length };
 }
 `;
-  return `${HEADER}import { and, eq, inArray${child.trash ? ", isNull" : ""}${numbered ? ", max" : ""}${model.trash ? ", sql" : ""} } from "drizzle-orm";
+  const orm = [
+    ...new Set([
+      "and",
+      "eq",
+      "inArray",
+      ...(child.trash ? ["isNull"] : []),
+      ...sequenceDrizzle([model], auth),
+      ...(model.trash ? ["sql"] : []),
+    ]),
+  ].sort();
+  return `${HEADER}import { ${orm.join(", ")} } from "drizzle-orm";
 import { db } from "#/db";
 ${SCHEMA_IMPORT}
 import { AccessDenied, addressOf, addressOwner, allows, check, Conflict, personOf, type Viewer } from "#/kit/access";

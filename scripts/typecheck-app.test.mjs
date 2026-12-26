@@ -9,9 +9,13 @@ function runTypecheck(t, args) {
   const root = mkdtempSync(join(tmpdir(), "typecheck-app-test-"));
   t.after(() => rmSync(root, { force: true, recursive: true }));
   const scripts = join(root, "scripts");
-  const fixtures = ["custom-action-inputs", "custom-code", "recipes"].map((f) =>
-    join(scripts, "fixtures", f),
-  );
+  const fixtures = [
+    "custom-action-inputs",
+    "action-names",
+    "custom-code",
+    "recipes",
+    "access-rules",
+  ].map((f) => join(scripts, "fixtures", f));
   const cli = join(root, "packages", "cli", "dist");
   const bin = join(root, "bin");
   const calls = join(root, "calls");
@@ -65,12 +69,17 @@ test("the default app checks cover product and keep booking as the lockfile samp
     "typecheck invoicing",
     "generate custom-action-inputs",
     "typecheck custom-action-inputs",
+    "generate action-names",
+    "typecheck action-names",
     "generate custom-code",
     "typecheck custom-code",
     "test custom-code",
     "generate recipes",
     "typecheck recipes",
     "test recipes",
+    "generate access-rules",
+    "typecheck access-rules",
+    "test access-rules",
     "new product",
     "typecheck product",
   ]);

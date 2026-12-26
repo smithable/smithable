@@ -345,7 +345,8 @@ test("No code follows real preview navigation without losing edits or opening hi
     await addTimer.getByRole("button", { name: "Add timer", exact: true }).click();
     await page.waitForFunction(() => document.querySelector("[data-no-code] fieldset:disabled"));
     await navigateInApp("/orders");
-    await outside();
+    // Look is off while the save is held here, so this one does not wait for it as outside() does.
+    await page.getByRole("button", { name: "Look", exact: true }).focus();
     assert.equal(await context(), "customers", "following left a pending save");
     resume();
     await followed("orders");

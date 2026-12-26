@@ -1,6 +1,6 @@
 import { timerText } from "@smithable/core";
 import { exec, type Io } from "./io.js";
-import { loadSpec } from "./validate.js";
+import { askSpec } from "./validate.js";
 
 /**
  * `smithable timers`: the app's timers, each in its sentence (docs/design/timed-actions.md §5).
@@ -13,7 +13,7 @@ export function timers(dir: string, io: Io, args: string[], at?: string): number
     io.err(`timers takes run <name>, or nothing to list them, not "${args[0]}".\n`);
     return 2;
   }
-  const { ir } = loadSpec(dir, io);
+  const { ir } = askSpec(dir, io);
   if (!ir) return 1;
   if (args[0] === undefined) {
     if (!ir.timers.length) io.out("The app has no timers.\n");
@@ -44,7 +44,12 @@ const server = await createServer({
 });
 try {
   const timers = await server.ssrLoadModule("/src/generated/timers.server.ts");
-  await timers.runTimer(${JSON.stringify(timer.name)}, new Date(${JSON.stringify(when.toISOString())}));
+  // How many of its runs failed; an app generated before it was counted says nothing.
+  const failed = await timers.runTimer(${JSON.stringify(timer.name)}, new Date(${JSON.stringify(when.toISOString())}));
+  if (failed) {
+    console.error(${JSON.stringify(`The timer ${timer.name} failed: `)} + (failed === 1 ? "one run" : failed + " runs") + " did not go through, as said above.");
+    process.exitCode = 1;
+  }
 } finally {
   await server.close();
 }`;

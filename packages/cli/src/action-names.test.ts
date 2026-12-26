@@ -12,10 +12,7 @@ import { expect, test } from "vitest";
 // Whatever an action is called, it is never the name of something else in the file that uses it.
 // scripts/typecheck-app.sh type-checks the same app; here, that nothing brings a bare name in.
 const read = (file: string) =>
-  readFileSync(
-    new URL(`../../../scripts/fixtures/custom-action-inputs/${file}`, import.meta.url),
-    "utf8",
-  );
+  readFileSync(new URL(`../../../scripts/fixtures/action-names/${file}`, import.meta.url), "utf8");
 const spec = validateSpec({ path: "smithable.yml", text: read("smithable.yml") });
 const ir = spec.ir as SpecIR;
 
