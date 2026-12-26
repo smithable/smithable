@@ -373,6 +373,13 @@ test("a plugin whose files differ from one making to the next is refused by its 
       { path, content: "" },
     ]),
   ).toThrow(/^The ledger plugin does not write/);
+  // A date the plugin keeps from its first run is the real one, not one of the days compared.
+  let first = 0;
+  const year = made(() => {
+    first ||= new Date().getFullYear();
+    return `// ${first}\n`;
+  }).find((f) => f.path === path);
+  expect(year?.content).toContain(`// ${new Date().getFullYear()}\n`);
   // A plugin that returns nothing fails, and is not taken for one without files.
   expect(() => withFiles(() => undefined as never)).toThrow();
   // The clock is put back when the plugin fails on the other day.

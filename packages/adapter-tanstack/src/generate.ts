@@ -1433,6 +1433,8 @@ const SECTION_GENERATORS: SectionGenerator[] = [
         // Copied at once: a plugin may keep its file objects and change them the next time.
         const generate = plugin.generate.bind(plugin);
         const make = () => generate(value, ir).map(({ path, content }) => ({ path, content }));
+        // First, so that a date a plugin keeps from its first run is never one of the two below.
+        const files = make();
         const one = onDay(Date.UTC(2001, 1, 3, 4, 5, 6), make);
         const other = onDay(Date.UTC(2099, 10, 24, 15, 16, 17, 18), make);
         const at = Array.from({ length: Math.max(one.length, other.length) }).findIndex(
@@ -1442,7 +1444,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
           throw new Error(
             `The ${plugin.key} plugin does not write the same ${(one[at] ?? other[at])?.path} twice for the same spec, so the app would change by itself. Take out of its generate what comes from the date, a random value or an earlier run.`,
           );
-        return make().map((file) => {
+        return files.map((file) => {
           if (!file.path.startsWith(folder) || file.path.includes(".."))
             throw new Error(
               `The ${plugin.key} plugin may only write files in ${folder}, not ${file.path}.`,
