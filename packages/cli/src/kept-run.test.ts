@@ -1,6 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { hostname } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -26,6 +25,7 @@ import {
   environment,
   keep,
   keptNow,
+  processPlace,
   type RulesFile,
   readKept,
   readRules,
@@ -130,6 +130,10 @@ test("the release review reads the app as it is now, and for the hosted service 
   // Studio's own run has the word where there is one.
   await checkKept(dir, "studio", { run: ran(dir, { found: found("allowed", "allowed") }) });
   expect(keptNow(dir).state).toBe("failed");
+  // One that was cut off leaves it to the answer the named command gave.
+  const cut = readRules(dir, headOf(dir), "studio") as RulesFile;
+  writeRules(dir, headOf(dir), "studio", { ...cut, ended: false, started: 0 });
+  expect(keptNow(dir).state).toBe("passed");
   writeFileSync(
     join(dir, "smithable.yml"),
     `${readFileSync(join(dir, "smithable.yml"), "utf8")}\n`,
@@ -407,7 +411,7 @@ test("a check that waits says so only while the process it waits for is there", 
       join(dir, "data/.smithable/kept-turn.json"),
       JSON.stringify({
         newest: headOf(dir),
-        by: { pid: holder.pid, since: Date.now(), on: hostname() },
+        by: { pid: holder.pid, since: Date.now(), on: processPlace() },
       }),
     );
     await ask(commit(dir, "while another process checks"));

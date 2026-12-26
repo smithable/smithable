@@ -1,7 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, realpathSync, rmdirSync } from "node:fs";
-import { hostname } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { KEPT_CONFIG, KEPT_REACHED, KEPT_REPORT, keptRunFiles } from "@smithable/adapter-tanstack";
@@ -32,7 +31,15 @@ import {
 } from "./secrets.js";
 import { changeTree, copyCoderPackages, removeTree, writeTreeFile } from "./tree-files.js";
 import { loadSpec } from "./validate.js";
-import { alive, environment, RULES_MOST, readRules, type Where, writeRules } from "./verify.js";
+import {
+  alive,
+  environment,
+  processPlace,
+  RULES_MOST,
+  readRules,
+  type Where,
+  writeRules,
+} from "./verify.js";
 
 // The rules the owner asked to keep checked, run on a committed revision (docs/design/
 // keep-checking.md §4): in a disposable copy with an empty database, nothing going out, one test
@@ -134,7 +141,7 @@ function takeTurn(root: string, asked: Asked, engine: string): boolean {
   if (busy) say(asked, "Waits for the check of an earlier change.", false, busy);
   const now: Turn = busy
     ? { newest: revision, by: busy, next: asked }
-    : { newest: revision, by: { pid: process.pid, since: Date.now(), on: hostname() } };
+    : { newest: revision, by: { pid: process.pid, since: Date.now(), on: processPlace() } };
   writeTreeFile(join(root, TURN), JSON.stringify(now));
   return !busy;
 }
@@ -145,7 +152,9 @@ function nextTurn(root: string): Asked | undefined {
   // Another process took it over.
   if (turn?.by?.pid !== process.pid) return undefined;
   const { newest, next } = turn;
-  const now: Turn = next ? { newest, by: { pid: process.pid, since: Date.now() } } : { newest };
+  const now: Turn = next
+    ? { newest, by: { pid: process.pid, since: Date.now(), on: processPlace() } }
+    : { newest };
   writeTreeFile(join(root, TURN), JSON.stringify(now));
   return next;
 }
@@ -195,7 +204,7 @@ async function checkOne(
   engine: string,
   run: typeof runCopy,
 ): Promise<void> {
-  const mine = { run: id, started: Date.now(), by: process.pid, on: hostname(), engine };
+  const mine = { run: id, started: Date.now(), by: process.pid, on: processPlace(), engine };
   await withProjectMutation(folder, async () =>
     writeRules(root, revision, where, { ...mine, check: running("Being checked now.") }),
   );

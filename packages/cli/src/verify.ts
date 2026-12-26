@@ -4,6 +4,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -114,11 +115,12 @@ export interface RulesFile {
   ended?: boolean;
   /** The process that runs it, or that it waits for: with that one gone, nobody goes on with it. */
   by?: number;
-  /** The machine or container `by` is a process of: its number says nothing on another. */
+  /** Where `by` is a process (processPlace): its number says nothing in another place. */
   on?: string;
   engine: string;
   check: Check;
 }
+const CUT_OFF = "The check was cut off before it ended.";
 const rulesPath = (dir: string, revision: string, where: Where) =>
   join(dir, KEPT, `${revision}-${where}.rules.json`);
 export function readRules(dir: string, revision: string, where: Where): RulesFile | undefined {
@@ -145,11 +147,20 @@ export function alive(pid: number): boolean {
   }
 }
 
+/** Where this process's number means something: the machine, and in Linux the container's own numbers. */
+export function processPlace(): string {
+  try {
+    return `${hostname()} ${readlinkSync("/proc/self/ns/pid")}`;
+  } catch {
+    return hostname();
+  }
+}
+
 /** Whether a run has ended or still may: within its time, its process not known to be gone. */
 const holds = (file: RulesFile): boolean =>
   file.ended === true ||
   (Date.now() - file.started < 2 * RULES_MOST &&
-    (file.by === undefined || file.on !== hostname() || alive(file.by)));
+    (file.by === undefined || file.on !== processPlace() || alive(file.by)));
 
 /**
  * The `kept` check of a revision: its own run's answer, or why there is none. `noted` is the check
@@ -172,10 +183,7 @@ function rulesCheck(dir: string, revision: string, where: Where, noted?: Check):
     good = file !== undefined && holds(file);
   }
   // A rule holds for the engine it ran on.
-  if (file?.engine === VERSION)
-    return good
-      ? file.check
-      : check("inconclusive", "The check was cut off before it ended.", again);
+  if (file?.engine === VERSION) return good ? file.check : check("inconclusive", CUT_OFF, again);
   const had = noted
     ? noted.state !== "not-configured"
     : git(dir, ["cat-file", "-e", `${revision}:${KEPT_PATH}`]).ok;
@@ -201,7 +209,8 @@ export function keptNow(dir: string, hosted = false): Check {
       state: "not-run",
       says: "Not checked: the app has edits that are not committed.",
     };
-  return now.state === "not-run" ? rulesCheck(dir, revision, "local") : now;
+  // The command that a cut-off check names writes its answer as this computer's own.
+  return now.state === "not-run" || now.says === CUT_OFF ? rulesCheck(dir, revision, "local") : now;
 }
 
 /** The kept result of a revision, as this engine may go on from it, or the one it starts with. */
