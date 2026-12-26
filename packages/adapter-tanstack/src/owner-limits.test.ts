@@ -437,7 +437,9 @@ test("a field the app fills is refused with the reason, and nothing is saved", a
   });
   expect(described).toContain("Set by the app, never given.");
   // The description says it too: given back, never asked for.
-  const openapi = await (await app.call("GET", "/api/v1/openapi.json"))?.json();
+  const openapi = (await (await app.call("GET", "/api/v1/openapi.json"))?.json()) as {
+    components: { schemas: { Repair: { properties: Row; required: string[] } } };
+  };
   const { properties, required } = openapi.components.schemas.Repair;
   expect(properties.state).toMatchObject({ readOnly: true });
   expect(required).toEqual(["title", "mechanic", "price"]);
