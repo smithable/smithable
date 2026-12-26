@@ -14,6 +14,7 @@ import {
   pascal,
   recordSummary,
   type SpecIR,
+  sendable,
   USER_MODEL,
   type UxIR,
 } from "@smithable/core";
@@ -24,7 +25,6 @@ import { hasKeys } from "../keys.js";
 import { nameFunction } from "../names.js";
 import { actionGivesUp, byRole, closing, keepsPlace, movingKeys } from "../occupies.js";
 import "../payments.js";
-import { sendable } from "../outgoing.js";
 import {
   addable,
   addressOwnedForm,

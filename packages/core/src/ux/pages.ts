@@ -1,5 +1,6 @@
 // The page keys of the ux file (../ux.ts): one reader per key in a table, then a page's checks
 // across its keys.
+
 import { type Document, isScalar, type ParsedNode } from "yaml";
 import type { AuthIR } from "../auth.js";
 import {
@@ -14,6 +15,7 @@ import type { FieldIR, ModelIR, PageIR, PatternOf, SpecIR } from "../ir.js";
 import { CARDS_LOOKS, FIELD_LOOKS } from "../look-plugins.js";
 import { capitalize } from "../naming.js";
 import { pageModel } from "../patterns.js";
+import { missingIn, missingName } from "../plain.js";
 import { didYouMean } from "../suggest.js";
 import type { ThemeIR } from "../theme.js";
 import type { MenuUx, PageUx, UxIR } from "../ux.js";
@@ -213,7 +215,9 @@ function readCalendar(read: PageRead, part: Entry): void {
           option.value,
           "unknown-field",
           `${model?.name} has no field named "${first}".`,
-          didYouMean(
+          ...missingIn(
+            model?.name ?? page.key,
+            "field",
             first,
             own.map((f) => f.name),
           ),
@@ -232,7 +236,12 @@ function readCalendar(read: PageRead, part: Entry): void {
           option.value,
           "unknown-field",
           `${through?.name} has no field named "${second}".`,
-          didYouMean(second ?? "", through?.fields.map((f) => f.name) ?? []),
+          ...missingIn(
+            through?.name ?? page.key,
+            "field",
+            second ?? "",
+            through?.fields.map((f) => f.name) ?? [],
+          ),
         );
       else if (choice.type.kind !== "choice" || choice.formula)
         ctx.error(
@@ -273,7 +282,9 @@ function readCalendar(read: PageRead, part: Entry): void {
             entry.value,
             "unknown-field",
             `${model?.name} has no field named "${name}".`,
-            didYouMean(
+            ...missingIn(
+              model?.name ?? page.key,
+              "field",
               name,
               own.map((f) => f.name),
             ),
@@ -377,7 +388,7 @@ function readFilters(read: PageRead, part: Entry): void {
             entry.keyNode,
             "unknown-filter",
             `${page.key} has no filter named "${name}" to pick; its filters are ${offered.length ? offered.join(", ") : "none"} (smithable.yml).`,
-            didYouMean(name, offered),
+            ...missingIn(page.key, "filter", name, offered),
           );
           continue;
         }
@@ -406,7 +417,7 @@ function readFilters(read: PageRead, part: Entry): void {
           at,
           "unknown-filter",
           `${page.key} has no filter named "${name}" to show first; its filters are ${offered.length ? offered.join(", ") : "none"} (smithable.yml).`,
-          didYouMean(name, offered),
+          ...missingIn(page.key, "filter", name, offered),
         );
       else if (!shown.includes(name)) shown.push(name);
     }
@@ -515,7 +526,9 @@ function readTable(read: PageRead, part: Entry): void {
           option.value,
           "unknown-field",
           `${owner} has no field named "${name}" to sort by.`,
-          didYouMean(
+          ...missingIn(
+            owner,
+            "field",
             name,
             fields.map((f) => f.name),
           ),
@@ -535,7 +548,9 @@ function readTable(read: PageRead, part: Entry): void {
           option.value,
           "unknown-field",
           `${owner} has no field named "${cover}" to show on its cards.`,
-          didYouMean(
+          ...missingIn(
+            owner,
+            "field",
             cover,
             fields.map((f) => f.name),
           ),
@@ -619,7 +634,9 @@ function readTable(read: PageRead, part: Entry): void {
             at,
             "unknown-field",
             `${owner} has no field named "${name}" to total.`,
-            didYouMean(
+            ...missingIn(
+              owner,
+              "field",
               name,
               fields.map((f) => f.name),
             ),
@@ -651,7 +668,9 @@ function readTable(read: PageRead, part: Entry): void {
             at,
             "unknown-field",
             `${model?.name} has no field named "${name}" to show.`,
-            didYouMean(
+            ...missingIn(
+              owner,
+              "field",
               name,
               fields.map((f) => f.name),
             ),
@@ -702,7 +721,9 @@ function readForm(read: PageRead, part: Entry): void {
             pair.keyNode,
             "unknown-field",
             `${owner} has no field named "${pair.key}".`,
-            didYouMean(
+            ...missingIn(
+              owner,
+              "field",
               pair.key,
               fields.map((f) => f.name),
             ),
@@ -854,7 +875,8 @@ export function readPages(context: PagesContext, node: ParsedNode | null): void 
         page.keyNode,
         "unknown-page",
         `There is no page named "${page.key}" in smithable.yml.`,
-        didYouMean(
+        ...missingName(
+          "page",
           page.key,
           ir.pages.map((p) => p.id),
         ),
@@ -878,7 +900,9 @@ export function readPages(context: PagesContext, node: ParsedNode | null): void 
             at,
             "unknown-field",
             `${owner} has no field named "${name}" to show.`,
-            didYouMean(
+            ...missingIn(
+              owner,
+              "field",
               name,
               fields.map((f) => f.name),
             ),

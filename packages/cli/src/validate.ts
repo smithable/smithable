@@ -8,6 +8,7 @@ import {
   BUSINESS_TEXTS,
   type ContentIR,
   cardCover,
+  carriesExplained,
   type Diagnostic,
   DUE_WITHIN,
   deadlineText,
@@ -603,6 +604,8 @@ export function explainSpec(
       `${action.name}${action.custom ? "" : ` (on ${action.on})`}: run by ${who.length ? who.join(", ") : "nobody"}`,
     );
   }
+  // What each mail and call carries (outgoing-templates.md §2).
+  lines.push(...carriesExplained(ir));
   // A contact block's kept copy: its reference to the record, filled by the server (marketplace.md §2.4).
   for (const page of ir.pages) {
     const c = page.contact;

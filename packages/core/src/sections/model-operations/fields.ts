@@ -1,5 +1,6 @@
 // The operations on a model and its fields (../model-operations.ts): adding a model or a field,
 // changing, renaming or removing a field, and renaming a model; with the field as they take it.
+
 import { defaultColumns } from "../../columns.js";
 import { LANGUAGES } from "../../content.js";
 import {
@@ -14,6 +15,7 @@ import {
 import { article } from "../../naming.js";
 import { type Editors, type Operation, OperationError, refTo } from "../../operation.js";
 import { pageModel } from "../../patterns.js";
+import { plainMissingIn, plainNoChoice, taken, takenIn } from "../../plain.js";
 import { convertValue } from "../../values.js";
 import { needsType, parseFieldShorthand } from "../field-type.js";
 import { isOwnColumn, MODEL_NAME_PATTERN, nameRule } from "../names.js";
@@ -131,8 +133,7 @@ export const addModel: Operation<{ model: string; fields: Record<string, FieldAr
     if (!MODEL_NAME_PATTERN.test(name)) {
       throw new OperationError(nameRule("model", name));
     }
-    if (ir.models.some((m) => m.name === name))
-      throw new OperationError(`Model "${name}" already exists.`);
+    if (ir.models.some((m) => m.name === name)) throw taken("model", name);
     for (const [f, value] of Object.entries(fields)) checkFieldArg(f, value);
     spec.add(["models"], name, { fields });
     return [];
@@ -197,8 +198,7 @@ export const addField: Operation<{
         }
       : type;
     checkFieldArg(f, value);
-    if (model(ir, m).fields.some((x) => x.name === f))
-      throw new OperationError(`${m} already has a field named "${f}".`);
+    if (model(ir, m).fields.some((x) => x.name === f)) throw takenIn(m, "field", f);
     spec.add(fieldPath(m, f, ir).slice(0, -1), f, value);
     // A list of related records is never a column (the record's page shows them), so "list" is
     // ignored for one rather than refused: a draft asks for every field in its list.
@@ -351,13 +351,16 @@ const changeField: Operation<{
       if (!old.includes(from))
         throw new OperationError(
           `${m}.${f} has no value "${from}" to replace. Values: ${old.join(", ")}.`,
+          { plain: plainMissingIn(f, "choice", from, old) },
         );
       if (!to && mustHave)
         throw new OperationError(
           `${m}.${f} must have a value, so records holding "${from}" cannot be left empty: name one of ${choices.join(", ")}.`,
         );
       if (to && !choices.includes(to))
-        throw new OperationError(`"${to}" is not one of the new values: ${choices.join(", ")}.`);
+        throw new OperationError(`"${to}" is not one of the new values: ${choices.join(", ")}.`, {
+          plain: plainNoChoice(to, choices),
+        });
       renamed[from] = to;
     }
     if (samples !== undefined && isCalculator(ir, m))
@@ -416,8 +419,7 @@ export const renameField: Operation<{ model: string; from: string; to: string }>
     const { spec, auth } = editors;
     field(ir, m, from);
     checkFieldName(to);
-    if (model(ir, m).fields.some((x) => x.name === to))
-      throw new OperationError(`${m} already has a field named "${to}".`);
+    if (model(ir, m).fields.some((x) => x.name === to)) throw takenIn(m, "field", to);
     spec.renameKey(fieldPath(m, from, ir), to);
     if (isCalculator(ir, m)) {
       // A calculator's formulas and examples name its fields, and its texts.
@@ -463,7 +465,7 @@ export const renameModel: Operation<{ from: string; to: string }> = {
     if (!MODEL_NAME_PATTERN.test(to)) throw new OperationError(nameRule("model", to));
     if (to === from) throw new OperationError(`${from} is already called that.`);
     if (ir.models.some((m) => m.name === to) || isCalculator(ir, to))
-      throw new OperationError(`There is a kind of record named "${to}" already.`);
+      throw taken("model", to, `There is a kind of record named "${to}" already.`);
     // The key and every place the spec names the model are rewritten by applyOperation from the
     // effect, and the companions follow it (companion.ts).
     return [{ kind: "rename-model", from, to }];
