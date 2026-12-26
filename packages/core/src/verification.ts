@@ -1,7 +1,8 @@
 import { modelAccess, pageAccess } from "./access.js";
 import { type OperationResult, type ProjectFiles, specBefore } from "./apply.js";
 import { type AuthIR, validateAuth } from "./auth.js";
-import type { SpecIR } from "./ir.js";
+import { conditionText, wantedValues } from "./condition.js";
+import type { Condition, SpecIR } from "./ir.js";
 import type { KeptResult } from "./kept-check.js";
 import { keptConsequences, namesAfter } from "./kept-rules.js";
 import { slotName } from "./media.js";
@@ -323,6 +324,7 @@ export function verificationBefore(
     })),
     ...recordConsequences(before.ir, after.ir, result.effects),
     ...accessConsequences(before, after),
+    ...publicConsequences(before, after, result.effects),
     ...keptConsequences(
       { ...before, text: files.kept },
       { ...after, text: result.files.kept },
@@ -556,6 +558,91 @@ function accessConsequences(
         pageAccess(old, before.auth),
         pageAccess(page, after.auth),
       );
+  }
+  return out;
+}
+
+/** A condition in one form, however its values and fields are ordered. */
+const conditionKey = (where: Condition) =>
+  JSON.stringify(
+    Object.entries(where)
+      .map(([k, v]) => [k, typeof v === "boolean" ? v : [...wantedValues(v)].sort()] as const)
+      .sort(([a], [b]) => (a < b ? -1 : 1)),
+  );
+
+/**
+ * Which records of a kind visitors read, where they read some before and after (§4): the condition
+ * changed, or it is the same and records were given a value it fits.
+ */
+function publicConsequences(
+  before: { ir: SpecIR; auth?: AuthIR },
+  after: { ir: SpecIR; auth?: AuthIR },
+  effects: Effect[],
+): Consequence[] {
+  const { auth: old } = before;
+  const { auth } = after;
+  if (!old || !auth) return [];
+  const names = namesAfter(effects);
+  return before.ir.models.flatMap((m) => {
+    const name = names.model(m.name);
+    const model = after.ir.models.find((x) => x.name === name);
+    const was = modelAccess(m, old).read;
+    const now = model && modelAccess(model, auth).read;
+    if (!was.public || !now?.public) return [];
+    const says: string[] = [];
+    // Given another value, the records get their own back from the database's copy.
+    const given = now.where ? givenPublicValue(m.name, was.where, effects) : {};
+    if (was.where && !now.where)
+      says.push(
+        `Visitors can now read every ${name} record, not only where ${conditionText(was.where)}.`,
+      );
+    else if (now.where && !was.where)
+      says.push(
+        `Visitors can now read ${name} records only where ${conditionText(now.where)}, no longer every one.`,
+      );
+    else if (was.where && now.where && conditionKey(was.where) !== conditionKey(now.where))
+      says.push(
+        `Visitors now read ${name} records where ${conditionText(now.where)}, no longer where ${conditionText(was.where)}.`,
+      );
+    const line = (text: string, undo: Consequence["undo"]) =>
+      ({ about: "access", says: text, undo, model: name }) as const;
+    return [
+      ...says.map((text) => line(text, "full")),
+      ...Object.entries(given).map(([field, values]) =>
+        line(
+          `Visitors can now read the ${name} records whose ${field} was ${values.join(" or ")}.`,
+          "data-snapshot",
+        ),
+      ),
+    ];
+  });
+}
+
+/** By field, the values whose records a change gives a value the public condition `where` names. */
+function givenPublicValue(
+  model: string,
+  where: Condition = {},
+  effects: Effect[],
+): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const [key, wanted] of Object.entries(where)) {
+    let [on, field, values] = [model, key, wantedValues(wanted)];
+    const given: string[] = [];
+    for (const e of effects) {
+      if (e.kind === "rename-model" && e.from === on) on = e.to;
+      else if (e.kind === "rename-field" && e.model === on && e.from === field) field = e.to;
+      else if (e.kind === "change-field" && e.model === on && e.field === field && e.renamed) {
+        const { renamed } = e;
+        const next = values.map((v) => renamed[v] || v);
+        given.push(
+          ...Object.keys(renamed).filter(
+            (v) => !values.includes(v) && next.includes(renamed[v] as string),
+          ),
+        );
+        values = next;
+      }
+    }
+    if (given.length) out[field] = given;
   }
   return out;
 }
