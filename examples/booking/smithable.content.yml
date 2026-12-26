@@ -56,7 +56,8 @@ pages:
         your practice, there is time for that after class.
       caption: Small classes in a bright studio by the harbour.
       button: See the schedule
-    week: { title: This week's classes }
+    week:
+      title: This week's classes
       image:
         src: images/hero.webp
         alt: Three people doing a seated side stretch on mats beside tall studio windows
