@@ -3,7 +3,7 @@
 // else the deepest check not run, leaving the outside out unless something would fire), and the
 // checks behind it. Never a check that was not run said as passed. Outside Code mode both are said
 // in an owner's words, without the checks' names, a file's or a command (T5762).
-import type { Check, CheckId, Verification } from "@smithable/core";
+import { type Check, type CheckId, humanize, type Verification } from "@smithable/core";
 
 export const LABEL: Record<CheckId, string> = {
   spec: "Spec",
@@ -55,7 +55,17 @@ const FAILED: Partial<Record<CheckId, string>> = {
   dependencies: "What the app is built with could not be put in place.",
   typecheck: "The app's code does not fit together after the change.",
   browser: "The app did not work as it should when it was tried in a browser.",
+  outside: "What the app sends did not go where it should.",
 };
+
+/** The data's own counts, with the names as words: "Phone number of Customer (4)". */
+const dataSays = (says: string) =>
+  sentence(
+    says
+      .replace("Removed with the spec's change", "Removed with the change")
+      .replace(/\b([A-Z]\w*)\.([a-z]\w*)/g, (_, m, f) => `${humanize(f)} of ${humanize(m)}`)
+      .replace(/\b[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+/g, humanize),
+  );
 
 const sentence = (text: string) => {
   const said = text.charAt(0).toUpperCase() + text.slice(1);
@@ -63,10 +73,19 @@ const sentence = (text: string) => {
 };
 
 /** A check that failed or could not tell, to an owner. */
-const ownerProblem = (c: Check) =>
-  c.state === "failed"
-    ? (FAILED[c.id] ?? sentence(c.says))
-    : `It could not be told whether ${FINDS[c.id]}.`;
+function ownerProblem(c: Check): string {
+  if (c.state !== "failed") return `It could not be told whether ${FINDS[c.id]}.`;
+  if (c.id === "data") return dataSays(c.says);
+  if (c.id === "tests")
+    return c.evidence?.failed
+      ? `${c.evidence.failed} of the app's own tests failed.`
+      : "Some of the app's own tests could not run.";
+  return FAILED[c.id] ?? sentence(c.says);
+}
+
+/** Not run; a browser that is not there to run it is the same to an owner. */
+const untested = (c: Check) =>
+  c.state === "not-run" || (c.id === "browser" && c.state === "not-configured");
 
 /** Kept, and never more than that: what the change was to remove is not said to be there. */
 const ownerData = (data: Check) =>
@@ -79,7 +98,7 @@ const sends = (v: Verification) => v.consequences.some((c) => c.about === "outsi
 
 /** What an owner has not had tested: nothing yet, else the browser, else what the app sends. */
 function ownerNotTested(v: Verification): string[] {
-  const missed = (id: CheckId) => v.checks.some((c) => c.id === id && c.state === "not-run");
+  const missed = (id: CheckId) => v.checks.some((c) => c.id === id && untested(c));
   if (missed("tests")) return ["The app has not been tested after this change."];
   if (missed("browser")) return ["The app has not been tried in a browser after this change."];
   return missed("outside") && sends(v) ? ["What the app sends has not been checked."] : [];
@@ -117,12 +136,19 @@ const keptSays = (c: Check) =>
 /** One check to an owner; none for one the app has nothing for. */
 function ownerCheck(c: Check, v: Verification): string | undefined {
   if (c.id === "outside" && c.state === "not-run" && !sends(v)) return undefined;
+  if (c.id !== "kept" && untested(c)) return `Not checked: whether ${FINDS[c.id]}.`;
   if (c.state === "not-configured")
-    return c.id === "outside" || c.id === "tests" ? sentence(c.says) : undefined;
+    return c.id === "outside"
+      ? "Nothing goes outside the app."
+      : c.id === "tests"
+        ? "The app has no tests of its own."
+        : undefined;
   if (c.id === "kept") return sentence(keptSays(c));
-  if (c.state === "not-run") return `Not checked: whether ${FINDS[c.id]}.`;
   if (c.state !== "passed") return ownerProblem(c);
-  return sentence(c.id === "data" || c.id === "outside" ? c.says : FINDS[c.id]);
+  if (c.id === "data") return dataSays(c.says);
+  // Only what was run is known to work: the tests that name the change, the steps that were tried.
+  if (c.id === "tests") return "The app's own tests that were run passed.";
+  return c.id === "browser" ? "The steps tried in a browser worked." : sentence(FINDS[c.id]);
 }
 
 /** The one line; in Code mode "Change applied. Data preserved. Browser flow not tested." */

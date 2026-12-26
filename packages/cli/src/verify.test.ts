@@ -98,7 +98,7 @@ test("the data check: counts held pass, a lost value fails, a confirmed loss is 
   ).toMatchObject({ state: "failed", says: "Values were lost: Item.name 3 → not found." });
   // A model the spec no longer has is named once with its count, never "no records to keep".
   expect(dataCheck({ Item: 12, "Item.name": 12 }, {}, [], new Set()).says).toBe(
-    "Removed with the change: Item (12).",
+    "Removed with the spec's change: Item (12).",
   );
   // The trash emptied: the model's rows and every field of them may go.
   expect(

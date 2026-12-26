@@ -117,9 +117,12 @@ const everyState = () => {
         v,
         id,
         state,
-        ["data", "kept", "tests", "outside"].includes(id)
+        // Only the owner's own rules, and what the counts say, are said on.
+        id === "kept"
           ? "It says so."
-          : "The spec failed (exit 1): smithable validate.",
+          : id === "data"
+            ? "Values were lost: TimeOff.startsAt 3 → 1. Removed with the spec's change: LostItem (4)."
+            : "The spec failed (exit 1): smithable validate.",
         {
           reason: "Not part of depth change: run smithable verify --depth tests.",
         },
@@ -135,6 +138,7 @@ test("outside Code mode no check names a depth, a command, a file or itself", ()
       expect(text).not.toMatch(
         /depth|smithable|spec|exit|generate|migrat|type check|browser flow/i,
       );
+      expect(text).not.toMatch(/[a-z][A-Z]/);
       expect(text).toMatch(/^[A-Z0-9].*[.!?]$/);
     }
 });
@@ -165,12 +169,15 @@ test("an owner's line: saved, the records, then what is wrong or not tested", ()
     "12 customers kept their values, apart from what the change was confirmed to remove (Customer.phone 12 → 9).",
   );
   expect(line(less)).toContain("Your records were kept, apart from what this change removes.");
-  setCheck(less, "data", "passed", "Removed with the change: Note (4).");
+  setCheck(less, "data", "passed", "Removed with the spec's change: LostItem (4).");
   expect(line(less)).toContain("Your records were kept, apart from what this change removes.");
 
   const lost = applied();
   setCheck(lost, "data", "failed", "Values were lost: Customer.phone 12 → 9.");
-  expect(line(lost)).toBe("Saved. Values were lost: Customer.phone 12 → 9.");
+  expect(line(lost)).toBe("Saved. Values were lost: Phone of Customer 12 → 9.");
+  expect(checkLines(less, false).map((l) => l.text)).toContain(
+    "Removed with the change: Lost item (4).",
+  );
   const broken = applied();
   setCheck(broken, "typecheck", "failed", "The app's type check failed (exit 2).");
   expect(line(broken)).toBe(
@@ -190,6 +197,20 @@ test("an owner's list says what each check found, and never one that was not run
   expect(lines).toContain("12 of 12 customers kept their values.");
   expect(lines).toContain("Not checked: whether the app works when it is used in a browser.");
   expect(lines).not.toContain("The app works when it is used in a browser.");
+  // A browser that worked is said of the steps tried, and one that is not there is not left out.
+  const tried = applied();
+  setCheck(tried, "browser", "passed", "Fine.");
+  expect(texts(tried)).toContain("The steps tried in a browser worked.");
+  setCheck(tried, "tests", "passed", "3 of 3 tests passed.");
+  expect(texts(tried)).toContain("The app's own tests that were run passed.");
+  setCheck(tried, "tests", "failed", "2 of 9 tests failed.", { evidence: { ran: 9, failed: 2 } });
+  setCheck(tried, "browser", "not-configured", "No sampleusers.");
+  expect(texts(tried)).toContain("2 of the app's own tests failed.");
+  expect(texts(tried)).toContain(
+    "Not checked: whether the app works when it is used in a browser.",
+  );
+  setCheck(tried, "tests", "failed", "1 test file could not run.", { evidence: { ran: 9 } });
+  expect(texts(tried)).toContain("Some of the app's own tests could not run.");
   // A rule the owner keeps is said in their words in both modes.
   const kept = applied();
   setCheck(kept, "kept", "failed", "As the class starts, a member could cancel.");

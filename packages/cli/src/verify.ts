@@ -359,7 +359,7 @@ export function dataCheck(
       says: `${uncounted} could not be counted before and after the change.`,
       reason: "not counted",
     };
-  const gone = removed.length ? ` Removed with the change: ${removed.join(", ")}.` : "";
+  const gone = removed.length ? ` Removed with the spec's change: ${removed.join(", ")}.` : "";
   if (records === 0) return { state: "passed", says: gone ? gone.trim() : "No records to keep." };
   const noun = models.length === 1 ? plural(models[0] as string).toLowerCase() : "records";
   return {
