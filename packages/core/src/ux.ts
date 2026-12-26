@@ -1,3 +1,4 @@
+import { plainly, plainMissingIn } from "./plain.js";
 import { recordSummary, type SummaryFields } from "./record-emphasis.js";
 import { rejectUnsafeText } from "./text-safety.js";
 
@@ -681,6 +682,7 @@ export function validateUx(
               "unknown-value",
               `${entry.key} has no value "${choice.key}".`,
               didYouMean(choice.key, values) ?? `Its values: ${values.join(", ")}.`,
+              plainly(plainMissingIn(field.name, "choice", choice.key, values)),
             );
           } else if (tone !== undefined && !(TONES as readonly string[]).includes(tone)) {
             ctx.error(

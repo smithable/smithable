@@ -80,7 +80,9 @@ function app(workspace = BEFORE) {
   writeFileSync(join(dir, ".gitignore"), "node_modules/\ndata/\n");
   writeFileSync(
     join(dir, ".smithable/files.json"),
-    '{"files":{"generated.txt":"","smithable.lock":""}}',
+    JSON.stringify({
+      files: { "generated.txt": "0".repeat(64), "smithable.lock": "0".repeat(64) },
+    }),
   );
   writeFileSync(
     join(dir, "smithable.yml"),

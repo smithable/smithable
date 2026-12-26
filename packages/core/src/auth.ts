@@ -34,6 +34,7 @@ import {
   type StandardActionIR,
   USER_MODEL,
 } from "./ir.js";
+import { missingName } from "./plain.js";
 import { rejectUnsafeText } from "./text-safety.js";
 
 export type { Condition } from "./ir.js";
@@ -380,7 +381,7 @@ export function validateAuth(
         defaultRole.value,
         "unknown-role",
         `There is no role named "${name}".`,
-        didYouMean(name, roleNames),
+        ...missingName("role", name, roleNames),
       );
     } else if (name === "admin") {
       ctx.error(
@@ -747,7 +748,7 @@ function readAssistant(ctx: ParseContext, entry: Entry, auth: AuthIR, roleNames:
           at,
           "unknown-role",
           `There is no role named "${name}".`,
-          didYouMean(name, roleNames),
+          ...missingName("role", name, roleNames),
         );
     if (roles.length === 0) return;
     whom = roles.map((r) => r.name);
@@ -859,7 +860,7 @@ function checkApi(ctx: ParseContext, auth: AuthIR, ir: SpecIR, nodes: ApiNodes):
         at,
         "unknown-model",
         `There is no model named "${name}" in smithable.yml.`,
-        didYouMean(name, known),
+        ...missingName("model", name, known),
       );
   const there = auth.api?.assistants && ir.pages.find((p) => p.route === "/mcp");
   if (there && nodes.assistantsAt)
@@ -877,7 +878,8 @@ function checkApi(ctx: ParseContext, auth: AuthIR, ir: SpecIR, nodes: ApiNodes):
         at,
         "unknown-action",
         `There is no action named "${name}" in smithable.yml.`,
-        didYouMean(
+        ...missingName(
+          "action",
           name,
           ir.actions.map((a) => a.name),
         ),
@@ -1135,7 +1137,7 @@ function checkGrants(
         itemAt,
         `unknown-${kind.replace(" ", "-")}`,
         `There is no ${kind} named "${name}" in smithable.yml.`,
-        didYouMean(name, names),
+        ...missingName(kind, name, names),
       );
     }
     // With private access a role reads only its own records unless granted "read", so "write" or
@@ -1300,7 +1302,7 @@ function checkAgainstSpec(
           at,
           `unknown-${kind}`,
           `There is no ${kind} named "${name}" in smithable.yml.`,
-          didYouMean(name, names),
+          ...missingName(kind, name, names),
         );
         continue;
       }
@@ -1412,7 +1414,8 @@ function checkAgainstSpec(
         accessAt,
         "unknown-role",
         `Incoming call "${i.name}" acts as "${i.as}", which is no role in smithable.auth.yml.`,
-        didYouMean(
+        ...missingName(
+          "role",
           i.as,
           auth.roles.map((r) => r.name),
         ),

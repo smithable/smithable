@@ -49,6 +49,7 @@ import {
 import { StyleBar, styleApplied } from "./builder/StyleBar";
 import { SummaryTab } from "./builder/SummaryTab";
 import { ASK_SMITH } from "./builder/Wizard";
+import { CutOffQuestion } from "./CutOffQuestion";
 import { anyway, type Pending, useChanges } from "./changes";
 import { closerStore } from "./closer";
 import { type CodeJump, CodeModeContext, SHOW_CODE } from "./code-jump";
@@ -2201,7 +2202,7 @@ export function App() {
           const named = await api
             .milestone(id, name)
             .catch((e: Error) => ({ ok: false, output: e.message }));
-          if (!named.ok) setMessage({ ok: false, text: plainRefusal(named.output) });
+          if (!named.ok) setMessage({ ok: false, text: plainRefusal(named) });
           await refresh();
         }}
       />
@@ -3233,6 +3234,7 @@ export function App() {
         </main>
       )}
       {!welcome.visible && workspace}
+      <CutOffQuestion />
     </>
   );
 }

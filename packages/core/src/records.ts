@@ -30,12 +30,17 @@ export interface ImportRecords {
   columns: { column: string; field: string }[];
   /** Columns that fill no field, left out. */
   ignored: string[];
+  /** Columns of fields the app fills itself (a calculated field, a number counting up), left out. */
+  workedOut: string[];
   rows: Record<string, ImportValue>[];
   refusals: ImportRefusal[];
 }
 
 /** A name compared loosely: "Credit limit", "credit_limit" and "creditLimit" are one. */
 const loose = (s: string) => s.toLowerCase().replace(/[\s_-]/g, "");
+
+/** A date and time that names its zone: "2026-11-05T14:30:00+02:00". */
+const ZONED = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/i;
 
 /** A cell as a refusal quotes it. */
 const short = (cell: string) => (cell.length > 60 ? `${cell.slice(0, 60)}…` : cell);
@@ -57,7 +62,9 @@ function fits(model: ModelIR, condition: Condition, row: Record<string, ImportVa
 
 /**
  * The records a CSV file holds for `model`, converted, with every value that does not fit and
- * the row it is on. `map` names columns for fields, e.g. { "Company": "name" }.
+ * the row it is on. `map` names columns for fields, e.g. { "Company": "name" }. A column of a field
+ * the app fills itself (`by: app`, a number counting up, a formula) is left out and said, as the
+ * app's own Import does with its export; its values are kept when `map` names its column.
  * `today` is the import's day in the app's time zone, supplied by the host for date defaults.
  */
 export function readRecords(
@@ -93,6 +100,7 @@ export function readRecords(
   const label = (f: FieldIR) => content?.models?.[model.name]?.fields?.[f.name]?.label;
   const columns: { column: string; field: string; at: number }[] = [];
   const ignored: string[] = [];
+  const workedOut: string[] = [];
   header.forEach((raw, at) => {
     const column = raw.trim();
     const named = map[column];
@@ -112,6 +120,10 @@ export function readRecords(
       ignored.push(column);
       return;
     }
+    if (!named && (field.formula || field.byApp)) {
+      workedOut.push(column);
+      return;
+    }
     if (!importable(field)) {
       refusals.push({
         line: 1,
@@ -129,13 +141,14 @@ export function readRecords(
   for (const field of fields)
     if (
       field.required &&
+      !field.sequence &&
       field.default === undefined &&
       !dateDefaults.has(field.name) &&
       !columns.some((c) => c.field === field.name)
     )
       refusals.push({
         line: 1,
-        message: `No column fills "${field.name}", which every ${humanize(model.name).toLowerCase()} needs.`,
+        message: `No column fills "${field.name}", which every ${humanize(model.name).toLowerCase()} needs.${field.byApp ? ` The app fills it itself, so its column is named outright: --map "Column=${field.name}".` : ""}`,
       });
   if (lines.length > IMPORT_MAX)
     refusals.push({
@@ -154,6 +167,8 @@ export function readRecords(
       const cell = raw.trim();
       // An empty cell is no value: the field's default, or nothing.
       if (cell === "") {
+        // The app gives the next number (the host takes it).
+        if (field.sequence) continue;
         if (field.default !== undefined || dateDefaults.has(name)) continue;
         if (field.required) refusals.push({ line, column, message: `"${name}" is required.` });
         row[name] = null;
@@ -161,6 +176,13 @@ export function readRecords(
       }
       if (field.type.kind === "relation") {
         row[name] = { title: cell };
+        continue;
+      }
+      // A time with its zone, as an app's export writes it, is that moment.
+      if (field.type.kind === "scalar" && field.type.name === "datetime" && ZONED.test(cell)) {
+        if (Number.isNaN(Date.parse(cell)))
+          refusals.push({ line, column, message: `"${short(cell)}" is not a date and time.` });
+        else row[name] = cell;
         continue;
       }
       // A text keeps what followed the apostrophe; every other kind trims in convertValue.
@@ -191,6 +213,7 @@ export function readRecords(
   return {
     columns: columns.map(({ column, field }) => ({ column, field })),
     ignored,
+    workedOut,
     rows,
     refusals,
   };

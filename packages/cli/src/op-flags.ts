@@ -11,6 +11,12 @@ export type RuntimeStage =
   | "publishing"
   | "applying-edit";
 
+/** What is asked before a cut-off change is put back, and the short name of exactly that. */
+export interface CutOffQuestion {
+  digest: string;
+  question: string;
+}
+
 /** What a change did, filled in for a host to read instead of its printed words. */
 export interface Outcome {
   /** The checked runtime commit, even if the user's change stopped afterwards. */
@@ -24,8 +30,14 @@ export interface Outcome {
   needsConfirm?: boolean;
   /** What it did, or what it asks about, without the command to run next. */
   summary?: string;
+  /** Why it was refused, for a person who does not read the spec; none when nobody wrote it. */
+  plain?: string;
   /** An undo: how many who signed in to the preview since the change are signed out by it. */
   signInsGone?: number;
+  /** A change cut off earlier went back first: that, in plain words, and the copy that is kept. */
+  recovered?: string;
+  /** It has not begun: an earlier change was cut off, and going back takes records with it. */
+  cutOff?: CutOffQuestion;
   /** The change it made, by its id; none when there was nothing to change. */
   change?: string;
 }
@@ -56,6 +68,8 @@ export interface OpFlags {
   };
   /** Studio's formatting-only check runs on the same revision as a text save. */
   skipUnchanged?: (root: string) => boolean;
+  /** The host puts the question about a cut-off change itself (Studio): `yes` never answers it. */
+  cutOffApart?: boolean;
   /** Called through MCP: messages name the tools instead of CLI commands. */
   mcp?: boolean;
   /**

@@ -4,6 +4,7 @@
 import { cutoutLayout } from "../../cutout.js";
 import { CARDS_LOOKS, FIELD_LOOKS, HEADER_MATERIALS } from "../../look-plugins.js";
 import { type Operation, OperationError, refTo } from "../../operation.js";
+import { noSection, noSuch } from "../../plain.js";
 import { HERO_ACROSS } from "../../section-looks.js";
 import {
   HEADER_LOOKS,
@@ -41,12 +42,12 @@ export const removeLookOverride: Operation<{ page: string; section?: string }> =
   destructive: () => false,
   apply({ ux }, { page, section }, ir) {
     const found = ir.pages.find((entry) => entry.id === page);
-    if (!found) throw new OperationError(`There is no page named "${page}".`);
+    if (!found) throw noSuch("page", page, ir);
     const path = ["pages", page];
     let keys: readonly string[] = ["theme", "field", "cards", "header"];
     if (section !== undefined) {
       const kind = found.sections.find((entry) => entry.name === section && !entry.own)?.kind;
-      if (!kind) throw new OperationError(`${page} has no section named "${section}".`);
+      if (!kind) throw noSection(page, section, ir, `${page} has no section named "${section}".`);
       path.push("sections", section);
       keys = Object.keys(SECTION_LOOKS[kind] ?? {}).filter((key) => key !== "columns");
     }
@@ -83,8 +84,7 @@ export const setFrame: Operation<{ page: string; frame: "site" | "app" | "none" 
       : `Show the ${page} page ${frame === "none" ? "alone, without a frame" : `in the ${frame} frame`}`,
   destructive: () => false,
   apply({ ux }, { page, frame }, ir) {
-    if (!ir.pages.some((p) => p.id === page))
-      throw new OperationError(`There is no page named "${page}".`);
+    if (!ir.pages.some((p) => p.id === page)) throw noSuch("page", page, ir);
     ux.put(["pages", page, "frame"], frame === "default" ? undefined : frame, { prune: 0 });
     return [];
   },
@@ -118,7 +118,7 @@ export const setLandingWidth: Operation<{
   destructive: () => false,
   apply(editors, { page, width }, ir) {
     const found = ir.pages.find((p) => p.id === page);
-    if (!found) throw new OperationError(`There is no page named "${page}".`);
+    if (!found) throw noSuch("page", page, ir);
     if (found.pattern.kind !== "landing")
       throw new OperationError(`A width is for a landing page; ${page} is not one.`);
     editors.ux.put(["pages", page, "width"], width === "inherit" ? undefined : width, { prune: 0 });
@@ -289,7 +289,7 @@ export const setSectionLook: Operation<{
   destructive: () => false,
   apply(editors, { page, section, key, value }, ir) {
     const found = ir.pages.find((p) => p.id === page);
-    if (!found) throw new OperationError(`There is no page named "${page}".`);
+    if (!found) throw noSuch("page", page, ir);
     // The header is the landing page's frame's, beside its sections (unless a section has its name).
     if (section === "header" && !found.sections.some((s) => s.name === section && !s.own)) {
       if (found.pattern.kind !== "landing")
@@ -329,7 +329,7 @@ export const setSectionLook: Operation<{
       return [];
     }
     const kind = found.sections.find((s) => s.name === section && !s.own)?.kind;
-    if (!kind) throw new OperationError(`${page} has no section named "${section}".`);
+    if (!kind) throw noSection(page, section, ir, `${page} has no section named "${section}".`);
     const allowed = SECTION_LOOKS[kind]?.[key];
     if (!allowed)
       throw new OperationError(
