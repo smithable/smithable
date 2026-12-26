@@ -50,6 +50,7 @@ test("what a string, a pattern or a comment holds is no use, and hides none afte
 const at = /["/*]/.test(eq(1));
 /* gt "lt */
 // lt
+eq(2); // lt, or image/*
 const url = \`
 // \${host}/*/"\${path}"
 \`;
