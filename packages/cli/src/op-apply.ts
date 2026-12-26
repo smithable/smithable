@@ -77,7 +77,7 @@ import {
   samplesWithout,
 } from "./op-data.js";
 import { AUTH, CONTENT, editedPart, lastValidSpec, projectFiles, SPEC, UX } from "./op-files.js";
-import type { OpFlags } from "./op-flags.js";
+import { agentQuestion, type OpFlags } from "./op-flags.js";
 import { type FilesPlan, type PlanBuilder, planResult } from "./op-plan.js";
 import { beginOp, endOp, keepFailed, recoverCutOff, stillCutOff } from "./op-recovery.js";
 import { followInSamples } from "./op-samples.js";
@@ -626,11 +626,16 @@ export async function applyAndCheckpoint(
             ]),
           ]),
         )
-        .digest("hex");
+        .digest("hex")
+        .slice(0, 12);
       if (!flags.yes || digest !== confirmation.digest) {
         confirmation.offer(digest, shown);
         if (flags.outcome) Object.assign(flags.outcome, { needsConfirm: true, summary: shown });
-        io.err(`${shown}\n`);
+        io.err(
+          flags.mcp
+            ? agentQuestion(shown, digest, confirmation.digest, "apply it")
+            : `${shown}\n`,
+        );
         return 1;
       }
     } else if (!flags.yes) {
