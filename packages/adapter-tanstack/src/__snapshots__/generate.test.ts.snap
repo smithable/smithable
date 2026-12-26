@@ -15730,7 +15730,7 @@ export const outgoingMail = sqliteTable(
   {
     id: integer().primaryKey({ autoIncrement: true }),
     createdAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
-    /** The outgoing entry's name in smithable.yml. */
+    /** The outgoing entry's name in the spec. */
     entry: text().notNull(),
     /** The record told about; none for a custom action's or custom code's (integrations.md §4.3). */
     model: text(),
@@ -19250,7 +19250,7 @@ const SHOWN: Record<string, (tx: Tx, r: Row) => Shown> = {
 };
 
 
-/** The entries of smithable.yml's outgoing section, with their texts. */
+/** The entries of the spec's outgoing section, with their texts. */
 const ENTRIES: {
   name: string;
   model: string;
@@ -24324,7 +24324,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "5d7dbd46 kit",
-  "src/db/schema.ts": "f39ae818 generated",
+  "src/db/schema.ts": "2f31c14b generated",
   "src/db/seed.ts": "aeda6345 generated",
   "src/generated/access.test.ts": "de811753 generated",
   "src/generated/actions/cancel.server.ts": "84050df5 generated",
@@ -24349,7 +24349,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/hooks.ts": "d44f8f4b generated",
   "src/generated/icons.png.ts": "ab63179b generated",
   "src/generated/my-time.ts": "c315432b generated",
-  "src/generated/outgoing.server.ts": "380fe00c generated",
+  "src/generated/outgoing.server.ts": "8fc328ff generated",
   "src/generated/pages.ts": "efdc3236 generated",
   "src/generated/roles.ts": "12ea3da4 generated",
   "src/generated/service.import.server.ts": "4db7b00c generated",
@@ -24426,7 +24426,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/import.server.ts": "e089208b kit",
   "src/kit/import.ts": "1e70bb40 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
-  "src/kit/live.server.ts": "481d4d49 kit",
+  "src/kit/live.server.ts": "9821cdd9 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
   "src/kit/measure.ts": "f0d90d14 kit",
@@ -24435,8 +24435,8 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "92e8fa99 kit",
-  "src/kit/outgoing.ts": "0f3b8b4c kit",
+  "src/kit/outgoing.server.ts": "43499bc5 kit",
+  "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
   "src/kit/people-match.ts": "c85d3f68 kit",
@@ -24447,7 +24447,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
   "src/kit/slots.ts": "911e04a7 kit",
-  "src/kit/tell.server.ts": "1ac5549f kit",
+  "src/kit/tell.server.ts": "243daf62 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
@@ -24904,7 +24904,7 @@ export const outgoingMail = sqliteTable(
   {
     id: integer().primaryKey({ autoIncrement: true }),
     createdAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
-    /** The outgoing entry's name in smithable.yml. */
+    /** The outgoing entry's name in the spec. */
     entry: text().notNull(),
     /** The record told about; none for a custom action's or custom code's (integrations.md §4.3). */
     model: text(),
@@ -32089,7 +32089,7 @@ const SHOWN: Record<string, (tx: Tx, r: Row) => Shown> = {
 };
 
 
-/** The entries of smithable.yml's outgoing section, with their texts. */
+/** The entries of the spec's outgoing section, with their texts. */
 const ENTRIES: {
   name: string;
   model: string;
@@ -34454,7 +34454,7 @@ export async function tick(now = clockNow()): Promise<void> {
 }
 
 /**
- * Runs one timer as if its time had come (\`smithable timers run\`): a record timer for what fell
+ * Runs one timer as if its time had come (the timers command): a record timer for what fell
  * due in the day before \`now\`, a clock timer once, keyed by \`now\`'s minute. Returns how many of
  * its runs failed, each said in the log.
  */
@@ -34490,7 +34490,7 @@ import { timerRuns } from "#/db/schema";
 import { attempt, NotOurs } from "./timers.server";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-const TIMER = "smithable test", EFFECT = "smithable test effect";
+const TIMER = "app test", EFFECT = "app test effect";
 // Each run its own keys, so a second run against the same database starts clean.
 const RUN = \`\${Date.now()}-\${Math.random().toString(36).slice(2)}\`;
 const runOf = (due: string) => ({ timer: TIMER, record: 1, due });
@@ -41541,7 +41541,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "5d7dbd46 kit",
-  "src/db/schema.ts": "ee00e875 generated",
+  "src/db/schema.ts": "eaf2f138 generated",
   "src/db/seed.ts": "64b9d0a4 generated",
   "src/generated/access.test.ts": "77a582da generated",
   "src/generated/actions/publish.server.ts": "921f0c4a generated",
@@ -41578,7 +41578,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/message.server.ts": "d86c4686 generated",
   "src/generated/message.ts": "8ee63fb2 generated",
   "src/generated/my-time.ts": "c315432b generated",
-  "src/generated/outgoing.server.ts": "6101b636 generated",
+  "src/generated/outgoing.server.ts": "681bb423 generated",
   "src/generated/pages.ts": "c08f710d generated",
   "src/generated/post.import.server.ts": "ed0b4560 generated",
   "src/generated/post.import.ts": "ecea506c generated",
@@ -41594,8 +41594,8 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/session.server.ts": "9623ec33 generated",
   "src/generated/session.ts": "d4fd9c8a generated",
   "src/generated/site.ts": "8c9e5581 generated",
-  "src/generated/timers.server.ts": "6e638e74 generated",
-  "src/generated/timers.test.ts": "8ca4c71c generated",
+  "src/generated/timers.server.ts": "411e5d0c generated",
+  "src/generated/timers.test.ts": "c7381a0c generated",
   "src/generated/uploads.ts": "91fca544 generated",
   "src/generated/use/booking.server.ts": "3da2c741 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
@@ -41676,7 +41676,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/import.server.ts": "e089208b kit",
   "src/kit/import.ts": "1e70bb40 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
-  "src/kit/live.server.ts": "481d4d49 kit",
+  "src/kit/live.server.ts": "9821cdd9 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
   "src/kit/measure.ts": "f0d90d14 kit",
@@ -41685,8 +41685,8 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "92e8fa99 kit",
-  "src/kit/outgoing.ts": "0f3b8b4c kit",
+  "src/kit/outgoing.server.ts": "43499bc5 kit",
+  "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
   "src/kit/people-match.ts": "c85d3f68 kit",
@@ -41699,7 +41699,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/speech-words.ts": "f26dcb4b kit",
   "src/kit/speech.test.ts": "62799c04 kit",
   "src/kit/speech.ts": "3006d2b0 kit",
-  "src/kit/tell.server.ts": "1ac5549f kit",
+  "src/kit/tell.server.ts": "243daf62 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
@@ -42210,7 +42210,7 @@ export const outgoingMail = sqliteTable(
   {
     id: integer().primaryKey({ autoIncrement: true }),
     createdAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
-    /** The outgoing entry's name in smithable.yml. */
+    /** The outgoing entry's name in the spec. */
     entry: text().notNull(),
     /** The record told about; none for a custom action's or custom code's (integrations.md §4.3). */
     model: text(),
@@ -51099,7 +51099,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "5d7dbd46 kit",
-  "src/db/schema.ts": "44e1f265 generated",
+  "src/db/schema.ts": "8eeb8cba generated",
   "src/db/seed.ts": "263f799f generated",
   "src/generated/access.test.ts": "cc70ffdf generated",
   "src/generated/actions/contacted.server.ts": "a8328751 generated",
@@ -51215,8 +51215,8 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "92e8fa99 kit",
-  "src/kit/outgoing.ts": "0f3b8b4c kit",
+  "src/kit/outgoing.server.ts": "43499bc5 kit",
+  "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
   "src/kit/people-match.ts": "c85d3f68 kit",
@@ -58256,7 +58256,7 @@ export const outgoingMail = sqliteTable(
   {
     id: integer().primaryKey({ autoIncrement: true }),
     createdAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
-    /** The outgoing entry's name in smithable.yml. */
+    /** The outgoing entry's name in the spec. */
     entry: text().notNull(),
     /** The record told about; none for a custom action's or custom code's (integrations.md §4.3). */
     model: text(),
@@ -64511,7 +64511,7 @@ const SHOWN: Record<string, (tx: Tx, r: Row) => Shown> = {
 };
 
 
-/** The entries of smithable.yml's outgoing section, with their texts. */
+/** The entries of the spec's outgoing section, with their texts. */
 const ENTRIES: {
   name: string;
   model: string;
@@ -64845,7 +64845,7 @@ export async function tick(now = clockNow()): Promise<void> {
 }
 
 /**
- * Runs one timer as if its time had come (\`smithable timers run\`): a record timer for what fell
+ * Runs one timer as if its time had come (the timers command): a record timer for what fell
  * due in the day before \`now\`, a clock timer once, keyed by \`now\`'s minute. Returns how many of
  * its runs failed, each said in the log.
  */
@@ -64881,7 +64881,7 @@ import { timerRuns } from "#/db/schema";
 import { attempt, NotOurs } from "./timers.server";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-const TIMER = "smithable test", EFFECT = "smithable test effect";
+const TIMER = "app test", EFFECT = "app test effect";
 // Each run its own keys, so a second run against the same database starts clean.
 const RUN = \`\${Date.now()}-\${Math.random().toString(36).slice(2)}\`;
 const runOf = (due: string) => ({ timer: TIMER, record: 1, due });
@@ -69278,7 +69278,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/custom/queries/quiet-customers.ts": "d3a126ed custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "5d7dbd46 kit",
-  "src/db/schema.ts": "d6bcc506 generated",
+  "src/db/schema.ts": "3e791a2d generated",
   "src/db/seed.ts": "e89f9b47 generated",
   "src/generated/access.test.ts": "01f38674 generated",
   "src/generated/actions/merge-customers.server.ts": "dedbb075 generated",
@@ -69312,12 +69312,12 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/order.schema.ts": "0a39b791 generated",
   "src/generated/order.server.ts": "1835710c generated",
   "src/generated/order.ts": "d675dabc generated",
-  "src/generated/outgoing.server.ts": "a6b2ceb8 generated",
+  "src/generated/outgoing.server.ts": "81d6235f generated",
   "src/generated/pages.ts": "93284445 generated",
   "src/generated/queries/quiet-customers.ts": "59f35754 generated",
   "src/generated/roles.ts": "1cc6979a generated",
-  "src/generated/timers.server.ts": "81d39c34 generated",
-  "src/generated/timers.test.ts": "8ca4c71c generated",
+  "src/generated/timers.server.ts": "823e19cc generated",
+  "src/generated/timers.test.ts": "c7381a0c generated",
   "src/generated/trash.server.ts": "bd5ac85e generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
   "src/generated/use/customer.server.ts": "15a9bba9 generated",
@@ -69400,8 +69400,8 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "92e8fa99 kit",
-  "src/kit/outgoing.ts": "0f3b8b4c kit",
+  "src/kit/outgoing.server.ts": "43499bc5 kit",
+  "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
   "src/kit/people-match.ts": "c85d3f68 kit",
@@ -69413,7 +69413,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/speech-words.ts": "f26dcb4b kit",
   "src/kit/speech.test.ts": "62799c04 kit",
   "src/kit/speech.ts": "3006d2b0 kit",
-  "src/kit/tell.server.ts": "1ac5549f kit",
+  "src/kit/tell.server.ts": "243daf62 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
@@ -69871,7 +69871,7 @@ export const outgoingMail = sqliteTable(
   {
     id: integer().primaryKey({ autoIncrement: true }),
     createdAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
-    /** The outgoing entry's name in smithable.yml. */
+    /** The outgoing entry's name in the spec. */
     entry: text().notNull(),
     /** The record told about; none for a custom action's or custom code's (integrations.md §4.3). */
     model: text(),
@@ -77126,7 +77126,7 @@ const SHOWN: Record<string, (tx: Tx, r: Row) => Shown> = {
 };
 
 
-/** The entries of smithable.yml's outgoing section, with their texts. */
+/** The entries of the spec's outgoing section, with their texts. */
 const ENTRIES: {
   name: string;
   model: string;
@@ -77468,7 +77468,7 @@ export async function tick(now = clockNow()): Promise<void> {
 }
 
 /**
- * Runs one timer as if its time had come (\`smithable timers run\`): a record timer for what fell
+ * Runs one timer as if its time had come (the timers command): a record timer for what fell
  * due in the day before \`now\`, a clock timer once, keyed by \`now\`'s minute. Returns how many of
  * its runs failed, each said in the log.
  */
@@ -77504,7 +77504,7 @@ import { timerRuns } from "#/db/schema";
 import { attempt, NotOurs } from "./timers.server";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-const TIMER = "smithable test", EFFECT = "smithable test effect";
+const TIMER = "app test", EFFECT = "app test effect";
 // Each run its own keys, so a second run against the same database starts clean.
 const RUN = \`\${Date.now()}-\${Math.random().toString(36).slice(2)}\`;
 const runOf = (due: string) => ({ timer: TIMER, record: 1, due });
@@ -81142,7 +81142,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "5d7dbd46 kit",
-  "src/db/schema.ts": "83b5cf66 generated",
+  "src/db/schema.ts": "bdee32e3 generated",
   "src/db/seed.ts": "f2caa039 generated",
   "src/generated/access.test.ts": "c5963092 generated",
   "src/generated/actions/duplicate.server.ts": "b02904ad generated",
@@ -81183,12 +81183,12 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/invoice.server.ts": "209d661f generated",
   "src/generated/invoice.ts": "aa76bc3c generated",
   "src/generated/my-time.ts": "c315432b generated",
-  "src/generated/outgoing.server.ts": "8a4f3007 generated",
+  "src/generated/outgoing.server.ts": "a202e0d4 generated",
   "src/generated/pages.ts": "97850e87 generated",
   "src/generated/roles.ts": "d284ad2a generated",
   "src/generated/site.ts": "97fb8041 generated",
-  "src/generated/timers.server.ts": "a0ec070b generated",
-  "src/generated/timers.test.ts": "8ca4c71c generated",
+  "src/generated/timers.server.ts": "142c42ef generated",
+  "src/generated/timers.test.ts": "c7381a0c generated",
   "src/generated/uploads.ts": "18d8ccdd generated",
   "src/generated/use/business-profile.server.ts": "e988ad95 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
@@ -81264,7 +81264,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/import.server.ts": "e089208b kit",
   "src/kit/import.ts": "1e70bb40 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
-  "src/kit/live.server.ts": "481d4d49 kit",
+  "src/kit/live.server.ts": "9821cdd9 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
   "src/kit/measure.ts": "f0d90d14 kit",
@@ -81273,8 +81273,8 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "92e8fa99 kit",
-  "src/kit/outgoing.ts": "0f3b8b4c kit",
+  "src/kit/outgoing.server.ts": "43499bc5 kit",
+  "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
   "src/kit/people-match.ts": "c85d3f68 kit",
@@ -81287,7 +81287,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/speech-words.ts": "f26dcb4b kit",
   "src/kit/speech.test.ts": "62799c04 kit",
   "src/kit/speech.ts": "3006d2b0 kit",
-  "src/kit/tell.server.ts": "1ac5549f kit",
+  "src/kit/tell.server.ts": "243daf62 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
@@ -81793,7 +81793,7 @@ export const outgoingMail = sqliteTable(
   {
     id: integer().primaryKey({ autoIncrement: true }),
     createdAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
-    /** The outgoing entry's name in smithable.yml. */
+    /** The outgoing entry's name in the spec. */
     entry: text().notNull(),
     /** The record told about; none for a custom action's or custom code's (integrations.md §4.3). */
     model: text(),
@@ -88304,7 +88304,7 @@ const SENT: Record<string, (row: Row) => Row> = {
 };
 
 
-/** The entries of smithable.yml's outgoing section, with their texts. */
+/** The entries of the spec's outgoing section, with their texts. */
 const ENTRIES: {
   name: string;
   model: string;
@@ -94232,7 +94232,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/custom/sections/UpcomingStops.tsx": "e1bcdf06 custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "5d7dbd46 kit",
-  "src/db/schema.ts": "0ae89fec generated",
+  "src/db/schema.ts": "2f6a9349 generated",
   "src/db/seed.ts": "734ab3ac generated",
   "src/generated/access.test.ts": "9ce1c522 generated",
   "src/generated/actions/accept.server.ts": "e8e070ab generated",
@@ -94281,7 +94281,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/order.schema.ts": "cf6bfc1f generated",
   "src/generated/order.server.ts": "d304a5a7 generated",
   "src/generated/order.ts": "4991fe43 generated",
-  "src/generated/outgoing.server.ts": "4d99b377 generated",
+  "src/generated/outgoing.server.ts": "d8a03e3e generated",
   "src/generated/pages.ts": "77feee0c generated",
   "src/generated/push.ts": "22b841d2 generated",
   "src/generated/roles.ts": "6b44c69a generated",
@@ -94358,7 +94358,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/import.server.ts": "e089208b kit",
   "src/kit/import.ts": "1e70bb40 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
-  "src/kit/live.server.ts": "481d4d49 kit",
+  "src/kit/live.server.ts": "9821cdd9 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
   "src/kit/measure.ts": "f0d90d14 kit",
@@ -94367,8 +94367,8 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "92e8fa99 kit",
-  "src/kit/outgoing.ts": "0f3b8b4c kit",
+  "src/kit/outgoing.server.ts": "43499bc5 kit",
+  "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
   "src/kit/people-match.ts": "c85d3f68 kit",
@@ -94376,14 +94376,14 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/push-browser.test.ts": "7b43fe8f kit",
   "src/kit/push-browser.ts": "87ee5e9e kit",
   "src/kit/push-crypto.server.ts": "5d88f4a0 kit",
-  "src/kit/push.server.ts": "38f4b235 kit",
+  "src/kit/push.server.ts": "272a9ea1 kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
   "src/kit/refusal.ts": "e04c45be kit",
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/sequence.server.ts": "89a0dd0d kit",
   "src/kit/show-window.ts": "33eb84da kit",
-  "src/kit/tell.server.ts": "1ac5549f kit",
+  "src/kit/tell.server.ts": "243daf62 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
@@ -100949,7 +100949,7 @@ export const outgoingMail = sqliteTable(
   {
     id: integer().primaryKey({ autoIncrement: true }),
     createdAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
-    /** The outgoing entry's name in smithable.yml. */
+    /** The outgoing entry's name in the spec. */
     entry: text().notNull(),
     /** The record told about; none for a custom action's or custom code's (integrations.md §4.3). */
     model: text(),
@@ -104792,7 +104792,7 @@ const SHOWN: Record<string, (tx: Tx, r: Row) => Shown> = {
 };
 
 
-/** The entries of smithable.yml's outgoing section, with their texts. */
+/** The entries of the spec's outgoing section, with their texts. */
 const ENTRIES: {
   name: string;
   model: string;
@@ -108707,7 +108707,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "5d7dbd46 kit",
-  "src/db/schema.ts": "59836a15 generated",
+  "src/db/schema.ts": "21d3a928 generated",
   "src/db/seed.ts": "4984c031 generated",
   "src/generated/access.test.ts": "1d41637f generated",
   "src/generated/actions/contacted.server.ts": "4fce33d4 generated",
@@ -108740,7 +108740,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/job.server.ts": "b2f082f6 generated",
   "src/generated/job.ts": "3b994628 generated",
   "src/generated/my-time.ts": "c315432b generated",
-  "src/generated/outgoing.server.ts": "5ef77bcf generated",
+  "src/generated/outgoing.server.ts": "cd6cb0f4 generated",
   "src/generated/pages.ts": "8c045975 generated",
   "src/generated/roles.ts": "2040923c generated",
   "src/generated/site.ts": "a270f1db generated",
@@ -108811,7 +108811,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/import.server.ts": "e089208b kit",
   "src/kit/import.ts": "1e70bb40 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
-  "src/kit/live.server.ts": "481d4d49 kit",
+  "src/kit/live.server.ts": "9821cdd9 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
   "src/kit/measure.ts": "f0d90d14 kit",
@@ -108820,8 +108820,8 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "ad9c6166 kit",
-  "src/kit/outgoing.ts": "0f3b8b4c kit",
+  "src/kit/outgoing.server.ts": "37f5830a kit",
+  "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
   "src/kit/people-match.ts": "c85d3f68 kit",
@@ -108833,7 +108833,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
-  "src/kit/tell.server.ts": "1ac5549f kit",
+  "src/kit/tell.server.ts": "243daf62 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
@@ -139969,7 +139969,7 @@ export const outgoingMail = sqliteTable(
   {
     id: integer().primaryKey({ autoIncrement: true }),
     createdAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
-    /** The outgoing entry's name in smithable.yml. */
+    /** The outgoing entry's name in the spec. */
     entry: text().notNull(),
     /** The record told about; none for a custom action's or custom code's (integrations.md §4.3). */
     model: text(),
@@ -143799,7 +143799,7 @@ const SHOWN: Record<string, (tx: Tx, r: Row) => Shown> = {
 };
 
 
-/** The entries of smithable.yml's outgoing section, with their texts. */
+/** The entries of the spec's outgoing section, with their texts. */
 const ENTRIES: {
   name: string;
   model: string;
@@ -148555,7 +148555,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "5d7dbd46 kit",
-  "src/db/schema.ts": "1c75cd79 generated",
+  "src/db/schema.ts": "36410e26 generated",
   "src/db/seed.ts": "59920618 generated",
   "src/generated/access.test.ts": "ca9c4d0a generated",
   "src/generated/actions/assign-to-me.server.ts": "53216508 generated",
@@ -148579,7 +148579,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/message.server.ts": "caa930d1 generated",
   "src/generated/message.ts": "89adb449 generated",
   "src/generated/my-time.ts": "c315432b generated",
-  "src/generated/outgoing.server.ts": "c2c3f44b generated",
+  "src/generated/outgoing.server.ts": "32393c0e generated",
   "src/generated/pages.ts": "f7a896bd generated",
   "src/generated/roles.ts": "19b94e12 generated",
   "src/generated/support-case.formulas.ts": "69dbad97 generated",
@@ -148658,7 +148658,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/import.server.ts": "e089208b kit",
   "src/kit/import.ts": "1e70bb40 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
-  "src/kit/live.server.ts": "481d4d49 kit",
+  "src/kit/live.server.ts": "9821cdd9 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
   "src/kit/measure.ts": "f0d90d14 kit",
@@ -148667,8 +148667,8 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "92e8fa99 kit",
-  "src/kit/outgoing.ts": "0f3b8b4c kit",
+  "src/kit/outgoing.server.ts": "43499bc5 kit",
+  "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
   "src/kit/people-match.ts": "c85d3f68 kit",
@@ -148681,7 +148681,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/speech-words.ts": "f26dcb4b kit",
   "src/kit/speech.test.ts": "62799c04 kit",
   "src/kit/speech.ts": "3006d2b0 kit",
-  "src/kit/tell.server.ts": "1ac5549f kit",
+  "src/kit/tell.server.ts": "243daf62 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
@@ -149190,7 +149190,7 @@ export const outgoingMail = sqliteTable(
   {
     id: integer().primaryKey({ autoIncrement: true }),
     createdAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
-    /** The outgoing entry's name in smithable.yml. */
+    /** The outgoing entry's name in the spec. */
     entry: text().notNull(),
     /** The record told about; none for a custom action's or custom code's (integrations.md §4.3). */
     model: text(),
@@ -170008,7 +170008,7 @@ const SHOWN: Record<string, (tx: Tx, r: Row) => Shown> = {
 };
 
 
-/** The entries of smithable.yml's outgoing section, with their texts. */
+/** The entries of the spec's outgoing section, with their texts. */
 const ENTRIES: {
   name: string;
   model: string;
@@ -174939,7 +174939,7 @@ export async function tick(now = clockNow()): Promise<void> {
 }
 
 /**
- * Runs one timer as if its time had come (\`smithable timers run\`): a record timer for what fell
+ * Runs one timer as if its time had come (the timers command): a record timer for what fell
  * due in the day before \`now\`, a clock timer once, keyed by \`now\`'s minute. Returns how many of
  * its runs failed, each said in the log.
  */
@@ -174975,7 +174975,7 @@ import { timerRuns } from "#/db/schema";
 import { attempt, NotOurs } from "./timers.server";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-const TIMER = "smithable test", EFFECT = "smithable test effect";
+const TIMER = "app test", EFFECT = "app test effect";
 // Each run its own keys, so a second run against the same database starts clean.
 const RUN = \`\${Date.now()}-\${Math.random().toString(36).slice(2)}\`;
 const runOf = (due: string) => ({ timer: TIMER, record: 1, due });
@@ -190136,7 +190136,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "5d7dbd46 kit",
-  "src/db/schema.ts": "ec52ce98 generated",
+  "src/db/schema.ts": "0808811b generated",
   "src/db/seed.ts": "b9098af1 generated",
   "src/generated/access.test.ts": "930e1d3a generated",
   "src/generated/actions/answered.server.ts": "dbbce8c1 generated",
@@ -190217,7 +190217,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/message.server.ts": "0f1bd114 generated",
   "src/generated/message.ts": "1482d0bb generated",
   "src/generated/my-time.ts": "c315432b generated",
-  "src/generated/outgoing.server.ts": "f8c39f42 generated",
+  "src/generated/outgoing.server.ts": "d045a7b5 generated",
   "src/generated/pages.ts": "73637ae5 generated",
   "src/generated/payments.server.ts": "8779d5fe generated",
   "src/generated/payments.text.server.ts": "c65ced2b generated",
@@ -190251,8 +190251,8 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/session.server.ts": "c659b6a9 generated",
   "src/generated/session.ts": "97c52987 generated",
   "src/generated/site.ts": "e02a0cbe generated",
-  "src/generated/timers.server.ts": "38e3005a generated",
-  "src/generated/timers.test.ts": "8ca4c71c generated",
+  "src/generated/timers.server.ts": "185ca31e generated",
+  "src/generated/timers.test.ts": "c7381a0c generated",
   "src/generated/trash.server.ts": "431ca16b generated",
   "src/generated/uploads.ts": "6b461a2d generated",
   "src/generated/use/appointment.server.ts": "39806e8a generated",
@@ -190361,7 +190361,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/import.server.ts": "e089208b kit",
   "src/kit/import.ts": "1e70bb40 kit",
   "src/kit/limit.ts": "c9fd41d5 kit",
-  "src/kit/live.server.ts": "481d4d49 kit",
+  "src/kit/live.server.ts": "9821cdd9 kit",
   "src/kit/log.server.ts": "4d493425 kit",
   "src/kit/mail.ts": "f5a8fbe6 kit",
   "src/kit/mcp.server.ts": "2e063918 kit",
@@ -190371,12 +190371,12 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "92e8fa99 kit",
-  "src/kit/outgoing.ts": "0f3b8b4c kit",
+  "src/kit/outgoing.server.ts": "43499bc5 kit",
+  "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
   "src/kit/payments-providers.server.ts": "a5e5be72 kit",
-  "src/kit/payments.server.ts": "3c6ba4c7 kit",
+  "src/kit/payments.server.ts": "acc066b3 kit",
   "src/kit/people-match.ts": "c85d3f68 kit",
   "src/kit/person-time.server.ts": "5d9e216d kit",
   "src/kit/receipts.server.ts": "ca5a2c9e kit",
@@ -190390,7 +190390,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/speech-words.ts": "f26dcb4b kit",
   "src/kit/speech.test.ts": "62799c04 kit",
   "src/kit/speech.ts": "3006d2b0 kit",
-  "src/kit/tell.server.ts": "1ac5549f kit",
+  "src/kit/tell.server.ts": "243daf62 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
