@@ -55,7 +55,7 @@ pages:
     calendar: Session                     # the page kind: its one section is the calendar; nothing else changes
   planning:
     sections:
-      week: { records: Session, view: calendar }   # a calendar on a page of parts is a records section
+      week: { records: Session, view: calendar }   # a calendar on a page of parts is a records section (not drawn yet; validate says so)
 ```
 
 - **Section kinds** are the landing page's today (`hero`, `records`, `features`, `pricing`,
