@@ -66,6 +66,27 @@ actions:
     rules:
       - The first note is due today; each next one everyDays later.
 
+queries:
+  quietCustomers:
+    custom: true
+    returns: Customer[]
+    intent: Customers worth a call, with no order in the last 90 days.
+    rules:
+      - An order that was canceled does not count.
+      - A customer who has never ordered is quiet too.
+
+timers:
+  mondaySummary:
+    every: monday
+    at: "08:00"
+
+outgoing:
+  followUpsThisWeek:
+    when: mondaySummary
+    to: mail
+    recipient: admin
+    list: { model: FollowUp, when: dueOn, within: 1 week, where: { done: false }, columns: [customer, dueOn, note] }
+
 pages:
   customers:
     intent: Find a customer quickly and keep their details current.
@@ -92,6 +113,7 @@ pages:
       customers: { count: Customer }
       openOrders: { count: Order, where: { status: [draft, placed] } }
       followUpsDue: { list: FollowUp, when: dueOn, within: 2 weeks, where: { done: false } }   # the overdue first, marked
+      quiet: { query: quietCustomers, limit: 5 }
       recent: { activity: changes }  # the latest changes, for administrators
     sections:
       briefing:
