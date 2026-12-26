@@ -47,7 +47,11 @@ test("the CRM's map: its kinds of record and the people, references and ownershi
     "Customer.accountManager",
   ]);
   // Each field is listed with what it holds.
-  expect(nodes[0]?.fields).toContainEqual({ name: "accountManager", holds: "→ User" });
+  expect(nodes[0]?.fields).toContainEqual({
+    id: "accountManager",
+    name: "accountManager",
+    holds: "→ User",
+  });
 });
 
 test("without sign-in a record is not its maker's: only ownedBy says whose it is", () => {
@@ -89,13 +93,13 @@ test("outside Code mode the boxes and arrows say names as words and what a field
     ["LostItem", "Lost item"],
   ]);
   expect(nodes[0]?.fields).toEqual([
-    { name: "Full name", holds: "Text" },
-    { name: "Days left", holds: "Whole number" },
-    { name: "Time off", holds: "Time off list" },
+    { id: "fullName", name: "Full name", holds: "Text" },
+    { id: "daysLeft", name: "Days left", holds: "Whole number" },
+    { id: "timeOff", name: "Time off", holds: "Time off list" },
   ]);
   expect(nodes[1]?.fields).toEqual([
-    { name: "Team member", holds: "→ Team member" },
-    { name: "Starts at", holds: "Date and time" },
+    { id: "teamMember", name: "Team member", holds: "→ Team member" },
+    { id: "startsAt", name: "Starts at", holds: "Date and time" },
   ]);
   expect(nodes[2]?.alone?.from).toEqual(["the Lost items page"]);
   expect(edges.map((e) => e.label)).toEqual(["Team member · Time off of Team member"]);
@@ -104,4 +108,16 @@ test("outside Code mode the boxes and arrows say names as words and what a field
 test("the field form has a name for every kind of value", () => {
   const named = new Set(KINDS.map(([kind]) => kind));
   expect(SCALAR_TYPES.filter((t) => !named.has(t))).toEqual([]);
+});
+
+test("two fields that read as the same words are two rows, each by its own name", () => {
+  const site = validateSpec({
+    path: "smithable.yml",
+    text: "smithable: 0.1\napp: { name: Desk }\nmodels:\n  Shop:\n    fields:\n      siteUrl: url\n      siteURL: url\n",
+  });
+  expect(site.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  expect(mapOf(site.ir as SpecIR, undefined, false).nodes[0]?.fields).toEqual([
+    { id: "siteUrl", name: "Site url", holds: "Web address" },
+    { id: "siteURL", name: "Site url", holds: "Web address" },
+  ]);
 });

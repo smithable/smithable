@@ -74,7 +74,7 @@ test("each move is the app's own function, as the viewer; the moves are data, ne
     '"delete:Session": async (viewer, _move, body) => sessionData.remove(viewer, record(body)),',
   );
   expect(door).toContain(
-    "runTag(viewer, tagInput.parse({ ...stored(move.slots ?? [], body.values), sessions: rows }))",
+    "runTag(viewer, tag_input.parse({ ...stored(move.slots ?? [], body.values), sessions: rows }))",
   );
   // Only rows the move is open to: any other id is refused before the action runs (T845).
   expect(door).toContain(
@@ -127,7 +127,7 @@ test("the door merges and splits only what the action and each record allow, and
   });
   const door = files.find((f) => f.path === "src/generated/dev-door.server.ts")?.content ?? "";
   // A merge is offered only to whom its own rule allows.
-  expect(door).toContain("if (!allows(mergeInvoicesAccess, viewer)) return undefined;");
+  expect(door).toContain("if (!allows(mergeInvoices_access, viewer)) return undefined;");
   // A split is offered for a record with two or more lines, one of which the person may change,
   // and moves only lines the person may change.
   expect(door).toContain("&& movable.has(row.id as number));");
