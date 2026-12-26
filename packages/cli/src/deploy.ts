@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { channelsOf, type SpecIR, validateAuth } from "@smithable/core";
 import { appName } from "./build.js";
@@ -223,13 +223,15 @@ const says = (text: string, name: string) =>
     text,
   );
 
+/** The two settings the app does not start without, as Compose gives them; *.local is in no commit and no image. */
+const COMPOSE_ENV = ".env.compose.local";
+
 /**
- * compose.yaml for `docker compose up -d`, with its secrets in .env (never committed). An .env
- * that is there keeps every line it has; the two settings the app does not start without are
- * added when it lacks them. Their values are never printed.
+ * compose.yaml for `docker compose up -d`. The session secret and the address go into a file of
+ * their own, which `smithable run` does not read: in .env they would be development's too. A value
+ * that is there, in either file, is kept and never printed; .env itself is not changed.
  */
 function compose(dir: string, io: Io, name: string, port: number): number {
-  const address = `http://localhost:${port}`;
   writeFileSync(
     join(dir, "compose.yaml"),
     `# Runs ${name} with Docker Compose: docker compose up -d
@@ -243,35 +245,52 @@ services:
       - "${port}:3000"
     volumes:
       - data:/data
-    env_file: .env
+    # The second wins where both name a setting.
+    env_file:
+      - .env
+      - ${COMPOSE_ENV}
 volumes:
   data:
 `,
   );
-  const envPath = join(dir, ".env");
-  const heading = "# Secrets for compose.yaml; not committed (.gitignore).\n";
-  let kept = "";
-  if (existsSync(envPath)) {
-    const text = readFileSync(envPath, "utf8");
-    const missing = ["BETTER_AUTH_SECRET", "BETTER_AUTH_URL"].filter((name) => !says(text, name));
-    if (missing.length)
-      appendFileSync(
-        envPath,
-        `${text && !text.endsWith("\n") ? "\n" : ""}${heading}${missing
-          .map((name) => `${name}=${name === "BETTER_AUTH_URL" ? address : authSecret(dir)}\n`)
-          .join("")}`,
+  const read = (file: string) => {
+    const path = join(dir, file);
+    if (!existsSync(path)) return undefined;
+    // Windows has no such modes.
+    if (process.platform !== "win32" && statSync(path).mode & 0o077)
+      io.err(
+        `Warning: other users of this machine may read or change ${file}, which holds the app's secrets. To close it to them: chmod 600 ${file}\n`,
       );
-    kept = missing.length
-      ? ` (added there: ${missing.join(" and ")}; its other lines are as they were)`
-      : " (which has them already and is as it was)";
-  } else
+    return readFileSync(path, "utf8");
+  };
+  const own = read(".env");
+  // Compose wants the file to be there.
+  if (own === undefined)
     writeFileSync(
-      envPath,
-      `${heading}BETTER_AUTH_SECRET=${authSecret(dir)}\nBETTER_AUTH_URL=${address}\n# Mail (see README): SMTP_URL=smtp://user:password@host:587 and MAIL_FROM=\n`,
+      join(dir, ".env"),
+      "# The app's settings, for smithable run and for compose.yaml; not committed (.gitignore).\n# Mail (see README): SMTP_URL=smtp://user:password@host:587 and MAIL_FROM=\n",
       { mode: 0o600 },
     );
+  const given = read(COMPOSE_ENV);
+  const there = given ?? "# What compose.yaml alone gives the app; not committed (.gitignore).\n";
+  const said = (setting: string) => says(there, setting) || says(own ?? "", setting);
+  const added = [
+    ...(said("BETTER_AUTH_SECRET") ? [] : [`BETTER_AUTH_SECRET=${authSecret(dir)}\n`]),
+    ...(said("BETTER_AUTH_URL") ? [] : [`BETTER_AUTH_URL=http://localhost:${port}\n`]),
+  ].join("");
+  if (given === undefined || added)
+    writeFileSync(
+      join(dir, COMPOSE_ENV),
+      `${there}${there && !there.endsWith("\n") ? "\n" : ""}${added}`,
+      { mode: 0o600 },
+    );
+  const shared = ["BETTER_AUTH_SECRET", "BETTER_AUTH_URL"].filter((s) => says(own ?? "", s));
+  if (shared.length)
+    io.out(
+      `.env has ${shared.join(" and ")}, so smithable run uses ${shared.length > 1 ? "them" : "it"} too. For Docker Compose alone, move ${shared.length > 1 ? "the lines" : "the line"} to ${COMPOSE_ENV}.\n`,
+    );
   io.out(
-    `Wrote compose.yaml, with its secrets in .env${kept}. Set BETTER_AUTH_URL there to the app's public address, then:\n\n  docker compose up -d\n`,
+    `Wrote compose.yaml and ${COMPOSE_ENV}. Set BETTER_AUTH_URL in ${COMPOSE_ENV} to the app's public address, then:\n\n  docker compose up -d\n`,
   );
   return 0;
 }

@@ -168,12 +168,12 @@ The app's name is added to the path, so one bucket holds several apps. A backup 
 
 ```console
 $ smithable deploy --target compose --port 8411
-Wrote compose.yaml, with its secrets in .env. Set BETTER_AUTH_URL there to the app's public address, then:
+Wrote compose.yaml and .env.compose.local. Set BETTER_AUTH_URL in .env.compose.local to the app's public address, then:
 
   docker compose up -d
 ```
 
-It writes `compose.yaml` (the app, its port and its data volume) and `.env` (the session secret and the address, with a commented line for mail), which `.gitignore` keeps out of Git. An `.env` that is there already, with your Google keys for instance, keeps every line it has; only the secret and the address are added, when it lacks them. The app gets every setting in that file. After setting `BETTER_AUTH_URL` in `.env`:
+It writes `compose.yaml` (the app, its port and its data volume) and `.env.compose.local` (the session secret and the address). The app gets every setting in that file and in `.env`, where your mail settings and Google keys go; where both name one, `.env.compose.local` wins. `smithable run` reads `.env` alone, so the public address and the session secret stay out of development. `.gitignore` keeps both files out of Git, and a value you have set in either is never replaced. After setting `BETTER_AUTH_URL` in `.env.compose.local`:
 
 ```console
 $ docker compose up -d
