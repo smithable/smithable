@@ -13,6 +13,7 @@ import {
 import { discardChanges, git, indexLock, ownRepository, trailer, uncommitted } from "./git.js";
 import { dropImport } from "./import.js";
 import type { Io } from "./io.js";
+import type { Outcome } from "./op-flags.js";
 import { changeTree, removeTree } from "./tree-files.js";
 
 export type RuntimeDependencies = "keep" | "present" | "missing";
@@ -225,9 +226,10 @@ export function keepFailed(dir: string, id: string): string | undefined {
 
 /**
  * Puts back a change that was cut off, when one was: called by the next change under the
- * project's lock, so no change is still running. Returns what it did, to be said, or undefined.
+ * project's lock, so no change is still running. Returns what it did, to be said, or undefined;
+ * `outcome` gets the plain sentence for a host that does not show that text (Studio).
  */
-export function recoverCutOff(dir: string): string | undefined {
+export function recoverCutOff(dir: string, outcome?: Outcome): string | undefined {
   if (!ownRepository(dir)) return undefined;
   const path = markerPath(dir);
   if (!path || !existsSync(path)) return undefined;
@@ -273,6 +275,7 @@ export function recoverCutOff(dir: string): string | undefined {
   }
   const files = uncommitted(dir);
   const said: string[] = [];
+  let copy = "";
   const refExists = (ref: string) => git(dir, ["rev-parse", "-q", "--verify", ref]).ok;
   if (files.length > 0) {
     // The tree as found (someone may have edited since the kill), kept on a ref of its own.
@@ -315,9 +318,10 @@ export function recoverCutOff(dir: string): string | undefined {
     } catch (error) {
       return left(`put back (${error instanceof Error ? error.message : String(error)})`);
     }
+    if (restored && (present || hasSnapshot(dir, name))) copy = name;
     if (restored)
       said.push(
-        `The development database went back to the snapshot ${marker.id}${present || hasSnapshot(dir, name) ? `; as it was, it is kept as the snapshot ${name}` : ""}.`,
+        `The development database went back to the snapshot ${marker.id}${copy ? `; as it was, it is kept as the snapshot ${copy}` : ""}.`,
       );
     else if (restored === false)
       said.push(
@@ -329,5 +333,7 @@ export function recoverCutOff(dir: string): string | undefined {
   if (marker.importing) dropImport(dir, marker.id);
   if (marker.runtime) finishRuntimeDependencies(dir, marker.runtime, false);
   rmSync(path, { force: true });
+  if (outcome && said.length)
+    outcome.recovered = `An earlier change was interrupted, so the app first went back to before it.${copy ? ` Its records as they were are kept in the copy ${copy}.` : ""}`;
   return said.length ? `${said.join("\n")}\n` : undefined;
 }

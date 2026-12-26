@@ -57,7 +57,7 @@ async function redoLocked(
     return 1;
   }
   // A change that was cut off goes back first, as before any other change.
-  const cutOff = recoverCutOff(dir);
+  const cutOff = recoverCutOff(dir, flags.outcome);
   if (cutOff) io.err(cutOff);
   if (stillCutOff(dir)) return 1;
   const refused = uncommittedRefusal(dir);

@@ -6,6 +6,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { databasePath, keepForPerson, pruneSnapshots, snapshotDatabase } from "./database.js";
 import { discardChanges, ensureRepository } from "./git.js";
 import { runOperation } from "./op.js";
+import type { Outcome } from "./op-flags.js";
 import { beginOp, markWrite } from "./op-recovery.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
@@ -30,14 +31,15 @@ const names = (path: string) =>
   sql(path, "SELECT name FROM customers ORDER BY id").map((row) => row.name);
 async function rename(value: string) {
   const io = captureIo();
+  const outcome: Outcome = {};
   const code = await runOperation(
     dir,
     io,
     "editSpec",
     { path: ["app", "name"], value },
-    { yes: true },
+    { yes: true, outcome },
   );
-  return { code, err: io.stderr };
+  return { code, err: io.stderr, recovered: outcome.recovered };
 }
 
 beforeEach(() => {
@@ -66,7 +68,12 @@ test("the database as a cut-off change left it is there after the next changes, 
   expect(first.code, first.err).toBe(0);
   expect(first.err).toContain("it is kept as the snapshot cut-off-op-1");
   expect(names(databasePath(dir))).toEqual(["Ada"]);
-  expect((await rename("Market")).code).toBe(0);
+  // Studio shows this sentence, not the text above.
+  expect(first.recovered).toMatch(
+    /^An earlier change was interrupted.* kept in the copy cut-off-op-1\.$/,
+  );
+  const second = await rename("Market");
+  expect([second.code, second.recovered]).toEqual([0, undefined]);
   expect(names(copy("cut-off-op-1"))).toEqual(["Ada", "Entered since"]);
   // Named to nobody, and no change's own.
   expect(existsSync(copy("op-1"))).toBe(false);

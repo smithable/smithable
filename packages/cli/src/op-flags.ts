@@ -26,6 +26,8 @@ export interface Outcome {
   summary?: string;
   /** An undo: how many who signed in to the preview since the change are signed out by it. */
   signInsGone?: number;
+  /** A change cut off earlier went back first: that, in plain words, and the copy that is kept. */
+  recovered?: string;
   /** The change it made, by its id; none when there was nothing to change. */
   change?: string;
 }

@@ -359,6 +359,8 @@ export interface Result {
   summary?: string;
   /** An undo: how many who signed in to the preview since the change are signed out by it. */
   signInsGone?: number;
+  /** A change cut off earlier went back first: said beside what this one did. */
+  recovered?: string;
   /** It failed partway and was put back as it was. */
   rolledBack?: boolean;
   confirmation?: { digest: string; impact: string };

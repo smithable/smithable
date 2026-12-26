@@ -237,7 +237,7 @@ export async function applyAndCheckpoint(
   // possible half-written app edit on top of it, then use the runtime commit's original revision.
   const revisionMoved = !!requestedRevision && projectRevision(dir) !== requestedRevision;
   if (revisionMoved && name !== "applyTheme" && runtimeMatches(dir, requestedRevision)) {
-    const recovered = recoverCutOff(dir);
+    const recovered = recoverCutOff(dir, flags.outcome);
     if (recovered) io.err(recovered);
   }
   const resumedRuntime = revisionMoved && runtimeContinues(dir, requestedRevision);
@@ -256,7 +256,7 @@ export async function applyAndCheckpoint(
     return 0;
   }
   // Recover the prior authored operation before evaluating drift against its generation lock.
-  const recovered = name === "applyTheme" ? undefined : recoverCutOff(dir);
+  const recovered = name === "applyTheme" ? undefined : recoverCutOff(dir, flags.outcome);
   if (recovered) io.err(recovered);
   // Not put back whole: this change would go on from files and a database that do not belong together.
   if (name !== "applyTheme" && stillCutOff(dir)) return 1;
