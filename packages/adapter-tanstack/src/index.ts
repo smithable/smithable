@@ -1,10 +1,10 @@
-export { humanize, kebab, plural } from "@smithable/core";
+export { plural } from "@smithable/core";
 export { earlierActionName } from "./actions.js";
 export { convertedValue } from "./convert-values.js";
-export { type SampleUser, samplePeople } from "./dev-door.js";
-export { FONT_ASSET_VERSION, FONT_ASSETS, fontImportRuntime, fontImportUrls } from "./fonts.js";
+export { samplePeople } from "./dev-door.js";
+export { FONT_ASSET_VERSION, FONT_ASSETS, fontImportRuntime } from "./fonts.js";
 export { appMark } from "./generate/app-files.js";
-export type { GeneratedFile, GenerateOptions, Zone } from "./generate.js";
+export type { GeneratedFile, GenerateOptions } from "./generate.js";
 export {
   customPageFromEdit,
   customPageSource,
@@ -14,15 +14,8 @@ export {
   starterSources,
   withoutReplyTo,
 } from "./generate.js";
-export type { GeneratedEntry } from "./implementation.js";
 export { implementationIndex } from "./implementation.js";
-export {
-  fieldColumn,
-  insertRecord,
-  recordTable,
-  type StoredValue,
-  storedValue,
-} from "./import.js";
+export { fieldColumn, insertRecord, recordTable, type StoredValue, storedValue } from "./import.js";
 export { KEPT_CONFIG, KEPT_REACHED, KEPT_REPORT, keptRunFiles } from "./kept-test.js";
 export { kitSummary } from "./kit-summary.js";
 export {
@@ -55,7 +48,7 @@ export {
 } from "./migrations.js";
 export { marksExplained, payLinksExplained, pushEntries } from "./outgoing.js";
 export type { PrivacyFactKey } from "./pages/legal.js";
-export { dataKey, pageTitle, tableNames, titleField } from "./shared.js";
+export { dataKey, tableNames, titleField } from "./shared.js";
 export { SIGN_IN_ROWS, type SignInRows } from "./sign-in-rows.js";
 export {
   RELEASE_AGE_EXCEPTIONS,
@@ -68,7 +61,6 @@ export {
   modelOfFile,
   modelOfTable,
   SURFACE,
-  type SurfaceEntry,
   type SurfaceModule,
   surfaceOf,
   surfaceText,

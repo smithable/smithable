@@ -1,6 +1,6 @@
 // The fields a look shows and how they are entered (../ux.ts): an inline list's row, a record's
 // picture and a card's cover and line, a week's date, the controls a field takes, a filter's pick.
-import type { FieldIR, ModelIR } from "../ir.js";
+import { type FieldIR, isUpload, type ModelIR, storesPictures } from "../ir.js";
 import type { PageUx } from "../ux.js";
 
 /**
@@ -19,21 +19,13 @@ export function inlineFields(target: ModelIR, parent: string): FieldIR[] {
       !f.byApp &&
       f.name !== target.ownedBy &&
       !(f.type.kind === "relation" && f.type.many) &&
-      !(
-        f.type.kind === "scalar" &&
-        ["file", "files", "picture", "pictures", "sound"].includes(f.type.name)
-      ),
+      !isUpload(f),
   );
 }
 
 /** The field a record's pictures come from (record.pictures, A 215): its first picture field, by type. */
 export function recordPicture(model: ModelIR): FieldIR | undefined {
-  return model.fields.find(
-    (f) =>
-      !f.formula &&
-      f.type.kind === "scalar" &&
-      (f.type.name === "picture" || f.type.name === "pictures"),
-  );
+  return model.fields.find((f) => !f.formula && storesPictures(f));
 }
 
 /**

@@ -158,26 +158,6 @@ export type ArgRef = { label?: string } & (
   | { ref: "section"; page: string }
 );
 
-/** How a form describes each kind of name (not sent to models: prompts stay as small as they were). */
-const REF_HINTS: Record<ArgRef["ref"], string> = {
-  model: "A kind of record, e.g. Customer.",
-  page: "A page's name, e.g. customers.",
-  menu: 'A menu, usually "main".',
-  siteMenu: "A group of the site's menu, e.g. learn; main for the links on their own.",
-  role: "Roles from smithable.auth.yml, e.g. admin sales.",
-  grantNames: "Pages, kinds of record or custom actions, by what is granted; or all.",
-  field: "A field of that kind of record, e.g. email.",
-  choiceValue: "One of the choice field's values.",
-  section: "A section of that landing page.",
-  outgoing: "An entry under outgoing, e.g. bookingMade.",
-  incoming: "An entry under incoming, e.g. monitorDown.",
-  timer: "A timer, e.g. remind.",
-  payment: "An entry under payments, e.g. orderPayment.",
-};
-
-/** What a form says under an argument that names something, when its schema says nothing. */
-export const refHint = (ref: ArgRef) => REF_HINTS[ref.ref];
-
 /** A string argument (or, with `list`, a list of them) that names something in the spec. */
 export function refTo(ref: ArgRef, schema: JsonSchema = {}, list = false): JsonSchema {
   return list

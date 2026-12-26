@@ -5,6 +5,7 @@ import {
   kebab,
   type ModelIR,
   type NamePartIR,
+  type PaymentIR,
   type SpecIR,
   titleField,
   USER_MODEL,
@@ -204,7 +205,7 @@ ${entries.join("\n")}
 }
 
 /** The pay-to-create entry of a model, if its records are paid to be made. */
-export const payToCreate = (ir: SpecIR, model: ModelIR) =>
+export const payToCreate = (ir: SpecIR, model: ModelIR): PaymentIR | undefined =>
   ir.payments.find((p) => p.on === model.name && p.when === "created");
 
 /**

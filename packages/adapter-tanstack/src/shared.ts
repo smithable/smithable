@@ -4,6 +4,7 @@ import {
   type AuthIR,
   type ContentIR,
   camel,
+  type FieldContent,
   type FieldIR,
   humanize,
   kebab,
@@ -15,6 +16,7 @@ import {
   pascal,
   plural,
   type SamplesIR,
+  type SectionContent,
   type SpecIR,
   type SpecPlugin,
   type StandardActionIR,
@@ -159,7 +161,8 @@ export function texts(content: ContentIR) {
       const own = content.models[model.name];
       return own?.pluralLabel ?? (own?.label ? plural(own.label) : humanize(plural(model.name)));
     },
-    field: (model: ModelIR, field: FieldIR) => content.models[model.name]?.fields[field.name] ?? {},
+    field: (model: ModelIR, field: FieldIR): FieldContent =>
+      content.models[model.name]?.fields[field.name] ?? {},
     /** The reservation block's words for a model with a capacity, as props: only those given. */
     reserve: (model: ModelIR) =>
       Object.entries(content.models[model.name]?.reserve ?? {})
@@ -200,7 +203,8 @@ export function texts(content: ContentIR) {
         ? `\n${" ".repeat(indent)}subtitle={pageUi[${JSON.stringify(id)}].subtitle}`
         : "",
     /** A landing section's or dashboard tile's texts. */
-    section: (page: string, name: string) => content.pages[page]?.sections?.[name] ?? {},
+    section: (page: string, name: string): SectionContent =>
+      content.pages[page]?.sections?.[name] ?? {},
     /** A form section's heading, from smithable.content.yml (pages.<page>.form.sections.<name>). */
     formSection: (page: string, name: string) => content.pages[page]?.formSections?.[name] ?? {},
     /** A crud page's document's words (record-documents.md §4.1): only those given. */
@@ -208,7 +212,7 @@ export function texts(content: ContentIR) {
     /** A privacy page's facts only the maker knows (legal-page.md §6.2). */
     privacy: (page: string) => content.pages[page]?.privacy ?? {},
     /** A calculator field's label and help: the page's, or a landing section's. */
-    calculatorField: (page: string, field: string, section?: string) =>
+    calculatorField: (page: string, field: string, section?: string): FieldContent =>
       (section
         ? content.pages[page]?.sections?.[section]?.fields?.[field]
         : content.pages[page]?.fields?.[field]) ?? {},

@@ -1,7 +1,7 @@
 import { parseDocument } from "yaml";
 import { COMPANIONS } from "../companion.js";
 import type { YamlValue } from "../edit.js";
-import { type SpecIR, storageOf } from "../ir.js";
+import { type SpecIR, storageOf, storesPictures } from "../ir.js";
 import {
   type AnyOperation,
   convertsField,
@@ -37,15 +37,16 @@ function editEffects(before: SpecIR, after: SpecIR | undefined): Effect[] {
     const now = after.models.find((m) => m.name === model.name);
     const fields = model.fields.flatMap((f): Effect[] => {
       const names = { model: model.name, field: f.name };
-      const type = now?.fields.find((g) => g.name === f.name)?.type;
-      if (!type) return [{ kind: "remove-field", ...names, storage: storageOf(f) }];
+      const edited = now?.fields.find((g) => g.name === f.name);
+      if (!edited) return [{ kind: "remove-field", ...names, storage: storageOf(f) }];
+      const { type } = edited;
       if (storageOf(f) === "none" || JSON.stringify(type) === JSON.stringify(f.type)) return [];
       return [
         {
           kind: "change-field",
           ...names,
           choices: type.kind === "choice" ? type.values : [],
-          picture: type.kind === "scalar" && (type.name === "picture" || type.name === "pictures"),
+          picture: storesPictures(edited),
         },
       ];
     });

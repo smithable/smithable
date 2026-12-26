@@ -3,7 +3,13 @@ import { isMap, isScalar } from "yaml";
 import { followRenamed, lostValues } from "../condition.js";
 import { checkKeys, type Entry, mapEntries, type ParseContext, readString } from "../context.js";
 import type { YamlValue } from "../edit.js";
-import type { FieldIR, IncomingIR, IncomingValueIR, ModelIR } from "../ir.js";
+import {
+  type FieldIR,
+  type IncomingIR,
+  type IncomingValueIR,
+  isUpload,
+  type ModelIR,
+} from "../ir.js";
 import { humanize } from "../naming.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../operation.js";
 import { missingIn, missingName, noSuch, taken } from "../plain.js";
@@ -23,11 +29,7 @@ function unsettable(field: FieldIR): string | undefined {
   if (field.formula) return "it is computed";
   if (field.type.kind === "relation")
     return field.type.many ? "it is a list" : "a call cannot pick a record to refer to yet";
-  if (
-    field.type.kind === "scalar" &&
-    ["picture", "pictures", "file", "files", "sound"].includes(field.type.name)
-  )
-    return "it holds a file";
+  if (isUpload(field)) return "it holds a file";
   return undefined;
 }
 
