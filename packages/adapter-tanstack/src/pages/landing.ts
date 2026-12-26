@@ -617,9 +617,6 @@ ${values.join("\n")}
         // A name made of parts (record-names.md) by its function, as the record page has it (T2586).
         const named = composedName(model);
         if (named) imports.add(`${n.module}.name`, nameFunction(model));
-        const summary = model.fields.find(
-          (f) => f.type.kind === "scalar" && f.type.name === "text",
-        );
         const firstChoice = model.fields.find((f) => f.type.kind === "choice");
         // A badge tells the cards apart: none where the section's own condition fixes its value and
         // its title says what they are ("Recently resolved"); without a title, only the badge does.
@@ -635,7 +632,11 @@ ${values.join("\n")}
         const sectionLook = ux.pages[page.id]?.looks?.[section.name];
         const dayField = sectionLook?.layout === "week" ? weekBy(model, sectionLook.by) : undefined;
         // The second line the ux file names (T1945).
-        const line = lineCode(model, cardLine(model, sectionLook?.line), n, imports);
+        const lineFields = cardLine(model, sectionLook?.line);
+        const line = lineCode(model, lineFields, n, imports);
+        // The first text under it, unless the line already says it (T5841).
+        const text = model.fields.find((f) => f.type.kind === "scalar" && f.type.name === "text");
+        const summary = text && lineFields?.includes(text) ? undefined : text;
         if (dayField?.type.kind === "scalar" && dayField.type.name === "datetime")
           imports.add("#/kit/zoned", "wallTime").add("#/generated/app", "app");
         if (money) imports.add("#/generated/app", "app").add("#/kit/format", "moneyText");
