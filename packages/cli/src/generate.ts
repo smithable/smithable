@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   type ColumnConversion,
@@ -188,6 +188,12 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
     ...(samples ? { samples } : {}),
     ...(people?.length ? { people } : {}),
   });
+  // Without the record nobody can tell an edit from what Smithable wrote: nothing is written then.
+  const lost = flags.force ? undefined : lostRecord(dir, lock !== undefined);
+  if (lost) {
+    io.err(lost);
+    return 1;
+  }
   const previous = readRecord(dir);
 
   // Never overwrite or delete a Smithable-owned file that was edited by hand. A file that is
@@ -218,6 +224,25 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
               : [];
           })
           .join(""),
+    );
+    return 1;
+  }
+
+  // Nor a file of the project's own where Smithable now makes one of the same name: no record
+  // says that Smithable wrote it. One that is already what is written now loses nothing.
+  const own = files
+    .filter(({ path, zone, content }) => {
+      if (zone === "scaffold" || zone === "custom" || Object.hasOwn(previous.files, path))
+        return false;
+      if (flags.overwrite?.includes(path)) return false;
+      const stat = statSync(join(dir, path), { throwIfNoEntry: false });
+      return stat && !(stat.isFile() && readFileSync(join(dir, path), "utf8") === content);
+    })
+    .map((f) => f.path);
+  if (own.length > 0 && !flags.force) {
+    io.err(
+      `These files are the project's own, and Smithable now makes files with the same names:\n${own.map((p) => `  ${p}\n`).join("")}` +
+        "Nothing was written. Give yours another name (code of your own belongs in src/custom/), or run with --force to replace them.\n",
     );
     return 1;
   }
@@ -831,12 +856,32 @@ export const appCard = createServerFn().handler(async () => {
 });
 `;
 
+/**
+ * Why the record of what Smithable wrote cannot be used in a project that must have one, or
+ * undefined: it is there but cannot be read (Git's marks of a merge in it), or it is gone from a
+ * project that was generated before, as its lock says.
+ */
+function lostRecord(dir: string, generated: boolean): string | undefined {
+  const there = existsSync(join(dir, RECORD));
+  if (there ? savedRecord(dir) : !generated) return undefined;
+  return (
+    `${RECORD} ${there ? "cannot be read" : "is missing"}: it says which files Smithable wrote, and without it your edits of them cannot be told from Smithable's own text. Nothing was written.\n` +
+    `Get it back from Git (git checkout HEAD -- ${RECORD}), or run with --force to write every file of Smithable's anew.\n`
+  );
+}
+
 export function readRecord(dir: string): FileRecord {
+  return savedRecord(dir) ?? { files: {} };
+}
+
+/** The record as saved; undefined when there is none or it is not one. */
+function savedRecord(dir: string): FileRecord | undefined {
   try {
     const saved = JSON.parse(treeText(join(dir, RECORD))) as {
       files: Record<string, string> | { path: string; sha256: string }[];
       contractStubs?: { path: string; sha256: string }[];
     };
+    if (!saved.files || typeof saved.files !== "object") return undefined;
     // A list of { path, sha256 }; records written before 2026-09-28 map paths to hashes.
     return {
       files: Array.isArray(saved.files)
@@ -847,7 +892,7 @@ export function readRecord(dir: string): FileRecord {
         : {}),
     };
   } catch {
-    return { files: {} };
+    return undefined;
   }
 }
 
