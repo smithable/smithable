@@ -428,10 +428,11 @@ pages:
   );
   writeFileSync(
     join(dir, "smithable.auth.yml"),
-    "smithableAuth: 0.1\nsignIn: { providers: [email] }\n",
+    "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\n",
   );
   const io = captureIo();
   expect(await run(["validate", dir, "--explain"], io)).toBe(0);
   expect(io.stdout).toContain("Ticket.reason — blocked");
+  expect(io.stdout).toContain("explicit set");
   expect(io.stderr).toContain("finish → done");
 });
