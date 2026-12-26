@@ -1,0 +1,59 @@
+smithable: 0.1
+
+app:
+  name: Rules
+  currency: EUR
+  timezone: Europe/Mariehamn
+
+# Rules the app's own generated tests must follow (T5496): scripts/typecheck-app.sh runs them.
+models:
+  # One record an address, and what belongs to it.
+  Member: { ownedBy: email, trash: true, fields: { name: string!, email: { type: email, unique: app } } }
+  Entry: { ownedBy: member, fields: { note: string!, member: Member! } }
+  # One an address, made by visitors who pay for it.
+  Place: { ownedBy: email, fields: { name: string!, email: { type: email, required: true, unique: app }, total: money!, paid: bool } }
+  # One a person, with no name of its own, shown to all in one state only.
+  Profile: { ownedBy: person, fields: { person: { type: User, required: true, unique: app }, about: text, state: { type: draft | shown, required: true } } }
+  Skill: { fields: { name: string!, profile: Profile! } }
+  # A room's time, taken once.
+  Room:
+    schedule: { hours: { mon-fri: "09:00-17:00" } }
+    fields: { name: string!, minutes: { type: int!, min: 15, max: 240 } }
+  Stay:
+    occupies: { resource: room, starts: startsAt, duration: room.minutes }
+    fields: { note: string, room: Room!, startsAt: datetime! }
+  # Conditions on whose a record is, on another person and on another record.
+  Sheet: { ownedBy: worker, fields: { note: string!, status: draft | approved, worker: User, checker: User, area: Area } }
+  Area: { fields: { name: string! } }
+  Remark: { ownedBy: sheet, fields: { body: text!, seen: bool, sheet: Sheet } }
+
+actions:
+  again: { on: Stay, copy: { startsAt: } }
+  showProfile: { on: Profile, when: { state: draft }, set: { state: shown } }
+  checkProfile: { on: Profile, when: { state: draft, person: not ME() }, set: { state: shown } }
+  approve: { on: Sheet, when: { status: draft, worker: not ME() }, set: { status: approved } }
+  withdraw: { on: Sheet, when: { worker: ME(), status: draft }, set: { note: Withdrawn }, add: { Remark: { body: Withdrawn } } }
+  take: { on: Sheet, when: { worker: none, status: draft }, set: { worker: ME() } }
+  handOver: { on: Sheet, when: { status: draft }, set: { worker: } }
+  settle: { on: Sheet, when: { status: draft, worker: any }, set: { status: approved } }
+  check: { on: Sheet, when: { checker: none }, set: { checker: ME() } }
+  passOn: { on: Sheet, when: { checker: ME() }, set: { status: approved } }
+  recheck: { on: Sheet, when: { checker: not ME() }, set: { checker: ME() } }
+  sort: { on: Sheet, when: { status: draft, area: none }, set: { area: } }
+  close: { on: Sheet, when: { area: any }, set: { status: approved } }
+  read: { on: Remark, when: { sheet: any, seen: false }, set: { seen: true } }
+
+payments:
+  placePayment: { on: Place, amount: total, when: created, paid: { set: { paid: true } } }
+
+pages:
+  members: { crud: Member }
+  entries: { crud: Entry }
+  places: { crud: Place }
+  profiles: { crud: Profile }
+  skills: { crud: Skill }
+  rooms: { crud: Room }
+  stays: { crud: Stay }
+  sheets: { crud: Sheet }
+  areas: { crud: Area }
+  remarks: { crud: Remark }

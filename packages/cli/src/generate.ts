@@ -32,19 +32,24 @@ import { readGenerationLock, recordedStackPins, stackPinsNotice } from "./genera
 import { handEdits, keepsPayments } from "./hand-edits.js";
 import { exec, execQuiet, type Io, lap, note, tool } from "./io.js";
 import { looseColumns } from "./loose-columns.js";
-import { runtimeUpgradeInstruction, templateKitRevision } from "./maintenance.js";
+import { engineRecord, runtimeUpgradeInstruction } from "./maintenance.js";
 import { taggedContent } from "./picture-style.js";
 import { contextFacts } from "./privacy-review.js";
 import { projectCommand } from "./project-command.js";
 import { stepsFor } from "./project-worker.js";
 import type { ProjectWrites } from "./project-writes.js";
 import { REPEATED_MIGRATIONS } from "./repeated-migrations.js";
-import { treeText } from "./secrets.js";
-import { sayTakenBack } from "./taken-back.js";
+import { readTreeText, treeText } from "./secrets.js";
+import { nothingSql, sayTakenBack, tablesAt, takesBackLine } from "./taken-back.js";
 import { valueSql } from "./tool-steps.js";
-import { changeTree, type TreeChange, writeTreeFile } from "./tree-files.js";
+import {
+  changeTree,
+  copyCoderPackages,
+  removeTree,
+  type TreeChange,
+  writeTreeFile,
+} from "./tree-files.js";
 import { loadSpec } from "./validate.js";
-import { VERSION } from "./version.js";
 import { installing } from "./vite-cache.js";
 
 const RECORD = ".smithable/files.json";
@@ -68,6 +73,8 @@ export interface GenerateFlags {
   force: boolean;
   /** Hand-edited files that may be overwritten anyway, because their edit moved elsewhere. */
   overwrite?: string[];
+  /** Hand-edited files left as they are, and still recorded as edited: their edit moves next. */
+  keep?: string[];
   /** How to create the migration; operations know about renames and apply it right away. */
   migration?: MigrationPlan;
   /**
@@ -165,8 +172,7 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
   const contextPath = join(dir, "smithable.context.yml");
   const contextText = existsSync(contextPath) ? treeText(contextPath) : undefined;
   const files = generateApp(ir, {
-    smithableVersion: VERSION,
-    kitRevision: templateKitRevision,
+    ...engineRecord,
     // The same reading as the privacy page's review (privacy-review.ts), so they agree.
     ...contextFacts(contextText),
     ...(Object.keys(packages).length ? { packages } : {}),
@@ -197,7 +203,7 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
       return text !== writing.get(path) && !(path === OLD_CARD_PATH && text === OLD_CARD);
     })
     .map(([path]) => path)
-    .filter((path) => !flags.overwrite?.includes(path));
+    .filter((path) => !flags.overwrite?.includes(path) && !flags.keep?.includes(path));
   if (edited.length > 0 && !flags.force) {
     io.err(
       `These files are owned by Smithable but were edited by hand:\n${edited.map((p) => `  ${p}\n`).join("")}` +
@@ -217,7 +223,7 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
   }
 
   // An operation applies its own migration, and has asked this of the spec before it.
-  const byHand = flags.migration?.apply ? undefined : handEdits(dir, ir.models);
+  const byHand = flags.migration?.apply ? undefined : handEdits(dir, ir);
   if (byHand) {
     io.err(byHand);
     return 1;
@@ -252,7 +258,9 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
       changed.push(file.path);
       continue;
     }
-    next.files[file.path] = hash(file.content);
+    const recorded = flags.keep?.includes(file.path) ? previous.files[file.path] : undefined;
+    next.files[file.path] = recorded ?? hash(file.content);
+    if (recorded) continue;
     if (existsSync(path) && readFileSync(path, "utf8") === file.content) continue;
     changes.push({ path, data: file.content });
     written++;
@@ -488,18 +496,24 @@ export async function runTools(
       if (migration) migration.kinds = kinds;
       const made = await steps.createMigration(migration);
       if (made === undefined) {
-        if (!migrate(dir, migration, run, carried, kinds)) return 1;
-        // drizzle-kit stamps the clock, which may have been put back since the last migration.
-        try {
-          raiseJournalTimes(journal, known);
-        } catch (error) {
-          io.err(
-            `The new migrations' times could not be set (${errorText(error)}); the change is stopped.\n`,
-          );
-          return 1;
-        }
+        const whole = stagedMigrations(dir, (stage) => {
+          const out = ["--out", `${STAGE}/drizzle`, ...KIT];
+          const kit = (args: string[]) => run(["exec", "drizzle-kit", "generate", ...out, ...args]);
+          if (!migrate(stage, migration, kit, carried, kinds)) return false;
+          // drizzle-kit stamps the clock, which may have been put back since the last migration.
+          try {
+            raiseJournalTimes(join(stage, "drizzle", "meta", "_journal.json"), known);
+          } catch (error) {
+            io.err(
+              `The new migrations' times could not be set (${errorText(error)}); the change is stopped.\n`,
+            );
+            return false;
+          }
+          sayTakenBack(stage, known, migration?.takesBack);
+          return true;
+        });
+        if (!whole) return 1;
       }
-      sayTakenBack(dir, known, migration?.takesBack);
     } finally {
       finish?.();
     }
@@ -589,6 +603,55 @@ function migrationOutputs(dir: string, journal: string): string[] {
   }
 }
 
+/** Where drizzle-kit's command line writes, and what it is told of the app, as createMigration has it. */
+const STAGE = "data/.smithable/migrating";
+const KIT = ["--dialect", "sqlite", "--schema", "./src/db/schema.ts", "--casing", "snake_case"];
+
+/**
+ * Has migrations made in a copy of the project's own, and moves in what is new, the journal last.
+ * drizzle-kit lists a migration before it is whole (a rename is written into an empty one), and the
+ * app's server may start at any moment and apply what is listed (T5788). The journal is renamed into
+ * place, never read half; where the move stops before that, what it brought goes again (T5796).
+ */
+function stagedMigrations(dir: string, make: (stage: string) => boolean): boolean {
+  const [stage, own] = [join(dir, STAGE), join(dir, "drizzle")];
+  const made = join(stage, "drizzle");
+  removeTree(stage);
+  try {
+    if (existsSync(own)) copyCoderPackages(own, made);
+    if (!make(stage)) return false;
+    const files = existsSync(made)
+      ? readdirSync(made, { recursive: true, encoding: "utf8" }).filter((f) =>
+          /\.(sql|json)$/.test(f),
+        )
+      : [];
+    const journal = join("meta", "_journal.json");
+    const beside = join(own, `${journal}.new`);
+    const changes = [...files.filter((f) => f !== journal), journal].flatMap((file) => {
+      const [path, data] = [join(own, file), readTreeText(join(made, file))];
+      if (data === undefined || data === readTreeText(path)) return [];
+      return file === journal
+        ? [
+            { path: beside, data },
+            { path, from: beside },
+          ]
+        : [{ path, data }];
+    });
+    const fresh = changes.map(({ path }) => path).filter((path) => !existsSync(path));
+    try {
+      changeTree(changes);
+    } catch (error) {
+      // Not when the journal is in place and lists them: the child that moved them can end badly after.
+      if (readTreeText(join(own, journal)) !== readTreeText(join(made, journal)))
+        changeTree([...fresh, beside].map((path) => ({ path, data: null })));
+      throw error;
+    }
+    return true;
+  } finally {
+    removeTree(stage);
+  }
+}
+
 /**
  * Creates the migration for a schema change: drizzle-kit, with renames as custom SQL, when
  * drizzle-kit's API does not load here (tool-steps' createMigration does it in this process).
@@ -598,13 +661,13 @@ function migrationOutputs(dir: string, journal: string): string[] {
 function migrate(
   dir: string,
   migration: MigrationPlan | undefined,
-  run: (args: string[]) => boolean,
+  /** drizzle-kit's `generate`, with these options. */
+  kit: (args: string[]) => boolean,
   carried: string[] = [],
   kinds: Record<string, string[]> = {},
 ): boolean {
   if (carried.length) {
-    if (!run(["exec", "drizzle-kit", "generate", "--custom", "--name", "carry_names"]))
-      return false;
+    if (!kit(["--custom", "--name", "carry_names"])) return false;
     writeTreeFile(
       join(dir, "drizzle", `${latestMigration(dir)}.sql`),
       carried.join("\n--> statement-breakpoint\n"),
@@ -614,10 +677,7 @@ function migrate(
   // new names), the snapshot describing the renamed tables, so drizzle-kit never sees a dropped
   // table and a new one.
   for (const renamed of inTurn(migration?.models ?? [])) {
-    if (
-      !run(["exec", "drizzle-kit", "generate", "--custom", "--name", migration?.name ?? "rename"])
-    )
-      return false;
+    if (!kit(["--custom", "--name", migration?.name ?? "rename"])) return false;
     const tag = latestMigration(dir);
     const snapshot = join(dir, "drizzle", "meta", `${tag.slice(0, 4)}_snapshot.json`);
     // A newer model on the name goes first (an older version applied).
@@ -634,10 +694,7 @@ function migrate(
   // A rename becomes a custom migration with RENAME COLUMN, so drizzle-kit never sees a
   // drop plus an add (which it would ask about) and the data is kept.
   for (const rename of inTurn(migration?.renames ?? [], (r) => r.model)) {
-    if (
-      !run(["exec", "drizzle-kit", "generate", "--custom", "--name", migration?.name ?? "rename"])
-    )
-      return false;
+    if (!kit(["--custom", "--name", migration?.name ?? "rename"])) return false;
     const tag = latestMigration(dir);
     const snapshot = join(dir, "drizzle", "meta", `${tag.slice(0, 4)}_snapshot.json`);
     // A rename back onto a name a newer column has taken drops that column first.
@@ -671,7 +728,7 @@ function migrate(
   const last = before && join(dir, "drizzle", "meta", `${before.slice(0, 4)}_snapshot.json`);
   const was = last && existsSync(last) ? treeText(last) : undefined;
   if (last && was) writeTreeFile(last, rebuiltFor(was, migration?.converts));
-  const ran = run(["exec", "drizzle-kit", "generate", ...name]);
+  const ran = kit(name);
   if (last && was) writeTreeFile(last, was);
   if (!ran) return false;
   let tag = newest();
@@ -697,9 +754,16 @@ function migrate(
   // Records holding a choice value that goes get the new one: in the new migration, or in one of
   // its own when the schema did not change (a choice is stored as text).
   const updates = [...own, ...valueSql(migration)];
+  // An undo with nothing to write is written all the same (nothingSql).
+  if (!updates.length && before && tag === before) {
+    const place = journalTags(dir).length;
+    const tables = tablesAt(dir, place - 1);
+    if (tables && takesBackLine(dir, place, migration?.takesBack, tables))
+      updates.push(...nothingSql(tables));
+  }
   if (updates.length) {
     if (!tag || tag === before) {
-      if (!run(["exec", "drizzle-kit", "generate", "--custom", ...name])) return false;
+      if (!kit(["--custom", ...name])) return false;
       tag = newest();
     }
     const file = join(dir, "drizzle", `${tag}.sql`);

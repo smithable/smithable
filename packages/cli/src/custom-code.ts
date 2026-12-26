@@ -4,7 +4,7 @@
 // has taken as their own (§5, `own.ts`).
 import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { customPageSource, surfaceOf } from "@smithable/adapter-tanstack";
+import { customPageSource, earlierActionName, surfaceOf } from "@smithable/adapter-tanstack";
 import type { AuthIR, ContentIR, Diagnostic, SpecIR, UxIR } from "@smithable/core";
 import { declaredPackages } from "./generate.js";
 import { git } from "./git.js";
@@ -153,7 +153,7 @@ export function ownSources(dir: string): { files: string[]; links: string[] } {
   };
 }
 
-/** What each customized page's starting file imports: that page's own file may too. */
+/** What each customized page's starting file imports, now or when it was made: that page's own file may too. */
 export function startingImports(
   { ir, auth, content, ux }: Loaded,
   files: readonly { path: string }[],
@@ -169,7 +169,14 @@ export function startingImports(
       ...(content ? { content } : {}),
       ...(ux ? { ux } : {}),
     });
-    pages.set(path, importsOf({ path, text }));
+    pages.set(
+      path,
+      importsOf({ path, text }).flatMap((i) =>
+        i.name && i.module.startsWith("#/generated/actions/")
+          ? [i, { ...i, name: earlierActionName(i.name) }]
+          : [i],
+      ),
+    );
   }
   return pages;
 }

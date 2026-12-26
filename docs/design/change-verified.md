@@ -146,7 +146,10 @@ interface Consequence {
   records, a choice value moved, a rename (no values lost), a required field over empty values
   (`requiredButEmpty`, still refused). The host counts with the queries `dataImpact` runs.
 - **access**: who gains or loses what, from the access rules before and after (the reading
-  `explain-access.md` and `answerQuestion` use): "Members can no longer see invoices".
+  `explain-access.md` and `answerQuestion` use): "Members can no longer see invoices". A public
+  condition that changed is said with both conditions, and records that are given a value it names
+  are said by the value they had. A line that lets visitors read records they did not (`asks`)
+  is in the question before the change, as a loss is: on the command line, to an agent and in Studio.
 - **kept**: a rule the owner keeps checked ([keep-checking.md](keep-checking.md) §6) that the
   change turns an answer of, moves to a moment nobody answered, or can no longer be checked; it
   names the `rule`.
@@ -162,11 +165,12 @@ host adds counts and outside. A destructive change still asks once, now with thi
 
 ### 4.1 A plan is tied to its base
 
-A proposal (Studio's preview, `smithable ask`, the wizard's batch) carries `base` and a hash of
-its operation list. When either moves (another change landed, the person edited a step), the
-consequences are made again and the preview says "The app changed since this plan was made;
-this is what it will do now." Apply sends both; the host refuses when the project moved, as
-theme Apply does, and the person confirms the refreshed plan with one click. The counts are
+A proposal (Studio's preview, `smithable ask`, the wizard's batch) is kept by the host and
+applied by its id, never sent back by the page. When another change has landed since, the host
+refuses the Apply, as theme Apply does, the consequences are made again and the preview says "The
+app changed since this plan was made; this is what it will do now." The person confirms the
+refreshed plan with one click. A change from a form that loses something is agreed to by a digest
+of what was shown. The counts are
 made again at Apply in any case (records change without a commit); when a destructive count
 grew, the confirmation is asked again. This is A 232.
 
@@ -177,7 +181,10 @@ grew, the confirmation is asked again. This is A 232.
 2. **Studio.** One line under the preview, in a fixed order: applied or not; data; then a failed
    or inconclusive check if any, else the deepest check not run, leaving `outside` out unless
    something would fire: "Change applied. Data preserved. Browser flow not tested." The line
-   opens the details (each check with state, reason and evidence; the consequences). The
+   opens the details (each check with state, reason and evidence; the consequences). Those are
+   Code mode's words. Without it the same is said to an owner, by what a check finds and never
+   by its name, a file or a command: "Saved. Your records were kept. The app has not been
+   tested after this change.", and "Not checked: whether the app's own tests pass." The
    proposal preview shows the consequences above Apply, and a stale plan as §4.1. "Test it"
    runs the next depth on the same revision.
 3. **MCP.** The same object as the tool result's structured content, the text beside it as now,

@@ -1,4 +1,5 @@
 export { humanize, kebab, plural } from "@smithable/core";
+export { earlierActionName } from "./actions.js";
 export { convertedValue } from "./convert-values.js";
 export { type SampleUser, samplePeople } from "./dev-door.js";
 export { FONT_ASSET_VERSION, FONT_ASSETS, fontImportRuntime, fontImportUrls } from "./fonts.js";
@@ -55,6 +56,7 @@ export {
 export { marksExplained, payLinksExplained, pushEntries } from "./outgoing.js";
 export type { PrivacyFactKey } from "./pages/legal.js";
 export { dataKey, pageTitle, tableNames, titleField } from "./shared.js";
+export { SIGN_IN_ROWS, type SignInRows } from "./sign-in-rows.js";
 export {
   RELEASE_AGE_EXCEPTIONS,
   RELEASE_EXCLUSIONS,

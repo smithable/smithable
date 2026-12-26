@@ -77,7 +77,7 @@ import {
   samplesWithout,
 } from "./op-data.js";
 import { AUTH, CONTENT, editedPart, lastValidSpec, projectFiles, SPEC, UX } from "./op-files.js";
-import type { OpFlags } from "./op-flags.js";
+import { agentQuestion, type OpFlags } from "./op-flags.js";
 import { type FilesPlan, type PlanBuilder, planResult } from "./op-plan.js";
 import { beginOp, endOp, keepFailed, recoverCutOff, stillCutOff } from "./op-recovery.js";
 import { followInSamples } from "./op-samples.js";
@@ -96,6 +96,7 @@ import {
   browserNotRun,
   countConsequences,
   countModels,
+  countsSaidAfter,
   customUsers,
   dataCheck,
   environment,
@@ -406,10 +407,10 @@ export async function applyAndCheckpoint(
   const before = specBefore(files, specOptions(files))?.ir ?? after;
   // What was edited by hand before this change would go into its migration, unasked. A change that
   // puts back what the edit took is the way on.
-  const byHand = handEdits(dir, before.models);
+  const byHand = handEdits(dir, before);
   if (
     byHand &&
-    (handEdits(dir, after.models) ||
+    (handEdits(dir, after) ||
       result.effects.some((e) => e.kind === "rename-field" || e.kind === "rename-model"))
   ) {
     result.verification = verifyBefore();
@@ -430,7 +431,11 @@ export async function applyAndCheckpoint(
     if (!v.consequences.some((c) => c.says === says))
       v.consequences.push({ about: "custom-code", says, undo: "full" });
   }
-  const consequences = flags.confirmation ? v.consequences.map((entry) => ({ ...entry })) : [];
+  // Records opened to visitors ask as a loss does: said in the question, so not again under it.
+  const opens = v.consequences.filter((c) => c.asks).map((c) => c.says);
+  const consequences = flags.confirmation
+    ? v.consequences.filter((c) => !c.asks).map((entry) => ({ ...entry }))
+    : [];
   countConsequences(dir, before, result.effects, v.consequences);
 
   lap("apply and validate");
@@ -452,7 +457,7 @@ export async function applyAndCheckpoint(
   for (const says of taken) v.consequences.push({ about: "access", says, undo: "full" });
   const destroys = plan ? lost.length + asks.length > 0 : result.destructive;
   const elsewhere = requiredElsewhere(before, after, result.effects);
-  const destructive = destroys || taken.length > 0 || elsewhere.length > 0;
+  const destructive = destroys || taken.length > 0 || opens.length > 0 || elsewhere.length > 0;
   const reviewedRevision =
     flags.confirmation && (destructive || replacesFile || flags.confirmation.digest !== undefined)
       ? projectRevision(dir)
@@ -594,6 +599,7 @@ export async function applyAndCheckpoint(
             : "",
           media,
           ...taken,
+          ...opens,
           ...elsewhere,
         ]
           .filter(Boolean)
@@ -626,11 +632,14 @@ export async function applyAndCheckpoint(
             ]),
           ]),
         )
-        .digest("hex");
+        .digest("hex")
+        .slice(0, 12);
       if (!flags.yes || digest !== confirmation.digest) {
         confirmation.offer(digest, shown);
         if (flags.outcome) Object.assign(flags.outcome, { needsConfirm: true, summary: shown });
-        io.err(`${shown}\n`);
+        io.err(
+          flags.mcp ? agentQuestion(shown, digest, confirmation.digest, "apply it") : `${shown}\n`,
+        );
         return 1;
       }
     } else if (!flags.yes) {
@@ -1003,13 +1012,14 @@ export async function applyAndCheckpoint(
     const message = `${plan ? plan.subject : `smithable: ${result.description}`}\n\n${plan ? `${plan.body}\n\n` : ""}Smithable-Op: ${JSON.stringify({ op: recordedName, args: recorded })}\n${applied}Smithable-Snapshot: ${snapshot && !lookOnly ? id : "none"}\n${imported ? `Smithable-Imported: ${JSON.stringify(imported)}\n` : ""}Smithable-Duration: ${Date.now() - started} ms\n${flags.setup ? "Smithable-Setup: yes\n" : ""}${flags.trailer ? `${flags.trailer}\n` : ""}`;
     // The log is only ever added to, and the route tree is Studio's generated file, which the
     // preview may have written first (uncommittedRefusal): both as they are now.
-    const commit = writes
+    const commit: ReturnType<ProjectWrites["commitWritten"]> = writes
       ? writes.commitWritten(message, [OPLOG, ROUTE_TREE])
       : git(dir, ["commit", "-q", "-m", message]);
     if (!commit.ok) return fail(`Could not commit the change: ${commit.out}`);
     committed = true;
     v.revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
     if (flags.outcome) flags.outcome.change = v.revision;
+    countsSaidAfter(v.consequences);
     lap("commit");
     // Undo goes back through recent changes: their snapshots stay, older ones go.
     const recent = git(dir, [
@@ -1044,6 +1054,10 @@ export async function applyAndCheckpoint(
     const summary = `${result.description}${prepared ? `: ${prepared.rows.length} added` : ""}.`;
     if (flags.outcome) flags.outcome.summary = summary;
     io.out(`${summary} Undo with: ${flags.mcp ? "smithable_undo" : "smithable undo"}\n`);
+    if (commit.behind)
+      io.err(
+        `The change is made, but Git's index does not have it yet, and until it does the next change is refused. ${commit.behind}\n`,
+      );
     if (written.gone.length) {
       const to = [...written.moved].map(([from, path]) => `${from} is now ${path}`);
       const taken = written.gone.filter((path) => !written.moved.has(path));

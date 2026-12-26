@@ -322,7 +322,9 @@ function noOverlap(
   const taken: ({ n: unknown; from: number; until: number } | undefined)[] = [];
   (samples[model.name] ?? []).forEach((row, i) => {
     const n = row[resource.name];
-    const from = Date.parse(String(row[o.starts] ?? ""));
+    // A wall time (values.ts wrote it with a T), compared as one: read as UTC, so no machine's own
+    // clock change comes between two.
+    const from = Date.parse(`${row[o.starts] ?? ""}Z`);
     const minutes = minutesOf(row);
     if (typeof n !== "number" || Number.isNaN(from) || typeof minutes !== "number" || !holds(row))
       return;
@@ -453,6 +455,14 @@ function sampleValue(
       return wrong(`at most ${field.max ?? PICTURES_MAX} pictures`);
     return pictures as SamplePicture[];
   }
+  // YAML reads +46701234501 as a number and drops its plus, or the zero a number starts with.
+  if (field.type.kind === "scalar" && field.type.name === "phone" && typeof value === "number")
+    ctx.warning(
+      node,
+      "phone-as-number",
+      `${record}: "${field.name}" is written as a number, so it is kept as ${value}, without a plus or a zero at its start.`,
+      `Put it in quotes: ${field.name}: ${JSON.stringify((isScalar(node) && node.source) || String(value))}.`,
+    );
   const converted = convertValue(model, field, value, content);
   if (!("value" in converted)) return wrong(converted.expected);
   // What the app's own form would refuse is said, and stays: sample data that was taken before is.

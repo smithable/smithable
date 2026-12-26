@@ -121,8 +121,8 @@ outgoing:
   expect(timers).toContain(
     "instantOf(`${new Date(Date.parse(`${row.at}T00:00:00Z`) + 604800000).toISOString().slice(0, 10)}T00:00`, app.timeZone).getTime()",
   );
-  expect(timers).toContain('if (!markOverdueFits(row, as("markOverdue"))) {');
-  expect(timers).toContain('await runMarkOverdue(as("markOverdue"), id, owned);');
+  expect(timers).toContain('if (!markOverdue_fits(row, as("markOverdue"))) {');
+  expect(timers).toContain('await markOverdue_run(as("markOverdue"), id, owned);');
   // A retry, or a run a stopped process left running, is taken by one tick only.
   expect(timers).toContain(
     'lt(runs.tries, TRIES), or(eq(runs.outcome, "failed"), and(eq(runs.outcome, "running"), lt(runs.ranAt, stale)))',
@@ -134,7 +134,7 @@ outgoing:
   expect(timers).toContain("gte(runs.tries, TRIES - 1)");
   // A clock timer running a custom action, once.
   expect(timers).toContain('clock: {"every":"monday","at":"08:00"}');
-  expect(timers).toContain('await runDigest(as("weekly"), {});');
+  expect(timers).toContain('await digest_run(as("weekly"), {});');
   // The table, the kit's clock, the data modules loading the tick.
   expect(file("src/db/schema.ts")).toContain('"timer_runs"');
   expect(files.some((f) => f.path === "src/kit/clock.ts")).toBe(true);
@@ -227,6 +227,100 @@ outgoing:
   expect(timers).toContain('clock: {"every":"day","at":"06:30"}');
 });
 
+test("a list mail may be called what the written code calls something else", () => {
+  const names = ["listMail", "db", "as", "due", "tx", "bookingData"];
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Studio }
+models:
+  Booking: { fields: { title: string! } }
+timers:
+  morning: { every: day, at: "06:30" }
+outgoing:
+${names.map((n) => `  ${n}: { when: morning, to: mail, recipient: admin, list: { model: Booking, columns: [title] } }`).join("\n")}
+`,
+  }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\nroles: { admin: {} }\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  const files = generateApp(ir, { smithableVersion: "0.0.0", auth });
+  const timers = files.find((f) => f.path === "src/generated/timers.server.ts")?.content ?? "";
+  for (const name of names) {
+    // Its records go by a name no entry can have, and nothing the code uses is declared again.
+    expect(timers).toContain(`listMail(tx, "${name}", mail_${name}, due.slice(0, 10));`);
+    expect(timers).not.toMatch(new RegExp(`const ${name} = await`));
+  }
+});
+
+test("a list mail is queued only with its timer's claim, in the same transaction (T5794)", async () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Studio }
+models:
+  Booking: { fields: { title: string! } }
+actions:
+  tidyUp: { custom: true }
+timers:
+  morning: { every: day, at: "06:30" }
+  night: { every: day, at: "23:30", run: tidyUp }
+outgoing:
+  bookings: { when: morning, to: mail, recipient: admin, list: { model: Booking, columns: [title] } }
+  tidied: { when: night, to: mail, recipient: admin, list: { model: Booking, columns: [title] } }
+`,
+  }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\nroles: { admin: {} }\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  const files = generateApp(ir, { smithableVersion: "0.0.0", auth });
+  const timers = files.find((f) => f.path === "src/generated/timers.server.ts")?.content ?? "";
+  for (const [timer, before] of [
+    ["morning", []],
+    ["night", ["action"]],
+  ] as const) {
+    // The written timer itself, run with stand-ins for the database, the action and the mail.
+    const code = new RegExp(`const ${timer}Timer: ClockTimer = (\\{[\\s\\S]*?^\\});`, "m").exec(
+      timers,
+    )?.[1];
+    const ran = async (ours: boolean) => {
+      const steps: string[] = [];
+      const work = new Function(
+        "attempt",
+        "db",
+        "listMail",
+        "as",
+        "bookingData",
+        "tidyUp_run",
+        `return (${code});`,
+      )(
+        (_run: object, _model: undefined, act: (owned: () => void) => Promise<string>) =>
+          act(() => {
+            steps.push("claim");
+            if (!ours) throw new Error("not ours");
+          }),
+        { transaction: (write: (tx: object) => void) => write({}) },
+        () => steps.push("mail"),
+        () => ({}),
+        { list: async () => [] },
+        async () => steps.push("action"),
+      ) as { run(due: string): Promise<void> };
+      await work.run("2026-12-26T06:30:00.000Z").catch((error: Error) => steps.push(error.message));
+      return steps;
+    };
+    expect(await ran(true)).toEqual([...before, "claim", "mail"]);
+    expect(await ran(false)).toEqual([...before, "claim", "not ours"]);
+  }
+});
+
 // A timer has nobody to ask, so its action is told so instead of being given the timer's claim as the values.
 test("a timer runs actions that ask for something", () => {
   const ir = validateSpec({
@@ -275,10 +369,10 @@ timers:
   const files = generateApp(ir, { smithableVersion: "0.0.0", auth });
   const file = (path: string) => files.find((f) => f.path === path)?.content ?? "";
   const timers = file("src/generated/timers.server.ts");
-  expect(timers).toMatch(/await runMarkOverdue\(as\("overdue"\), id, null, owned\);/);
-  expect(timers).toMatch(/await runAgain\(as\("monthly"\), id, null, owned\);/);
+  expect(timers).toMatch(/await markOverdue_run\(as\("overdue"\), id, null, owned\);/);
+  expect(timers).toMatch(/await again_run\(as\("monthly"\), id, null, owned\);/);
   const overdue = file("src/generated/actions/mark-overdue.server.ts");
-  expect(overdue).toContain("asked: z.output<typeof markOverdueAsks> | null");
+  expect(overdue).toContain("asked: z.output<typeof markOverdue_asks> | null");
   expect(overdue).toContain('...(asked && { clientId: asked["clientId"] }),');
   expect(overdue).toContain('...(asked && { text: asked["Note.text"] }),');
   expect(file("src/generated/actions/again.server.ts")).toContain(
@@ -290,7 +384,7 @@ timers:
   );
   // The timers load the dialog before the models' own modules are ready.
   const fields = (name: string) =>
-    /AskUi: ModelUi = \{[\s\S]*?columns: \[\],\n {2}(.*)/.exec(
+    /_ask_ui: ModelUi = \{[\s\S]*?columns: \[\],\n {2}(.*)/.exec(
       file(`src/generated/actions/${name}.ts`),
     )?.[1];
   expect(fields("mark-overdue")).toBe("get fields() { return [");
@@ -298,5 +392,5 @@ timers:
   // An action no timer runs is always given what was asked.
   const later = file("src/generated/actions/remind-later.server.ts");
   expect(later).toContain('dueOn: asked["dueOn"],');
-  expect(later).not.toContain("remindLaterAsks> | null");
+  expect(later).not.toContain("remindLater_asks> | null");
 });

@@ -368,11 +368,11 @@ pages:
   ]);
   const server = files.find((f) => f.path === "src/generated/actions/resolve.server.ts")?.content;
   expect(server).toContain(
-    'if (!resolveFits(row, viewer)) throw new Error("This cannot be done now.");',
+    'if (!resolve_fits(row, viewer)) throw new Error("This cannot be done now.");',
   );
   expect(server).toContain('status: "resolved",');
   const record = files.find((f) => f.path === "src/routes/incidents/$id.tsx")?.content;
-  expect(record).toContain("resolveFits(row, viewer) && (");
+  expect(record).toContain("resolve_fits(row, viewer) && (");
   expect(files.some((f) => f.path === "src/kit/ActionButton.tsx")).toBe(true);
 });
 

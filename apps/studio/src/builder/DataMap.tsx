@@ -22,6 +22,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import type { AuthIR, SpecIR } from "@smithable/core";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { shownName, useCodeModeOn } from "../code-jump";
 import { Button } from "../ui";
 import { type MapEdge, type MapNode, mapOf, PEOPLE } from "./data-map";
 import { type Direction, laidOut, MapView, useDirection } from "./map-layout";
@@ -68,15 +69,15 @@ function Box({ data }: NodeProps<Node<BoxData>>) {
       <Handle type="target" position={view.horizontal ? Position.Left : Position.Top} />
       <div className="flex items-center justify-between gap-2 px-2 py-1.5">
         {people ? (
-          <span className="font-semibold">{box.id}: the people who sign in</span>
+          <span className="font-semibold">{box.title}: the people who sign in</span>
         ) : (
           <button
             type="button"
             className="nodrag font-semibold text-accent hover:underline"
-            title={`Open ${box.id} in Behavior`}
+            title={`Open ${box.title} in Behavior`}
             onClick={() => view.open(`model:${box.id}`)}
           >
-            {box.id}
+            {box.title}
           </button>
         )}
         {box.fields.length > 0 && (
@@ -100,7 +101,7 @@ function Box({ data }: NodeProps<Node<BoxData>>) {
       {open && (
         <ul className="border-t border-line px-2 py-1" style={{ lineHeight: `${ROW}px` }}>
           {box.fields.map((f) => (
-            <li key={f.name} className="flex justify-between gap-2">
+            <li key={f.id} className="flex justify-between gap-2">
               <span>{f.name}</span>
               <span className="text-muted">{f.holds}</span>
             </li>
@@ -160,9 +161,11 @@ function Ends(props: EdgeProps<Edge<{ edge: MapEdge }>>) {
     sourcePosition,
     targetPosition,
   });
+  const name = shownName(useCodeModeOn());
   if (!data) return null;
   const { edge } = data;
-  const title = `${edge.relation}: each ${edge.source} refers to ${edge.ends[1] === "1" ? "one" : "at most one"} ${edge.target}, and ${edge.ends[0] === "*" ? "a" : "at most one"} ${edge.target} ${edge.ends[0] === "*" ? "has any number of them" : "to it"}`;
+  const [source, target] = [name(edge.source), name(edge.target)];
+  const title = `${edge.relation}: each ${source} refers to ${edge.ends[1] === "1" ? "one" : "at most one"} ${target}, and ${edge.ends[0] === "*" ? "a" : "at most one"} ${target} ${edge.ends[0] === "*" ? "has any number of them" : "to it"}`;
   const at = (xy: [number, number]) => ({
     transform: `translate(-50%, -50%) translate(${xy[0]}px, ${xy[1]}px)`,
   });
@@ -210,7 +213,8 @@ export function DataMap({
   auth?: AuthIR;
   onOpen: (concept: string) => void;
 }) {
-  const map = useMemo(() => mapOf(ir, auth), [ir, auth]);
+  const codeMode = useCodeModeOn();
+  const map = useMemo(() => mapOf(ir, auth, codeMode), [ir, auth, codeMode]);
   const app = ir.app.name;
   // The box's shape sets the direction: top to bottom when it is taller, left to right when wider.
   const box = useRef<HTMLDivElement>(null);

@@ -78,7 +78,7 @@ import {
 import { OUTGOING_IMPORT, toldAbout } from "./outgoing.js";
 import { documentReads } from "./pages/document.js";
 import { sortedByName } from "./pages/reading.js";
-import { describeCode, payToCreate } from "./payments.js";
+import { payToCreate } from "./payments.js";
 import {
   addable,
   addressOwned,
@@ -98,17 +98,19 @@ import {
   lists,
   literal,
   longTitle,
+  mineCondition,
   modelNamed,
   names,
   ownCondition,
   ownerKey,
+  ownerNamedBySome,
   ownerOf,
   parentRefs,
   references,
   relatedTitle,
   SCHEMA_IMPORT,
+  sequenceDrizzle,
   sequenceEntries,
-  sequencePerOwner,
   shownFields,
   shownTitle,
   shownTitleKey,
@@ -427,6 +429,7 @@ export const ${reserveNames(model).places} = createServerFn()
   .handler(async ({ data: id }) => {
     const viewer = await currentViewer();
     if (!${perData}.canRead(viewer, id)) return null;
+    const own = viewer ? await ${n.data}.ownFor(viewer, id) : [];
     const { taken, max, closesAt, cancelUntilAt } = ${n.data}.places(id);
     return {
       left: Math.max(0, max - taken),
@@ -434,7 +437,9 @@ export const ${reserveNames(model).places} = createServerFn()
       // The deadlines (docs/design/booking.md §6), for the block's words; null without one.
       closesAt: closesAt?.toISOString() ?? null,
       cancelUntilAt: cancelUntilAt?.toISOString() ?? null,
-      mine: viewer ? ${n.data}.mine(viewer, id) : undefined,
+      own,
+      // The first of them, for an app's own copy of the block from before it had them all.
+      mine: own[0]?.id,
       canBook: allows(${n.access}.create, viewer)${formPage ? ` && allows(pageAccess[${JSON.stringify(formPage.id)}], viewer)` : ""},
       signedIn: viewer !== null,
     };
@@ -532,7 +537,7 @@ export const ${countBooked} = createServerFn()
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     if (!allows(${n.access}.create, viewer) && !allows(${n.access}.write, viewer)) return 0;
-    return ${asksBooked.booked.map((m) => `${names(m, t).data}.bookedUnder(data.resource, data.from, data.until)`).join(" + ")};
+    return ${asksBooked.booked.map((m) => `${names(m, t).data}.bookedUnder(viewer, data.resource, data.from, data.until)`).join(" + ")};
   });
 `
     : ""
@@ -1222,7 +1227,6 @@ export function dataModule(
     auth,
     orderPage,
     payEntry,
-    titleKey,
     owner,
     counted,
     mails,
@@ -1309,8 +1313,9 @@ export function dataModule(
         .join("")
     : "";
   if (usesOr) drizzle.push("or");
-  if (model.fields.some((f) => f.sequence)) drizzle.push("max");
-  if (sequencePerOwner(model, auth)) drizzle.push("eq", "isNull");
+  // An order's lines are numbered here too, when their model counts.
+  const numbers = [model, ...(orderPage ? [modelNamed(ir, orderPage.line)] : [])];
+  drizzle.push(...sequenceDrizzle(numbers, auth));
   if (threadTarget?.trash) drizzle.push("isNull");
   if (reads) drizzle.push("count", "gt", "inArray", "isNotNull", "isNull", "ne", "or");
   // A condition that wants no takes an empty yes/no too (wantedSql).
@@ -1397,8 +1402,8 @@ const REQUIRED = { ${mustGive(model)
 ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
 ${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, args: listArguments(model, ir), ownedAuto, listWith, asListed })}${looks(ir) ? previewFunctions({ model, n, ownedAuto, veils }) : ""}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, hasOwner: signedIn, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
 ${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
-${counts ? countFunction({ n }) : ""}${tallied ? tallyFunction({ n }) : ""}${capacity && signedIn ? placesFunctions({ model, n, capacity, capacityCounted, capacityMax, deadlineOf }) : ""}${occ ? freeTimesMember(occ, n, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, owner, closes) : ""}${getFunctions({ model, n, signedIn, ir, t, auth, getWith, ownedAuto, shownOne, liveList, compute, veils })}
-${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, orderLine: isOrderLine(ir, model), payEntry, insertAudited, pointers })}${updateFunction({ closes, keeps, model, n, signedIn, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ closes, model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures, needed })}${
+${counts ? countFunction({ n }) : ""}${tallied ? tallyFunction({ n }) : ""}${capacity && signedIn ? placesFunctions({ model, n, ir, capacity, capacityCounted, capacityMax, deadlineOf, withRefs: withReferences(model) }) : ""}${occ ? freeTimesMember(occ, n, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, ownerOf(model, n), closes) : ""}${getFunctions({ model, n, signedIn, ir, t, auth, getWith, ownedAuto, shownOne, liveList, compute, veils })}
+${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, orderLine: isOrderLine(ir, model), payEntry, insertAudited, pointers })}${updateFunction({ closes, keeps, model, n, signedIn, ir, t, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ closes, model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures, needed })}${
   trashing
     ? trashFunctions({
         places: placeKeys(model, ir).length > 0,
@@ -1490,7 +1495,7 @@ function ownersAndReferences(c: OwnersBlock): string {
     c;
   const referenceChecks = refs.map(
     (ref) =>
-      `  if (values.${ref.name}Id != null && !${names(modelNamed(ir, ref.type.model), t).data}.canRead(viewer, values.${ref.name}Id))
+      `  if (values.${ref.name}Id != null && values.${ref.name}Id !== before?.${ref.name}Id && !${names(modelNamed(ir, ref.type.model), t).data}.canRead(viewer, values.${ref.name}Id))
     throw new AccessDenied(viewer !== null);`,
   );
   return `${
@@ -1584,8 +1589,8 @@ ${uploadFields.map((f) => `    ...("${dataKey(f)}" in values ? { ${dataKey(f)}: 
   }${
     refs.length
       ? `
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<${n.settableValues}>): void {
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<${n.settableValues}>, before?: typeof ${n.table}.$inferSelect): void {
 ${referenceChecks.join("\n")}
 }
 `
@@ -1978,7 +1983,7 @@ ${
   fitting(viewer: Viewer | null, where?: unknown, search?: string) {
     return and(
       ${self}.readable(viewer),
-      whereOf(FILTERABLE, where, ${signedIn ? `viewer ? ${ownCondition(model, n)} : undefined, viewer?.id` : "undefined, undefined"}, {${namedRefs.join(", ")}}),
+      whereOf(FILTERABLE, where, ${signedIn ? `viewer ? ${mineCondition(model, n)} : undefined, viewer?.id` : "undefined, undefined"}, {${namedRefs.join(", ")}}),
       // Every word somewhere in the texts ("ship lamp" finds "ship's lamp").
       ...wordsOf(search).map(${wordCode}),
     );
@@ -2297,12 +2302,12 @@ interface OptionsBlock {
   lined: boolean;
 }
 
-/** The people its User fields can hold, besides its owner (T3261). */
+/** The people its User fields can hold (T3261): the forms ask for an assignee, a filter for the owner too. */
 function peopleFunction(model: ModelIR, n: ReturnType<typeof names>): string {
-  return userFields(model).some((f) => f.name !== model.ownedBy)
+  return userFields(model).length
     ? `
   /**
-   * The people its User fields can hold (an assignee), for a viewer who may change everyone's
+   * The people its User fields can hold, for a viewer who may change everyone's
    * ${inert(n.pluralLabel.toLowerCase())} and whose address is proven; null for anyone else, who gets no names (T3261).
    */
   people(viewer: Viewer | null) {
@@ -2586,7 +2591,7 @@ function readFunctions(c: ReadBlock): string {
         .join(", ")})`
     : undefined;
   // What the viewer reads as their own: through the record one step away for a through owner
-  // (support-portal-path.md §2); "mine", a capacity's own and the rest stay the creator's.
+  // (support-portal-path.md §2); a capacity's own and the rest stay the creator's.
   const readOwn = model.ownerKind === "through" ? `${n.data}.own(viewer)` : ownCondition(model, n);
   const ownOrPublic = !signedIn
     ? "sql`false`"
@@ -3131,6 +3136,8 @@ ${
 
 /** What a model's update reads of it. */
 interface UpdateBlock extends DataBlock {
+  ir: SpecIR;
+  t: Texts;
   owner: string;
   ownerField: FieldIR | undefined;
   ownerRequired: boolean;
@@ -3168,16 +3175,33 @@ function updateFunction(c: UpdateBlock): string {
   } = c;
   const { capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures, closes, keeps } =
     c;
+  const { ir, t } = c;
   const self = n.data;
   // Worked out, never entered: not a change of their own in the audit log.
   const computedKeys = model.fields.filter((f) => f.formula).map((f) => f.name);
   // Whose a record is after a change: the one rule for a form, an action and its bulk run (T819).
   const owned = ownerRuled(model, signedIn);
+  // An action whose own values name the owner says so (ownerNamed), and its update passes it on.
+  const byAction = owned && ownerNamedBySome(model, ir);
+  const named = byAction ? ', named?: "given" | "asked"' : "";
+  const mayMove = `(!!viewer && (!!viewer.system || ${n.access}.write.roles.includes(viewer.role)))`;
+  const refused = `throw new AccessDenied(viewer !== null, \`${templateText(ownerField ? (t.field(model, ownerField).label ?? humanize(ownerField.name)) : "")}: \${w.notAllowed}\`)`;
+  const byActionCode = byAction
+    ? `
+    // What the app itself writes holds for whoever may run the action. A key or a timer, who is no person, takes nothing.
+    if (named === "given") {
+      if (!given.${owner}) ${refused};
+      return ${addressOwned(model) ? `{ ...given, ${owner}: asAddress(given.${owner}) }` : "given"};
+    }
+    // Asked for, or read off the record: refused where the rule below would drop it, never answered as done.
+    if (named === "asked" && given.${owner} !== undefined && !${mayMove} && ${addressOwned(model) ? `asAddress(given.${owner}) !== asAddress(current.${owner})` : `given.${owner} !== current.${owner}`})
+      ${refused};`
+    : "";
   return `${
     owned
       ? `
   /** The values of a change with the record's owner as the viewer may leave it: never passed to someone who may not choose it. */
-  ownedAfter<V extends Partial<${n.settableValues}>>(viewer: Viewer | null, given: V, current: typeof ${n.table}.$inferSelect): V {
+  ownedAfter<V extends Partial<${n.settableValues}>>(viewer: Viewer | null, given: V, current: typeof ${n.table}.$inferSelect${named}): V {${byActionCode}
     return ${
       addressOwned(model)
         ? // Left out it stays; given, a chooser's address as written; anyone else keeps the record's own: ownership never passes to them (support-portal-path.md §2).
@@ -3192,14 +3216,14 @@ function updateFunction(c: UpdateBlock): string {
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
-  async update(viewer: Viewer | null, id: number, values: Partial<${n.settableValues}> | ((before: typeof ${n.table}.$inferSelect) => Partial<${n.settableValues}>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number${closes || keeps ? ", byGrant = false" : ""}) {
-    const { row, after } = ${self}.updateNow(viewer, id, values, what, frees, guard, seen${closes || keeps ? ", byGrant" : ""});
+  async update(viewer: Viewer | null, id: number, values: Partial<${n.settableValues}> | ((before: typeof ${n.table}.$inferSelect) => Partial<${n.settableValues}>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number${closes || keeps ? ", byGrant = false" : ""}${named}) {
+    const { row, after } = ${self}.updateNow(viewer, id, values, what, frees, guard, seen${closes || keeps ? ", byGrant" : ""}${byAction ? ", named" : ""});
     await after();
     return row;
   },
 
   /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
-  updateNow(viewer: Viewer | null, id: number, values: Partial<${n.settableValues}> | ((before: typeof ${n.table}.$inferSelect) => Partial<${n.settableValues}>), what = "changed", ${locks.length ? "frees" : "_frees"}: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number${closes || keeps ? ", byGrant = false" : ""}) {
+  updateNow(viewer: Viewer | null, id: number, values: Partial<${n.settableValues}> | ((before: typeof ${n.table}.$inferSelect) => Partial<${n.settableValues}>), what = "changed", ${locks.length ? "frees" : "_frees"}: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number${closes || keeps ? ", byGrant = false" : ""}${named}) {
     let given = (typeof values === "function" ? {} : values) as Partial<${n.settableValues}>;
     const row = db
       .select(${selectOwner})
@@ -3212,7 +3236,7 @@ function updateFunction(c: UpdateBlock): string {
     if (what === "changed") check(${n.access}.write, viewer, ${rowOwner});
 ${loadComputed}    let changed: typeof ${n.table}.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (${owned ? "current" : "_current"}: typeof ${n.table}.$inferSelect) => ${owned ? `${self}.ownedAfter(viewer, given, current)` : "given"};
+    const withOwner = (${owned ? "current" : "_current"}: typeof ${n.table}.$inferSelect) => ${owned ? `${self}.ownedAfter(viewer, given, current${byAction ? ", named" : ""})` : "given"};
     try {
       changed = db.transaction((tx) => {
         guard?.(tx);
@@ -3343,6 +3367,11 @@ function ownFunctions(c: OwnBlock): string {
   own(viewer: Viewer): SQL {
     return or(eq(${n.table}.ownerId, viewer.id), inArray(${n.table}.${throughField.name}Id, db.select({ id: ${tableRef(parent)}.id }).from(${tableRef(parent)}).where(${names(parent, t).data}.readable(viewer)))) as SQL;
   },
+
+  /** The ${inert(n.pluralLabel.toLowerCase())} that belong to the viewer: those of the ${inert(names(parent, t).pluralLabel.toLowerCase())} that are their own, whoever made them. */
+  belongTo(viewer: Viewer): SQL {
+    return inArray(${n.table}.${throughField.name}Id, db.select({ id: ${tableRef(parent)}.id }).from(${tableRef(parent)}).where(${ownCondition(parent, names(parent, t))}));
+  },
 `
       : "";
 }
@@ -3408,24 +3437,48 @@ function shownRefsFunction(c: ShownRefsBlock): string {
 interface PlacesBlock {
   model: ModelIR;
   n: ReturnType<typeof names>;
+  ir: SpecIR;
   capacity: NonNullable<ModelIR["capacity"]>;
   capacityCounted: string[];
   capacityMax: string;
   deadlineOf: (key: "closes" | "cancelUntil", perId: string) => string;
+  /** The `with` that reads what its references are named by. */
+  withRefs: string[];
 }
 
-/** places and mine: how many of a referenced record's places are taken, and the viewer's own. */
+/**
+ * What tells a person's bookings of the same thing apart: the record's own name, else the names of
+ * what it refers to beside the thing booked and its owner (a guest), else its number.
+ */
+function bookingName(model: ModelIR, n: ReturnType<typeof names>, ir: SpecIR, per: string): string {
+  const number = `\`${templateText(n.label)} #\${row.id}\``;
+  if (composedName(model)) return `${nameFunction(model)}(row)`;
+  const title = titleField(model);
+  if (title !== "id") return `String(row.${title} ?? ${number})`;
+  const told = [...references(model), ...userFields(model)].filter(
+    (f) => f.name !== per && !(f.name === model.ownedBy && model.ownerKind === "user"),
+  );
+  if (!told.length) return number;
+  const parts = told.map((f) => {
+    const key = shownTitleKey(ir, (f.type as { model: string }).model);
+    return `(row.${f.name} as Record<string, unknown> | null)?.${key}`;
+  });
+  return `[${parts.join(", ")}].filter(Boolean).join(", ") || ${number}`;
+}
+
+/** places and ownFor: how many of a referenced record's places are taken, and the viewer's own. */
 function placesFunctions(c: PlacesBlock): string {
-  const { model, n, capacity, capacityCounted, capacityMax, deadlineOf } = c;
+  const { model, n, ir, capacity, capacityCounted, capacityMax, deadlineOf, withRefs } = c;
   return `  /** How many of a ${capacity.per}'s places are taken, and how many it has: numbers only, never whose. */
   places(${capacity.per}Id: number): { taken: number; max: number; closesAt?: Date; cancelUntilAt?: Date } {
     const taken = db.select({ n: count() }).from(${n.table}).where(and(${capacityCounted.map((c) => c.replace(`values.${capacity.per}Id`, `${capacity.per}Id`)).join(", ")})).get()?.n ?? 0;
     return { taken, max: ${capacityMax.replaceAll("tx.", "db.").replace(`values.${capacity.per}Id`, `${capacity.per}Id`)}, closesAt: ${deadlineOf("closes", `${capacity.per}Id`).replaceAll("tx.", "db.")}, cancelUntilAt: ${deadlineOf("cancelUntil", `${capacity.per}Id`).replaceAll("tx.", "db.")} };
   },
 
-  /** The viewer's own ${inert(n.label.toLowerCase())} for a ${capacity.per}, if they have one. */
-  mine(viewer: Viewer, ${capacity.per}Id: number): number | undefined {
-    return db.select({ id: ${n.table}.id }).from(${n.table}).where(and(eq(${n.table}.${capacity.per}Id, ${capacity.per}Id), ${ownCondition(model, n)}${model.trash ? `, isNull(${n.table}.deletedAt)` : ""})).get()?.id;
+  /** The viewer's own ${inert(n.pluralLabel.toLowerCase())} for a ${capacity.per}, the first made first, each with what tells it from the others. */
+  async ownFor(viewer: Viewer, ${capacity.per}Id: number): Promise<{ id: number; name: string }[]> {
+    const rows = await db.query.${n.tableKey}.findMany({ where: and(eq(${n.table}.${capacity.per}Id, ${capacity.per}Id), ${ownCondition(model, n)}${model.trash ? `, isNull(${n.table}.deletedAt)` : ""})${withRefs.length ? `, with: { ${withRefs.join(", ")} }` : ""} });
+    return ${n.data}.shownRefs(viewer, rows).sort((a, b) => a.id - b.id).map((row) => ({ id: row.id, name: ${bookingName(model, n, ir, capacity.per)} }));
   },
 
 `;
@@ -3654,7 +3707,7 @@ function writeChecksFunction(c: WriteChecksBlock): string {
     closedCheck !== "" ||
     occ !== undefined ||
     sideRule("values") !== "";
-  const updateBody = `${closes ? closedChange(closes) : ""}${refs.length ? "    checkReferences(viewer, updated);\n" : ""}${sideRule("updated")}${holdChecks.length || capacity ? "    const values = updated;" : ""}${indent(holdChecks.join(""))}${indent(updateChecks)}${indent(updateRules)}${
+  const updateBody = `${closes ? closedChange(closes) : ""}${refs.length ? "    checkReferences(viewer, updated, before);\n" : ""}${sideRule("updated")}${holdChecks.length || capacity ? "    const values = updated;" : ""}${indent(holdChecks.join(""))}${indent(updateChecks)}${indent(updateRules)}${
     occ
       ? `
     // A change that moves the time it takes (or takes time again) is checked like a new one.
@@ -3865,7 +3918,6 @@ interface InsertBlock extends DataBlock {
   auth: AuthIR;
   orderPage: PatternOf<"order"> | undefined;
   payEntry: ReturnType<typeof payToCreate>;
-  titleKey: string;
   owner: string;
   counted: string[];
   mails: boolean;
@@ -3879,7 +3931,7 @@ interface InsertBlock extends DataBlock {
 
 /** The insert in create's transaction: the record, its order's lines, its audit line, its payment and who is told. */
 function insertFunction(c: InsertBlock): { insert: string; filledIn: string[] } {
-  const { model, n, signedIn, ir, t, auth, orderPage, payEntry, titleKey, owner, counted } = c;
+  const { model, n, signedIn, ir, t, auth, orderPage, payEntry, owner, counted } = c;
   const { mails, queue, tell, compute, liveList } = c;
   // A person's default ME(): who makes the record; a field the form shows keeps what was chosen.
   // The owner field is set by ownerFor below (which falls back to the viewer): not twice.
@@ -4011,9 +4063,6 @@ function insertFunction(c: InsertBlock): { insert: string; filledIn: string[] } 
     ...fixedOf(c.ruled),
   ];
   const createValues = fixed.length ? `{ ...${filled}, ${fixed.join(", ")} }` : filled;
-  // What the payer sees at the provider: the entry's text with the record's fields, or its title.
-  const describe = (text: string | undefined, row: string) =>
-    describeCode(model, text, row, titleKey);
   const payAmount = payEntry && model.fields.find((f) => f.name === payEntry.amount);
   const paying =
     payEntry && payAmount
@@ -4026,7 +4075,7 @@ function insertFunction(c: InsertBlock): { insert: string; filledIn: string[] } 
           };
           const amount = Math.round(Number(priced.${dataKey(payAmount)} ?? 0));
           // Nothing to pay only at exactly zero; a negative or unreadable amount is refused there.
-          if (amount !== 0) askPayment(tx, ${JSON.stringify(payEntry.name)}, made.id, amount, ${JSON.stringify(ir.app.currency ?? "EUR")}, ${describe(payEntry.description, "priced")});
+          if (amount !== 0) askPayment(tx, ${JSON.stringify(payEntry.name)}, made.id, amount, ${JSON.stringify(ir.app.currency ?? "EUR")}, describePayment.${payEntry.name}?.(priced, tx) ?? "");
           ${orderPage ? "// An order with no lines is no order: it stays held, never released at a total of zero.\n          else if (lines?.length) made.payHeldAt" : "else made.payHeldAt"} = tx.update(${n.table}).set({ payHeldAt: null }).where(eq(${n.table}.id, made.id)).returning().get().payHeldAt;
         }`
       : "";
@@ -4187,7 +4236,7 @@ ${traceImports(model, ir)}${((composedName(model) || lined) && referenced) || by
     "",
   )}${longTitle(model) ? 'import { titleOf } from "#/kit/format";\n' : ""}${mails ? `${OUTGOING_IMPORT}\n` : ""}${filteredBy || ((referenced || paged) && titleColumn !== "id") || (paged && (searched.length || nameSearch.some((c) => c.includes("contains(")))) ? `import { contains } from "#/kit/search";\n` : ""}import { ${mustGive(model).length ? "BadInput, valueGiven" : "BadInput"} } from "#/kit/refusal";
 ${fitting ? 'import { fits } from "#/kit/model";\n' : ""}${paged ? 'import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";\n' : ""}import { w } from "#/kit/words";
-${pictures.length ? `import { ${[...(singles.length || pictureLists.length ? ["deletePicture", "dropCopies"] : []), ...(docSingles.length || docLists.length ? ["deleteFile"] : [])].join(", ")} } from "#/kit/uploads";\n` : ""}${model.fields.some(isUpload) ? 'import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";\n' : ""}${model.review && signedIn ? 'import { tellReviewers } from "#/kit/review-mail.server";\n' : ""}${capacity?.closes || capacity?.cancelUntil || occ ? 'import { now } from "#/kit/now";\n' : ""}${payEntry ? 'import { askPayment } from "#/kit/payments.server";\n' : ""}${sends ? `import { ${trashing ? "endLinks, " : ""}removeCopies } from "#/kit/view.server";\n` : ""}${userFields(model).some((f) => f.name !== model.ownedBy) ? 'import { userChoices } from "./user-choices.server";\n' : ""}import { afterChange, afterDelete } from "./hooks";
+${pictures.length ? `import { ${[...(singles.length || pictureLists.length ? ["deletePicture", "dropCopies"] : []), ...(docSingles.length || docLists.length ? ["deleteFile"] : [])].join(", ")} } from "#/kit/uploads";\n` : ""}${model.fields.some(isUpload) ? 'import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";\n' : ""}${model.review && signedIn ? 'import { tellReviewers } from "#/kit/review-mail.server";\n' : ""}${capacity?.closes || capacity?.cancelUntil || occ ? 'import { now } from "#/kit/now";\n' : ""}${payEntry ? 'import { askPayment } from "#/kit/payments.server";\nimport { describePayment } from "./payments.text.server";\n' : ""}${sends ? `import { ${trashing ? "endLinks, " : ""}removeCopies } from "#/kit/view.server";\n` : ""}${userFields(model).length ? 'import { userChoices } from "./user-choices.server";\n' : ""}import { afterChange, afterDelete } from "./hooks";
 ${occ ? occupiesImports() : ""}${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model.name)}.closes";\n` : ""}${unmerge ? unmergeImports(ir, model, t, sending) : ""}${[
   ...others,
 ]

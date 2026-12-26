@@ -529,3 +529,56 @@ pages:
     expect(drizzle).toEqual(expect.arrayContaining(["eq", "isNull", "or"]));
   }
 });
+
+test("a list can filter on the person who owns the record, and mine is whose the record is", () => {
+  const of = validateSpec(
+    {
+      path: "smithable.yml",
+      text: `smithable: 0.1
+app: { name: Service }
+models:
+  Visit: { ownedBy: technician, fields: { title: string!, technician: User! } }
+  Renter: { ownedBy: email, fields: { name: string!, email: email! } }
+  Rental: { ownedBy: renter, fields: { title: string!, renter: Renter! } }
+pages:
+  visits: { crud: Visit, filters: [technician] }
+  rentals: { crud: Rental, filters: [owner] }
+  renters: { crud: Renter, filters: [owner] }
+  myRentals: { crud: Rental, mine: true }
+`,
+    },
+    { roles: ["admin", "member"] },
+  );
+  expect(of.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const files = generateApp(of.ir as SpecIR, {
+    smithableVersion: "0.0.0",
+    auth,
+    content: emptyContent(),
+  });
+  const file = (path: string) => files.find((f) => f.path === path)?.content ?? "";
+  expect(file("src/routes/visits/index.tsx")).toContain(
+    "technician: visitData.people(viewer) ?? []",
+  );
+  const visits = file("src/generated/visit.server.ts");
+  expect(visits).toContain("people(viewer: Viewer | null) {");
+  expect(visits).toContain('import { userChoices } from "./user-choices.server";');
+  // The page and the Mine filter ask the same: the renter's own, whoever made the rental.
+  expect(file("src/routes/my-rentals/index.tsx")).toContain(
+    "viewer ? rentalData.belongTo(viewer) : sql`false`",
+  );
+  expect(file("src/routes/rentals/index.tsx")).toContain(
+    'data.f?.owner === "mine" && viewer ? rentalData.belongTo(viewer) : undefined',
+  );
+  // No name is imported that the route does not use: the app would not pass its type check.
+  for (const route of ["rentals", "renters", "my-rentals"])
+    expect(file(`src/routes/${route}/index.tsx`)).not.toMatch(
+      /import \{[^}]*\beq\b[^}]*\} from "drizzle-orm"/,
+    );
+  const rentals = file("src/generated/rental.server.ts");
+  expect(rentals).toContain(
+    "return inArray(schema.rentals.renterId, db.select({ id: schema.renters.id }).from(schema.renters).where(renterData.own(viewer)));",
+  );
+  // A reference kept as it was is not asked again.
+  expect(rentals).toContain("values.renterId !== before?.renterId && !renterData.canRead(");
+  expect(rentals).toContain("checkReferences(viewer, updated, before);");
+});

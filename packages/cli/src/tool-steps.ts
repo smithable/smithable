@@ -1,7 +1,7 @@
 // The app's own tools run in this process (T991): the route generator, drizzle-kit's API on the
 // app's schema, and its migrator, each loaded from the project. Studio holding a secret never
 // calls these itself: they run in the project worker (project-worker.ts), a child without them.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -26,7 +26,7 @@ import {
 import type { MigrationPlan } from "./generate.js";
 import { looseColumnsHere } from "./loose-columns.js";
 import { REPEATED_MIGRATIONS, repeatedEnd } from "./repeated-migrations.js";
-import { takenBack } from "./taken-back.js";
+import { nothingSql, takenBack, takesBackLine } from "./taken-back.js";
 
 /** Where a step says why it failed. */
 export interface Say {
@@ -203,6 +203,9 @@ export async function createMigration(
       ),
       ...valueSql(migration),
     );
+    const known = journal.entries.length;
+    const line = takesBackLine(root, known, migration.takesBack, current.tables);
+    if (statements.length === 0 && line) statements.push(...nothingSql(current.tables));
     if (statements.length === 0) return true;
     const idx = last.idx + 1;
     const tag = `${numbered(idx)}_${migration.name}`;
@@ -218,11 +221,12 @@ export async function createMigration(
       _meta: { schemas: {}, tables: current._meta.tables, columns: current._meta.columns },
       internal: current.internal,
     };
-    writeFileSync(
-      join(root, "drizzle", `${tag}.sql`),
-      statements.join("--> statement-breakpoint\n"),
-    );
-    writeFileSync(join(meta, `${numbered(idx)}_snapshot.json`), JSON.stringify(snapshot, null, 2));
+    // Whole before the journal lists it: the app's server may start at any moment and apply it, and
+    // a file that changes after that is no longer what the database applied (T5786). The journal is
+    // renamed into place, never read half; where that fails, the files it does not list go (T5796).
+    const sql = join(root, "drizzle", `${tag}.sql`);
+    const shape = join(meta, `${numbered(idx)}_snapshot.json`);
+    const beside = join(meta, "_journal.json.new");
     // Later than the one before even if the clock was put back since: the migrator skips an older one.
     journal.entries.push({
       idx,
@@ -231,7 +235,15 @@ export async function createMigration(
       tag,
       breakpoints: true,
     });
-    writeFileSync(join(meta, "_journal.json"), JSON.stringify(journal, null, 2));
+    try {
+      writeFileSync(sql, line + statements.join("--> statement-breakpoint\n"));
+      writeFileSync(shape, JSON.stringify(snapshot, null, 2));
+      writeFileSync(beside, JSON.stringify(journal, null, 2));
+      renameSync(beside, join(meta, "_journal.json"));
+    } catch (error) {
+      for (const path of [sql, shape, beside]) rmSync(path, { force: true });
+      throw error;
+    }
     return true;
   } catch {
     return undefined;

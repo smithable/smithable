@@ -261,7 +261,7 @@ actions:
   expect(listed).toContain(
     "const askAsVisitor = () => {\n      const n = next();\n      const by = null;",
   );
-  expect(listed).toContain("await runSendMany(null, [again.id], askAsVisitor())");
+  expect(listed).toContain("await send_run_many(null, [again.id], askAsVisitor())");
   expect(listed).toMatch(/insertClient\(stranger\.id, \{ stage: "listed" \}\)\.id/);
   // A file its first state requires is one the record's own values send.
   expect(listed).toContain("function paperValues(_owner: string | null, by?: string | null)");
@@ -320,4 +320,108 @@ test("what belongs to a record is read by whoever reads the record", () => {
   );
   // Who reads only their own faults reads only the remarks of those.
   expect(testOf(models("Fault!"), roles, "Remark", "resident")).toContain("readOthers: false,");
+});
+
+// The app scripts/fixtures/access-rules runs all of these in its own tests (T5496).
+const sourceOf = (models: string, auth: string, rest = "") => {
+  const text = `smithable: 0.1\napp: { name: Small, currency: EUR }\nmodels:\n${models}${rest}`;
+  const { ir, diagnostics } = validateSpec({ path: "smithable.yml", text });
+  expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const checked = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: `smithableAuth: 0.1\nsignIn: { providers: [email] }\n${auth}`,
+    },
+    ir as SpecIR,
+  );
+  expect(checked.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  return accessTestSource(ir as SpecIR, checked.auth as AuthIR, [], emptyUx());
+};
+
+test("someone whose address one record may have is given the one they have", () => {
+  const models = (unique: string) =>
+    `  Member: { ownedBy: email, fields: { name: string!, email: { type: email${unique} } } }
+  Entry: { ownedBy: member, fields: { note: string!, member: Member! } }
+`;
+  const one = sourceOf(models(", unique: app"), "defaultAccess: private\n");
+  expect(one).toContain(
+    "tryInsertMember(owner, values) ?? (owner === null ? undefined : db.update(schema.members).set({ ...values, email: mailOf(owner) }).where(eq(schema.members.email, mailOf(owner))).returning().get());",
+  );
+  expect(one.split('describe("Member"')[1]).toContain("await isolatedFixture(");
+  // There is no second member of theirs to move an entry to.
+  expect(one).not.toContain("is not moved to another member");
+  const many = sourceOf(models(""), "defaultAccess: private\n");
+  expect(many).toContain("is not moved to another member");
+  expect(many).not.toContain("tryInsertMember");
+});
+
+test("a copy of a booking is asked for at a time that is free", () => {
+  const source = sourceOf(
+    `  Room: { schedule: { hours: { mon-fri: "09:00-17:00" } }, fields: { name: string!, minutes: int! } }
+  Stay: { occupies: { resource: room, starts: startsAt, duration: room.minutes }, fields: { room: Room!, startsAt: datetime! } }
+`,
+    "defaultAccess: shared\n",
+    "actions:\n  again: { on: Stay, copy: { startsAt: } }\n",
+  );
+  expect(source).toContain('startsAt: instantOf("2099-01-12T09:00", app.timeZone)');
+  expect(source).toContain('{ "startsAt": instantOf("2099-01-19T09:00", app.timeZone) }');
+});
+
+test("a condition on a reference is a person or a record in the test's, never the word", () => {
+  const action = (when: string) => {
+    const source = sourceOf(
+      `  Area: { fields: { name: string! } }
+  Sheet: { ownedBy: worker, fields: { note: string!, status: draft | done, worker: User, checker: User, area: Area } }
+`,
+      "defaultAccess: private\ndefaultRole: worker\nroles:\n  admin: all\n  worker: { create: all, actions: all }\n",
+      `actions:\n  settle: { on: Sheet, when: { ${when}, status: draft }, set: { status: done } }\n`,
+    );
+    const role = (name: string) =>
+      source.split('describe("the settle action"')[1]?.split(`test("${name}"`)[1] ?? "";
+    return role;
+  };
+  const other = action("checker: not ME()")("admin");
+  expect(other).toContain(
+    'insertSheet(viewer.id, { "status": "draft", "checkerId": stranger.id })',
+  );
+  const mine = action("checker: ME()")("admin");
+  expect(mine).toContain('insertSheet(stranger.id, { "status": "draft", "checkerId": viewer.id })');
+  const none = action("checker: none")("admin");
+  expect(none).toContain('insertSheet(viewer.id, { "status": "draft", "checkerId": null })');
+  const any = action("area: any")("admin");
+  expect(any).toContain('"areaId": insertArea(viewer.id).id })');
+  // Whose record it is, the owner says; on a record it cannot fit, whoever may run it is told so.
+  const told = '"This cannot be done now."';
+  const notOwn = action("worker: not ME()");
+  expect(notOwn("admin")).toContain(`toEqual({ others: true, own: ${told} })`);
+  expect(notOwn("worker")).toContain(`toEqual({ others: false, own: ${told} })`);
+  expect(action("worker: ME()")("admin")).toContain(`toEqual({ others: ${told}, own: true })`);
+  expect(action("worker: any")("admin")).toContain("toEqual({ others: true, own: true })");
+  const nobody = action("worker: none")("admin");
+  expect(nobody).toContain('insertSheet(stranger.id, { "status": "draft", "workerId": null })');
+  expect(nobody).toContain(`toEqual({ others: true, own: ${told} })`);
+});
+
+test("a visitor makes what is paid for when it is made only by paying", () => {
+  const source = sourceOf(
+    "  Ticket: { fields: { name: string!, total: money!, paid: bool } }\n",
+    "defaultAccess: shared\npublic: { create: [Ticket] }\n",
+    "payments:\n  ticketPayment: { on: Ticket, amount: total, when: created, paid: { set: { paid: true } } }\n",
+  );
+  const visitor = source.split('test("a visitor who has not signed in"')[1] ?? "";
+  expect(visitor.split("toEqual({")[1]).toMatch(/^[^}]*create: false,/);
+  expect(source).toContain("ticketData.create(null, ticketValues(null), true))).toBe(true);");
+});
+
+test("a record shown to all in one state is not read by all in another", () => {
+  const source = sourceOf(
+    "  Post: { fields: { title: string, state: draft | shown } }\n",
+    "defaultAccess: private\ndefaultRole: member\npublic: { read: [{ Post: { where: { state: shown } } }] }\nroles:\n  admin: all\n  member: { create: all, actions: all }\n",
+    "actions:\n  show: { on: Post, when: { state: draft }, set: { state: shown } }\n",
+  );
+  const show = source.split('describe("the show action"')[1] ?? "";
+  expect(show.split('test("member"')[1]).toContain("toEqual({ others: false, own: true })");
+  expect(show.split('test("admin"')[1]).toContain("toEqual({ others: true, own: true })");
+  // Nor has a record without a name one in the log.
+  expect(source).toContain("Boolean(l.title))).toEqual([false, false, false]);");
 });

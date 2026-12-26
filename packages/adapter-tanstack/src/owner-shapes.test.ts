@@ -159,9 +159,9 @@ describe("the support portal: an owner by address, and reading through a referen
     expect(messages).toContain("function shownTo<R extends { ownerId: string | null }>");
     // The case named must be one the viewer may read (checkReferences), on create and on change.
     expect(messages).toContain(
-      "if (values.supportCaseId != null && !supportCaseData.canRead(viewer, values.supportCaseId))",
+      "if (values.supportCaseId != null && values.supportCaseId !== before?.supportCaseId && !supportCaseData.canRead(viewer, values.supportCaseId))",
     );
-    expect(messages).toContain("checkReferences(viewer, updated);");
+    expect(messages).toContain("checkReferences(viewer, updated, before);");
     // And the reference is locked once the message exists.
     expect(messages).toContain(
       '"supportCaseId" in given && JSON.stringify(given.supportCaseId ?? null) !== JSON.stringify(before.supportCaseId ?? null)) throw new BadInput(w.cannotChangeNow("Support case"));',
@@ -179,15 +179,17 @@ describe("the support portal: an owner by address, and reading through a referen
       "canWrite: allows(messageAccess.write, viewer, row.ownerId),",
     );
     expect(app.file("src/generated/actions/close.server.ts")).toContain(
-      "check(closeAccess, viewer, addressOwner(row.customerEmail, viewer));",
+      "check(close_access, viewer, addressOwner(row.customerEmail, viewer));",
     );
     expect(app.file("src/routes/cases/$id.tsx")).toContain(
-      "allows(closeAccess, viewer, addressOwner(row.customerEmail, viewer)) && closeFits(row, viewer)",
+      "allows(close_access, viewer, addressOwner(row.customerEmail, viewer)) && close_fits(row, viewer)",
     );
   });
 
   test("actions none: customers run no action, their own cases included", () => {
-    expect(app.file("src/generated/actions/close.ts")).toContain(`export const closeAccess: Rule = {
+    expect(
+      app.file("src/generated/actions/close.ts"),
+    ).toContain(`export const close_access: Rule = {
   public: false,
   roles: ["admin", "agent"],
   owner: true,
@@ -317,8 +319,9 @@ pages:`,
     expect(other).toContain(
       "customerEmail: escalationData.ownerFor(viewer, one.added0.customerEmail)",
     );
-    // On the action's own record, a non-chooser's plan keeps the owner as it was: an action without
-    // adds goes through update() (above); one with adds writes in its own transaction.
+    // On the action's own record, one that does not name the owner keeps it, and one that asks for it
+    // says so, which refuses a non-chooser (T5810): an action without adds goes through update()
+    // (above); one with adds writes in its own transaction.
     expect(app.file("src/generated/actions/close.server.ts")).not.toContain("ownerFor(");
     const retargets = generate(
       `${spec}  escalate:
@@ -340,7 +343,7 @@ pages:`,
     );
     expect(retargets.errors).toEqual([]);
     expect(retargets.file("src/generated/actions/escalate.server.ts")).toContain(
-      "supportCaseData.ownedAfter(viewer, one.values, before)",
+      'supportCaseData.ownedAfter(viewer, one.values, before, "asked")',
     );
   });
 

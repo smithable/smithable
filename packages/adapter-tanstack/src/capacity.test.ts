@@ -130,7 +130,12 @@ test("the reservation block: a session's page books and cancels through the data
     "places(sessionId: number): { taken: number; max: number; closesAt?: Date; cancelUntilAt?: Date }",
   );
   expect(data).toContain('eq(schema.bookings.status, "confirmed")');
-  expect(data).toContain("mine(viewer: Viewer, sessionId: number)");
+  expect(data).toContain(
+    "ownFor(viewer: Viewer, sessionId: number): Promise<{ id: number; name: string }[]>",
+  );
+  // Nothing tells one from another here but its number.
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: generated code.
+  expect(data).toContain("({ id: row.id, name: `Booking #${row.id}` })");
   const module = file("src/generated/booking.ts");
   expect(module).toContain("export const bookingPlaces = createServerFn()");
   expect(module).toContain("if (!sessionData.canRead(viewer, id)) return null;");
@@ -225,7 +230,7 @@ test("closesChanges: a counted place is kept by the stored session's deadline; w
   expect(data.indexOf("!granted)")).toBeLessThan(data.indexOf("if (will && (moving || !was)) {"));
   // An action goes on by its own grant, a custom one was granted by name; a delete keeps its own.
   expect(on("src/generated/actions/drop.server.ts")).toContain(
-    "dropAccess.roles.includes(viewer.role))",
+    "drop_access.roles.includes(viewer.role))",
   );
   expect(on("src/generated/actions/tidy.server.ts")).toContain(
     "undefined, undefined, undefined, undefined, true)",
@@ -235,8 +240,8 @@ test("closesChanges: a counted place is kept by the stored session's deadline; w
   const page = on("src/routes/bookings/$id.tsx");
   expect(page).toContain('fixed={closed ? ["sessionId", "status"] : undefined}');
   expect(page).toContain("{closedAt && <PlaceClosed at={closedAt} timeZone={app.timeZone} />}");
-  expect(page).toMatch(/dropFits\(row, viewer\) && !\(closed && !/);
-  expect(page).not.toMatch(/confirmFits\(row, viewer\) && !\(closed/);
+  expect(page).toMatch(/drop_fits\(row, viewer\) && !\(closed && !/);
+  expect(page).not.toMatch(/confirm_fits\(row, viewer\) && !\(closed/);
   expect(on("src/generated/booking.ts")).toContain("bookingData.closedSince(id)");
   expect(on("src/generated/access.test.ts")).toContain(
     "Booking keeps its place from 2 hours before",
@@ -404,7 +409,12 @@ test("a booking that needs more than its place is booked in its form, with the p
   const text = (files: ReturnType<typeof make>, path: string) =>
     files.find((f) => f.path === path)?.content ?? "";
   const asks = make(child);
+  // Bookings of the same session are told apart by whom they are for, as the viewer may read it.
+  expect(text(asks, "src/generated/booking.server.ts")).toContain(
+    "name: [(row.child as Record<string, unknown> | null)?.name].filter(Boolean).join(",
+  );
   const module = text(asks, "src/generated/booking.ts");
+  expect(module).toContain("const own = viewer ? await bookingData.ownFor(viewer, id) : [];");
   expect(module).not.toContain("reserveBooking");
   expect(module).toContain('allows(pageAccess["bookings"], viewer)');
   const page = asks.map((f) => f.content).find((c) => c.includes("<Reserve ")) ?? "";

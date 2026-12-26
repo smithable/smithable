@@ -335,10 +335,10 @@ export function detailRoute(
   const offered = within ? [] : standardActions(page, ir);
   for (const action of offered)
     imports.set(`#/generated/actions/${kebab(action.name)}`, [
-      action.name,
-      `${action.name}Access`,
-      `${action.name}Fits`,
-      ...(askedFields(action).length ? [`${action.name}AskUi`, `${action.name}Asks`] : []),
+      actionNames(action).call,
+      actionNames(action).access,
+      actionNames(action).fits,
+      ...(askedFields(action).length ? [actionNames(action).askUi, actionNames(action).asks] : []),
       ...(askOptions(action, ir, t) ? [actionNames(action).askOptions] : []),
       ...(action.confirm ? [actionNames(action).questionFn] : []),
     ]);
@@ -349,7 +349,7 @@ export function detailRoute(
     !within && ir.actions.some((a) => !a.custom && a.merge?.into === "new" && a.on === model.name);
   for (const action of merges)
     imports.set(`#/generated/actions/${kebab(action.name)}`, [
-      action.name,
+      actionNames(action).call,
       actionNames(action).access,
       actionNames(action).keep,
       actionNames(action).previewFn,
@@ -370,7 +370,7 @@ export function detailRoute(
         .slice(0, 1);
   for (const action of splits)
     imports.set(`#/generated/actions/${kebab(action.name)}`, [
-      action.name,
+      actionNames(action).call,
       actionNames(action).access,
       ...(model.trash ? [actionNames(action).undoFn] : []),
     ]);
@@ -438,7 +438,6 @@ export function detailRoute(
   const rowOptions: string[] = [];
   // A thread the page leads with (record.first, A 215): drawn before the form, not after it.
   const leading = new Set<number>();
-  let gated = false;
   const sections = lists(model).map((field, i) => {
     const target = modelNamed(ir, field.type.model);
     const tn = names(target, t);
@@ -468,7 +467,6 @@ export function detailRoute(
       addPage && auth && hasSignIn(auth)
         ? ` && allows(pageAccess[${JSON.stringify(addPage.id)}], viewer)`
         : "";
-    if (opens) gated = true;
     // Whoever may not open it, a visitor above all, goes to the public order page that adds the
     // same record from this one (order: { from: this model, into: the related one }), if any.
     const order = opens
@@ -670,6 +668,8 @@ export function detailRoute(
   const keys = history && auth ? hasKeys(ir, auth) : false;
   // A page visitors open: what is empty and when it changed are not theirs to read.
   const visitors = Boolean(auth && hasSignIn(auth) && auth.public.pages.includes(page.id));
+  // An "Add" link stands only where the list has one: rows edited in place do not (T5494).
+  const gated = sections.some((s) => s.includes("allows(pageAccess["));
   const viewer =
     visitors ||
     contact ||
@@ -683,7 +683,7 @@ export function detailRoute(
     ...(reading ? [reading] : []),
     ...offered.map(
       (a) =>
-        `{allows(${a.name}Access, viewer${ownerArg(Boolean(auth && hasSignIn(auth)), model, n)}) && ${a.name}Fits(row, viewer)${keeps && actionGivesUp(a, model) ? ` && !(closed && !${byRole(`${a.name}Access`)})` : ""} && (
+        `{allows(${actionNames(a).access}, viewer${ownerArg(Boolean(auth && hasSignIn(auth)), model, n)}) && ${actionNames(a).fits}(row, viewer)${keeps && actionGivesUp(a, model) ? ` && !(closed && !${byRole(actionNames(a).access)})` : ""} && (
               ${actionButton(a, "row", page.route, t, ir)}
             )}`,
     ),
@@ -698,7 +698,7 @@ export function detailRoute(
                 mode={${actionNames(a).keep}}
                 into={{ record: { id: row.id, title: String(${heading}) }, loadOptions: ${n.options} as never }}
                 preview={(ids) => ${actionNames(a).previewFn}({ data: { ids } })}
-                run={(ids, choices) => ${a.name}({ data: { ids, choices } })}
+                run={(ids, choices) => ${actionNames(a).call}({ data: { ids, choices } })}
                 onDone={async (merged) => {${model.trash ? `\n                  const [other] = merged.others;\n                  if (merged.goes === "trash" && other) rememberTrashed(${JSON.stringify(model.name)}, other.id, other.title);` : ""}
                   await navigate({ to: ${JSON.stringify(join(page.route, "$id"))}, params: { id: String(merged.kept.id) } });
                 }}
@@ -715,7 +715,7 @@ export function detailRoute(
                 title={String(${heading})}
                 plural={${names(child, t).ui}.pluralLabel}
                 children={(row.${list.name} ?? []).map((item: { id: number } & Record<string, unknown>) => ({ id: item.id, title: String(item[${JSON.stringify(titleKey)}] ?? item.id) }))}
-                run={(picked) => ${a.name}({ data: { id: row.id, picked } })}
+                run={(picked) => ${actionNames(a).call}({ data: { id: row.id, picked } })}
                 onDone={(id) => navigate({ to: ${JSON.stringify(join(page.route, "$id"))}, params: { id: String(id) } })}
               />
             )}`;

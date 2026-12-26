@@ -30,9 +30,11 @@ import { declaredPackages } from "./generate.js";
 import { ensureRepository, git, gitRead, uncommittedRefusal } from "./git.js";
 import { exec, type Io } from "./io.js";
 import { projectCommand } from "./project-command.js";
+import { sayLongWork } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
 import { ProjectWrites, withProjectWrites } from "./project-writes.js";
 import { projectIndex } from "./rules.js";
+import { type UpdateFirst, updateFirst } from "./runtime-preflight.js";
 import {
   childOptions,
   reopenScratchForCleanup,
@@ -42,7 +44,7 @@ import {
   treeText,
 } from "./secrets.js";
 import { copyCoderPackages, removeTree } from "./tree-files.js";
-import { loadSpec } from "./validate.js";
+import { askSpec, loadSpec } from "./validate.js";
 
 /**
  * Something that writes code in a project, given instructions: Claude Code, or a command
@@ -204,6 +206,8 @@ interface CoderTask {
   subject: string;
   /** The places for custom code it writes, for the commit and the estimates made from it. */
   places?: string[];
+  /** Given when Smithable's own part regenerates the app: it is updated before the coder starts. */
+  update?: UpdateFirst;
   /** Smithable's own part before the coder starts, in the draft alone. */
   prepare?: (draft: string) => Promise<void>;
   /**
@@ -261,7 +265,12 @@ export async function runCoderLocked(
     io.err(refused);
     return 1;
   }
+  if (task.update && !(await updateFirst(dir, io, task.update))) return 1;
   const started = Date.now();
+  sayLongWork(
+    dir,
+    `The coder has been writing ${task.places ? `the code of ${task.places.join(" and ")}` : `code (${task.subject})`}`,
+  );
   const code = await withProjectWrites(dir, io, async (writes) => {
     const draft = await draftCode(dir, io, coder, task);
     io.out(`${usageLine(draft.usages)}\n`);
@@ -625,13 +634,24 @@ export function codePart(
   concept: string,
   instructions: string,
 ): CoderPart | undefined {
-  const { ir, auth, content, ux } = loadSpec(dir, io);
+  const { ir, auth, content, ux } = askSpec(dir, io);
   if (!ir || !auth) return undefined;
   const packages = declaredPackages(dir);
   const already = new Set(
     customOutside(dir, { ir, auth, content, ux }).map((o) => `${o.file} ${o.what}`),
   );
   const file = customFile(concept, ir);
+  if (concept.startsWith("action:")) {
+    const action = ir.actions.find((a) => a.name === concept.slice("action:".length));
+    if (!action?.custom) {
+      io.err(
+        action
+          ? `${concept} is generated from the spec, so it has no code of yours to write. Only an action with custom: true has.\n`
+          : `There is no concept "${concept}". Run smithable inspect for the list.\n`,
+      );
+      return undefined;
+    }
+  }
   if (!file || !existsSync(join(dir, file))) {
     io.err(
       `${concept} has no custom code to write. Queries, actions, customized pages and hooks do.\n`,

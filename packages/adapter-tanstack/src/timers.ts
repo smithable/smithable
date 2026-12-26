@@ -61,7 +61,7 @@ import { timerRuns } from "#/db/schema";
 import { attempt, NotOurs } from "./timers.server";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-const TIMER = "smithable test", EFFECT = "smithable test effect";
+const TIMER = "app test", EFFECT = "app test effect";
 // Each run its own keys, so a second run against the same database starts clean.
 const RUN = \`\${Date.now()}-\${Math.random().toString(36).slice(2)}\`;
 const runOf = (due: string) => ({ timer: TIMER, record: 1, due });
@@ -132,15 +132,17 @@ export function timersModule(ir: SpecIR, t: Texts): string {
       (o) => "timer" in o.when && o.when.timer === timer.name && o.list,
     );
     if (lists.length) use("./outgoing.server", "listMail");
-    // All of a clock's list mails in one transaction: a run tried again never queues one twice.
+    // All of a clock's list mails in one transaction, the claim first: a run tried again, or left by a
+    // process that stopped right after it, never queues one twice (T5794).
     const listRuns = lists.length
       ? `${lists.map((o) => listRun(o, timer.name, ir, t, use, drizzle)).join("")}
-      db.transaction((tx) => {${lists
-        .map(
-          (o) => `
-        listMail(tx, ${JSON.stringify(o.name)}, ${camel(o.name)}, due.slice(0, 10));`,
-        )
-        .join("")}
+      db.transaction((tx) => {
+        owned(tx);${lists
+          .map(
+            (o) => `
+        listMail(tx, ${JSON.stringify(o.name)}, ${listName(o)}, due.slice(0, 10));`,
+          )
+          .join("")}
       });`
       : "";
     const forRecord = model ? recordRun(timer, model, run, told, t, use) : "";
@@ -241,7 +243,7 @@ ${forRecord}`;
 const ${camel(timer.name)}Timer: ClockTimer = {
   clock: ${JSON.stringify(clock)},
   async run(due) {
-    await attempt({ timer: ${JSON.stringify(timer.name)}, record: 0, due }, undefined, async () => {${listRuns}
+    await attempt({ timer: ${JSON.stringify(timer.name)}, record: 0, due }, undefined, async (${lists.length ? "owned" : ""}) => {${listRuns}
       return "done";
     });
   },
@@ -251,14 +253,14 @@ const ${camel(timer.name)}Timer: ClockTimer = {
     const a = run as ActionIR;
     const names_ = actionNames(a);
     // The way every run of it goes: the records it is given, what it tells (customActionServer).
-    use(`${names_.module}.server`, names_.run);
+    use(`${names_.module}.server`, `${names_.run} as ${names_.ownRun}`);
     return `
 /** ${timer.name}: on its clock, runs "${a.name}" once. */
 const ${camel(timer.name)}Timer: ClockTimer = {
   clock: ${JSON.stringify(clock)},
   async run(due) {
-    await attempt({ timer: ${JSON.stringify(timer.name)}, record: 0, due }, undefined, async () => {
-      await ${names_.run}(as(${JSON.stringify(timer.name)}), {});${listRuns}
+    await attempt({ timer: ${JSON.stringify(timer.name)}, record: 0, due }, undefined, async (${lists.length ? "owned" : ""}) => {
+      await ${names_.ownRun}(as(${JSON.stringify(timer.name)}), {});${listRuns}
       return "done";
     });
   },
@@ -432,18 +434,22 @@ export async function tick(now = clockNow()): Promise<void> {
 }
 
 /**
- * Runs one timer as if its time had come (\`smithable timers run\`): a record timer for what fell
- * due in the day before \`now\`, a clock timer once, keyed by \`now\`'s minute.
+ * Runs one timer as if its time had come (the timers command): a record timer for what fell
+ * due in the day before \`now\`, a clock timer once, keyed by \`now\`'s minute. Returns how many of
+ * its runs failed, each said in the log.
  */
-export async function runTimer(name: string, now = clockNow()): Promise<void> {
+export async function runTimer(name: string, now = clockNow()): Promise<number> {
+  const began = new Date();
   const record = RECORD_TIMERS[name];
-  if (record) {
-    await record(now, now.getTime() - DAY, now.getTime() - DAY);
-    return;
-  }
   const clock = CLOCK_TIMERS[name];
-  if (!clock) throw new Error(\`There is no timer \${name}.\`);
-  await clock.run(wallTime(now, app.timeZone));
+  if (record) await record(now, now.getTime() - DAY, now.getTime() - DAY);
+  else if (clock) await clock.run(wallTime(now, app.timeZone));
+  else throw new Error(\`There is no timer \${name}.\`);
+  return db
+    .select({ id: runs.id })
+    .from(runs)
+    .where(and(eq(runs.timer, name), inArray(runs.outcome, ["failed", "given up"]), gte(runs.ranAt, began)))
+    .all().length;
 }
 
 // Every minute in production, from a second past the minute.
@@ -548,7 +554,7 @@ function recordRun(
     const a = actionNames(run);
     use(n.module.replace("#/generated/", "./").concat(".server"), n.data);
     use(a.module.replace("#/generated/", "./"), a.fits);
-    use(`./actions/${kebab(run.name)}.server`, a.run);
+    use(`./actions/${kebab(run.name)}.server`, `${a.run} as ${a.ownRun}`);
     steps.push(`  const row = await ${n.data}.get(${actor}, id);
   if (!row) return "gone";
   // A record its action's condition does not fit is skipped, and Activity says so.
@@ -560,7 +566,7 @@ function recordRun(
     return "skipped";
   }
   // The claim and the due time checked again inside the action's own write (T2245).
-  await ${a.run}(${actor}, id, ${!run.custom && askedFields(run).length ? "null, " : ""}owned);`);
+  await ${a.ownRun}(${actor}, id, ${!run.custom && askedFields(run).length ? "null, " : ""}owned);`);
   }
   if (told)
     steps.push(`  db.transaction((tx) => {
@@ -576,6 +582,9 @@ ${steps.join("\n")}
 `;
 }
 
+/** A list mail's records in the written code: with "_", which no name in the spec may have. */
+const listName = (o: OutgoingIR) => `mail_${camel(o.name)}`;
+
 /**
  * One list mail's run inside its timer's attempt: the records of the entry's `list`, read as the app,
  * for the transaction that queues the mail.
@@ -589,7 +598,7 @@ function listRun(
   drizzle: Set<string>,
 ): string {
   const list = o.list as OutgoingListIR;
-  const name = camel(o.name);
+  const name = listName(o);
   if (list.query) {
     use(`#/custom/queries/${kebab(list.query)}`, list.query);
     use("#/kit/caller.server", "asCaller");
@@ -621,7 +630,7 @@ function listRun(
   const far = tableRef(target);
   for (const name of ["inArray", ...(target.trash ? ["and", "isNull"] : [])]) drizzle.add(name);
   const key = dataKey(ref);
-  const at = `${name}At`;
+  const at = `${name}_at`;
   return `
       const ${at} = new Map(db.select({ id: ${far}.id, at: ${far}.${second} }).from(${far}).where(${target.trash ? `and(${inside(target, second)}, isNull(${far}.deletedAt))` : inside(target, second)}).all().map((r) => [r.id, r.at]));
       const ${name} = (await ${n.data}.list(as(${JSON.stringify(timer)}), inArray(${tableRef(model)}.${key}, [...${at}.keys()]))).sort((a, b) => earlier(${at}.get(a.${key} as number), ${at}.get(b.${key} as number)));`;

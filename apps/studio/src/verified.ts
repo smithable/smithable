@@ -1,8 +1,9 @@
 // What a change verified, in Studio's words (docs/design/change-verified.md §5.2, A 236): one
 // short line in a fixed order (applied or not; data; then a failed or inconclusive check if any,
 // else the deepest check not run, leaving the outside out unless something would fire), and the
-// checks behind it. Never a check that was not run said as passed.
-import type { Check, CheckId, Verification } from "@smithable/core";
+// checks behind it. Never a check that was not run said as passed. Outside Code mode both are said
+// in an owner's words, without the checks' names, a file's or a command (T5762).
+import { type Check, type CheckId, humanize, type Verification } from "@smithable/core";
 
 export const LABEL: Record<CheckId, string> = {
   spec: "Spec",
@@ -30,8 +31,127 @@ const STATE: Record<Check["state"], string> = {
 const notRun = (id: CheckId) =>
   id === "browser" ? "Browser flow not tested." : `${LABEL[id]} not run.`;
 
-/** The one line: "Change applied. Data preserved. Browser flow not tested." */
-export function verifiedLine(v: Verification): string {
+/** What each check finds, to an owner: true when it passed, and what is not known until it has run. */
+const FINDS: Record<CheckId, string> = {
+  spec: "the change fits the rest of the app",
+  generate: "the app was made again with the change",
+  migrate: "there is room for your records as they are now",
+  data: "your records were kept",
+  surface: "your own code uses only what it may",
+  dependencies: "what the app is built with is in place",
+  typecheck: "the app's code fits together",
+  tests: "the app's own tests pass",
+  kept: "the rules you keep still hold",
+  browser: "the app works when it is used in a browser",
+  outside: "what the app sends goes where it should",
+};
+
+/** What a failed check means to an owner. The others say it themselves, in words an owner reads. */
+const FAILED: Partial<Record<CheckId, string>> = {
+  spec: "The change does not fit the rest of the app.",
+  generate: "The app could not be made again with the change.",
+  migrate: "The change could not be made to where your records are kept.",
+  surface: "Your own code uses something it may not.",
+  dependencies: "What the app is built with could not be put in place.",
+  typecheck: "The app's code does not fit together after the change.",
+  browser: "The app did not work as it should when it was tried in a browser.",
+  outside: "What the app sends did not go where it should.",
+};
+
+/** The data's own counts, with the names as words: "Phone number of Customer (4)". */
+const dataSays = (says: string) =>
+  sentence(
+    says
+      .replace("Removed with the spec's change", "Removed with the change")
+      .replace(/\b([A-Z]\w*)\.([a-z]\w*)/g, (_, m, f) => `${humanize(f)} of ${humanize(m)}`)
+      .replace(/\b[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+/g, humanize),
+  );
+
+const sentence = (text: string) => {
+  const said = text.charAt(0).toUpperCase() + text.slice(1);
+  return /[.!?:]$/.test(said) ? said : `${said}.`;
+};
+
+/** A check that failed or could not tell, to an owner. */
+function ownerProblem(c: Check): string {
+  if (c.state !== "failed") return `It could not be told whether ${FINDS[c.id]}.`;
+  if (c.id === "data") return dataSays(c.says);
+  if (c.id === "tests")
+    return c.evidence?.failed
+      ? `${c.evidence.failed} of the app's own tests failed.`
+      : "Some of the app's own tests could not run.";
+  return FAILED[c.id] ?? sentence(c.says);
+}
+
+/** Not run; a browser that is not there to run it is the same to an owner. */
+const untested = (c: Check) =>
+  c.state === "not-run" || (c.id === "browser" && c.state === "not-configured");
+
+/** Kept, and never more than that: what the change was to remove is not said to be there. */
+const ownerData = (data: Check) =>
+  /apart from what the change was confirmed to remove|Removed with the/.test(data.says)
+    ? "Your records were kept, apart from what this change removes."
+    : "Your records were kept.";
+
+/** The change makes the app send something: only then is a check of it missed. */
+const sends = (v: Verification) => v.consequences.some((c) => c.about === "outside");
+
+/** What an owner has not had tested: nothing yet, else the browser, else what the app sends. */
+function ownerNotTested(v: Verification): string[] {
+  const missed = (id: CheckId) => v.checks.some((c) => c.id === id && untested(c));
+  if (missed("tests")) return ["The app has not been tested after this change."];
+  if (missed("browser")) return ["The app has not been tried in a browser after this change."];
+  return missed("outside") && sends(v) ? ["What the app sends has not been checked."] : [];
+}
+
+/** The one line to an owner: "Saved. Your records were kept. The app has not been tested after this change." */
+function ownerLine(v: Verification): string {
+  const check = (id: CheckId) => v.checks.find((c) => c.id === id);
+  const applied = v.revision !== "";
+  const parts = [applied ? "Saved." : "The change was not made."];
+  const data = check("data");
+  if (data?.state === "passed") parts.push(ownerData(data));
+  else if (data?.state === "failed" || data?.state === "inconclusive")
+    parts.push(ownerProblem(data));
+  else if (applied) parts.push("Your records were not checked.");
+  const wrong = v.checks.filter((c) => c.state === "failed" || c.state === "inconclusive");
+  const bad = wrong.find((c) => c.id !== "data" && c.id !== "kept");
+  if (bad) parts.push(ownerProblem(bad));
+  // The rules are the owner's own, so they are said alike in both modes.
+  const kept = check("kept");
+  if (applied && kept && kept.state !== "not-configured") parts.push(sentence(keptSays(kept)));
+  if (!wrong.length) parts.push(...ownerNotTested(v));
+  return parts.join(" ");
+}
+
+const keptSays = (c: Check) =>
+  c.state === "passed"
+    ? c.says
+    : c.state === "not-run"
+      ? `${LABEL.kept}: ${c.says}`
+      : `${LABEL.kept} ${STATE[c.state]}: ${c.says}`;
+
+/** One check to an owner; none for one the app has nothing for. */
+function ownerCheck(c: Check, v: Verification): string | undefined {
+  if (c.id === "outside" && c.state === "not-run" && !sends(v)) return undefined;
+  if (c.id !== "kept" && untested(c)) return `Not checked: whether ${FINDS[c.id]}.`;
+  if (c.state === "not-configured")
+    return c.id === "outside"
+      ? "Nothing goes outside the app."
+      : c.id === "tests"
+        ? "The app has no tests of its own."
+        : undefined;
+  if (c.id === "kept") return sentence(keptSays(c));
+  if (c.state !== "passed") return ownerProblem(c);
+  if (c.id === "data") return dataSays(c.says);
+  // Only what was run is known to work: the tests that name the change, the steps that were tried.
+  if (c.id === "tests") return "The app's own tests that were run passed.";
+  return c.id === "browser" ? "The steps tried in a browser worked." : sentence(FINDS[c.id]);
+}
+
+/** The one line; in Code mode "Change applied. Data preserved. Browser flow not tested." */
+export function verifiedLine(v: Verification, codeMode: boolean): string {
+  if (!codeMode) return ownerLine(v);
   const check = (id: CheckId) => v.checks.find((c) => c.id === id);
   const applied = v.revision !== "";
   const parts = [applied ? "Change applied." : "Change not applied."];
@@ -58,17 +178,23 @@ export function verifiedLine(v: Verification): string {
           c.state === "not-run" &&
           c.id !== "data" &&
           c.id !== "kept" &&
-          (c.id !== "outside" || v.consequences.some((x) => x.about === "outside")),
+          (c.id !== "outside" || sends(v)),
       );
     if (deepest) parts.push(notRun(deepest.id));
   }
   return parts.map((p) => (/[.!?:]$/.test(p) ? p : `${p}.`)).join(" ");
 }
 
-/** Each check in its order, with its state, what it says and why. */
+/** Each check in its order: what it found, or in Code mode its state, what it says and why. */
 export function checkLines(
   v: Verification,
+  codeMode: boolean,
 ): { id: CheckId; text: string; state: Check["state"] }[] {
+  if (!codeMode)
+    return v.checks.flatMap((c) => {
+      const text = ownerCheck(c, v);
+      return text ? [{ id: c.id, state: c.state, text }] : [];
+    });
   // An app without a rule to keep has nothing to say of it.
   const said = v.checks.filter((c) => c.id !== "kept" || c.state !== "not-configured");
   return said.map((c) => ({

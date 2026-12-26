@@ -205,6 +205,93 @@ public: { pages: [customer], read: [Customers], write: [Note] }
     ]);
   });
 
+  describe("a formula that takes an address from another record", () => {
+    const event = (formula: string, more = "") => `smithable: 0.1
+app: { name: X }
+models:
+  Event:
+    fields:
+      name: string!
+      signups: Signup[]
+      shown: { type: string, formula: '${formula}' }
+${more}  Signup:
+    fields:
+      event: Event!
+      email: email!
+      label: { type: string, formula: 'CONCAT("Mail ", email)' }
+pages:
+  events: { crud: Event }
+`;
+    const count = (formula: string) =>
+      event(formula).replace("type: string, formula: 'COUNT", "type: int, formula: 'COUNT");
+    const auth = (access: string) =>
+      `smithableAuth: 0.1
+signIn: { providers: [google] }
+defaultAccess: private
+roles: { admin: all, member: { pages: all, read: [Event] }, desk: { pages: all, read: all } }
+defaultRole: member
+admins: [owner@studio.ax]
+${access}`;
+    const said = (access: string, spec: string) => {
+      const { diagnostics, auth: read } = load(spec, auth(access));
+      expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+      return read.diagnostics
+        .filter((d) => d.code.endsWith("personal-data"))
+        .map((d) => `${d.severity} ${d.code}: ${d.message}`);
+    };
+    const OPEN = "public: { pages: [events], read: [Event] }\n";
+
+    test("to visitors: named with the field it comes from", () => {
+      expect(said(OPEN, event("LAST(signups.email)"))).toEqual([
+        "warning public-personal-data: Anyone on the internet can read Event, including personal data in shown (from Signup.email).",
+      ]);
+      expect(said(OPEN, count("COUNT(signups)"))).toEqual([]);
+    });
+
+    test.each([
+      '"First: " & FIRST(signups.email)',
+      'IF(COUNT(signups) > 0, LAST(signups.email), "")',
+      'CONCAT("By ", LAST(signups.email))',
+      "LAST(signups.label)",
+    ])("it is followed through %s", (formula) => {
+      expect(said(OPEN, event(formula))).toHaveLength(1);
+    });
+
+    test("a comparison with it shows nothing of it", () => {
+      expect(
+        said(OPEN, event('IF(LAST(signups.email) = "a@studio.ax", "Ours", "Theirs")')),
+      ).toEqual([]);
+    });
+
+    test("through a computed field of the same record, and both are named", () => {
+      const twice = event(
+        "LAST(signups.email)",
+        "      line: { type: string, formula: 'name & shown' }\n",
+      );
+      expect(said(OPEN, twice)[0]).toContain(
+        "shown (from Signup.email), line (from Signup.email).",
+      );
+    });
+
+    test("to a role that may not read the other record, and to no other", () => {
+      expect(said("", event("LAST(signups.email)"))).toEqual([
+        "warning computed-personal-data: Event.shown shows Signup.email to everyone who may read an Event, also to member, who may not read every Signup.",
+      ]);
+      expect(said("", count("COUNT(signups)"))).toEqual([]);
+      // Whoever may read an event reads its signups when they are owned through it.
+      const owned = event("LAST(signups.email)", "      host: User!\n")
+        .replace("  Event:\n", "  Event:\n    ownedBy: host\n")
+        .replace("  Signup:\n", "  Signup:\n    ownedBy: event\n");
+      expect(said("", owned)).toEqual([]);
+    });
+
+    test("to who holds a key", () => {
+      expect(said("api: { models: [Event] }\n", event("LAST(signups.email)"))).toContain(
+        "warning api-personal-data: Anyone holding a key with a role that may read Event reads shown (from Signup.email).",
+      );
+    });
+  });
+
   test("closed sign-up needs a users page, and a users page needs sign-in", () => {
     const team = `${SPEC}  team: { users: manage }\n`;
     const closed =
@@ -980,4 +1067,110 @@ pages:
   expect(codes("pages: [courses]", "api: { models: [Request] }\n")).not.toContain(
     "public-create-unreached",
   );
+});
+
+test("a role given an action it can never complete, for whose record it is, is said (T5810)", () => {
+  const warned = (action: string, grants: string, owner = "worker: User") => {
+    const { ir, diagnostics } = validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1
+app: { name: Shifts }
+models:
+  Sheet:
+    ownedBy: ${owner.split(":")[0]}
+    fields: { title: string!, second: email, ${owner} }
+pages:
+  sheets: { crud: Sheet, actions: [run] }
+actions:
+  run: { on: Sheet, ${action} }
+`,
+    });
+    if (!ir) throw new Error(diagnostics.map((d) => d.message).join());
+    return validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: `smithableAuth: 0.1
+signIn: { providers: [google] }
+defaultAccess: private
+defaultRole: helper
+roles:
+  admin: all
+  helper: { pages: all, ${grants} }
+`,
+      },
+      ir,
+    )
+      .diagnostics.filter((d) => ["owner-not-to-give", "action-never-fits"].includes(d.code))
+      .map((d) => `${d.code}: ${d.message}`);
+  };
+  const take = "when: { worker: none }, set: { worker: ME() }";
+  expect(warned(take, "read: all, actions: all")).toEqual([]);
+  expect(warned(take, "actions: all")).toEqual([
+    'action-never-fits: helper may run "run" only on a Sheet nobody owns (worker: none), and may not read one: it can never run it.',
+  ]);
+  // Not given the action, nothing is said of it.
+  expect(warned(take, "create: all")).toEqual([]);
+  const mail = "email: email";
+  const refused =
+    "but only a role that may change everyone's Sheet records may give it to someone else: it is refused.";
+  expect(warned("set: { email: }", "read: all, actions: all", mail)).toEqual([
+    `owner-not-to-give: helper may run "run", which asks whose the Sheet is (email), ${refused}`,
+  ]);
+  expect(warned("set: { email: (second) }", "read: all, actions: all", mail)).toEqual([
+    `owner-not-to-give: helper may run "run", which works out whose the Sheet is (email), ${refused}`,
+  ]);
+  expect(warned("set: { email: a@example.com }", "read: all, actions: all", mail)).toEqual([]);
+  // Left as it is, or empty for a copy, the rest is done.
+  expect(warned("set: { email: , title: }", "read: all, actions: all", mail)).toEqual([]);
+  expect(warned("copy: { email: }", "read: all, create: all, actions: all", mail)).toEqual([]);
+  expect(warned("set: { email: }", "read: all, write: all, actions: all", mail)).toEqual([]);
+});
+
+test("a role that adds records, or runs an action, needing a person it may not choose is said", () => {
+  const warned = (foreman: string, roles: string, owned = "") => {
+    const { ir, diagnostics } = validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1
+app: { name: Works }
+models:
+  Task:
+${owned}    fields: { title: string!, foreman: ${foreman} }
+pages:
+  tasks: { crud: Task }
+actions:
+  handOver: { on: Task, set: { foreman: } }
+`,
+    });
+    if (!ir) throw new Error(diagnostics.map((d) => d.message).join());
+    return validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: `smithableAuth: 0.1
+signIn: { providers: [google] }
+defaultAccess: private
+defaultRole: worker
+roles:
+  admin: all
+  worker: { ${roles} }
+`,
+      },
+      ir,
+    )
+      .diagnostics.filter((d) => d.code === "person-not-to-choose")
+      .map((d) => d.message.split(",")[0]);
+  };
+  const adds = "worker may add a Task";
+  expect(warned("User!", "pages: all, create: [Task]")).toEqual([adds]);
+  expect(warned("User!", "pages: all, create: [Task], actions: [handOver]")).toEqual([
+    adds,
+    'worker may run "handOver"',
+  ]);
+  // Who may change everyone's is given the people; a person may be left out, or be the owner.
+  expect(
+    warned("User!", "pages: all, create: [Task], read: [Task], write: [Task], actions: [handOver]"),
+  ).toEqual([]);
+  expect(warned("User", "pages: all, create: [Task]")).toEqual([]);
+  expect(warned("User!", "pages: all, create: [Task]", "    ownedBy: foreman\n")).toEqual([]);
+  // A role that opens no page has no form.
+  expect(warned("User!", "create: [Task]")).toEqual([]);
 });

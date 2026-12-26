@@ -7,7 +7,7 @@ import { behaviourMermaid } from "./mermaid";
 const ir = validateSpec({ path: "smithable.yml", text: invoicingSpec }).ir as SpecIR;
 
 test("the invoicing starter's behaviour: actions with when and set, the timer, the mail", () => {
-  const { nodes, edges } = behaviourOf(ir);
+  const { nodes, edges } = behaviourOf(ir, true);
   expect(nodes.find((n) => n.id === "action:markPaid")).toEqual({
     id: "action:markPaid",
     kind: "action",
@@ -45,7 +45,7 @@ test("a custom action is a box of its own, its code not read; Mermaid draws it a
     path: "smithable.yml",
     text: "smithable: 0.1\napp: { name: Desk }\nmodels:\n  Customer:\n    fields:\n      name: string!\nactions:\n  mergeCustomers:\n    custom: true\n    input:\n      keep: Customer!\n",
   }).ir as SpecIR;
-  const map = behaviourOf(custom);
+  const map = behaviourOf(custom, true);
   expect(map.nodes).toEqual([
     {
       id: "action:mergeCustomers",
@@ -110,7 +110,7 @@ outgoing:
   });
   const ir = spec.ir as SpecIR;
   expect(spec.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
-  const { nodes, edges } = behaviourOf(ir);
+  const { nodes, edges } = behaviourOf(ir, true);
   expect(nodes.find((n) => n.id === "action:reconcilePayments")?.lines).toEqual([
     "made for this app",
     "Match a bank statement's lines to open invoices.",
@@ -129,7 +129,7 @@ outgoing:
     ]),
   );
   expect(edges.filter((e) => e.label === "reads").map((e) => e.source)).toEqual(["model:Client"]);
-  const picture = pictureOf(ir, "reconcilePayments");
+  const picture = pictureOf(ir, "reconcilePayments", true);
   expect(picture.nodes[0]).toEqual({
     id: "input:reconcilePayments",
     kind: "input",
@@ -147,5 +147,62 @@ outgoing:
       "outgoing:paymentLogged",
     ].sort(),
   );
-  expect(pictureOf(ir, "nothing")).toEqual({ nodes: [], edges: [] });
+  expect(pictureOf(ir, "nothing", true)).toEqual({ nodes: [], edges: [] });
+});
+
+const studio = validateSpec({
+  path: "smithable.yml",
+  text: `smithable: 0.1
+app: { name: Studio }
+models:
+  Guest:
+    fields:
+      fullName: string!
+      emailAddress: email!
+  ClassBooking:
+    fields:
+      bookedBy: Guest!
+      startsAt: datetime!
+      bookingState: heldBack | confirmed
+      paidInFull: bool
+actions:
+  confirmBooking:
+    on: ClassBooking
+    when: { bookingState: heldBack }
+    set: { bookingState: confirmed, paidInFull: true }
+timers:
+  dayBefore:
+    on: ClassBooking
+    at: 1 day before startsAt
+    where: { bookingState: confirmed }
+outgoing:
+  bookingReminder:
+    when: dayBefore
+    to: mail
+    recipient: bookedBy.emailAddress
+`,
+});
+
+test("outside Code mode the boxes and arrows say names and values as words, in Code mode as the files do", () => {
+  expect(studio.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const ir = studio.ir as SpecIR;
+  const map = behaviourOf(ir, false);
+  expect(map.nodes.map((n) => [n.id, n.title, n.lines])).toEqual([
+    ["model:ClassBooking", "Class booking", []],
+    [
+      "action:confirmBooking",
+      "Confirm booking",
+      ["when Booking state is Held back", "sets Booking state to Confirmed, Paid in full to yes"],
+    ],
+    [
+      "timer:dayBefore",
+      "Day before",
+      ["at Starts at, 1 day before", "for Booking state is Confirmed"],
+    ],
+    ["outgoing:bookingReminder", "Booking reminder", ["mail to Email address of Booked by"]],
+  ]);
+  const said = (m: typeof map) =>
+    [...m.nodes.flatMap((n) => [n.title, ...n.lines]), ...m.edges.map((e) => e.label)].join("\n");
+  expect(said(map)).not.toMatch(/[a-z][A-Z]| = /);
+  expect(said(behaviourOf(ir, true))).toContain("at startsAt, 1 day before");
 });
