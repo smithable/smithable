@@ -111,6 +111,11 @@ export function Button({
     if (!early || !form) return;
     if (!taken.has(form)) entered.current = enteredEarly(form);
     taken.add(form);
+    // Somebody types on in a field emptied by a redraw: its text is back before the next letter.
+    const before = ({ isTrusted, target }: Event) => {
+      if (isTrusted)
+        handOver(entered.current.filter((e) => e.field === target && e.field.value !== e.entered));
+    };
     // What the person changes from here on React hears of itself, and it counts.
     const since = ({ isTrusted, target }: Event) => {
       if (isTrusted)
@@ -120,8 +125,12 @@ export function Button({
             !(field.type === "radio" && field.name === (target as HTMLInputElement).name),
         );
     };
+    form.addEventListener("beforeinput", before);
     form.addEventListener("input", since);
-    return () => form.removeEventListener("input", since);
+    return () => {
+      form.removeEventListener("beforeinput", before);
+      form.removeEventListener("input", since);
+    };
   }, [early]);
   React.useEffect(() => {
     if (!early) return;

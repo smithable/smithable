@@ -4737,8 +4737,16 @@ async function earlyInputFlow(dir, port) {
       throw new Error(`the record holds ${JSON.stringify(row)}`);
     // A record's own values are in the fields of the page: what is changed in them early stays too.
     // React writes a text area's own text back as it takes over.
+    // The hand-over's timer waits here, so that somebody can type on before it.
     held.length = 0;
     holding = true;
+    await page.addInitScript(() => {
+      const later = window.setTimeout.bind(window);
+      const waiting = [];
+      window.setTimeout = (run, after, ...rest) =>
+        after === undefined ? waiting.push(run) : later(run, after, ...rest);
+      window.letGo = () => waiting.splice(0).map((run) => run()).length;
+    });
     await page.goto(`${base}/entries/${row.id}`, { waitUntil: "commit" });
     await search.waitFor({ timeout: 30_000 * P });
     const changed = { title: "Changed early", notes: "Other notes", seats: "", level: "3" };
@@ -4750,6 +4758,13 @@ async function earlyInputFlow(dir, port) {
     holding = false;
     for (const route of held) await route.continue();
     await hydrated(page);
+    // The first letter draws the form again, the second lands in a field that was emptied by it.
+    await field("title").press("!");
+    await field("notes").press("!");
+    if (!(await save.isDisabled()) || !(await page.evaluate(() => window.letGo())))
+      throw new Error("the hand-over did not wait for the typing");
+    changed.title += "!";
+    changed.notes += "!";
     await page.waitForFunction((button) => !button.disabled, await save.elementHandle());
     const after = Object.fromEntries(
       await Promise.all(Object.keys(changed).map(async (n) => [n, await field(n).inputValue()])),
@@ -4761,8 +4776,7 @@ async function earlyInputFlow(dir, port) {
     const [now] = query(copy, `select * from entries where id = ${row.id}`);
     const holds = [now.title, now.notes, now.seats, now.size, Number(now.done), Number(now.level)];
     if (
-      JSON.stringify(holds) !==
-      JSON.stringify(["Changed early", "Other notes", null, "small", 0, 3])
+      JSON.stringify(holds) !== JSON.stringify([changed.title, changed.notes, null, "small", 0, 3])
     )
       throw new Error(`the changed record holds ${JSON.stringify(now)}`);
   } finally {
