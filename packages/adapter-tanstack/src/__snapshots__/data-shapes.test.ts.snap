@@ -2636,12 +2636,12 @@ function ownerFor(viewer: Viewer | null, given: string | null | undefined): stri
   // A visitor's form and a chooser give it as written (a chooser leaving it out is their own, clearing it is none); anyone else is their own.
   const owner = !viewer ? asAddress(given) : chooses(viewer) ? (given === undefined ? addressOf(viewer) : asAddress(given)) : addressOf(viewer);
   if (viewer && !chooses(viewer) && owner && !viewer.proven)
-    throw new AccessDenied(true, "Prove your address first: sign in with a code sent to it, or with a provider that has confirmed it.");
+    throw new AccessDenied(true, w.confirmAddressFirst);
   // The record must have one: a key or a timer, who is no person, cannot be it; a chooser names it.
   if (!owner)
     throw new AccessDenied(
       viewer !== null,
-      viewer ? (personOf(viewer) ? \`Name the customer email (customerEmail).\` : \`A \${viewer.system ? "timer" : "key"} owns nothing: name the customer email (customerEmail).\`) : undefined,
+      viewer ? (personOf(viewer) ? w.nameOwner("customer email") : viewer.system ? w.ownerForTimer("customer email") : w.ownerForKey("customer email")) : undefined,
     );
   return owner;
 }
@@ -2655,7 +2655,7 @@ function ownerLike(viewer: Viewer | null, given: string | null | undefined, from
   // as ownerFor gives it (the proof, the key's refusal), never a value they supplied.
   if (viewer && chooses(viewer) && given !== undefined) {
     const owner = asAddress(given);
-    if (!owner) throw new AccessDenied(true, \`Name the customer email (customerEmail).\`);
+    if (!owner) throw new AccessDenied(true, w.nameOwner("customer email"));
     return owner;
   }
   return asAddress(from) ?? ownerFor(viewer, undefined);
@@ -3258,7 +3258,7 @@ function ownerFor(viewer: Viewer | null, given: string | null | undefined): stri
   // A visitor's form and a chooser give it as written (a chooser leaving it out is their own, clearing it is none); anyone else is their own.
   const owner = !viewer ? asAddress(given) : chooses(viewer) ? (given === undefined ? addressOf(viewer) : asAddress(given)) : addressOf(viewer);
   if (viewer && !chooses(viewer) && owner && !viewer.proven)
-    throw new AccessDenied(true, "Prove your address first: sign in with a code sent to it, or with a provider that has confirmed it.");
+    throw new AccessDenied(true, w.confirmAddressFirst);
   return owner;
 }
 
@@ -4842,7 +4842,7 @@ export const clientData = {
    */
   pick(viewer: Viewer | null, text: string, ids?: number[]): { value: string; label: string }[] {
     if (readScope(clientAccess.read, viewer) === "none" || ids?.length === 0) return [];
-    if (ids && ids.length > 100) throw new BadInput("Choose at most 100 related records.");
+    if (ids && ids.length > 100) throw new BadInput(w.relatedLimit(100));
     return db
       .select({ id: schema.clients.id, title: schema.clients.name })
       .from(schema.clients)
@@ -9178,7 +9178,7 @@ function ownerFor(viewer: Viewer | null, given: string | null | undefined): stri
   if (!owner)
     throw new AccessDenied(
       viewer !== null,
-      viewer ? \`A \${viewer.system ? "timer" : "key"} owns nothing: name the assignee (assignee).\` : undefined,
+      viewer ? viewer.system ? w.ownerForTimer("assignee") : w.ownerForKey("assignee") : undefined,
     );
   return owner;
 }

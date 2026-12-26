@@ -23,17 +23,6 @@ type Texts = Record<string, string[]>;
 
 /** Known, each group to be mended by a change of its own, which takes its lines away here. */
 const LEFTOVERS: Record<string, Texts> = {
-  "a refusal the generator writes itself": {
-    "src/generated/repair.server.ts": [
-      "Prove your address first: sign in with a code sent to it, or with a provider that has confirmed it.",
-      "Name the member email (memberEmail).",
-      "A … owns nothing: name the member email (memberEmail).",
-    ],
-    "src/generated/loan.server.ts": ["A … owns nothing: name the lender (lender)."],
-    "src/generated/bench.server.ts": ["Choose at most 100 related records."],
-    "src/generated/employee.server.ts": ["Choose at most 100 related records."],
-    "src/generated/user-choices.server.ts": ["Give two letters or more of the name."],
-  },
   "a sign-in that fails, in the sign-in library's words": {
     "src/routes/sign-in.tsx": ["if (error) throw new Error(error.message);"],
     "src/kit/SignIn.tsx": [
@@ -138,9 +127,9 @@ const UNDECIDED: Kept[] = [
     says: /^Too many (requests|new visitors); try again|^The request is larger than|^Say the request's length/,
   },
   {
-    why: "the error page shows the error's own message; a name that cannot be changed, the library's",
+    why: "a name that cannot be changed, in the sign-in library's words",
     in: /^src\/routes\/__root\.tsx$/,
-    says: /error\.message/,
+    says: /^if \(error\) throw new Error\(error\.message\);$/,
   },
   {
     why: "Ask's answer to a visitor where no model is set up",
@@ -460,6 +449,19 @@ test("the reader finds what is said, and leaves the log, a query, a class and a 
       type T = "Some text";
     `),
   ).toEqual([]);
+});
+
+test("the generated refusals use the app’s words and leave field identifiers out", () => {
+  const { files } = app();
+  const server = (name: string) =>
+    files.find((f) => f.path === `src/generated/${name}.server.ts`)?.content;
+  expect(server("repair")).toContain("w.confirmAddressFirst");
+  expect(server("repair")).toContain('w.nameOwner("member email")');
+  expect(server("repair")).not.toContain("(memberEmail)");
+  expect(server("loan")).toContain('w.ownerForKey("lender")');
+  expect(server("loan")).toContain('w.ownerForTimer("lender")');
+  expect(server("bench")).toContain("ids.length > 100) throw new BadInput(w.relatedLimit(100))");
+  expect(server("user-choices")).toContain("throw new BadInput(w.twoLetters)");
 });
 
 test("every payment note and delivery reason has words at display time in both languages", async () => {
