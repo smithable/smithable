@@ -8,8 +8,8 @@ import { validateUx } from "./ux.js";
 
 // Every whole file ARCHITECTURE.md shows reads as it stands, as the spec reference's examples do
 // (spec-examples.test.ts): it is what a new contributor or a model reads first.
-const examples = [...architecture.matchAll(/^```yaml\n([\s\S]*?)^```/gm)]
-  .map(([, text = ""]) => ({ kind: /^(smithable\w*):/.exec(text)?.[1] ?? "", text }))
+const examples = [...architecture.matchAll(/^```yaml[^\n]*\n([\s\S]*?)^```/gm)]
+  .map(([, text = ""]) => ({ kind: /^(smithable\w*):/m.exec(text)?.[1] ?? "", text }))
   .filter(({ kind }) => kind);
 
 // The names the companion examples use, which are of several apps.
