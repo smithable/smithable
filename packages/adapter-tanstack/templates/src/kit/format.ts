@@ -30,10 +30,14 @@ export function titleOf(value: unknown): string {
  * the app's own events in the app's language, else the action's name in words (markSent → mark sent).
  */
 export function didText(action: string, labels: Record<string, string> = {}): string {
-  const label = labels[action];
+  const label = own(labels, action);
   if (label) return small(label);
-  return (w.did as Record<string, string>)[action] ?? inWords(action);
+  return own(w.did as Record<string, string>, action) ?? inWords(action);
 }
+
+/** An action may be called what every object has (toString, valueOf): only the list's own count. */
+const own = (list: Record<string, string>, name: string) =>
+  Object.hasOwn(list, name) ? list[name] : undefined;
 
 /** A label inside a sentence starts small, unless its first word is written in capitals. */
 const small = (label: string) => label.replace(/^\p{Lu}(?!\p{Lu})/u, (c) => c.toLowerCase());
