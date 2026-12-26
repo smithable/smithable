@@ -136,6 +136,7 @@ pages:
             - input: { classesPerMonth: 8, dropIn: 16, pass: 99 }
               expected: { withoutPass: 128, saved: 29 }
       gallery:
+      testimonials:
       faq:
       callToAction: { button: schedule }
       news: { records: Post }

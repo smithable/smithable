@@ -1547,6 +1547,10 @@ exports[`valid specs > ../../../examples/booking/smithable.yml 1`] = `
             "name": "gallery",
           },
           {
+            "kind": "testimonials",
+            "name": "testimonials",
+          },
+          {
             "kind": "faq",
             "name": "faq",
           },
@@ -1692,6 +1696,10 @@ exports[`valid specs > ../../../examples/booking/smithable.yml 1`] = `
         {
           "kind": "gallery",
           "name": "gallery",
+        },
+        {
+          "kind": "testimonials",
+          "name": "testimonials",
         },
         {
           "kind": "faq",
@@ -7784,7 +7792,49 @@ exports[`valid specs > ../../../examples/status/smithable.yml 1`] = `
       ],
     },
   ],
-  "outgoing": [],
+  "outgoing": [
+    {
+      "channels": [
+        "mail",
+      ],
+      "empty": "skip",
+      "list": {
+        "columns": [
+          "title",
+          "status",
+          "component",
+        ],
+        "model": "Incident",
+        "when": {
+          "path": [
+            "detectedAt",
+          ],
+        },
+        "where": {
+          "status": [
+            "investigating",
+            "identified",
+            "monitoring",
+          ],
+        },
+        "within": {
+          "amount": 1,
+          "unit": "day",
+        },
+      },
+      "name": "stillOpen",
+      "recipient": {
+        "kind": "role",
+        "role": "admin",
+      },
+      "to": "mail",
+      "when": {
+        "clock": true,
+        "model": "Incident",
+        "timer": "openIncidents",
+      },
+    },
+  ],
   "pages": [
     {
       "id": "home",
@@ -7827,6 +7877,17 @@ exports[`valid specs > ../../../examples/status/smithable.yml 1`] = `
             "limit": 3,
             "model": "Maintenance",
             "name": "planned",
+          },
+          {
+            "chart": {
+              "by": "detectedAt",
+              "kind": "chart",
+              "measure": "count",
+              "model": "Incident",
+              "name": "perMonth",
+            },
+            "kind": "chart",
+            "name": "perMonth",
           },
           {
             "kind": "footer",
@@ -7872,6 +7933,17 @@ exports[`valid specs > ../../../examples/status/smithable.yml 1`] = `
           "limit": 3,
           "model": "Maintenance",
           "name": "planned",
+        },
+        {
+          "chart": {
+            "by": "detectedAt",
+            "kind": "chart",
+            "measure": "count",
+            "model": "Incident",
+            "name": "perMonth",
+          },
+          "kind": "chart",
+          "name": "perMonth",
         },
         {
           "kind": "footer",
@@ -8031,7 +8103,15 @@ exports[`valid specs > ../../../examples/status/smithable.yml 1`] = `
   "payments": [],
   "queries": [],
   "specVersion": "0.1",
-  "timers": [],
+  "timers": [
+    {
+      "name": "openIncidents",
+      "schedule": {
+        "cron": "0 8,16 * * *",
+        "kind": "cron",
+      },
+    },
+  ],
 }
 `;
 
@@ -10919,6 +10999,11 @@ exports[`valid specs > ../../../examples/ultra/smithable.yml 1`] = `
             "field": "paid",
             "value": true,
           },
+        ],
+      },
+      "refund": {
+        "by": [
+          "staff",
         ],
       },
       "when": {
