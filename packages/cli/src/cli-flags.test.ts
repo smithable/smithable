@@ -39,6 +39,7 @@ beforeEach(() => {
 /** What the command's function was given, the Io left out. */
 async function reached(...argv: string[]) {
   const io = captureIo();
+  given.calls.length = 0;
   expect(await run(argv, io), io.stderr).toBe(0);
   expect(given.calls, argv.join(" ")).toHaveLength(1);
   return given.calls[0]?.filter((a) => !(typeof a === "object" && a !== null && "out" in a));
@@ -59,9 +60,13 @@ test("content passes on --style once the draft is made", async () => {
   expect(restyle?.slice(0, 3)).toEqual(["restyle", "app", "line"]);
 });
 
-test("preview passes on --fast, --everything and --for", async () => {
-  const call = await reached("preview", app, "--live", "--fast", "--everything", "--for", "5");
-  expect(call?.[2]).toMatchObject({ live: true, fast: true, everything: true, minutes: 5 });
+test("preview passes on --fast, --everything and --for, each its own", async () => {
+  // One at a time: two switches given together would pass with their wires crossed.
+  const said = async (...flags: string[]) =>
+    (await reached("preview", app, "--live", ...flags))?.[2];
+  expect(await said("--fast")).toMatchObject({ fast: true, everything: false, minutes: 60 });
+  expect(await said("--everything")).toMatchObject({ fast: false, everything: true });
+  expect(await said("--for", "5")).toMatchObject({ fast: false, everything: false, minutes: 5 });
 });
 
 test("run passes on --no-open", async () => {
@@ -94,9 +99,10 @@ test("static passes on --states", async () => {
   expect(call?.at(-1)).toEqual({ states: true });
 });
 
-test("report passes on --send and --never", async () => {
-  const call = await reached("report", "--send", "--never", "--dir", app);
-  expect(call?.at(-1)).toEqual({ send: true, never: true, ask: false });
+test("report passes on --send and --never, each its own", async () => {
+  const said = async (flag: string) => (await reached("report", flag, "--dir", app))?.at(-1);
+  expect(await said("--send")).toEqual({ send: true, never: false, ask: false });
+  expect(await said("--never")).toEqual({ send: false, never: true, ask: false });
 });
 
 test("style passes on --words and --hash", async () => {
@@ -119,9 +125,9 @@ test("verify --kept passes on --revision", async () => {
   expect(call).toEqual(["kept", app, "studio", { revision: "abc" }]);
 });
 
-test("read-page passes on --facts and --bundle", async () => {
-  const call = await reached("read-page", "--facts", "--bundle");
-  expect(call?.slice(-2)).toEqual([true, true]);
+test("read-page passes on --facts and --bundle, each its own", async () => {
+  expect((await reached("read-page", "--facts"))?.slice(-2)).toEqual([true, false]);
+  expect((await reached("read-page", "--bundle"))?.slice(-2)).toEqual([false, true]);
 });
 
 test("website-input passes on --generation and --sha256", async () => {
