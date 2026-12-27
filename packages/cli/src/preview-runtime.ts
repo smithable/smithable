@@ -533,6 +533,25 @@ if (typeof window !== "undefined" && window.parent !== window) {
     hovered?.setAttribute("data-sm-hover", "");
     if (hovered?.dataset.smPart === "column") hovered.draggable = true;
   }, true);
+  // What was pressed is what is picked. The page can move under a pointer that stays: its scroll is
+  // put back after a load, or a bar of Studio's above the preview goes away. The browser then gives
+  // the click to the nearest part around both places, and the whole section was picked instead of
+  // its button (T6115). A pointer that itself moved, by its place on the screen, lets go of what it
+  // pressed, as anywhere.
+  let press = null;
+  document.addEventListener("pointerdown", (event) => {
+    press = event.isPrimary && event.button === 0 ? { on: event.target, x: event.screenX, y: event.screenY } : null;
+  }, true);
+  document.addEventListener("click", (event) => {
+    const { on, x, y } = press ?? {};
+    if (designOnly() || !event.isTrusted || !event.detail || !(on instanceof Element) || !on.isConnected) return;
+    if (on === event.target || !(event.target instanceof Node) || !event.target.contains(on)) return;
+    if (Math.hypot(event.screenX - x, event.screenY - y) > 4) return;
+    if (!canPick({ target: on, shiftKey: event.shiftKey })) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    on.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, shiftKey: event.shiftKey }));
+  }, true);
   // A text marked with its place in smithable.content.yml is changed in place: Enter or
   // leaving it saves, Escape cancels.
   document.addEventListener("click", (event) => {
