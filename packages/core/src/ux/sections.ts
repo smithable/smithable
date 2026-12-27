@@ -13,7 +13,7 @@ import { drawsCards, HERO_ACROSS, SECTION_LOOKS } from "../section-looks.js";
 import type { HeaderLook, PageUx, SectionLook } from "../ux.js";
 import { HEADER_LOOKS } from "../ux-capabilities.js";
 import type { BandAt, FieldAt } from "./contrast.js";
-import { cardLine, weekBy } from "./fields.js";
+import { cardLine, datesBy, weekBy } from "./fields.js";
 
 /**
  * The list page a stage hero shows (look-breadth §3): the one named, if it is a list everyone
@@ -387,31 +387,36 @@ export function readSectionLooks(
       section.kind === "records" &&
       look.heading === "aside" &&
       (look.columns ?? 0) > 3 &&
-      (look.layout === undefined || look.layout === "cards" || look.layout === "grid")
+      ["cards", "grid", "dates"].includes(look.layout ?? "cards")
     )
       ctx.warning(
         options.find((option) => option.key === "columns")?.value ?? entry.value,
         "invalid-value",
         `"columns" of ${at} is 3 at most beside its heading, which leaves two thirds of the width.`,
       );
-    // A week places each record by a date: the one `by` names, else the model's first.
+    // A week and dates place each record by a date: the one `by` names, else the model's first.
     if (section.kind === "records") {
       const model = ir.models.find((m) => m.name === section.model);
-      if (look.figure !== undefined && look.layout !== "ledger") {
-        ctx.error(entry.value, "invalid-key", `"figure" goes with layout: ledger.`);
+      if (look.figure !== undefined && look.layout !== "ledger" && look.layout !== "dates") {
+        ctx.error(entry.value, "invalid-key", `"figure" goes with layout: ledger or dates.`);
         delete look.figure;
       }
-      if (look.by !== undefined && look.layout !== "week") {
-        ctx.error(entry.value, "invalid-key", `"by" goes with layout: week.`);
+      if (look.by !== undefined && look.layout !== "week" && look.layout !== "dates") {
+        ctx.error(entry.value, "invalid-key", `"by" goes with layout: week or dates.`);
         delete look.by;
-      } else if (look.layout === "week" && model && !weekBy(model, look.by)) {
+      } else if (
+        model &&
+        ((look.layout === "week" && !weekBy(model, look.by)) ||
+          (look.layout === "dates" && !datesBy(model, look)))
+      ) {
+        const stored = look.layout === "dates" ? "stored " : "";
         ctx.error(
           options.find((option) => option.key === (look.by === undefined ? "layout" : "by"))
             ?.value ?? entry.value,
           "invalid-value",
           look.by === undefined
-            ? `A week needs a date to place each record by; ${model.name} has none.`
-            : `"by" needs a date or date-time field of ${model.name}: ${look.by} is not one.`,
+            ? `${stored ? "Dates need" : "A week needs"} a ${stored}date to place each record by; ${model.name} has none.`
+            : `"by" needs a ${stored}date or date-time field of ${model.name}: ${look.by} is not one.`,
         );
         delete look.by;
       }

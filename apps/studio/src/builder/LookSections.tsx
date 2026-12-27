@@ -107,7 +107,11 @@ export function SectionAppearance({
             return null;
           if (key === "eyebrow" && !sections.some((s) => s.kind === "contact") && !current)
             return null;
-          if (values === "unit" && ux.looks?.[section.name]?.layout !== "ledger") return null;
+          if (
+            values === "unit" &&
+            !["ledger", "dates"].includes(ux.looks?.[section.name]?.layout ?? "")
+          )
+            return null;
           // A stage hero's list page, by its name (unsaid, the first list in the navigation).
           if (values === "page")
             return heroLayoutOf(section.name) !== "stage" && !current ? null : (

@@ -420,6 +420,7 @@ export {
   THEME_PRESETS,
   type ThemeArea,
   validateUx,
+  datesBy,
   weekBy,
 } from "./ux.js";
 export {

@@ -1,0 +1,92 @@
+import { type AuthIR, type SpecIR, validateAuth, validateSpec, validateUx } from "@smithable/core";
+import { expect, test } from "vitest";
+import { generateApp } from "./index.js";
+
+const ir = validateSpec({
+  path: "smithable.yml",
+  text: `smithable: 0.1
+app: { name: Studio, timezone: Europe/Mariehamn }
+models:
+  Kind: { fields: { name: string! } }
+  Class:
+    namedBy: [kind, begins]
+    fields: { kind: Kind!, begins: datetime!, over: datetime, minutes: int }
+  Fair: { fields: { title: string!, on: date } }
+pages:
+  home:
+    route: /
+    landing:
+      next: { records: Class, limit: 4 }
+      fairs: { records: Fair }
+  timetable: { calendar: { model: Class, starts: begins } }
+  fairs: { crud: Fair }
+`,
+}).ir as SpecIR;
+const auth = validateAuth(
+  {
+    path: "smithable.auth.yml",
+    text: `smithableAuth: 0.1
+signIn: { providers: [email] }
+defaultAccess: shared
+public: { pages: [home, timetable, fairs], read: [Kind, Class, Fair] }
+`,
+  },
+  ir,
+).auth as AuthIR;
+const home = (next: string, calendar = "") => {
+  const { ux, diagnostics } = validateUx(
+    {
+      path: "smithable.ux.yml",
+      text: `smithableUx: 0.1
+pages:
+  home: { sections: { next: ${next}, fairs: { layout: dates } } }
+${calendar}`,
+    },
+    ir,
+    [],
+  );
+  expect(diagnostics).toEqual([]);
+  return (
+    generateApp(ir, { smithableVersion: "0.0.0", auth, ux }).find(
+      (f) => f.path === "src/routes/index.tsx",
+    )?.content ?? ""
+  );
+};
+
+test("dates ask for the records to come, soonest first, when the page is read", () => {
+  const route = home("{ layout: dates }");
+  expect(route).toContain(
+    'inRange(schema.classes.begins, "upcoming", "instant", 1, app.timeZone), 4, asc(schema.classes.begins))',
+  );
+  // A date alone is to come from today, in the app's time zone.
+  expect(route).toContain('inRange(schema.fairs.on, "upcoming", "date", 1, app.timeZone), 6');
+  expect(route).toContain('layout="dates"');
+});
+
+test("one with an end stays until it is over, and says its times once", () => {
+  const route = home("{ layout: dates, line: [begins, over] }");
+  expect(route).toMatch(
+    /or\(inRange\(schema\.classes\.begins, "upcoming".*inRange\(schema\.classes\.over, "upcoming"/,
+  );
+  expect(route).toContain("until: row.over ?");
+  expect(route).not.toContain("spanText");
+});
+
+test("a card opens its record: its page, else a public calendar of the same date", () => {
+  const route = home("{ layout: dates }");
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the generated code's own template
+  expect(route).toContain("href: `/fairs/${row.id}`");
+  expect(route).toContain("/timetable?month=");
+  expect(home("{ layout: dates }", "  timetable: { calendar: { view: days } }\n")).toContain(
+    "/timetable?from=",
+  );
+  // The name leaves out the date the card is led by.
+  expect(route).toContain('className(row as Record<string, unknown>, ["begins"])');
+  // Other layouts have no day to open the calendar on.
+  expect(home("{ layout: list }")).not.toContain("/timetable?");
+});
+
+test("dates show a number only with its unit", () => {
+  expect(home("{ layout: dates }")).not.toContain("amount:");
+  expect(home("{ layout: dates, figure: min }")).toContain('numberText(row.minutes) + " min"');
+});

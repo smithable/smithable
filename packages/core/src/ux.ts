@@ -53,6 +53,7 @@ export {
   RECORD_LISTS,
   type RecordList,
   recordPicture,
+  datesBy,
   weekBy,
 } from "./ux/fields.js";
 export { ICONS, type Icon, pageIcon } from "./ux/icons.js";

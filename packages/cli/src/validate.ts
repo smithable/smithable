@@ -54,6 +54,7 @@ import {
   type UxIR,
   uniqueScope,
   WINDOW_KEY,
+  datesBy,
   weekBy,
   windowWords,
   withBusiness,
@@ -956,15 +957,17 @@ function specExplanation(
         `${page.id} list's reading view: the list's records in its own order and filters, ${shows(listRead)}${turns(listRead)}`,
       );
   }
-  // A records section as a week (A 215): the date each record is placed by, said or unsaid.
+  // A records section as a week (A 215) or as dates: the date each record is placed by, said or unsaid.
   for (const page of ir.pages)
     for (const section of page.sections) {
       const look = ux?.pages[page.id]?.looks?.[section.name];
       const model = ir.models.find((m) => m.name === section.model);
-      if (section.kind !== "records" || look?.layout !== "week" || !model) continue;
-      const by = weekBy(model, look.by);
+      if (section.kind !== "records" || !look || !model) continue;
+      const dates = look.layout === "dates" ? datesBy(model, look) : undefined;
+      if (look.layout !== "week" && !dates) continue;
+      const by = dates?.starts ?? weekBy(model, look.by);
       say(
-        `${page.id} ${section.name} by ${by?.name ?? "no date"}${look.by ? " (by)" : " (unsaid, the first date)"}`,
+        `${page.id} ${section.name} by ${by?.name ?? "no date"}${look.by ? " (by)" : " (unsaid, the first date)"}${dates ? `, those to come${dates.ends ? ` or under way until ${dates.ends.name}` : ""}` : ""}`,
         !look.by,
       );
     }
