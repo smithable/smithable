@@ -542,7 +542,15 @@ export const onCutOff = (ask: (question: string) => Promise<boolean>) => {
  * has begun: the person is asked, and on a yes it goes back and the same change is sent again.
  */
 async function sendChange<R extends Result = Result>(
-  path: "/api/op" | "/api/undo" | "/api/redo" | "/api/ask/apply",
+  path:
+    | "/api/op"
+    | "/api/undo"
+    | "/api/redo"
+    | "/api/ask/apply"
+    | "/api/ask/build"
+    | "/api/apply-version"
+    | "/api/lab/texts"
+    | "/api/translate",
   body: object,
 ): Promise<R> {
   let result = await call<R>(path, body);
@@ -645,7 +653,12 @@ export const api = {
     call<ApplyVersionResult>("/api/apply-version", { commit, revision, confirm: false }),
   applyVersion: (commit: string, revision: string, plan: string) =>
     changing(
-      call<ApplyVersionResult>("/api/apply-version", { commit, revision, confirm: true, plan }),
+      sendChange<Result & { plan?: string; changed?: boolean }>("/api/apply-version", {
+        commit,
+        revision,
+        confirm: true,
+        plan,
+      }),
     ),
   closeOldVersion: () =>
     // A change like any other: Studio's header and JSON, or the daemon refuses it (refusal()).
@@ -815,9 +828,9 @@ export const api = {
     }>("/api/lab"),
   /** A page's or section's texts drafted again by the model, as one change undo takes back. */
   reloadTexts: (page: string, section?: string) =>
-    changing(call<Result>("/api/lab/texts", { page, ...(section ? { section } : {}) })),
+    changing(sendChange("/api/lab/texts", { page, ...(section ? { section } : {}) })),
   /** The language's empty texts drafted by the configured model (smithable translate). */
-  translate: (language: string) => changing(call<Result>("/api/translate", { language })),
+  translate: (language: string) => changing(sendChange("/api/translate", { language })),
   /** The newest change undone: `newest` is the one shown as that, and another is refused. */
   undo: (newest?: string, undoConfirmation?: string) =>
     changing(sendChange("/api/undo", { newest, undoConfirmation })),
@@ -951,7 +964,7 @@ export const api = {
     changing(sendChange<Result & { rest?: Proposal }>("/api/ask/apply", { id, scope })),
   /** Builds the custom work of a plan as one change; it answers when it is done, minutes later. */
   buildPlan: (id: string, scope?: "reference-help") =>
-    changing(call<Result & { report?: "offer" }>("/api/ask/build", { id, scope })),
+    changing(sendChange<Result & { report?: "offer" }>("/api/ask/build", { id, scope })),
   /** Each change's verification kept for its revision, by id; one with none is left out. */
   verified: (ids: string[]) => call<Record<string, Verification>>("/api/verified", { ids }),
   /** Test it: the next depth on the newest revision (change-verified.md §5.2). */

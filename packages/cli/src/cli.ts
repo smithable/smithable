@@ -12,7 +12,7 @@ import {
   type ThemeArea,
 } from "@smithable/core";
 import { android } from "./android.js";
-import { ask } from "./ask.js";
+import { ask, goBackFirst } from "./ask.js";
 import { backup, restore } from "./backup.js";
 import { backupMisuse, namesIn, restoreMisuse } from "./backup-options.js";
 import { build } from "./build.js";
@@ -352,16 +352,23 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
       never: values.never === true,
       ask: values.ask === true,
     });
-  if (command === "teach") return teach(values.dir ?? ".", io, args[0]);
-  if (command === "code")
+  if (command === "teach") {
+    const back = await goBackFirst(values.dir ?? ".", io, { yes: values.yes === true });
+    return back === true ? teach(values.dir ?? ".", io, args[0]) : back;
+  }
+  if (command === "code") {
+    const back = await goBackFirst(values.dir ?? ".", io, { yes: values.yes === true });
+    if (back !== true) return back;
     return writeCode(values.dir ?? ".", io, args[0] ?? "", args.slice(1).join(" "));
+  }
   if (command === "ask")
     return ask(values.dir ?? ".", io, args.join(" ") || undefined, {
       yes: values.yes === true,
       part: values.part === true,
       build: values.build === true,
     });
-  if (command === "translate") return translate(values.dir ?? ".", io, args[0]);
+  if (command === "translate")
+    return translate(values.dir ?? ".", io, args[0], { yes: values.yes === true });
   if (command === "timers") return timers(values.dir ?? ".", io, args, values.at);
   if (command === "inspect") return inspect(values.dir ?? ".", io, args[0], values.json === true);
   if (command === "own")

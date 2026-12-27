@@ -152,6 +152,16 @@ ${answers.examples.map((e) => `      - { at: ${e.at}, then: ${e.answer} }\n`).jo
   expect(filled.inNames).toBe(
     "This takes nothing away. It affects more than that: Studio shows what.",
   );
+  // Added and then changed in one list: the default is not said as the change of the field is.
+  const both = await asked("batch", {
+    operations: [
+      { op: "addField", args: { model: "Booking", field: "house", type: "string = Shoes off" } },
+      { op: "changeField", args: { model: "Booking", field: "house", type: "text = Shoes off" } },
+    ],
+  });
+  expect(both.impact).toContain("Shoes off");
+  expect(both.inNames).toContain("Booking.house changes;");
+  expect(both.inNames).not.toContain("Shoes off");
   const page = await asked("removePage", { page: "sessions" });
   expect(page.inNames).toMatch(/^This takes away the page sessions\./);
 });

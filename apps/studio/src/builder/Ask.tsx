@@ -675,7 +675,14 @@ export function Ask({
     setBuilding(true);
     try {
       const result = await api.buildPlan(id, scope);
-      setOutput(result.ok ? `Done. ${result.output}` : "");
+      // Not now, to the question about an interrupted change: the plan stands.
+      if (result.cutOff) {
+        setOutput(result.output);
+        return;
+      }
+      setOutput(
+        result.ok ? [`Done. ${result.output}`, result.recovered].filter(Boolean).join(" ") : "",
+      );
       setProposal(
         result.ok
           ? undefined

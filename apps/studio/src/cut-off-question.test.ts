@@ -62,10 +62,17 @@ test("more was entered while the question stood: it is asked again", async () =>
   expect(asked[2]?.[1]).toEqual({ digest: "d2" });
 });
 
-test("a proposal's Apply asks too, and is sent again after a yes", async () => {
+test.each([
+  ["/api/ask/apply", () => api.applyProposal("p1")],
+  ["/api/ask/build", () => api.buildPlan("p1")],
+  ["/api/apply-version", () => api.applyVersion("c1", "r1", "d1")],
+  ["/api/lab/texts", () => api.reloadTexts("home", "hero")],
+  ["/api/translate", () => api.translate("sv")],
+] as const)("%s asks too, and is sent again after a yes", async (path, send) => {
   const asked = answers(refused, { ok: true, output: "" }, { ok: true, output: "Done." });
   const stop = onCutOff(async () => true);
-  expect((await api.applyProposal("p1")).ok).toBe(true);
+  expect((await send()).ok).toBe(true);
   stop();
-  expect(asked.map(([path]) => path)).toEqual(["/api/ask/apply", "/api/recover", "/api/ask/apply"]);
+  expect(asked.map(([to]) => to)).toEqual([path, "/api/recover", path]);
+  expect(asked[2]).toEqual(asked[0]);
 });
