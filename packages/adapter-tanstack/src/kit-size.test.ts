@@ -32,7 +32,7 @@ const LINES: Record<string, number> = {
   "FileInput.tsx": 386,
   "Film.tsx": 150,
   "Filters.tsx": 943, // one line: the chosen chip says so to a contrast theme (T5573)
-  "ImportDialog.tsx": 285,
+  "ImportDialog.tsx": 287,
   "InlineRows.tsx": 376, // A row another record closes: read only, with why under it.
   "Inspector.tsx": 389,
   "Keys.tsx": 298,
@@ -107,7 +107,7 @@ const LINES: Record<string, number> = {
   "formula.ts": 194,
   "grounded.ts": 126,
   "hours.ts": 73,
-  "import.server.ts": 412,
+  "import.server.ts": 494, // Preview checks unique values, and undo reports the records it keeps.
   "import.ts": 240,
   "language.server.ts": 52,
   "language.ts": 43,

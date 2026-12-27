@@ -3,7 +3,7 @@
 // to each; the rows that cannot go in are named by line and column, the rest go in. The import
 // is one line in the activity log (who, the file's name, how many; the new records' ids for the
 // undo, never their values), added to in each record's own transaction, so one that stopped on the
-// way has what went in. For 24 hours its importer can take it back: into the trash where
+// way has what went in. For 24 hours a person with delete access can take it back: into the trash where
 // the model has one, otherwise only the records nobody has changed since, the rest named. The
 // person may choose the field each column fills; the preview then binds the file and that choice
 // with a digest only this server makes, and the import goes in only with the digest of the same
@@ -18,12 +18,13 @@ import { convertCell, type ImportRefusal, type Lookup, otherOrder, planImport } 
 import { log } from "./log.server";
 import { mailMode } from "./mail";
 import type { ModelUi } from "./model";
-import { BadInput } from "./refusal";
+import { BadInput, inUseFacts, refusalText, takenField } from "./refusal";
 import { w } from "./words";
 
 const DAY = 24 * 60 * 60 * 1000;
 /** Ids in one statement: under SQLite's limit on a statement's values. */
 const PART = 500;
+const undoing = new Set<number>();
 /** The key of this server's preview digests: a restart asks for a new preview. */
 const DIGEST_KEY = randomBytes(32);
 
@@ -53,19 +54,23 @@ export interface ImportAnswer {
 }
 
 /** What a refused write says, for its row. */
-function refusalText(error: unknown, ui: ModelUi, column: (field: string) => string | undefined) {
-  if (error instanceof Conflict && error.message.startsWith("taken:")) {
-    const key = error.message.slice("taken:".length);
-    const field = ui.fields.find(
-      (f) => f.name === key || f.name.toLowerCase() === key.replace(/_/g, ""),
-    );
-    return {
-      column: field ? column(field.name) : undefined,
-      message: w.alreadyHas(ui.label, field?.label ?? key),
-    };
-  }
-  if (error instanceof BadInput || error instanceof AccessDenied) return { message: error.message };
-  return { message: w.importRowFailed };
+function rowRefusal(error: unknown, ui: ModelUi, column: (field: string) => string | undefined) {
+  const field = takenField(ui.fields, error);
+  const known =
+    error instanceof Conflict || error instanceof BadInput || error instanceof AccessDenied;
+  return {
+    column: field ? column(field.name) : undefined,
+    message: known
+      ? refusalText(error, w.importRowFailed, { label: ui.label, fields: ui.fields })
+      : w.importRowFailed,
+  };
+}
+
+export function mayUndoImport(rule: Rule, viewer: Viewer | null, importer: string | null) {
+  return (
+    viewer !== null &&
+    (allows(rule, viewer) || (importer === viewer.id && allows(rule, viewer, viewer.id)))
+  );
 }
 
 /** A new record, saved, and what follows it once that is committed (a model's createNow). */
@@ -207,6 +212,7 @@ export async function importRows(o: {
       | { success: false; error: { issues: { path: PropertyKey[]; message: string }[] } };
   };
   create: (viewer: Viewer | null, values: never) => Made;
+  unique?: (viewer: Viewer, values: never) => { fields: string[]; key: string; taken: boolean }[];
   lookup: (viewer: Viewer | null) => Promise<Lookup>;
   file: string;
   rows: string[][];
@@ -238,7 +244,7 @@ export async function importRows(o: {
   const mail = mailMode();
   if (mail) answer.mail = mail;
   const file = o.file.slice(0, 200);
-  const mayUndo = allows(o.remove, viewer);
+  const mayUndo = mayUndoImport(o.remove, viewer, viewer.id);
   const stopped = o.dryRun ? stoppedImport(viewer, o.ui.model, file, mayUndo) : undefined;
   if (stopped) answer.stopped = stopped;
   if (answer.refusals.length) return answer;
@@ -255,6 +261,7 @@ export async function importRows(o: {
   const lookup = await o.lookup(o.viewer);
   const column = (field: string) => plan.columns.find((c) => c.field.name === field)?.column;
   const into = importLine(viewer, o.ui.model, file, lines.length);
+  const seen = new Map<string, number>();
   const unfollowed: number[] = [];
   const read = async (i: number, cells: string[]) => {
     const line = i + 2;
@@ -279,12 +286,34 @@ export async function importRows(o: {
             column: column(String(issue.path[0] ?? "")),
             message: issue.message,
           });
-      else if (!o.dryRun)
+      else if (o.dryRun && o.unique) {
+        try {
+          for (const { fields, key, taken } of o.unique(viewer, parsed.data as never)) {
+            const scope = JSON.stringify([fields, key]);
+            const earlier = seen.get(scope);
+            if (earlier === undefined) seen.set(scope, line);
+            const names = fields.map(
+              (f) => o.ui.fields.find((field) => field.name === f)?.label ?? f,
+            );
+            const at = fields.map((f, index) => column(f) ?? names[index]).join(", ");
+            if (taken)
+              problems.push({
+                line,
+                column: at,
+                message: w.alreadyHas(o.ui.label, names.join(", ")),
+              });
+            else if (earlier !== undefined)
+              problems.push({ line, column: at, message: w.importRepeated(earlier) });
+          }
+        } catch (error) {
+          problems.push({ line, ...rowRefusal(error, o.ui, column) });
+        }
+      } else if (!o.dryRun)
         try {
           const { followed } = await into.add(i + 1, () => o.create(viewer, parsed.data as never));
           if (!followed) unfollowed.push(line);
         } catch (error) {
-          problems.push({ line, ...refusalText(error, o.ui, column) });
+          problems.push({ line, ...rowRefusal(error, o.ui, column) });
         }
     }
     if (problems.length) answer.refusals.push(...problems);
@@ -301,10 +330,11 @@ export async function importRows(o: {
   return answer;
 }
 
-/** The importer takes an import back within a day: what was undone, and what was kept and why. */
+/** Take back an import within a day, through the model's usual delete rules. */
 export async function undoImport(o: {
   viewer: Viewer | null;
   ui: ModelUi;
+  remove: Rule;
   /** The activity line of the import. */
   id: number;
   trash: boolean;
@@ -312,8 +342,11 @@ export async function undoImport(o: {
   rows: (ids: number[]) => { id: number; createdAt: Date; updatedAt: Date; title: string }[];
   /** Which of the records are in a list their record has closed; left out when no list closes. */
   closed?: (ids: number[]) => number[];
-  removeMany: (viewer: Viewer | null, ids: number[]) => Promise<unknown>;
-}): Promise<{ undone: number; changed: number; kept: string[] }> {
+  removeMany: (
+    viewer: Viewer | null,
+    ids: number[],
+  ) => Promise<{ deleted: number; skipped: number }>;
+}): Promise<{ undone: number; changed: number; kept: string[]; blocked: string[] }> {
   const line = db
     .select()
     .from(auditLog)
@@ -321,18 +354,18 @@ export async function undoImport(o: {
     .get();
   // Someone else's import, or none: the same answer, so nothing is learned of others' imports.
   if (!o.viewer) throw new AccessDenied(false);
-  if (!line || line.who !== o.viewer.id || line.model !== o.ui.model)
+  if (!line || line.model !== o.ui.model || !mayUndoImport(o.remove, o.viewer, line.who))
     throw new BadInput(w.importUndoGone);
   if (Date.now() - line.at.getTime() > DAY) throw new BadInput(w.importUndoLate);
   // One still going on would add more after its undo.
-  if (going.has(o.id)) throw new BadInput(w.importGoing);
+  if (going.has(o.id) || undoing.has(o.id)) throw new BadInput(w.importGoing);
   // Once: what was restored after an undo is not taken again by a second one.
   if (undoneBy(o.id)) throw new BadInput(w.importUndoneAlready);
   const details = (line.details ?? {}) as { ids?: Ids; file?: string };
   // In parts, within SQLite's limit on a statement's values.
-  const parts = (ids: number[]) =>
-    Array.from({ length: Math.ceil(ids.length / PART) }, (_, i) =>
-      ids.slice(i * PART, (i + 1) * PART),
+  const parts = <T>(items: T[]) =>
+    Array.from({ length: Math.ceil(items.length / PART) }, (_, i) =>
+      items.slice(i * PART, (i + 1) * PART),
     );
   const rows = parts(Array.isArray(details.ids) ? everyId(details.ids) : []).flatMap((ids) =>
     o.rows(ids),
@@ -346,18 +379,67 @@ export async function undoImport(o: {
     throw new BadInput(
       w.importUndoClosed(closed.size, gone.length, o.ui.pluralLabel.toLowerCase()),
     );
-  let undone = 0;
-  for (const ids of parts(gone.map((r) => r.id))) {
-    const result = (await o.removeMany(o.viewer, ids)) as { deleted?: number } | undefined;
-    undone += typeof result?.deleted === "number" ? result.deleted : ids.length;
-  }
   const kept = o.trash ? [] : changed.map((r) => r.title);
-  audit(db, o.viewer, {
-    action: "import undone",
-    model: o.ui.model,
-    details: { import: o.id, file: details.file, undone, kept: kept.length },
-  });
-  return { undone, changed: changed.length, kept };
+  const blocked: string[] = [];
+  let undone = 0;
+  let blockedCount = 0;
+  let finished = false;
+  const expected = (error: unknown) =>
+    error instanceof Conflict || error instanceof BadInput || error instanceof AccessDenied;
+  undoing.add(o.id);
+  try {
+    for (const group of parts(gone)) {
+      try {
+        const { deleted, skipped } = await o.removeMany(
+          o.viewer,
+          group.map((r) => r.id),
+        );
+        undone += deleted;
+        if (skipped) {
+          blockedCount += skipped;
+          blocked.push(w.importUndoSkipped(skipped));
+        }
+        continue;
+      } catch (error) {
+        if (!expected(error)) throw error;
+      }
+      for (const row of group) {
+        try {
+          const { deleted, skipped } = await o.removeMany(o.viewer, [row.id]);
+          undone += deleted;
+          if (skipped) {
+            blockedCount++;
+            blocked.push(w.noRightToDelete(row.title));
+          }
+        } catch (error) {
+          if (!expected(error)) throw error;
+          blockedCount++;
+          blocked.push(
+            error instanceof Conflict &&
+              (/^in-use(:\d+)?$/.test(error.message) || inUseFacts(error))
+              ? w.importUndoInUse(row.title)
+              : `${row.title}: ${refusalText(error, w.tryAgain, { label: o.ui.label })}`,
+          );
+        }
+      }
+    }
+    finished = true;
+    return { undone, changed: changed.length, kept, blocked };
+  } finally {
+    undoing.delete(o.id);
+    if (finished || undone)
+      audit(db, o.viewer, {
+        action: "import undone",
+        model: o.ui.model,
+        details: {
+          import: o.id,
+          file: details.file,
+          undone,
+          kept: kept.length,
+          blocked: blockedCount,
+        },
+      });
+  }
 }
 
 /** An item's answer: its new id, with a warning where what follows a new record failed, or why not. */

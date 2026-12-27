@@ -283,7 +283,7 @@ import { ActivityLog } from "#/kit/ActivityLog";
 import { PageHeader } from "#/kit/AppShell";
 import { forgetInLog } from "#/kit/audit.server";
 import { count, optional, type Search, text } from "#/kit/params";
-${mails ? `import { sendAgain${targets.length ? ", waitingCalls" : ""} } from "#/kit/outgoing.server";\n` : ""}${imports.map((m) => `import { ${importNames(m).undoRows} } from "${importNames(m).server}";\n`).join("")}${imports.length ? 'import { getRequestHeaders } from "@tanstack/react-start/server";\nimport { writeAllowed } from "#/kit/limit";\n' : ""}import { w } from "#/kit/words";
+${mails ? `import { sendAgain${targets.length ? ", waitingCalls" : ""} } from "#/kit/outgoing.server";\n` : ""}${imports.map((m) => `import { ${importNames(m).canUndo}, ${importNames(m).undoRows} } from "${importNames(m).server}";\n`).join("")}${imports.length ? 'import { getRequestHeaders } from "@tanstack/react-start/server";\nimport { type Viewer } from "#/kit/access";\nimport { writeAllowed } from "#/kit/limit";\n' : ""}import { w } from "#/kit/words";
 import { currentViewer } from "#/lib/viewer.server";
 
 /** The activity's filters, from the address. */
@@ -321,10 +321,19 @@ const getActivity = createServerFn()
       .all();
     const described = describeActivity(rows);
     const people = described.people;
-    // Undo is the importer's: on other people's imports it is not offered.
-    // Undo is the importer's, and here only for the models a list page imports into (an API
-    // import is taken back through the API).
-    const lines = described.lines.map(({ undo, ...line }) => (undo && undo.who === viewer.id && (${JSON.stringify(imports.map((m) => m.name))} as string[]).includes(undo.model) ? { ...line, undo: { model: undo.model, id: undo.id } } : line));
+    // Undo is offered here for models a list page imports into.${
+      imports.length
+        ? `
+    const canUndo = new Map<string, (viewer: Viewer, importer: string | null) => boolean>([
+${imports.map((m) => `      [${JSON.stringify(m.name)}, ${importNames(m).canUndo}],`).join("\n")}
+    ]);
+    const lines = described.lines.map(({ undo, ...line }) =>
+      undo && canUndo.get(undo.model)?.(viewer, undo.who)
+        ? { ...line, undo: { model: undo.model, id: undo.id } }
+        : line,
+    );`
+        : "\n    const lines = described.lines.map(({ undo: _undo, ...line }) => line);"
+    }
     const actions = db.selectDistinct({ name: auditLog.action }).from(auditLog).all().map(({ name }) => ({ name, label: did(name) })).sort((a, b) => a.label.localeCompare(b.label));
     // The models by label, for the filter (the labels live on the server with the lines).
     const models = Object.entries(LABELS).map(([name, label]) => ({ name, label }));
@@ -346,7 +355,7 @@ const resend = createServerFn({ method: "POST" })
 ${
   imports.length
     ? `
-/** Takes an import back from its line (A 238): its importer, within a day. */
+/** Takes an import back from its line (A 238), within a day. */
 const undoImport = createServerFn({ method: "POST" })
   .validator(z.object({ model: z.string(), id: z.number().int() }))
   .handler(async ({ data }) => {
@@ -392,7 +401,7 @@ function ActivityPage() {
         onUndoImport={async (line) => {
           const done = await undoImport({ data: line });
           await router.invalidate();
-          return w.importUndone(done.undone, done.kept);
+          return w.importUndone(done.undone, done.kept, done.blocked);
         }}`
             : ""
         }${

@@ -1207,7 +1207,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
           // Import from a file, and a JSON list in the API (A 238).
           ...(importing
             ? [
-                generated(`${base}.import.server.ts`, importModule(ir, model, t)),
+                generated(`${base}.import.server.ts`, importModule(ir, model, t, auth)),
                 generated(`${base}.import.ts`, importFunctions(model)),
               ]
             : []),

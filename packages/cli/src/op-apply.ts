@@ -561,6 +561,7 @@ export async function applyAndCheckpoint(
   // An import reads its file and looks its references up before anything is written: a dry
   // run, or a file with problems, stops here with every one of them.
   const importing = result.effects.find((e) => e.kind === "import-records");
+  const owner = importing && auth ? importOwner(dir, auth, flags.owner) : null;
   const prepared =
     importing &&
     prepareImport(
@@ -570,8 +571,9 @@ export async function applyAndCheckpoint(
       files.content
         ? validateContent({ path: CONTENT, text: files.content }, before).content
         : undefined,
+      auth,
+      owner?.id ?? null,
     );
-  const owner = prepared && auth ? importOwner(dir, auth, flags.owner) : null;
   if (prepared && importing) {
     if ((flags.owner || process.env.SMITHABLE_IMPORT_OWNER) && !owner)
       prepared.refusals.push({

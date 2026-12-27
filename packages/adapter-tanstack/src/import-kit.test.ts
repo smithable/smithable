@@ -190,22 +190,23 @@ test("a date in numbers is read in the app's order alone, one with the month's n
 });
 
 // The server side, with the app's database, the activity log and the mail mode stood in.
+const activity = vi.hoisted(() => ({ get: vi.fn(), audit: vi.fn(() => 7) }));
 vi.mock("drizzle-orm", () => ({ and() {}, desc() {}, eq() {}, gt() {}, sql() {} }));
 vi.mock("#/db", () => {
   // Every step of a statement gives the statement; nothing is found.
-  const statement: Record<string, () => unknown> = { get: () => undefined, run: () => undefined };
+  const statement: Record<string, () => unknown> = { get: activity.get, run: () => undefined };
   for (const step of ["select", "from", "where", "orderBy", "limit", "update", "set"])
     statement[step] = () => statement;
   return { db: { ...statement, transaction: (work: (tx: unknown) => unknown) => work(statement) } };
 });
 vi.mock("#/db/schema", () => ({ auditLog: {} }));
-vi.mock("../templates/src/kit/audit.server", () => ({ audit: () => 7 }));
+vi.mock("../templates/src/kit/audit.server", () => ({ audit: activity.audit }));
 vi.mock("../templates/src/kit/log.server", () => ({ log: { warn() {}, info() {}, error() {} } }));
 vi.mock("../templates/src/kit/mail", () => ({ mailMode: () => undefined }));
 
 type Answer = Plan & { count: number; digest?: string; undo?: number };
 const serverPath: string = "../templates/src/kit/import.server.ts";
-const { importRows, importItems } = (await import(serverPath)) as {
+const { importRows, importItems, undoImport } = (await import(serverPath)) as {
   importRows: (o: Record<string, unknown>) => Promise<Answer>;
   importItems: (
     viewer: unknown,
@@ -213,8 +214,59 @@ const { importRows, importItems } = (await import(serverPath)) as {
     items: unknown[],
     create: (item: unknown) => { row: { id: number }; after: () => Promise<void> },
   ) => Promise<unknown>;
+  undoImport: (o: Record<string, unknown>) => Promise<unknown>;
 };
 const admin = { id: "u1", role: "admin" };
+
+test("undo retries a blocked batch by record and writes one summary", async () => {
+  const accessPath: string = "../templates/src/kit/access.ts";
+  const { Conflict } = await import(accessPath);
+  const now = new Date();
+  activity.get.mockReturnValueOnce({
+    model: "Order",
+    who: "u2",
+    at: now,
+    details: { ids: [1, 2, 3] },
+  });
+  activity.audit.mockClear();
+  const removeMany = vi.fn(async (_who, ids: number[]) => {
+    if (ids.includes(2)) throw new Conflict("in-use:2");
+    return { deleted: ids.length, skipped: 0 };
+  });
+  const options = {
+    viewer: admin,
+    ui: { model: "Order", label: "Order", ...order },
+    remove: { roles: ["admin"], owner: true },
+    id: 21,
+    trash: true,
+    rows: (ids: number[]) =>
+      ids.map((id) => ({ id, title: `Order ${id}`, createdAt: now, updatedAt: now })),
+    removeMany,
+  };
+  expect(await undoImport(options)).toEqual({
+    undone: 2,
+    changed: 0,
+    kept: [],
+    blocked: ['"Order 2" was kept because it is still in use.'],
+  });
+  expect(removeMany.mock.calls.map(([, ids]) => ids)).toEqual([[1, 2, 3], [1], [2], [3]]);
+  expect(activity.audit).toHaveBeenCalledTimes(1);
+  expect(activity.audit).toHaveBeenCalledWith(
+    expect.anything(),
+    admin,
+    expect.objectContaining({
+      action: "import undone",
+      details: expect.objectContaining({ undone: 2, blocked: 1 }),
+    }),
+  );
+  activity.get.mockReturnValueOnce({ model: "Order", who: "u2", at: now, details: { ids: [1] } });
+  await expect(undoImport({ ...options, viewer: { id: "u3", role: "member" } })).rejects.toThrow(
+    "There is no such import.",
+  );
+  expect(removeMany).toHaveBeenCalledTimes(4);
+  expect(activity.audit).toHaveBeenCalledTimes(1);
+});
+
 const run = (made: unknown[], o: Record<string, unknown>) =>
   importRows({
     viewer: admin,
@@ -230,6 +282,25 @@ const run = (made: unknown[], o: Record<string, unknown>) =>
     file: "orders.csv",
     ...o,
   });
+
+test("preview reports a used value and a repeated value against the selected column", async () => {
+  const made: unknown[] = [];
+  const preview = await run(made, {
+    rows: [["Reference"], ["Taken"], ["New"], ["New"]],
+    dryRun: true,
+    mapping: ["number"],
+    unique: (_viewer: unknown, values: { number: string }) => [
+      { fields: ["number"], key: values.number, taken: values.number === "Taken" },
+    ],
+  });
+  expect(preview.count).toBe(1);
+  expect(preview.refusals).toMatchObject([
+    { line: 2, column: "Reference" },
+    { line: 4, column: "Reference", message: "This value is repeated from line 3." },
+  ]);
+  expect(preview.refusals[0]?.message).toBe("Another order already has this number.");
+  expect(made).toEqual([]);
+});
 const rows = [
   ["Order no", "Note"],
   ["A-1", "first"],

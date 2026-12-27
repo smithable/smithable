@@ -26,7 +26,7 @@ export interface ActivityLine {
   forget?: Forgotten;
   /** A mail or a call that was given up, for "Send again". */
   resend?: { mail: number } | { call: number };
-  /** An import of the viewer's own, less than a day old: "Undo the import" (A 238). */
+  /** An import the viewer can undo, less than a day old (A 238). */
   undo?: { model: string; id: number };
 }
 

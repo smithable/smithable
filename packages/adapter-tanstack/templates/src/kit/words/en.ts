@@ -931,7 +931,9 @@ export const w = {
   importWorkedOut: (columns: string) =>
     `The app calculates these values, so the import skipped ${columns}.`,
   importWillAdd: (n: number) =>
-    n === 1 ? "1 record will be added." : `${n} records will be added.`,
+    n === 1
+      ? "1 row can be read. It is checked again when it is added."
+      : `${n} rows can be read. Each is checked again when it is added.`,
   importAdded: (n: number) => (n === 1 ? "1 record was added." : `${n} records were added.`),
   importRefusedRows: (n: number) => (n === 1 ? "1 problem:" : `${n} problems:`),
   importRefusals: "Problems",
@@ -940,8 +942,10 @@ export const w = {
   importMore: (n: number) => `and ${n} more`,
   importGo: (n: number) => (n === 1 ? "Import 1 record" : `Import ${n} records`),
   importUndo: "Undo the import",
-  importUndone: (n: number, kept: string[]) =>
-    `${n === 1 ? "1 record was taken back" : `${n} records were taken back`}.${kept.length ? ` Changed since, so kept: ${kept.join(", ")}.` : ""}`,
+  importUndone: (n: number, kept: string[], blocked: string[]) =>
+    `${n === 1 ? "1 record was taken back" : `${n} records were taken back`}.${kept.length ? ` Changed since, so kept: ${kept.join(", ")}.` : ""}${blocked.length ? ` ${blocked.join(" ")}` : ""}`,
+  importUndoSkipped: (n: number) => `${n === 1 ? "1 record was" : `${n} records were`} skipped.`,
+  importUndoInUse: (title: string) => `"${title}" was kept because it is still in use.`,
   importCannotFill: (label: string) => `"${label}" cannot be filled from a file.`,
   importTwoColumns: (label: string) => `Two columns fill "${label}".`,
   importNoSuchField: "This column is set to fill a field the file cannot fill.",
@@ -965,6 +969,7 @@ export const w = {
     `"${written}" has the ${other === "month-day" ? "month" : "day"} first, and this app reads the ${other === "month-day" ? "day" : "month"} first. No date in this column is read: write them all as ${date}, or set the column to Ignore.`,
   importNotNumber: "Not a number.",
   importRowFailed: "This row could not be added.",
+  importRepeated: (line: number) => `This value is repeated from line ${line}.`,
   importStopped: (row: number, of: number, n: number) =>
     `An import of this file stopped after ${row} of its ${of} rows, with ${n === 1 ? "1 record" : `${n} records`} added. Undo it before you import the file again, or they are added twice.`,
   importStillGoing: (row: number, of: number) =>
