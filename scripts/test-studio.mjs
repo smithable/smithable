@@ -1315,12 +1315,17 @@ try {
             await card.getByRole("button", { name: "Undo", exact: true }).waitFor();
             if (await fresh.locator('[data-guide-lit="shown-code"]').count())
               throw new Error("the tour showed the Code step with Code mode off");
-            await card.getByRole("button", { name: "Undo", exact: true }).click();
-            const deadline = Date.now() + 30000 * P;
-            while (spec() !== before) {
-              if (Date.now() > deadline) throw new Error("Undo left the shown change's field");
-              await fresh.waitForTimeout(200);
-            }
+            const [undo] = await Promise.all([
+              fresh.waitForResponse(
+                (response) =>
+                  response.url() === `${base}/api/undo` && response.request().method() === "POST",
+                { timeout: 30000 * P },
+              ),
+              card.getByRole("button", { name: "Undo", exact: true }).click(),
+            ]);
+            const result = await undo.json();
+            if (!undo.ok() || !result.ok) throw new Error(`Guide Undo failed: ${result.output}`);
+            if (spec() !== before) throw new Error("Undo left the shown change's field");
           }
           if (i < 3)
             await fresh.waitForFunction(
@@ -3956,6 +3961,11 @@ try {
       if (!kept()) throw new Error("Apply did not keep the font on the home page alone");
       // Clean again: back to the whole app, then Home from the list. The target changes only once
       // the preview shows that page.
+      // The panel holds the draft until Apply's answer is in, after the file is written, and refuses a
+      // switch of target meanwhile (T6087).
+      await panel
+        .getByText(/^Only the preview shows/)
+        .waitFor({ state: "detached", timeout: 60000 * P });
       await panel.getByRole("button", { name: "Whole app", exact: true }).click();
       await panel.getByText("Applies to every page.").waitFor();
       await panel

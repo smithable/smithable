@@ -121,7 +121,7 @@ import { ${closed ? "and, inArray, isNull" : "inArray"}, type SQLWrapper } from 
 import type { db } from "#/db";
 ${SCHEMA_IMPORT}
 import { Conflict } from "#/kit/access";
-${needs.some((x) => !x.closed) ? 'import { fits } from "#/kit/model";\n' : ""}${windowed ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${trashing ? 'import { w } from "#/kit/words";\n' : ""}${closed ? 'import { inClosedList } from "./closed.server";\n' : ""}${kinds.map((m) => `import { ${names(m, t).ui} } from "./${kebab(m.name)}";`).join("\n")}
+${needs.some((x) => !x.closed) ? 'import { fits } from "#/kit/model";\n' : ""}${windowed ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${closed ? 'import { inClosedList } from "./closed.server";\n' : ""}${kinds.map((m) => `import { ${names(m, t).ui} } from "./${kebab(m.name)}";`).join("\n")}
 ${[...worked].map((m) => `import { ${formulasName(m)} } from "${formulasModule(m)}";\n`).join("")}
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 /** Records, by their ids or as a query of them. */
@@ -237,11 +237,6 @@ ${
 /** What requires records in the trash, those that are in the trash themselves too: they are not removed for good yet. */
 export function whatHolds(tx: Tx, held: [string, Ids][]): Pointed[] {
   return required(tx, whatNeeds(tx, held), "all");
-}
-
-/** "2 invoices and 1 bill": the records that require these. */
-export function holders(its: Pointed[]): string {
-  return w.listed(byKind(its).map((e) => w.nOf(e.count, e.label, e.plural)));
 }
 `
     : ""

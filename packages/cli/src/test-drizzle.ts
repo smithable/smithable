@@ -53,7 +53,14 @@ export const sql = Object.assign(
       pieces.flatMap((p) => p.args),
     );
   },
-  { identifier: (name: string) => new SQL(quoted(name)) },
+  {
+    identifier: (name: string) => new SQL(quoted(name)),
+    join: (parts: SQL[], between: SQL) =>
+      new SQL(
+        parts.map((p) => p.text).join(between.text),
+        parts.flatMap((p) => p.args),
+      ),
+  },
 );
 
 const compare = (operator: string) => (column: Column, value: unknown) => {

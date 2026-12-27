@@ -983,6 +983,8 @@ export const w = {
   /** A list its record has closed (a sent invoice's lines). */
   listClosed: (list: string, record: string) =>
     `The ${list.toLowerCase()} of this ${record.toLowerCase()} cannot be changed now.`,
+  /** Where such a list would have its button: "Closed while Status is Sent, Paid or Overdue." */
+  closedWhile: (conditions: string[]) => `Closed while ${conditions.join(" and ")}.`,
   yourNameHelp: "The name others see in this app.",
   /** A unique field's value taken. */
   alreadyHas: (label: string, field: string) =>
@@ -1013,7 +1015,10 @@ export const w = {
   fieldIs: (label: string, value: string) => `${label} is ${value}`,
   fromTo: (from?: string, to?: string) =>
     from && to ? `from ${from} to ${to}` : from ? `from ${from}` : `to ${to}`,
-  orList: (values: string[]) => values.join(" or "),
+  orList: (values: string[]) =>
+    values.length > 2
+      ? `${values.slice(0, -1).join(", ")} or ${values.at(-1)}`
+      : values.join(" or "),
   over: (n: string) => `over ${n}`,
   sortedBy: (label: string, largestFirst: boolean) =>
     largestFirst ? `largest ${label} first` : `by ${label}`,
@@ -1531,15 +1536,15 @@ export const w = {
     ask: (whom: string, may: "read" | "change") =>
       `Ask, the assistant in the app, is on for ${whom}, ${may === "change" ? "reading and changing what they may" : "reading only"}. Its model is the one whoever runs the app sets; this card cannot say where that model runs.`,
     policy: (policy: "local-only" | "eu-only" | "best-available" | "custom") =>
-      `The models that help build the app: ${
+      `The project requests ${
         policy === "local-only"
-          ? "only models on the maker's own machine"
+          ? "only local models"
           : policy === "eu-only"
-            ? "only models hosted in the EU"
+            ? "local and EU-hosted models"
             : policy === "custom"
-              ? "only the providers the context file allows"
+              ? "providers named in the context file, otherwise the host’s list or local models if neither has a list"
               : "the best model configured, wherever it runs"
-      }.`,
+      } for building the app. The host may be stricter.`,
     customMayCall: "Custom code and plugins may call services this card cannot see.",
     builtTitle: "What is generated and what is custom",
     builtWith: (adapter?: string, database?: string) =>

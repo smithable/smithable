@@ -945,6 +945,7 @@ export const w = {
   importUndoClosed: (closed: number, all: number, records: string) =>
     `${closed} av ${all} importerade ${records} kan inte ändras nu, så importen togs inte tillbaka.`,
   listClosed: (list: string) => `Listan ”${list}” kan inte ändras nu.`,
+  closedWhile: (conditions: string[]) => `Stängd när ${conditions.join(" och ")}.`,
   yourNameHelp: "Namnet andra ser i appen.",
   alreadyHas: (_label: string, field: string) =>
     `Det finns redan en post med samma ${field.toLowerCase()}.`,
@@ -971,7 +972,10 @@ export const w = {
   fieldIs: (label: string, value: string) => `${label} är ${value}`,
   fromTo: (from?: string, to?: string) =>
     from && to ? `från ${from} till ${to}` : from ? `från ${from}` : `till ${to}`,
-  orList: (values: string[]) => values.join(" eller "),
+  orList: (values: string[]) =>
+    values.length > 2
+      ? `${values.slice(0, -1).join(", ")} eller ${values.at(-1)}`
+      : values.join(" eller "),
   over: (n: string) => `över ${n}`,
   sortedBy: (label: string, largestFirst: boolean) =>
     largestFirst ? `största ${label} först` : `efter ${label}`,
@@ -1466,15 +1470,15 @@ export const w = {
     ask: (whom: string, may: "read" | "change") =>
       `Fråga, assistenten i appen, är på för ${whom}, ${may === "change" ? "läser och ändrar det de får" : "läser bara"}. Dess modell är den som den som driver appen ställer in; det här kortet kan inte säga var den modellen körs.`,
     policy: (policy: "local-only" | "eu-only" | "best-available" | "custom") =>
-      `Modellerna som hjälper till att bygga appen: ${
+      `För att bygga appen begär projektet ${
         policy === "local-only"
-          ? "bara modeller på skaparens egen dator"
+          ? "bara lokala modeller"
           : policy === "eu-only"
-            ? "bara modeller som körs inom EU"
+            ? "lokala modeller och modeller som körs inom EU"
             : policy === "custom"
-              ? "bara de leverantörer som kontextfilen tillåter"
-              : "den bästa inställda modellen, var den än körs"
-      }.`,
+              ? "leverantörer i kontextfilens lista, annars värdens lista eller bara lokala modeller om båda listorna saknas"
+              : "den bästa tillgängliga modellen, oavsett var den körs"
+      }. Värden kan ha strängare krav.`,
     customMayCall: "Egen kod och tillägg kan anropa tjänster som det här kortet inte ser.",
     builtTitle: "Vad som är genererat och vad som är eget",
     builtWith: (adapter?: string, database?: string) =>

@@ -110,6 +110,8 @@ export const pagesSection: SpecSection<"pages"> = {
     // Each page follows through its pattern: a search, a tile, an onboarding step.
     const notes: string[] = [];
     for (const page of written.pages) {
+      // The page that has just been removed has nothing left to follow with.
+      if (effect.kind === "remove-page" && page.id === effect.page) continue;
       const followed = patternInfo(page).follow(spec, effect, ir);
       if (followed && "refusal" in followed) return followed;
       if (followed) notes.push(followed.note);

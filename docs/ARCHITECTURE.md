@@ -197,6 +197,19 @@ contact sections, a footer's line and a privacy page's operator where they say n
 | Technology-neutral? | Five plain texts. |
 | Better than free text plus custom code? | The copies drift apart: a privacy page with an old address is wrong, not only untidy. |
 
+#### What is to come, in a records section
+
+A records section takes `layout: dates`: cards led by their day, the soonest first, and only the
+records still to come (docs/spec/v0.1.md).
+
+| Growth question | Concrete reason |
+| --- | --- |
+| Common across applications? | Classes, events, a truck's stops and planned maintenance all stand on a public page by their next dates. |
+| Deterministic? | One condition and one order on a date chosen by type or named by `by`; the time zone is the app's. No model is asked. |
+| Reduces AI use or ambiguity? | A section's `where` takes no date, so "the coming classes" was custom code. |
+| Technology-neutral? | One word for a look. |
+| Better than free text plus custom code? | It follows a renamed field, is checked, and reads through the same access as every other records section. |
+
 #### When, on a records section's cards
 
 A records section's `line` (`smithable.ux.yml`), one field under each card's title, may be a date or
@@ -583,6 +596,8 @@ For records the surface has `src/generated/use/`: per model a thin module of `li
 ### 6.5 Drift detection
 
 The compiler records a hash of every file it owns in `.smithable/`. If someone edits a compiler-owned file by hand, Smithable reports drift and offers two choices: **revert**, or **move the change into a custom file or the manifest**. It never silently overwrites a manual edit. For a list or dashboard page's route, `smithable customize page:<page>` moves the edit (other kinds of page are refused in words): when the edit only touched the component, the edited component becomes the custom page and the route is generated again; when it changed loading or access, it explains why the edit cannot move. `generate` suggests this when it finds such an edit. (In the M7 benchmark, one hand-edited route blocked every later operation.)
+
+A copy of one's own does not get later changes, and an update (`upgrade`, or the silent one) says so, once: the record keeps, for each customized page, the hash of the page Smithable would write there now, and a kit file copied to `src/custom/components/` under its own name is compared with the kit file it came from. `.gitignore` and `.dockerignore` are the project's: `upgrade` names the lines a new app's has and this one lacks, and writes none.
 
 Missing custom implementations (a manifest says `custom: true` but the file or export is missing) are also reported as drift.
 

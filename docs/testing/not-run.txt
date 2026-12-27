@@ -48,9 +48,7 @@ T5914 smithable.content.yml.pages.*.results. title
 T5914 smithable.content.yml.pages.*.reviewed. facts|on
 T5914 smithable.content.yml.pages.*.services[]. for|name|where
 T5914 smithable.content.yml.smithableContent= 0.1
-T5947 smithable.context.yml. adapter|ai|conventions|database|guidance|packages|smithableContext
-T5947 smithable.context.yml.ai. allow|policy
-T5947 smithable.context.yml.ai.policy= best-available|custom|eu-only|local-only
+T5947 smithable.context.yml. adapter|conventions|database|guidance|packages|smithableContext
 T5947 smithable.context.yml.smithableContext= 0.1
 T5914 smithable.kept.yml. rules|smithableKept
 T5914 smithable.kept.yml.rules.*. about|as|confirmed|examples|says
@@ -156,7 +154,7 @@ T5914 smithable.theme.yml.defaults.sections.records.band= inverse|muted|none|pri
 T5914 smithable.theme.yml.defaults.sections.records.cards= glass-clear|glass-frosted|none
 T5914 smithable.theme.yml.defaults.sections.records.columns= 2|3|4|5|6
 T5914 smithable.theme.yml.defaults.sections.records.heading= above|aside
-T5914 smithable.theme.yml.defaults.sections.records.layout= cards|grid|ledger|list|week
+T5914 smithable.theme.yml.defaults.sections.records.layout= cards|dates|grid|ledger|list|week
 T5914 smithable.theme.yml.defaults.sections.records.rhythm= airy|compact|standard
 T5914 smithable.theme.yml.defaults.sections.testimonials. band|cards|layout|rhythm
 T5914 smithable.theme.yml.defaults.sections.testimonials.band= inverse|muted|none|primary

@@ -81,7 +81,7 @@ export const COMMANDS: Command[] = [
       "The questions a model would ask about a description before drafting an app, and the",
       "starter it picks (--json for programs; with no model, or a failed answer, only the questions that need none)",
     ],
-    options: ["json"],
+    options: ["json", "dir"],
   },
   {
     name: "content",
@@ -406,8 +406,10 @@ export const COMMANDS: Command[] = [
     name: "deploy",
     usage: "deploy [dir]",
     text: [
-      "Release checks, then run the app: --target docker (default), ssh://user@host",
-      "(a remote Docker host) or compose (writes compose.yaml); --port, --url",
+      "Run release checks and start the app with --target docker (default) or ssh://user@host.",
+      "--target compose prepares compose.yaml without running release checks and keeps an existing file.",
+      "--port sets the published port when deploying or writing a new compose.yaml.",
+      "--url sets the public address; with compose it goes in .env.compose.local.",
     ],
     options: ["target", "port", "url", "dir"],
   },
@@ -518,7 +520,10 @@ export const COMMANDS: Command[] = [
   {
     name: "detach",
     usage: "detach [dir]",
-    text: ["Turn the project into an ordinary one that no longer uses Smithable"],
+    text: [
+      "Turn the project into an ordinary one that no longer uses Smithable",
+      "Local undo history and the deployment key are kept in case you take the detach back.",
+    ],
     options: ["dir"],
   },
   {
@@ -799,18 +804,18 @@ export function optionNotTaken(
   return other && `${mode.name} does not take ${typed(other)}.\n${seeHelp(command)}`;
 }
 
-/** What to say of a project's folder given both as a word and as --dir: neither is dropped. */
-export function folderTwice(command: string, args: string[], dir?: string): string | undefined {
-  const about = COMMANDS.find((c) => c.name === command);
-  const word =
-    command === "media" && args[0] === "in-use"
-      ? args[1]
-      : command === "verify" || /\[(dir|path)\]/.test(about?.usage ?? "")
-        ? args[0]
-        : undefined;
-  return dir === undefined || word === undefined
-    ? undefined
-    : `${command} takes one folder: ${word} or --dir ${dir}.\n${seeHelp(command)}`;
+/** Which word, if any, names the project or the folder to create. */
+export function folderWord(
+  command: string,
+  args: string[],
+  values: { from?: string; restyle?: string },
+): string | undefined {
+  if (command === "content") return args[values.from || values.restyle ? 0 : 1];
+  if (command === "media") return args[0] === "in-use" ? args[1] : undefined;
+  const usage = COMMANDS.find((c) => c.name === command)?.usage ?? "";
+  return command === "verify" || command === "new" || /\[(dir|path)\]/.test(usage)
+    ? args[0]
+    : undefined;
 }
 
 export const unknownOperation = (name: string, operations: AnyOperation[]) =>

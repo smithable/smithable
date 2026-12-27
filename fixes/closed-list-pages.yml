@@ -1,0 +1,8 @@
+id: closed-list-pages
+title: The page of a record that has closed its list still offered to add, change and delete the records in it, and refused each one; it now shows them as closed, with the reason.
+severity: fix
+exposure: none
+introduced: ffb8c22f62fec6a444f57ea2d8805123ae8b67e8
+affects:
+  features: [list:locked]
+migration: none
