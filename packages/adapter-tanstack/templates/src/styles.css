@@ -1079,6 +1079,10 @@
     outline: 2px solid CanvasText;
     outline-offset: 2px;
   }
+  /* a row of thumbnails scrolls sideways too: inward, inside the chosen one's frame */
+  [aria-pressed]:has(img):focus-visible {
+    outline-offset: -5px;
+  }
   /* the top menu scrolls sideways and would cut an outline outside its links */
   [data-kit="nav-top"] a:focus-visible {
     outline-offset: -2px;
