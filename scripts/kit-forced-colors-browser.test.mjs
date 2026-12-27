@@ -24,9 +24,13 @@ createRoot(document.getElementById("root")).render(
     <Checkbox aria-label="Done" />
     <button type="button" aria-pressed="true">Chosen day</button>
     <button type="button" aria-pressed="false">Other day</button>
-    <button type="button" aria-pressed="true" aria-label="Chosen picture">
-      <img alt="" className="size-16" src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACwAAAAAAQABAAACAkQBADs=" />
-    </button>
+    <ul className="flex overflow-x-auto">
+      <li>
+        <button type="button" aria-pressed="true" aria-label="Chosen picture" className="block">
+          <img alt="" className="size-16" src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACwAAAAAAQABAAACAkQBADs=" />
+        </button>
+      </li>
+    </ul>
     <nav>
       <a href="#here" aria-current="page">Here</a>
       <a href="#there">There</a>
@@ -150,6 +154,17 @@ test("the focus and what is chosen are seen in a contrast theme", {
         .evaluate((e) => Number.parseFloat(getComputedStyle(e).borderTopWidth))) >= 3,
       "the chosen picture's frame",
     );
+    // the strip it scrolls in has room for the whole outline
+    const room = await picture.evaluate((e) => {
+      const s = getComputedStyle(e);
+      return (
+        e.getBoundingClientRect().top -
+        e.closest("ul").getBoundingClientRect().top -
+        Number.parseFloat(s.outlineWidth) -
+        Number.parseFloat(s.outlineOffset)
+      );
+    });
+    assert.ok(room >= 0, `the outline is cut by ${-room}px`);
 
     // The option Enter would choose has a bar at its start; the others have none.
     await page.getByRole("combobox").focus();
