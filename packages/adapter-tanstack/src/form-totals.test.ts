@@ -168,7 +168,9 @@ test("the read-only form uses the generated file prefix for photos and documents
   expect(gallery?.props.pictures).toMatchObject([{ src: "/files/faq-entry/1/photo?v=example" }]);
   const guide = elements.find((e) => e.props["data-field"] === "guide");
   const zone = all(guide).find((e) => typeof e.props.children === "function");
-  const value = (zone?.props.children as (app: Props) => unknown)({});
+  const render = zone?.props.children;
+  if (typeof render !== "function") throw new Error("The document field has no rendered value");
+  const value = render({});
   expect(all(value).find((e) => e.type === "a")?.props.href).toBe(
     "/files/faq-entry/1/guide?v=guide",
   );
