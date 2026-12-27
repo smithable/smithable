@@ -2,7 +2,7 @@ import { applyOperation } from "@smithable/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import { parse } from "yaml";
-import { FigureChoice, figureChoice, figureValue } from "./LookSections";
+import { FigureChoice, figureChoice, figureSender, figureValue } from "./LookSections";
 
 const files = import.meta.glob<string>("../../../../examples/ultra/smithable*.yml", {
   query: "?raw",
@@ -52,5 +52,31 @@ test("the choice shown is what the file says, with a text box for a unit only", 
     );
     expect(html).toContain(`<option value="${choice}" selected="">`);
     expect(html.includes('aria-label="Unit of Classes"')).toBe(choice === "unit");
+  }
+});
+
+// A save takes a while: the file still says the old thing when the next pick comes.
+test("a pick made while a save is on its way is sent, back to what the file says too", async () => {
+  for (const back of ["default", "false"]) {
+    const sent: string[] = [];
+    const answer: (() => void)[] = [];
+    const set = (value: string) => {
+      sent.push(value);
+      return new Promise<void>((done) => answer.push(done));
+    };
+    const send = figureSender();
+    send(back, back, set);
+    send("min", back, set);
+    send(back, back, set);
+    expect(sent).toEqual(["min", back]);
+    // The first save's answer does not forget the second, still on its way.
+    answer[0]?.();
+    await Promise.resolve();
+    send(back, "min", set);
+    expect(sent).toEqual(["min", back]);
+    answer[1]?.();
+    await Promise.resolve();
+    send("min", back, set);
+    expect(sent).toEqual(["min", back, "min"]);
   }
 });

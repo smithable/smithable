@@ -220,6 +220,24 @@ export const figureChoice = (figure: string | false | undefined): Figure =>
 export const figureValue = (choice: Figure, unit = ""): string =>
   choice === "none" ? "false" : (choice === "unit" && unit.trim()) || "default";
 
+/**
+ * Sends a value unless it is what the file will say once the saves on their way are in: the
+ * last one asked for, or with none on its way the stored one.
+ */
+export function figureSender() {
+  let asked: string | undefined;
+  let sends = 0;
+  return (value: string, stored: string, set: (value: string) => unknown) => {
+    if (value === (asked ?? stored)) return;
+    asked = value;
+    const mine = ++sends;
+    const answered = () => {
+      if (mine === sends) asked = undefined;
+    };
+    void Promise.resolve(set(value)).then(answered, answered);
+  };
+}
+
 /** A ledger row's figure: the number, the number with a unit (then typed), or none. */
 export function FigureChoice({
   section,
@@ -238,6 +256,8 @@ export function FigureChoice({
   const choice = asked && asked.over === figure ? "unit" : stored;
   const label = `Figure of ${section}`;
   const unit = typeof figure === "string" ? figure : "";
+  const [send] = useState(figureSender);
+  const save = (value: string) => send(value, figure === false ? "false" : unit || "default", set);
   return (
     <div className="space-y-1">
       <label htmlFor={controlId} className="flex items-center justify-between gap-2">
@@ -254,7 +274,7 @@ export function FigureChoice({
           onChange={(event) => {
             const next = event.target.value as Figure;
             setAsked(next === "unit" && stored !== "unit" ? { over: figure } : undefined);
-            if (next !== "unit" && next !== stored) void set(figureValue(next));
+            if (next !== "unit") save(figureValue(next));
           }}
           className="w-44"
         />
@@ -267,10 +287,7 @@ export function FigureChoice({
             aria-label={`Unit of ${section}`}
             defaultValue={unit}
             placeholder="min"
-            onBlur={(e) => {
-              const value = figureValue("unit", e.target.value);
-              if (value !== (unit || "default")) void set(value);
-            }}
+            onBlur={(e) => save(figureValue("unit", e.target.value))}
             className="h-8 w-44 rounded border border-line px-2 text-xs"
           />
         </label>
