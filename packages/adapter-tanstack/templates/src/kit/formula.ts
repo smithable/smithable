@@ -11,9 +11,9 @@ function n(value: Value): number {
   return typeof value === "number" ? value : value == null || value === "" ? 0 : Number(value);
 }
 
-/** A number to nine decimals, as a decimal result and a comparison have it; + 0 makes -0 plain 0. */
+/** A number to nine decimals and fifteen digits, as the noise grows with the number; + 0 makes -0 plain 0. */
 function decimal(value: number): number {
-  return Number(value.toFixed(9)) + 0;
+  return (Number.isInteger(value) ? value : Number(Number(value.toPrecision(15)).toFixed(9))) + 0;
 }
 
 /** Text, or "" for a blank value. */
@@ -83,7 +83,7 @@ function compare(op: "=" | "<>" | "<" | ">" | "<=" | ">=", a: Value, b: Value): 
 
 /**
  * Rounds half away from zero, like spreadsheets. Float noise far below the last digit is
- * removed first, so 0.5 * 19.99 (9.995) rounds to 10.00 and ROUND(1.005, 2) to 1.01.
+ * removed first, so 0.5 * 19.99 (9.995) rounds to 10.00 and 72.5 * 999.99 to 72,499.28.
  */
 function ROUND(value: number, digits = 0): number {
   const scaled = decimal(Math.abs(value) * 10 ** digits);
