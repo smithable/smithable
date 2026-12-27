@@ -33,7 +33,7 @@ const LINES: Record<string, number> = {
   "Film.tsx": 150,
   "Filters.tsx": 942,
   "ImportDialog.tsx": 285,
-  "InlineRows.tsx": 384, // A row another record closes: read only, with why under it. A control gets what the form gives it.
+  "InlineRows.tsx": 395, // A control reads the parent the save names, and holds only what the row saves.
   "Inspector.tsx": 389,
   "Keys.tsx": 298,
   "Landing.tsx": 3545,

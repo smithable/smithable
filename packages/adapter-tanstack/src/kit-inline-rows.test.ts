@@ -470,4 +470,32 @@ test("a row's control gets what the form's gets, a refused save's error too", as
   drawInto(shown, list, "page");
   pressEnter(one(shown, (d) => d.props["data-field"] === "quantity" && d.type === "td"));
   await vi.waitFor(() => expect(draw().refused).toBe(refusal));
+  // What the row does not save, it does not hold.
+  (draw().set as (name: string, value: string) => void)("barberId", "9");
+  expect((draw().values as Props).barberId).toBe(3);
+
+  // An empty row under a barber asks for that barber's times, whom its save names.
+  hooks.values.clear();
+  given.length = 0;
+  const under = element(InlineRows, {
+    ui: { fields: [startsAt] },
+    app: { timeZone: "UTC" },
+    rows: [],
+    fields: ["startsAt"],
+    label: "visit",
+    create: update,
+    under: { barberId: "5" },
+  });
+  const empty = () => {
+    given.length = 0;
+    const main: Drawn = { type: "main", props: {}, children: [] };
+    drawInto(main, under, "page");
+    return { main, control: given[0] as Props };
+  };
+  expect((empty().control.values as Props).barberId).toBe("5");
+  // Refused as not free, it still asks for the same barber's times.
+  (empty().control.onChange as (value: string) => void)("2026-10-05T09:00");
+  pressEnter(one(empty().main, (d) => d.props["data-field"] === "startsAt" && d.type === "td"));
+  await vi.waitFor(() => expect(empty().control.refused).toBe(refusal));
+  expect((empty().control.values as Props).barberId).toBe("5");
 });
