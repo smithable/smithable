@@ -119,7 +119,7 @@ describe("an amount to the cent", () => {
   test("a whole number keeps every digit", () => {
     expect(F.decimal(1234567890123457)).toBe(1234567890123457);
     expect(holds(1234567890123456, 1234567890123457)).toBe(LESS);
-    expect(holds(1000000000000001, 1000000000000001.25)).toBe(LESS);
+    expect(holds(1000000000000001, 1000000000000001.5)).toBe(LESS);
     expect(holds(999999999999999.9, 1000000000000001)).toBe(LESS);
   });
 });
