@@ -620,10 +620,14 @@ export function openAICompatible(options: OpenAICompatibleOptions): Provider {
 }
 
 /**
- * Which models may see the project: only local ones, local and EU-hosted ones (the default),
- * any, or the providers named in an allowlist.
+ * Which models may see the project: only local ones, local and EU-hosted ones,
+ * any (the default), or named providers within an optional location limit.
  */
-export type Policy = "local-only" | "eu-only" | "best-available" | { allow: string[] };
+export type Policy =
+  | "local-only"
+  | "eu-only"
+  | "best-available"
+  | { allow: string[]; limit?: "local-only" | "eu-only" };
 
 /** A model whose location is unknown is allowed only where any model is. */
 export function allowedBy(policy: Policy, provider: Provider): boolean {
@@ -631,7 +635,9 @@ export function allowedBy(policy: Policy, provider: Provider): boolean {
   if (provider.location === "unknown") return false;
   if (policy === "local-only") return provider.location === "local";
   if (policy === "eu-only") return provider.location !== "elsewhere";
-  return policy.allow.includes(provider.name);
+  return (
+    policy.allow.includes(provider.name) && (!policy.limit || allowedBy(policy.limit, provider))
+  );
 }
 
 /**
@@ -705,7 +711,7 @@ export function parsePolicy(text: string | undefined): Policy {
         .filter(Boolean),
     };
   throw new Error(
-    `Unknown AI policy "${text}". Use local-only, eu-only, best-available or allow:<provider>,…`,
+    `Unknown AI policy in SMITHABLE_AI_POLICY. Use local-only, eu-only, best-available or allow:<provider>,…`,
   );
 }
 

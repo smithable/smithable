@@ -9,7 +9,9 @@ import { captureIo } from "./test-io.js";
 const POLICIES = ["best-available", "eu-only", "local-only", "allow:local,smithable"];
 /** The policies of the four that let the one model set up in `env` see the project. */
 const allowing = (env: Record<string, string>) =>
-  POLICIES.filter((policy) => providersFor({ ...env, SMITHABLE_AI_POLICY: policy }).length > 0);
+  POLICIES.filter(
+    (policy) => providersFor({ ...env, SMITHABLE_AI_POLICY: policy }, ".").length > 0,
+  );
 
 const far = "https://models.example.com/v1";
 const hosted = (url: string, location?: string) => ({
@@ -111,25 +113,25 @@ test("a local address is this machine or a private network, or needs its locatio
 
 test("what is missing is named only where the policy keeps the model out for it", () => {
   const eu = { SMITHABLE_AI_POLICY: "eu-only" };
-  expect(unsaidLocations({ ...hosted(far), ...eu })).toBe(
+  expect(unsaidLocations({ ...hosted(far), ...eu }, ".")).toBe(
     "The Smithable model was left out because nothing says where it runs (SMITHABLE_MODEL_LOCATION is not set): set it to eu (it runs in the EU) or elsewhere.",
   );
-  expect(unsaidLocations({ ...hosted(far, "us"), ...eu })).toContain(
+  expect(unsaidLocations({ ...hosted(far, "us"), ...eu }, ".")).toContain(
     '(SMITHABLE_MODEL_LOCATION is "us")',
   );
-  expect(unsaidLocations({ ...local(far), SMITHABLE_AI_POLICY: "local-only" })).toContain(
+  expect(unsaidLocations({ ...local(far), SMITHABLE_AI_POLICY: "local-only" }, ".")).toContain(
     "(SMITHABLE_LOCAL_LOCATION is not set): set it to local (your own machine or network), eu or elsewhere.",
   );
-  expect(unsaidLocations({ ...hosted(far), SMITHABLE_AI_POLICY: "allow:smithable" })).toContain(
-    "SMITHABLE_MODEL_LOCATION",
-  );
+  expect(
+    unsaidLocations({ ...hosted(far), SMITHABLE_AI_POLICY: "allow:smithable" }, "."),
+  ).toContain("SMITHABLE_MODEL_LOCATION");
   for (const env of [
     hosted(far),
     { ...hosted(far, "elsewhere"), ...eu },
     { ...hosted(far), SMITHABLE_AI_POLICY: "allow:local" },
     eu,
   ])
-    expect(unsaidLocations(env)).toBeUndefined();
+    expect(unsaidLocations(env, ".")).toBeUndefined();
 });
 
 test("a model kept out for its location is sent nothing, and each refusal names the setting", async () => {
@@ -160,12 +162,16 @@ test("a model kept out for its location is sent nothing, and each refusal names 
     vi.unstubAllEnvs();
   }
   const env = { ...hosted(far), SMITHABLE_LOCAL_MODEL: "small", SMITHABLE_AI_POLICY: "eu-only" };
-  expect(nextModelHint(providersFor(env), env)).toContain("SMITHABLE_MODEL_LOCATION is not set");
+  expect(nextModelHint(providersFor(env, "."), env, ".")).toContain(
+    "SMITHABLE_MODEL_LOCATION is not set",
+  );
 });
 
 test("a remote local model keeps the local model's way of being asked, and is not called this computer", () => {
   expect(aiProviders(local(far, "eu"))[0]).toMatchObject({ tier: "local", location: "eu" });
-  expect(aiDestinations({ SMITHABLE_LOCAL_MODEL: "m" })).toEqual(["a model on this computer"]);
-  expect(aiDestinations(local("http://192.168.1.20/v1"))).toEqual(["a model on your own network"]);
-  expect(aiDestinations(local(far))).toEqual(["the model at models.example.com"]);
+  expect(aiDestinations({ SMITHABLE_LOCAL_MODEL: "m" }, ".")).toEqual(["a model on this computer"]);
+  expect(aiDestinations(local("http://192.168.1.20/v1"), ".")).toEqual([
+    "a model on your own network",
+  ]);
+  expect(aiDestinations(local(far), ".")).toEqual(["the model at models.example.com"]);
 });
