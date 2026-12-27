@@ -47,7 +47,10 @@ export async function contentRoutes(ctx: StudioContext, x: Exchange): Promise<bo
   if (req.method === "POST" && url.pathname === "/api/customize") {
     const { page } = await body();
     return await changeBy((io, update) =>
-      customize(dir, io, `page:${String(page)}`, undefined, update),
+      customize(dir, io, `page:${String(page)}`, undefined, update, {
+        outcome: update.outcome,
+        cutOffApart: true,
+      }),
     );
   }
   // A language's empty texts drafted by the configured model, as one change.

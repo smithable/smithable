@@ -8,13 +8,14 @@ import { beforeEach, expect, test, vi } from "vitest";
 import * as ask from "./ask.js";
 import { run } from "./cli.js";
 import { writeCode } from "./code.js";
+import { CUSTOM_CODE } from "./custom-code.js";
 import { databasePath, snapshotDatabase } from "./database.js";
 import { ensureRepository, git } from "./git.js";
 import { runOperation } from "./op.js";
-import type { Outcome } from "./op-flags.js";
+import type { GoBack, Outcome } from "./op-flags.js";
 import { beginOp, goBack, stillCutOff } from "./op-recovery.js";
 import { projectRevision } from "./project-revision.js";
-import { reloadTexts } from "./proposal.js";
+import { reloadPicture, reloadSamples, reloadTexts } from "./proposal.js";
 import { restore } from "./restore.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
@@ -31,6 +32,12 @@ vi.mock("@smithable/ai", async (actual) => ({
 vi.mock("./code.js", async (actual) => ({
   ...(await actual<typeof import("./code.js")>()),
   writeCode: vi.fn(async () => 0),
+}));
+
+const typed = vi.hoisted((): { answer: () => string } => ({ answer: () => "" }));
+vi.mock("node:readline/promises", async (actual) => ({
+  ...(await actual<typeof import("node:readline/promises")>()),
+  createInterface: () => ({ question: async () => typed.answer(), close: () => {} }),
 }));
 
 let dir = "";
@@ -250,4 +257,123 @@ test("Studio's yes to a version is none to what an interrupted change takes with
     () => went,
   );
   expect(read("smithable.yml")).toContain("name: Store");
+});
+
+const head = () => git(dir, ["rev-parse", "HEAD"]).out;
+const STYLE = '[data-part="title"] { font-weight: bold }';
+
+test.each([
+  ["customize", "page:customers"],
+  ["style", "add", STYLE],
+  ["own", "src/custom/actions/merge.ts", "--back"],
+  ["upgrade"],
+  ["update", "--security"],
+])("%s %s commits nothing over an interrupted change", async (...words) => {
+  // Held already by its owner, for the one that gives a file back.
+  mkdirSync(join(dir, ".smithable"), { recursive: true });
+  mkdirSync(join(dir, "src/custom/actions"), { recursive: true });
+  writeFileSync(join(dir, "src/custom/actions/merge.ts"), "export {};\n");
+  writeFileSync(join(dir, CUSTOM_CODE), '{"own":["src/custom/actions/merge.ts"]}\n');
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-qm", "own"]);
+  cutOff();
+  const before = head();
+  const io = captureIo();
+  expect(await run([...words, "--dir", dir], io), io.stderr).toBe(1);
+  // Nothing is said beside the question: no work was begun.
+  const asked = captureIo();
+  expect(await ask.goBackFirst(dir, asked)).toBe(1);
+  expect(asked.stdout).toContain(QUESTION);
+  expect([io.stdout, io.stderr]).toEqual([asked.stdout, asked.stderr]);
+  expect(head()).toBe(before);
+  held();
+});
+
+test("a yes goes back first, and then the style rule is written", async () => {
+  cutOff();
+  const before = head();
+  const io = captureIo();
+  expect(await run(["style", "add", STYLE, "--yes", "--dir", dir], io), io.stderr).toBe(0);
+  expect(head()).not.toBe(before);
+  expect(io.stderr).toContain("it is kept as the snapshot cut-off-op-1");
+  expect(stillCutOff(dir)).toBe(false);
+  expect(names()).toEqual(["Ada"]);
+});
+
+test("an agent customizes a page with the plan it was told", async () => {
+  cutOff();
+  const outcome: Outcome = {};
+  const as = (more: GoBack) => ask.goBackFirst(dir, captureIo(), { mcp: true, outcome, ...more });
+  expect(await as({})).toBe(1);
+  expect(await as({ yes: true })).toBe(1);
+  held();
+  expect(await as({ yes: true, plan: outcome.cutOff?.digest })).toBe(true);
+  expect(names()).toEqual(["Ada"]);
+});
+
+test("a yes typed to one count is none to another", async () => {
+  cutOff();
+  const tty = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+  Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+  try {
+    typed.answer = () => {
+      sql("INSERT INTO customers (name) VALUES ('Cy')");
+      return "y";
+    };
+    const io = captureIo();
+    expect(await ask.goBackFirst(dir, io)).toBe(1);
+    expect(io.stderr).toContain("More was entered in the app meanwhile");
+    expect(names()).toEqual(["Ada", "Bo", "Cy"]);
+    typed.answer = () => "y";
+    expect(await ask.goBackFirst(dir, captureIo())).toBe(true);
+    expect(names()).toEqual(["Ada"]);
+  } finally {
+    if (tty) Object.defineProperty(process.stdin, "isTTY", tty);
+    else Reflect.deleteProperty(process.stdin, "isTTY");
+  }
+});
+
+test("a picture and samples made again in Studio ask first", async () => {
+  mkdirSync(join(dir, "samples"));
+  writeFileSync(join(dir, "samples/Customer.yml"), "- { name: Ada }\n");
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-qm", "samples"]);
+  cutOff();
+  for (const reload of [reloadPicture, reloadSamples]) {
+    const outcome: Outcome = {};
+    const what = reload === reloadPicture ? "hero.webp" : "Customer";
+    const io = captureIo();
+    expect(await reload(dir, io, what, { update: { outcome } })).toBe(1);
+    const asked = captureIo();
+    expect(await ask.goBackFirst(dir, asked, { cutOffApart: true, outcome: {} })).toBe(1);
+    expect([io.stdout, io.stderr]).toEqual([asked.stdout, asked.stderr]);
+    expect(outcome.cutOff?.question).toContain(QUESTION);
+    held();
+  }
+});
+
+test("samples made while another change is cut off are not committed over it", async () => {
+  mkdirSync(join(dir, "samples"));
+  writeFileSync(join(dir, "samples/Customer.yml"), "- { name: Ada }\n");
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-qm", "samples"]);
+  const before = head();
+  const model = {
+    name: "fake",
+    tier: "local" as const,
+    location: "local" as const,
+    price: { input: 0, output: 0 },
+    complete: async () => {
+      cutOff();
+      const text = JSON.stringify({ Customer: [{ name: "Cleo" }] });
+      return { text, model: "fake", inputTokens: 1, outputTokens: 1 };
+    },
+  };
+  const io = captureIo();
+  const regenerate = async () => 0;
+  expect(await reloadSamples(dir, io, "Customer", { providers: [model], regenerate })).toBe(1);
+  expect(io.stderr).toContain("Another change was interrupted meanwhile");
+  expect(head()).toBe(before);
+  expect(read("samples/Customer.yml")).toContain("Ada");
+  held();
 });

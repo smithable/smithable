@@ -32,6 +32,7 @@ import { logTokens } from "./context.js";
 import type { Io } from "./io.js";
 import { localLocation, localPlace, locationNeeded, modelLocation } from "./model-location.js";
 import { type OpFlags, requiredButEmpty, runOperation } from "./op.js";
+import type { GoBack } from "./op-flags.js";
 import { cutOffQuestion, recoverOrAsk, stillCutOff } from "./op-recovery.js";
 import { loadPlugins } from "./plugins.js";
 import { projectCommand } from "./project-command.js";
@@ -583,23 +584,28 @@ export async function confirmGoingBack(dir: string, io: Io, yes: boolean): Promi
 }
 
 /**
- * An interrupted change goes back before a model or a coder writes for the next one: asked after,
- * a yes would be paid for twice, and the draft made from files half changed. True to go on,
- * otherwise the exit code; Studio puts the question itself (`cutOffApart`).
+ * An interrupted change goes back before what is no operation writes or commits, a model's or a
+ * coder's work too: asked after, a yes would be paid for twice, and committed over, the change would
+ * never go back and leave the database ahead of the files. True to go on, otherwise the exit code;
+ * Studio puts the question itself (`cutOffApart`), an agent answers with its plan.
  */
-export async function goBackFirst(
-  dir: string,
-  io: Io,
-  { yes = false, cutOffApart, outcome }: Partial<Pick<OpFlags, "yes" | "cutOffApart" | "outcome">>,
-): Promise<true | number> {
-  if (!cutOffApart) {
-    const agreed = await confirmGoingBack(dir, io, yes);
+export async function goBackFirst(dir: string, io: Io, flags: GoBack = {}): Promise<true | number> {
+  const terminal = !flags.cutOffApart && !flags.mcp;
+  const shown = terminal && !flags.yes ? cutOffQuestion(dir)?.digest : undefined;
+  if (terminal) {
+    const agreed = await confirmGoingBack(dir, io, flags.yes === true);
     if (agreed !== true) return agreed;
   }
-  const flags = { yes: !cutOffApart, cutOffApart, outcome };
-  const code = await projectCommand(dir, io, async (root) =>
-    recoverOrAsk(root, io, flags) === "stop" || stillCutOff(root) ? 1 : 0,
-  );
+  const code = await projectCommand(dir, io, async (root) => {
+    // The yes was to the records counted then; more may have been entered while it was thought over.
+    const now = terminal && !flags.yes ? cutOffQuestion(root)?.digest : undefined;
+    if (now && now !== shown) {
+      io.err("More was entered in the app meanwhile. Nothing was changed: run it again.\n");
+      return 1;
+    }
+    const went = recoverOrAsk(root, io, terminal ? { ...flags, yes: true } : flags);
+    return went === "stop" || stillCutOff(root) ? 1 : 0;
+  });
   return code === 0 || code;
 }
 
