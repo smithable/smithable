@@ -108,7 +108,9 @@ test("an action cannot ask for a sequence value", () => {
   expect(errors(text)).toContainEqual(
     expect.stringContaining("SupportCase.number cannot be set, the app counts it up."),
   );
-  expect(errors(text.replace("set: { number: }", "set: { number: 5 }"))).toEqual([]);
+  expect(read(text.replace("set: { number: }", "set: { number: 5 }")).diagnostics).toContainEqual(
+    expect.objectContaining({ severity: "warning", code: "sequence-assignment" }),
+  );
 });
 
 test("a reference wants only those forms, and ME() needs a field that refers to User", () => {

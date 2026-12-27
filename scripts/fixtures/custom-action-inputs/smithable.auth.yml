@@ -8,4 +8,5 @@ roles:
 # Ask may propose changes, so the types of its cards and of the kinds it changes are checked here.
 assistant: { for: signed-in, may: change }
 
-public: { pages: [reports], create: [Report] }
+# On the planning page visitors read the deliveries, and what else it shows is left out for them.
+public: { pages: [reports, planning], create: [Report], read: [Delivery] }

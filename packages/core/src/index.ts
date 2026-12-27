@@ -412,6 +412,7 @@ export {
   parseCsv,
   readRecords,
 } from "./records.js";
+export { type RequiredPath, requiredPaths } from "./required-paths.js";
 export {
   ASK_FILE,
   fitSamples,
@@ -607,6 +608,7 @@ export {
   deepen,
   newVisitorWarnings,
   noKeptRule,
+  opensRecords,
   setCheck,
   testsCheck,
   unverified,
