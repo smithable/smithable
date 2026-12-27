@@ -1,7 +1,7 @@
 // The Look tab's page sections: their order, a landing page's look, and each section's appearance.
 
 import { HERO_ACROSS, humanize, type PageUx, SECTION_LOOKS } from "@smithable/core";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Select } from "../ui";
 import type { Run } from "./ChangeForms";
 import { PendingInput } from "./pending-edit";
@@ -221,21 +221,54 @@ export const figureValue = (choice: Figure, unit = ""): string =>
   choice === "none" ? "false" : (choice === "unit" && unit.trim()) || "default";
 
 /**
- * Sends a value unless it is what the file will say once the saves on their way are in: the
- * last one asked for, or with none on its way the stored one.
+ * What the control knows beyond the file: a value on its way there, and, for "with a unit"
+ * picked before one is typed, what the file was to say when it was picked.
  */
-export function figureSender() {
-  let asked: string | undefined;
-  let sends = 0;
-  return (value: string, stored: string, set: (value: string) => unknown) => {
-    if (value === (asked ?? stored)) return;
-    asked = value;
-    const mine = ++sends;
-    const answered = () => {
-      if (mine === sends) asked = undefined;
-    };
-    void Promise.resolve(set(value)).then(answered, answered);
+export type FigureState = { sent?: string; asked?: string };
+type Step = { state: FigureState; send?: string };
+
+/** What the file will say once the save on its way is in, as setSectionLook's value. */
+const coming = ({ sent }: FigureState, figure: string | false | undefined) =>
+  sent ?? (figure === false ? "false" : (figure ?? "default"));
+const said = (value: string) =>
+  value === "false" ? false : value === "default" ? undefined : value;
+
+export function figureView(state: FigureState, figure: string | false | undefined) {
+  const value = coming(state, figure);
+  const shown = figureChoice(said(value));
+  return {
+    choice: state.asked === value ? ("unit" as const) : shown,
+    unit: shown === "unit" ? value : "",
   };
+}
+
+/** The choice picked in the list. A unit has nothing to write until one is typed. */
+export function figurePick(
+  state: FigureState,
+  figure: string | false | undefined,
+  next: Figure,
+): Step {
+  const will = coming(state, figure);
+  if (next === "unit")
+    return {
+      state: { sent: state.sent, asked: figureChoice(said(will)) === "unit" ? undefined : will },
+    };
+  const value = figureValue(next);
+  if (value === will) return { state: { sent: state.sent } };
+  return { state: { sent: value }, send: value };
+}
+
+/** The unit box left. Empty, it takes a unit away and touches nothing else. */
+export function figureTyped(
+  state: FigureState,
+  figure: string | false | undefined,
+  text: string,
+): Step {
+  const will = coming(state, figure);
+  const value = figureValue("unit", text);
+  if (value === will || (value === "default" && figureChoice(said(will)) !== "unit"))
+    return { state };
+  return { state: { sent: value }, send: value };
 }
 
 /** A ledger row's figure: the number, the number with a unit (then typed), or none. */
@@ -250,14 +283,20 @@ export function FigureChoice({
 }) {
   const controlId = useId();
   const unitId = useId();
-  const stored = figureChoice(figure);
-  // "With a unit" has nothing to write until one is typed; a change to the file ends the wait.
-  const [asked, setAsked] = useState<{ over: string | false | undefined }>();
-  const choice = asked && asked.over === figure ? "unit" : stored;
+  const [state, setState] = useState<FigureState>({});
+  const sends = useRef(0);
+  const { choice, unit } = figureView(state, figure);
   const label = `Figure of ${section}`;
-  const unit = typeof figure === "string" ? figure : "";
-  const [send] = useState(figureSender);
-  const save = (value: string) => send(value, figure === false ? "false" : unit || "default", set);
+  const apply = ({ state: next, send: value }: Step) => {
+    setState(next);
+    if (value === undefined) return;
+    const mine = ++sends.current;
+    // Saved and read again, or refused: the file says it, unless a later save is on its way.
+    const answered = () => {
+      if (mine === sends.current) setState(({ asked }) => ({ asked }));
+    };
+    void Promise.resolve(set(value)).then(answered, answered);
+  };
   return (
     <div className="space-y-1">
       <label htmlFor={controlId} className="flex items-center justify-between gap-2">
@@ -271,11 +310,7 @@ export function FigureChoice({
             ["unit", "Show it with a unit"],
             ["none", "Leave it out"],
           ]}
-          onChange={(event) => {
-            const next = event.target.value as Figure;
-            setAsked(next === "unit" && stored !== "unit" ? { over: figure } : undefined);
-            if (next !== "unit") save(figureValue(next));
-          }}
+          onChange={(event) => apply(figurePick(state, figure, event.target.value as Figure))}
           className="w-44"
         />
       </label>
@@ -287,7 +322,7 @@ export function FigureChoice({
             aria-label={`Unit of ${section}`}
             defaultValue={unit}
             placeholder="min"
-            onBlur={(e) => save(figureValue("unit", e.target.value))}
+            onBlur={(e) => apply(figureTyped(state, figure, e.target.value))}
             className="h-8 w-44 rounded border border-line px-2 text-xs"
           />
         </label>
