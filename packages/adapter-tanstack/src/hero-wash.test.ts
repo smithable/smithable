@@ -41,3 +41,15 @@ test("the hero names its wash (dark or brand) and the stylesheet gives each its 
     /\[data-wash="brand"\] \{[^}]*--wash-color: var\(--primary\);[^}]*--wash-from: 1;/,
   );
 });
+
+test("a paper hero fades both the picture and film below lg", () => {
+  const landing = kit("src/kit/Landing.tsx");
+  expect(landing.match(/const PAPER_FOOT =\s*"([^"]+)"/)?.[1]).toBe(
+    "max-lg:[&>:is(img,video)]:[mask-image:linear-gradient(to_top,transparent,black_6rem)]",
+  );
+  for (const layout of ["cover", "photo"]) {
+    const hero = landing.split(`data-layout="${layout}"`)[1]?.split("</section>")[0];
+    expect(hero?.split("<img")[0]).toContain('wash === "paper" && PAPER_FOOT');
+    expect(hero).toMatch(/<img[\s\S]*?\/>\s*\{across\}/);
+  }
+});
