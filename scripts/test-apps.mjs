@@ -738,6 +738,14 @@ async function calendarFlow(base) {
     const slot = page.getByRole("button", { name: /^New session, .* at \d\d:00$/ }).first();
     const label = await slot.getAttribute("aria-label");
     const hour = /at (\d\d:00)$/.exec(label ?? "")?.[1];
+    // A day's free hours are one tab stop: the arrow moves among them, and Tab leaves them.
+    await slot.focus();
+    await page.keyboard.press("ArrowDown");
+    const focused = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+    if ((await focused()) === label) throw new Error("the arrow does not move to the next hour");
+    await page.keyboard.press("Tab");
+    if (await page.evaluate(() => document.activeElement?.matches('[data-hour][tabindex="-1"]')))
+      throw new Error("Tab stops at each of a day's hours");
     await slot.click();
     await page.waitForURL(/\/sessions\/new\?startsAt=/);
     const begins = await page.getByLabel("Starts at").inputValue();
