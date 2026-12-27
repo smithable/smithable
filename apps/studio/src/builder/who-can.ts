@@ -104,12 +104,17 @@ const VERBS: Record<GrantKey, string> = {
 /** A role's name inside a sentence: "supportAgent" → "support agent". */
 export const roleWords = (role: string) => humanize(role).toLowerCase();
 
+// Words English has no several of: "everyone's time off", never "time offs".
+const UNCOUNTED = /\b(time off|feedback|equipment|information|staff)$/;
+
+/** A kind or a role in several, inside a sentence: "customers", "time off". */
+const several = (name: string) => {
+  const one = humanize(name).toLowerCase();
+  return UNCOUNTED.test(one) ? one : humanize(plural(name)).toLowerCase();
+};
+
 /** Kinds of record inside a sentence: "customers", "support cases". */
-const kinds = (models: string[], and = "and") =>
-  listed(
-    models.map((m) => humanize(plural(m)).toLowerCase()),
-    and,
-  );
+const kinds = (models: string[], and = "and") => listed(models.map(several), and);
 
 /** The sentence a cell says on hover, as the summary would word it. */
 export function cellSentence(who: string, key: GrantKey, name: string, on: boolean): string {
@@ -118,7 +123,7 @@ export function cellSentence(who: string, key: GrantKey, name: string, on: boole
       ? `the ${humanize(name).toLowerCase()} page`
       : key === "actions"
         ? humanize(name).toLowerCase()
-        : humanize(plural(name)).toLowerCase();
+        : several(name);
   return `${who} ${on ? "may" : "may not"} ${VERBS[key]} ${thing}`;
 }
 
@@ -362,11 +367,7 @@ export function grantQueueOf(scope: string, written: AuthIR) {
 const things = (key: GrantKey, names: string[]) =>
   key === "pages"
     ? `the ${listed(names.map((n) => humanize(n).toLowerCase()))} page${names.length > 1 ? "s" : ""}`
-    : listed(
-        names.map((n) =>
-          key === "actions" ? humanize(n).toLowerCase() : humanize(plural(n)).toLowerCase(),
-        ),
-      );
+    : listed(names.map((n) => (key === "actions" ? humanize(n).toLowerCase() : several(n))));
 
 /**
  * What a role may do, in one sentence: Who can's simple view (A 166). With shared access it says
@@ -442,7 +443,7 @@ export function actionsQuestion(
     own.length && `${actionWords(own, and)} on their own records`,
     others.length && `${actionWords(others, and)} on any record`,
   ];
-  const who = humanize(plural(role));
+  const who = humanize(several(role));
   return none(next)
     ? `${who} will run no action at all: no longer ${said("or").filter(Boolean).join(", nor ")}, and no action added later. They still see, change and delete the records they could before, so a field an action sets may still be theirs to edit. Undo puts it back.`
     : `${who} run no action today, not on their own records either. This ends that: they may also run ${said("and").filter(Boolean).join(", and ")} again. Undo puts it back.`;
@@ -467,7 +468,7 @@ export function actionsKeyQuestion(
   if (asked || value !== "none") return asked;
   return auth.roles.find((r) => r.name === role)?.actionsNone
     ? undefined
-    : `${humanize(plural(String(role)))} run no action today. With none they will run no action added later either, not on their own records. Undo puts it back.`;
+    : `${humanize(several(String(role)))} run no action today. With none they will run no action added later either, not on their own records. Undo puts it back.`;
 }
 
 /** What a visitor who has not signed in may do, in one sentence. */

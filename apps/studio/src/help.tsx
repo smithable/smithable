@@ -23,12 +23,12 @@ export const HELP = {
   },
   condition: {
     title: "For records with",
-    text: "The button shows only on records that fit every row, and the app refuses it on the others. A choice fits when the record has one of the values ticked; a reference can want nobody, anybody, or for a reference to a person, the one signed in or anyone else. A calculated field is read as the record is loaded.",
+    text: "The button shows only on records that fit every row, and the app refuses it on the others. A choice fits when the record has one of the values ticked; a link can want nobody, anybody, or for a reference to a person, the one signed in or anyone else. A calculated field is read as the record is loaded.",
     links: [["Conditions on an action", `${DOCS}/spec.html#standard-actions`]],
   },
   merge: {
     title: "Merge rules",
-    text: "When records are merged, each field follows its rule: keep the kept record's value, take another's, add the amounts up, join the texts, or ask when the records differ. References to the merged records move to the one that stays.",
+    text: "When records are merged, each field follows its rule: keep the kept record's value, take another's, add the amounts up, join the texts, or ask when the records differ. Links to the merged records move to the one that stays.",
     links: [["Merging records", `${DOCS}/spec.html#merging-records`]],
   },
   contract: {

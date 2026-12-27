@@ -52,7 +52,7 @@ test("a mistake from before the change is not said to be the change's", () => {
       ["smithable.content.yml had errors before this change; fix them first.", problem].join("\n"),
     ),
   ).toBe(
-    'The app\'s files had a mistake before this change. Mend it under Code first:\nUnknown key "titel".',
+    'The app\'s description had a mistake before this change. Mend it under Code first:\nUnknown key "titel".',
   );
   expect(refused(["The new smithable.yml still has errors.", problem].join("\n"))).toBe(
     'Unknown key "titel".',

@@ -240,7 +240,7 @@ export function TimerForm({ ir, run, timer }: { ir: SpecIR; run: Run; timer?: Ti
               label: humanize(action.name),
             }))}
             value={draft.run || undefined}
-            unset="Just raise the event"
+            unset="Nothing: only send its mails"
             onChange={async (value) => {
               change({ run: String(value ?? "") });
               return true;

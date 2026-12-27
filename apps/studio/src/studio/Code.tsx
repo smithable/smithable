@@ -391,7 +391,7 @@ function SpecEditor({
       {file === "smithable.ux.yml" && (
         <p className="flex flex-wrap items-center gap-x-2 border-b border-line bg-subtle px-2 py-1 text-xs text-muted">
           <span>
-            Themes and colours have controls in Look. Columns, forms and page sections are in No
+            Themes and colors have controls in Look. Columns, forms and page sections are in No
             code's Layout tab. Edit here for other settings, or to change a lot at once. Ctrl-Space
             lists what fits.
           </span>
