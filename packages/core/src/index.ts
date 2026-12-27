@@ -319,7 +319,7 @@ export { incomingText } from "./sections/incoming.js";
 export { filterable, filterThrough, sortableBy } from "./sections/list-keys.js";
 export { deadlineText } from "./sections/models.js";
 export { readNamePart } from "./sections/name-parts.js";
-export { isOwnColumn, OWN_COLUMNS } from "./sections/names.js";
+export { isOwnColumn, OWN_COLUMNS, RESERVED_WORDS } from "./sections/names.js";
 export { recipientText } from "./sections/outgoing/recipients.js";
 export { carriesExplained, notSendable, outgoingText, sendable } from "./sections/outgoing.js";
 export { searchableFields } from "./sections/pages.js";

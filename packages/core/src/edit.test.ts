@@ -110,6 +110,38 @@ describe("YamlEditor changes only what it targets", () => {
     expect(e.text).toContain("      email: email unique\n\npages:");
   });
 
+  // The parser ends a mapping whose last value is left empty, with a comment after it, inside the next line (T5994).
+  test("an entry that ends in an empty value with a comment leaves the next entry as it is", () => {
+    const text =
+      "pages:\n  home:\n    landing:\n      faq:\n      footer: # who is behind it\n  # About b.\n  b: 1\n  c: 2\n";
+    const edited = (edit: (e: YamlEditor) => void) => {
+      const e = new YamlEditor(text);
+      edit(e);
+      return e.text;
+    };
+    const rest = "  # About b.\n  b: 1\n  c: 2\n";
+    expect(edited((e) => e.remove(["pages", "home"]))).toBe(`pages:\n${rest}`);
+    expect(edited((e) => e.set(["pages", "home"], 1))).toBe(`pages:\n  home: 1\n${rest}`);
+    expect(edited((e) => e.add(["pages", "home"], "route", "/"))).toBe(
+      text.replace("  # About b.", "    route: /\n  # About b."),
+    );
+    expect(edited((e) => e.move(["pages"], "home", { after: "b" }))).toBe(
+      "pages:\n  # About b.\n  b: 1\n  home:\n    landing:\n      faq:\n      footer: # who is behind it\n  c: 2\n",
+    );
+  });
+
+  test("a value set on a key left empty stands a space after its colon (T5994)", () => {
+    const set = (text: string, path: string[]) => {
+      const e = new YamlEditor(text);
+      e.set(path, "x");
+      return e.text;
+    };
+    expect(set("a:\n  f:\n  g: 1\n", ["a", "f"])).toBe("a:\n  f: x\n  g: 1\n");
+    expect(set("a:\n  f:    # why\n  g: 1\n", ["a", "f"])).toBe("a:\n  f: x    # why\n  g: 1\n");
+    expect(set("a: { f:, g: 1 }\n", ["a", "f"])).toBe("a: { f: x, g: 1 }\n");
+    expect(set("a: { f: , g: 1 }\n", ["a", "f"])).toBe("a: { f: x , g: 1 }\n");
+  });
+
   test("remove takes the comment right above an entry with it, not one set apart", () => {
     const text =
       "a: 1\n\n# About b,\n# on two lines.\nb:\n  # About x.\n  x: 1\n  y: 2\n# About c.\n\nc: 3\n";

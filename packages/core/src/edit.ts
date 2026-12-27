@@ -89,7 +89,16 @@ export class YamlEditor {
     const pair = this.pair(path);
     const key = pair.key as ParsedNode;
     const node = pair.value as ParsedNode | null;
-    if (this.parentMap(path).flow && node) {
+    // A value left empty has no text to replace: it goes right after the colon, before any comment.
+    const inFlow = this.parentMap(path).flow;
+    const empty = node && node.range[0] === node.range[1];
+    if (empty && value !== null && (inFlow || !isBlock(value))) {
+      const after = this.source.indexOf(":", key.range[1]) + 1;
+      const plain = !inFlow && !Array.isArray(value) && !isBlock(value);
+      this.splice(after, after, ` ${plain ? scalar(value) : flow(value)}`);
+      return;
+    }
+    if (inFlow && node) {
       this.splice(node.range[0], node.range[1], flow(value));
       return;
     }
@@ -110,7 +119,7 @@ export class YamlEditor {
     }
     // Replace everything after "key:" up to the end of the value's last line.
     const colon = this.source.indexOf(":", key.range[1]);
-    const end = this.lineEnd((node ? node.range[1] : key.range[1]) - 1);
+    const end = this.lineEnd(this.itemEnd(node ?? key) - 1);
     const text = isBlock(value) ? render(value, this.indentAt(key.range[0])) : ` ${flow(value)}`;
     this.splice(colon + 1, end, text);
   }
@@ -231,7 +240,7 @@ export class YamlEditor {
   private blockEntry(pair: Pair<ParsedNode, ParsedNode | null>): [number, number] {
     const key = pair.key as ParsedNode;
     const value = pair.value as ParsedNode | null;
-    const end = value ? value.range[1] : key.range[1];
+    const end = this.itemEnd(value ?? key);
     let start = this.lineStart(key.range[0]);
     const indent = key.range[0] - start;
     while (start > 0) {
@@ -276,7 +285,7 @@ export class YamlEditor {
     }
     const last = map.items[map.items.length - 1] as Pair<ParsedNode, ParsedNode | null>;
     const indent = this.indentAt(last.key.range[0]);
-    const end = last.value ? last.value.range[1] : last.key.range[1];
+    const end = this.itemEnd(last.value ?? last.key);
     const at = Math.min(this.lineEnd(end - 1) + 1, this.source.length);
     const lead = at === this.source.length && !this.source.endsWith("\n") ? "\n" : "";
     this.splice(at, at, `${lead}${indent}${scalar(key)}:${render(value, indent)}\n`);
