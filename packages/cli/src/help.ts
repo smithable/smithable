@@ -406,8 +406,9 @@ export const COMMANDS: Command[] = [
     name: "deploy",
     usage: "deploy [dir]",
     text: [
-      "Release checks, then run the app: --target docker (default), ssh://user@host",
-      "(a remote Docker host) or compose (writes compose.yaml); --port, --url",
+      "Run release checks and start the app with --target docker (default) or ssh://user@host.",
+      "--target compose prepares compose.yaml without running release checks and keeps an existing file.",
+      "--port sets the published port. --url sets the public address; with compose it goes in .env.compose.local.",
     ],
     options: ["target", "port", "url", "dir"],
   },
@@ -518,7 +519,10 @@ export const COMMANDS: Command[] = [
   {
     name: "detach",
     usage: "detach [dir]",
-    text: ["Turn the project into an ordinary one that no longer uses Smithable"],
+    text: [
+      "Turn the project into an ordinary one that no longer uses Smithable",
+      "Local undo history and the deployment key are kept in case you take the detach back.",
+    ],
     options: ["dir"],
   },
   {
