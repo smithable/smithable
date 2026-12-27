@@ -376,9 +376,13 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
       back: values.back === true,
       yes: values.yes === true,
     });
-  if (command === "customize") return customize(values.dir ?? ".", io, args[0]);
+  if (command === "customize")
+    return customize(values.dir ?? ".", io, args[0], undefined, undefined, {
+      yes: values.yes === true,
+    });
   if (command === "style")
     return styleRules(values.dir ?? ".", io, args, {
+      yes: values.yes === true,
       ...(values.hash !== undefined ? { hash: values.hash } : {}),
       ...(values.revision !== undefined ? { revision: values.revision } : {}),
       ...(values.words !== undefined ? { words: values.words } : {}),
@@ -711,13 +715,13 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         ...(values.container ? { container: values.container } : {}),
       });
     case "upgrade":
-      return upgrade(values.dir ?? dir, io);
+      return upgrade(values.dir ?? dir, io, { yes: values.yes === true });
     case "update":
       if (values.security !== true) {
         io.err("update takes --security: smithable update --security [dir]\n");
         return 2;
       }
-      return updateSecurity(values.dir ?? dir, io);
+      return updateSecurity(values.dir ?? dir, io, { yes: values.yes === true });
     case "detach":
       return detach(values.dir ?? dir, io);
     case "mcp":

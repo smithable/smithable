@@ -3,12 +3,14 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { STACK_PROFILE } from "@smithable/adapter-tanstack";
 import { migrateSpec } from "@smithable/core";
+import { goBackFirst } from "./ask.js";
 import { LEFT_NAMES, leftBehind, namesRecord } from "./carried-names.js";
 import { migrationConsequences, migrationKind, type SchemaSnapshot } from "./fixes.js";
 import { generate, projectProfile } from "./generate.js";
 import { ensureRepository, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
 import { ruleChanges, rulesSaid, ruleTexts, writeRules } from "./older-rules.js";
+import type { GoBack } from "./op-flags.js";
 import { projectCommand } from "./project-command.js";
 import { type ProjectWrites, withProjectWrites } from "./project-writes.js";
 import { childOptions } from "./secrets.js";
@@ -21,7 +23,9 @@ import { VERSION } from "./version.js";
  * and the tests pass; a contract that no longer fits the app's own code is reported, with
  * the places it breaks, and never fixed silently.
  */
-export function upgrade(dir: string, io: Io): Promise<number> {
+export async function upgrade(dir: string, io: Io, goBack?: GoBack): Promise<number> {
+  const back = await goBackFirst(dir, io, goBack);
+  if (back !== true) return back;
   return projectCommand(dir, io, (root) => upgradeLocked(root, io));
 }
 
