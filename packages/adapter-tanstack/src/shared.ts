@@ -395,9 +395,7 @@ export function dropUnusedImports(text: string): string {
       .split(",")
       .map((n) => n.trim())
       .filter(Boolean);
-    const kept = names.filter((n) =>
-      used.has(n.replace(/^type (?!as )/, "").replace(/^.* as /, "")),
-    );
+    const kept = names.filter((n) => used.has(n.replace(/^type /, "").replace(/^.* as /, "")));
     if (kept.length === names.length) return line;
     return kept.length ? `import ${type ?? ""}{ ${kept.join(", ")} } from ${from};\n` : "";
   });
@@ -743,9 +741,12 @@ export function withQueries<T>(
   codeOf: (written: T) => string,
 ): T {
   if (!queries.length) return write((query) => query);
-  // Not its own import, nor an attribute of a tag (`label="…"`).
+  // Not its own import, an attribute of a tag (`label="…"`) or the words of an import and a type.
   const others = wordsUsed(
-    codeOf(write((query) => `${query}_query`)).replace(/\b\w+ as \w+_query\b|\b\w+=(?=["{])/g, ""),
+    codeOf(write((query) => `${query}_query`)).replace(
+      /\b\w+ as \w+_query\b|\b\w+=(?=["{])|\bfrom(?= ")|\b(?:as|type)(?= \w)/g,
+      "",
+    ),
   );
   // Added to a file that reads them once it is written (pagesImported).
   for (const name of ["pageUi", "pageHead"]) others.add(name);

@@ -80,10 +80,13 @@ test("a name the files have no other use for stays as it is, a tile's own name t
   expect(app("late").page).toContain("late: (await asCaller(viewer, late))");
 });
 
-test("the steps after writing keep a query named type or pageUi", () => {
-  expect(app("type").timers).toContain(
-    'import { type as type_query } from "#/custom/queries/type";',
-  );
+test.each(["from", "type"])("a query named %s: an import and a type only spell it", (query) => {
+  const { page, timers } = app(query);
+  for (const code of [page, timers])
+    expect(code).toContain(`import { ${query} } from "#/custom/queries/${query}";`);
+});
+
+test("a query named pageUi is not taken for the pages' words", () => {
   const { timers } = app("pageUi");
   expect(timers).toContain('asCaller(as("morning"), pageUi_query)');
   expect(timers).not.toContain("#/generated/pages");
