@@ -81,7 +81,7 @@ export const COMMANDS: Command[] = [
       "The questions a model would ask about a description before drafting an app, and the",
       "starter it picks (--json for programs; with no model, or a failed answer, only the questions that need none)",
     ],
-    options: ["json"],
+    options: ["json", "dir"],
   },
   {
     name: "content",

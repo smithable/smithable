@@ -1,6 +1,7 @@
-import { type Provider, parsePolicy } from "@smithable/ai";
+import type { Provider } from "@smithable/ai";
 import { aiProviders, providersFor, unsaidLocations } from "./ask.js";
 import type { Io } from "./io.js";
+import { projectPolicy } from "./project-policy.js";
 
 /** How often a slow local model's progress is said. */
 const EVERY = 30_000;
@@ -86,18 +87,20 @@ export function withProgress(
 export function nextModelHint(
   asked: Provider[],
   env: NodeJS.ProcessEnv = process.env,
+  dir: string,
 ): string | undefined {
   if (asked.length === 0 || asked.some((p) => p.tier !== "local")) return undefined;
   // Another model the policy allows, left out for another reason (a private website): not this.
-  if (providersFor(env).some((p) => p.tier !== "local")) return undefined;
-  const policy = env.SMITHABLE_AI_POLICY?.trim() || "best-available";
-  if (parsePolicy(env.SMITHABLE_AI_POLICY) === "local-only")
-    return "The AI policy is local-only, so no other model was asked. To let a hosted model take over, set SMITHABLE_AI_POLICY=eu-only (EU-hosted models) or best-available, with that model set up (docs/ai.md).";
+  if (providersFor(env, dir).some((p) => p.tier !== "local")) return undefined;
+  const applied = projectPolicy(dir, env);
+  const policy = typeof applied === "string" ? applied : "custom";
+  if (applied === "local-only")
+    return "The AI policy is local-only, so no other model was asked. Check ai.policy and SMITHABLE_AI_POLICY (docs/ai.md).";
   if (aiProviders(env).some((p) => p.tier !== "local")) {
-    const unsaid = unsaidLocations(env);
+    const unsaid = unsaidLocations(env, dir);
     return `The AI policy (${policy}) allows none of the other models set up, so no other model was asked (docs/ai.md, Policy).${unsaid ? ` ${unsaid}` : ""}`;
   }
-  if (parsePolicy(env.SMITHABLE_AI_POLICY) === "eu-only")
+  if (applied === "eu-only")
     return "Only a local model is set up, and the AI policy (eu-only) allows EU-hosted models only: set up the Smithable model (SMITHABLE_MODEL and SMITHABLE_MODEL_URL), or Claude through Bedrock with an eu. inference profile (SMITHABLE_FRONTIER=bedrock), as docs/ai.md says.";
   return "Only a local model is set up. A hosted model takes over when it fails: set up the Smithable model (SMITHABLE_MODEL and SMITHABLE_MODEL_URL) or a frontier model (SMITHABLE_FRONTIER), as docs/ai.md says.";
 }

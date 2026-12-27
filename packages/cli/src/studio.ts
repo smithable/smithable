@@ -61,6 +61,7 @@ import {
 } from "./preview-editor.js";
 import { previewProcess } from "./preview-process.js";
 import { ProjectBusyError } from "./project-mutation.js";
+import { PolicyError } from "./project-policy.js";
 import { projectRevision } from "./project-revision.js";
 import { warmTools } from "./project-worker.js";
 import { canRedo } from "./redo.js";
@@ -456,7 +457,7 @@ export async function studio(
   const people = sampleRunner({
     door: doorAt(localPreview, doorSecret, previewHeaders),
     load: projectPeople(dir),
-    providers: () => providersFor(),
+    providers: () => providersFor(process.env, dir),
     changed: (state) => send("people", state),
   });
   // The preview runs with the editor (select, drag columns) through a wrapper config in data/,
@@ -786,8 +787,8 @@ export async function studio(
       ...(oldVersions ? { oldVersions: true as const } : {}),
       ...((found) => (found ? { beta: found } : {}))(beta.read()),
       // Where Smith's requests may go, for his AI notice (legal-1.0 U6).
-      ai: aiDestinations(),
-      ...(aiInEu() ? { aiEu: true as const } : {}),
+      ai: aiDestinations(process.env, dir),
+      ...(aiInEu(process.env, dir) ? { aiEu: true as const } : {}),
       // Smithable's privacy page speaks for the hosted service's model only; a self-hosted Studio
       // sends to its own provider, so it links none.
       ...(hostedLevel() ? { aiPrivacy: "https://smithable.ai/legal/privacy" } : {}),
@@ -797,7 +798,7 @@ export async function studio(
       // Where no kept rule is tried yet (keep-checking.md §8), as the release review says it.
       ...(options.home || hostedLevel() ? { hosted: true as const } : {}),
       // Where Smith may hear and speak, from the same policy (smith-speech.md §3).
-      speech: speechProviders(),
+      speech: speechProviders(process.env, dir),
       ...(notice ? { notice, noticeId } : {}),
       ...(described() ? { described: described() } : {}),
       ...(fallback ? { fallback } : {}),
@@ -938,7 +939,10 @@ export async function studio(
     const description = (to.describe ?? "").trim();
     if (!to.ask || to.answers?.trim()) return to;
     // No questions is better than no app: the draft goes on without them.
-    const open = await openQuestions(description, showModel).catch(() => undefined);
+    const open = await openQuestions(description, showModel, dir).catch((error) => {
+      if (error instanceof PolicyError) throw error;
+      return undefined;
+    });
     if (!open) return to;
     const starter = to.starter ?? open.starter;
     const { teamSendsForm } = open;
@@ -1000,7 +1004,10 @@ export async function studio(
         making = {
           ...making,
           stage: "failed",
-          error: "The app could not be made just now. Your description is kept: try again.",
+          error:
+            error instanceof PolicyError
+              ? error.message
+              : "The app could not be made just now. Your description is kept: try again.",
         };
       send("making", making ?? null);
     });
