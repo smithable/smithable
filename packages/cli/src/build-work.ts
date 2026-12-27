@@ -23,7 +23,8 @@ import { runtimeContinues, type UpdateFirst } from "./runtime-preflight.js";
 import { changeTree, type TreeChange } from "./tree-files.js";
 
 /** Whether custom code can be written here: a coder is set up, and the AI policy lets it run. */
-export const canBuild = (coder = coderFromEnv()) => coderRefusal(coder) === undefined;
+export const canBuild = (coder = coderFromEnv(), dir: string) =>
+  coderRefusal(coder, dir) === undefined;
 
 /** What building a plan's work would do in the app as it is now; undefined when it cannot be offered. */
 function stepsOf(dir: string, work: readonly Work[], request: string): BuildSteps | undefined {
@@ -44,7 +45,7 @@ export function buildOffer(
   request: string,
   coder = coderFromEnv(),
 ): BuildOffer | undefined {
-  const build = work.length && canBuild(coder) ? stepsOf(dir, work, request) : undefined;
+  const build = work.length && canBuild(coder, dir) ? stepsOf(dir, work, request) : undefined;
   if (!build) return undefined;
   return {
     adds: build.operations.map(({ description }) => description),

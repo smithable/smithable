@@ -332,7 +332,7 @@ test.each([
   async (_answer, answer, open) => {
     model.providers.mockReturnValue([{ name: "fixture" }]);
     model.draft.mockClear();
-    const { starter: picked, questions } = await openQuestions(SHUT);
+    const { starter: picked, questions } = await openQuestions(SHUT, undefined, ".");
     expect(picked).toBe("builder");
     expect(questions.map((q) => q.question)).toEqual([ours]);
     for (const to of [
@@ -594,6 +594,8 @@ test("clarify asks our question where the starter shows records, for the hosted 
   // An edited starter description is asked it alone; the starter's own is asked nothing.
   expect(await ask(EDITED)).toEqual([ours]);
   expect(await ask(own)).toEqual([]);
-  expect((await openQuestions(EDITED)).questions.map((q) => q.question)).toEqual([ours]);
-  expect((await openQuestions(own)).questions).toEqual([]);
+  expect((await openQuestions(EDITED, undefined, ".")).questions.map((q) => q.question)).toEqual([
+    ours,
+  ]);
+  expect((await openQuestions(own, undefined, ".")).questions).toEqual([]);
 });
