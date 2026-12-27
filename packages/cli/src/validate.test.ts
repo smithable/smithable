@@ -9,6 +9,64 @@ import { explainSpec } from "./validate.js";
 
 const examples = new URL("../../../examples/", import.meta.url).pathname;
 
+test("validate explains inferred calendar, list, landing-card and sign-up choices", async () => {
+  const io = captureIo();
+  expect(await run(["validate", join(examples, "booking"), "--explain"], io)).toBe(0);
+  expect(io.stdout).toContain(
+    "schedule calendar: starts startsAt (by rule), block title classType · startsAt (by rule)",
+  );
+  expect(io.stdout).toContain(
+    "home news cards of Post: badge status, amount none, text summary, picture cover",
+  );
+  expect(io.stdout).toContain("class-types list columns: name, level, durationMinutes (by rule)");
+  expect(io.stdout).toContain("class-types list order: name (sort in smithable.ux.yml)");
+  expect(io.stdout).toContain(
+    "instructors list columns: name, portrait (columns in smithable.ux.yml)",
+  );
+  expect(io.stdout).toContain("instructors list order: newest first (by rule)");
+  expect(io.stdout).toContain(
+    "sign-up: open to anyone who can sign in (by rule: selfSignUp is true when omitted)",
+  );
+});
+
+test("validate explains order choices, closed sign-up and both scopes of theme settings", async () => {
+  const io = captureIo();
+  expect(await run(["validate", join(examples, "ultra"), "--explain"], io)).toBe(0);
+  expect(io.stdout).toContain(
+    "supplies order: price price (order), quantity quantity (order), available available (order), wanted none (by rule), group none (by rule)",
+  );
+  expect(io.stdout).toContain(
+    "supplies order cards of RepairKit: text description, picture photo (by rule)",
+  );
+  expect(io.stdout).toContain(
+    "sign-up: invited people and configured administrators only (selfSignUp in smithable.auth.yml)",
+  );
+  expect(io.stdout).toContain(
+    "app theme: preset loom (theme.preset in smithable.ux.yml), body font Hanken Grotesk (app theme loom), heading font Newsreader (theme loom), density standard (theme.density in smithable.ux.yml), motion subtle (theme.motion in smithable.ux.yml), modes both (theme loom)",
+  );
+  expect(io.stdout).toContain(
+    "home theme: preset studio (pages.home.theme.preset in smithable.ux.yml), body font Inter (page theme studio), heading font Instrument Serif (theme studio), density comfortable (pages.home.theme.density in smithable.ux.yml), motion subtle (page theme studio), modes both (theme studio)",
+  );
+  expect(io.stdout.match(/^\S+ theme:/gm)).toHaveLength(2);
+});
+
+test("validate distinguishes order fields selected by shape from those written into the spec", async () => {
+  const ultra = join(examples, "ultra");
+  const dir = tempDir("smithable-");
+  const spec = readFileSync(join(ultra, "smithable.yml"), "utf8").replace(
+    /^ {6}(price: price|available: available|quantity: quantity)\n/gm,
+    "",
+  );
+  writeFileSync(join(dir, "smithable.yml"), spec);
+  cpSync(join(ultra, "smithable.auth.yml"), join(dir, "smithable.auth.yml"));
+  const io = captureIo();
+  expect(await run(["validate", dir, "--explain"], io)).toBe(0);
+  expect(io.stdout).toContain(
+    "supplies order: price price (by rule), quantity quantity (by rule), available available (by rule), wanted none (by rule), group none (by rule)",
+  );
+  expect(io.stdout).toContain("app theme: preset modern (platform default)");
+});
+
 test("validate accepts a directory and summarizes a valid spec", async () => {
   const io = captureIo();
   const path = join(examples, "crm");
