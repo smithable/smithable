@@ -3,12 +3,14 @@
 // the file again (src/kit/uploads.ts). A wider picture is also sent 480 and 960 wide, for small
 // screens and cards. The form keeps the picture as JSON text, as its other values are text, and
 // stores { file, alt, width, height, smaller } on the record.
+
 import { ChevronLeft, ChevronRight, ImagePlus, X } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Input, Label } from "#/components/ui/input";
 import { AiMarked, type PictureKind } from "./AiMark";
 import { versioned } from "./file-address";
+import { stripFocus } from "./focus";
 import type { FieldControlProps } from "./model";
 import { refusalText } from "./refusal";
 import { w } from "./words";
@@ -314,6 +316,7 @@ export function PicturesInput({
   const [stored] = useState(() => new Map(parseList(value).map((p, i) => [p.file, i])));
   const [previews] = useState(() => new Map<string, string>());
   // Every change is made to the latest list, which a picture may join before it is drawn.
+  const root = useRef<HTMLDivElement>(null);
   const latest = useRef(pictures);
   const seen = useRef(value);
   if (seen.current !== value) {
@@ -408,7 +411,7 @@ export function PicturesInput({
     "aria-describedby": describedBy,
   };
   return (
-    <div className="space-y-3" {...aria} {...(full && { role: "group", ...named })}>
+    <div ref={root} className="space-y-3" {...aria} {...(full && { role: "group", ...named })}>
       {pictures.length > 0 && (
         <ol className="grid gap-4 sm:grid-cols-2">
           {pictures.map((p, i) => (
@@ -465,7 +468,11 @@ export function PicturesInput({
                   variant="outline"
                   disabled={busy || i === 0}
                   aria-label={w.movePictureEarlier(i + 1)}
-                  onClick={() => move(i, i - 1)}
+                  data-part="earlier"
+                  onClick={() => {
+                    move(i, i - 1);
+                    stripFocus(root.current, i - 1, "earlier");
+                  }}
                 >
                   <ChevronLeft aria-hidden className="size-4" />
                 </Button>
@@ -474,7 +481,11 @@ export function PicturesInput({
                   variant="outline"
                   disabled={busy || i === pictures.length - 1}
                   aria-label={w.movePictureLater(i + 1)}
-                  onClick={() => move(i, i + 1)}
+                  data-part="later"
+                  onClick={() => {
+                    move(i, i + 1);
+                    stripFocus(root.current, i + 1, "later");
+                  }}
                 >
                   <ChevronRight aria-hidden className="size-4" />
                 </Button>
@@ -498,7 +509,11 @@ export function PicturesInput({
                   variant="ghost"
                   disabled={busy}
                   aria-label={w.removePicture(i + 1)}
-                  onClick={() => set(latest.current.filter((_, j) => j !== i))}
+                  data-part="remove"
+                  onClick={() => {
+                    set(latest.current.filter((_, j) => j !== i));
+                    stripFocus(root.current, i);
+                  }}
                 >
                   <X aria-hidden className="size-4" /> {w.remove}
                 </Button>

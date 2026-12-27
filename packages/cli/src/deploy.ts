@@ -1,6 +1,19 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  closeSync,
+  constants,
+  existsSync,
+  fchmodSync,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  type Stats,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { channelsOf, type SpecIR, validateAuth } from "@smithable/core";
 import { appName } from "./build.js";
@@ -74,7 +87,7 @@ export async function deploy(
   options: { target: string; port: number; url?: string },
 ): Promise<number> {
   const name = appName(dir);
-  if (options.target === "compose") return compose(dir, io, name, options.port);
+  if (options.target === "compose") return compose(dir, io, name, options.port, options.url);
   const remote = options.target.startsWith("ssh://");
   if (options.target !== "docker" && !remote) {
     io.err(`Unknown deploy target "${options.target}": docker, ssh://user@host or compose.\n`);
@@ -225,57 +238,155 @@ const says = (text: string, name: string) =>
 
 /** The two settings the app does not start without, as Compose gives them; *.local is in no commit and no image. */
 const COMPOSE_ENV = ".env.compose.local";
+const COMPOSE_SETTINGS = ["BETTER_AUTH_SECRET", "BETTER_AUTH_URL"] as const;
+const openToOthers = (file: Stats) => process.platform !== "win32" && (file.mode & 0o077) !== 0;
 
 /** Closes a file to all but its owner, and looks again: some disks take a mode and keep the old one. */
-function closed(path: string, open: (path: string) => boolean): boolean {
+function closed(fd: number): boolean {
   try {
-    chmodSync(path, 0o600);
-    return !open(path);
+    fchmodSync(fd, 0o600);
+    return !openToOthers(fstatSync(fd));
   } catch {
     return false;
+  }
+}
+
+function writeComposeSettings(
+  path: string,
+  before: Stats | undefined,
+  io: Io,
+  changes: readonly string[],
+  contents: () => string,
+): boolean {
+  let fd: number | undefined;
+  try {
+    const create = before ? 0 : constants.O_CREAT | constants.O_EXCL;
+    fd = openSync(
+      path,
+      constants.O_WRONLY |
+        constants.O_APPEND |
+        (constants.O_NOFOLLOW ?? 0) |
+        (constants.O_NONBLOCK ?? 0) |
+        create,
+      0o600,
+    );
+    const opened = fstatSync(fd);
+    // Validate the opened file before changing its mode or contents.
+    if (
+      !opened.isFile() ||
+      opened.nlink !== 1 ||
+      (before &&
+        (opened.dev !== before.dev ||
+          opened.ino !== before.ino ||
+          opened.size !== before.size ||
+          opened.mtimeMs !== before.mtimeMs))
+    ) {
+      io.err(
+        `${COMPOSE_ENV} is linked or changed while being opened. No Compose settings were written.\n`,
+      );
+      return false;
+    }
+    if (openToOthers(opened)) {
+      if (!closed(fd)) {
+        io.err(
+          `Other users of this machine may read or change ${COMPOSE_ENV}, and its mode cannot be changed, so nothing was written. Make the file yours alone (chmod 600 ${COMPOSE_ENV}), or put ${changes.join(" and ")} in it yourself, then run this again.\n`,
+        );
+        return false;
+      }
+      io.out(`${COMPOSE_ENV} was open to other users of this machine. Now only you can read it.\n`);
+    }
+    appendFileSync(fd, contents());
+    return true;
+  } catch {
+    io.err(
+      `Could not write ${COMPOSE_ENV}. Check that it is a private regular file and try again.\n`,
+    );
+    return false;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
   }
 }
 
 /**
  * compose.yaml for `docker compose up -d`. The session secret and the address go into a file of
  * their own, which `smithable run` does not read: in .env they would be development's too. A value
- * that is there, in either file, is kept and never printed; .env itself is not changed. The secret
- * is written only into a file that is its owner's alone.
+ * that is there, in either file, is kept unless an address was explicitly supplied. Settings
+ * are never printed. The shared .env is not edited and the secret is written only into a file
+ * that is its owner's alone.
  */
-function compose(dir: string, io: Io, name: string, port: number): number {
-  // Windows has no such modes.
-  const open = (path: string) =>
-    process.platform !== "win32" && (statSync(path).mode & 0o077) !== 0;
-  const read = (file: string) => {
-    const path = join(dir, file);
-    return existsSync(path) ? readFileSync(path, "utf8") : undefined;
-  };
-  const own = read(".env");
-  const given = read(COMPOSE_ENV);
-  const there = given ?? "# What compose.yaml alone gives the app; not committed (.gitignore).\n";
-  const lacks = ["BETTER_AUTH_SECRET", "BETTER_AUTH_URL"].filter(
-    (setting) => !says(there, setting) && !says(own ?? "", setting),
-  );
-  if (given !== undefined && lacks.length > 0 && open(join(dir, COMPOSE_ENV))) {
-    if (!closed(join(dir, COMPOSE_ENV), open)) {
+function compose(dir: string, io: Io, name: string, port: number, url?: string): number {
+  const parsed = url === undefined ? undefined : URL.parse(url);
+  if (
+    url !== undefined &&
+    (!parsed ||
+      !["http:", "https:"].includes(parsed.protocol) ||
+      parsed.username ||
+      parsed.password ||
+      /[\r\n\t]/.test(url))
+  ) {
+    io.err("Compose --url must be an HTTP or HTTPS address without credentials.\n");
+    return 2;
+  }
+  const envPath = join(dir, ".env");
+  const composePath = join(dir, "compose.yaml");
+  const settingsPath = join(dir, COMPOSE_ENV);
+  const envFile = lstatSync(envPath, { throwIfNoEntry: false });
+  const composeFile = lstatSync(composePath, { throwIfNoEntry: false });
+  const settingsFile = lstatSync(settingsPath, { throwIfNoEntry: false });
+  for (const [file, info] of [
+    [".env", envFile],
+    ["compose.yaml", composeFile],
+    [COMPOSE_ENV, settingsFile],
+  ] as const) {
+    if (info && (!info.isFile() || (file === COMPOSE_ENV && info.nlink !== 1))) {
       io.err(
-        `Other users of this machine may read or change ${COMPOSE_ENV}, and its mode cannot be changed, so nothing was written. Make the file yours alone (chmod 600 ${COMPOSE_ENV}), or put ${lacks.join(" and ")} in it yourself, then run this again.\n`,
+        `${file} must be a regular file${file === COMPOSE_ENV ? " with no other links" : ""}. Nothing was written.\n`,
       );
       return 1;
     }
-    io.out(`${COMPOSE_ENV} was open to other users of this machine. Now only you can read it.\n`);
   }
-  for (const [file, text] of [
-    [".env", own],
-    [COMPOSE_ENV, given],
+  const own = envFile && readFileSync(envPath, "utf8");
+  const given = settingsFile && readFileSync(settingsPath, "utf8");
+  const there = given ?? "# What compose.yaml alone gives the app; not committed (.gitignore).\n";
+  const lacks = COMPOSE_SETTINGS.filter(
+    (setting) => !says(there, setting) && !says(own ?? "", setting),
+  );
+  // Compose expands variables in unquoted values. A single-quoted address is literal.
+  const address = parsed ? `BETTER_AUTH_URL='${parsed.href.replaceAll("'", "\\'")}'` : undefined;
+  // Put an explicit address last without rewriting any existing settings or comments.
+  const setAddress =
+    address !== undefined &&
+    (lacks.includes("BETTER_AUTH_SECRET") || there.trimEnd().split("\n").at(-1) !== address);
+  const settingsToWrite = lacks.filter((setting) => setting !== "BETTER_AUTH_URL" || !address);
+  const changes = [...settingsToWrite, ...(setAddress ? ["BETTER_AUTH_URL"] : [])];
+  const writeSettings = given === undefined || changes.length > 0;
+  if (writeSettings) {
+    const written = writeComposeSettings(settingsPath, settingsFile, io, changes, () => {
+      const added =
+        settingsToWrite
+          .map(
+            (s) =>
+              `${s}=${s === "BETTER_AUTH_URL" ? `http://localhost:${port}` : authSecret(dir)}\n`,
+          )
+          .join("") + (setAddress ? `${address}\n` : "");
+      if (given === undefined) return there + added;
+      return `${there && !there.endsWith("\n") ? "\n" : ""}${added}`;
+    });
+    if (!written) return 1;
+  }
+  for (const [file, info] of [
+    [".env", envFile],
+    [COMPOSE_ENV, writeSettings ? undefined : settingsFile],
   ] as const)
-    if (text !== undefined && open(join(dir, file)))
+    if (info && openToOthers(info))
       io.err(
         `Warning: other users of this machine may read or change ${file}, which holds the app's secrets. To close it to them: chmod 600 ${file}\n`,
       );
-  writeFileSync(
-    join(dir, "compose.yaml"),
-    `# Runs ${name} with Docker Compose: docker compose up -d
+  let created = true;
+  try {
+    writeFileSync(
+      composePath,
+      `# Runs ${name} with Docker Compose: docker compose up -d
 # Its data lives in the "data" volume; back it up with smithable backup.
 services:
   app:
@@ -293,30 +404,41 @@ services:
 volumes:
   data:
 `,
-  );
+      { flag: "wx" },
+    );
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    created = false;
+  }
   // Compose wants the file to be there.
   if (own === undefined)
     writeFileSync(
-      join(dir, ".env"),
+      envPath,
       "# The app's settings, for smithable run and for compose.yaml; not committed (.gitignore).\n# Mail (see README): SMTP_URL=smtp://user:password@host:587 and MAIL_FROM=\n",
-      { mode: 0o600 },
+      { flag: "wx", mode: 0o600 },
     );
-  const added = lacks
-    .map((s) => `${s}=${s === "BETTER_AUTH_URL" ? `http://localhost:${port}` : authSecret(dir)}\n`)
-    .join("");
-  if (given === undefined || added)
-    writeFileSync(
-      join(dir, COMPOSE_ENV),
-      `${there}${there && !there.endsWith("\n") ? "\n" : ""}${added}`,
-      { mode: 0o600 },
-    );
-  const shared = ["BETTER_AUTH_SECRET", "BETTER_AUTH_URL"].filter((s) => says(own ?? "", s));
+  const shared = COMPOSE_SETTINGS.filter((s) => says(own ?? "", s));
+  const absent = COMPOSE_SETTINGS.filter((s) => !shared.includes(s));
   if (shared.length)
     io.out(
-      `.env has ${shared.join(" and ")}, so smithable run uses ${shared.length > 1 ? "them" : "it"} too. For Docker Compose alone, move ${shared.length > 1 ? "the lines" : "the line"} to ${COMPOSE_ENV}.\n`,
+      `.env has ${shared.join(" and ")}, so smithable run uses ${shared.length > 1 ? "them" : "it"} too.` +
+        (address
+          ? "\n"
+          : ` For Docker Compose alone, move ${shared.length > 1 ? "the lines" : "the line"} to ${COMPOSE_ENV}.\n`),
+    );
+  if (absent.length)
+    io.out(
+      `.env does not set ${absent.join(" and ")}. Compose uses ${COMPOSE_ENV} for these settings.\n`,
     );
   io.out(
-    `Wrote compose.yaml and ${COMPOSE_ENV}. Set BETTER_AUTH_URL in ${COMPOSE_ENV} to the app's public address, then:\n\n  docker compose up -d\n`,
+    created
+      ? "Wrote compose.yaml.\n"
+      : `Kept the existing compose.yaml. Its port mapping was not updated by --port. Check that it loads ${COMPOSE_ENV}.\n`,
+  );
+  if (!address)
+    io.out(`Check that BETTER_AUTH_URL is the app's public address before you start it.\n`);
+  io.out(
+    "No release checks ran. To run them, use smithable security --level release.\n\n  docker compose up -d\n",
   );
   return 0;
 }

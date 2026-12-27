@@ -4,7 +4,7 @@ import type { Diagnostic } from "./diagnostics.js";
 import type { SpecIR } from "./ir.js";
 import { article, humanize } from "./naming.js";
 import { OperationError } from "./operation.js";
-import { closest, didYouMean } from "./suggest.js";
+import { closest, didYouMean, nearOrNames } from "./suggest.js";
 
 /** What Builder calls each thing a name can be of. */
 const CALLED = {
@@ -52,11 +52,28 @@ export const plainNoChoice = (value: string, choices: readonly string[]) =>
 /** A diagnostic's plain words, where no part of the file is worth opening. */
 export const plainly = (message: string): Diagnostic["plain"] => ({ message, path: [] });
 
+/** What a list of the names of a kind is a list of, in the spec's words. */
+const MANY: Record<Named, string> = {
+  model: "models",
+  page: "pages",
+  action: "actions",
+  query: "queries",
+  role: "roles",
+  menu: "menus",
+  timer: "timers",
+  outgoing: "outgoing messages",
+  incoming: "incoming calls",
+  payment: "payments",
+  theme: "themes",
+  value: "choices",
+  shortcut: "shortcuts",
+};
+
 /** What an error about a missing name says beside its message, for `ctx.error`'s last two places. */
 type Words = [hint: string | undefined, plain: Diagnostic["plain"]];
 
 export const missingName = (kind: Named, name: string, names: Iterable<string>): Words => [
-  didYouMean(name, names),
+  nearOrNames(name, names, MANY[kind]),
   plainly(plainMissing(kind, name, names)),
 ];
 
@@ -65,7 +82,10 @@ export const missingIn = (
   what: Parameters<typeof plainMissingIn>[1],
   name: string,
   names: Iterable<string>,
-): Words => [didYouMean(name, names), plainly(plainMissingIn(owner, what, name, names))];
+): Words => [
+  nearOrNames(name, names, `${what}s of ${owner}`),
+  plainly(plainMissingIn(owner, what, name, names)),
+];
 
 /** The lists of the app that hold the names: a caller may have a part of it only. */
 type Lists = { pages?: readonly { id: string }[] } & {
@@ -97,7 +117,7 @@ export function noSuch(
 ): OperationError {
   const there = namesOf(kind, ir);
   return new OperationError(message, {
-    hint: didYouMean(name, there),
+    hint: nearOrNames(name, there, MANY[kind]),
     plain: plainMissing(kind, name, there),
   });
 }
@@ -115,7 +135,7 @@ export function noField(
     (page?.kind === "calculator" ? page.calculator.fields : []);
   const there = fields.map((f) => f.name);
   return new OperationError(message, {
-    hint: didYouMean(name, there),
+    hint: nearOrNames(name, there, `fields of ${model}`),
     plain: plainMissingIn(model, "field", name, there),
   });
 }
@@ -133,7 +153,9 @@ export function noSection(
     ...(found?.pattern.kind === "landing" ? found.pattern.sections : []),
   ].map((s) => s.name);
   return new OperationError(message, {
-    hint: found ? didYouMean(name, there) : didYouMean(page, namesOf("page", ir)),
+    hint: found
+      ? nearOrNames(name, there, `sections of ${page}`)
+      : nearOrNames(page, namesOf("page", ir), "pages"),
     plain: found
       ? plainMissingIn(page, "section", name, there)
       : plainMissing("page", page, namesOf("page", ir)),
@@ -143,7 +165,7 @@ export function noSection(
 /** An operation's refusal of pages a menu names and the app does not have. */
 export const unknownPages = (unknown: string[], ir: Lists) =>
   new OperationError(`Unknown page${unknown.length > 1 ? "s" : ""}: ${unknown.join(", ")}.`, {
-    hint: didYouMean(unknown[0] ?? "", namesOf("page", ir)),
+    hint: nearOrNames(unknown[0] ?? "", namesOf("page", ir), "pages"),
     plain: unknown.map((name) => plainMissing("page", name, namesOf("page", ir))).join("\n"),
   });
 

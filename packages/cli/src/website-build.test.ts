@@ -1214,6 +1214,36 @@ test("a build never reuses a folder it did not make, and says how to finish one 
   expect(readdirSync(join(dir, BUILDING))).toEqual([".moving"]);
 });
 
+test("a new build restores prepared packages after its previous process goes away", async () => {
+  const { buildAside, BUILDING } = await import("./new.js");
+  const dir = tempDir("website-abandoned-build-");
+  const at = join(dir, BUILDING);
+  mkdirSync(join(at, "node_modules"), { recursive: true });
+  writeFileSync(join(at, "node_modules", "prepared"), "packages from before the build");
+  writeFileSync(join(at, "pnpm-lock.yaml"), "lock from before the build");
+  writeFileSync(join(at, "abandoned"), "partial output");
+  const marker = join(at, BUILDING);
+  const prepared = ["node_modules", "pnpm-lock.yaml"];
+  const run = vi.fn(async (next: string) => {
+    expect(existsSync(join(next, "abandoned"))).toBe(false);
+    expect(readFileSync(join(next, "node_modules", "prepared"), "utf8")).toBe(
+      "packages from before the build",
+    );
+    expect(readFileSync(join(next, "pnpm-lock.yaml"), "utf8")).toBe("lock from before the build");
+    return 0;
+  });
+
+  writeFileSync(marker, JSON.stringify({ pid: process.pid, prepared }), { mode: 0o600 });
+  expect(await buildAside(dir, () => {}, run)).toBe(1);
+  expect(run).not.toHaveBeenCalled();
+
+  const dead = Number(execFileSync(process.execPath, ["-p", "process.pid"], { encoding: "utf8" }));
+  writeFileSync(marker, JSON.stringify({ pid: dead, prepared }));
+  expect(await buildAside(dir, () => {}, run)).toBe(0);
+  expect(run).toHaveBeenCalledOnce();
+  expect(readdirSync(dir).sort()).toEqual(["node_modules", "pnpm-lock.yaml"]);
+});
+
 test("a stop while the build runs moves the prepared dependencies back and removes its folder (T2561)", async () => {
   const { buildAside, BUILDING, STOPPED_UNCHANGED } = await import("./new.js");
   const dir = tempDir("website-aside-");

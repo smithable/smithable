@@ -28,7 +28,7 @@ import {
 import { humanize } from "../naming.js";
 import { type AnyOperation, type Editors, type Operation, OperationError } from "../operation.js";
 import { called, plainMissing } from "../plain.js";
-import { didYouMean } from "../suggest.js";
+import { nearOrNames } from "../suggest.js";
 import { FIELD_NAME_PATTERN } from "./names.js";
 
 const nameSchema = {
@@ -56,7 +56,7 @@ function ruleNamed(editors: Editors, name: string): KeptRule {
   if (found) return found;
   const names = rules.map((r) => r.name);
   throw new OperationError(
-    `There is no kept rule "${name}". ${didYouMean(name, names) ?? (names.length ? `The kept rules: ${names.join(", ")}.` : "There are none.")}`,
+    `There is no kept rule "${name}". ${nearOrNames(name, names, "kept rules") ?? "There are none."}`,
     { plain: `There is no kept rule called ${called(name)}. It may have been dropped already.` },
   );
 }

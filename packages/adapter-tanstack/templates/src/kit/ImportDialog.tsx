@@ -178,7 +178,7 @@ export function ImportDialog({
                           value={mapping[at] ?? ""}
                           disabled={busy}
                           onChange={(e) => void pick(at, e.target.value || null)}
-                          className="w-full rounded-md border bg-background px-2 py-1"
+                          className="w-full rounded-md border border-input bg-background px-2 py-1"
                         >
                           <option value="">{w.importIgnore}</option>
                           {fields.map((f) => (

@@ -1,9 +1,11 @@
 // Smithable app kit: the trash (docs/design/trash.md). A deleted record of a model with a trash
 // stays there for thirty days: its list's Trash page restores it or removes it for good, its
 // own page says so with Restore, and right after "Move to trash" the list offers Undo.
+
 import { useEffect, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { focusAfter } from "./focus";
 import { formatValue } from "./format";
 import { ModelTable } from "./ModelTable";
 import type { AppUi, ModelUi, RecordUi, Row } from "./model";
@@ -56,10 +58,13 @@ export function TrashNotice({
     window.addEventListener(NOTICE, read);
     return () => window.removeEventListener(NOTICE, read);
   }, [model]);
+  const undo = useRef<HTMLDivElement>(null);
+  const notice = useRef<HTMLParagraphElement>(null);
   // After undoing a merge: what was changed since stays, and is said (intents.md §3).
   if (stayed)
     return (
       <p
+        ref={notice}
         role="status"
         data-part="trash-notice"
         className="mb-4 rounded-md border bg-card px-4 py-2 text-sm"
@@ -70,6 +75,7 @@ export function TrashNotice({
   if (!moved) return null;
   return (
     <div
+      ref={undo}
       role="status"
       data-part="trash-notice"
       className="mb-4 flex flex-wrap items-center gap-3 rounded-md border bg-card px-4 py-2 text-sm"
@@ -79,10 +85,12 @@ export function TrashNotice({
         variant="outline"
         size="sm"
         onClick={async () => {
+          const page = undo.current?.closest("main");
           setRefused(undefined);
           try {
             const result = await onUndo(moved.id);
             setMoved(undefined);
+            if (page) focusAfter(() => notice.current ?? page.querySelector("h1"));
             setStayed((result as { stayed?: number } | undefined)?.stayed || undefined);
           } catch (error) {
             setRefused(refusalText(error, w.tryAgain, ui));
@@ -140,7 +148,15 @@ export function TrashedBanner({
       <Button
         variant="outline"
         size="sm"
-        onClick={() => onRestore().catch((error) => setRefused(refusalText(error, w.tryAgain, ui)))}
+        onClick={async (event) => {
+          const page = event.currentTarget.closest("main");
+          try {
+            await onRestore();
+            focusAfter(() => page?.querySelector("h1"));
+          } catch (error) {
+            setRefused(refusalText(error, w.tryAgain, ui));
+          }
+        }}
       >
         {w.restore}
       </Button>

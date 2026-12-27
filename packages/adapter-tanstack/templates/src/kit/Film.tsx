@@ -133,7 +133,7 @@ function FilmPlayer({
             }
           }}
           className={cn(
-            "absolute bottom-3 z-30 flex size-10 items-center justify-center rounded-full bg-black/70 text-white outline-none hover:bg-black/80 focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black print:hidden",
+            "absolute bottom-3 z-30 flex size-10 items-center justify-center rounded-full bg-black/70 text-white focus-visible:outline-hidden hover:bg-black/80 focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black print:hidden",
             // Clear of the picture's mark (bottom right) and of the shortcuts over the hero's foot.
             framed ? "left-3" : "right-3 [[data-shortcuts]_&]:bottom-16",
           )}

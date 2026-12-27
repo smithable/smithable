@@ -3,6 +3,7 @@ import type { YamlValue } from "../edit.js";
 import type { CustomActionIR, ModelIR, SpecIR } from "../ir.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../operation.js";
 import { noField, noSuch, plainMissingIn, taken } from "../plain.js";
+import { nearOrNames } from "../suggest.js";
 import { FIELD_NAME_PATTERN, nameRule } from "./names.js";
 import { checkNewName, writtenOf } from "./written-code.js";
 
@@ -92,7 +93,9 @@ function contractOf(
     if (name.includes("."))
       throw new OperationError(`"--reads" names models; a field is written, not read: "${name}".`);
     if (name !== "User" && !ir.models.some((m) => m.name === name))
-      throw new OperationError(`There is no model named "${name}" to read.`);
+      throw new OperationError(`There is no model named "${name}" to read.`, {
+        hint: nearOrNames(name, ["User", ...ir.models.map((m) => m.name)], "models"),
+      });
     twice(r ?? [], name, "--reads");
   }
   const whole = new Set((w ?? []).filter((n) => !n.includes(".")));
@@ -113,7 +116,13 @@ function contractOf(
   }
   for (const name of t ?? []) {
     if (!ir.outgoing.some((o) => o.name === name))
-      throw new OperationError(`There is nothing named "${name}" under outgoing to fire.`);
+      throw new OperationError(`There is nothing named "${name}" under outgoing to fire.`, {
+        hint: nearOrNames(
+          name,
+          ir.outgoing.map((o) => o.name),
+          "outgoing messages",
+        ),
+      });
     twice(t ?? [], name, "--triggers");
   }
   return {
@@ -340,6 +349,13 @@ const addAction: Operation<{
       if (!model) throw noSuch("model", split, ir);
       if (!model.fields.some((f) => f.name === move && f.type.kind === "relation" && f.type.many))
         throw new OperationError(`${split} has no list named "${move}".`, {
+          hint: nearOrNames(
+            String(move),
+            model.fields
+              .filter((f) => f.type.kind === "relation" && f.type.many)
+              .map((f) => f.name),
+            `lists of ${split}`,
+          ),
           plain: plainMissingIn(split, "list", String(move)),
         });
       for (const field of rules)

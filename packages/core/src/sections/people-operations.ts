@@ -7,7 +7,7 @@ import type { Editors } from "../operation.js";
 import { type AnyOperation, type Operation, OperationError } from "../operation.js";
 import { PACE_DEFAULT, PACE_MAX, PACE_MIN, PEOPLE_MAX, type PersonIR } from "../people.js";
 import { plainMissing } from "../plain.js";
-import { didYouMean } from "../suggest.js";
+import { nearOrNames } from "../suggest.js";
 
 /** The people the file lists now, as written (the file is checked after the operation). */
 function listed(editor: { get(path: string[]): unknown }): Partial<PersonIR>[] {
@@ -77,7 +77,7 @@ const addSampleUser: Operation<{ name: string; role: string; persona?: string; p
     const roles = sampleRoles(auth);
     if (!roles.includes(role))
       throw new OperationError(
-        `There is no role "${role}". ${didYouMean(role, roles) ?? `The roles: ${roles.join(", ")}.`}`,
+        `There is no role "${role}". ${nearOrNames(role, roles, "roles") ?? ""}`.trim(),
         { plain: plainMissing("role", role, roles) },
       );
     const people = editors.people;
@@ -125,7 +125,7 @@ const removeSampleUser: Operation<{ name: string }> = {
     if (!people || at < 0) {
       const names = have.map((p) => p.name).filter((n): n is string => typeof n === "string");
       throw new OperationError(
-        `There is no sample user called "${name}". ${didYouMean(name, names) ?? (names.length ? `The sample users: ${names.join(", ")}.` : "There are none.")}`,
+        `There is no sample user called "${name}". ${nearOrNames(name, names, "sample users") ?? "There are none."}`,
         {
           plain: `There is no sample user called “${name}”. It may have been removed already.`,
         },

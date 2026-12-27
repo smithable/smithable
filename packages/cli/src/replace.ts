@@ -20,6 +20,7 @@ import { dirname, join, resolve, sep } from "node:path";
 import type { Assumption, Usage } from "@smithable/ai";
 import { asProject } from "./as-project.js";
 import { BETA } from "./beta.js";
+import { reopenDatabase } from "./database.js";
 import { generate } from "./generate.js";
 import type { GenerationBound } from "./generation-budget.js";
 import { ensureRepository } from "./git.js";
@@ -40,7 +41,8 @@ import {
 import { publicExports } from "./new-access.js";
 import { ProjectWrites } from "./project-writes.js";
 import { ownFolder, projectUser, readTree, treeText } from "./secrets.js";
-import { markChanged, removeTree, writeTreeFile } from "./tree-files.js";
+import { scratchPrefix } from "./stale-work.js";
+import { removeTree, writeTreeFile } from "./tree-files.js";
 import type { WebsiteGenerationInput, WebsiteGenerationOptions } from "./website-input.js";
 
 export interface Replacement {
@@ -240,16 +242,6 @@ function syncHere(from: string, dir: string): string[] {
   return changed.map((path) => path.split(sep).join("/"));
 }
 
-/**
- * Has a running preview open the database again: its file was replaced, and the server side
- * still holds the old one. The module that opens it is marked as changed, so the dev server
- * loads the app's server side anew. The connection it had stays open on the file that is gone
- * until the preview's process ends: one, for a replacement.
- */
-export function reopenDatabase(dir: string): void {
-  markChanged(join(dir, "src", "db", "index.ts"));
-}
-
 type Arrival = (paths: Set<string>) => Promise<number>;
 
 /**
@@ -377,7 +369,7 @@ export async function replaceProject(
   const fresh = () => {
     unmark();
     if (beside) rmSync(beside, { recursive: true, force: true });
-    beside = mkdtempSync(join(tmpdir(), "smithable-staged-"));
+    beside = mkdtempSync(join(tmpdir(), scratchPrefix("smithable-staged-")));
     unmark = ownFolder(beside);
     symlinkSync(join(resolve(dir), "node_modules"), join(beside, "node_modules"));
     // The project's lock is the project's file: read as one, never through a link it put there.
