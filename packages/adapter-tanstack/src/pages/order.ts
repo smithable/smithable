@@ -7,6 +7,7 @@ import {
   type ModelIR,
   type PageIR,
   type PatternOf,
+  pageAccess,
   titleField,
 } from "@smithable/core";
 import { fieldUi, listArguments } from "../data.js";
@@ -203,7 +204,7 @@ function OrderRoute() {
       schema={sent}
       least={LEAST}
       most={MOST}${p.wanted ? `\n      wanted=${JSON.stringify(p.wanted)}` : ""}
-      place={(values, lines, once) => placeOrder({ data: { values, lines }, headers: once })}${pays ? "\n      pays" : ""}
+      place={(values, lines, once) => placeOrder({ data: { values, lines }, headers: once })}${pays ? "\n      pays" : ""}${pageAccess(page, ctx.auth).public ? "\n      ownDetails" : ""}
     />
   );
 }

@@ -1026,6 +1026,7 @@ ${values.join("\n")}
                   ? `\n              options={{ ${unasked.map((key) => `${key}: null`).join(", ")} }}`
                   : ""
               }
+              ownDetails
               stickyActions={false}
               submitLabel=${own.button ? attr(own.button) : "{w.send}"}
               onSubmit={async (values, once) => {

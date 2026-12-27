@@ -145,7 +145,7 @@ ${
         ui={${n.ui}}
         app={app}
         schema={${n.schema}}${order}${preset}${fixed}
-${options ? "        options={options}\n" : ""}        submitLabel={w.createOne(${JSON.stringify(n.label.toLowerCase())})}
+${options ? "        options={options}\n" : ""}        submitLabel={w.createOne(${JSON.stringify(n.label.toLowerCase())})}${thanked ? "\n        ownDetails={!viewer}" : ""}
         onSubmit={async (values, once) => {
           ${create}
           ${

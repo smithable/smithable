@@ -24,11 +24,11 @@ const LINES: Record<string, number> = {
   "Combobox.tsx": 253,
   "ConfirmDialog.tsx": 61,
   "Consent.tsx": 70,
-  "ContactOwner.tsx": 144,
+  "ContactOwner.tsx": 146, // A visitor's own details offered by the browser (T5584).
   "Dashboard.tsx": 357, // Signed bars, the values table and the time chart's overflow cue.
   "Document.tsx": 224,
   "FakeCheckout.tsx": 57,
-  "FieldInput.tsx": 345,
+  "FieldInput.tsx": 349, // A visitor's own details offered by the browser (T5584).
   "FileInput.tsx": 386,
   "Film.tsx": 150,
   "Filters.tsx": 943, // one line: the chosen chip says so to a contrast theme (T5573)
@@ -43,11 +43,11 @@ const LINES: Record<string, number> = {
   "Markdown.tsx": 68,
   "MarkdownFormatted.tsx": 40,
   "MergeDialog.tsx": 433,
-  "ModelForm.tsx": 1265,
+  "ModelForm.tsx": 1277, // A visitor's own details offered by the browser (T5584).
   "ModelTable.tsx": 1159,
   "MoreOnScroll.tsx": 56,
   "Onboarding.tsx": 55,
-  "OrderPage.tsx": 308,
+  "OrderPage.tsx": 312, // A visitor's own details offered by the browser (T5584).
   "Overflow.tsx": 59,
   "PayLink.tsx": 56,
   "PaymentBack.tsx": 96,

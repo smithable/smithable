@@ -49,6 +49,8 @@ interface ModelFormProps<S extends z.ZodType> {
   /** Choices for reference fields, e.g. { customerId: [...] }. */
   options?: Options;
   submitLabel: string;
+  /** The person fills it in about themselves: their browser may offer their e-mail, phone, name. */
+  ownDetails?: boolean;
   /** Long record editors keep Save in view; a form embedded in a page keeps its natural order. */
   stickyActions?: boolean;
   /** `once` names this submission: the headers of the call that makes a record (once.ts). */
@@ -187,6 +189,15 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
     /** What the model itself asks before these values are saved (ui.asks). */
     question?: string;
   }>();
+  // By the field's kind and the model's shape, never its name. The field a record is named by is
+  // the person's name only where the form also asks how to reach them (else it may be a subject).
+  const reached = ui.fields.some((f) => f.kind === "email" || f.kind === "phone");
+  const offered = ({ name, kind }: FieldUi) => {
+    if (!props.ownDetails) return undefined;
+    if (kind === "email") return "email";
+    if (kind === "phone") return "tel";
+    return reached && kind === "string" && name === ui.titleField ? "name" : undefined;
+  };
   // Ids unique to this form: a page may show the same form twice (a row's action dialog in the
   // phone list and in the table), and a label must reach its own field.
   const formId = useId();
@@ -418,6 +429,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
         working={(on) => setWorking((count) => count + (on ? 1 : -1))}
         timeZone={app.timeZone}
         refused={refused}
+        autoComplete={offered(field)}
         onChange={(value) => change(field, value)}
       />
     );

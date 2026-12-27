@@ -193,6 +193,8 @@ test("a list visitors add to and may not read is its form to them, with a thanks
     const form = file("src/routes/book/new.tsx");
     expect(form).toMatch(/if \(viewer\) await back\(\);\s+else setSent\(true\);/);
     expect(form).toContain("{w.thankYou}");
+    // A visitor fills it in about themselves; whoever signs in may be adding someone else.
+    expect(form).toContain("ownDetails={!viewer}");
     // Cancel leads whoever signs in to the list; a visitor has none to go to.
     expect(form).toContain("onCancel={viewer ? back : undefined}");
     // Search engines are given the form, not an address that sends them on.
@@ -205,6 +207,7 @@ test("a list visitors read, or may not add to, is as it was (T5493)", () => {
   const read = booked("read: [Booking], create: [Booking]");
   expect(read.file(page("book"))).not.toContain("redirect(");
   expect(read.file("src/routes/book/new.tsx")).not.toContain("thankYou");
+  expect(read.file("src/routes/book/new.tsx")).not.toContain("ownDetails");
   expect(read.file("src/routes/sitemap[.]xml.ts")).toContain('const PAGES = ["/","/book"];');
   const shut = booked("read: []");
   expect(shut.file(page("book"))).toContain(closed("book"));
