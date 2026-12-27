@@ -221,7 +221,7 @@ test("typed reference forms write complete operations and protect unfinished dra
     const customer = await entry("models", "Customer");
     const naming = customer.locator('[data-key="namedBy"]');
     await reveal(naming);
-    const search = naming.getByRole("searchbox", { name: "Find Named By", exact: true });
+    const search = naming.getByRole("searchbox", { name: "Find Named by", exact: true });
     await search.fill("not a real field");
     assert.equal(operations.length, 0, "search wrote an operation");
     assert.equal(
@@ -245,7 +245,7 @@ test("typed reference forms write complete operations and protect unfinished dra
       (response) => new URL(response.url()).pathname === "/api/op",
     );
     await naming
-      .getByRole("combobox", { name: "Add to Named By", exact: true })
+      .getByRole("combobox", { name: "Add to Named by", exact: true })
       .selectOption("name");
     assert.ok((await (await firstName).json()).ok);
     await page.waitForFunction(() => !document.querySelector('fieldset[aria-busy="true"]'));
@@ -274,7 +274,7 @@ test("typed reference forms write complete operations and protect unfinished dra
 
     const orderModel = await entry("models", "Order");
     const capacity = orderModel.getByRole("group", {
-      name: "Edit Capacity references",
+      name: "Edit Capacity links",
       exact: true,
     });
     await reveal(capacity);
@@ -361,7 +361,7 @@ test("typed reference forms write complete operations and protect unfinished dra
     await waitStored(["outgoing", "referenceNotice", "recipient"], "customer.email");
     const incoming = await entry("incoming", "referenceCall");
     const mapping = incoming
-      .getByRole("group", { name: "Edit Reference call references", exact: true })
+      .getByRole("group", { name: "Edit Reference call links", exact: true })
       .locator(':scope > div > [data-key="set"]');
     await reveal(mapping);
     await mapping
