@@ -58,6 +58,12 @@ describe("a standard action's rows (A 203)", () => {
     expect(valuesOf(rows)).toEqual(written);
     const kept = { kind: "text", value: "Call back (mobile)" } as never;
     expect(setRowsOf([{ field: "note", formula: kept, text: written.note }])).toEqual(rows);
+    // Spaces at the ends of a text are its own, and a value's are not kept: it stays as it is written.
+    for (const text of ['" Call back (mobile) "', '"(mobile) "']) {
+      const asked = setRowsFromArgs({ note: text, other: "x" });
+      expect(asked[0]).toEqual({ field: "note", how: "formula", value: text });
+      expect(valuesOf(asked)).toEqual({ note: text, other: "x" });
+    }
     // A formula stays one, also with texts in it, and quotes typed by hand are not doubled.
     for (const text of ["TODAY()", 'IF(paid, "yes", "no")', '"a" & (b) & "c"'])
       expect(setRowsFromArgs({ note: text })).toEqual([

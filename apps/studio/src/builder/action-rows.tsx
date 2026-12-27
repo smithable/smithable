@@ -88,20 +88,19 @@ export interface SetRow {
   value: string;
 }
 
-/** What a formula that is only a text says, `"Call back (mobile)"`: to a person that is a value. */
-const onlyText = (formula: string) => /^"([^"]*)"$/.exec(formula.trim())?.[1];
-
-/** A formula as a row: a value where it is only a text. */
-const formulaRow = (field: string, formula: string): SetRow => {
-  const text = onlyText(formula);
-  return text === undefined
-    ? { field, how: "formula", value: formula }
-    : { field, how: "value", value: text };
+/** A value as it is written: one with a bracket would be read as a formula, so it goes in quotes. */
+const written = (value: string) => {
+  const text = value.trim();
+  return text.includes("(") && !text.includes('"') ? `"${text}"` : text;
 };
 
-/** A value as it is written: one with a bracket would be read as a formula, so it goes in quotes. */
-const written = (value: string) =>
-  value.includes("(") && !value.includes('"') ? `"${value}"` : value;
+/** A formula as a row: a value where it is only a text, and one that is written back just as it was. */
+const formulaRow = (field: string, formula: string): SetRow => {
+  const text = formula.slice(1, -1);
+  return written(text) === formula
+    ? { field, how: "value", value: text }
+    : { field, how: "formula", value: formula };
+};
 
 export const setRowsOf = (set: ActionValueIR[] | undefined): SetRow[] =>
   (set ?? []).map((v) =>
@@ -126,7 +125,7 @@ export const valuesOf = (rows: SetRow[]): Record<string, string> =>
           : how === "me"
             ? "ME()"
             : how === "value"
-              ? written(value.trim())
+              ? written(value)
               : value.trim(),
       ]),
   );
