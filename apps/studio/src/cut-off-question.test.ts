@@ -68,6 +68,10 @@ test.each([
   ["/api/apply-version", () => api.applyVersion("c1", "r1", "d1")],
   ["/api/lab/texts", () => api.reloadTexts("home", "hero")],
   ["/api/translate", () => api.translate("sv")],
+  ["/api/customize", () => api.customize("home")],
+  ["/api/proposal/picture", () => api.reloadPicture("hero.webp")],
+  ["/api/proposal/samples", () => api.reloadSamples("Customer")],
+  ["/api/style", () => api.styleRemove("s1")],
 ] as const)("%s asks too, and is sent again after a yes", async (path, send) => {
   const asked = answers(refused, { ok: true, output: "" }, { ok: true, output: "Done." });
   const stop = onCutOff(async () => true);

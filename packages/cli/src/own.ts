@@ -3,7 +3,7 @@
 // person: no operation, no model and no MCP client is offered it.
 import { lstatSync } from "node:fs";
 import { join, posix } from "node:path";
-import { confirm } from "./ask.js";
+import { confirm, goBackFirst } from "./ask.js";
 import {
   CUSTOM_CODE,
   customCodeText,
@@ -68,6 +68,8 @@ export async function own(
     const confirmed = await confirm(io, `Make ${path} your own file?`, yes);
     if (confirmed !== true) return confirmed;
   }
+  const gone = await goBackFirst(dir, io, { yes });
+  if (gone !== true) return gone;
   return projectCommand(dir, io, async (root) => {
     const now = settled(root);
     if (now !== undefined) return now;

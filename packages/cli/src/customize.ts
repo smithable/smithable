@@ -5,10 +5,12 @@ import {
   customPageSource,
   implementationIndex,
 } from "@smithable/adapter-tanstack";
+import { goBackFirst } from "./ask.js";
 import { withoutGone } from "./custom-code.js";
 import { generate, hashFile, readRecord } from "./generate.js";
 import { ensureRepository, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
+import type { GoBack } from "./op-flags.js";
 import { projectCommand } from "./project-command.js";
 import { withProjectWrites } from "./project-writes.js";
 import { type UpdateFirst, updateFirst } from "./runtime-preflight.js";
@@ -20,13 +22,16 @@ import { askSpec } from "./validate.js";
  * starting from the generated one, or from a hand edit of the generated route, which moves
  * there (ARCHITECTURE §6.5). The route stays generated. A checkpoint, like an operation.
  */
-export function customize(
+export async function customize(
   dir: string,
   io: Io,
   target: string | undefined,
   via = "cli",
   update?: UpdateFirst,
+  goBack?: GoBack,
 ): Promise<number> {
+  const back = await goBackFirst(dir, io, goBack);
+  if (back !== true) return back;
   return projectCommand(dir, io, (root) => customizeLocked(root, io, target, via, update));
 }
 

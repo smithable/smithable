@@ -17,7 +17,7 @@ import { discardChanges, ensureRepository, git, ownRepository, uncommittedRefusa
 import type { Io } from "./io.js";
 import { sampleFiles } from "./new.js";
 import type { Outcome } from "./op-flags.js";
-import { recoverRuntime } from "./op-recovery.js";
+import { recoverRuntime, stillCutOff } from "./op-recovery.js";
 import { creditsText, pictureWords, readRecords, recordsText } from "./picture-style.js";
 import { addLibraryPictures, type Fetch, type PlacedPicture } from "./pictures.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutation } from "./project-mutation.js";
@@ -104,20 +104,6 @@ function writeRefusal(dir: string, paths: string[]): string | undefined {
     : undefined;
 }
 
-/**
- * An update of the app that was cut off is put back before anything looks for uncommitted edits,
- * which its files would be taken for. False when it could not be, as said.
- */
-async function recovered(dir: string, io: Io): Promise<boolean> {
-  try {
-    return await withProjectMutation(dir, async (root) => recoverRuntime(root, io));
-  } catch (error) {
-    if (!(error instanceof ProjectBusyError || error instanceof ProjectLockError)) throw error;
-    io.err(`${error.message}\n`);
-    return false;
-  }
-}
-
 const headOf = (dir: string) => git(dir, ["rev-parse", "HEAD"]).out.trim();
 
 /**
@@ -140,6 +126,11 @@ async function oneChange(
   try {
     return await withProjectMutation(dir, async () => {
       if (!recoverRuntime(dir, io)) return false;
+      // One interrupted while the reload was made: committed over, it would never go back.
+      if (stillCutOff(dir)) {
+        io.err("Another change was interrupted meanwhile. Nothing was changed: try again.\n");
+        return false;
+      }
       if (headOf(dir) !== change.head) {
         io.err("The project changed while the reload was asked. Nothing was changed: try again.\n");
         return false;
@@ -256,7 +247,8 @@ export async function reloadPicture(
     io.err("This project has no history yet, so a reload could not be undone.\n");
     return 1;
   }
-  if (!(await recovered(dir, io))) return 1;
+  const back = await goBackFirst(dir, io, { outcome: deps.update?.outcome, cutOffApart: true });
+  if (back !== true) return back;
   const refused = uncommittedRefusal(dir, "so the reload can be undone on its own");
   if (refused) {
     io.err(refused);
@@ -417,7 +409,8 @@ export async function reloadSamples(
     io.err("This project has no history yet, so a reload could not be undone.\n");
     return 1;
   }
-  if (!(await recovered(dir, io))) return 1;
+  const back = await goBackFirst(dir, io, { outcome: deps.update?.outcome, cutOffApart: true });
+  if (back !== true) return back;
   const refused = uncommittedRefusal(dir, "so the reload can be undone on its own");
   if (refused) {
     io.err(refused);
