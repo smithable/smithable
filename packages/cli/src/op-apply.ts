@@ -8,11 +8,13 @@ import {
   applyOperations,
   BATCH_STEPS,
   broughtMedia,
+  type Consequence,
   checkOf,
   type Effect,
   editRename,
   findOperation,
   formatDiagnostic,
+  humanize,
   KEPT_PATH,
   kebab,
   type OperationArgs,
@@ -83,14 +85,7 @@ import {
 import { AUTH, CONTENT, editedPart, lastValidSpec, projectFiles, SPEC, UX } from "./op-files.js";
 import { agentQuestion, type OpFlags } from "./op-flags.js";
 import { type FilesPlan, type PlanBuilder, planResult } from "./op-plan.js";
-import {
-  beginOp,
-  endOp,
-  keepFailed,
-  markWrite,
-  recoverCutOff,
-  stillCutOff,
-} from "./op-recovery.js";
+import { beginOp, endOp, keepFailed, markWrite, recoverOrAsk, stillCutOff } from "./op-recovery.js";
 import { followInSamples } from "./op-samples.js";
 import { currentHashes, placedRealistic, placeStyle, reseedPictures } from "./picture-style.js";
 import { loadPlugins } from "./plugins.js";
@@ -131,6 +126,40 @@ const OPLOG = ".smithable/oplog.jsonl";
  * uncommitted edits) is the person's to act on, and is not.
  */
 export const FAILED = -1;
+
+/** The pages and sections a change takes away, by their names. */
+const namesGone = (effects: Effect[]): string[] =>
+  effects.flatMap((e) =>
+    e.kind === "remove-page"
+      ? [`This takes away the page ${e.page}.`]
+      : e.kind === "remove-section"
+        ? [`This takes away the section ${e.section} of ${e.page}.`]
+        : [],
+  );
+
+/**
+ * What a change does beside its loss, for a caller who may not read the app's texts: that there is
+ * more, never the words. A removed field's own line only says the loss again, and a changed one's
+ * holds its choices and a count, so it is said.
+ */
+function besides(consequences: Consequence[], effects: Effect[]): string[] {
+  const field = (kind: "remove-field" | "change-field", c: Consequence) =>
+    c.about === "records" &&
+    effects.some((e) => e.kind === kind && e.model === c.model && e.field === c.field);
+  const more = consequences.some(
+    (c) =>
+      !["kept", "media"].includes(c.about) &&
+      !field("remove-field", c) &&
+      !field("change-field", c),
+  );
+  return [
+    ...consequences.filter((c) => field("change-field", c)).map((c) => c.says),
+    consequences.some((c) => c.about === "kept")
+      ? "A rule the app's owner keeps is affected: Studio shows which."
+      : "",
+    more ? "It affects more than that: Studio shows what." : "",
+  ];
+}
 
 export async function applyAndCheckpoint(
   dir: string,
@@ -239,12 +268,19 @@ export async function applyAndCheckpoint(
       return 0;
     }
   }
+  const pastCutOff = () => {
+    const went = recoverOrAsk(dir, io, { ...flags, plan: flags.confirmation?.digest });
+    if (went === "answered" && flags.confirmation) {
+      const { digest: _, ...unanswered } = flags.confirmation;
+      flags = { ...flags, yes: false, confirmation: unanswered };
+    }
+    return went !== "stop";
+  };
   // An interruption after publishing the runtime leaves its commit at HEAD. First recover a
   // possible half-written app edit on top of it, then use the runtime commit's original revision.
   const revisionMoved = !!requestedRevision && projectRevision(dir) !== requestedRevision;
   if (revisionMoved && name !== "applyTheme" && runtimeMatches(dir, requestedRevision)) {
-    const recovered = recoverCutOff(dir);
-    if (recovered) io.err(recovered);
+    if (!pastCutOff()) return 1;
   }
   const resumedRuntime = revisionMoved && runtimeContinues(dir, requestedRevision);
   if (revisionMoved && !resumedRuntime) {
@@ -262,11 +298,11 @@ export async function applyAndCheckpoint(
     return 0;
   }
   // Recover the prior authored operation before evaluating drift against its generation lock.
-  const recovered = name === "applyTheme" ? undefined : recoverCutOff(dir);
-  if (recovered) io.err(recovered);
+  const cutOff = name !== "applyTheme" && stillCutOff(dir);
+  if (cutOff && !pastCutOff()) return 1;
   // Not put back whole: this change would go on from files and a database that do not belong together.
   if (name !== "applyTheme" && stillCutOff(dir)) return 1;
-  if (replacesFile && recovered && !resumedRuntime && projectRevision(dir) !== requestedRevision) {
+  if (replacesFile && cutOff && !resumedRuntime && projectRevision(dir) !== requestedRevision) {
     io.err("The project changed during recovery. Reload the file before saving.\n");
     return 1;
   }
@@ -540,6 +576,14 @@ export async function applyAndCheckpoint(
         line: 0,
         message: `No user "${flags.owner ?? process.env.SMITHABLE_IMPORT_OWNER}" has signed in to the app.`,
       });
+    // An owner every record needs is whoever imports: with nobody, no record can go in.
+    const { model } = prepared;
+    const owned = model.fields.find((f) => f.name === model.ownedBy);
+    if (!owner && owned?.required && model.ownerKind === "user")
+      prepared.refusals.push({
+        line: 0,
+        message: `Every ${humanize(model.name).toLowerCase()} needs its "${owned.name}", the one who imports, and no admin has signed in to the app yet.`,
+      });
     prepared.shown += `\n${owner ? `They will belong to ${owner.email}.` : "They will belong to no one (no admin has signed in yet)."}`;
     if (prepared.refusals.length || importing.dryRun) {
       const problems = prepared.refusals.length
@@ -611,28 +655,20 @@ export async function applyAndCheckpoint(
       : "";
     // The operation's own loss is said whenever it has one, a stored file's beside it.
     const data = destroys && (plan || !result.mediaOnly);
-    const effect = destructive
-      ? [
-          data
-            ? plan
+    const loses = !data
+      ? ""
+      : plan
+        ? [
+            ...(lost.length
               ? [
-                  ...(lost.length
-                    ? [
-                        `this deletes the ${lost.join(", ")} ${lost.length === 1 ? "column" : "columns"} and the values in ${lost.length === 1 ? "it" : "them"}.`,
-                      ]
-                    : []),
-                  ...asks.map((a) => a.says),
-                ].join(" Also ")
-              : dataImpact(dir, before, after, result.effects, args)
-            : "",
-          media,
-          ...taken,
-          ...opens,
-          ...elsewhere,
-        ]
-          .filter(Boolean)
-          .join(" ")
-      : "";
+                  `this deletes the ${lost.join(", ")} ${lost.length === 1 ? "column" : "columns"} and the values in ${lost.length === 1 ? "it" : "them"}.`,
+                ]
+              : []),
+            ...asks.map((a) => a.says),
+          ].join(" Also ")
+        : dataImpact(dir, before, after, result.effects, args);
+    const sentences = (all: string[]) => all.filter(Boolean).join(" ");
+    const effect = destructive ? sentences([loses, media, ...taken, ...opens, ...elsewhere]) : "";
     const impact = effect ? `${result.description}: ${effect}` : result.description;
     const pictureChoice =
       name === "setSectionPicture" || batch?.every((step) => step.op === "setSectionPicture");
@@ -663,7 +699,14 @@ export async function applyAndCheckpoint(
         .digest("hex")
         .slice(0, 12);
       if (!flags.yes || digest !== confirmation.digest) {
-        confirmation.offer(digest, shown);
+        confirmation.offer(digest, shown, {
+          opens: opens.length > 0,
+          inNames: sentences([
+            sentences([...namesGone(result.effects), loses, media, ...taken, ...elsewhere]) ||
+              "This takes nothing away.",
+            ...besides(consequences, result.effects),
+          ]),
+        });
         if (flags.outcome) Object.assign(flags.outcome, { needsConfirm: true, summary: shown });
         io.err(
           flags.mcp ? agentQuestion(shown, digest, confirmation.digest, "apply it") : `${shown}\n`,

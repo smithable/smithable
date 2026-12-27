@@ -8,7 +8,7 @@ import { expect, test, vi } from "vitest";
 import { ensureRepository, git } from "./git.js";
 import { mcpServer } from "./mcp.js";
 import { runOperation } from "./op.js";
-import type { OpFlags } from "./op-flags.js";
+import type { AskedApart, OpFlags } from "./op-flags.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 
@@ -49,6 +49,7 @@ const FOLD = {
   type: "published | archived",
   renames: ["draft=published"],
 };
+const TITLE = { model: "Post", field: "title" };
 const OPENS: [string, OperationArgs, string][] = [
   ["changeField", FOLD, "Visitors can now read the Post records whose status was draft."],
   [
@@ -99,18 +100,23 @@ test("an agent is asked, and its yes counts with the plan", async () => {
 
 test("Studio is offered the question, and applies it with its answer", async () => {
   const app = project();
-  let offered = { digest: "", impact: "" };
+  let offered = { digest: "", impact: "", opens: false, inNames: "" };
   const confirmation = {
     project: "project",
     mediaChoice: false,
-    offer: (digest: string, impact: string) => {
-      offered = { digest, impact };
+    offer: (digest: string, impact: string, apart: AskedApart) => {
+      offered = { digest, impact, ...apart };
     },
   };
   const was = app.state();
   expect((await app.op("changeField", FOLD, { confirmation })).code).toBe(1);
   expect(offered.impact).toContain(OPENS[0]?.[2]);
+  // Told apart from a loss, for a host whose caller may agree to a loss alone.
+  expect(offered.opens).toBe(true);
   expect(app.state()).toBe(was);
+  expect((await app.op("removeField", TITLE, { confirmation })).code).toBe(1);
+  expect(offered.opens).toBe(false);
+  expect((await app.op("changeField", FOLD, { confirmation })).code).toBe(1);
   const sent = { yes: true, confirmation: { ...confirmation, digest: offered.digest } };
   const done = await app.op("changeField", FOLD, sent);
   expect(done.code, done.io.stderr).toBe(0);

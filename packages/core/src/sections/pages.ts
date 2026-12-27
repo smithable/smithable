@@ -395,6 +395,7 @@ function readPage(
       sortable = readNameList(ctx, value, `the sortable fields of ${where}`);
     } else if (key === "import") {
       offersImport = readBoolean(ctx, value, `"import" in ${where}`);
+      if (value) ctx.mark(`import:${id}`, value);
     } else if (key === "mine") {
       const v = readBoolean(ctx, value, `"mine" in ${where}`);
       if (v) mine = true;

@@ -390,7 +390,7 @@ test("a week or a month of another year says its year, on a line of its own unde
   // Bars: every one has the line when one does, so all stand on the same height.
   const under = (bars: { key: string; value: number }[], period: string) =>
     all(BarChart({ label: "Bars", kind: "int", app, bars, period }), "li").map((li) =>
-      text(all(li, "span").at(2)?.props.children),
+      text(all(li, "span").find((s) => s.props.title)?.props.children),
     );
   expect(under(months, "month")).toEqual(["Nov2025", "Dec2025", "Jan\u00a0"]);
   expect(under(months.slice(2), "month")).toEqual(["Jan"]);

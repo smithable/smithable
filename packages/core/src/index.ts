@@ -5,6 +5,7 @@ export {
   formForVisitors,
   importOffer,
   modelAccess,
+  neverImported,
   ownedThrough,
   pageAccess,
   readAccess,
@@ -87,6 +88,7 @@ export type {
 } from "./card.js";
 export { appCard, CARD_VERSION, cardHash, personalFields } from "./card.js";
 export { renderCard } from "./card-render.js";
+export { writeCardTexts } from "./card-text.js";
 export {
   clamp,
   contrast,
@@ -170,6 +172,7 @@ export {
   paymentsProviderNote,
   validateContext,
 } from "./context-file.js";
+export { finder, type Named } from "./csv.js";
 export { THREE_DECIMAL_CURRENCIES } from "./currencies.js";
 export { cutoutFindings, cutoutLayout } from "./cutout.js";
 export { type DiffTable, dataDiffSql, restoreOrder } from "./data-diff.js";
@@ -402,6 +405,7 @@ export {
   type SummaryPart,
   summaryEligible,
 } from "./record-emphasis.js";
+export { recordNames, type StoredRow } from "./record-name.js";
 export {
   IMPORT_MAX,
   type ImportRecords,
@@ -410,6 +414,7 @@ export {
   parseCsv,
   readRecords,
 } from "./records.js";
+export { type RequiredPath, requiredPaths } from "./required-paths.js";
 export {
   ASK_FILE,
   fitSamples,
@@ -538,6 +543,8 @@ export {
   CONTROLS,
   cardCover,
   cardLine,
+  cardText,
+  cardTexts,
   controlUnfit,
   emptyUx,
   FONTS,
@@ -549,6 +556,7 @@ export {
   LANDING_WIDTHS,
   type LandingWidth,
   LIST_READ_KEYS,
+  modelCardText,
   orderOnly,
   pageIcon,
   pageTokens,
@@ -602,6 +610,7 @@ export {
   deepen,
   newVisitorWarnings,
   noKeptRule,
+  opensRecords,
   setCheck,
   testsCheck,
   unverified,

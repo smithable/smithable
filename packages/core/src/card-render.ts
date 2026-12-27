@@ -3,7 +3,7 @@
 // the same facts with the kit's words files instead (app-card.md §4).
 
 import type { CardCell, CardFacts, CardProject } from "./card.js";
-import { article, listed, lowerLabel, plural, uncapitalize } from "./naming.js";
+import { article, listed, lowerLabel, uncapitalize } from "./naming.js";
 import type { SensitiveKind } from "./sensitive.js";
 import { windowWords } from "./show-window.js";
 

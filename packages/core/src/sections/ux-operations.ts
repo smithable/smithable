@@ -46,7 +46,9 @@ import {
 } from "./ux-operations/landing.js";
 import {
   setBelow,
+  setCardText,
   setColumns,
+  setPhoneCards,
   setRowActions,
   setSort,
   setTableMark,
@@ -84,6 +86,7 @@ export const uxOperations: AnyOperation[] = [
   setFrame,
   setSiteHeader,
   setColumns,
+  setPhoneCards,
   setTotals,
   setRecordList,
   setLandingWidth,
@@ -122,4 +125,5 @@ export const uxOperations: AnyOperation[] = [
   setCalendarFilters,
   setTableMark,
   setRowActions,
+  setCardText,
 ];

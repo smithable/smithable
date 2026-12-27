@@ -42,6 +42,7 @@ const lookProblems = (look: unknown) =>
 /** The values a look option takes; for one that takes a name, names of its form. */
 const valuesOf = (values: NonNullable<(typeof SECTION_LOOKS)[string]>[string]): unknown[] => {
   if (values === "text" || values === "page") return ["aName"];
+  if (values === "unit") return ["min", false];
   if (values === "models") return [["Customer", "Order"]];
   if (values === "fields") return ["startsAt", ["startsAt", "endsAt"]];
   return [...values];
@@ -68,6 +69,7 @@ test("the ux schema refuses a look no section kind has", () => {
     // Each is some kind's, but no kind has both.
     { overlay: "dark", columns: 3 },
     { line: ["startsAt"] },
+    { layout: "ledger", figure: true },
     "muted",
   ])
     expect(lookProblems(look), JSON.stringify(look)).not.toEqual([]);

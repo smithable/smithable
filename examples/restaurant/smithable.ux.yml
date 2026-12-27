@@ -15,6 +15,6 @@ pages:
   menus:
     table: { columns: [name, kind, startsOn, endsOn, status] }
   dishes:
-    table: { columns: [name, menu, service, section, price, smallPrice] }
+    table: { columns: [name, menu, service, section, price, smallPrice], text: description }
   service-hours:
     table: { columns: [weekday, service, hours] }

@@ -1,10 +1,4 @@
-import {
-  type FieldIR,
-  filterable,
-  searchableFields,
-  sortableBy,
-  USER_MODEL,
-} from "@smithable/core";
+import { filterable, searchableFields, sortableBy, USER_MODEL } from "@smithable/core";
 import { fieldFor, pageFor } from "./concepts.js";
 import type { PhraseOperation, Rule, Scope } from "./rule.js";
 import { list } from "./words.js";

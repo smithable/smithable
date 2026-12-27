@@ -1,0 +1,1 @@
+- When an app needs a record owner, a confirmed email address or a shorter selection, it explains what to do in the app’s language. The error page keeps internal messages out of sight.

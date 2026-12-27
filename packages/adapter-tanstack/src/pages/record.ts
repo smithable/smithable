@@ -243,7 +243,7 @@ ${options ? "  const { options } = Route.useLoaderData();\n" : ""}  const naviga
             setStep(step + 1);
             return;
           }
-          // Every required field is asked for in some step (smithable validate checks it).
+          // Every required field is asked for in some step (the spec's check sees to it).
           await ${n.create}({ data: all as ${n.values}, headers: once });
           await navigate({ to: ${JSON.stringify(start)} });
         }}${"\n        onCancel={step > 0 ? () => setStep(step - 1) : undefined}\n        cancelLabel={w.back}"}
@@ -525,7 +525,7 @@ export function detailRoute(
       const lead = ux.pages[page.id]?.recordFirst === "thread";
       const markup = `      <section className="${lead ? "mb-10" : "mt-10"}">
         <div className="mb-3 flex items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold">{${JSON.stringify(label)}}</h2>
+          <h2 className="text-lg">{${JSON.stringify(label)}}</h2>
           ${add?.route && !thread.replies ? `{${button}}` : ""}
         </div>
         <Thread
@@ -583,7 +583,7 @@ export function detailRoute(
                 }
               : undefined`;
       return `      <section className="mt-10">
-        <h2 className="mb-3 text-lg font-semibold">{${JSON.stringify(label)}}</h2>
+        <h2 className="mb-3 text-lg">{${JSON.stringify(label)}}</h2>
         <InlineRows
           ui={${tn.ui}}
           app={app}
@@ -605,7 +605,7 @@ export function detailRoute(
     tables = true;
     return `      <section className="mt-10">
         <div className="mb-3 flex items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold">{${JSON.stringify(label)}}</h2>
+          <h2 className="text-lg">{${JSON.stringify(label)}}</h2>
           ${add ? `{row.${field.name}.length > 0 && ${button}}` : ""}
         </div>
         <ModelTable
@@ -995,7 +995,7 @@ ${
     ? `
       {history && history.length > 0 && (
         <section className="mt-10 max-w-3xl">
-          <h2 className="mb-3 text-lg font-semibold">{w.history}</h2>
+          <h2 className="mb-3 text-lg">{w.history}</h2>
           <ActivityLog lines={history} app={app} />
         </section>
       )}`

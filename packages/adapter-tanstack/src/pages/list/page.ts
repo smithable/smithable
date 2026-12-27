@@ -4,11 +4,13 @@ import {
   type AuthIR,
   type CustomActionIR,
   cardCover,
+  cardText,
   formForVisitors,
   humanize,
   importOffer,
   kebab,
   type ModelIR,
+  modelCardText,
   orderOnly,
   type PageIR,
   pageIcon,
@@ -167,6 +169,11 @@ export function listParts(
   const presentation = within ? undefined : ux.pages[page.id];
   const columns = presentation?.columns?.map((name) => keyOf(model, name));
   const key = (name: string) => keyOf(model, name);
+  const phone = presentation?.phone;
+  const phoneProps = phone && {
+    ...(phone.fields && { fields: phone.fields.map(key) }),
+    ...(phone.mark && { mark: phone.mark }),
+  };
   const below = Object.entries(presentation?.below ?? {}).map(([c, f]) => [key(c), key(f)]);
   // The list's order until someone sorts it, and cards instead of a table on wide screens. A list
   // with a reading view shows its rows as they come: the order is the server's, for both.
@@ -185,6 +192,9 @@ export function listParts(
   // card's picture opens whole.
   const cover = cards ? cardCover(model, presentation) : undefined;
   const opens = cards && presentation?.open === "picture";
+  // The text under a card's title, where this page says another than the model's cards elsewhere.
+  const text = cardText(model, presentation).field;
+  const ownText = text === modelCardText(ir, ux, model) ? undefined : text ? text.name : false;
   // A mark before each title, and every row action in a menu (the ux file's table, look-gap §4).
   const mark = presentation?.mark;
   const menu = presentation?.rowActions === "menu";
@@ -610,7 +620,7 @@ ${
     : ""
 }      <ModelTable
         ui={${n.ui}}${totalled ? `\n        totals={totals && { count: totals.count, sums: Object.fromEntries(Object.entries(totals.sums).filter(([key]) => ${literal(own)}.includes(key))) }}` : ""}${within ? "" : `\n        page=${attr(page.id)}\n        ${scrolling ? "more={{ total, load: loadMore }}" : `paging={{ page: at, size, total, to: (next) => navigate({ to: ${JSON.stringify(page.route)}, search: (prev) => ({ ...prev, page: next > 1 ? next : undefined${read ? ", _read: undefined" : ""} }) }) }}`}`}${columns ? `\n        columns={${literal(columns)}}` : ""}${below.length ? `\n        below={${literal(Object.fromEntries(below))}}` : ""}
-        app={app}${
+        app={app}${phoneProps ? `\n        phone={${literal(phoneProps)}}` : ""}${
           within || capped || owned || page.export === false || cards
             ? ""
             : `
@@ -634,7 +644,7 @@ ${
           filtering && Object.keys(filtering.headers).length
             ? `\n        sorting={{ keys: ${literal(filtering.headers)}, value: ${period ? "sort ?? byPeriod" : "sort"}, onChange: (next) => navigate({ to: ${JSON.stringify(page.route)}, search: (prev) => ({ ...prev, sort: next, ${again} }), replace: true, resetScroll: false }) }}`
             : ""
-        }${cards ? '\n        view="cards"' : ""}${orderedBy ? `\n        orderedBy=${attr(orderedBy)}` : ""}${cover ? `\n        cover=${attr(key(cover.field.name))}` : ""}${opens ? '\n        opens="picture"' : ""}${mark ? `\n        mark=${attr(mark)}` : ""}${icon ? `\n        icon={${icon}}` : ""}${favorites ? "\n        saved={{ ids: saved, onToggle: toggleSaved }}" : ""}${threadField ? `\n        thread={{ label: ${JSON.stringify(t.field(model, threadField).label ?? humanize(threadField.name))}, counts: threads }}` : ""}${selecting ? "\n        selection={selectable ? { ids: selected, onChange: setSelected } : undefined}" : ""}${
+        }${cards ? '\n        view="cards"' : ""}${orderedBy ? `\n        orderedBy=${attr(orderedBy)}` : ""}${cover ? `\n        cover=${attr(key(cover.field.name))}` : ""}${ownText === undefined ? "" : `\n        text=${ownText === false ? "{false}" : attr(ownText)}`}${opens ? '\n        opens="picture"' : ""}${mark ? `\n        mark=${attr(mark)}` : ""}${icon ? `\n        icon={${icon}}` : ""}${favorites ? "\n        saved={{ ids: saved, onToggle: toggleSaved }}" : ""}${threadField ? `\n        thread={{ label: ${JSON.stringify(t.field(model, threadField).label ?? humanize(threadField.name))}, counts: threads }}` : ""}${selecting ? "\n        selection={selectable ? { ids: selected, onChange: setSelected } : undefined}" : ""}${
           offered.length
             ? `
         rowActions={(row) => (

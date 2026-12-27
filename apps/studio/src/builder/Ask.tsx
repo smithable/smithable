@@ -627,6 +627,7 @@ export function Ask({
           ? [
               `${usageReceipt(proposal.usage, "done")}.`,
               ...((proposal.kind === "change" && proposal.warnings) || []),
+              ...(result.recovered ? [result.recovered] : []),
             ].join(" ")
           : result.ok
             ? result.output

@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { checkSpecFiles, eligiblePictures, STARTER_TEXTS } from "@smithable/ai";
 import {
   THEME_PRESETS,
@@ -9,7 +11,12 @@ import {
   validateUx,
 } from "@smithable/core";
 import { expect, test } from "vitest";
-import type { VersionEntry } from "./picture-style.js";
+import {
+  type LibraryVersion,
+  planStyle,
+  rebuildRecords,
+  type VersionEntry,
+} from "./picture-style.js";
 import { creationStyle } from "./pictures.js";
 import { OFFERED_STARTERS, STARTER_ASSETS } from "./starters.gen.js";
 
@@ -125,3 +132,54 @@ test("Booking packages the illustrated gallery separately from record pictures",
     expect(samples).not.toContain(bytes);
   }
 });
+
+// Freeze the published entries for the refreshed starter assets and the ink-wash burger.
+const pictureMatches: {
+  version: string;
+  entries: Omit<VersionEntry, "url" | "alt" | "tags">[];
+  expected: Record<string, Record<string, string>>;
+} = JSON.parse(
+  readFileSync(new URL("./starter-picture-matches.test.json", import.meta.url), "utf8"),
+);
+const pictureLibrary: LibraryVersion = {
+  version: pictureMatches.version,
+  styles: [],
+  entries: pictureMatches.entries.map((entry) => ({ ...entry, url: "", alt: "", tags: [] })),
+};
+
+for (const [starter, expected] of Object.entries(pictureMatches.expected)) {
+  test(`${starter} reconstructs the restored starter picture records`, (context) => {
+    const dir = mkdtempSync(join(tmpdir(), "starter-picture-matches-"));
+    context.onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const assets = STARTER_ASSETS[starter];
+    if (!assets) throw Error(`Missing ${starter} starter assets`);
+    for (const [file, bytes] of Object.entries(assets)) {
+      if (!file.startsWith("public/images/")) continue;
+      const target = join(dir, file);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, Buffer.from(bytes, "base64"));
+    }
+    const records = rebuildRecords(dir, pictureLibrary, true);
+    for (const [file, id] of Object.entries(expected)) {
+      expect(records[file], `${starter}/${file}`).toMatchObject({
+        entry: id,
+        version: pictureLibrary.version,
+      });
+    }
+    if (starter === "kiosk") {
+      const file = "samples/food-burger.webp";
+      const recordPath = join(dir, "public/images/pictures.json");
+      writeFileSync(recordPath, JSON.stringify(records));
+      const plan = planStyle(dir, pictureLibrary, "ink-wash");
+      expect(plan.writes.find((write) => write.file === file)?.entry.id).toBe("food-burger-ink");
+
+      const edited = Buffer.from("A customer's replacement");
+      const editedPath = join(dir, "public/images", file);
+      writeFileSync(editedPath, edited);
+      const afterEdit = planStyle(dir, pictureLibrary, "ink-wash");
+      expect(afterEdit.kept).toContain(file);
+      expect(afterEdit.writes.find((write) => write.file === file)).toBeUndefined();
+      expect(readFileSync(editedPath)).toEqual(edited);
+    }
+  });
+}

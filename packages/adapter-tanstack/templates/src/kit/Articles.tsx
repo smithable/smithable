@@ -67,7 +67,7 @@ export function ArticleList({
                     {item.badge}
                   </Badge>
                 )}
-                <h2 className="text-lg font-semibold">
+                <h2 className="text-lg">
                   {/* The whole card opens the article; the link is the title. */}
                   <AppLink
                     data-part="record-link"
@@ -138,7 +138,7 @@ export function ArticleView({
         </AiMarked>
       )}
       <header className="space-y-2">
-        <h1 data-part="title" className="text-3xl leading-tight font-bold sm:text-4xl">
+        <h1 data-part="title" className="text-3xl leading-tight sm:text-4xl">
           {title}
         </h1>
         {(date || author) && (

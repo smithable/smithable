@@ -40,6 +40,8 @@ const menuSchema = (where: string): JsonSchema => ({
 
 // What each free-text look option names.
 const TEXT_LOOKS: Record<string, string> = {
+  figure:
+    "A ledger's unit after a number, such as min, or false to hide the figure. Money keeps its currency.",
   by: "The date field that places each record under its day in a week layout; unsaid, the model's first date field.",
   line: "A field shown under each record's title, a second line (text, a number, an address, a choice, or a date with its label), or two dates or date-times, a start and an end: [startsAt, endsAt]; unsaid, none.",
   highlight: "The name of the plan drawn forward.",
@@ -54,8 +56,13 @@ const look = Object.fromEntries(
       properties: Object.fromEntries(
         Object.entries(options ?? {}).map(([option, values]) => [
           option,
-          values === "text"
-            ? { type: "string", description: TEXT_LOOKS[option] ?? "A name the look refers to." }
+          values === "text" || values === "unit"
+            ? {
+                ...(values === "unit"
+                  ? { anyOf: [{ type: "string" }, { enum: [false] }] }
+                  : { type: "string" }),
+                description: TEXT_LOOKS[option] ?? "A name the look refers to.",
+              }
             : values === "fields"
               ? {
                   anyOf: [
@@ -225,6 +232,11 @@ export const UX_SCHEMA: JsonSchema = {
                 enum: ["table", "cards"],
                 description: "On a wide screen: a table, or cards (a phone shows cards anyway).",
               },
+              text: {
+                anyOf: [{ type: "string" }, { enum: [false] }],
+                description:
+                  "The long text each card says under its title, or false for no text. Unsaid, the model's first required long text. For a table too: a phone shows it as cards.",
+              },
               cover: text(
                 "The picture field on top of each card. Unsaid, the model's first picture field. Cards only.",
               ),
@@ -237,6 +249,20 @@ export const UX_SCHEMA: JsonSchema = {
                 enum: UX_CAPABILITIES.mark.values,
                 description:
                   "A round mark before each record's title: its initials on a colour of their own, or the model's first picture.",
+              },
+              phone: {
+                type: "object",
+                additionalProperties: false,
+                description: "Presentation overrides for a list's narrow cards.",
+                properties: {
+                  fields: strings(
+                    "The fields shown under the title, in order. An empty list shows the title alone.",
+                  ),
+                  mark: {
+                    enum: UX_CAPABILITIES.mark.values,
+                    description: "The record mark on narrow cards. Unsaid, use the list's mark.",
+                  },
+                },
               },
               read: {
                 description:
