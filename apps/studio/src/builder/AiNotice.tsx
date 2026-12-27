@@ -4,19 +4,32 @@ import { ChatNotice } from "../chat/Chat";
  * That Smith is AI, at the first interaction and on (legal-1.0 U6, the AI Act's Article 50):
  * answers may be wrong, and that what you ask with the app's files may be sent to an AI service;
  * which one and where under "Which AI?". With no model configured Smith answers by rule, and says
- * nothing leaves Studio.
+ * nothing leaves Studio. With an AI policy that cannot be read it says why, and that no model is
+ * asked until it can.
  */
 export function AiNotice({
   to,
+  unread,
   eu,
   privacy,
   onOpenChange,
 }: {
   to: string[];
+  unread?: string | undefined;
   eu: boolean;
   privacy?: string | undefined;
   onOpenChange?: ((open: boolean) => void) | undefined;
 }) {
+  if (unread)
+    return (
+      <p
+        data-part="ai-notice"
+        role="status"
+        className="rounded-md bg-subtle px-3 py-2 text-xs text-muted"
+      >
+        {unread} Until it can be read, Smith asks no AI model. The rest of Studio works.
+      </p>
+    );
   if (!to.length)
     return (
       <p data-part="ai-notice" className="rounded-md bg-subtle px-3 py-2 text-xs text-muted">
