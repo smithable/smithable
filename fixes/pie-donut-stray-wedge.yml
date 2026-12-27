@@ -1,0 +1,8 @@
+id: pie-donut-stray-wedge
+title: A pie or donut chart could show a stray wedge of another slice's colour.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/Chart.tsx]
+migration: none

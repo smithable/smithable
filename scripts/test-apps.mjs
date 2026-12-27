@@ -10273,7 +10273,9 @@ async function periodFlow(dir, base) {
   try {
     await signInAs(page, base, "admin");
     await open(page, `${base}/overview`);
-    const rows = page.locator("main tbody tr");
+    const rows = page
+      .getByRole("region", { name: "Latest invoices", exact: true })
+      .locator("tbody tr");
     await rows.first().waitFor({ timeout: 10000 * P });
     const all = await rows.count();
     if (all < 2) throw new Error(`the overview lists ${all} invoices, too few to tell`);

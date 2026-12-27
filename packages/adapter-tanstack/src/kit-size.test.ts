@@ -19,13 +19,13 @@ const LINES: Record<string, number> = {
   "Ask.tsx": 669,
   "Calculator.tsx": 96,
   "Calendar.tsx": 737,
-  "Chart.tsx": 459,
+  "Chart.tsx": 472, // Closed pie and donut sectors meet without overlapping strokes.
   "Chat.tsx": 352,
   "Combobox.tsx": 253,
   "ConfirmDialog.tsx": 61,
   "Consent.tsx": 70,
   "ContactOwner.tsx": 144,
-  "Dashboard.tsx": 251,
+  "Dashboard.tsx": 357, // Signed bars, the values table and the time chart's overflow cue.
   "Document.tsx": 224,
   "FakeCheckout.tsx": 57,
   "FieldInput.tsx": 345,

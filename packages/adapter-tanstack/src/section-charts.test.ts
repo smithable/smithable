@@ -107,6 +107,32 @@ test("a dashboard tile takes a view; one without draws bars as before", () => {
   expect(file("src/kit/Chart.tsx")).toBeDefined();
 });
 
+test("a dashboard and a section draw signed bars and shares with the same kit", () => {
+  const file = app(`  overview:
+    dashboard:
+      volume: { sum: Sample.volume, by: method }
+      shares: { sum: Sample.volume, by: method, view: pie }
+  report:
+    sections:
+      volume: { chart: { sum: Sample.volume, by: method } }
+      shares: { chart: { sum: Sample.volume, by: method, view: donut } }
+`);
+  const dashboard = file("src/routes/overview/index.tsx");
+  const section = file("src/routes/report/index.tsx");
+  expect(dashboard).toContain(
+    '<BarChart label="Volume" kind="decimal" app={app} bars={data.volume.buckets}',
+  );
+  expect(dashboard).toContain(
+    '<Chart view="pie" label="Shares" kind="decimal" app={app} buckets={data.shares.buckets}',
+  );
+  expect(section).toContain(
+    '<BarChart label="Volume" kind="decimal" app={app} bars={data.charts["volume"].buckets}',
+  );
+  expect(section).toContain(
+    '<Chart view="donut" label="Shares" kind="decimal" app={app} buckets={data.charts["shares"].buckets}',
+  );
+});
+
 test("a chart beside a kind's own page is refused", () => {
   const ir = validateSpec({
     path: "smithable.yml",
