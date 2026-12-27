@@ -64,19 +64,31 @@ async function oldApp({ failing = "none", said = "" } = {}): Promise<string> {
   return dir;
 }
 
-test("the printed way past a hand edit of a kit file works", async () => {
-  const dir = await oldApp();
-  put(dir, KIT, `// Mine.\n${text(dir, KIT)}`);
-  save(dir);
-  const io = captureIo();
-  expect(await upgrade(dir, io)).toBe(1);
-  const command = io.stderr.split("\n").find((line) => line.startsWith("  git rm "));
-  expect(command, io.stderr).toContain(`'${KIT}'`);
-  execFileSync("sh", ["-c", command as string], { cwd: dir, stdio: "pipe" });
-  const again = captureIo();
-  expect(await upgrade(dir, again), again.stderr).toBe(0);
-  expect(text(dir, KIT)).not.toContain("// Mine.");
-});
+test.each([
+  ["committed", true],
+  ["not yet committed", false],
+])(
+  "the printed way past a hand edit of a kit file works when it is %s",
+  async (_name, committed) => {
+    const dir = await oldApp();
+    put(dir, KIT, `// Mine.\n${text(dir, KIT)}`);
+    if (committed) save(dir);
+    // Something else on its way, which the advice must leave alone.
+    put(dir, "notes.txt", "staged by the person\n");
+    git(dir, ["add", "notes.txt"]);
+    const io = captureIo();
+    expect(await generate(dir, io, { tools: false, force: false, upgrade: true })).toBe(1);
+    const command = io.stderr.split("\n").find((line) => line.startsWith("  git add "));
+    expect(command, io.stderr).toContain(`':(literal)${KIT}'`);
+    execFileSync("sh", ["-c", command as string], { cwd: dir, stdio: "pipe" });
+    expect(git(dir, ["status", "--porcelain"]).out).toBe("A  notes.txt");
+    expect(git(dir, ["log", "-p", "--", KIT]).out).toContain("+// Mine.");
+    git(dir, ["commit", "-q", "-m", "notes"]);
+    const again = captureIo();
+    expect(await upgrade(dir, again), again.stderr).toBe(0);
+    expect(text(dir, KIT)).not.toContain("// Mine.");
+  },
+);
 
 test("an undone update says it comes back, and another undo does not", async () => {
   const dir = await oldApp();
