@@ -843,8 +843,9 @@ export function seedModule(
     const starts = new Set([...(inCalendar ? [inCalendar] : []), ...dates.map((d) => d.starts)]);
     // An end and the start it moves with, also where another section is led by that end.
     const startOf = new Map<FieldIR, FieldIR>();
-    for (const d of dates)
-      if (d.ends && d.ends !== inCalendar && !startOf.has(d.starts)) startOf.set(d.ends, d.starts);
+    for (const d of dates) if (d.ends && !startOf.has(d.starts)) startOf.set(d.ends, d.starts);
+    // What a calendar shows is in its weeks, this one first: its own date, or the start that moves it.
+    const thisWeek = inCalendar && (startOf.get(inCalendar) ?? inCalendar);
     const seeded = seedRows(model, options);
     // Where such a date may not be the same twice, the samples keep their distance: all of them
     // move by the same number of weeks, counted here from the first one's.
@@ -859,7 +860,7 @@ export function seedModule(
     );
     const rows = seeded.map((row, i) => {
       const weekOf = (field: FieldIR) =>
-        (apart ? week(row[field.name]) - first : i % 2) + (field === inCalendar ? 0 : 1);
+        (apart ? week(row[field.name]) - first : i % 2) + (field === thisWeek ? 0 : 1);
       // A place or a time that is a sample user's is taken only where that user is: elsewhere
       // it would be nobody's place in a real session, which only staff could free.
       const held = Boolean(
