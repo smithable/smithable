@@ -237,6 +237,15 @@ const coming = ({ sent }: FigureState, figure: Stored) => (sent ? sent.figure : 
 const written = (value: string): Stored =>
   value === "false" ? false : value === "default" || value === "inherit" ? undefined : value;
 
+/**
+ * The state beside the file as it now is. An empty "with a unit" ends once the file says
+ * something else, an undo's doing, unless a save of the control's own is on its way there.
+ */
+export function figureSeen(state: FigureState, figure: Stored): FigureState {
+  if (state.sent || !state.asked || state.asked.over === figure) return state;
+  return { draft: state.draft };
+}
+
 export function figureView(state: FigureState, figure: Stored) {
   if (!state.sent && state.draft !== undefined)
     return { choice: "unit" as const, unit: state.draft };
@@ -293,7 +302,9 @@ export function FigureChoice({
   const unitId = useId();
   const [state, setState] = useState<FigureState>({});
   const sends = useRef(0);
-  const { choice, unit } = figureView(state, figure);
+  const seen = figureSeen(state, figure);
+  if (seen !== state) setState(seen);
+  const { choice, unit } = figureView(seen, figure);
   // The box takes a unit on its way, or a refused one, as its saved text; neither is saved yet.
   usePendingEdit(figureUnsaved(state));
   const label = `Figure of ${section}`;
