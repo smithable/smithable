@@ -1,6 +1,7 @@
 import { type AnyRouter, createRouter, parseSearchWith } from "@tanstack/react-router";
 import { createIsomorphicFn } from "@tanstack/react-start";
 import { Loading } from "./kit/AppShell";
+import { announce } from "./kit/announce";
 import { asTyped } from "./kit/params";
 import { routeTree } from "./routeTree.gen";
 
@@ -13,11 +14,13 @@ const ssrOptions = createIsomorphicFn().server(() => ({
 }));
 
 /**
+ * Announces page changes or focuses the new heading when the old control disappears.
  * Moves the keyboard to the part a pressed link names, once its page shows. Only the visitor's own
  * press does: not a first load, Back or a page loading its data again, and not once they have gone
  * on to something else.
  */
-function followParts(router: AnyRouter) {
+function followNavigation(router: AnyRouter) {
+  let pathname = router.state.location.pathname;
   let pressed: HTMLAnchorElement | undefined;
   document.addEventListener(
     "click",
@@ -32,14 +35,29 @@ function followParts(router: AnyRouter) {
     const link = pressed;
     pressed = undefined;
     const held = document.activeElement;
-    if (!link || decodeURIComponent(link.hash) !== `#${toLocation.hash}`) return;
-    if (held !== link && held !== document.body) return;
-    const part = document.getElementById(toLocation.hash);
-    if (!part) return;
-    // A link pressed again leaves the address as it was, so it is scrolled to here.
-    part.scrollIntoView();
-    if (part.tabIndex < 0) part.tabIndex = -1;
-    part.focus({ preventScroll: true });
+    const changed = pathname !== toLocation.pathname;
+    pathname = toLocation.pathname;
+    if (link && decodeURIComponent(link.hash) === `#${toLocation.hash}`) {
+      if (held !== link && held !== document.body) return;
+      const part = document.getElementById(toLocation.hash);
+      if (part) {
+        // A link pressed again leaves the address as it was, so it is scrolled to here.
+        part.scrollIntoView();
+        if (part.tabIndex < 0) part.tabIndex = -1;
+        part.focus({ preventScroll: true });
+        return;
+      }
+    }
+    // A filter changes only the search. Leave its control and the reader alone.
+    if (!changed) return;
+    const heading = document.querySelector("h1");
+    if (heading && held === document.body) {
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+    } else {
+      // A menu link can keep focus. Say where it led without moving the keyboard.
+      announce(heading?.textContent || document.title);
+    }
   });
 }
 
@@ -59,7 +77,7 @@ export function getRouter() {
     ssr: ssrOptions(),
   });
   // A button or link to a part of a page puts the keyboard there too, so Tab goes on from it.
-  if (typeof document !== "undefined") followParts(router);
+  if (typeof document !== "undefined") followNavigation(router);
   return router;
 }
 
