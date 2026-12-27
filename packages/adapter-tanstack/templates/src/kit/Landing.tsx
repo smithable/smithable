@@ -2507,7 +2507,7 @@ function RecordCardsView({
             <li
               key={card.key}
               className={cn(
-                "relative grid grid-cols-[1fr_auto] items-baseline gap-x-6 border-b border-divider py-4",
+                "relative grid grid-cols-[1fr_auto] items-baseline gap-x-6 border-b border-divider py-4 last:border-border",
                 card.href && "hover:bg-hover",
               )}
             >
