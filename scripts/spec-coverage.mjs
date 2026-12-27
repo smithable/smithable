@@ -61,8 +61,6 @@ function inventory() {
 // A reviewed link from an entry to an observable check in scripts/test-apps.mjs.
 // The third column is the ID passed to specFailed in the running flow.
 const checks = [
-  ["ultra", "workshopAccessFlow", "card-adapter", ["smithable.context.yml.adapter"]],
-  ["ultra", "workshopAccessFlow", "card-database", ["smithable.context.yml.database"]],
   ["booking", "teachFlow", "subscriber-form", ["smithable.context.yml.plugins"]],
   [
     "status",

@@ -42,13 +42,13 @@ The `confirm-change` check covers both `assistant.may` and its `change` value by
 
 ## Context checks
 
-- Ultra’s app card names the adapter and database. These checks cover what the maker sees. They do not switch the runtime or database.
 - Booking loads a locally taught newsletter plugin. Its new subscriber form must show the email and list fields.
 - Status runs a production build for each counter. The browser intercepts external requests. The Plausible script request covers both `analytics` and `analytics.plausible`. Umami and Fathom must load their own scripts with the configured IDs. Google must wait for consent and stay silent after a refusal.
 - Ultra runs the generated checkout code with a local replacement for fetch. Fake checkout stays in the app. Stripe and Mollie must each call the expected endpoint and return the destination from its response. The Stripe request covers `payments`, `payments.provider` and the selected `stripe` value. No money changes hands.
 
 ### Outstanding context checks (T5947)
 
+- `adapter` and `database` appear on Ultra’s app card. Checking the labels cannot establish whether the configured adapter runs or the selected database stores the records.
 - `smithableContext` and `smithableContext=0.1` describe the file format. Loading the app does not test the parser’s version rules.
 - `conventions` guides code style and `guidance` supplies author instructions. Neither has a visible effect in these examples.
 - `packages` declares dependencies. No example check exercises custom code that needs a declared package.

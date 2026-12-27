@@ -12633,9 +12633,9 @@ async function workshopAccessFlow(base) {
     await signInAs(admin, base, "admin");
     await open(admin, `${base}/app-card`);
     const card = await admin.locator('[data-kit="app-card"]').innerText();
-    if (specFailed("card-adapter", !card.includes("Built with tanstack ")))
+    if (!card.includes("Built with tanstack "))
       throw new Error("the app card must name the configured adapter");
-    if (specFailed("card-database", !card.includes(" on sqlite (the context file).")))
+    if (!card.includes(" on sqlite (the context file)."))
       throw new Error("the app card must name the configured database");
     // This describes the declared policy. Model routing is a separate decision.
     if (!card.includes("only models on the maker's own machine"))
