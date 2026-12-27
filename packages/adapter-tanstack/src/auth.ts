@@ -394,6 +394,7 @@ export function userChoicesModule(): string {
 import { db } from "#/db";
 import { user } from "#/db/schema";
 import { lookedFor, namesHolding } from "#/kit/people-match";
+import { w } from "#/kit/words";
 import { BadInput } from "#/kit/refusal";
 
 /** Everyone who can be chosen in a User field, by name. */
@@ -411,7 +412,7 @@ export const personName = (id: string): string | undefined =>
 
 export function peopleNamed(words: string): { id: string; name: string }[] {
   const text = lookedFor(words);
-  if (!text) throw new BadInput("Give two letters or more of the name.");
+  if (!text) throw new BadInput(w.twoLetters);
   return namesHolding(
     db.select({ id: user.id, name: user.name }).from(user).orderBy(asc(user.name)).all(),
     text,

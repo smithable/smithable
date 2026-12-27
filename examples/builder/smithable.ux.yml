@@ -14,7 +14,9 @@ pages:
       services: { layout: ledger }     # the services as ruled rows, how each is priced beside it
       latest: { band: muted }
   projects:
-    table: { view: cards, sort: year }
+    table: { view: cards, sort: year, text: summary }
+  services:
+    table: { text: summary }
   enquiries:
     table:
       columns: [name, project, status, followUpOn]

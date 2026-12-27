@@ -43,8 +43,11 @@ export {
   type Control,
   cardCover,
   cardLine,
+  cardText,
+  cardTexts,
   controlUnfit,
   inlineFields,
+  modelCardText,
   notPickable,
   orderOnly,
   RECORD_LISTS,
@@ -232,6 +235,11 @@ export interface PageUx {
   /** The picture field on top of each card: unsaid, the model's first (cardCover). Cards only. */
   cover?: string;
   /**
+   * The long text each card says under its title, or false for none: unsaid, the model's first required one
+   * (cardText). A phone shows cards of a table too.
+   */
+  cardText?: string | false;
+  /**
    * `picture`: a card's picture opens whole, and steps through the pictures of the records shown;
    * the cards are two across and their pictures bigger. Cards only, on a model with a picture.
    */
@@ -241,6 +249,8 @@ export interface PageUx {
    * or the model's first picture. Unsaid, none.
    */
   mark?: "initials" | "picture";
+  /** Field order and record mark overrides for the narrow cards of a list. */
+  phone?: { fields?: string[]; mark?: "initials" | "picture" | "none" };
   /** Each row's actions as buttons (unsaid) or in a "…" menu at the row's end. */
   rowActions?: "menu";
   /** The form's fields in this order; fields not listed follow. */

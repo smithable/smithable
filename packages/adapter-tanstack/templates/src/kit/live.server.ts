@@ -40,9 +40,9 @@ interface Live {
   soon?: ReturnType<typeof setTimeout>;
   readers?: Readers;
 }
-const everyInstance = globalThis as { smithableLive?: Live };
-everyInstance.smithableLive ??= { streams: new Map(), pending: [] };
-const live = everyInstance.smithableLive;
+const everyInstance = globalThis as { appLive?: Live };
+everyInstance.appLive ??= { streams: new Map(), pending: [] };
+const live = everyInstance.appLive;
 
 // The outbox tells of each mail it queues; a record's mail is an event for its recipient.
 (globalThis as { appOnQueued?: unknown }).appOnQueued = (

@@ -165,7 +165,7 @@ export function Keys({
   return (
     <section data-kit="keys" className="mt-10 space-y-4">
       <div>
-        <h2 className="text-lg font-semibold">{w.keys}</h2>
+        <h2 className="text-lg">{w.keys}</h2>
         <p className="text-sm text-muted-foreground">{w.keysLead}</p>
         {/* The preview runs on this computer: nothing outside it can call the app yet. */}
         {import.meta.env.DEV && (
@@ -247,48 +247,50 @@ export function Keys({
         </Card>
       )}
       {keys.length > 0 && (
-        <ul className="divide-y divide-border rounded-lg border border-border bg-card">
-          {keys.map((k) => (
-            <li
-              key={k.id}
-              data-part="key-row"
-              className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm"
-            >
-              <span className="font-medium">{k.name}</span>
-              <span>{label(k.role)}</span>
-              <code className="text-muted-foreground">{k.prefix}…</code>
-              <span className="text-muted-foreground">{w.endsOn(day(k.expiresAt))}</span>
-              <span className="text-muted-foreground">{w.lastUsed(day(k.lastUsedAt))}</span>
-              {k.revokedAt ? (
-                <span className="ml-auto text-muted-foreground">
-                  {w.revokedOn(day(k.revokedAt))}
-                </span>
-              ) : (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="ml-auto h-7"
-                  onClick={async () => {
-                    if (!confirm(w.revokeKey(k.name))) return;
-                    setKept(undefined);
-                    try {
-                      await onRevoke(k.id);
-                    } catch (error) {
-                      setKept({ id: k.id, why: refusalText(error, w.somethingWentWrong) });
-                    }
-                  }}
-                >
-                  {w.revoke}
-                </Button>
-              )}
-              {kept?.id === k.id && !k.revokedAt && (
-                <span role="alert" className="w-full text-destructive">
-                  {kept.why}
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
+        <Card>
+          <ul className="divide-y divide-border">
+            {keys.map((k) => (
+              <li
+                key={k.id}
+                data-part="key-row"
+                className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm"
+              >
+                <span className="font-medium">{k.name}</span>
+                <span>{label(k.role)}</span>
+                <code className="text-muted-foreground">{k.prefix}…</code>
+                <span className="text-muted-foreground">{w.endsOn(day(k.expiresAt))}</span>
+                <span className="text-muted-foreground">{w.lastUsed(day(k.lastUsedAt))}</span>
+                {k.revokedAt ? (
+                  <span className="ml-auto text-muted-foreground">
+                    {w.revokedOn(day(k.revokedAt))}
+                  </span>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="ml-auto h-7"
+                    onClick={async () => {
+                      if (!confirm(w.revokeKey(k.name))) return;
+                      setKept(undefined);
+                      try {
+                        await onRevoke(k.id);
+                      } catch (error) {
+                        setKept({ id: k.id, why: refusalText(error, w.somethingWentWrong) });
+                      }
+                    }}
+                  >
+                    {w.revoke}
+                  </Button>
+                )}
+                {kept?.id === k.id && !k.revokedAt && (
+                  <span role="alert" className="w-full text-destructive">
+                    {kept.why}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Card>
       )}
       {!made && <UsingAKey use={use} />}
     </section>

@@ -61,3 +61,11 @@ test("more was entered while the question stood: it is asked again", async () =>
   expect(ask.mock.calls.map(([text]) => text)).toEqual([cutOff.question, again.question]);
   expect(asked[2]?.[1]).toEqual({ digest: "d2" });
 });
+
+test("a proposal's Apply asks too, and is sent again after a yes", async () => {
+  const asked = answers(refused, { ok: true, output: "" }, { ok: true, output: "Done." });
+  const stop = onCutOff(async () => true);
+  expect((await api.applyProposal("p1")).ok).toBe(true);
+  stop();
+  expect(asked.map(([path]) => path)).toEqual(["/api/ask/apply", "/api/recover", "/api/ask/apply"]);
+});

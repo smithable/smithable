@@ -65,6 +65,10 @@ const GONE: Record<string, OperationArgs[]> = {
     { page: "goneThing", columns: ["name"] },
     { page: "sessions", columns: ["goneThing"] },
   ],
+  setPhoneCards: [
+    { page: "goneThing", mark: "none" },
+    { page: "sessions", fields: ["goneThing"] },
+  ],
   setTotals: [
     { page: "goneThing", totals: ["name"] },
     { page: "kitOrders", totals: ["goneThing"] },
@@ -118,6 +122,10 @@ const GONE: Record<string, OperationArgs[]> = {
     { page: "sessions", view: "cards", cover: "goneThing" },
   ],
   setSort: [
+    { page: "goneThing", field: "title" },
+    { page: "sessions", field: "goneThing" },
+  ],
+  setCardText: [
     { page: "goneThing", field: "title" },
     { page: "sessions", field: "goneThing" },
   ],

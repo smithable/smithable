@@ -3,6 +3,7 @@ import { existsSync, lstatSync, rmSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import { SIGN_IN_ROWS } from "@smithable/adapter-tanstack";
 import {
+  humanize,
   keptAfterUndo,
   signInsGoneText,
   validateAuth,
@@ -64,6 +65,7 @@ import {
   carriesMigration,
   goesBetween,
   heldBeyond,
+  type StudioUndoLoss,
   saysStay,
   takenBack,
   undoMigration,
@@ -95,6 +97,12 @@ export interface UndoPreview extends SnapshotRows {
   warning: string;
 }
 
+export interface StudioUndoWords {
+  output?: string;
+  warning?: string;
+  preview?: string;
+}
+
 const ANOTHER_CAME = "Another change came between. Review the newest change before undoing it.\n";
 
 interface UndoFlags {
@@ -114,6 +122,7 @@ interface UndoFlags {
   /** Why the change that would be undone may not be, asked once the project is held. */
   refuses?: (dir: string, change: string) => string | undefined;
   outcome?: Outcome;
+  studio?: StudioUndoWords;
   cutOffApart?: boolean;
   /** Look Cancel after a standalone removal reverses owned fields without rewinding history. */
   lookRevision?: { expected: string; onResult: (revision: string) => void };
@@ -657,6 +666,7 @@ async function undoLocked(
     return 1;
   }
   let preview: UndoPreview | undefined;
+  let gap: StudioUndoLoss | undefined;
   // What does not come back, in words, where another migration stands after the change.
   let gone: string | undefined;
   try {
@@ -667,34 +677,45 @@ async function undoLocked(
     // only named beside records that are counted.
     gone =
       rows && target.snapshot && !target.runtime
-        ? goesBetween(dir, target.sha, target.snapshot)
+        ? goesBetween(
+            dir,
+            target.sha,
+            target.snapshot,
+            flags.studio ? (words) => (gap = words) : undefined,
+          )
         : undefined;
     if (rows && (rows.tables.length || rows.unknown.length || gone)) {
       const added = rows.tables.reduce((total, table) => total + table.added, 0);
       const changed = rows.tables.reduce((total, table) => total + table.changed, 0);
       const records = (n: number) => `${n} ${n === 1 ? "record" : "records"}`;
-      const per = (key: "added" | "changed") =>
+      const per = (key: "added" | "changed", label: (name: string) => string) =>
         rows.tables
           .filter((t) => t[key])
-          .map((t) => `${t.table}: ${t[key]}`)
+          .map((t) => `${label(t.table)}: ${t[key]}`)
           .join(", ");
       const confirmation = createHash("sha256")
         .update(JSON.stringify([target.sha, target.snapshot, rows, ...(gone ? [gone] : [])]))
         .digest("hex")
         .slice(0, 12);
-      const warning = [
-        added
-          ? `Undo also drops ${records(added)} added since the snapshot (${per("added")}).`
-          : "",
-        changed
-          ? `It puts back the earlier values of ${records(changed)} edited since (${per("changed")}).`
-          : "",
-        rows.reshaped.length ? `Edits since to ${rows.reshaped.join(", ")} are undone too.` : "",
-        rows.unknown.length ? `Could not count added records in ${rows.unknown.join(", ")}.` : "",
-        gone ?? "",
-      ]
-        .filter(Boolean)
-        .join(" ");
+      const warningFor = (label: (name: string) => string, loss = "") =>
+        [
+          added
+            ? `Undo also drops ${records(added)} added since the snapshot (${per("added", label)}).`
+            : "",
+          changed
+            ? `It puts back the earlier values of ${records(changed)} edited since (${per("changed", label)}).`
+            : "",
+          rows.reshaped.length
+            ? `Edits since to ${rows.reshaped.map(label).join(", ")} are undone too.`
+            : "",
+          rows.unknown.length
+            ? `Could not count added records in ${rows.unknown.map(label).join(", ")}.`
+            : "",
+          loss,
+        ]
+          .filter(Boolean)
+          .join(" ");
+      const warning = warningFor((name) => name, gone);
       preview = {
         ...rows,
         change: target.sha,
@@ -704,7 +725,13 @@ async function undoLocked(
         confirmation,
         warning,
       };
-      flags.onPreview?.(preview);
+      if (flags.studio) {
+        const label = gap?.label ?? ((name: string) => humanize(name).toLowerCase() || "records");
+        flags.studio.preview = warningFor(label, gap?.warning);
+      }
+      flags.onPreview?.(
+        flags.studio?.preview ? { ...preview, warning: flags.studio.preview } : preview,
+      );
     }
   } catch (error) {
     // Only SQLite's fixed result text or a system error code: a message can name paths or values,
@@ -735,7 +762,10 @@ async function undoLocked(
       : flags.yes === true && !flags.requirePreview && !flags.mcp;
   if (preview && !agreed) {
     if (flags.outcome)
-      Object.assign(flags.outcome, { needsConfirm: true, summary: preview.warning });
+      Object.assign(flags.outcome, {
+        needsConfirm: true,
+        summary: flags.studio?.preview ?? preview.warning,
+      });
     io.err(
       flags.mcp
         ? agentQuestion(
@@ -755,12 +785,23 @@ async function undoLocked(
   if (target.runtime && (packages || touched.includes("pnpm-workspace.yaml"))) {
     if (!undoRuntimePackages(dir, io, target)) return 1;
   } else {
-    const reverted = await revertNewest(dir, io, target, touched.filter(Boolean), forward);
+    const reverted = await revertNewest(
+      dir,
+      io,
+      target,
+      touched.filter(Boolean),
+      forward,
+      flags.studio,
+    );
     if (!reverted) return 1;
     ended = reverted.signInsGone;
     // A change that swapped packages (e.g. a theme's font) removed some from node_modules.
-    if (!forward && packages && installing(dir, () => exec("pnpm", ["install", "--silent"], dir)))
+    if (!forward && packages && installing(dir, () => exec("pnpm", ["install", "--silent"], dir))) {
       io.err("Reinstalling the packages failed: run pnpm install.\n");
+      if (flags.studio)
+        flags.studio.warning =
+          "Some parts the app needs could not be set up. Reopen the preview. If the problem continues, report it.";
+    }
   }
   const restored = target.snapshot !== undefined && hasSnapshot(dir, target.snapshot);
   if (restored) flags.onRestored?.();
@@ -803,6 +844,7 @@ async function revertNewest(
   target: Change,
   touched: string[],
   forward: boolean,
+  studio?: StudioUndoWords,
 ): Promise<{ signInsGone: number } | undefined> {
   const id = randomUUID();
   const database = existsSync(databasePath(dir));
@@ -812,18 +854,25 @@ async function revertNewest(
   let ended = true;
   // Before the undo's first write there, the database is as people left it and stays.
   let written = false;
-  const fail = (why: string) => {
+  const partial =
+    "Undo stopped. Some changes may remain. Report the problem before trying Undo again.";
+  const unchanged =
+    "The change is still in place. Try Undo again. If the problem continues, report it.";
+  const fail = (why: string, sayInStudio = false) => {
     git(dir, ["revert", "--quit"]);
     const back = discardChanges(dir);
+    let restored = !(written && database && (forward || copy));
     try {
-      if (snapshot && written) restoreDatabase(dir, id);
+      if (snapshot && written) restored = restoreDatabase(dir, id);
     } catch (error) {
       ended = false;
+      if (studio && sayInStudio) studio.output = partial;
       io.err(
         `${why} The development database could not be put back (${error instanceof Error ? error.message : String(error)}). The next change tries again.\n`,
       );
       return undefined;
     }
+    if (studio && (!back || sayInStudio)) studio.output = back && restored ? unchanged : partial;
     io.err(
       `${why} ${back ? "Nothing was undone." : "Its files could not all be put back: look at git status, then commit or discard them."}\n`,
     );
@@ -839,8 +888,13 @@ async function revertNewest(
     const revert = git(dir, ["revert", "--no-commit", target.sha]);
     const failed = !revert.ok && !clashes(dir);
     if (forward) git(dir, ["checkout", "HEAD", "--", "drizzle"]);
-    if (failed || clashes(dir))
-      return fail(`Cannot undo "${target.subject}": ${notReverted(dir, revert.out)}`);
+    if (failed || clashes(dir)) {
+      const why = notReverted(dir, revert.out);
+      return fail(
+        `Cannot undo "${target.subject}": ${why}`,
+        why.startsWith("Git could not revert it ("),
+      );
+    }
     if ((forward || !copy) && git(dir, ["diff", "--quiet", "HEAD"]).ok)
       return fail(`Cannot undo "${target.subject}": nothing of it is left to take back.`);
     git(dir, ["revert", "--quit"]);
@@ -851,7 +905,7 @@ async function revertNewest(
       const name = `undo_${target.sha.slice(0, 7)}`;
       const plan = { ...undoMigration(dir, target.sha, name, database), trial: true };
       if ((await runTools(dir, io, plan, [...touched, "src/db/schema.ts"])) !== 0)
-        return fail("The migration that takes the change back failed.");
+        return fail("The migration that takes the change back failed.", true);
       if (copy && database && !(restoreDatabase(dir, copy, today) && (await applyPending(dir, io))))
         return fail("The development database could not be put back.");
       git(dir, ["add", "-A"]);
@@ -864,7 +918,7 @@ async function revertNewest(
       "-m",
       `Revert "smithable: ${target.subject}"\n\nThis reverts commit ${target.sha}.\n`,
     ]);
-    if (!commit.ok) return fail(`Could not commit the undo: ${commit.out}`);
+    if (!commit.ok) return fail(`Could not commit the undo: ${commit.out}`, true);
     return { signInsGone: gone };
   } catch (error) {
     return fail(`The undo stopped (${error instanceof Error ? error.message : String(error)}).`);
