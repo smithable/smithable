@@ -48,6 +48,23 @@ describe("a standard action's rows (A 203)", () => {
       owner: "ME()",
     });
   });
+  it("writes a value with a bracket as a text, and reads it back as the value it is", () => {
+    const written = { note: '"Call back (mobile)"' };
+    expect(valuesOf([{ field: "note", how: "value", value: "Call back (mobile)" }])).toEqual(
+      written,
+    );
+    const rows = setRowsFromArgs(written);
+    expect(rows).toEqual([{ field: "note", how: "value", value: "Call back (mobile)" }]);
+    expect(valuesOf(rows)).toEqual(written);
+    const kept = { kind: "text", value: "Call back (mobile)" } as never;
+    expect(setRowsOf([{ field: "note", formula: kept, text: written.note }])).toEqual(rows);
+    // A formula stays one, also with texts in it, and quotes typed by hand are not doubled.
+    for (const text of ["TODAY()", 'IF(paid, "yes", "no")', '"a" & (b) & "c"'])
+      expect(setRowsFromArgs({ note: text })).toEqual([
+        { field: "note", how: "formula", value: text },
+      ]);
+    expect(valuesOf([{ field: "note", how: "value", value: written.note }])).toEqual(written);
+  });
   it("offers ME() only for a reference to User, and only asking for another reference", () => {
     const ref = (model: string) =>
       ({ name: "r", type: { kind: "relation", model, many: false } }) as never;
