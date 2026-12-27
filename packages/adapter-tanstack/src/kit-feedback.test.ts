@@ -411,9 +411,9 @@ test("sign-in announces the existing server message once when submission fails",
 
 test("the gallery hover follows the motion preference and the down cue stays still", () => {
   const landing = TEMPLATES["src/kit/Landing.tsx"];
-  expect(landing).toContain("motion-safe:hover:scale-105");
+  expect(landing).toContain("motion-safe:hover:scale-(--picture-grow)");
   expect(landing).not.toContain(
-    '"aspect-[3/2] w-full object-cover transition-transform hover:scale-105',
+    '"aspect-[3/2] w-full object-cover transition-transform hover:scale-',
   );
   expect(landing).not.toContain("animate-bounce");
 });
@@ -545,6 +545,42 @@ test("an import file mended and saved under its name is read when it is chosen a
   });
 });
 
+test("an import cut off on the way: the panel says how far it came, and takes it back (T5592)", async () => {
+  const path: string = "../templates/src/kit/ImportDialog.tsx";
+  const { ImportDialog } = (await import(path)) as { ImportDialog: Component };
+  const preview = { columns: [], ignored: [], refusals: [], mapping: ["name"], count: 5 };
+  const stopped = { row: 3, of: 5, count: 3, going: false, undo: 7 };
+  let cut = false;
+  const run = vi.fn(async ({ dryRun }: { dryRun: boolean }) => {
+    if (dryRun) return { ...preview, digest: "d", ...(cut ? { stopped } : {}) };
+    cut = true;
+    throw new TypeError("Failed to fetch");
+  });
+  const undo = vi.fn(async () => ({ undone: 3, changed: 0, kept: [] }));
+  const draw = () => render(ImportDialog, { ui: { pluralLabel: "People", fields: [] }, run, undo });
+  const button = (text: string) =>
+    childrenMatching(draw(), (e) => e.props.children === text && !!e.props.onClick)[0];
+  const press = (text: string) => (button(text)?.props.onClick as (() => void) | undefined)?.();
+  const said = () => childrenMatching(draw(), (e) => e.props["data-kit"] === "import-stopped");
+
+  const people = { name: "people.csv", text: async () => "Name\nAda\n" };
+  filePicker(draw)(people);
+  await vi.waitFor(() => expect(button("Import 5 records")).toBeDefined());
+  expect(said()).toHaveLength(0);
+  expect(button("Undo the import")).toBeUndefined();
+
+  press("Import 5 records");
+  await vi.waitFor(() => expect(said()).toHaveLength(1));
+  expect(said()[0]?.props.children).toContain(
+    "stopped after 3 of its 5 rows, with 3 records added",
+  );
+  press("Undo the import");
+  await vi.waitFor(() => expect(said()).toHaveLength(0));
+  expect(undo).toHaveBeenCalledWith(7);
+  expect(button("Undo the import")).toBeUndefined();
+  expect(button("Import 5 records")).toBeDefined();
+});
+
 test("a picture that failed or was removed can be chosen again (T5167)", async () => {
   const path: string = "../templates/src/kit/PictureInput.tsx";
   const { PictureInput } = (await import(path)) as { PictureInput: Component };
@@ -558,7 +594,7 @@ test("a picture that failed or was removed can be chosen again (T5167)", async (
   vi.stubGlobal("document", {
     createElement: () => ({
       getContext: () => null,
-      toBlob: (done: (blob: Blob) => void) => done(new Blob()),
+      toBlob: (done: (blob: Blob) => void) => done(new Blob([], { type: "image/webp" })),
     }),
   });
   let value = "";
@@ -574,12 +610,30 @@ test("a picture that failed or was removed can be chosen again (T5167)", async (
       },
     });
   const choose = filePicker(draw);
+  // The page shows the picture it made from a data: address, which the app's policy lets in.
+  vi.stubGlobal(
+    "FileReader",
+    class {
+      result = "";
+      onload = () => {};
+      readAsDataURL(blob: Blob) {
+        this.result = `data:${blob.type};base64,AA==`;
+        this.onload();
+      }
+    },
+  );
+  const shown = () => childrenMatching(draw(), (e) => e.type === "img").map((img) => img.props.src);
   const picture = { name: "cat.jpg" };
 
   choose(picture);
   await vi.waitFor(() => expect(byRole(draw(), "alert")).toHaveLength(1));
+  // The refusal names the file, and no picture is drawn for it.
+  expect(said(draw())).toEqual(["cat.jpg: Try again."]);
+  expect(shown()).toEqual([]);
   choose(picture);
+  // The value kept is the stored file's; the address it is shown from is not in it.
   await vi.waitFor(() => expect(value).toBe(JSON.stringify({ ...stored, alt: "" })));
+  await vi.waitFor(() => expect(shown()).toEqual(["data:image/webp;base64,AA=="]));
   expect(byRole(draw(), "alert")).toHaveLength(0);
 
   // Remove, then the same one again.

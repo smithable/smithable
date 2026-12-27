@@ -197,6 +197,21 @@ test("a standard action asks for app-filled values with the same field validator
   );
 });
 
+test("an action that says who runs it is a person's: its rule says so, however it names them", () => {
+  const rule = (action: string) =>
+    /export const act_access: Rule = (.*);/.exec(
+      generate("act", action, emptyContent(), "assignee: User")("src/generated/actions/act.ts"),
+    )?.[1];
+  for (const action of [
+    "{ on: Task, when: { assignee: ME() }, set: { title: Mine } }",
+    "{ on: Task, when: { assignee: not ME() }, set: { title: Theirs } }",
+    "{ on: Task, set: { assignee: ME() } }",
+    "{ on: Task, copy: { assignee: ME() } }",
+  ])
+    expect(rule(action), action).toContain("person: true");
+  expect(rule("{ on: Task, when: { assignee: any }, set: { assignee: } }")).not.toContain("person");
+});
+
 test("an action's condition on a reference reads the stored key and the viewer: not ME() is anyone's but theirs, or nobody's", () => {
   const take = generate(
     "assignToMe",
@@ -588,6 +603,31 @@ test("a role that may not change everyone's records gets no names for a User fie
   );
   expect(test).toContain("expect(taskData.people(null)).toBeNull();");
   expect(file("src/generated/users.ts")).toBe("");
+});
+
+// T5675: the save goes by that rule too; the test app custom-code runs it (whose.test.ts).
+test("a person is saved by the rule that says who is given the people", () => {
+  const app = (fields: string, action = "{ on: Task, set: { assignee: } }") =>
+    generate(
+      "assign",
+      action,
+      undefined,
+      fields,
+      `roles:\n  staff: { pages: all, create: all, write: all, actions: all }\n  customer: { pages: all, create: [Task], actions: [assign] }\ndefaultRole: customer\n`,
+    );
+  const file = app("assignee: User\n      by: { type: User, default: ME() }");
+  const data = file("src/generated/task.server.ts");
+  expect(data).toContain("personKept(values, PEOPLE, before, { byId: personOf(viewer) });");
+  // A new record's before it is made, a form's change against the record as it is then.
+  expect(data).toContain("if (viewer) taskData.checkPeople(viewer, values);");
+  expect(data).toContain('if (what === "changed") taskData.checkPeople(viewer, given, before);');
+  const asked = 'taskData.checkPeople(viewer, { assigneeId: asked["assigneeId"] }, row);';
+  expect(file("src/generated/actions/assign.server.ts").split(asked)).toHaveLength(3);
+  // The app's own choice asks nothing, and a model that names nobody has no check.
+  const own = app("assignee: User", "{ on: Task, set: { assignee: ME() } }");
+  expect(own("src/generated/actions/assign.server.ts")).not.toContain("checkPeople");
+  const none = app("size: int", "{ on: Task, set: { size: 1 } }");
+  expect(none("src/generated/task.server.ts")).not.toContain("checkPeople");
 });
 
 // A form's own model may give both a reference's choices and the people: one import holds both.

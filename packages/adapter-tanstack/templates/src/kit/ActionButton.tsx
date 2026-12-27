@@ -39,11 +39,14 @@ export function ActionButton({
   /**
    * Asks before it runs: the content file's text, its {placeholders} filled with what `load`
    * gives (the record as it is now, its values written out), else the label and the title. A
-   * message that would reach nobody is said instead, and the action is not offered.
+   * message to an address the record lacks is said instead, and the action is not offered; that
+   * it names no person to tell is said after the question.
    */
   confirm?: {
     text?: string;
-    load?: () => Promise<{ values: Record<string, string> } | { noRecipient: true }>;
+    load?: () => Promise<
+      { values: Record<string, string>; toldNobody?: boolean } | { noRecipient: true }
+    >;
   };
 }) {
   // The app's texts in the language now (languages.md §4).
@@ -65,9 +68,11 @@ export function ActionButton({
         "noRecipient" in got
           ? { text: w.asksFirst.noRecipient, offered: false }
           : {
-              text: confirm?.text
-                ? fill(tx(confirm.text), got.values)
-                : w.asksFirst.question(label, got.values.title),
+              text: `${
+                confirm?.text
+                  ? fill(tx(confirm.text), got.values)
+                  : w.asksFirst.question(label, got.values.title)
+              }${"toldNobody" in got && got.toldNobody ? ` ${w.asksFirst.toldNobody}` : ""}`,
               offered: true,
             },
       );
@@ -145,10 +150,10 @@ export function ActionButton({
         <dialog
           ref={asking}
           aria-label={label}
-          className="m-auto w-full max-w-md bg-transparent p-0 backdrop:bg-black/50"
+          className="m-auto w-full max-w-md whitespace-normal bg-transparent p-0 backdrop:bg-black/50"
         >
           <Card className="space-y-4 rounded-xl p-card text-left">
-            <h2 className="text-lg font-semibold">{label}</h2>
+            <h2 className="text-lg">{label}</h2>
             <p className="text-sm">{question?.text}</p>
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" onClick={() => asking.current?.close()}>
@@ -173,11 +178,11 @@ export function ActionButton({
         <dialog
           ref={dialog}
           aria-label={label}
-          className="m-auto w-full max-w-lg bg-transparent p-0 backdrop:bg-black/50"
+          className="m-auto w-full max-w-lg whitespace-normal bg-transparent p-0 backdrop:bg-black/50"
         >
           <Card className="space-y-4 rounded-xl p-card text-left">
             <div className="space-y-1">
-              <h2 className="text-lg font-semibold">{label}</h2>
+              <h2 className="text-lg">{label}</h2>
               {help && <p className="text-sm text-muted-foreground">{help}</p>}
             </div>
             <ModelForm

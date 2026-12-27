@@ -33,6 +33,10 @@ export interface Pending {
   redo?: string;
 }
 
+/** A message with the word that an earlier change was interrupted and went back, when it did. */
+export const withRecovery = <M extends { text: string }>(message: M, recovered?: string): M =>
+  recovered ? { ...message, text: `${message.text}\n${recovered}` } : message;
+
 /** What goes ahead, on the button that answers a pending change. */
 export const anyway = (pending: Pending) =>
   pending.undo || pending.undoConfirmation
@@ -102,6 +106,17 @@ export function useChanges({
   // "Last change" covers the refusal.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
+  // Said once, with the next message: a question can come between the recovery and the change.
+  const recovered = useRef<string>(undefined);
+  const hear = <R extends { recovered?: string }>(result: R): R => {
+    recovered.current = result.recovered ?? recovered.current;
+    return result;
+  };
+  const say = (message: NonNullable<Parameters<typeof setMessage>[0]>) => {
+    setMessage(withRecovery(message, recovered.current));
+    recovered.current = undefined;
+  };
+
   /** A change in the words the Changes window uses: the operation's where it has them, else its own. */
   const said = (entry: TraceEntry) =>
     (entry.operation && spec.ir
@@ -125,7 +140,7 @@ export function useChanges({
       setVersionApply(undefined);
       if (old?.commit === commit) await backToCurrent(true);
       const last = newest(await catchUp());
-      setMessage({
+      say({
         ok: true,
         text: "Applied the version.",
         change: last?.operation?.op === "restoreVersion" ? last.id : undefined,
@@ -154,7 +169,7 @@ export function useChanges({
       setMessage(undefined);
       // Busy until the project is read again: an undo in between would work from the old one.
       try {
-        const result = await api.operation(name, args, confirm ?? false, file, envelope);
+        const result = hear(await api.operation(name, args, confirm ?? false, file, envelope));
         if (result.confirmation) {
           setPending({
             name,
@@ -179,13 +194,13 @@ export function useChanges({
               .filter((l) => l.trim())
               .at(-1) ??
             "Done.")
-          : plainRefusal(result.output, name === "renameAction" || name === "renameQuery");
+          : plainRefusal(result, name === "renameAction" || name === "renameQuery");
         // Said in the words the Changes window uses.
         const plain =
           result.ok && !result.unchanged && spec.ir
             ? describeChange(name, args, spec.ir, spec.content)
             : undefined;
-        setMessage({
+        say({
           ok: result.ok,
           ...stoppedNotice(result, plain ?? summary),
           change: result.ok && !result.unchanged ? result.change : undefined,
@@ -195,7 +210,7 @@ export function useChanges({
       } catch (error) {
         // A question that was answered goes too: it would hide that its change failed.
         setPending(undefined);
-        setMessage({ ok: false, text: (error as Error).message, failure: true });
+        say({ ok: false, text: (error as Error).message, failure: true });
         return false;
       } finally {
         setBusy(false);
@@ -215,7 +230,10 @@ export function useChanges({
       undoPreview: undefined,
       summary: undefined,
       signInsGone: undefined,
+      undoWarning: undefined,
+      recovered: undefined,
     }));
+    hear(result);
     if (result.needsConfirm && result.undoPreview) {
       setPending({
         name: "undo",
@@ -231,13 +249,16 @@ export function useChanges({
     // Also after a refusal: another change may be the newest by now.
     await catchUp();
     setBusy(false);
-    setMessage({
+    const text = !result.ok
+      ? plainRefusal(result)
+      : entry
+        ? `Undid: ${said(entry)}${result.signInsGone ? "." : ""}${signInsGoneText(result.signInsGone)}`
+        : `${result.summary ?? "Undid the change."}${signInsGoneText(result.signInsGone)}`;
+    say({
       ok: result.ok,
-      text: !result.ok
-        ? plainRefusal(result.output)
-        : entry
-          ? `Undid: ${said(entry)}${result.signInsGone ? "." : ""}${signInsGoneText(result.signInsGone)}`
-          : `${result.summary ?? "Undid the change."}${signInsGoneText(result.signInsGone)}`,
+      text: result.undoWarning
+        ? `${text}${text.endsWith(".") ? "" : "."} ${result.undoWarning}`
+        : text,
     });
   });
 
@@ -250,6 +271,7 @@ export function useChanges({
       setBusy(true);
       setMessage(undefined);
       const undid: string[] = [];
+      const warnings = new Set<string>();
       let refused = "";
       let ok = true;
       let gone = 0;
@@ -265,12 +287,21 @@ export function useChanges({
             undoPreview: undefined,
             summary: undefined,
             signInsGone: undefined,
+            undoWarning: undefined,
+            recovered: undefined,
           }));
+        hear(result);
         if (result.needsConfirm) {
           setPending({
             name: "undo",
             args: {},
-            impact: `${undid.length ? `Undid: ${undid.join("; ")}. ` : ""}${result.undoPreview?.warning ?? result.summary ?? ""}`,
+            impact: [
+              undid.length ? `Undid: ${undid.join("; ")}.` : "",
+              ...warnings,
+              result.undoPreview?.warning ?? result.summary ?? "",
+            ]
+              .filter(Boolean)
+              .join(" "),
             undo: ids.slice(at),
             undoConfirmation: result.undoPreview?.confirmation,
           });
@@ -278,26 +309,30 @@ export function useChanges({
           break;
         }
         if (!result.ok) {
-          refused = plainRefusal(result.output);
+          refused = plainRefusal(result);
           ok = false;
           setPending(undefined);
           break;
         }
         undid.push(entry ? said(entry) : "the change");
+        if (result.undoWarning) warnings.add(result.undoWarning);
         gone += result.signInsGone ?? 0;
       }
       if (ok) setPending(undefined);
       await catchUp();
       setBusy(false);
       const done = undid.length
-        ? `Undid: ${undid.join("; ")}${gone ? "." : ""}${signInsGoneText(gone)}`
+        ? `Undid: ${undid.join("; ")}${gone || warnings.size ? "." : ""}${signInsGoneText(gone)}`
         : "";
+      const completed = [done, ...warnings].filter(Boolean).join(" ");
       if (refused)
-        setMessage({
+        say({
           ok,
-          text: done ? `${done}${gone ? "" : "."} Not undone: ${refused}` : refused,
+          text: completed
+            ? `${completed}${gone || warnings.size ? "" : "."} Not undone: ${refused}`
+            : refused,
         });
-      else if (ok && done) setMessage({ ok, text: done });
+      else if (ok && completed) say({ ok, text: completed });
     },
   );
 
@@ -306,6 +341,7 @@ export function useChanges({
     const result: Awaited<ReturnType<typeof api.redo>> = await api
       .redo(confirmation)
       .catch((e: Error) => ({ ok: false, output: e.message }));
+    hear(result);
     if (result.ok) await catchUp();
     setBusy(false);
     if (result.confirmation) {
@@ -314,11 +350,11 @@ export function useChanges({
       return;
     }
     setPending(undefined);
-    setMessage({
+    say({
       ok: result.ok,
       text: result.ok
         ? `Redid: ${result.summary ?? result.output.split("\n")[0] ?? ""}`
-        : plainRefusal(result.output),
+        : plainRefusal(result),
     });
   });
 

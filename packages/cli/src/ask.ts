@@ -32,6 +32,7 @@ import { logTokens } from "./context.js";
 import type { Io } from "./io.js";
 import { localLocation, localPlace, locationNeeded, modelLocation } from "./model-location.js";
 import { type OpFlags, requiredButEmpty, runOperation } from "./op.js";
+import { cutOffQuestion } from "./op-recovery.js";
 import { loadPlugins } from "./plugins.js";
 import { projectRevision } from "./project-revision.js";
 import { projectIndex } from "./rules.js";
@@ -464,7 +465,7 @@ export async function applyProposal(
   {
     onApplied,
     ...status
-  }: Pick<OpFlags, "outcome" | "runtimeChecking" | "runtimeProgress"> & {
+  }: Pick<OpFlags, "outcome" | "cutOffApart" | "runtimeChecking" | "runtimeProgress"> & {
     /** Told the revision it left, read before anything else could change the app. */
     onApplied?: (revision: string) => void;
   } = {},
@@ -569,6 +570,17 @@ export function planLines(plan: Extract<Proposal, { kind: "plan" }>, build?: Bui
   ].join("\n");
 }
 
+/**
+ * The yes to a change is none to what an interrupted one takes with it: that is asked by itself.
+ * True to go on, otherwise the exit code (confirm).
+ */
+export async function confirmGoingBack(dir: string, io: Io, yes: boolean): Promise<true | number> {
+  const asked = cutOffQuestion(dir);
+  if (!asked) return true;
+  io.out(`${asked.question}\n`);
+  return confirm(io, "Go back and continue?", yes);
+}
+
 /** Shows a change with what to know of it, and applies it on its yes. */
 async function applyShown(
   dir: string,
@@ -586,7 +598,8 @@ async function applyShown(
   if (proposal.note) io.out(`${proposal.note}\n`);
   // What it would leave wrong for visitors, before the yes (T4654).
   for (const says of proposal.warnings ?? []) io.out(`${says}\n`);
-  const confirmed = await confirm(io, "Apply it?", yes);
+  const agreed = await confirm(io, "Apply it?", yes);
+  const confirmed = agreed === true ? await confirmGoingBack(dir, io, yes) : agreed;
   if (confirmed !== true) {
     proposalOutcome(dir, id, "declined");
     return confirmed;

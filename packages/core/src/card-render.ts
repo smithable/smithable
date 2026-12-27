@@ -340,8 +340,8 @@ const sentFields = (fields: CardFacts["outside"]["mail"][number]["fields"]) =>
     ? ""
     : fields === "none"
       ? " The text alone goes."
-      : fields === "all"
-        ? " The fields its record page shows go."
+      : fields === "action"
+        ? " What the action was given and what it returned go."
         : ` Fields that go: ${list(fields)}.`;
 
 /** Plain text for Markdown: its marks escaped, so a quoted text cannot make a link or a heading. */

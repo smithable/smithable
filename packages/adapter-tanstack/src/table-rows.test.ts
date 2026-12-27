@@ -250,3 +250,84 @@ test("the number that only sets the list's order stays off the card", async () =
       .map(text),
   ).toEqual(["Size", "Size"]);
 });
+
+test("phone cards can reorder contact details and leave the badge and mark on the wide table", async () => {
+  const email = "contact@long-company.example.test";
+  const phone = "+358 123 456 789 012";
+  const { cards, lines } = await table({
+    ui: {
+      ...ui,
+      fields: [
+        ...ui.fields.filter((f) => f.name !== "phone"),
+        field("phone", "phone"),
+        field("email", "email"),
+        field("segment", "choice"),
+      ],
+    },
+    rows: [{ id: 1, name: "Ada", segment: "Retail", phone, email }],
+    columns: ["name", "segment", "email"],
+    below: { email: "phone" },
+    mark: "initials",
+    phone: { fields: ["phone", "email"], mark: "none" },
+  });
+  const [detail] = part(cards, "phone-fields");
+  expect(
+    detail &&
+      all([detail])
+        .filter((e) => e.type === "dd")
+        .map(text),
+  ).toEqual([phone, email]);
+  expect(part(cards, "mark")).toHaveLength(0);
+  expect(cards.map(text)).toEqual([`Adaphone${phone}email${email}`]);
+  expect(part(lines, "mark")).toHaveLength(1);
+  expect(lines.map(text)).toEqual([`AdaRetail${email}${phone}`]);
+});
+
+test("automatic cards place stacked contact details beside neither the badge nor the initials", async () => {
+  const email = "contact@long-company.example.test";
+  const phone = "+358 123 456 789 012";
+  const { cards } = await table({
+    ui: {
+      ...ui,
+      fields: [
+        field("name", "string"),
+        field("phone", "phone"),
+        field("email", "email"),
+        field("segment", "choice"),
+      ],
+    },
+    rows: [{ id: 1, name: "Ada", segment: "Retail", phone, email }],
+    columns: ["name", "segment", "email"],
+    below: { email: "phone" },
+    mark: "initials",
+    onOpen: () => {},
+  });
+  const [contact] = part(cards, "card-contact");
+  expect(contact && text(contact)).toBe(`${email}${phone}`);
+  expect(part(cards, "mark")).toHaveLength(1);
+  expect(cards.map(text)).toEqual([`AdaRetail${email}${phone}`]);
+});
+
+test("card text and phone fields are independent in a cards view", async () => {
+  const props = {
+    ui: {
+      ...ui,
+      descriptionField: "summary",
+      fields: [...ui.fields, field("summary", "text"), field("notes", "text")],
+    },
+    view: "cards",
+    rows: [{ id: 1, name: "Ada", summary: "Summary", notes: "Notes", phone: "123" }],
+    phone: { fields: ["phone"] },
+    text: "notes",
+  };
+  const { cards } = await table(props);
+  const [description] = part(cards, "description");
+  expect(description && text(description)).toBe("Notes");
+  expect(classes(description)).toContain("hidden");
+  expect(classes(description)).toContain("md:line-clamp-2");
+  expect(part(cards, "phone-fields").map(text)).toEqual(["Phone123"]);
+
+  const withoutText = await table({ ...props, text: false });
+  expect(part(withoutText.cards, "description")).toEqual([]);
+  expect(part(withoutText.cards, "phone-fields").map(text)).toEqual(["Phone123"]);
+});

@@ -21,7 +21,7 @@ export interface ImportRefusal {
 export interface ImportPlan {
   columns: { column: string; field: FieldUi; at: number }[];
   ignored: string[];
-  /** Columns of fields the app works out itself (an export has them), left out. */
+  /** Columns of fields the app fills itself (an export has them), left out. */
   workedOut: string[];
   refusals: ImportRefusal[];
   /** The field each column fills, by its place in the file, or null where it is left out. */
@@ -56,7 +56,7 @@ export function importable(field: FieldUi): boolean {
 
 /**
  * Which column fills which field, the columns left out, and what makes the file unusable. A
- * column of a field the app works out is left out and said, so a list takes its own export. Without
+ * column of a field the app fills itself is left out and said, so a list takes its own export. Without
  * a mapping each column fills the field its header names; with one (the person's choice in the
  * Import panel, a field's name or null per column, by place), each column fills the field it
  * names, and the server checks that choice as it checks a header's.
@@ -82,7 +82,7 @@ export function planImport(
       plan.refusals.push({ line: 1, column, message: w.importNoSuchField });
       return;
     }
-    if (named?.computed && (!mapping || chosen === null)) {
+    if ((named?.computed || named?.byApp) && (!mapping || chosen === null)) {
       plan.workedOut.push(column);
       return;
     }

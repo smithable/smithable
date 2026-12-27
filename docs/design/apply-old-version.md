@@ -40,7 +40,7 @@ The **managed files** are one list, used by the plan, by its validation and by a
 
 A managed file the version did not have and the project has now is removed by the change, so the result is the version's definition with nothing left over.
 
-**Access can still widen through roles and rules**, and the people it concerns are today's: an old rule that let everyone read a model, or a role that came back and that a signed-up person still holds. So the confirmation has an access block of its own, first, listing every difference in plain words ("Anyone can read Orders again", "The role Trainer comes back; 3 people have it"), computed from the version's rules against today's role assignments. When no rule or role differs, the block is absent.
+**Access can still widen through roles and rules**, and the people it concerns are today's: an old rule that let everyone read a model, or a role that came back and that a signed-up person still holds. So the confirmation has an access block of its own, first, listing every difference in plain words ("Anyone can read Orders again", "The role Trainer comes back; 3 people have it"), computed from the version's rules against today's role assignments. A rule on the same kind of record that lets visitors read more of them is a line there too ("Visitors now read Order records where status is open or closed, no longer where status is open"). When no rule or role differs, the block is absent. Everything the change itself would ask is in the plan, a required field that comes back without a default as well, so the plan's yes covers all of it and an agent's yes without the plan covers none.
 
 ## 4. The checks, in order
 

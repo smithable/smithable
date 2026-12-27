@@ -7,6 +7,7 @@ import { Minus, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { z } from "zod";
 import { Button } from "#/components/ui/button";
+import { Card } from "#/components/ui/card";
 import { AiMarked, type PictureKind } from "./AiMark";
 import { PageHeader } from "./AppShell";
 import { moneyText } from "./format";
@@ -151,23 +152,25 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
     return (
       <div data-kit="order-placed" className="mx-auto max-w-xl space-y-4 p-5">
         <PageHeader title={w.orderPlaced(placed.number)} />
-        <ul className="divide-y rounded-lg border">
-          {placed.lines.map((line, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: the lines of a placed order never change
-            <li key={i} className="flex justify-between gap-3 p-3">
+        <Card>
+          <ul className="divide-y">
+            {placed.lines.map((line, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: the lines of a placed order never change
+              <li key={i} className="flex justify-between gap-3 p-3">
+                <span>
+                  {line.quantity} × {line.name}
+                </span>
+                <span>{money(line.price * line.quantity)}</span>
+              </li>
+            ))}
+            <li className="flex justify-between gap-3 p-3 font-semibold">
+              <span>{w.orderTotal}</span>
               <span>
-                {line.quantity} × {line.name}
+                {money(placed.lines.reduce((s, line) => s + line.price * line.quantity, 0))}
               </span>
-              <span>{money(line.price * line.quantity)}</span>
             </li>
-          ))}
-          <li className="flex justify-between gap-3 p-3 font-semibold">
-            <span>{w.orderTotal}</span>
-            <span>
-              {money(placed.lines.reduce((s, line) => s + line.price * line.quantity, 0))}
-            </span>
-          </li>
-        </ul>
+          </ul>
+        </Card>
       </div>
     );
 
@@ -188,7 +191,7 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
         )}
         {step === "details" ? (
           <div className="space-y-3 p-5">
-            <h2 className="text-lg font-semibold">{w.orderDetails}</h2>
+            <h2 className="text-lg">{w.orderDetails}</h2>
             <ModelForm
               ui={form}
               app={app}
@@ -221,63 +224,65 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
         ) : (
           grouped.map(([label, choices]) => (
             <section key={label || "more"} aria-label={label || undefined} className="px-5 pt-5">
-              {label && <h2 className="mb-2 text-lg font-semibold">{label}</h2>}
-              <ul className="divide-y rounded-lg border bg-card">
-                {choices.map((c) => (
-                  <li key={c.id} data-part="choice" className="flex items-center gap-3 p-3">
-                    {c.picture && (
-                      <AiMarked
-                        generated={c.picture.generated}
-                        kind={c.picture.kind}
-                        tiny
-                        className="shrink-0"
-                      >
-                        <img
-                          src={c.picture.src}
-                          alt={c.picture.alt}
-                          className="size-16 shrink-0 rounded-md object-cover"
-                        />
-                      </AiMarked>
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <p className="font-medium">{c.name}</p>
-                      {c.description && (
-                        <p className="line-clamp-2 text-sm text-muted-foreground">
-                          {c.description}
-                        </p>
-                      )}
-                      <p className="text-sm">{money(c.price)}</p>
-                    </div>
-                    {!c.available ? (
-                      <span className="text-sm text-muted-foreground">{w.soldOut}</span>
-                    ) : (
-                      <div className="flex items-center gap-2">
-                        {chosen[c.id] ? (
-                          <>
-                            <Button
-                              variant="outline"
-                              size="icon"
-                              aria-label={w.orderRemove(c.name)}
-                              onClick={() => change(c.id, -1)}
-                            >
-                              <Minus aria-hidden />
-                            </Button>
-                            <span className="w-5 text-center tabular-nums">{chosen[c.id]}</span>
-                          </>
-                        ) : null}
-                        <Button
-                          size="icon"
-                          aria-label={w.addOne(c.name)}
-                          disabled={!menu.open || (chosen[c.id] ?? 0) >= most}
-                          onClick={() => change(c.id, 1)}
+              {label && <h2 className="mb-2 text-lg">{label}</h2>}
+              <Card>
+                <ul className="divide-y">
+                  {choices.map((c) => (
+                    <li key={c.id} data-part="choice" className="flex items-center gap-3 p-3">
+                      {c.picture && (
+                        <AiMarked
+                          generated={c.picture.generated}
+                          kind={c.picture.kind}
+                          tiny
+                          className="shrink-0"
                         >
-                          <Plus aria-hidden />
-                        </Button>
+                          <img
+                            src={c.picture.src}
+                            alt={c.picture.alt}
+                            className="size-16 shrink-0 rounded-md object-cover"
+                          />
+                        </AiMarked>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="font-medium">{c.name}</p>
+                        {c.description && (
+                          <p className="line-clamp-2 text-sm text-muted-foreground">
+                            {c.description}
+                          </p>
+                        )}
+                        <p className="text-sm">{money(c.price)}</p>
                       </div>
-                    )}
-                  </li>
-                ))}
-              </ul>
+                      {!c.available ? (
+                        <span className="text-sm text-muted-foreground">{w.soldOut}</span>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          {chosen[c.id] ? (
+                            <>
+                              <Button
+                                variant="outline"
+                                size="icon"
+                                aria-label={w.orderRemove(c.name)}
+                                onClick={() => change(c.id, -1)}
+                              >
+                                <Minus aria-hidden />
+                              </Button>
+                              <span className="w-5 text-center tabular-nums">{chosen[c.id]}</span>
+                            </>
+                          ) : null}
+                          <Button
+                            size="icon"
+                            aria-label={w.addOne(c.name)}
+                            disabled={!menu.open || (chosen[c.id] ?? 0) >= most}
+                            onClick={() => change(c.id, 1)}
+                          >
+                            <Plus aria-hidden />
+                          </Button>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </Card>
             </section>
           ))
         )}

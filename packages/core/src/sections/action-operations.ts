@@ -2,6 +2,7 @@ import { conditionArgs } from "../condition.js";
 import type { YamlValue } from "../edit.js";
 import type { CustomActionIR, ModelIR, SpecIR } from "../ir.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../operation.js";
+import { noField, noSuch, plainMissingIn, taken } from "../plain.js";
 import { FIELD_NAME_PATTERN, nameRule } from "./names.js";
 import { checkNewName, writtenOf } from "./written-code.js";
 
@@ -103,7 +104,7 @@ function contractOf(
     twice(w ?? [], name, "--writes");
     if (field === undefined) continue;
     const f = model?.fields.find((x) => x.name === field);
-    if (!f) throw new OperationError(`${modelName} has no field named "${field}".`);
+    if (!f) throw noField(modelName, field, ir);
     if (f.formula) throw new OperationError(`${name} is computed, so nothing writes it.`);
     if (f.type.kind === "relation" && f.type.many)
       throw new OperationError(`${name} is a list, written through its records' reference.`);
@@ -292,8 +293,7 @@ const addAction: Operation<{
     ir,
   ) {
     if (!FIELD_NAME_PATTERN.test(action)) throw new OperationError(nameRule("action", action));
-    if (ir.actions.some((a) => a.name === action))
-      throw new OperationError(`Action "${action}" already exists.`);
+    if (ir.actions.some((a) => a.name === action)) throw taken("action", action);
     const text = {
       ...(intent?.trim() ? { intent: intent.trim() } : {}),
     };
@@ -337,12 +337,13 @@ const addAction: Operation<{
       if (split === "User")
         throw new OperationError("Users cannot be split: they are who signs in.");
       const model = ir.models.find((m) => m.name === split);
-      if (!model) throw new OperationError(`There is no model named "${split}".`);
+      if (!model) throw noSuch("model", split, ir);
       if (!model.fields.some((f) => f.name === move && f.type.kind === "relation" && f.type.many))
-        throw new OperationError(`${split} has no list named "${move}".`);
+        throw new OperationError(`${split} has no list named "${move}".`, {
+          plain: plainMissingIn(split, "list", String(move)),
+        });
       for (const field of rules)
-        if (!model.fields.some((f) => f.name === field))
-          throw new OperationError(`${split} has no field named "${field}".`);
+        if (!model.fields.some((f) => f.name === field)) throw noField(split, field, ir);
       spec.add(["actions"], action, {
         split,
         move,
@@ -363,8 +364,7 @@ const addAction: Operation<{
         );
       if (merge === "User")
         throw new OperationError("Users cannot be merged: they are who signs in.");
-      if (!ir.models.some((m) => m.name === merge))
-        throw new OperationError(`There is no model named "${merge}".`);
+      if (!ir.models.some((m) => m.name === merge)) throw noSuch("model", merge, ir);
       if (into !== undefined && !["chosen", "new"].includes(into))
         throw new OperationError('"--into" is chosen or new.');
       const fieldRules: Record<string, string> = {};
@@ -423,7 +423,7 @@ const addAction: Operation<{
         "A standard action sets fields of a record, so it takes no input or output.",
       );
     const model = ir.models.find((m) => m.name === on);
-    if (!model) throw new OperationError(`There is no model named "${on}".`);
+    if (!model) throw noSuch("model", on, ir);
     if (!Object.keys(set).length && !Object.keys(add).length && !copy)
       throw new OperationError(
         `A standard action needs "set" (the new values), "add" (a related record), both, or "copy".`,
@@ -544,7 +544,7 @@ const setAction: Operation<{
   destructive: () => false,
   apply({ spec }, { action, intent, when, set, reads, writes, triggers, touches, askFirst }, ir) {
     const found = ir.actions.find((a) => a.name === action);
-    if (!found) throw new OperationError(`There is no action named "${action}".`);
+    if (!found) throw noSuch("action", action, ir);
     if (touches !== undefined && touches !== "none")
       throw new OperationError('"--touches" takes the one word none, which removes the fence.');
     if (touches && (reads || writes))
@@ -616,7 +616,7 @@ const removeAction: Operation<{ action: string }> = {
   // Written code that goes with it asks for confirmation (applyOperation, from the effect).
   apply({ spec, content, written }, { action }, ir) {
     const found = ir.actions.find((a) => a.name === action);
-    if (!found) throw new OperationError(`There is no action named "${action}".`);
+    if (!found) throw noSuch("action", action, ir);
     spec.removeAndPrune(["actions", action], 0);
     if (content.has(["actions", action])) content.removeAndPrune(["actions", action], 0);
     for (const page of ir.pages) {
@@ -667,7 +667,7 @@ const EXAMPLES = (action: string) => ["actions", action, "examples"];
 /** The custom action named, for an operation on its examples. */
 function customNamed(ir: SpecIR, action: string): CustomActionIR {
   const found = ir.actions.find((a) => a.name === action);
-  if (!found) throw new OperationError(`There is no action named "${action}".`);
+  if (!found) throw noSuch("action", action, ir);
   if (!found.custom)
     throw new OperationError(
       `${action} is a standard action: examples are for custom actions, whose code they test.`,

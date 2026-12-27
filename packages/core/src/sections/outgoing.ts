@@ -1,4 +1,5 @@
 import { isScalar, isSeq } from "yaml";
+import { plainly } from "../plain.js";
 import "../access.js";
 import "../auth.js";
 import { followRenamed, lostValues, readCondition } from "../condition.js";
@@ -24,6 +25,13 @@ import { FIELD_NAME_PATTERN, nameRule } from "./names.js";
 import "./timers.js";
 
 export { notSendable, workedOutFrom, workedOutRefused } from "./outgoing/body.js";
+export {
+  carriedBeside,
+  carriedBy,
+  carriesChanged,
+  carriesExplained,
+  sendable,
+} from "./outgoing/carries.js";
 export { outgoingText } from "./outgoing/text.js";
 
 // The parts load after the modules above, which load in the order they always have: core's
@@ -203,6 +211,7 @@ export const outgoingSection: SpecSection<"outgoing"> = {
           "invalid-outgoing",
           `${capital(where)}: ${read.problem}`,
           read.hint,
+          read.plain ? plainly(read.plain) : undefined,
         );
         continue;
       }
@@ -302,7 +311,13 @@ export const outgoingSection: SpecSection<"outgoing"> = {
         }
         const b = readBody({ show }, read.when, model, "channels" in t, models);
         if ("problem" in b) {
-          ctx.error(showEntry.value, "invalid-outgoing", `${capital(where)}: ${b.problem}`);
+          ctx.error(
+            showEntry.value,
+            "invalid-outgoing",
+            `${capital(where)}: ${b.problem}`,
+            undefined,
+            b.plain ? plainly(b.plain) : undefined,
+          );
           continue;
         }
         entry.show = b.show;

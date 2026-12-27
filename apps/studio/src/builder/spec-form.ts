@@ -358,6 +358,7 @@ const UX_PAGE_KEYS: Record<string, [string, string, unknown, boolean?]> = {
   "table.totals": ["setTotals", "totals", undefined, true],
   "table.view": ["setView", "view", "table"],
   "table.sort": ["setSort", "field", "none"],
+  "table.text": ["setCardText", "field", undefined],
   "table.actions": ["setRowActions", "actions", "inherit"],
   "filters.shown": ["setFiltersShown", "fields", [], true],
   "filters.look": ["setFiltersLook", "look", "inherit"],
@@ -521,6 +522,9 @@ export function operationFor(
   // (undefined: the argument left out)].
   if (file === "smithable.ux.yml" && first === "pages" && typeof key === "string") {
     const look = UX_PAGE_KEYS[path.slice(2).join(".")];
+    // A card without a text is said by its own argument, never by a word a field may be called.
+    if (look?.[0] === "setCardText" && value === false)
+      return ["setCardText", { page: key, noText: true }];
     if (look) {
       const [name, arg, away, list] = look;
       const fits =

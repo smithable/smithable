@@ -94,6 +94,8 @@ assignToMe:
   set: { assignee: ME() }
 ```
 
+An API key is no person, so a person must run an action with `ME()` in it: other programs are not offered it ([the API](api.md#2-make-a-key)).
+
 As a field's default (`default: ME()` on a reference to a user) it fills in whoever makes the record. A list's filter on the signed-in person is written `me` instead (`?assignee=me`, or `defaultFilter`), not `ME()`.
 
 ## On several records at once

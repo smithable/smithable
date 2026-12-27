@@ -3,9 +3,12 @@ import {
   ACCESS_OPERATIONS,
   type AccessOperation,
   type ActionIR,
+  type FieldIR,
+  isUpload,
   type ModelIR,
   type PageIR,
   type UniqueScope,
+  USER_MODEL,
 } from "./ir.js";
 import { patternInfo } from "./patterns.js";
 
@@ -25,6 +28,11 @@ export interface Allowed {
    * their write grant says (docs/design/support-portal-path.md §3).
    */
   among?: string[];
+  /**
+   * A standard action only: it says who runs it (runnerIn), so a person must, and an API key,
+   * which is a role and no person, is refused whatever its role.
+   */
+  person?: true;
 }
 
 export type ModelAllowed = Record<AccessOperation, Allowed>;
@@ -157,19 +165,41 @@ export function readingRoles(model: ModelIR, models: ModelIR[], auth: AuthIR): s
   return read.through ? auth.roles.map((r) => r.name) : read.roles;
 }
 
+/** Whether no file can fill a field: a person who signs in, a picture, a document or a sound. */
+const notInAFile = (f: FieldIR) =>
+  !f.formula && (isUpload(f) || (f.type.kind === "relation" && f.type.model === USER_MODEL));
+
+/**
+ * The fields every record needs that no import can give: neither the file nor a default. The
+ * record's owner is given by whoever imports. `app`: neither are those the app itself fills when
+ * a record is made there (ME(), and what `by: app` leaves to an action or the project's code).
+ */
+export function neverImported(model: ModelIR, by: "app" | "terminal"): FieldIR[] {
+  return model.fields.filter(
+    (f) =>
+      f.required &&
+      notInAFile(f) &&
+      f.name !== model.ownedBy &&
+      (by === "terminal" || !(f.defaultMe || f.byApp)),
+  );
+}
+
 /**
  * Who a list page offers Import from a file to (T1688): `import: true` everyone who may create a
  * record (`all`), `false` nobody; unsaid, the roles that may create one and whose rule for the
  * list is not scoped to their own records (they read everyone's, by a grant or a public read with
  * no `where`, and the page is not `mine`) and who open the page, or everyone who may create when
  * the app has no sign-in. A visitor of an app with sign-in gets it
- * only from the key. The server checks each record's create as before: this is the offer.
+ * only from the key. Nobody where every record needs what no file can give (`needs`), whatever the
+ * key says. The server checks each record's create as before: this is the offer.
  */
 export function importOffer(
   page: PageIR,
   model: ModelIR,
   auth: AuthIR | undefined,
-): { all: true; byRule: boolean } | { roles: string[]; byRule: boolean } {
+): { all: true; byRule: boolean } | { roles: string[]; byRule: boolean; needs?: FieldIR[] } {
+  const needs = neverImported(model, "app");
+  if (needs.length && page.import !== false) return { roles: [], byRule: true, needs };
   if (page.import !== undefined)
     return page.import ? { all: true, byRule: false } : { roles: [], byRule: false };
   if (!auth || auth.signIn === "none") return { all: true, byRule: true };
@@ -219,6 +249,35 @@ export function pageAccess(page: PageIR, auth: AuthIR): Allowed {
 }
 
 /**
+ * What a standard action says of the person who runs it: the fields its `when` compares with them
+ * (`ME()`, `not ME()`) and those it sets, copies or adds as `ME()`; nothing for one that names nobody.
+ */
+export function runnerIn(action: ActionIR): { when: string[]; sets: string[] } | undefined {
+  if (action.custom) return undefined;
+  const when = Object.entries(action.when ?? {})
+    .filter(([, wanted]) => wanted === "ME()" || wanted === "not ME()")
+    .map(([field, wanted]) => `${field}: ${wanted}`);
+  const sets = [
+    ...[...action.set, ...(action.copy ?? [])].map((v) => ({ v, field: v.field })),
+    ...(action.add ?? []).flatMap((a) =>
+      a.values.map((v) => ({ v, field: `${a.model}.${v.field}` })),
+    ),
+  ]
+    .filter(({ v }) => "me" in v)
+    .map(({ field }) => field);
+  return when.length || sets.length ? { when, sets } : undefined;
+}
+
+/**
+ * Who runs an action (roleAccess), and whether it must be a person: one that says who runs it is
+ * no key's to run.
+ */
+export function actionAccess(action: ActionIR, auth: AuthIR, models: ModelIR[] = []): Allowed {
+  const allowed = roleAccess(action, auth, models);
+  return auth.signIn !== "none" && runnerIn(action) ? { ...allowed, person: true } : allowed;
+}
+
+/**
  * A custom action is run by the roles whose `actions` grant names it. A standard action
  * follows its model's write access (ARCHITECTURE §3), by role or as the record's owner, and
  * is run too by the roles whose `actions` grant names it, as a page is opened by the roles whose
@@ -227,7 +286,7 @@ export function pageAccess(page: PageIR, auth: AuthIR): Allowed {
  * lists' records (§8). A merge needs the action's grant and write on its model; a split the
  * grant and create on it.
  */
-export function actionAccess(action: ActionIR, auth: AuthIR, models: ModelIR[] = []): Allowed {
+function roleAccess(action: ActionIR, auth: AuthIR, models: ModelIR[]): Allowed {
   if (auth.signIn === "none") return { public: false, roles: [], owner: false };
   const model = action.custom ? undefined : models.find((m) => m.name === action.on);
   if (!model || action.custom)

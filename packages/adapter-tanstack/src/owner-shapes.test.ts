@@ -122,9 +122,7 @@ describe("the support portal: an owner by address, and reading through a referen
     expect(cases).toContain(
       "const asAddress = (given: string | null | undefined) => given?.trim().toLowerCase() || null;",
     );
-    expect(cases).toContain(
-      'throw new AccessDenied(true, "Prove your address first: sign in with a code sent to it, or with a provider that has confirmed it.");',
-    );
+    expect(cases).toContain("throw new AccessDenied(true, w.confirmAddressFirst);");
     // A visitor's case starts where its workflow does, whatever the request sent (T2459).
     expect(cases).toContain(
       'values({ ...{ ...values, customerEmail: ownerFor(viewer, values.customerEmail) }, ...(viewer ? {} : { status: "open" }), ...(viewer && !viewer.system && !["admin","agent"].includes(viewer.role) ? { status: "open" } : {}) })',
@@ -261,7 +259,7 @@ describe("the support portal: an owner by address, and reading through a referen
       "const owner = !viewer ? asAddress(given) : chooses(viewer) ? (given === undefined ? addressOf(viewer) : asAddress(given)) : addressOf(viewer);",
     );
     expect(cases).toContain(
-      "viewer ? (personOf(viewer) ? `Name the customer email (customerEmail).`",
+      'viewer ? (personOf(viewer) ? w.nameOwner("customer email") : viewer.system ? w.ownerForTimer("customer email") : w.ownerForKey("customer email"))',
     );
   });
 
