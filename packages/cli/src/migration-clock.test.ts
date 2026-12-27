@@ -20,6 +20,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { databasePath, snapshotBeforeRepeat } from "./database.js";
 import { raiseJournalTimes } from "./generate.js";
 import { REPEATED_MIGRATIONS, repeatedEnd } from "./repeated-migrations.js";
+import { captureIo } from "./test-io.js";
 import {
   applyMigrations,
   createMigration,
@@ -478,14 +479,18 @@ test("createMigration stamps a time later than the last one when the clock was p
   const dir = app([["0000_a", 1_000_000_000_000]]);
   // Now is far earlier than the last entry (the clock was put back).
   vi.useFakeTimers({ now: 5_000, toFake: ["Date"] });
-  expect(await createMigration(dir, { name: "b", renames: [], apply: false })).toBe(true);
+  expect(await createMigration(dir, captureIo(), { name: "b", renames: [], apply: false })).toBe(
+    true,
+  );
   const entries = JSON.parse(readFileSync(join(dir, "drizzle/meta/_journal.json"), "utf8")).entries;
   expect(entries.map((e: { when: number }) => e.when)).toEqual([
     1_000_000_000_000, 1_000_000_000_001,
   ]);
   // On a clock that is right, the time is the clock's.
   vi.setSystemTime(2_000_000_000_000);
-  expect(await createMigration(dir, { name: "c", renames: [], apply: false })).toBe(true);
+  expect(await createMigration(dir, captureIo(), { name: "c", renames: [], apply: false })).toBe(
+    true,
+  );
   const after = JSON.parse(readFileSync(join(dir, "drizzle/meta/_journal.json"), "utf8")).entries;
   expect(after.at(-1).when).toBe(2_000_000_000_000);
 });

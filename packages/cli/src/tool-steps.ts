@@ -45,6 +45,15 @@ function esmEntry(from: string, name: string): string {
   return file ? join(dirname(manifest), file) : load.resolve(name);
 }
 
+/** What a tool says of its failure; what the project's code throws need not turn into words. */
+function reason(error: unknown): string {
+  try {
+    return `${error instanceof Error ? error.message : error}`;
+  } catch {
+    return "no reason given";
+  }
+}
+
 /**
  * Writes the route tree in this process with the app's own router generator (what `tsr
  * generate` runs; tsr.config.json is read the same way): about 0.05 s instead of 2 s for a
@@ -70,9 +79,7 @@ export async function routeTree(dir: string, io: Say): Promise<boolean> {
     return true;
   } catch (error) {
     // The generator's own reason, before tsr tries the same and usually says less.
-    io.err(
-      `The route generator failed: ${error instanceof Error ? error.message : String(error)}\n`,
-    );
+    io.err(`The route generator failed: ${reason(error)}\n`);
     return false;
   }
 }
@@ -124,6 +131,7 @@ export async function warmTools(dir: string): Promise<void> {
 
 export async function createMigration(
   dir: string,
+  say: Say,
   migration?: MigrationPlan,
 ): Promise<boolean | undefined> {
   const root = resolve(dir);
@@ -245,7 +253,10 @@ export async function createMigration(
       throw error;
     }
     return true;
-  } catch {
+  } catch (error) {
+    say.err(
+      `The migration could not be made here (${reason(error)}); drizzle-kit's own command is run instead.\n`,
+    );
     return undefined;
   }
 }

@@ -191,24 +191,34 @@ export function indexLock(dir: string): string {
 
 const LITERAL = { GIT_LITERAL_PATHSPECS: "1" };
 
-/** What the project's index has for these files: mode, content and stage by name. */
-function indexed(dir: string, names: string[]): Map<string, string> {
-  const { out } = git(dir, ["ls-files", "-s", "-z", "--", ...names], LITERAL);
-  const entries = out.split("\0").filter(Boolean);
-  return new Map(entries.map((e) => [e.slice(e.indexOf("\t") + 1), e.slice(0, e.indexOf("\t"))]));
+/** What the project's index, or a commit, has for these files: mode and content by name. */
+function entriesOf(dir: string, names: string[], commit?: string): Map<string, string> | undefined {
+  const from = commit ? ["ls-tree", "-z", commit] : ["ls-files", "-s", "-z"];
+  const { ok, out } = git(dir, [...from, "--", ...names], LITERAL);
+  if (!ok) return undefined;
+  const found = new Map<string, string>();
+  for (const entry of out.split("\0").filter(Boolean)) {
+    const tab = entry.indexOf("\t");
+    // "mode type content" in a commit, "mode content stage" in the index: 0, but in a merge.
+    const [mode, a, b] = entry.slice(0, tab).split(" ");
+    found.set(entry.slice(tab + 1), commit ? `${mode} ${b} 0` : `${mode} ${a} ${b}`);
+  }
+  return found;
 }
 
 /**
  * Brings the project's index to the last commit for these files, trying for a second while another
- * Git program holds it: a version that one staged meanwhile is someone's own, and stays. Returns
- * why it could not, or undefined.
+ * Git program holds it. Only an entry that is still as before that commit moves, looked at right
+ * before: any other version is one that someone staged meanwhile, and stays. Returns why it could
+ * not, or undefined.
  */
 export function indexFollows(dir: string, names: string[]): string | undefined {
   const until = Date.now() + 1000;
-  const found = indexed(dir, names);
+  const before = entriesOf(dir, names, "HEAD^");
   for (;;) {
-    const now = indexed(dir, names);
-    const same = names.filter((name) => now.get(name) === found.get(name));
+    const now = entriesOf(dir, names);
+    if (!before || !now) return "Git could not say what is staged.";
+    const same = names.filter((name) => now.get(name) === before.get(name));
     if (!same.length) return undefined;
     const reset = git(dir, ["reset", "-q", "--", ...same], LITERAL);
     if (reset.ok) return undefined;
