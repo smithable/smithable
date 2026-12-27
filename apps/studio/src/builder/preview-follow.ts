@@ -91,6 +91,8 @@ export function pageForPreviewPath(ir: SpecIR, path: string, languages: string[]
 }
 
 /** A document reports only genuine route changes; repeated ready/selection reports are quiet. */
+const signingIn = (path: string) => /^\/sign-in(?:[?#]|$)/.test(path);
+
 export class PreviewNavigation {
   private document = "";
   private seen = new Map<string, number>();
@@ -98,6 +100,14 @@ export class PreviewNavigation {
 
   /** `path`: the page a restored place was taken on, whose first report is no move from it. */
   constructor(private path = "") {}
+
+  /**
+   * The user chose a place of their own while the preview was on `path`: a report of that page,
+   * as a reload after a change makes, is no move from it, seen here before or not.
+   */
+  stay(path: string) {
+    if (!signingIn(path)) this.path = path;
+  }
 
   receive(value: unknown, context: number): string | undefined {
     if (!value || typeof value !== "object") return;
@@ -123,7 +133,7 @@ export class PreviewNavigation {
     }
     // Signing in on the way is no page to follow: back on the page before it is no move, and one
     // that still waits to be opened (an unsaved edit) goes on waiting.
-    if (/^\/sign-in(?:[?#]|$)/.test(message.path)) return;
+    if (signingIn(message.path)) return;
     const samePath = this.path === message.path;
     this.path = message.path;
     if (message.followContext !== context) return;

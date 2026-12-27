@@ -54,6 +54,7 @@ import { own } from "./own.js";
 import { backupContinuous, restoreAt } from "./pitr.js";
 import { loadPlugins } from "./plugins.js";
 import { preview } from "./preview.js";
+import { PolicyError } from "./project-policy.js";
 import { projectRevision } from "./project-revision.js";
 import { redo } from "./redo.js";
 import { report } from "./report.js";
@@ -86,6 +87,16 @@ export {
 export { VERSION } from "./version.js";
 
 export async function run(argv: string[], io: Io = processIo): Promise<number> {
+  try {
+    return await commandLine(argv, io);
+  } catch (error) {
+    if (!(error instanceof PolicyError)) throw error;
+    io.err(`${error.message}\n`);
+    return 1;
+  }
+}
+
+async function commandLine(argv: string[], io: Io): Promise<number> {
   // Studio's token and the model key leave the environment before anything runs (secrets.ts).
   holdSecrets();
   // Or they come on standard input, never in the environment (a hosted workspace's start).
@@ -376,9 +387,13 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
       back: values.back === true,
       yes: values.yes === true,
     });
-  if (command === "customize") return customize(values.dir ?? ".", io, args[0]);
+  if (command === "customize")
+    return customize(values.dir ?? ".", io, args[0], undefined, undefined, {
+      yes: values.yes === true,
+    });
   if (command === "style")
     return styleRules(values.dir ?? ".", io, args, {
+      ...(values.yes ? { yes: true } : {}),
       ...(values.hash !== undefined ? { hash: values.hash } : {}),
       ...(values.revision !== undefined ? { revision: values.revision } : {}),
       ...(values.words !== undefined ? { words: values.words } : {}),
@@ -611,7 +626,12 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         );
         return 2;
       }
-      return (await import("./new.js")).clarify(io, args.join(" "), values.json === true);
+      return (await import("./new.js")).clarify(
+        io,
+        args.join(" "),
+        values.json === true,
+        values.dir ?? process.cwd(),
+      );
     case "starters": {
       // Each starter with its own description (packages/ai starter-descriptions.ts): the text a
       // start page shows for it, and that builds it without a model.
@@ -711,13 +731,13 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         ...(values.container ? { container: values.container } : {}),
       });
     case "upgrade":
-      return upgrade(values.dir ?? dir, io);
+      return upgrade(values.dir ?? dir, io, { yes: values.yes === true });
     case "update":
       if (values.security !== true) {
         io.err("update takes --security: smithable update --security [dir]\n");
         return 2;
       }
-      return updateSecurity(values.dir ?? dir, io);
+      return updateSecurity(values.dir ?? dir, io, { yes: values.yes === true });
     case "detach":
       return detach(values.dir ?? dir, io);
     case "mcp":

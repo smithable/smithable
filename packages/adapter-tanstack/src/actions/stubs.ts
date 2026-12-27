@@ -21,6 +21,8 @@ export type ${pascal(query.name)}Rows = Awaited<ReturnType<typeof ${n.data}.list
  */
 export function queryStub(query: QueryIR, ir: SpecIR, t: Texts): string {
   const n = names(modelNamed(ir, query.returns), t);
+  // A query named as its records' table keeps its name; the table's functions take another here.
+  const records = n.tableKey === query.name ? `${n.tableKey}Data` : n.tableKey;
   const doc = [
     ...(query.intent ? [query.intent] : query.description ? [query.description] : []),
     ...(query.rules?.length
@@ -32,11 +34,11 @@ export function queryStub(query: QueryIR, ir: SpecIR, t: Texts): string {
 // src/generated/use/ check access), then choose and order them.
 import type { ${pascal(query.name)}Rows } from "#/generated/queries/${kebab(query.name)}";
 import type { Caller } from "#/generated/use/caller.server";
-import { ${n.tableKey} } from "${useModule(modelNamed(ir, query.returns))}";
+import { ${n.tableKey}${records === n.tableKey ? "" : ` as ${records}`} } from "${useModule(modelNamed(ir, query.returns))}";
 
 ${doc.length ? `/**\n${doc.map((l) => ` *${l ? ` ${commentText(l)}` : ""}`).join("\n")}\n */\n` : ""}export async function ${query.name}(viewer: Caller | null): Promise<${pascal(query.name)}Rows> {
   // Not written yet: every ${inert(n.label.toLowerCase())} the viewer may read, newest first.
-  return ${n.tableKey}.list(viewer);
+  return ${records}.list(viewer);
 }
 `;
 }

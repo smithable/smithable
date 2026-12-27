@@ -72,8 +72,7 @@ content file's (or a language file's). An empty part is left out, never padded.
    without cookies. The app's own AI: whether Ask is on (`assistant` block), for which roles,
    reading or also changing; that the model, if any, is the one whoever runs the app sets, and
    that the card cannot say where that model runs. The models that help build the app: the
-   context file's `ai.policy` in words ("only models on this machine", "only EU-hosted models",
-   "the best model configured"). When the app has custom code or project plugins, one line: they
+   context file’s `ai.policy` in words, with a reminder that the host may be stricter. When the app has custom code or project plugins, one line: they
    may call services this card cannot see. A future spec section that talks outside (payments)
    adds its line here; the walk test (§5) makes sure it does.
 6. **What is generated and what is custom.** One sentence on the stack (the context file's

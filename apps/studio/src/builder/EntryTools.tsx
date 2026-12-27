@@ -131,7 +131,7 @@ export function OwnCode({
       <button
         type="button"
         className="h-6 rounded-md border border-line px-2 text-xs"
-        title="Its component is copied to src/custom/pages, which Smithable never overwrites: from then on the page's code is yours to keep working."
+        title="The page's code becomes a file of yours, in src/custom/pages, which Smithable never overwrites: from then on it is yours to keep working."
         onClick={async () => {
           const result = await api
             .customize(page)

@@ -166,14 +166,14 @@ test("a form the model read as the team's own to send is not said to be missing"
   try {
     expect(await said({ yes: true, unattended: true })).not.toContain(missing);
     // Studio reads the description first, and the draft is told.
-    const { teamSendsForm } = await openQuestions(describe);
+    const { teamSendsForm } = await openQuestions(describe, undefined, ".");
     expect(teamSendsForm).toBe(true);
     expect(await said({ yes: true, teamSendsForm }, "records")).not.toContain(missing);
     // Not read, or read as anybody else's: as the words alone read.
     expect(await said({ yes: true }, "records")).toContain(missing);
     side = "outside";
     expect(await said({ yes: true, unattended: true })).toContain(missing);
-    expect(await openQuestions(describe)).not.toHaveProperty("teamSendsForm");
+    expect(await openQuestions(describe, undefined, ".")).not.toHaveProperty("teamSendsForm");
   } finally {
     vi.unstubAllEnvs();
   }

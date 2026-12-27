@@ -1,0 +1,8 @@
+id: builder-model-policy
+title: The app card describes the project's choice of builder models and the host's limits.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/words/en.ts, src/kit/words/sv.ts]
+migration: none
