@@ -5,4 +5,5 @@ exposure: none
 introduced: unknown
 affects:
   kit: [src/kit/ActivityLog.tsx, src/kit/Dashboard.tsx, src/kit/Filters.tsx, src/kit/InlineRows.tsx, src/kit/Keys.tsx, src/kit/Landing.tsx, src/kit/OrderPage.tsx, src/kit/PaymentsPage.tsx, src/kit/RecordPayments.tsx, src/kit/Review.tsx]
+  features: [page:data]
 migration: none

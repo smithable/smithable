@@ -2535,7 +2535,7 @@ function RecordCardsView({
           ))}
         </ul>
       ) : layout === "list" ? (
-        <ul className="divide-y divide-divider border-y border-divider">
+        <ul className="divide-y divide-divider border-y">
           {cards.map((card) => (
             <li
               key={card.key}
@@ -2845,7 +2845,7 @@ function FaqView({
       layout="accordion"
       heading={heading}
     >
-      <div className={cn("max-w-3xl divide-y divide-divider border-y border-divider", INLINE)}>
+      <div className={cn("max-w-3xl divide-y divide-divider border-y", INLINE)}>
         {items.map((item, i) => (
           <details key={item.question} className="group py-1">
             <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 py-2 font-semibold focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
