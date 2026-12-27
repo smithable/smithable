@@ -14,7 +14,7 @@ import { ConsentSettings } from "./Consent";
 import { useDrawnPath } from "./drawn-path";
 import { formatValue } from "./format";
 import { type AppUi, menuItemMarker, navigationMarker, textMarker } from "./model";
-import { MAIN, SkipLink } from "./SkipLink";
+import { MAIN } from "./SkipLink";
 import { useTextApp } from "./text-zone";
 import { type Person, personNow } from "./time-text";
 import { tx, w } from "./words";
@@ -123,7 +123,6 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
       data-menu-tone={rule.tone && rule.tone !== "match" ? rule.tone : undefined}
       className={top ? "min-h-dvh" : "min-h-dvh lg:flex"}
     >
-      <SkipLink />
       {/* Desktop: a sidebar, unless the menu sits in the bar across the top. */}
       {!top && (
         <aside
@@ -147,7 +146,7 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
         {...navigationMarker()}
         data-part="header"
         data-navigation={top ? navigation : "sidebar"}
-        className={`sticky top-0 z-30 flex h-18 items-center gap-2 border-b bg-sidebar px-2 text-sidebar-foreground ${top ? `lg:gap-6 lg:px-6 ${centered ? "lg:grid lg:grid-cols-[1fr_auto_1fr]" : ""}` : "lg:hidden"}`}
+        className={`sticky top-0 z-30 flex min-h-18 items-center gap-2 border-b bg-sidebar px-2 text-sidebar-foreground ${top ? `lg:gap-6 lg:px-6 ${centered ? "lg:grid lg:grid-cols-[1fr_auto_1fr]" : ""}` : "lg:hidden"}`}
       >
         {menu && (
           <button
@@ -164,7 +163,7 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
           // One landmark around the name and the links, however they are laid out.
           <nav aria-label={w.mainMenu} data-kit="nav-top" className="contents">
             {centered && <TopLinks {...bare} half="start" />}
-            <p className="line-clamp-2 min-w-0 text-lg leading-6 font-bold [overflow-wrap:anywhere]">
+            <p className="min-w-0 text-lg leading-6 font-bold [overflow-wrap:anywhere]">
               <AppName {...shell} />
             </p>
             <TopLinks
@@ -174,7 +173,7 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
             />
           </nav>
         ) : (
-          <p className="line-clamp-2 min-w-0 text-lg leading-6 font-bold [overflow-wrap:anywhere]">
+          <p className="min-w-0 text-lg leading-6 font-bold [overflow-wrap:anywhere]">
             <AppName {...shell} />
           </p>
         )}
@@ -306,7 +305,7 @@ function AppName({
         height={24}
         className={`size-6 shrink-0 rounded-[4px] object-contain ${wrap ? "mt-1.5" : ""}`}
       />
-      {/* In the sidebar a long name wraps; on a phone's one line it is cut, and named in full on hover. */}
+      {/* A long name wraps, in the sidebar and in the bar. */}
       <span className="min-w-0">
         <span data-part="wordmark" style={wrap ? nameLetters(appName, true) : undefined}>
           {appName}
@@ -424,7 +423,10 @@ function Navigation({
                   settings={settings}
                 />
               ) : (
-                <p className="font-semibold [overflow-wrap:anywhere]">{viewer.name}</p>
+                <>
+                  <p className="font-semibold [overflow-wrap:anywhere]">{viewer.name}</p>
+                  <p className="[overflow-wrap:anywhere]">{viewer.email}</p>
+                </>
               )}
               <p className="capitalize">{viewer.role}</p>
               <button
@@ -492,17 +494,17 @@ function YourName({
     <>
       <button
         type="button"
-        title={email}
         onClick={() => {
           setValue(name);
           setTime(personNow());
           setOpened(true);
           dialog.current?.showModal();
         }}
-        className="block min-h-6 max-w-full truncate rounded-sm text-left font-semibold underline-offset-4 focus-visible:outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-sidebar-foreground"
+        className="block min-h-6 max-w-full [overflow-wrap:anywhere] rounded-sm text-left font-semibold underline-offset-4 focus-visible:outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-sidebar-foreground"
       >
         {name.trim() || w.addYourName}
       </button>
+      <p className="[overflow-wrap:anywhere]">{email}</p>
       <dialog
         ref={dialog}
         aria-label={w.yourName}

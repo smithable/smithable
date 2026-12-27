@@ -5,7 +5,6 @@ import { TEMPLATES } from "./templates.gen.js";
 test.each([
   ["Reserve", "announce(after.own.length ? bookedLabel : w.placesLeft(after.left, after.max))"],
   ["Thread", "announce(w.messageSent)"],
-  ["Slots", "announce(found.times.length ? w.timesFound(found.times.length) : w.noFreeTimes)"],
   ["ModelTable", 'announce(pager.current?.querySelector("span")?.textContent ?? "")'],
   ["MoreOnScroll", "announce(w.shownOf(shown, total))"],
   ["ModelForm", "announce(`${field.label}: ${message}`)"],

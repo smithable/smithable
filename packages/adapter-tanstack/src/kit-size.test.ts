@@ -8,7 +8,7 @@ import { TEMPLATES } from "./templates.gen.js";
  * with what the app can say.
  */
 const LINES: Record<string, number> = {
-  "announce.ts": 29,
+  "announce.ts": 40, // Texts told close together are told together.
   "ActionButton.tsx": 214,
   "ActivityLog.tsx": 282,
   "AiMark.tsx": 204,
@@ -66,7 +66,7 @@ const LINES: Record<string, number> = {
   "SentDocuments.tsx": 65,
   "ShowWindow.tsx": 175,
   "SignIn.tsx": 233, // What a sign-in is refused for, through refusal.ts.
-  "Slots.tsx": 358, // Tells the times a later look finds.
+  "Slots.tsx": 361, // Tells each look and what it finds.
   "SkipLink.tsx": 18,
   "SmsChoices.tsx": 144,
   "SoundControls.tsx": 151,

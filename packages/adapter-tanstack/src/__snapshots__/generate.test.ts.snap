@@ -12402,6 +12402,7 @@ import { aiFacts } from "#/kit/assistant.server";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
 import { saveMyTime } from "#/generated/my-time";
 import { pageHeaders } from "#/kit/security";
@@ -12551,6 +12552,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         <AppShell appName={app.name} menus={menus} viewer={viewer} onSignOut={signOut} onRename={rename} onTime={saveTime}>
           {children}
         </AppShell>
@@ -15287,7 +15289,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "1c20bc49 kit",
+  "src/kit/AppShell.tsx": "7c39a3ca kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Ask.tsx": "906d884c kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
@@ -15315,7 +15317,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/Users.tsx": "723f005a kit",
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
-  "src/kit/announce.ts": "5a147b4b kit",
+  "src/kit/announce.ts": "abb2d209 kit",
   "src/kit/api.server.ts": "3dcef74d kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
@@ -15390,7 +15392,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/[_dev]/ask.ts": "bf4a5d88 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "36ce312a generated",
+  "src/routes/__root.tsx": "b1260301 generated",
   "src/routes/admin/activity.tsx": "1018d75c generated",
   "src/routes/admin/ask.tsx": "884ec7d8 generated",
   "src/routes/admin/index.tsx": "91240e86 generated",
@@ -22643,6 +22645,7 @@ import { site } from "#/generated/site";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { Live, NoticeSound } from "#/kit/Live";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
 import { saveMyTime } from "#/generated/my-time";
@@ -22825,6 +22828,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         {viewer && <Live key={viewer.id} model={pageModels[pageOf(pathname) ?? ""]} />}
         {landingRoutes.includes(pathname) ? (
           children
@@ -25430,7 +25434,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "1c20bc49 kit",
+  "src/kit/AppShell.tsx": "7c39a3ca kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Calendar.tsx": "d4cca32f kit",
   "src/kit/Combobox.tsx": "2dfeeb61 kit",
@@ -25441,7 +25445,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/Filters.tsx": "a7560c38 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
   "src/kit/InlineRows.tsx": "6b640911 kit",
-  "src/kit/Landing.tsx": "70bff9ec kit",
+  "src/kit/Landing.tsx": "0a25c2b7 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "6ec16f48 kit",
   "src/kit/ModelForm.tsx": "9ffed64d kit",
@@ -25455,12 +25459,12 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/SelectionBar.tsx": "3ee66b2a kit",
   "src/kit/SignIn.tsx": "788e305b kit",
   "src/kit/SkipLink.tsx": "6daa1ca7 kit",
-  "src/kit/Slots.tsx": "6ca954ec kit",
+  "src/kit/Slots.tsx": "03cc771c kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
   "src/kit/Users.tsx": "723f005a kit",
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
-  "src/kit/announce.ts": "5a147b4b kit",
+  "src/kit/announce.ts": "abb2d209 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/audit.server.ts": "d14de961 kit",
@@ -25529,7 +25533,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "67ebd1c9 generated",
+  "src/routes/__root.tsx": "bc04ea82 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/live.ts": "9bcbdcee generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
@@ -38046,6 +38050,7 @@ import { site } from "#/generated/site";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { Live, NoticeSound } from "#/kit/Live";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
 import { saveMyTime } from "#/generated/my-time";
@@ -38320,6 +38325,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         {viewer && <Live key={viewer.id} model={pageModels[pageOf(pathname) ?? ""]} />}
         {landingRoutes.includes(pathname) || siteRoutes.some((r) => pathname === r || pathname.startsWith(\`\${r}/\`)) ? (
           children
@@ -43871,7 +43877,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "1c20bc49 kit",
+  "src/kit/AppShell.tsx": "7c39a3ca kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Articles.tsx": "a264164a kit",
   "src/kit/Ask.tsx": "906d884c kit",
@@ -43887,7 +43893,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
   "src/kit/InlineRows.tsx": "6b640911 kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
-  "src/kit/Landing.tsx": "70bff9ec kit",
+  "src/kit/Landing.tsx": "0a25c2b7 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "6ec16f48 kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
@@ -43909,7 +43915,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/Users.tsx": "723f005a kit",
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
-  "src/kit/announce.ts": "5a147b4b kit",
+  "src/kit/announce.ts": "abb2d209 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/ask.ts": "937d08e5 kit",
@@ -43992,7 +43998,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/[_dev]/ask.ts": "66ce855e generated",
   "src/routes/[_dev]/clock.ts": "72446040 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "2e88676f generated",
+  "src/routes/__root.tsx": "069cfefe generated",
   "src/routes/about/index.tsx": "633e56ee generated",
   "src/routes/admin/activity.tsx": "fff22b82 generated",
   "src/routes/admin/bookings/$id.tsx": "98314f48 generated",
@@ -50782,6 +50788,7 @@ import { site } from "#/generated/site";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { LookAtChoice, LookBar, SeesAllChoice } from "#/kit/ShowWindow";
 import { mySeesAll, saveMySeesAll } from "#/generated/sees-all";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
@@ -50952,6 +50959,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         {landingRoutes.includes(pathname) ? (
           children
         ) : !viewer && visitorRoutes.some((r) => pathname === r || pathname.startsWith(\`\${r}/\`)) ? (
@@ -53444,7 +53452,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "1c20bc49 kit",
+  "src/kit/AppShell.tsx": "7c39a3ca kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Combobox.tsx": "2dfeeb61 kit",
   "src/kit/ConfirmDialog.tsx": "6f8b237f kit",
@@ -53456,7 +53464,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/Filters.tsx": "a7560c38 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
   "src/kit/InlineRows.tsx": "6b640911 kit",
-  "src/kit/Landing.tsx": "70bff9ec kit",
+  "src/kit/Landing.tsx": "0a25c2b7 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/ModelForm.tsx": "9ffed64d kit",
   "src/kit/ModelTable.tsx": "a4f57228 kit",
@@ -53475,7 +53483,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "85b79042 kit",
-  "src/kit/announce.ts": "5a147b4b kit",
+  "src/kit/announce.ts": "abb2d209 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/audit.server.ts": "d14de961 kit",
@@ -53543,7 +53551,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "2b91ad00 generated",
+  "src/routes/__root.tsx": "ca5b0dfd generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
@@ -58179,6 +58187,7 @@ import { site } from "#/generated/site";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { Live, NoticeSound } from "#/kit/Live";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
 import { saveMyTime } from "#/generated/my-time";
@@ -58334,6 +58343,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         {viewer && <Live key={viewer.id} model={pageModels[pageOf(pathname) ?? ""]} />}
         {landingRoutes.includes(pathname) ? (
           children
@@ -60344,7 +60354,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "1c20bc49 kit",
+  "src/kit/AppShell.tsx": "7c39a3ca kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Combobox.tsx": "2dfeeb61 kit",
   "src/kit/ConfirmDialog.tsx": "6f8b237f kit",
@@ -60354,7 +60364,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/Filters.tsx": "a7560c38 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
   "src/kit/InlineRows.tsx": "6b640911 kit",
-  "src/kit/Landing.tsx": "70bff9ec kit",
+  "src/kit/Landing.tsx": "0a25c2b7 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "6ec16f48 kit",
   "src/kit/ModelForm.tsx": "9ffed64d kit",
@@ -60372,7 +60382,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/Users.tsx": "723f005a kit",
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
-  "src/kit/announce.ts": "5a147b4b kit",
+  "src/kit/announce.ts": "abb2d209 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/audit.server.ts": "d14de961 kit",
@@ -60442,7 +60452,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "32835f50 generated",
+  "src/routes/__root.tsx": "b1d57201 generated",
   "src/routes/about/index.tsx": "2c7bf54d generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/live.ts": "936a653e generated",
@@ -69530,6 +69540,7 @@ import { aiFacts } from "#/kit/assistant.server";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
 import { saveMyTime } from "#/generated/my-time";
 import { pageHeaders } from "#/kit/security";
@@ -69713,6 +69724,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         <AppShell appName={app.name} home={{ to: "/", access: pageAccess["start"] }} menus={menus} viewer={viewer} onSignOut={signOut} onRename={rename} onTime={saveTime}>
           {children}
         </AppShell>
@@ -72356,7 +72368,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "1c20bc49 kit",
+  "src/kit/AppShell.tsx": "7c39a3ca kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Ask.tsx": "906d884c kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
@@ -72369,7 +72381,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
   "src/kit/InlineRows.tsx": "6b640911 kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
-  "src/kit/Landing.tsx": "70bff9ec kit",
+  "src/kit/Landing.tsx": "0a25c2b7 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/MergeDialog.tsx": "733672df kit",
   "src/kit/ModelForm.tsx": "9ffed64d kit",
@@ -72389,7 +72401,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "85b79042 kit",
-  "src/kit/announce.ts": "5a147b4b kit",
+  "src/kit/announce.ts": "abb2d209 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/ask.ts": "937d08e5 kit",
@@ -72469,7 +72481,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/[_dev]/ask.ts": "3e066e2e generated",
   "src/routes/[_dev]/clock.ts": "72446040 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "5f14f0e9 generated",
+  "src/routes/__root.tsx": "9a5e8e9c generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
@@ -82296,6 +82308,7 @@ import { site } from "#/generated/site";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { Live, NoticeSound } from "#/kit/Live";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
 import { saveMyTime } from "#/generated/my-time";
@@ -82463,6 +82476,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         {viewer && <Live key={viewer.id} model={pageModels[pageOf(pathname) ?? ""]} />}
         {landingRoutes.includes(pathname) ? (
           children
@@ -84620,7 +84634,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "1c20bc49 kit",
+  "src/kit/AppShell.tsx": "7c39a3ca kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Ask.tsx": "906d884c kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
@@ -84635,7 +84649,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
   "src/kit/InlineRows.tsx": "6b640911 kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
-  "src/kit/Landing.tsx": "70bff9ec kit",
+  "src/kit/Landing.tsx": "0a25c2b7 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "6ec16f48 kit",
   "src/kit/ModelForm.tsx": "9ffed64d kit",
@@ -84655,7 +84669,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "85b79042 kit",
-  "src/kit/announce.ts": "5a147b4b kit",
+  "src/kit/announce.ts": "abb2d209 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/ask.ts": "937d08e5 kit",
@@ -84736,7 +84750,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/[_dev]/ask.ts": "7678e5fc generated",
   "src/routes/[_dev]/clock.ts": "72446040 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "104a194c generated",
+  "src/routes/__root.tsx": "4e9fb0eb generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/live.ts": "88f06afe generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
@@ -94687,6 +94701,7 @@ import { site } from "#/generated/site";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { Live, NoticeSound } from "#/kit/Live";
 import { forgetThisBrowser, PushChoices } from "#/kit/PushChoices";
 import { forgetPushBrowser, pushNotifications, setPushNotification } from "#/generated/push";
@@ -94865,6 +94880,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         {viewer && <Live key={viewer.id} model={pageModels[pageOf(pathname) ?? ""]} />}
         {landingRoutes.includes(pathname) ? (
           children
@@ -97922,7 +97938,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "1c20bc49 kit",
+  "src/kit/AppShell.tsx": "7c39a3ca kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Combobox.tsx": "2dfeeb61 kit",
   "src/kit/ConfirmDialog.tsx": "6f8b237f kit",
@@ -97932,7 +97948,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/Filters.tsx": "a7560c38 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
   "src/kit/InlineRows.tsx": "6b640911 kit",
-  "src/kit/Landing.tsx": "70bff9ec kit",
+  "src/kit/Landing.tsx": "0a25c2b7 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "6ec16f48 kit",
   "src/kit/ModelForm.tsx": "9ffed64d kit",
@@ -97952,7 +97968,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/Users.tsx": "723f005a kit",
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
-  "src/kit/announce.ts": "5a147b4b kit",
+  "src/kit/announce.ts": "abb2d209 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/audit.server.ts": "d14de961 kit",
@@ -98028,7 +98044,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "bd3588c6 generated",
+  "src/routes/__root.tsx": "82578bcd generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/live.ts": "4a16e18d generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
@@ -102129,6 +102145,7 @@ import { site } from "#/generated/site";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
 import { saveMyTime } from "#/generated/my-time";
 import { pageHeaders } from "#/kit/security";
@@ -102293,6 +102310,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         {landingRoutes.includes(pathname) ? (
           children
         ) : !viewer && visitorRoutes.some((r) => pathname === r || (r === "/" ? /^\\/(new|\\d+)$/.test(pathname) : pathname.startsWith(\`\${r}/\`))) ? (
@@ -104111,7 +104129,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "1c20bc49 kit",
+  "src/kit/AppShell.tsx": "7c39a3ca kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Ask.tsx": "906d884c kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
@@ -104125,7 +104143,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
   "src/kit/InlineRows.tsx": "6b640911 kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
-  "src/kit/Landing.tsx": "70bff9ec kit",
+  "src/kit/Landing.tsx": "0a25c2b7 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/ModelForm.tsx": "9ffed64d kit",
   "src/kit/ModelTable.tsx": "a4f57228 kit",
@@ -104143,7 +104161,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/Together.tsx": "e8b9fe1e kit",
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
-  "src/kit/announce.ts": "5a147b4b kit",
+  "src/kit/announce.ts": "abb2d209 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/ask.ts": "937d08e5 kit",
@@ -104222,7 +104240,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/[_dev]/ask.ts": "7678e5fc generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "e8b3826d generated",
+  "src/routes/__root.tsx": "c83fafca generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
@@ -110114,6 +110132,7 @@ import { site } from "#/generated/site";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { Live, NoticeSound } from "#/kit/Live";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
 import { saveMyTime } from "#/generated/my-time";
@@ -110275,6 +110294,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         {viewer && <Live key={viewer.id} model={pageModels[pageOf(pathname) ?? ""]} />}
         {landingRoutes.includes(pathname) ? (
           children
@@ -112520,7 +112540,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "1c20bc49 kit",
+  "src/kit/AppShell.tsx": "7c39a3ca kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Combobox.tsx": "2dfeeb61 kit",
   "src/kit/ConfirmDialog.tsx": "6f8b237f kit",
@@ -112532,7 +112552,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/Filters.tsx": "a7560c38 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
   "src/kit/InlineRows.tsx": "6b640911 kit",
-  "src/kit/Landing.tsx": "70bff9ec kit",
+  "src/kit/Landing.tsx": "0a25c2b7 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "6ec16f48 kit",
   "src/kit/ModelForm.tsx": "9ffed64d kit",
@@ -112551,7 +112571,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "85b79042 kit",
-  "src/kit/announce.ts": "5a147b4b kit",
+  "src/kit/announce.ts": "abb2d209 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/audit.server.ts": "d14de961 kit",
@@ -112623,7 +112643,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "6af223ef generated",
+  "src/routes/__root.tsx": "d8ddaf9e generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/live.ts": "3a17477e generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
@@ -113295,6 +113315,7 @@ import { AppShell, ErrorNotice, type MenuUi } from "#/kit/AppShell";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { clockFrom } from "#/kit/time-text";
 import { pageHeaders } from "#/kit/security";
 import { w } from "#/kit/words";
@@ -113398,6 +113419,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         {landingRoutes.includes(pathname) ? (
           children
         ) : (
@@ -113979,7 +114001,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "1c20bc49 kit",
+  "src/kit/AppShell.tsx": "7c39a3ca kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Combobox.tsx": "2dfeeb61 kit",
   "src/kit/ConfirmDialog.tsx": "6f8b237f kit",
@@ -113987,7 +114009,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/FieldInput.tsx": "057db51c kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
   "src/kit/InlineRows.tsx": "6b640911 kit",
-  "src/kit/Landing.tsx": "70bff9ec kit",
+  "src/kit/Landing.tsx": "0a25c2b7 kit",
   "src/kit/ModelForm.tsx": "9ffed64d kit",
   "src/kit/ModelTable.tsx": "a4f57228 kit",
   "src/kit/MoreOnScroll.tsx": "c9d7ac13 kit",
@@ -113999,7 +114021,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/Together.tsx": "e8b9fe1e kit",
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
-  "src/kit/announce.ts": "5a147b4b kit",
+  "src/kit/announce.ts": "abb2d209 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/audit.server.ts": "d14de961 kit",
@@ -114053,7 +114075,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "e43e81af generated",
+  "src/routes/__root.tsx": "c7cd761a generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
   "src/routes/health.ts": "a6094274 kit",
   "src/routes/icon-192[.]png.ts": "9d6676db generated",
@@ -117492,6 +117514,7 @@ import { site } from "#/generated/site";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
 import { saveMyTime } from "#/generated/my-time";
 import { pageHeaders } from "#/kit/security";
@@ -117626,6 +117649,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         {landingRoutes.includes(pathname) ? (
           children
         ) : !viewer && visitorRoutes.some((r) => pathname === r || pathname.startsWith(\`\${r}/\`)) ? (
@@ -118840,7 +118864,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "1c20bc49 kit",
+  "src/kit/AppShell.tsx": "7c39a3ca kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Ask.tsx": "906d884c kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
@@ -118853,7 +118877,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
   "src/kit/InlineRows.tsx": "6b640911 kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
-  "src/kit/Landing.tsx": "70bff9ec kit",
+  "src/kit/Landing.tsx": "0a25c2b7 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/ModelForm.tsx": "9ffed64d kit",
   "src/kit/ModelTable.tsx": "a4f57228 kit",
@@ -118870,7 +118894,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/Together.tsx": "e8b9fe1e kit",
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
-  "src/kit/announce.ts": "5a147b4b kit",
+  "src/kit/announce.ts": "abb2d209 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/ask.ts": "937d08e5 kit",
@@ -118945,7 +118969,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/routes/[_dev]/ask.ts": "7678e5fc generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "90aa542f generated",
+  "src/routes/__root.tsx": "5809b2ce generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
@@ -125058,6 +125082,7 @@ import { site } from "#/generated/site";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
 import { saveMyTime } from "#/generated/my-time";
 import { pageHeaders } from "#/kit/security";
@@ -125231,6 +125256,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         {landingRoutes.includes(pathname) ? (
           children
         ) : !viewer && visitorRoutes.some((r) => pathname === r || pathname.startsWith(\`\${r}/\`)) ? (
@@ -127461,7 +127487,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "1c20bc49 kit",
+  "src/kit/AppShell.tsx": "7c39a3ca kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Combobox.tsx": "2dfeeb61 kit",
   "src/kit/ConfirmDialog.tsx": "6f8b237f kit",
@@ -127470,7 +127496,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/Filters.tsx": "a7560c38 kit",
   "src/kit/ImportDialog.tsx": "8dbb8bfe kit",
   "src/kit/InlineRows.tsx": "6b640911 kit",
-  "src/kit/Landing.tsx": "70bff9ec kit",
+  "src/kit/Landing.tsx": "0a25c2b7 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/ModelForm.tsx": "9ffed64d kit",
   "src/kit/ModelTable.tsx": "a4f57228 kit",
@@ -127486,7 +127512,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/Users.tsx": "723f005a kit",
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
-  "src/kit/announce.ts": "5a147b4b kit",
+  "src/kit/announce.ts": "abb2d209 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/audit.server.ts": "d14de961 kit",
@@ -127547,7 +127573,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/[_dev]/act.ts": "c57e01e2 generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "fb70e6bf generated",
+  "src/routes/__root.tsx": "766dd784 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/app-card.tsx": "a74639e0 generated",
   "src/routes/apple-touch-icon[.]png.ts": "7fc1451f generated",
@@ -140517,6 +140543,7 @@ import { site } from "#/generated/site";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
 import { saveMyTime } from "#/generated/my-time";
 import { pageHeaders } from "#/kit/security";
@@ -140710,6 +140737,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         {landingRoutes.includes(pathname) || siteRoutes.some((r) => pathname === r || pathname.startsWith(\`\${r}/\`)) ? (
           children
         ) : !viewer && visitorRoutes.some((r) => pathname === r || pathname.startsWith(\`\${r}/\`)) ? (
@@ -144206,7 +144234,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "1c20bc49 kit",
+  "src/kit/AppShell.tsx": "7c39a3ca kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Articles.tsx": "a264164a kit",
   "src/kit/Ask.tsx": "906d884c kit",
@@ -144221,7 +144249,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/InlineRows.tsx": "6b640911 kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/Keys.tsx": "0a9693e1 kit",
-  "src/kit/Landing.tsx": "70bff9ec kit",
+  "src/kit/Landing.tsx": "0a25c2b7 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
   "src/kit/MarkdownFormatted.tsx": "1f682c31 kit",
@@ -144241,7 +144269,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "85b79042 kit",
-  "src/kit/announce.ts": "5a147b4b kit",
+  "src/kit/announce.ts": "abb2d209 kit",
   "src/kit/api.server.ts": "3dcef74d kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
@@ -144321,7 +144349,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/[_dev]/ask.ts": "df6443c8 generated",
   "src/routes/[_dev]/clock.ts": "72446040 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "5162609b generated",
+  "src/routes/__root.tsx": "3be3e874 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/v1/components/$id.ts": "55b0d883 generated",
   "src/routes/api/v1/components/imports.$id.ts": "3f0d0d7b generated",
@@ -151369,6 +151397,7 @@ import { aiFacts } from "#/kit/assistant.server";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { Live, NoticeSound } from "#/kit/Live";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
 import { saveMyTime } from "#/generated/my-time";
@@ -151522,6 +151551,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         {viewer && <Live key={viewer.id} model={pageModels[pageOf(pathname) ?? ""]} />}
         <AppShell appName={app.name} menus={menus} viewer={viewer} onSignOut={signOut} onRename={rename} onTime={saveTime} settings={<NoticeSound />}>
           {children}
@@ -153593,7 +153623,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "1c20bc49 kit",
+  "src/kit/AppShell.tsx": "7c39a3ca kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Ask.tsx": "906d884c kit",
   "src/kit/Chat.tsx": "8b8c15ab kit",
@@ -153624,7 +153654,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/Users.tsx": "723f005a kit",
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
-  "src/kit/announce.ts": "5a147b4b kit",
+  "src/kit/announce.ts": "abb2d209 kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
   "src/kit/ask.ts": "937d08e5 kit",
@@ -153704,7 +153734,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/[_dev]/ask.ts": "f3d7d06d generated",
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "8aabc5f9 generated",
+  "src/routes/__root.tsx": "cb107ec8 generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/live.ts": "56fd632f generated",
   "src/routes/app-card.tsx": "a74639e0 generated",
@@ -184214,6 +184244,7 @@ import { site } from "#/generated/site";
 import { routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";
+import { SkipLink } from "#/kit/SkipLink";
 import { Live, NoticeSound } from "#/kit/Live";
 import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";
 import { saveMyTime } from "#/generated/my-time";
@@ -184562,6 +184593,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             {w.demoNote}
           </p>
         )}
+        <SkipLink />
         {viewer && <Live key={viewer.id} model={pageModels[pageOf(pathname) ?? ""]} />}
         {landingRoutes.includes(pathname) || siteRoutes.some((r) => pathname === r || pathname.startsWith(\`\${r}/\`)) ? (
           children
@@ -195616,7 +195648,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
-  "src/kit/AppShell.tsx": "1c20bc49 kit",
+  "src/kit/AppShell.tsx": "7c39a3ca kit",
   "src/kit/AppearancePicker.tsx": "557a2513 kit",
   "src/kit/Articles.tsx": "a264164a kit",
   "src/kit/Ask.tsx": "906d884c kit",
@@ -195636,7 +195668,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/InlineRows.tsx": "6b640911 kit",
   "src/kit/Inspector.tsx": "36e9c118 kit",
   "src/kit/Keys.tsx": "0a9693e1 kit",
-  "src/kit/Landing.tsx": "70bff9ec kit",
+  "src/kit/Landing.tsx": "0a25c2b7 kit",
   "src/kit/LegalPage.tsx": "b55a9033 kit",
   "src/kit/Live.tsx": "6ec16f48 kit",
   "src/kit/Markdown.tsx": "e3c7f2cd kit",
@@ -195659,7 +195691,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/SelectionBar.tsx": "3ee66b2a kit",
   "src/kit/SignIn.tsx": "788e305b kit",
   "src/kit/SkipLink.tsx": "6daa1ca7 kit",
-  "src/kit/Slots.tsx": "6ca954ec kit",
+  "src/kit/Slots.tsx": "03cc771c kit",
   "src/kit/SoundControls.tsx": "09c03658 kit",
   "src/kit/SoundInput.tsx": "8ae69391 kit",
   "src/kit/Together.tsx": "e8b9fe1e kit",
@@ -195668,7 +195700,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/access.ts": "57547467 kit",
   "src/kit/address.server.ts": "76112e4f kit",
   "src/kit/aggregate.ts": "85b79042 kit",
-  "src/kit/announce.ts": "5a147b4b kit",
+  "src/kit/announce.ts": "abb2d209 kit",
   "src/kit/api.server.ts": "3dcef74d kit",
   "src/kit/app-name.ts": "2b69e977 kit",
   "src/kit/appearance.ts": "b39c153d kit",
@@ -195760,7 +195792,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/[_dev]/ask.ts": "020e3bd9 generated",
   "src/routes/[_dev]/clock.ts": "72446040 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
-  "src/routes/__root.tsx": "90c67393 generated",
+  "src/routes/__root.tsx": "8523e3c6 generated",
   "src/routes/about/index.tsx": "81a3abdb generated",
   "src/routes/api/auth/$.ts": "3980f9e2 kit",
   "src/routes/api/live.ts": "f82fb210 generated",

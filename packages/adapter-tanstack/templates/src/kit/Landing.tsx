@@ -37,7 +37,7 @@ import {
   textMarker,
 } from "./model";
 import { PictureDialog } from "./PictureDialog";
-import { MAIN, SkipLink } from "./SkipLink";
+import { MAIN } from "./SkipLink";
 import { dateText, wallClock, whenOf } from "./time-text";
 import { tx, w } from "./words";
 
@@ -730,7 +730,6 @@ function LandingLayoutView({
         sticky && "[&_[id]]:scroll-mt-[var(--landing-anchor-margin,5rem)]",
       )}
     >
-      <SkipLink />
       {!noBar && (
         <header
           ref={headerRef}

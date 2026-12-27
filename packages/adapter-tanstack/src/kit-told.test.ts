@@ -43,6 +43,19 @@ test("under an open dialog the words go into the dialog", () => {
   expect([added.map((r) => r.textContent), region.textContent]).toEqual([["Sent"], "before"]);
 });
 
+test("texts told close together are told together, none over another", () => {
+  vi.useFakeTimers();
+  const region = page();
+  announce("Bookings");
+  announce("Looking for free times…");
+  announce("Bookings");
+  vi.runAllTimers();
+  expect(region.textContent).toBe("Bookings. Looking for free times…");
+  announce("2 free times");
+  vi.runAllTimers();
+  expect(region.textContent).toBe("2 free times");
+});
+
 test("sizes follow the browser's text, the waiting page holds still and Yes and No are big enough", () => {
   expect(TEMPLATES["src/kit/AppShell.tsx"]).toContain("animate-pulse motion-reduce:animate-none");
   for (const file of ["src/kit/AppShell.tsx", "src/components/ui/table.tsx"])

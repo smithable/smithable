@@ -6,6 +6,9 @@
 /** The page's region, by its id. */
 export const ANNOUNCER = "announcer";
 
+// What waits for each region, told in one go.
+const waiting = new WeakMap<Element, string[]>();
+
 export function announce(text: string) {
   // Nothing to tell on the server.
   if (typeof document === "undefined" || !document.querySelectorAll) return;
@@ -20,10 +23,18 @@ export function announce(text: string) {
   }
   region ??= document.getElementById(ANNOUNCER);
   if (!region) return;
+  const held = waiting.get(region);
+  if (held) {
+    if (!held.includes(text)) held.push(text);
+    return;
+  }
   // Emptied first, and filled a moment later: the same words twice are told twice.
   region.textContent = "";
   const at = region;
+  const texts = [text];
+  waiting.set(at, texts);
   setTimeout(() => {
-    at.textContent = text;
+    waiting.delete(at);
+    at.textContent = texts.join(". ");
   }, 100);
 }

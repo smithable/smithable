@@ -315,6 +315,9 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-part="code"",
     "data-part="email"",
   ],
+  "src/kit/SkipLink.tsx": [
+    "data-part="skip"",
+  ],
   "src/kit/Slots.tsx": [
     "data-kit="slots"",
     "data-part="time"",

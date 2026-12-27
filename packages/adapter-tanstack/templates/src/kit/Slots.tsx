@@ -94,8 +94,8 @@ function Slots({
   // The times that could not be read are said so, never as none; each look again counts one.
   const [failed, setFailed] = useState(false);
   const [look, setLook] = useState(0);
-  // What the first look finds is part of the page as it opens; a later one is told.
-  const looked = useRef(false);
+  // The first look of all ends by choosing its day, which looks once more: that one goes on from it.
+  const goesOn = useRef(false);
   // A new choice of what to book keeps the day of the time chosen; with none it looks again from
   // today, for the first day with a free time.
   const [lengthSeen, setLengthSeen] = useState(length);
@@ -112,18 +112,21 @@ function Slots({
       setGone(value);
   }
   useEffect(() => {
+    const told = goesOn.current;
+    goesOn.current = false;
     if (length === null) return setTimes(null);
     let current = true;
     setTimes(undefined);
     setFailed(false);
+    if (!told) announce(w.findingTimes);
     load({ data: { resource, length, date: day ?? today, first: day === undefined, record } }).then(
       (found) => {
         if (!current) return;
         setTimes(found);
-        if (looked.current)
-          announce(found.times.length ? w.timesFound(found.times.length) : w.noFreeTimes);
-        looked.current = true;
-        if (day === undefined) setDay(found.date);
+        if (day === undefined) {
+          goesOn.current = true;
+          setDay(found.date);
+        } else announce(found.times.length ? w.timesFound(found.times.length) : w.noFreeTimes);
       },
       () => {
         if (!current) return;
