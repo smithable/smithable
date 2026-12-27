@@ -349,7 +349,8 @@ test("a delayed local replacement and the next external commit each announce the
   }
 }, 12_000);
 
-test("the revision look waits while a request that may commit is being answered", async () => {
+/** The revisions the pages are told of from now on, until `stop`. */
+const told = async () => {
   const stream = (await get("/api/events")).body?.getReader();
   if (!stream) throw new Error("Studio did not open an event stream");
   const changes: (string | undefined)[] = [];
@@ -365,7 +366,46 @@ test("the revision look waits while a request that may commit is being answered"
           changes.push(JSON.parse(event.slice("event: changed\ndata: ".length)).change);
     }
   })().catch(() => {});
-  // A request whose body is still on its way, as a change is while it has not told of itself.
+  return { changes, stop: () => stream.cancel().catch(() => {}) };
+};
+
+test("a change made through Studio is told once", async () => {
+  const pages = await told();
+  try {
+    // The fixture as a made app, so an operation can write it: committed from outside Studio.
+    execFileSync(
+      process.execPath,
+      [join(root, "packages/cli/dist/bin.js"), "generate", "--force"],
+      {
+        cwd: dir,
+        stdio: "ignore",
+      },
+    );
+    commit("smithable: Made the app");
+    await vi.waitFor(() => expect(pages.changes).not.toEqual([]), { timeout: 60_000 });
+    pages.changes.length = 0;
+    const answer = await fetch(`http://127.0.0.1:${port}/api/op`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-smithable": "1" },
+      body: JSON.stringify({
+        name: "addField",
+        args: { model: "Item", field: "shelf", type: "text" },
+      }),
+      signal: AbortSignal.timeout(60_000),
+    });
+    expect(await answer.json()).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(pages.changes).not.toEqual([]), { timeout: 60_000 });
+    // Longer than one look.
+    await new Promise((done) => setTimeout(done, 3500));
+    expect(pages.changes).toHaveLength(1);
+  } finally {
+    await pages.stop();
+  }
+}, 180_000);
+
+test("an open request that changes nothing does not hold back an outside commit", async () => {
+  const pages = await told();
+  // A request whose body is still on its way: answered only when the body has come.
   const held = httpRequest({
     host: "127.0.0.1",
     port,
@@ -373,22 +413,17 @@ test("the revision look waits while a request that may commit is being answered"
     method: "POST",
     headers: { "content-type": "application/json", "x-smithable": "1" },
   });
-  const answered = new Promise<void>((resolve, reject) => {
-    held.on("response", (res) => res.resume().on("end", resolve));
-    held.on("error", reject);
-  });
+  held.on("error", () => {});
   try {
     held.write("{");
-    await new Promise((done) => setTimeout(done, 200));
     writeFileSync(join(dir, "note.txt"), "committed while a request is open\n");
     commit("smithable: Changed a note during a request");
-    await new Promise((done) => setTimeout(done, 3500));
-    expect(changes).toEqual([]);
-    held.end("}");
-    await answered;
-    await vi.waitFor(() => expect(changes).toHaveLength(1), { timeout: 10_000, interval: 100 });
+    await vi.waitFor(() => expect(pages.changes).toHaveLength(1), {
+      timeout: 10_000,
+      interval: 100,
+    });
   } finally {
     held.destroy();
-    await stream.cancel().catch(() => {});
+    await pages.stop();
   }
 }, 30_000);

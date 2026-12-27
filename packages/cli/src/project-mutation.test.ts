@@ -18,6 +18,7 @@ import { type Coder, runCoder } from "./code.js";
 import { generateProject } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
 import {
+  holdsProject,
   ProjectBusyError,
   ProjectLockError,
   sayLongWork,
@@ -397,4 +398,15 @@ test.runIf(process.getuid)("with a project user the lock is not in that user's f
     expect(readdirSync(join(root, ".git")).filter((f) => f.startsWith("smithable"))).toEqual([]);
     expect(readdirSync(tmp)).toEqual([`sm-project-mutation-locks-${process.getuid?.()}`]);
   });
+});
+
+test("a project is held from before a writer's commit until it is let go", async () => {
+  const root = tempDir("holds-");
+  ensureRepository(root);
+  expect(holdsProject(root)).toBe(false);
+  await withProjectMutation(root, async () => {
+    await Promise.resolve();
+    expect(holdsProject(root)).toBe(true);
+  });
+  expect(holdsProject(root)).toBe(false);
 });
