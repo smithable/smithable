@@ -123,7 +123,7 @@ locks together.
   3 closed invoice lines, so it cannot be deleted." One that went to the trash before stays there
   for as long as a closed line names it, and the trash says so. What the product itself says can
   still be changed: its own fields are not closed.
-- **Removing a person is the one way past.** Removing a user gives what names them, and what is
+- **Removing a person goes past the rule.** Removing a user gives what names them, and what is
   theirs, to the member chosen, or empties it (`removeUser` in the generated `users` module). It
   writes the rows directly and asks no lock today, one with `locked: true` included, and it stays
   so for a closed line: an app's rule does not stop somebody from being removed. Only the
@@ -131,6 +131,9 @@ locks together.
   required reference still needs a member to give it to. For a person kept as a record of the app
   (a customer), the rule above holds the record, and its fields can be emptied, which removes the
   personal data without touching the line.
+- **Reviewing a waiting file goes on** ([file-review.md](file-review.md)). A reviewer who turns a
+  file down takes it off the line, also when the line is closed. That is the outcome of a review
+  asked for before, not somebody changing the line, so it is meant and not a gap.
 - **The trash emptying itself.** A line that went to the trash while the record was open is removed
   for good when its time is up, also when the record has been closed since: it was in no list and no
   sum when the record was closed, and nothing that was approved changes.

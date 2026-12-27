@@ -46,7 +46,7 @@ export type { CardProject } from "./card.js";
 export { appCard, personalFields } from "./card.js";
 export { renderCard } from "./card-render.js";
 export { writeCardTexts } from "./card-text.js";
-export { type ClosedList, closedLists, sameCondition } from "./closed-lists.js";
+export { type ClosedList, closedLists } from "./closed-lists.js";
 export {
   clamp,
   contrast,
