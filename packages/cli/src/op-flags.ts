@@ -54,6 +54,12 @@ export interface AskedApart {
   inNames: string;
 }
 
+/** How the question about an interrupted change is answered, for what is no operation. */
+export type GoBack = Partial<Pick<OpFlags, "yes" | "mcp" | "cutOffApart" | "outcome">> & {
+  /** An agent's: the plan the question named. */
+  plan?: string;
+};
+
 export interface OpFlags {
   /** Host-only identity guard, checked after acquiring the project mutation queue. */
   projectCheck?: () => boolean;

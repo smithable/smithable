@@ -95,7 +95,7 @@ export function CutoutRow({
     <section aria-label="Cut-outs" className="space-y-2" data-library-cutouts>
       <h3 className="text-sm font-medium">Cut-outs</h3>
       <p className="text-xs text-quiet">
-        A subject without its background, beside the headline on the page's own colour.
+        A subject without its background, beside the headline on the page's own color.
         {searched && " The search above covers only your own files."}
       </p>
       {picked ? (
@@ -195,7 +195,7 @@ export function CutoutConfirm({
         <PictureCredit of={place.replaces.credit} label="The picture here now" />
       )}
       <p className="text-xs text-muted">
-        Keeping copies it into your library: {storageSize(picked.bytes)} of your storage.
+        Keeping copies it into the media library: {storageSize(picked.bytes)} of your storage.
       </p>
       <div className="flex gap-2">
         <button

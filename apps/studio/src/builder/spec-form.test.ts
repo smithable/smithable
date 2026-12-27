@@ -59,7 +59,11 @@ test("a label is the description's first sentence, or the key made readable", ()
   expect(
     labelOf("currency", { description: "ISO 4217 currency code, e.g. EUR. Used for money." }),
   ).toBe("ISO 4217 currency code, e.g. EUR");
-  expect(labelOf("defaultRole", {})).toBe("Default Role");
+  expect(labelOf("defaultRole", {})).toBe("Default role");
+  // A heading is in sentence case, also when the description is too long to serve (T4912).
+  expect(labelOf("secondButton", { description: "A long sentence, ".repeat(6) })).toBe(
+    "Second button",
+  );
 });
 
 test("a key with an operation of its own goes through it; the rest through editSpec", () => {

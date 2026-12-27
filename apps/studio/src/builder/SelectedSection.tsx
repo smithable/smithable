@@ -469,7 +469,7 @@ export function SelectedSection({
   };
   // A picture replaced, removed or described is tried on like a layout: Cancel puts it back, and
   // an uploaded file leaves with the change that brought it. The click on the picture shown is the
-  // confirmation a stored file's place asks for (media-storage.md §2): the photo library keeps it.
+  // confirmation a stored file's place asks for (media-storage.md §2): the media library keeps it.
   const choosePicture = (
     {
       cutout,

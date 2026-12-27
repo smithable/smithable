@@ -117,7 +117,7 @@ export function lookLine(about: LookAbout): string {
     : about === "pictures"
       ? "Here is the look: the pictures are under Pictures. Pick a kind and a style, or tell me what you want."
       : about === "colours"
-        ? "Here is the look: pick a theme or a colour, or tell me which colour."
+        ? "Here is the look: pick a theme or a color, or tell me which color."
         : about === "theme"
           ? "Here is the look: pick a theme, or tell me which one."
           : "Here is the look: the theme, the font and the pictures. Pick one, or tell me what to change.";

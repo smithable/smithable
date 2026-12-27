@@ -111,6 +111,7 @@ export async function styleRoutes(ctx: StudioContext, x: Exchange): Promise<bool
         ...(placed ? { hash: placed.hash, revision: placed.revision } : {}),
         ...(typeof words === "string" ? { words } : {}),
         outcome,
+        cutOffApart: true,
       }),
     );
     // Placed again while this wrote: the newer placement is kept, whatever this write did.
@@ -121,7 +122,12 @@ export async function styleRoutes(ctx: StudioContext, x: Exchange): Promise<bool
       await changed({ description: result.output });
     }
     // The change it made, for the Undo of its notice.
-    return json({ ...result, ...(outcome.change ? { change: outcome.change } : {}) });
+    return json({
+      ...result,
+      ...(outcome.change ? { change: outcome.change } : {}),
+      ...(outcome.cutOff ? { cutOff: outcome.cutOff } : {}),
+      ...(outcome.recovered ? { recovered: outcome.recovered } : {}),
+    });
   }
   return false;
 }

@@ -106,7 +106,7 @@ test("T1850 Keep gives the kept copy's asset, or the service's reason in plain w
       answer(409, { error: "Full.", reason: "account-full" }),
   });
   expect(await keepSuggestion({ style: "studio", id: "p1" }, full.fetcher)).toEqual({
-    why: "Your library is full: delete a file first.",
+    why: "The media library is full: delete a file first.",
   });
   const odd = service({
     "/_smithable/picture-library/studio/keep": () =>
@@ -297,7 +297,7 @@ test("§4 a cut-out is kept with the revision the owner saw; a stale one says so
   });
   const other = service({ [keep]: () => answer(409, { reason: "conflict" }) });
   expect(await keepCutout(picked, other.fetcher)).toEqual({
-    why: "Your library holds another copy under this picture's name.",
+    why: "The media library holds another copy under this picture's name.",
   });
   const unasked = service({});
   expect(await keepCutout({ ...picked, revision: "x" }, unasked.fetcher)).toHaveProperty("why");
