@@ -12,9 +12,12 @@ for (const part of ["kit", "components"])
       readFileSync(join(root, part, name), "utf8")
         .split("\n")
         .forEach((line, n) => {
-          if (/outline-none(?![\w-])|(?<![\w:-])outline-hidden(?![\w-])/.test(line)) bad.push(`${part}/${name}:${n + 1}`);
+          if (/outline-none(?![\w-])|(?<![\w:-])outline-hidden(?![\w-])/.test(line))
+            bad.push(`${part}/${name}:${n + 1}`);
         });
 if (bad.length) {
-  console.error(`Use focus-visible:outline-hidden, never outline-none or a bare outline-hidden:\n  ${bad.join("\n  ")}`);
+  console.error(
+    `Use focus-visible:outline-hidden, never outline-none or a bare outline-hidden:\n  ${bad.join("\n  ")}`,
+  );
   process.exit(1);
 }

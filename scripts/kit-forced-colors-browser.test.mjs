@@ -104,7 +104,10 @@ test("the focus and what is chosen are seen in a contrast theme", {
     // What is chosen does not look like what is not.
     for (const [chosen, other] of [
       [page.getByText("Chosen day"), page.getByText("Other day")],
-      [page.getByRole("link", { name: "Here", exact: true }), page.getByRole("link", { name: "There" })],
+      [
+        page.getByRole("link", { name: "Here", exact: true }),
+        page.getByRole("link", { name: "There" }),
+      ],
       [page.getByText("Chosen chip"), page.getByText("Other chip")],
     ])
       assert.notEqual(
