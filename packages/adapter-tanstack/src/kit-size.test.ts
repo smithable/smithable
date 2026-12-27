@@ -70,7 +70,7 @@ const LINES: Record<string, number> = {
   "SoundControls.tsx": 151,
   "SoundInput.tsx": 83,
   "SplitDialog.tsx": 196,
-  "Thread.tsx": 162,
+  "Thread.tsx": 169, // On your own message the quieter text takes the accent's own colour, or it was too faint.
   "Together.tsx": 90,
   "Trash.tsx": 347,
   "Users.tsx": 465,

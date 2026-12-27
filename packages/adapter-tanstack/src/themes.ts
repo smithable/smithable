@@ -11,6 +11,7 @@ import {
   paperWashStrength,
   primaryText,
   resolveLook,
+  rgbToOklab,
   rgbToOklch,
   type ThemeIR,
   themeStructure,
@@ -63,6 +64,13 @@ function mixed(color: string, toward: "black" | "white", share: number): string 
   return gamutMap([l * (1 - share) + (toward === "white" ? share : 0), c * (1 - share), h]);
 }
 
+/** What `color-mix(in oklab, from, to share)` gives. */
+function mixedInOklab(from: string, to: string, share: number): string {
+  const [a, b] = [from, to].map((color) => rgbToOklab(hexToRgb(color)));
+  const [l, x, y] = a!.map((v, i) => v * (1 - share) + b![i]! * share) as [number, number, number];
+  return gamutMap([l, Math.hypot(x, y), (Math.atan2(y, x) * 180) / Math.PI]);
+}
+
 /**
  * A filled button under the pointer: its own hue, a step darker in light mode and lighter in dark
  * (Johan, 2026-10-08: the accent made editorial dark hover green). Where that step would leave the
@@ -86,11 +94,15 @@ function filledHover(tokens: Tokens, name: "primary" | "destructive", mode: Mode
  * outline button) takes a veil of the text color. Where quieter text would not read on a veiled
  * row, it takes the text's own color there (--muted-on-hover, styles.css).
  */
-function hover(tokens: Tokens, mode: Mode): string {
+function hover(tokens: Tokens, mode: Mode, bandStep: string): string {
   const veil = mode === "light" ? 7 : 10;
   const muted = hexOf(tokens["muted-foreground"] as string);
-  const reads = [tokens.card, tokens.background].every((surface) => {
-    const veiled = over(hexOf(tokens.foreground as string), hexOf(surface as string), veil / 100);
+  const ink = hexOf(tokens.foreground as string);
+  const band = hexOf(tokens.muted as string);
+  // A row lies on a card, on the page, or on a muted band, which a strong one steps further.
+  const strong = mixedInOklab(band, ink, Number.parseFloat(bandStep) / 100);
+  const reads = [tokens.card as string, tokens.background as string, band, strong].every((on) => {
+    const veiled = over(ink, hexOf(on), veil / 100);
     return contrast(muted, veiled) >= 4.5;
   });
   return `  --hover: color-mix(in oklab, var(--foreground) ${veil}%, transparent);
@@ -540,7 +552,7 @@ ${block(style, "  ")}${
 }${named.labels && !theme.style.labelsFont ? "\n  --label-font-synthesis: auto;" : ""}${
   named.larger && wordmarkScale(theme.style, font) === 1 ? "\n  --wordmark-scale: 1;" : ""
 }
-${hover(look.tokens.light, "light")}
+${hover(look.tokens.light, "light", style["band-step"] as string)}
 ${glints(look.tokens.light)}
 }`,
       dark: `${dark} {
@@ -550,7 +562,7 @@ ${block(askColors(look.tokens.dark, true), "  ")}
   --wash-strength: ${brandWashStrength(look.tokens.dark, "dark")};
   --paper-strength: ${paperWashStrength(look.tokens.dark)};
   --picture-filter: ${pictureFilter(theme, look.tokens.dark.primary)};
-${hover(look.tokens.dark, "dark")}
+${hover(look.tokens.dark, "dark", style["band-step"] as string)}
 ${glints(look.tokens.dark)}
 }`,
       comment: `${theme.name}${from.theme.primary ? `, brand color ${from.theme.primary}` : ""}, font ${font}, ${from.theme.density}, motion ${from.theme.motion}`,

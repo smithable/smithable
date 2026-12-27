@@ -1005,8 +1005,7 @@
 }
 /* A row under the pointer: quieter text takes the color the theme found to read on it. */
 @media (hover: hover) {
-  :is(tr, li).hover\:bg-hover:hover,
-  [data-part="row"] > .hover\:bg-hover:hover {
+  :is(tr, li, [data-kit="card"]).hover\:bg-hover:hover {
     --muted-foreground: var(--muted-on-hover);
   }
 }

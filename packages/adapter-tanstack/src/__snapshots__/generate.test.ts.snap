@@ -14716,8 +14716,12 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sr
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -14792,8 +14796,12 @@ exports[`../../../examples/api/smithable.yml > file list and generated code > sr
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -15406,8 +15414,8 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/team/activity.tsx": "4c8ebca2 generated",
   "src/routes/team/index.tsx": "ce0efb0f generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "f515081e kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "efefbd6d kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "61ef02bf generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -24797,8 +24805,12 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -24873,8 +24885,12 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -25505,8 +25521,8 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/time-off/index.tsx": "84deb182 generated",
   "src/routes/time-off/new.tsx": "fca5ebd4 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "f515081e kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "efefbd6d kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "4b376f12 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -43075,8 +43091,12 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -43151,8 +43171,12 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -43961,8 +43985,8 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/team/activity.tsx": "4b480688 generated",
   "src/routes/team/index.tsx": "80ab6c39 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "f515081e kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "efefbd6d kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "0dc9a086 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -52767,8 +52791,12 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -52843,8 +52871,12 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -53446,8 +53478,8 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/team/activity.tsx": "f5835b50 generated",
   "src/routes/team/index.tsx": "58e18f53 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "f515081e kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "efefbd6d kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "3b5f2511 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -59680,8 +59712,12 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -59756,8 +59792,12 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -60315,8 +60355,8 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/team/activity.tsx": "35c2ed5b generated",
   "src/routes/team/index.tsx": "dd7ebabf generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "f515081e kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "efefbd6d kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "e6fae9ee generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -71591,8 +71631,12 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > sr
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -71667,8 +71711,12 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code > sr
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -72314,8 +72362,8 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/team/index.tsx": "6c6d8142 generated",
   "src/routes/team/trash.tsx": "612f127b generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "f515081e kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "efefbd6d kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "f283db4e generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -83836,8 +83884,12 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -83912,8 +83964,12 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -84571,8 +84627,8 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/routes/sitemap[.]xml.ts": "5c8fa673 generated",
   "src/routes/welcome/index.tsx": "3d0e5020 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "f515081e kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "efefbd6d kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "f5267721 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -97085,8 +97141,12 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -97161,8 +97221,12 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code > 
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -97840,8 +97904,8 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/team/index.tsx": "4acad767 generated",
   "src/routes/where/index.tsx": "c871709d generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "f515081e kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "efefbd6d kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "766aeadd generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -103375,8 +103439,12 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -103451,8 +103519,12 @@ exports[`../../../examples/marketplace/smithable.yml > file list and generated c
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -104018,8 +104090,8 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/routes/sitemap[.]xml.ts": "78bdfb64 generated",
   "src/routes/welcome/index.tsx": "cce792f0 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "f515081e kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "efefbd6d kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "436f7a2c generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -111725,8 +111797,12 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -111801,8 +111877,12 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -112390,8 +112470,8 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/team/activity.tsx": "cd9b615a generated",
   "src/routes/team/index.tsx": "c9637715 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "f515081e kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "efefbd6d kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "d162a40e generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -113404,8 +113484,12 @@ exports[`../../../examples/product/smithable.yml > file list and generated code 
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -113480,8 +113564,12 @@ exports[`../../../examples/product/smithable.yml > file list and generated code 
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -113796,8 +113884,8 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/routes/sample/index.tsx": "2b0ef5ea generated",
   "src/routes/sitemap[.]xml.ts": "50b9a783 generated",
   "src/start.ts": "eeabe564 kit",
-  "src/styles.css": "f515081e kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "efefbd6d kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "2b88b7a9 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -118101,8 +118189,12 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -118177,8 +118269,12 @@ exports[`../../../examples/records/smithable.yml > file list and generated code 
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -118688,8 +118784,8 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/routes/sign-in.tsx": "f3f9c72a generated",
   "src/routes/sitemap[.]xml.ts": "710418a6 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "f515081e kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "efefbd6d kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "9e5cb76c generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -126619,8 +126715,12 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -126695,8 +126795,12 @@ exports[`../../../examples/restaurant/smithable.yml > file list and generated co
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -127268,8 +127372,8 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/team/index.tsx": "9781ccd6 generated",
   "src/routes/venue/index.tsx": "6ba60509 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "f515081e kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "efefbd6d kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "ba082fcd generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -143257,8 +143361,12 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -143333,8 +143441,12 @@ exports[`../../../examples/status/smithable.yml > file list and generated code >
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -144029,8 +144141,8 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/updates/index.tsx": "bb375f29 generated",
   "src/routes/updates/new.tsx": "e0612017 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "f515081e kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "efefbd6d kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "06ad8b0c generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -152706,8 +152818,12 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -152782,8 +152898,12 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -153363,8 +153483,8 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/team/activity.tsx": "39cef141 generated",
   "src/routes/team/index.tsx": "581d9074 generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "f515081e kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "efefbd6d kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "206025b0 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
@@ -194146,8 +194266,12 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
   --row-divider: var(--divider);
   --row-stripe: transparent;
   --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --muted-on-hover: oklch(0.486990 0.040478 261.7727);
   --primary-hover: color-mix(in oklch, var(--primary), black 20%);
   --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);
+  --button-glint: transparent;
+  --inverse-glint: rgb(255 255 255 / 0.28);
+  --primary-band-glint: rgb(255 255 255 / 0.28);
 }
 
 /* A card on an inverse or a primary band (styles.css): the band's card colour and line. */
@@ -194222,8 +194346,12 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code > 
   --paper-strength: 0.92;
   --picture-filter: none;
   --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --muted-on-hover: oklch(0.798846 0.035640 261.9366);
   --primary-hover: color-mix(in oklch, var(--primary), white 30%);
   --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);
+  --button-glint: rgb(255 255 255 / 0.28);
+  --inverse-glint: transparent;
+  --primary-band-glint: transparent;
 }
 
 /* The badge by each picture's kind (aiBadge unsaid): none on a drawn one (src/kit/AiMark.tsx). */
@@ -195497,8 +195625,8 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/workshop-data/sessions/index.tsx": "cbc6adfc generated",
   "src/routes/workshop-data/sessions/new.tsx": "7094327f generated",
   "src/start.ts": "b0988775 kit",
-  "src/styles.css": "f515081e kit",
-  "src/theme.css": "c22a1459 generated",
+  "src/styles.css": "efefbd6d kit",
+  "src/theme.css": "5375bf1a generated",
   "tests/smoke.spec.ts": "d38294c2 generated",
   "tsconfig.json": "25003fc4 kit",
   "tsr.config.json": "3ee61b99 kit",
