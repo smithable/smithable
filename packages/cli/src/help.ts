@@ -408,7 +408,8 @@ export const COMMANDS: Command[] = [
     text: [
       "Run release checks and start the app with --target docker (default) or ssh://user@host.",
       "--target compose prepares compose.yaml without running release checks and keeps an existing file.",
-      "--port sets the published port. --url sets the public address; with compose it goes in .env.compose.local.",
+      "--port sets the published port when deploying or writing a new compose.yaml.",
+      "--url sets the public address; with compose it goes in .env.compose.local.",
     ],
     options: ["target", "port", "url", "dir"],
   },

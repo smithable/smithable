@@ -1,4 +1,13 @@
-import { chmodSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  linkSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import {
@@ -18,8 +27,8 @@ vi.mock("node:fs", async (original) => {
   const fs = await original<typeof import("node:fs")>();
   return {
     ...fs,
-    chmodSync: (...args: Parameters<typeof fs.chmodSync>) =>
-      chmod.as ? chmod.as() : fs.chmodSync(...args),
+    fchmodSync: (...args: Parameters<typeof fs.fchmodSync>) =>
+      chmod.as ? chmod.as() : fs.fchmodSync(...args),
   };
 });
 
@@ -126,8 +135,8 @@ async function composed(env?: string, own?: string) {
   const say = (text: string) => {
     said += text;
   };
-  const run = (url?: string) =>
-    deploy(dir, { out: say, err: say } as Io, { target: "compose", port: 8411, url });
+  const run = (url?: string, port = 8411) =>
+    deploy(dir, { out: say, err: say } as Io, { target: "compose", port, url });
   expect(await run()).toBe(0);
   const files = () => ({ env: readFileSync(envPath, "utf8"), own: readFileSync(ownPath, "utf8") });
   return { dir, envPath, ownPath, run, files, ...files(), said: () => said };
@@ -193,6 +202,33 @@ test("the Compose URL takes effect without editing shared settings or compose.ya
   expect(files().own.trimEnd().split("\n").at(-1)).toBe(
     "BETTER_AUTH_URL='https://next.example.test/'",
   );
+});
+
+test("a second Compose run reports that it kept the existing port mapping", async () => {
+  const { dir, run, said } = await composed();
+  const compose = join(dir, "compose.yaml");
+  const before = readFileSync(compose, "utf8");
+  expect(before).toContain('"8411:3000"');
+  expect(await run(undefined, 8412)).toBe(0);
+  expect(readFileSync(compose, "utf8")).toBe(before);
+  expect(said()).toContain("Its port mapping was not updated by --port.");
+});
+
+test.skipIf(process.platform === "win32").each([
+  [".env", symlinkSync],
+  ["compose.yaml", linkSync],
+] as const)("linked Compose settings leave %s untouched", async (file, makeLink) => {
+  const { dir, ownPath, run, said } = await composed("BETTER_AUTH_URL=http://localhost:3000\n");
+  const target = join(dir, file);
+  chmodSync(target, 0o644);
+  const before = readFileSync(target, "utf8");
+  rmSync(ownPath);
+  makeLink(target, ownPath);
+
+  expect(await run("https://app.example.test/")).toBe(1);
+  expect(readFileSync(target, "utf8")).toBe(before);
+  expect(statSync(target).mode & 0o777).toBe(0o644);
+  expect(said()).toContain("Nothing was written.");
 });
 
 test("a value in either file is never replaced or printed", async () => {
