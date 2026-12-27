@@ -6,6 +6,14 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { parse } from "@babel/parser";
+import {
+  excluded,
+  expectedFeatures,
+  features,
+  pairs,
+  variants,
+  witnesses,
+} from "./feature-pairs.mjs";
 
 const { parse: parseYaml } = createRequire(
   new URL("../packages/core/package.json", import.meta.url),
@@ -382,6 +390,7 @@ function revision() {
     "scripts/test-apps.mjs",
     "scripts/spec-coverage.mjs",
     "scripts/test-apps-parallel.mjs",
+    "scripts/feature-pairs.mjs",
   ])
     hash.update(read(file));
   for (const dir of ["packages/core/schema/", ...examples().map((name) => `examples/${name}/`)]) {
@@ -404,15 +413,17 @@ export function recordRun(directory, run, results, commit = process.env.GITHUB_S
 
 // Each parallel job owns a disjoint set of apps. A partial set or a mixture of
 // workflow runs must never look like the result of a complete run.
-export function verified(directory, links = checks, apps = examples()) {
+export function verified(directory, links = checks, apps = [...examples(), ...variants]) {
   const version = revision();
   let run, commit;
   const paths = new Set();
+  const results = new Map();
   for (const app of new Set([...apps, ...links.map(([app]) => app)])) {
     const result = JSON.parse(readFileSync(join(directory, `${app}.json`), "utf8"));
     run ??= result.run;
     commit ??= result.commit;
     const rows = links.filter(([name]) => name === app);
+    const ids = variants.includes(app) ? expectedFeatures(app) : rows.map((row) => row[2]).sort();
     if (
       !run ||
       result.run !== run ||
@@ -420,12 +431,13 @@ export function verified(directory, links = checks, apps = examples()) {
       result.commit !== commit ||
       result.version !== version ||
       result.app !== app ||
-      !isDeepStrictEqual(result.ids, rows.map((row) => row[2]).sort())
+      !isDeepStrictEqual(result.ids, ids)
     )
       throw new Error(`Incomplete or stale spec results for ${app}`);
+    if (variants.includes(app)) results.set(app, result.ids);
     for (const row of rows) for (const path of row[3]) paths.add(path);
   }
-  return { paths, run, commit };
+  return { paths, run, commit, ...(results.size ? witnesses(results) : {}) };
 }
 
 // A task covers exactly the suffixes written here. Never infer new gaps from a
@@ -464,14 +476,26 @@ if (import.meta.main) {
     throw new Error(`Stale ${file}. Run node scripts/spec-coverage.mjs --write`);
   const at = process.argv.indexOf("--results");
   if (at !== -1) {
-    const { paths: passed, run, commit } = verified(process.argv[at + 1]);
+    const { paths: passed, met, checked, run, commit } = verified(process.argv[at + 1]);
     const rows = new Map([...linked].filter(([key]) => passed.has(key)));
     process.stdout.write(report(rows));
+    console.log("Feature pair\tMet in one built and opened app\tBoth behaviours passed in");
+    for (const pair of pairs(features))
+      console.log(`${pair}\t${met.get(pair)}\t${checked.get(pair) ?? ""}`);
+    console.error(`Feature pairs met in one built and opened app: ${met.size}.`);
+    console.error(`Feature pairs where both behaviours passed in one app: ${checked.size}.`);
     console.error(
       `Spec coverage: ${passed.size} of ${all.size} entries passed in run ${run} (${commit}).`,
     );
-  } else
+  } else {
+    const planned = witnesses(variants.map((name) => [name, expectedFeatures(name)]));
+    console.log(
+      `Feature pairs (plan only): ${planned.met.size} pairs across ${variants.length} apps.`,
+    );
     console.log(
       `Spec links (not a run): ${linked.size} of ${all.size} entries linked to running-app assertions, ${all.size - linked.size} not yet linked.`,
     );
+  }
+  console.log("Excluded feature key\tReason");
+  for (const [key, reason] of Object.entries(excluded)) console.log(`${key}\t${reason}`);
 }

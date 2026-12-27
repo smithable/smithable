@@ -47,6 +47,14 @@ import {
 import { checkAskDictation } from "./ask-dictation-harness.mjs";
 import { killTree } from "./dev-app.mjs";
 import { startFakeModel } from "./fake-model.mjs";
+import {
+  appTests,
+  cardChecks,
+  expectedFeatures,
+  modelChecks,
+  prepare,
+  variants,
+} from "./feature-pairs.mjs";
 import { heldRoute } from "./held-route.mjs";
 import { heroUnreadable } from "./hero-contrast.mjs";
 import { answers, P } from "./patience.mjs";
@@ -71,6 +79,7 @@ const examples = process.argv.slice(2).length
       .filter((e) => e.isDirectory())
       .map((e) => e.name);
 
+if (!process.argv.slice(2).length) examples.push(...variants);
 const passed = walkRecord("scripts/test-apps.mjs");
 const failures = [];
 /** First loads reloaded because only the network broke them (T1707), and the app they were in. */
@@ -13216,6 +13225,70 @@ async function browserFlow(dir, base) {
   }
 }
 
+// A fresh project for each row. Neither the other rows nor the original
+// workshop contribute evidence to this row.
+async function pairFlow(name, dir, port) {
+  const keys = expectedFeatures(name);
+  const checks = recorder(
+    name,
+    dir,
+    keys.map((key) => [name, "pairFlow", key, [`smithable.yml.${key}`]]),
+  );
+  const check = (key, ok) => {
+    if (checks.specFailed(key, !ok)) throw new Error(`${name} failed ${key}`);
+  };
+  prepare(name, dir);
+  step("generate the combined app", () => run("node", [cli, "generate", dir], repo));
+  const extra = "src/feature-pairs.test.ts";
+  writeFileSync(join(dir, extra), modelChecks);
+  step("type-checks", () => run("pnpm", ["typecheck"], dir));
+  step("builds", () => run("pnpm", ["build"], dir));
+  step("the app's own tests and the model checks pass", () => {
+    run("pnpm", ["test", "--reporter=json", "--outputFile=pair-tests.json"], dir);
+    const report = JSON.parse(readFileSync(join(dir, "pair-tests.json"), "utf8"));
+    const tests = report.testResults.find(
+      (file) => file.name === join(dir, extra),
+    )?.assertionResults;
+    for (const key of appTests)
+      check(
+        key,
+        tests?.some((test) => test.title === key && test.status === "passed"),
+      );
+  });
+  step("every page opens for each role allowed to see it", () =>
+    run("pnpm", ["test:smoke", "--timeout=120000"], dir, {
+      SMOKE_PORT: String(port + APP_PORT.smoke),
+    }),
+  );
+  const base = `http://localhost:${port + APP_PORT.dev}`;
+  const stop = await serve(dir, port + APP_PORT.dev, "dev");
+  try {
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      await open(page, base);
+      const site = page.getByRole("banner").getByRole("navigation", { name: "Site" });
+      check("siteNavigation", (await site.locator('[data-part="menu-group"]').count()) === 3);
+      await signInAs(page, base, "admin");
+      await open(page, `${base}/app-card`);
+      check(
+        "navigation",
+        (await page.locator('[data-kit="nav"] a[href="/bench-calendar"]').count()) > 0,
+      );
+      const text = await page.locator('[data-kit="app-card"]').innerText();
+      for (const [key, words] of Object.entries(cardChecks)) {
+        if (keys.includes(key)) check(key, text.includes(words));
+        else if (text.includes(words)) throw new Error(`${name} unexpectedly shows ${key}`);
+      }
+    } finally {
+      await browser.close();
+    }
+  } finally {
+    stop();
+  }
+  return checks.finish();
+}
+
 for (const [index, example] of examples.entries()) {
   console.log(`\n${example}`);
   app = example;
@@ -13231,6 +13304,10 @@ for (const [index, example] of examples.entries()) {
   );
   const reported = failures.length;
   try {
+    if (variants.includes(example)) {
+      specResults.set(example, await pairFlow(example, dir, port));
+      continue;
+    }
     // Its own administrator: the default is the Git user's address, which on a developer's
     // machine may name Smithable, and a detached project must not.
     step("smithable new, with a history from the start", () => {
