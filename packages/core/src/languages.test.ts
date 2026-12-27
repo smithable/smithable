@@ -1,7 +1,13 @@
 import { expect, test } from "vitest";
 import { parse } from "yaml";
 import { applyOperation, translationPath } from "./apply.js";
-import { type ContentIR, textsToTranslate, translationMap, validateContent } from "./content.js";
+import {
+  type ContentIR,
+  textPaths,
+  textsToTranslate,
+  translationMap,
+  validateContent,
+} from "./content.js";
 import type { SpecIR } from "./ir.js";
 import { validateSpec } from "./spec.js";
 
@@ -207,6 +213,73 @@ test("setTexts writes several texts in one change, each as setText would", () =>
   const file = set.files.translations?.sv ?? "";
   expect(file).toMatch(/label: Kund\b/);
   expect(file).toMatch(/title: Kunder\b/);
+});
+
+test("every text offered for translation is saved under the path it is offered by", () => {
+  const own = {
+    spec: `smithable: 0.1
+app: { name: Harbour }
+models:
+  Guest: { fields: { name: string!, email: email } }
+pages:
+  home:
+    route: /
+    landing: { hero: , faq: , pricing: }
+  guests: { crud: Guest }
+`,
+    auth: "smithableAuth: 0.1\nsignIn: none\ndefaultAccess: shared\npublic:\n  pages: [home]\n",
+    content: `smithableContent: 0.1
+languages: [sv]
+pages:
+  home:
+    hero: { title: By the water }
+    faq:
+      items:
+        - question: Is there parking?
+          answer: Behind the hall.
+        - question: Do you take cards?
+          answer: All of them.
+    pricing:
+      items:
+        - name: Day
+          price: 20 €
+          features: [A berth, Water]
+`,
+    // As written by hand: what it lacks shows in the app's own words, its lists too.
+    translations: { sv: "smithableContent: 0.1\n" },
+  };
+  const { ir } = validateSpec({ path: "smithable.yml", text: own.spec });
+  const read = (text: string, of?: ContentIR) =>
+    validateContent({ path: "c", text }, ir as SpecIR, of ? { of, language: "sv" } : undefined)
+      .content as ContentIR;
+  const content = read(own.content);
+  const offered = textsToTranslate(content, ir as SpecIR);
+  expect([...offered.keys()]).toEqual(
+    expect.arrayContaining([
+      "pages.home.hero.title",
+      "pages.home.faq.items.1.answer",
+      "pages.home.pricing.items.0.features.1",
+    ]),
+  );
+  // One text alone, the second of a list the language has none of yet: the others wait, empty.
+  const one = applyOperation(own, "setText", {
+    path: ["pages", "home", "faq", "items", "1", "answer"],
+    text: "Alla sorter.",
+    language: "sv",
+  });
+  if (!one.ok) throw new Error(one.message);
+  const first = read(one.files.translations?.sv ?? "", content);
+  expect(textPaths(first).get("pages.home.faq.items.1.answer")).toBe("Alla sorter.");
+  expect(translationMap(content, first, ir as SpecIR).texts).toEqual({
+    "All of them.": "Alla sorter.",
+    "all of them.": "alla sorter.",
+  });
+  // All of them at once, as a first draft is.
+  const texts = Object.fromEntries([...offered].map(([path, text]) => [path, `Sv ${text}`]));
+  const set = applyOperation(one.files, "setTexts", { language: "sv", texts });
+  if (!set.ok) throw new Error(set.message);
+  const said = textPaths(read(set.files.translations?.sv ?? "", content));
+  for (const [path, text] of Object.entries(texts)) expect(said.get(path), path).toBe(text);
 });
 
 test("setItems moves each language's texts with their items, and leaves a new one empty", () => {

@@ -33,14 +33,29 @@ export const notText = (key: string, value: unknown, parent?: string) =>
   parent !== "values" && NOT_TEXT.has(key) && (value === null || typeof value !== "object");
 
 /**
- * Every text of a content file by its path (pages.home.title), the app's languages and its
- * mark aside: what a language file has to say again.
+ * A page's parts as the file has them, where they are read apart (PageContent): a section stands
+ * under the page itself. A review of the privacy page is no text.
+ */
+const inFile = (path: string): string | undefined => {
+  const [, page, part, rest] =
+    /^(pages\.[^.]+)\.(sections|formSections|privacy)\.(.+)$/.exec(path) ?? [];
+  if (!page || !rest) return path;
+  if (part === "privacy" && rest.startsWith("reviewed.")) return undefined;
+  return part === "formSections" ? `${page}.form.sections.${rest}` : `${page}.${rest}`;
+};
+
+/**
+ * Every text of a content file by its path there (pages.home.title, pages.home.hero.title), as
+ * setText and setTexts take it; the app's languages and its mark aside: what a language file has to
+ * say again.
  */
 export function textPaths(content: ContentIR): Map<string, string> {
   const paths = new Map<string, string>();
   const walk = (value: unknown, at: string) => {
-    if (typeof value === "string") paths.set(at, value);
-    else if (value && typeof value === "object")
+    if (typeof value === "string") {
+      const path = inFile(at);
+      if (path) paths.set(path, value);
+    } else if (value && typeof value === "object")
       for (const [key, inner] of Object.entries(value))
         if (!notText(key, inner, at.split(".").at(-1))) walk(inner, at ? `${at}.${key}` : key);
   };
