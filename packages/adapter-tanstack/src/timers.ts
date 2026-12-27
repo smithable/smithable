@@ -17,14 +17,17 @@ import { actionNames } from "./actions.js";
 import { wantedCode, wantedSql } from "./data/helpers.js";
 import {
   allOf,
+  type Called,
   dataKey,
   HEADER,
+  importedAs,
   modelNamed,
   names,
   SCHEMA_IMPORT,
   type Texts,
   tableRef,
   there,
+  withQueries,
 } from "./shared.js";
 
 /**
@@ -161,7 +164,14 @@ test("a timer's run that never answers is given up at its limit, holds up nothin
 const UNIT_MS = { minute: 60_000, hour: 3_600_000, day: 86_400_000 } as const;
 
 /** The module of the timers: the minute's tick, and one timer run as if its time had come. */
-export function timersModule(ir: SpecIR, t: Texts): string {
+export const timersModule = (ir: SpecIR, t: Texts): string =>
+  withQueries(
+    ir.outgoing.flatMap((o) => o.list?.query ?? []),
+    (called) => writeTimers(ir, t, called),
+    (code) => code,
+  );
+
+function writeTimers(ir: SpecIR, t: Texts, called: Called): string {
   const imports = new Map<string, Set<string>>();
   const use = (module: string, ...what: string[]) => {
     const set = imports.get(module) ?? new Set<string>();
@@ -187,7 +197,7 @@ export function timersModule(ir: SpecIR, t: Texts): string {
     // All of a clock's list mails in one transaction, the claim first: a run tried again, or left by a
     // process that stopped right after it, never queues one twice (T5794).
     const listRuns = lists.length
-      ? `${lists.map((o) => listRun(o, timer.name, ir, t, use, drizzle)).join("")}
+      ? `${lists.map((o) => listRun(o, timer.name, ir, t, use, drizzle, called)).join("")}
       db.transaction((tx) => {
         owned(tx);${lists
           .map(
@@ -718,14 +728,15 @@ function listRun(
   t: Texts,
   use: (module: string, ...what: string[]) => void,
   drizzle: Set<string>,
+  called: Called,
 ): string {
   const list = o.list as OutgoingListIR;
   const name = listName(o);
   if (list.query) {
-    use(`#/custom/queries/${kebab(list.query)}`, list.query);
+    use(`#/custom/queries/${kebab(list.query)}`, importedAs(list.query, called));
     use("#/kit/caller.server", "asCaller");
     return `
-      const ${name} = await asCaller(as(${JSON.stringify(timer)}), ${list.query});`;
+      const ${name} = await asCaller(as(${JSON.stringify(timer)}), ${called(list.query)});`;
   }
   const model = modelNamed(ir, list.model);
   const n = names(model, t);

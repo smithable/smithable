@@ -377,6 +377,24 @@ test("an action named with a reserved word or a model's name is refused with one
   expect(actions("  Tool:\n    fields: { return: string!, default: bool }\n", "")).toEqual([]);
 });
 
+test("a query named with a reserved word is refused with one that fits; any other word may name one", () => {
+  const queries = (...names: string[]) =>
+    validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1\napp: { name: Post }\nmodels:\n  Parcel:\n    fields: { number: string! }\nqueries:\n${names.map((name) => `  ${name}: { custom: true, returns: "Parcel[]" }\n`).join("")}`,
+    })
+      .diagnostics.filter((d) => d.severity === "error")
+      .map((d) => d.message);
+  expect(queries("delete")).toEqual([
+    'Query name "delete" is a word the code reserves: name the query "deleteParcels".',
+  ]);
+  expect(queries("delete", "deleteParcels")).toEqual([
+    'Query name "delete" is a word the code reserves: choose another name.',
+  ]);
+  // A table's or a model's name is free to a query: the generator keeps the two apart (T6039).
+  expect(queries("parcels", "parcel", "db")).toEqual([]);
+});
+
 test("a custom action's input may be one required list of records: the rows it runs on (A 171)", () => {
   const spec = (input: string, output = "") =>
     validateSpec({
