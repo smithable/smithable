@@ -145,7 +145,9 @@ test("the focus and what is chosen are seen in a contrast theme", {
       await page.keyboard.press("Tab");
     assert.ok((await look(picture)).outline >= 2, "the picture with the focus");
     assert.ok(
-      (await picture.locator("img").evaluate((e) => Number.parseFloat(getComputedStyle(e).borderTopWidth))) >= 3,
+      (await picture
+        .locator("img")
+        .evaluate((e) => Number.parseFloat(getComputedStyle(e).borderTopWidth))) >= 3,
       "the chosen picture's frame",
     );
 
