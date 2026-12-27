@@ -6,6 +6,7 @@ import {
   gamutMap,
   hexOf,
   hexToRgb,
+  over,
   pageLookUx,
   paperWashStrength,
   primaryText,
@@ -53,19 +54,68 @@ export function themeOf(ux: UxIR, themes: readonly ThemeIR[] = []): ThemeIR {
   return resolveLook(ux, themes).theme;
 }
 
+type Tokens = Record<string, string>;
+type Mode = "light" | "dark";
+
+/** What `color-mix(in oklch, color, black or white share)` gives, to check text on it. */
+function mixed(color: string, toward: "black" | "white", share: number): string {
+  const [l, c, h] = rgbToOklch(hexToRgb(hexOf(color)));
+  return gamutMap([l * (1 - share) + (toward === "white" ? share : 0), c * (1 - share), h]);
+}
+
 /**
- * Hover and focus: an element in its own hue, a step darker in light mode and lighter in dark,
- * never another hue (Johan, 2026-10-08: the accent made editorial dark hover green). A plain
- * surface (a row, a menu item, an outline button) takes a veil of the text color.
+ * A filled button under the pointer: its own hue, a step darker in light mode and lighter in dark
+ * (Johan, 2026-10-08: the accent made editorial dark hover green). Where that step would leave the
+ * button's text under 4.5:1 (dark text on a light-mode button, light text on a dark-mode one), it
+ * steps the other way, away from the text.
  */
-const HOVER = {
-  light: `  --hover: color-mix(in oklab, var(--foreground) 7%, transparent);
-  --primary-hover: color-mix(in oklch, var(--primary), black 20%);
-  --destructive-hover: color-mix(in oklch, var(--destructive), black 20%);`,
-  dark: `  --hover: color-mix(in oklab, var(--foreground) 10%, transparent);
-  --primary-hover: color-mix(in oklch, var(--primary), white 30%);
-  --destructive-hover: color-mix(in oklch, var(--destructive), white 30%);`,
-};
+function filledHover(tokens: Tokens, name: "primary" | "destructive", mode: Mode): string {
+  const reads = (toward: "black" | "white") =>
+    contrast(
+      hexOf(tokens[`${name}-foreground`] as string),
+      mixed(tokens[name] as string, toward, toward === "black" ? 0.2 : 0.3),
+    );
+  const [usual, other] =
+    mode === "light" ? (["black", "white"] as const) : (["white", "black"] as const);
+  const toward = reads(usual) >= 4.5 || reads(usual) >= reads(other) ? usual : other;
+  return `color-mix(in oklch, var(--${name}), ${toward} ${toward === "black" ? 20 : 30}%)`;
+}
+
+/**
+ * Hover: a filled button in its own hue, never another; a plain surface (a row, a menu item, an
+ * outline button) takes a veil of the text color. Where quieter text would not read on a veiled
+ * row, it takes the text's own color there (--muted-on-hover, styles.css).
+ */
+function hover(tokens: Tokens, mode: Mode): string {
+  const veil = mode === "light" ? 7 : 10;
+  const muted = hexOf(tokens["muted-foreground"] as string);
+  const reads = [tokens.card, tokens.background].every((surface) => {
+    const veiled = over(hexOf(tokens.foreground as string), hexOf(surface as string), veil / 100);
+    return contrast(muted, veiled) >= 4.5;
+  });
+  return `  --hover: color-mix(in oklab, var(--foreground) ${veil}%, transparent);
+  --muted-on-hover: ${reads ? tokens["muted-foreground"] : tokens.foreground};
+  --primary-hover: ${filledHover(tokens, "primary", mode)};
+  --destructive-hover: ${filledHover(tokens, "destructive", mode)};`;
+}
+
+/**
+ * The glint on a button on a field (styles.css): white, so it helps dark text and takes contrast
+ * from light text, which then gets none.
+ */
+function glint(label: string, button: string): string {
+  const dark = contrast(hexOf(label), "#000000") < contrast(hexOf(button), "#000000");
+  return dark ? "rgb(255 255 255 / 0.28)" : "transparent";
+}
+
+/** The glints on the page's button and on the buttons of its inverse and primary bands. */
+function glints(tokens: Tokens): string {
+  const { background, foreground, primary } = tokens as Record<string, string>;
+  const label = tokens["primary-foreground"] as string;
+  return `  --button-glint: ${glint(label, primary as string)};
+  --inverse-glint: ${glint(foreground as string, background as string)};
+  --primary-band-glint: ${glint(primary as string, label)};`;
+}
 
 const pageUx = (ux: UxIR, page: string): UxIR => pageLookUx(ux, page);
 
@@ -490,7 +540,8 @@ ${block(style, "  ")}${
 }${named.labels && !theme.style.labelsFont ? "\n  --label-font-synthesis: auto;" : ""}${
   named.larger && wordmarkScale(theme.style, font) === 1 ? "\n  --wordmark-scale: 1;" : ""
 }
-${HOVER.light}
+${hover(look.tokens.light, "light")}
+${glints(look.tokens.light)}
 }`,
       dark: `${dark} {
 ${block(look.tokens.dark, "  ")}
@@ -499,7 +550,8 @@ ${block(askColors(look.tokens.dark, true), "  ")}
   --wash-strength: ${brandWashStrength(look.tokens.dark, "dark")};
   --paper-strength: ${paperWashStrength(look.tokens.dark)};
   --picture-filter: ${pictureFilter(theme, look.tokens.dark.primary)};
-${HOVER.dark}
+${hover(look.tokens.dark, "dark")}
+${glints(look.tokens.dark)}
 }`,
       comment: `${theme.name}${from.theme.primary ? `, brand color ${from.theme.primary}` : ""}, font ${font}, ${from.theme.density}, motion ${from.theme.motion}`,
     };

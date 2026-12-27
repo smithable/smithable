@@ -2,8 +2,12 @@ import {
   contrast,
   emptyUx,
   FONTS,
+  gamutMap,
   hexOf,
+  hexToRgb,
+  over,
   parseTheme,
+  rgbToOklch,
   type ThemeIR,
   themeNamed,
   themeNames,
@@ -599,4 +603,56 @@ test("motion none: no picture grows under the pointer, and a film does not fade 
   expect(TEMPLATES["src/styles.css"]).toContain("scale: var(--picture-grow, 1);");
   expect(TEMPLATES["src/kit/Landing.tsx"]).toContain("motion-safe:hover:scale-(--picture-grow)");
   expect(TEMPLATES["src/kit/Film.tsx"]).toContain("transition-opacity duration-(--motion-slow)");
+});
+
+/** The variables of each mode's block for the app's own theme, light then dark. */
+function modes(css: string): Record<string, string>[] {
+  return [...css.matchAll(/^(?::root|\.dark) \{\n([^}]*)\}/gm)]
+    .slice(0, 2)
+    .map((block) =>
+      Object.fromEntries(
+        [...(block[1] as string).matchAll(/--([\w-]+): ([^;]+);/g)].map((m) => [m[1], m[2]]),
+      ),
+    );
+}
+
+/** A "color-mix(in oklch, var(--x), black|white n%)" as the browser paints it. */
+function hovered(vars: Record<string, string>, value: string): string {
+  const [, name, toward, share] =
+    /color-mix\(in oklch, var\(--([\w-]+)\), (black|white) (\d+)%\)/.exec(value) ?? [];
+  const [l, c, h] = rgbToOklch(hexToRgb(hexOf(vars[name as string] as string)));
+  const n = Number(share) / 100;
+  return gamutMap([l * (1 - n) + (toward === "white" ? n : 0), c * (1 - n), h]);
+}
+
+test("a button under the pointer, a hovered row and the glint keep text readable", () => {
+  const looks = themeNames().map((name) => ({ ...emptyUx(), theme: { ...emptyUx().theme, preset: name } }));
+  // A brand color too light for white text.
+  looks.push({ ...emptyUx(), theme: { ...emptyUx().theme, primary: "#fde047" } });
+  const low: string[] = [];
+  for (const ux of looks) {
+    for (const [i, vars] of modes(themeCss(ux)).entries()) {
+      const hex = (name: string) => hexOf(vars[name] as string);
+      const at = `${ux.theme.primary ?? ux.theme.preset} ${i ? "dark" : "light"}`;
+      for (const button of ["primary", "destructive"]) {
+        const text = hex(`${button}-foreground`);
+        const got = contrast(text, hovered(vars, vars[`${button}-hover`] as string));
+        if (got < Math.min(4.5, contrast(text, hex(button)))) low.push(`${at} ${button} hover`);
+      }
+      // The quieter text of a hovered row: the muted color, or the text's where that would fail.
+      const veil = i ? 0.1 : 0.07;
+      for (const surface of ["card", "background"]) {
+        const veiled = over(hex("foreground"), hex(surface), veil);
+        const got = contrast(hex("muted-on-hover"), veiled);
+        if (got < Math.min(4.5, contrast(hex("foreground"), veiled))) low.push(`${at} row`);
+      }
+      // The glint is white: only under text darker than its button.
+      if (vars["button-glint"] !== "transparent")
+        expect(contrast(hex("primary-foreground"), "#000000"), at).toBeLessThan(
+          contrast(hex("primary"), "#000000"),
+        );
+    }
+  }
+  expect(looks.length).toBeGreaterThan(20);
+  expect(low).toEqual([]);
 });
