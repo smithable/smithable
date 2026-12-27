@@ -37,6 +37,7 @@ import {
   textMarker,
 } from "./model";
 import { PictureDialog } from "./PictureDialog";
+import { dateText, wallClock, whenOf } from "./time-text";
 import { tx, w } from "./words";
 
 export interface LandingLink {
@@ -2233,6 +2234,40 @@ function FeaturesView({
   );
 }
 
+/** A dated card's day, large: the number over its month. Read out whole, with its weekday. */
+function DayMark({ day }: { day: string }) {
+  const { day: number, month } = whenOf(day);
+  return (
+    <time
+      dateTime={day.slice(0, 10)}
+      data-part="day"
+      className="w-12 shrink-0 text-center leading-none"
+    >
+      <span className="sr-only">{longDate(day)}</span>
+      <span
+        aria-hidden
+        className="block text-4xl font-(--heading-weight) tabular-nums [font-family:var(--font-heading,inherit)]"
+      >
+        {number}
+      </span>
+      <span aria-hidden className="mt-1.5 block text-sm text-muted-foreground">
+        {w.monthsShort[month - 1]}
+      </span>
+    </time>
+  );
+}
+
+/** Its weekday and time, to its end; an end on another day with that day. */
+function timesText(from: string, until?: string): string {
+  const timed = from.length > 10;
+  const time = (at: string) => (timed ? ` ${wallClock(at.slice(11, 16))}` : "");
+  const start = `${w.weekdaysShort[whenOf(from).weekday]}${time(from)}`;
+  if (!until) return start;
+  return until.slice(0, 10) === from.slice(0, 10)
+    ? `${start}${timed ? `–${time(until).trim()}` : ""}`
+    : `${start} – ${dateText(whenOf(until), { weekday: "short", time: timed })}`;
+}
+
 /** Records shown as cards, e.g. the classes a studio offers. */
 function RecordCardsView({
   texts,
@@ -2265,6 +2300,9 @@ function RecordCardsView({
     amount?: string;
     /** A week's day for it, as YYYY-MM-DD in the app's time zone. */
     day?: string;
+    /** Dates: when it is and when it ends, "2026-12-27T14:30" on the clock shown, or a day alone. */
+    when?: string;
+    until?: string;
     badge?: string;
     /** The badge's color by meaning; without one it is neutral. */
     tone?: "success" | "warning" | "danger";
@@ -2281,9 +2319,10 @@ function RecordCardsView({
   }[];
   /**
    * cards: a grid of cards; list: rows with a small picture; grid: the pictures, titled; ledger:
-   * ruled rows with the amount as a figure column (look-breadth §3), for prices and accounts.
+   * ruled rows with the amount as a figure column (look-breadth §3), for prices and accounts;
+   * dates: cards led by their day, for what is to come.
    */
-  layout?: "cards" | "list" | "grid" | "ledger" | "week";
+  layout?: "cards" | "list" | "grid" | "ledger" | "week" | "dates";
   /** Cards or pictures side by side on wide screens, 2 to 6: cards 3 and a grid 4 when not said; a list or a ledger has none. */
   columns?: 2 | 3 | 4 | 5 | 6;
   /** The model's icon, for a model with pictures: the placeholder where a record has none. */
@@ -2303,7 +2342,7 @@ function RecordCardsView({
     chips?: { name: string; label: string; options: { value: string; label: string }[] }[];
   };
 }) {
-  if (cards.length === 0 && !door && !children) return null;
+  if (cards.length === 0 && (!door || layout === "dates") && !children) return null;
   type CardItem = (typeof cards)[number];
   // Beside its heading a section has two thirds of the width: three side by side at most there.
   const beside = (own: 3 | 4) => headingAt === "aside" && (columns ?? own) > 3 && "lg:grid-cols-3";
@@ -2442,6 +2481,28 @@ function RecordCardsView({
               </section>
             ))}
         </div>
+      ) : layout === "dates" ? (
+        <ul className={cn("grid gap-4", CARD_COLUMNS[columns ?? 3], beside(3))}>
+          {cards.map((card) => (
+            <li key={card.key}>
+              <Card
+                className={cn("relative flex h-full gap-5 p-card", card.href && "hover:bg-hover")}
+              >
+                {card.when && <DayMark day={card.when} />}
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  {card.when && (
+                    <p data-part="times" className="text-sm text-muted-foreground tabular-nums">
+                      {timesText(card.when, card.until)}
+                    </p>
+                  )}
+                  <h3 className="text-lg">{heading(card)}</h3>
+                  {lineOf(card)}
+                  {details(card)}
+                </div>
+              </Card>
+            </li>
+          ))}
+        </ul>
       ) : layout === "ledger" ? (
         <ul data-layout="ledger" className="border-t-2 border-foreground">
           {cards.map((card) => (
