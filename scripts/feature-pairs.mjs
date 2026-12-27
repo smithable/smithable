@@ -109,12 +109,48 @@ export const appTests = [
   "models.*.namedBy",
   "models.*.thread",
 ];
-export const features = [
-  ...Object.keys(cardChecks),
-  "navigation",
-  "siteNavigation",
-  ...appTests,
-].sort();
+const behaviour = new Set(["navigation", "siteNavigation", ...appTests]);
+export const features = [...Object.keys(cardChecks), ...behaviour].sort();
+
+// Keep the scope explicit, including keys which may occur in a fixture but
+// have no independent place in the matrix.
+export const excluded = {
+  smithable: "Format version",
+  "models.*.description": "Model documentation",
+  "models.*.intent": "Model guidance",
+  "models.*.rules": "Model guidance",
+  "actions.*.on": "Target of an action",
+  "actions.*.when": "Condition on an action",
+  "actions.*.confirm": "Confirmation option",
+  "actions.*.with": "Action parameter",
+  "actions.*.into": "Destination of an action",
+  "actions.*.fields": "Field mapping within an action",
+  "actions.*.touches": "Custom action contract",
+  "actions.*.triggers": "Custom action contract",
+  "actions.*.examples": "Action examples",
+  "actions.*.move": "Split option",
+  "actions.*.input": "Action input contract",
+  "actions.*.output": "Action output contract",
+  "actions.*.description": "Action documentation",
+  "actions.*.intent": "Action guidance",
+  "actions.*.rules": "Action guidance",
+  "pages.*.route": "Page address",
+  "pages.*.actions": "Actions offered on a page",
+  "pages.*.search": "List option",
+  "pages.*.filters": "List option",
+  "pages.*.defaultFilter": "List option",
+  "pages.*.sortable": "List option",
+  "pages.*.mine": "List option",
+  "pages.*.period": "Page date range option",
+  "pages.*.favorites": "List option",
+  "pages.*.export": "Page export option",
+  "pages.*.import": "Page import option",
+  "pages.*.contact": "Contact block within a page",
+  "pages.*.document": "Document within a page",
+  "pages.*.description": "Page documentation",
+  "pages.*.intent": "Page guidance",
+  "pages.*.rules": "Page guidance",
+};
 export const forbidden = []; // None at app scope. No two kinds need to be on the same page or action.
 
 export function expectedFeatures(name) {
@@ -132,15 +168,19 @@ export function pairs(keys) {
     .filter((pair) => !forbidden.includes(pair));
 }
 
-// Retain the first complete witness, even if a pair passed in more than one app.
+// A card statement can establish presence only. Keep both proofs in one app.
 export function witnesses(results) {
   const found = new Map();
-  for (const [app, passed] of results) {
-    for (const pair of pairs(passed)) if (!found.has(pair)) found.set(pair, app);
+  const checked = new Map();
+  for (const [app, present] of results) {
+    for (const pair of pairs(present)) if (!found.has(pair)) found.set(pair, app);
+    for (const pair of pairs(present.filter((key) => behaviour.has(key)))) {
+      if (!checked.has(pair)) checked.set(pair, app);
+    }
   }
   const missing = pairs(features).filter((pair) => !found.has(pair));
   if (missing.length) throw new Error(`Missing feature pairs: ${missing.join(", ")}`);
-  return found;
+  return { met: found, checked };
 }
 
 export const modelChecks = `// Runs with the generated app's own Vitest suite and isolated database.

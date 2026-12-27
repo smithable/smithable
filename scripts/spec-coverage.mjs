@@ -6,7 +6,14 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { parse } from "@babel/parser";
-import { expectedFeatures, features, pairs, variants, witnesses } from "./feature-pairs.mjs";
+import {
+  excluded,
+  expectedFeatures,
+  features,
+  pairs,
+  variants,
+  witnesses,
+} from "./feature-pairs.mjs";
 
 const { parse: parseYaml } = createRequire(
   new URL("../packages/core/package.json", import.meta.url),
@@ -430,7 +437,7 @@ export function verified(directory, links = checks, apps = [...examples(), ...va
     if (variants.includes(app)) results.set(app, result.ids);
     for (const row of rows) for (const path of row[3]) paths.add(path);
   }
-  return { paths, run, commit, ...(results.size ? { pairs: witnesses(results) } : {}) };
+  return { paths, run, commit, ...(results.size ? witnesses(results) : {}) };
 }
 
 // A task covers exactly the suffixes written here. Never infer new gaps from a
@@ -469,22 +476,26 @@ if (import.meta.main) {
     throw new Error(`Stale ${file}. Run node scripts/spec-coverage.mjs --write`);
   const at = process.argv.indexOf("--results");
   if (at !== -1) {
-    const { paths: passed, pairs: met, run, commit } = verified(process.argv[at + 1]);
+    const { paths: passed, met, checked, run, commit } = verified(process.argv[at + 1]);
     const rows = new Map([...linked].filter(([key]) => passed.has(key)));
     process.stdout.write(report(rows));
-    console.log("Feature pair\tApp");
-    for (const pair of pairs(features)) console.log(`${pair}\t${met.get(pair)}`);
-    console.error(
-      `Feature pairs: ${met.size} of ${pairs(features).length} passed in the same app per pair.`,
-    );
+    console.log("Feature pair\tMet in one built and opened app\tBoth behaviours passed in");
+    for (const pair of pairs(features))
+      console.log(`${pair}\t${met.get(pair)}\t${checked.get(pair) ?? ""}`);
+    console.error(`Feature pairs met in one built and opened app: ${met.size}.`);
+    console.error(`Feature pairs where both behaviours passed in one app: ${checked.size}.`);
     console.error(
       `Spec coverage: ${passed.size} of ${all.size} entries passed in run ${run} (${commit}).`,
     );
   } else {
     const planned = witnesses(variants.map((name) => [name, expectedFeatures(name)]));
-    console.log(`Feature pairs (plan only): ${planned.size} pairs across ${variants.length} apps.`);
+    console.log(
+      `Feature pairs (plan only): ${planned.met.size} pairs across ${variants.length} apps.`,
+    );
     console.log(
       `Spec links (not a run): ${linked.size} of ${all.size} entries linked to running-app assertions, ${all.size - linked.size} not yet linked.`,
     );
   }
+  console.log("Excluded feature key\tReason");
+  for (const [key, reason] of Object.entries(excluded)) console.log(`${key}\t${reason}`);
 }
