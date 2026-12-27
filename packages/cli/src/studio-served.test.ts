@@ -13,6 +13,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
@@ -344,3 +345,83 @@ test("a delayed local replacement and the next external commit each announce the
     await read.catch(() => {});
   }
 }, 12_000);
+
+/** The revisions the pages are told of from now on, until `stop`. */
+const told = async () => {
+  // Not through `get`: its time limit would cut the stream under a slow change.
+  const stream = (await fetch(`http://127.0.0.1:${port}/api/events`)).body?.getReader();
+  if (!stream) throw new Error("Studio did not open an event stream");
+  const changes: (string | undefined)[] = [];
+  void (async () => {
+    const decoder = new TextDecoder();
+    let text = "";
+    for (let part = await stream.read(); !part.done; part = await stream.read()) {
+      text += decoder.decode(part.value, { stream: true });
+      const events = text.split("\n\n");
+      text = events.pop() ?? "";
+      for (const event of events)
+        if (event.startsWith("event: changed\ndata: "))
+          changes.push(JSON.parse(event.slice("event: changed\ndata: ".length)).change);
+    }
+  })().catch(() => {});
+  return { changes, stop: () => stream.cancel().catch(() => {}) };
+};
+
+test("a change made through Studio is told once", async () => {
+  const pages = await told();
+  try {
+    // The fixture as a made app, so an operation can write it: committed from outside Studio.
+    execFileSync(
+      process.execPath,
+      [join(root, "packages/cli/dist/bin.js"), "generate", "--force"],
+      {
+        cwd: dir,
+        stdio: "ignore",
+      },
+    );
+    commit("smithable: Made the app");
+    await vi.waitFor(() => expect(pages.changes).not.toEqual([]), { timeout: 60_000 });
+    pages.changes.length = 0;
+    const answer = await fetch(`http://127.0.0.1:${port}/api/op`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-smithable": "1" },
+      body: JSON.stringify({
+        name: "addField",
+        args: { model: "Item", field: "shelf", type: "text" },
+      }),
+      signal: AbortSignal.timeout(60_000),
+    });
+    expect(await answer.json()).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(pages.changes).not.toEqual([]), { timeout: 60_000 });
+    // Longer than one look.
+    await new Promise((done) => setTimeout(done, 3500));
+    expect(pages.changes).toHaveLength(1);
+  } finally {
+    await pages.stop();
+  }
+}, 180_000);
+
+test("an open request that changes nothing does not hold back an outside commit", async () => {
+  const pages = await told();
+  // A request whose body is still on its way: answered only when the body has come.
+  const held = httpRequest({
+    host: "127.0.0.1",
+    port,
+    path: "/api/op",
+    method: "POST",
+    headers: { "content-type": "application/json", "x-smithable": "1" },
+  });
+  held.on("error", () => {});
+  try {
+    held.write("{");
+    writeFileSync(join(dir, "note.txt"), "committed while a request is open\n");
+    commit("smithable: Changed a note during a request");
+    await vi.waitFor(() => expect(pages.changes).toHaveLength(1), {
+      timeout: 10_000,
+      interval: 100,
+    });
+  } finally {
+    held.destroy();
+    await pages.stop();
+  }
+}, 30_000);
