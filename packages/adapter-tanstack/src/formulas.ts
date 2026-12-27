@@ -324,5 +324,24 @@ export function formulaCompiler(model: ModelIR, ir: SpecIR, home?: ModelIR) {
   const stored = (field: FieldIR, code: string) =>
     isMoney(field) ? `F.toCents(${code})` : isDecimal(field) ? `F.decimal(${code})` : code;
 
-  return { compile, stored, imports };
+  /** What a formula on `row` gives a field of a record, as code: as the field stores it. */
+  const given = (field: FieldIR, formula: Expr, row: string): string => {
+    const code = stored(field, compile(formula, model, row));
+    // A date and time is stored as a Date; a formula gives its ISO text.
+    if (field.type.kind === "scalar" && field.type.name === "datetime") return `new Date(${code})`;
+    return emptyAddress(field, code.startsWith("F.t(") ? code : `F.t(${code})`) ?? code;
+  };
+
+  return { compile, stored, given, imports };
 }
+
+/**
+ * An address may be left out, and an empty text is none: the field's check would refuse it. The
+ * code that gives an optional address, with an empty one as nothing; undefined for other fields.
+ */
+export const emptyAddress = (field: FieldIR, code: string): string | undefined =>
+  !field.required &&
+  field.type.kind === "scalar" &&
+  ["email", "url", "phone"].includes(field.type.name)
+    ? `${code} || null`
+    : undefined;

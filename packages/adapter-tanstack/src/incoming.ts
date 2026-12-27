@@ -11,7 +11,7 @@ import {
   type ModelIR,
   type SpecIR,
 } from "@smithable/core";
-import { formulaCompiler } from "./formulas.js";
+import { emptyAddress, formulaCompiler } from "./formulas.js";
 import {
   dataKey,
   HEADER,
@@ -84,20 +84,17 @@ function coerced(field: FieldIR, text: string): string {
     case "datetime":
       return `new Date(${text})`;
     default:
-      return text;
+      return emptyAddress(field, text) ?? text;
   }
 }
 
 /** A value an entry sets, as code: a literal, a formula on `row`, or a filled-in template. */
 function valueCode(model: ModelIR, ir: SpecIR, v: IncomingValueIR): string {
-  const compiler = formulaCompiler(model, ir);
   const field = model.fields.find((f) => f.name === v.field) as FieldIR;
-  const scalar = field.type.kind === "scalar" ? field.type.name : field.type.kind;
   if ("template" in v)
     return `${field.name}: ${coerced(field, `fill(${JSON.stringify(v.template)}, body)`)},`;
   if ("value" in v) return `${field.name}: ${storedLiteral(field, v.value, ir.app.timezone)},`;
-  const code = compiler.stored(field, compiler.compile(v.formula, model as never, "row"));
-  return `${field.name}: ${scalar === "datetime" ? `new Date(${code})` : code},`;
+  return `${field.name}: ${formulaCompiler(model, ir).given(field, v.formula, "row")},`;
 }
 
 /** Where a mail's parts go in a record of `model`: the address, the subject, the text, the files. */
