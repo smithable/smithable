@@ -425,3 +425,47 @@ test("a record shown to all in one state is not read by all in another", () => {
   // Nor has a record without a name one in the log.
   expect(source).toContain("Boolean(l.title))).toEqual([false, false, false]);");
 });
+
+test("a role's own message is on the other side, with or without a ux file (T6145)", () => {
+  const own = (side: string, ux?: ReturnType<typeof emptyUx>) => {
+    const { ir, diagnostics } = validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1
+app: { name: Support }
+models:
+  Request: { fields: { title: string!, email: email!, body: text, messages: "Message[]" } }
+  Message: { ${side}fields: { request: Request!, from: email, body: text!, direction: in | out } }
+incoming:
+  support:
+    mail: true
+    create: Request
+    fields: { from: email, subject: title, body: body }
+    reply: { create: Message, fields: { from: from, body: body }, set: { direction: in } }
+`,
+    });
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const auth = validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: shared\nroles:\n  admin: {}\n  member: { pages: all }\n",
+      },
+      ir as SpecIR,
+    ).auth as AuthIR;
+    const source = accessTestSource(ir as SpecIR, auth, [], ux);
+    const described = source.split('describe("Message", () => {')[1]?.split("\n});")[0] ?? "";
+    const of = (role: string) => described.split(`  test("${role}", async`)[1]?.split("\n  });")[0];
+    return { member: of("member"), admin: of("admin") };
+  };
+  for (const ux of [undefined, emptyUx()]) {
+    const { member, admin } = own("", ux);
+    expect(member).toContain('own = insertMessage(viewer.id, {"direction":"out"})');
+    expect(member).toContain("changeOwn: true");
+    expect(member).toContain("changeOthers: false");
+    // An administrator writes on our side, which is the first choice.
+    expect(admin).toContain("own = insertMessage(viewer.id)");
+  }
+  // Where the model says that ours is the second, the first is already the other side.
+  const named = own("thread: { side: { field: direction, ours: out } }, ");
+  expect(named.member).toContain("own = insertMessage(viewer.id)");
+  expect(named.member).toContain("changeOwn: true");
+});
