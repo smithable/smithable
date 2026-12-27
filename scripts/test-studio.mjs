@@ -620,7 +620,9 @@ try {
       await pageName.press("Enter");
       await address.fill("https://example.invalid/");
       await address.press("Enter");
-      await page.getByText("Enter a local page or record address.", { exact: true }).waitFor();
+      await page
+        .getByText("Write an address in this app, such as /orders.", { exact: true })
+        .waitFor();
       if ((await pageName.getAttribute("data-preview-current")) !== "/customers/new")
         throw new Error("the invalid address replaced the draft's page");
       await address.press("Escape");
@@ -1313,12 +1315,17 @@ try {
             await card.getByRole("button", { name: "Undo", exact: true }).waitFor();
             if (await fresh.locator('[data-guide-lit="shown-code"]').count())
               throw new Error("the tour showed the Code step with Code mode off");
-            await card.getByRole("button", { name: "Undo", exact: true }).click();
-            const deadline = Date.now() + 30000 * P;
-            while (spec() !== before) {
-              if (Date.now() > deadline) throw new Error("Undo left the shown change's field");
-              await fresh.waitForTimeout(200);
-            }
+            const [undo] = await Promise.all([
+              fresh.waitForResponse(
+                (response) =>
+                  response.url() === `${base}/api/undo` && response.request().method() === "POST",
+                { timeout: 30000 * P },
+              ),
+              card.getByRole("button", { name: "Undo", exact: true }).click(),
+            ]);
+            const result = await undo.json();
+            if (!undo.ok() || !result.ok) throw new Error(`Guide Undo failed: ${result.output}`);
+            if (spec() !== before) throw new Error("Undo left the shown change's field");
           }
           if (i < 3)
             await fresh.waitForFunction(

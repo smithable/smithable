@@ -44,7 +44,7 @@ function line(text: string, asWritten: boolean): string {
   if (/^(\w+ would make \S+ invalid|The new \S+ still has errors)\.$/.test(text)) return "";
   // The change is not at fault: what follows was wrong already.
   if (/^\S+ had errors before this change; fix them first\.$/.test(text))
-    return "The app's files had a mistake before this change. Mend it under Code first:";
+    return "The app's description had a mistake before this change. Mend it under Code first:";
   // "smithable.yml:39:18  error  …" and its hint: the message alone.
   const problem = PROBLEM.exec(text);
   if (problem) return problem[1] === "error" ? (problem[2] ?? "") : "";

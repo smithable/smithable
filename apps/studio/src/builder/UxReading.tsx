@@ -64,7 +64,8 @@ export function shownChoice(model: ModelIR, read: ListReadIR, key: Shown) {
     options.push([AUTO, `Automatic (${only ? humanize(only.name) : "none"})`]);
   options.push(...may.map((f): [string, string] => [f.name, humanize(f.name)]));
   // With nothing taken unsaid, Automatic already is none.
-  if (value === NONE || (other && unsaid.length)) options.push([NONE, `No ${key}`]);
+  if (value === NONE || (other && unsaid.length))
+    options.push([NONE, key === "text" ? "No text" : "No picture"]);
   return { value, options };
 }
 
