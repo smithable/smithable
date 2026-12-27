@@ -35,7 +35,7 @@ import {
   shownTitle,
   type Texts,
   titleField,
-  withQueries,
+  withOwnNames,
 } from "../shared.js";
 import {
   addsComputed,
@@ -61,8 +61,9 @@ export const dashboardParts = (
   ux: UxIR,
   auth?: AuthIR,
 ) =>
-  withQueries(
+  withOwnNames(
     items.flatMap((item) => item.query ?? []),
+    "query",
     (called) => writeDashboard(called, page, items, ir, t, ux, auth),
     (p) => [p.route.render(), p.view.render(), p.serverFn, p.routeDef, p.body].join("\n"),
   );

@@ -728,34 +728,36 @@ export function importList() {
   };
 }
 
-/** What a file calls each custom query by. */
-export type Called = (query: string) => string;
+/** What a file calls each part of the project's own by: a custom query, a component. */
+export type Called = (name: string) => string;
 
 /**
- * Writes a file that calls custom queries, each by its own name; one the file has another use for (a
- * table, a variable, what it imports) as `<name>_query`, since no name in the spec has a "_".
+ * Writes a file that imports parts of the project's own, each by its name; one the file has another
+ * use for (a table, a variable, what it imports) as `<name>_query` or `<name>_own`, since no name in
+ * the spec has a "_".
  */
-export function withQueries<T>(
-  queries: string[],
+export function withOwnNames<T>(
+  names: string[],
+  kind: "query" | "own",
   write: (called: Called) => T,
   codeOf: (written: T) => string,
 ): T {
-  if (!queries.length) return write((query) => query);
+  if (!names.length) return write((name) => name);
   // Not its own import, an attribute of a tag (`label="…"`) or the words of an import and a type.
   const others = wordsUsed(
-    codeOf(write((query) => `${query}_query`)).replace(
-      /\b\w+ as \w+_query\b|\b\w+=(?=["{])|\bfrom(?= ")|\b(?:as|type)(?= \w)/g,
+    codeOf(write((name) => `${name}_${kind}`)).replace(
+      /\b(\w+) as \1_(?:query|own)\b|\b\w+=(?=["{])|\bfrom(?= ")|\b(?:as|type)(?= \w)/g,
       "",
     ),
   );
   // Added to a file that reads them once it is written (pagesImported).
   for (const name of ["pageUi", "pageHead"]) others.add(name);
-  return write((query) => (others.has(query) ? `${query}_query` : query));
+  return write((name) => (others.has(name) ? `${name}_${kind}` : name));
 }
 
-/** A custom query as its import names it. */
-export const importedAs = (query: string, called: Called): string =>
-  called(query) === query ? query : `${query} as ${called(query)}`;
+/** A part of the project's own as its import names it. */
+export const importedAs = (name: string, called: Called): string =>
+  called(name) === name ? name : `${name} as ${called(name)}`;
 
 /** The first page of the app itself: not a landing or onboarding page. */
 export function appStart(ir: SpecIR): PageIR | undefined {
