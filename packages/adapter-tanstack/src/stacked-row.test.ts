@@ -1,6 +1,8 @@
 // A phone's card for a record: what stands in its lines must be what the browser lets stand there,
 // or it rearranges the page the server sent and React draws it again.
+import { validateAuth, validateSpec } from "@smithable/core";
 import { expect, test, vi } from "vitest";
+import { generateApp } from "./generate.js";
 
 // csv-read.ts is core's csv.ts, copied into each app (scripts/embed.mjs).
 vi.mock("./csv-read", () => import("../../core/src/csv.js"));
@@ -43,25 +45,29 @@ vi.mock("#/lib/utils", () => ({ cn: () => "" }));
 const drawn = (
   node: unknown,
   around: string[] = [],
-): { tag: string; part: unknown; around: string[] }[] => {
+): { tag: string; part: unknown; src: unknown; around: string[] }[] => {
   if (Array.isArray(node)) return node.flatMap((child) => drawn(child, around));
   if (!node || typeof node !== "object") return [];
   const { type, props } = node as Element;
   if (typeof type === "function") return drawn(type(props), around);
   const tag = String(type);
-  return [{ tag, part: props["data-part"], around }, ...drawn(props.children, [...around, tag])];
+  return [
+    { tag, part: props["data-part"], src: props.src, around },
+    ...drawn(props.children, [...around, tag]),
+  ];
 };
+
+const field = (name: string, kind: string) => ({
+  name,
+  label: name,
+  kind,
+  required: false,
+  get: (row: Props) => row[name],
+});
 
 test("a stacked row without its picture puts no block inside a paragraph", async () => {
   const path: string = "../templates/src/kit/ModelTable.tsx";
   const { ModelTable } = (await import(path)) as { ModelTable: (props: Props) => unknown };
-  const field = (name: string, kind: string) => ({
-    name,
-    label: name,
-    kind,
-    required: false,
-    get: (row: Props) => row[name],
-  });
   const elements = drawn(
     ModelTable({
       ui: {
@@ -81,4 +87,52 @@ test("a stacked row without its picture puts no block inside a paragraph", async
   expect(placeholders.filter((e) => e.around.includes("li"))).toHaveLength(1);
   expect(placeholders.filter((e) => e.around.includes("td"))).toHaveLength(1);
   expect(elements.filter((e) => e.tag === "div" && e.around.includes("p"))).toEqual([]);
+});
+
+test("a model name with an acronym uses the generated upload route for its pictures", async () => {
+  const { ir } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Help }
+models:
+  FAQEntry: { fields: { name: string!, photo: picture } }
+pages:
+  entries: { crud: FAQEntry }
+`,
+  });
+  if (!ir) throw new Error("The FAQEntry spec did not validate");
+  const { auth } = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: none\npublic: { pages: [entries], read: [FAQEntry] }\n",
+    },
+    ir,
+  );
+  if (!auth) throw new Error("The FAQEntry auth file did not validate");
+  const files = generateApp(ir, { smithableVersion: "0.0.0", auth });
+  const content = (name: string) => files.find((file) => file.path === name)?.content;
+  expect(content("src/generated/uploads.ts")).toContain('"faq-entry": {');
+  const filesPath = content("src/generated/faq-entry.ts")?.match(/filesPath: "([^"]+)"/)?.[1];
+  const path: string = "../templates/src/kit/ModelTable.tsx";
+  const { ModelTable } = (await import(path)) as { ModelTable: (props: Props) => unknown };
+  const elements = drawn(
+    ModelTable({
+      ui: {
+        model: "FAQEntry",
+        filesPath,
+        label: "FAQ entry",
+        pluralLabel: "FAQ entries",
+        titleField: "name",
+        columns: ["name", "photo"],
+        fields: [field("name", "string"), field("photo", "picture")],
+      },
+      app: {},
+      rows: [{ id: 1, name: "First entry", photo: { file: "faq-entry/example.webp" } }],
+    }),
+  );
+  const addresses = elements.filter((e) => e.tag === "img").map((e) => e.src);
+  expect(addresses).toEqual([
+    "/files/faq-entry/1/photo?v=example",
+    "/files/faq-entry/1/photo?v=example",
+  ]);
 });

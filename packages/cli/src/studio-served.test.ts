@@ -8,12 +8,13 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { stopStudioFixture } from "../../../scripts/studio-test-processes.mjs";
 
 const root = new URL("../../../", import.meta.url).pathname;
@@ -117,6 +118,39 @@ test("a built file of another version gets the page, which is not kept under its
   expect(gone.headers.get("cache-control")).toBe("no-cache");
 });
 
+test("a project read waits for a manifest briefly taken away by a change", async () => {
+  const manifest = join(dir, "smithable.yml");
+  const saved = join(work, "smithable.yml");
+  const marker = join(dir, ".git", "smithable-op-in-progress.json");
+  renameSync(manifest, saved);
+  let response: Promise<Response>;
+  try {
+    const missing = await get("/api/project");
+    expect(missing.status).toBe(409);
+    expect(await missing.json()).toMatchObject({
+      output: expect.stringContaining("The project is no longer at"),
+    });
+    writeFileSync(marker, "{}");
+    const before = started().length;
+    let answered = false;
+    response = get("/api/project").then((result) => {
+      answered = true;
+      return result;
+    });
+    // Let Studio reach the check for an active change before putting the manifest back.
+    await vi.waitFor(() => {
+      const checked = started()
+        .slice(before)
+        .some((args) => args.endsWith("rev-parse --absolute-git-dir"));
+      expect(answered || checked).toBe(true);
+    });
+  } finally {
+    renameSync(saved, manifest);
+    rmSync(marker, { force: true });
+  }
+  expect((await response).status).toBe(200);
+});
+
 test("a read of the project and the event stream's opening say alike until the pages are told something", async () => {
   const read = async () => ((await (await get("/api/project")).json()) as { at: string }).at;
   const opening = async () => {
@@ -141,6 +175,38 @@ test("a read of the project and the event stream's opening say alike until the p
   const after = await opening();
   expect(after).not.toBe(before);
   expect(await read()).toBe(after);
+});
+
+test("an AI policy that cannot be read holds what asks a model, not the project", async () => {
+  const file = join(dir, "smithable.context.yml");
+  const project = async () => {
+    const answer = await get("/api/project");
+    expect(answer.status).toBe(200);
+    return (await answer.json()) as { name: string; aiUnread?: string; ai: string[]; speech: [] };
+  };
+  // No text, so that a machine with a model set up asks it nothing here: the model is picked first.
+  const phrases = () =>
+    fetch(`http://127.0.0.1:${port}/api/docs-phrases`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-smithable": "1" },
+      body: JSON.stringify({ text: "" }),
+    });
+  const sentence = "Cannot apply ai.policy. Check ai.policy and ai.allow in smithable.context.yml.";
+  try {
+    for (const ai of ["policy: other", "policy: null", "policy: custom, allow: bad"]) {
+      writeFileSync(file, `smithableContext: 0.1\nai: { ${ai} }\n`);
+      expect(await project()).toMatchObject({ aiUnread: sentence, ai: [], speech: [] });
+      const refused = await phrases();
+      expect(refused.status).toBe(500);
+      expect(await refused.json()).toEqual({ ok: false, output: sentence });
+    }
+  } finally {
+    rmSync(file, { force: true });
+  }
+  const open = await project();
+  expect(open.name).toBeTruthy();
+  expect(open.aiUnread).toBeUndefined();
+  expect((await phrases()).status).toBe(200);
 });
 
 test("one read of the project starts at most 8 git processes, also right after a change", async () => {

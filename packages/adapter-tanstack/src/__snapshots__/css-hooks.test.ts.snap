@@ -128,6 +128,7 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-part="sum"",
     "data-part={row ? "row" : "new-row"}",
     "data-field={f.name}",
+    "data-part="row-closed"",
   ],
   "src/kit/Keys.tsx": [
     "data-part="using-a-key"",

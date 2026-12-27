@@ -42,7 +42,7 @@ models:
       sentAt: { type: datetime, by: app }
       vatNote: { type: text, locked: { status: [sent, paid, overdue] } }
       contract: file                   # the agreement the invoice is for, as a PDF or a document
-      lines: InvoiceLine[]
+      lines: { type: "InvoiceLine[]", locked: { status: [sent, paid, overdue] } }
       total: { type: money, formula: netTotal + vatTotal }
       netTotal: { type: money, formula: SUM(lines.amount) }
       daysOverdue: { type: int, formula: 'IF(status = "overdue", DAYS(TODAY(), dueOn), 0)' }

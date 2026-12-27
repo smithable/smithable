@@ -27,7 +27,7 @@ import {
   type Texts,
   tableRef,
   there,
-  withQueries,
+  withOwnNames,
 } from "./shared.js";
 
 /**
@@ -165,8 +165,9 @@ const UNIT_MS = { minute: 60_000, hour: 3_600_000, day: 86_400_000 } as const;
 
 /** The module of the timers: the minute's tick, and one timer run as if its time had come. */
 export const timersModule = (ir: SpecIR, t: Texts): string =>
-  withQueries(
+  withOwnNames(
     ir.outgoing.flatMap((o) => o.list?.query ?? []),
+    "query",
     (called) => writeTimers(ir, t, called),
     (code) => code,
   );

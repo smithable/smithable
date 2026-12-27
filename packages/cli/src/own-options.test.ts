@@ -2,7 +2,7 @@ import { cpSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { run } from "./cli.js";
-import { COMMANDS, folderTwice, OPTIONS, optionNotTaken } from "./help.js";
+import { COMMANDS, folderWord, OPTIONS, optionNotTaken } from "./help.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 
@@ -144,19 +144,18 @@ test("a preview asked of a command that has none changes nothing", async () => {
   expect(contents(dir)).toEqual(before);
 });
 
-test("a folder given as a word and as --dir is refused by every command that takes it as a word", () => {
-  // Told by the command's usage line: a line written another way must not switch this off.
+test("identify the folder word without mistaking other arguments for it", () => {
   const commands =
-    "studio run preview themes card validate verify test security generate build static deploy android backup restore upgrade update detach mcp website-input record-kinds custom-code review-assets".split(
+    "new studio run preview themes card validate verify test security generate build static deploy android backup restore upgrade update detach mcp website-input record-kinds custom-code review-assets".split(
       " ",
     );
-  const refuses = COMMANDS.filter((c) => folderTwice(c.name, ["a"], "b")).map((c) => c.name);
-  expect(refuses.sort()).toEqual(commands.sort());
-  expect(folderTwice("media", ["in-use", "a"], "b")).toContain(
-    "media takes one folder: a or --dir b.",
-  );
-  expect(folderTwice("run", ["a"])).toBeUndefined();
-  expect(folderTwice("run", [], "b")).toBeUndefined();
+  const firstWord = COMMANDS.filter((c) => folderWord(c.name, ["a", "b"], {}) === "a");
+  expect(firstWord.map((c) => c.name).sort()).toEqual(commands.sort());
+  expect(folderWord("content", ["a tool library", "app"], {})).toBe("app");
+  expect(folderWord("content", ["app"], { from: "https://example.test" })).toBe("app");
+  expect(folderWord("content", ["app"], { restyle: "line" })).toBe("app");
+  expect(folderWord("media", ["in-use", "app"], {})).toBe("app");
+  expect(folderWord("theme", ["revision"], {})).toBeUndefined();
 });
 
 test("--dir names the folder for the commands that take it as a word too", async () => {
@@ -185,5 +184,6 @@ test("--dir names the folder for the commands that take it as a word too", async
     const { code, err } = await said(command, "--dir", empty);
     expect(code, command).toBe(1);
     expect(err, command).toContain(`${empty} is not a Smithable project`);
+    expect(await said(command, empty), command).toEqual({ code, out: "", err });
   }
 });

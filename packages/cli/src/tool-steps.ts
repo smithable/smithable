@@ -16,12 +16,12 @@ import {
   goneFirst,
   inSnapshot,
   inTurn,
-  quoteReferences,
   rebuiltFor,
   renameColumnSql,
   renameInSnapshot,
   renameModelInSnapshot,
   renameModelSql,
+  wholeReferences,
 } from "@smithable/adapter-tanstack";
 import type { MigrationPlan } from "./generate.js";
 import { looseColumnsHere } from "./loose-columns.js";
@@ -43,6 +43,15 @@ function esmEntry(from: string, name: string): string {
   const entry = JSON.parse(readFileSync(manifest, "utf8")).exports?.["."]?.import;
   const file = typeof entry === "string" ? entry : entry?.default;
   return file ? join(dirname(manifest), file) : load.resolve(name);
+}
+
+/** What a tool says of its failure; what the project's code throws need not turn into words. */
+function reason(error: unknown): string {
+  try {
+    return `${error instanceof Error ? error.message : error}`;
+  } catch {
+    return "no reason given";
+  }
 }
 
 /**
@@ -70,9 +79,7 @@ export async function routeTree(dir: string, io: Say): Promise<boolean> {
     return true;
   } catch (error) {
     // The generator's own reason, before tsr tries the same and usually says less.
-    io.err(
-      `The route generator failed: ${error instanceof Error ? error.message : String(error)}\n`,
-    );
+    io.err(`The route generator failed: ${reason(error)}\n`);
     return false;
   }
 }
@@ -124,6 +131,7 @@ export async function warmTools(dir: string): Promise<void> {
 
 export async function createMigration(
   dir: string,
+  say: Say,
   migration?: MigrationPlan,
 ): Promise<boolean | undefined> {
   const root = resolve(dir);
@@ -162,7 +170,7 @@ export async function createMigration(
       const fills = [...(migration.fill ?? [])];
       if (sql.some((s) => s.includes("`__new_")))
         fills.push(...looseColumnsHere(root, tags, from, statements));
-      return sql.map((s) => fillColumns(copyKeptColumns(quoteReferences(s), from), fills));
+      return sql.map((s) => fillColumns(copyKeptColumns(wholeReferences(s, to), from), fills));
     };
     const first = base;
     for (const m of inTurn(migration.models ?? [], undefined, (name) => inSnapshot(first, name))) {
@@ -245,7 +253,10 @@ export async function createMigration(
       throw error;
     }
     return true;
-  } catch {
+  } catch (error) {
+    say.err(
+      `The migration could not be made here (${reason(error)}); drizzle-kit's own command is run instead.\n`,
+    );
     return undefined;
   }
 }

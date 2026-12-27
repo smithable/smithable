@@ -10,7 +10,7 @@ import { chromium } from "playwright";
 import { generate } from "../packages/cli/dist/generate.js";
 
 // What only a browser can measure of the kit's look (T5485): an action's dialog opened from a row
-// of a list, a chart's bars beside each other, and the cells of a record's document.
+// of a list and the room in its form, a chart's bars beside each other, and the cells of a record's document.
 const fixture = `
 import { createMemoryHistory, createRootRoute, createRouter, RouterContextProvider } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
@@ -136,6 +136,15 @@ test("the kit's dialogs keep their width in a row, bars their scale, a document'
       await dialog.getByRole("button", { name: "Receive" }).click();
       await dialog.getByText("What was paid in the end").waitFor();
       assert.deepEqual(await overflow(dialog), [], `the form at ${width}`);
+      // A label stands 8 pixels over its field, the room the form asks for (T5992).
+      const room = await dialog.locator('[data-kit="field"]').evaluateAll((all) =>
+        all.map((el) => {
+          const label = el.querySelector("label").getBoundingClientRect();
+          const field = el.querySelector("input, textarea").getBoundingClientRect();
+          return Math.round(field.top - label.bottom);
+        }),
+      );
+      assert.deepEqual(room, [8, 8], `the room under a label at ${width}`);
       await page.keyboard.press("Escape");
 
       // Each bar is as high as its number says, and the numbers stay inside the chart.

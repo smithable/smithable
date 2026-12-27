@@ -300,9 +300,9 @@ test("a plan to build waits for that question too: no coder starts, and the plan
   vi.mocked(buildRest).mockClear();
   vi.mocked(proposalOutcome).mockClear();
   const cutOff = { digest: "d1", question: "An earlier change was interrupted." };
-  vi.mocked(goBackFirst).mockImplementationOnce(async (_dir, _io, { cutOffApart, outcome }) => {
-    expect(cutOffApart).toBe(true);
-    if (outcome) outcome.cutOff = cutOff;
+  vi.mocked(goBackFirst).mockImplementationOnce(async (_dir, _io, flags) => {
+    expect(flags?.cutOffApart).toBe(true);
+    if (flags?.outcome) flags.outcome.cutOff = cutOff;
     return 1;
   });
   const { id } = await call("/api/ask", { request: "Plan the route" });

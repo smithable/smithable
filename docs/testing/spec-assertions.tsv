@@ -54,6 +54,13 @@ smithable.content.yml.languages	booking	languagesFlow	if (specFailed("language",
 smithable.content.yml.languages[]=sv	booking	languagesFlow	if (specFailed("language", !/<html lang="sv"/.test(html))) throw new Error("/sv is not lang=sv");
 smithable.content.yml.pages	booking	languagesFlow	if (specFailed("translated-title", !html.includes("Hitta ditt lugn"))) throw new Error("/sv does not show the Swedish hero");
 smithable.content.yml.pages.*.*.title	booking	languagesFlow	if (specFailed("translated-title", !html.includes("Hitta ditt lugn"))) throw new Error("/sv does not show the Swedish hero");
+smithable.context.yml.ai	crm	builderPolicyFlow	if (specFailed("builder-local", (await asks("local-only", "best-available", "eu")) !== "held")) throw new Error("Expected local models only");
+smithable.context.yml.ai.allow	crm	builderPolicyFlow	if ( specFailed( "builder-list", (await asks("custom, allow: [local]", "allow:smithable", "eu")) !== "held", ) ) throw new Error("Expected only providers on both lists");
+smithable.context.yml.ai.policy	crm	builderPolicyFlow	if (specFailed("builder-host", (await asks("best-available", "local-only", "eu")) !== "held")) throw new Error("Expected the host limit");
+smithable.context.yml.ai.policy=best-available	crm	builderPolicyFlow	if ( specFailed( "builder-best", (await asks("best-available", "best-available", "elsewhere")) !== "asked", ) ) throw new Error("Expected the configured model");
+smithable.context.yml.ai.policy=custom	crm	builderPolicyFlow	if ( specFailed( "builder-custom", (await asks("custom, allow: [smithable]", "allow:smithable", "eu")) !== "asked", ) ) throw new Error("Expected the shared provider");
+smithable.context.yml.ai.policy=eu-only	crm	builderPolicyFlow	if (specFailed("builder-eu", (await asks("eu-only", "best-available", "elsewhere")) !== "held")) throw new Error("Expected local or EU models");
+smithable.context.yml.ai.policy=local-only	crm	builderPolicyFlow	if (specFailed("builder-local", (await asks("local-only", "best-available", "eu")) !== "held")) throw new Error("Expected local models only");
 smithable.context.yml.analytics	status	analyticsFlow	if (specFailed("plausible-counter", !asked.includes("https://plausible.io/js/script.js"))) throw new Error("the script was not loaded");
 smithable.context.yml.analytics.fathom	status	analyticsFlow	if (specFailed("fathom-counter", site !== "TEST1234")) throw new Error("the Fathom script must name the configured site");
 smithable.context.yml.analytics.google	status	analyticsFlow	if ( specFailed( "google-counter", other.asked.length !== 0 || !asked.includes("https://www.googletagmanager.com/gtag/js?id=G-TEST1234"), ) ) throw new Error("Google must load with the configured ID only after consent");

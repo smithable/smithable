@@ -166,6 +166,24 @@ test("required and locked retain their modes without offering rules on calculate
   ).toBeTruthy();
 });
 
+test("a list is closed by a condition alone, never once and for all", () => {
+  const { ir, document } = fixture();
+  const work = ir.models.find((m) => m.name === "Work");
+  work?.fields.push({
+    name: "parts",
+    type: { kind: "relation", model: "Another", many: true },
+  } as never);
+  const context = conditionContext(["models", "Work", "fields", "parts", "locked"], document, ir);
+  if (!context) throw Error("Missing list context");
+  expect(context).toMatchObject({ mode: "locked", list: true });
+  expect(conditionReady(true, context)).toBe(false);
+  expect(conditionReady(undefined, context)).toBe(true);
+  expect(conditionReady({}, context)).toBe(false);
+  expect(conditionReady({ status: ["draft", "ready"] }, context)).toBe(true);
+  const field = conditionContext(["models", "Work", "fields", "name", "locked"], document, ir);
+  expect(field?.list).toBeUndefined();
+});
+
 test("every condition context agrees with the actual validator's capabilities", () => {
   const { ir, document } = fixture();
   for (const [path, computed, references, person] of [

@@ -43,12 +43,14 @@ import { siteValue } from "../menu-rules.js";
 import { nameFunction } from "../names.js";
 import {
   attr,
+  type Called,
   closedToVisitors,
   code,
   composedName,
   dataKey,
   guard,
   HEADER,
+  importedAs,
   importList,
   indexPath,
   keyOf,
@@ -58,6 +60,7 @@ import {
   said,
   type Texts,
   titleField,
+  withOwnNames,
 } from "../shared.js";
 import { calendarSections, sectionCalendar } from "./calendar.js";
 import {
@@ -203,7 +206,21 @@ function sectionAnchor(sections: LandingSection[], section: LandingSection): str
     : section.name;
 }
 
-export function landingRoute(
+/** A landing page's route, or a page's sections: a section of the project's own keeps its name where that is free. */
+export const landingRoute = (page: PageIR, sections: LandingSection[], ...rest: Rest): string =>
+  withOwnNames(
+    sections.flatMap((section) => section.component ?? []),
+    "own",
+    (called) => writeLanding(called, page, sections, ...rest),
+    (code) => code,
+  );
+type Rest =
+  Parameters<typeof writeLanding> extends [Called, PageIR, LandingSection[], ...infer R]
+    ? R
+    : never;
+
+function writeLanding(
+  called: Called,
   page: PageIR,
   sections: LandingSection[],
   ir: SpecIR,
@@ -1064,9 +1081,12 @@ ${values.join("\n")}
       }
       case "custom": {
         // The project's own component (src/custom/sections/), with the section's texts.
-        const c = section.component;
-        if (!c) return [];
-        imports.add(`#/custom/sections/${c}`, c);
+        if (!section.component) return [];
+        const c = called(section.component);
+        imports.add(
+          `#/custom/sections/${section.component}`,
+          importedAs(section.component, called),
+        );
         const loaded = ownLoad(section) && `data[${JSON.stringify(section.name)}]`;
         const drawn = `<${c}
           name=${attr(section.name)}

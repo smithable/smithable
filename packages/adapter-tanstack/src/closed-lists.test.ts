@@ -1,4 +1,11 @@
-import { emptyContent, type SpecIR, validateAuth, validateSpec } from "@smithable/core";
+import {
+  type AuthIR,
+  emptyContent,
+  type SpecIR,
+  validateAuth,
+  validateSpec,
+  validateUx,
+} from "@smithable/core";
 import { describe, expect, test } from "vitest";
 import { generateApp } from "./generate.js";
 
@@ -50,7 +57,9 @@ function generate(locked: string) {
   ).auth;
   if (!auth) throw new Error("Invalid fixture");
   const files = generateApp(ir, { smithableVersion: "0.0.0", auth, content: emptyContent() });
-  return (path: string) => files.find((f) => f.path === `src/generated/${path}`)?.content ?? "";
+  return (path: string) =>
+    files.find((f) => f.path === (path.startsWith("src/") ? path : `src/generated/${path}`))
+      ?.content ?? "";
 }
 
 /** A function's body in a data module, from its name to the next member. */
@@ -127,6 +136,36 @@ describe("a list closed by its record", () => {
     expect(file("invoice.import.server.ts")).not.toContain("inClosedList");
   });
 
+  // What a person sees (closed-lines.md §5); the sentence itself is made in closed.server.ts.
+  test("the record's page offers no change in a closed list, and says why instead", () => {
+    const invoice = file("invoice.ts");
+    expect(invoice).toContain('const shut = listsClosed("Invoice", id);');
+    expect(invoice).toMatch(/canAdd: \{ lines: allows\(.*\) && !shut\.lines \}/);
+    // By the server's own rule: the viewer may not see every line there is.
+    expect(invoice).toMatch(/canDelete: allows\(.*\) && !staysWhole\("Invoice", id\),/);
+    expect(invoice).toMatch(/listsClosed: \{ lines: allows\(.*\) \? shut\.lines : undefined \}/);
+    expect(file("src/routes/invoices/$id.tsx")).toContain("{listsClosed.lines && <p");
+    // A model with no such list says nothing of it.
+    expect(file("product.ts")).not.toMatch(/closed/i);
+  });
+
+  test("a line's page can only be read, and a new line is offered open records only", () => {
+    const own = file("invoice-line.ts");
+    expect(own).toMatch(/canWrite: allows\(.*\) && !closedIn,/);
+    expect(own).toMatch(/canDelete: allows\(.*\) && !closedIn,/);
+    expect(file("src/routes/lines/$id.tsx")).toContain("{closedIn && <p");
+    for (const path of ["src/routes/lines/new.tsx", "src/routes/lines/$id.tsx"])
+      expect(file(path)).toContain('await invoiceOptions({ data: "InvoiceLine.invoiceId" })');
+    // Its own lists alone may be asked for: another's would say which of that one's records are closed.
+    expect(file("invoice.ts")).toContain(
+      '.validator(z.enum(["InvoiceLine.invoiceId"]).optional())',
+    );
+    expect(file("invoice.ts")).toContain('return list ? openOnly("Invoice", list, all) : all;');
+    // Why, only to who may read the record that closes it.
+    expect(own).toContain('const closedIn = whyClosed(viewer, "InvoiceLine", id);');
+    expect(file("closed.server.ts")).toContain("c.reads(viewer, id) ? c.why() : c.said()");
+  });
+
   test("a condition on a computed field reads the record as its page has it", () => {
     const closed = generate(", locked: { large: true }")("closed.server.ts");
     expect(closed).toMatch(/with: \{ lines: /);
@@ -139,5 +178,63 @@ describe("a list closed by its record", () => {
     expect(open("needed.server.ts")).toBe("");
     for (const path of ["invoice", "invoice-line", "invoice-line.import", "product"])
       expect(open(`${path}.server.ts`)).not.toMatch(/closed\.server|keep(Open|Whole|Listed|Moves)/);
+    for (const path of ["invoice.ts", "invoice-line.ts", "src/routes/invoices/$id.tsx"])
+      expect(open(path)).not.toMatch(/listsClosed|closedIn|openOnly|staysWhole/);
+  });
+});
+
+describe("lines edited in place that two records can close", () => {
+  const WEEK = `  Week:
+    fields:
+      title: string!
+      status: open | approved
+      times: { type: "InvoiceLine[]", locked: { status: approved } }
+  Invoice:
+`;
+  const pages = (week: boolean, inline: boolean) => {
+    const text = spec(SENT);
+    const both = week
+      ? text
+          .replace("  Invoice:\n", WEEK)
+          .replace("product: Product, invoice", "product: Product, week: Week, invoice")
+      : text;
+    const ir = validateSpec({ path: "smithable.yml", text: both }).ir as SpecIR;
+    const auth = validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: shared\nroles: { admin: all }\n",
+      },
+      ir,
+    ).auth as AuthIR;
+    const look = "smithableUx: 0.1\npages:\n  invoices: { record: { lists: { lines: inline } } }\n";
+    const { ux, diagnostics } = validateUx({ path: "smithable.ux.yml", text: look }, ir);
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const files = generateApp(ir, {
+      smithableVersion: "0.0.0",
+      auth,
+      ux: inline ? ux : undefined,
+      content: emptyContent(),
+    });
+    const at = (path: string) => files.find((f) => f.path === path)?.content ?? "";
+    return [at("src/generated/invoice.ts"), at("src/routes/invoices/$id.tsx")] as const;
+  };
+
+  test("the invoice's page asks for each row it shows: an approved week's is only read there", () => {
+    const [server, route] = pages(true, true);
+    expect(server).toContain(
+      'closedRows: { lines: closedRows(viewer, "InvoiceLine", row.lines.map((r) => r.id)) },',
+    );
+    // In the trash nothing is offered at all.
+    expect(server).toContain("closedRows: { lines: {} }");
+    expect(route).toContain("closed={closedRows.lines}");
+    expect(route).toMatch(/listsClosed, closedRows.* = Route\.useLoaderData\(\)/);
+  });
+
+  test("closed by its own record alone, or not edited in place, a list asks nothing more", () => {
+    for (const both of [pages(false, true), pages(true, false)])
+      for (const code of both) {
+        expect(code).not.toBe("");
+        expect(code).not.toContain("closedRows");
+      }
   });
 });

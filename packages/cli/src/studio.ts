@@ -3,6 +3,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
+import { setTimeout as pause } from "node:timers/promises";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { type Assumption, describedWith, type Proposal } from "@smithable/ai";
 import {
@@ -16,7 +17,7 @@ import {
   type Verification,
   verificationBefore,
 } from "@smithable/core";
-import { aiDestinations, aiInEu, providersFor, speechProviders } from "./ask.js";
+import { aiState, providersFor } from "./ask.js";
 import { betaObserver, readBeta } from "./beta.js";
 import {
   type ChangeTiming,
@@ -50,6 +51,7 @@ import { starterFor } from "./new-access.js";
 import { closeOldVersion, OLD_HOST, oldVersionsOffered } from "./old-version.js";
 import { projectFiles } from "./op.js";
 import type { RuntimeStage } from "./op-flags.js";
+import { stillCutOff } from "./op-recovery.js";
 import { declaredPlugins, loadPlugins, pluginFile, pluginPath } from "./plugins.js";
 import {
   PREVIEW_TOKEN_DIGEST,
@@ -61,6 +63,7 @@ import {
 } from "./preview-editor.js";
 import { previewProcess } from "./preview-process.js";
 import { ProjectBusyError } from "./project-mutation.js";
+import { PolicyError } from "./project-policy.js";
 import { projectRevision } from "./project-revision.js";
 import { warmTools } from "./project-worker.js";
 import { canRedo } from "./redo.js";
@@ -269,12 +272,16 @@ export async function studio(
   }
   // Where the project is now, in full: a relative folder follows this process when it is moved.
   const folder = resolve(dir);
+  const manifest = join(folder, "smithable.yml");
   const previewPort = port + 1;
   // Before anything is started. The preview of a Studio that was just stopped may still be ending.
-  const taken = options.host
-    ? undefined
-    : ((await portFault(port)) ?? (await portFault(previewPort, 5000)));
-  if (taken) {
+  const taken =
+    (options.host ? undefined : await portFault(port)) ?? (await portFault(previewPort, 5000));
+  // Behind a proxy only the preview's port is looked at (listening, below, answers for Studio's),
+  // and Studio starts without it: the project can still be opened, and the preview keeps trying.
+  if (taken && options.host)
+    io.err(`${taken.trimEnd()} Studio starts without the app's preview, which keeps trying.\n`);
+  else if (taken) {
     io.err(taken);
     return 1;
   }
@@ -456,7 +463,7 @@ export async function studio(
   const people = sampleRunner({
     door: doorAt(localPreview, doorSecret, previewHeaders),
     load: projectPeople(dir),
-    providers: () => providersFor(),
+    providers: () => providersFor(process.env, dir),
     changed: (state) => send("people", state),
   });
   // The preview runs with the editor (select, drag columns) through a wrapper config in data/,
@@ -785,9 +792,9 @@ export async function studio(
       // Whether Changes offers "See this version" (old-version-preview.md): not when hosted.
       ...(oldVersions ? { oldVersions: true as const } : {}),
       ...((found) => (found ? { beta: found } : {}))(beta.read()),
-      // Where Smith's requests may go, for his AI notice (legal-1.0 U6).
-      ai: aiDestinations(),
-      ...(aiInEu() ? { aiEu: true as const } : {}),
+      // Where Smith's requests may go, for his AI notice (legal-1.0 U6), and where he may hear and
+      // speak, from the same policy (smith-speech.md §3).
+      ...aiState(process.env, dir),
       // Smithable's privacy page speaks for the hosted service's model only; a self-hosted Studio
       // sends to its own provider, so it links none.
       ...(hostedLevel() ? { aiPrivacy: "https://smithable.ai/legal/privacy" } : {}),
@@ -796,8 +803,6 @@ export async function studio(
       ...(hostedLevel() ? { servicePays: true as const } : {}),
       // Where no kept rule is tried yet (keep-checking.md §8), as the release review says it.
       ...(options.home || hostedLevel() ? { hosted: true as const } : {}),
-      // Where Smith may hear and speak, from the same policy (smith-speech.md §3).
-      speech: speechProviders(),
       ...(notice ? { notice, noticeId } : {}),
       ...(described() ? { described: described() } : {}),
       ...(fallback ? { fallback } : {}),
@@ -938,7 +943,10 @@ export async function studio(
     const description = (to.describe ?? "").trim();
     if (!to.ask || to.answers?.trim()) return to;
     // No questions is better than no app: the draft goes on without them.
-    const open = await openQuestions(description, showModel).catch(() => undefined);
+    const open = await openQuestions(description, showModel, dir).catch((error) => {
+      if (error instanceof PolicyError) throw error;
+      return undefined;
+    });
     if (!open) return to;
     const starter = to.starter ?? open.starter;
     const { teamSendsForm } = open;
@@ -1000,7 +1008,10 @@ export async function studio(
         making = {
           ...making,
           stage: "failed",
-          error: "The app could not be made just now. Your description is kept: try again.",
+          error:
+            error instanceof PolicyError
+              ? error.message
+              : "The app could not be made just now. Your description is kept: try again.",
         };
       send("making", making ?? null);
     });
@@ -1071,15 +1082,28 @@ export async function studio(
         !options.host &&
         (url.pathname === "/mcp" || url.pathname.startsWith("/api/")) &&
         url.pathname !== "/api/events" &&
-        !existsSync(join(folder, "smithable.yml"))
-      )
-        return json(
-          {
-            ok: false,
-            output: `The project is no longer at ${folder}. Start Studio again where it is now.`,
-          },
-          409,
-        );
+        !existsSync(manifest)
+      ) {
+        // Git removes the old manifest before writing the replacement during Undo.
+        // Wait only when a marked change could be between those two writes.
+        const changing = existsSync(folder) && stillCutOff(folder);
+        const deadline = Date.now() + 2000;
+        while (changing && !existsSync(manifest) && existsSync(folder) && Date.now() < deadline)
+          await pause(25);
+        if (!existsSync(manifest)) {
+          if (changing && existsSync(folder) && stillCutOff(folder))
+            throw new ProjectBusyError(
+              "The app description is unavailable while a change is in progress.",
+            );
+          return json(
+            {
+              ok: false,
+              output: `The project is no longer at ${folder}. Start Studio again where it is now.`,
+            },
+            409,
+          );
+        }
+      }
       const exchange = { req, res, url, json, body };
       // Someone is using Studio: running sample users keep going.
       if (req.method === "POST") people.touch();

@@ -2453,6 +2453,7 @@ export const messageOurs: string[] = ["admin", "agent"];
 
 export const messageUi: RecordUi<MessageRow> = {
   model: "Message",
+  filesPath: "/files/message",
   label: "Message",
   pluralLabel: "Messages",
   titleField: "content",
@@ -3094,6 +3095,7 @@ export type SupportCaseRow = typeof schema.supportCases.$inferSelect;
 
 export const supportCaseUi: RecordUi<SupportCaseRow> = {
   model: "SupportCase",
+  filesPath: "/files/support-case",
   label: "Support case",
   pluralLabel: "Support cases",
   titleField: "subject",
@@ -5226,7 +5228,9 @@ import { clientData } from "./client.server";
 import { invoiceLineUi } from "./invoice-line";
 import { invoiceUi, type InvoiceSettable } from "./invoice";
 import { invoiceDefaults, withInvoiceFormulas } from "./invoice.formulas";
-import "./trash.server";
+import { keepWhole } from "./closed.server";
+import { heldRecords, holders } from "./trash.server";
+import { eraseFree, freeOf, type Holding, holdersOf } from "#/kit/trash.server";
 import "./timers.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
@@ -5853,6 +5857,7 @@ export const invoiceData = {
         // A delete from the record's page, refused when the record changed since the page showed it.
         if (seen !== undefined && current.updatedAt.getTime() !== seen) throw new BadInput(w.changedSinceShown);
         check(invoiceAccess.delete, viewer, current.ownerId);
+        keepWhole(tx, "Invoice", [id]);
         const used = usedBy(tx, id, String(row.number ?? id));
         if (used) throw new Conflict(\`in-use:\${JSON.stringify(used)}\`);
         const when = new Date();
@@ -5887,6 +5892,7 @@ export const invoiceData = {
       .filter((row) => allows(invoiceAccess.delete, viewer, row.ownerId));
     db.transaction((tx) => {
       const when = new Date();
+      keepWhole(tx, "Invoice", rows.map((row) => row.id));
       for (const row of rows)
         try {
           // Read again in the change itself, as one record's delete is: one that left the
@@ -5931,8 +5937,9 @@ export const invoiceData = {
     const people = new Map(
       db.select({ id: schema.user.id, name: schema.user.name }).from(schema.user).where(inArray(schema.user.id, ids)).all().map((p) => [p.id, p.name]),
     );
+    const heldBy = invoiceData.heldBy(rows.map((row) => row.id));
     // The related records are here for the totals only: some may not be the viewer's to read.
-    return rows.map((row) => ({ ...shownTo(viewer, row), deletedByName: (row.deletedBy && people.get(row.deletedBy)) ?? null })).map((row) => {
+    return rows.map((row) => ({ ...shownTo(viewer, row), deletedByName: (row.deletedBy && people.get(row.deletedBy)) ?? null, trashHeldBy: heldBy.get(row.id) ?? null })).map((row) => {
       const { lines, ...listed } = withInvoiceFormulas(row);
       return listed;
     });
@@ -5957,7 +5964,30 @@ export const invoiceData = {
       deletedAt: row.deletedAt as Date,
       by: (row.deletedBy && people.get(row.deletedBy)) ?? null,
       until: new Date((row.deletedAt as Date).getTime() + TRASH_DAYS * DAY),
+      heldBy: invoiceData.heldBy([id]).get(id) ?? null,
     };
+  },
+
+  /** What is removed for good when this is, itself among them ("Invoice:12"): it holds nothing. */
+  goesWith(id: number): Set<string> {
+    return new Set([\`Invoice:\${id}\`]);
+  },
+
+  /** What keeps a record in this trash, or what would go with it; what a rule requires only of the \`shown\`, when given. */
+  holding(): Holding[] {
+    return heldRecords(["Invoice"]);
+  },
+
+  /** What keeps each of these in the trash, or what would go with it ("2 invoices"): it stays past its thirty days. */
+  heldBy(shown: number[]): Map<number, string> {
+    const holding = invoiceData.holding();
+    const holds = holdersOf(holding);
+    const held = new Map<number, string>();
+    for (const id of holding.length ? shown : []) {
+      const its = holds(invoiceData.goesWith(id));
+      if (its.length) held.set(id, holders(its));
+    }
+    return held;
   },
 
   /** Takes the chosen invoices out of the trash, those the viewer may delete. */
@@ -5990,8 +6020,18 @@ export const invoiceData = {
       .from(schema.invoices)
       .where(and(inArray(schema.invoices.id, ids), and(isNotNull(schema.invoices.deletedAt), invoiceData.scoped(viewer))))
       .all().filter((row) => allows(invoiceAccess.delete, viewer, row.ownerId));
-    invoiceData.erase(viewer, rows.map((row) => row.id));
-    return { deleted: rows.length, skipped: new Set(ids).size - rows.length };
+    const deleted = invoiceData.eraseFree(viewer, rows.map((row) => row.id));
+    return { deleted, skipped: new Set(ids).size - deleted };
+  },
+
+  /** erase, without those a record still holds, which stay: how many went; refused when none can. */
+  eraseFree(viewer: Viewer | null, ids: number[], app = false): number {
+    const free = freeOf(ids, invoiceData.holding(), invoiceData.goesWith);
+    // None: the first is tried for a person, for the refusal that says why.
+    return eraseFree("Invoice", free.length || app ? free : ids.slice(0, 1), (lot) => {
+      invoiceData.erase(viewer, lot, app);
+      return lot.length;
+    });
   },
 
   /** Deletes trashed records for good (Delete permanently, Empty trash, the daily job). */
@@ -6047,8 +6087,13 @@ export const invoiceData = {
       .where(lt(schema.invoices.deletedAt, new Date(now - TRASH_DAYS * DAY)))
       .all()
       .map((row) => row.id);
-    invoiceData.erase(null, old, true);
-    return old.length;
+    try {
+      return invoiceData.eraseFree(null, old, true);
+    } catch (error) {
+      // All of them are held (an erase refuses with no other Conflict): they stay, and the trash names what holds them.
+      if (!(error instanceof Conflict)) throw error;
+      return 0;
+    }
   },
 
   /**
@@ -6087,6 +6132,7 @@ import type { RecordUi } from "#/kit/model";
 import { bindFile } from "#/kit/FileInput";
 import { invoiceDefaults, withInvoiceFormulas } from "./invoice.formulas";
 import { invoiceAccess, invoiceData } from "./invoice.server";
+import { listsClosed, staysWhole, openOnly } from "./closed.server";
 import { writeAllowed } from "#/kit/limit";
 import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
@@ -6113,6 +6159,7 @@ export type InvoiceRow = typeof schema.invoices.$inferSelect & {
 
 export const invoiceUi: RecordUi<InvoiceRow> = {
   model: "Invoice",
+  filesPath: "/files/invoice",
   label: "Invoice",
   pluralLabel: "Invoices",
   titleField: "number",
@@ -6253,21 +6300,29 @@ export const getInvoice = createServerFn()
     // In the trash: its page shows it read-only, with when, by whom and Restore.
     if (!row) {
       const gone = await invoiceData.trashed(viewer, id);
-      return gone && { row: gone.row, canWrite: false, canDelete: false, trashed: { at: gone.deletedAt, by: gone.by, until: gone.until } };
+      return gone && { row: gone.row, canWrite: false, canDelete: false, trashed: { at: gone.deletedAt, by: gone.by, until: gone.until, heldBy: gone.heldBy } };
     }
     if (!row) return null;
+    // The lists it closes now, each with why (closed-lines.md §5): nothing is offered there.
+    const shut = listsClosed("Invoice", id);
     return {
       row,
       trashed: null,
       canWrite: allows(invoiceAccess.write, viewer, row.ownerId),
-      canDelete: allows(invoiceAccess.delete, viewer, row.ownerId),
+      canDelete: allows(invoiceAccess.delete, viewer, row.ownerId) && !staysWhole("Invoice", id),
     };
   });
 
 /** Choices for fields that refer to a invoice. */
-export const invoiceOptions = createServerFn().handler(async () =>
-  asPerson(async () => invoiceData.options(await currentViewer())),
-);
+export const invoiceOptions = createServerFn()
+  // For a new record in a list that its record closes: only those that are open now.
+  .validator(z.enum(["InvoiceLine.invoiceId"]).optional())
+  .handler(async ({ data: list }) =>
+    asPerson(async () => {
+      const all = await invoiceData.options(await currentViewer());
+      return list ? openOnly("Invoice", list, all) : all;
+    }),
+  );
 
 export const createInvoice = createServerFn({ method: "POST" })
   .validator(invoiceSchema)
@@ -6346,6 +6401,7 @@ import { afterChange, afterDelete } from "./hooks";
 import { invoiceData } from "./invoice.server";
 import { type InvoiceLineSettable } from "./invoice-line";
 import { withInvoiceLineFormulas } from "./invoice-line.formulas";
+import { keepOpen, keepUnchanged, keepWhole } from "./closed.server";
 import "./timers.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
@@ -6441,8 +6497,9 @@ export const invoiceLineData = {
    * What a new invoice line must pass, in the transaction that adds it (A 153): its files and
    * references, its rules, its capacity and time. create() and an action that adds one call it.
    */
-  checkCreate(_tx: Tx, viewer: Viewer | null, given: InvoiceLineSettable): InvoiceLineSettable {
+  checkCreate(tx: Tx, viewer: Viewer | null, given: InvoiceLineSettable, opens: readonly string[] = []): InvoiceLineSettable {
     const values = given;
+    keepOpen(tx, "InvoiceLine", values, opens);
     checkReferences(viewer, values);
 
     valueGiven(values, REQUIRED);
@@ -6454,8 +6511,9 @@ export const invoiceLineData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<InvoiceLineSettable>, before: typeof schema.invoiceLines.$inferSelect): Partial<InvoiceLineSettable> {
+  checkUpdate(tx: Tx, viewer: Viewer | null, _id: number, given: Partial<InvoiceLineSettable>, before: typeof schema.invoiceLines.$inferSelect, what = "changed", frees: readonly string[] = []): Partial<InvoiceLineSettable> {
     const updated = given;
+    keepUnchanged(tx, "InvoiceLine", before, updated, what === "changed" ? [] : frees);
     checkReferences(viewer, updated, before);
 
     valueGiven(updated, REQUIRED, before);
@@ -6777,7 +6835,7 @@ export const invoiceLineData = {
   },
 
   /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
-  updateNow(viewer: Viewer | null, id: number, values: Partial<InvoiceLineSettable> | ((before: typeof schema.invoiceLines.$inferSelect) => Partial<InvoiceLineSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+  updateNow(viewer: Viewer | null, id: number, values: Partial<InvoiceLineSettable> | ((before: typeof schema.invoiceLines.$inferSelect) => Partial<InvoiceLineSettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<InvoiceLineSettable>;
     const row = db
       .select({ ownerId: schema.invoiceLines.ownerId })
@@ -6808,7 +6866,7 @@ export const invoiceLineData = {
         else if (before.ownerId !== row.ownerId && !(!!viewer && (!!viewer.system || invoiceLineAccess.write.roles.includes(viewer.role))))
           throw new AccessDenied(true);
         const updated = withOwner(before);
-        const checked = invoiceLineData.checkUpdate(tx, viewer, id, updated, before);
+        const checked = invoiceLineData.checkUpdate(tx, viewer, id, updated, before, what, frees);
         const after = tx.update(schema.invoiceLines).set({ updatedAt: new Date(), ...checked }).where(eq(schema.invoiceLines.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "InvoiceLine", record: id, fields: before && changedFields(before, after, Object.keys(updated).filter((k) => !["amount", "vatAmount"].includes(k))) });
         return after;
@@ -6846,6 +6904,7 @@ export const invoiceLineData = {
         // A delete from the record's page, refused when the record changed since the page showed it.
         if (seen !== undefined && current.updatedAt.getTime() !== seen) throw new BadInput(w.changedSinceShown);
         check(invoiceLineAccess.delete, viewer, current.ownerId);
+        keepWhole(tx, "InvoiceLine", [id]);
         const gone = tx.delete(schema.invoiceLines).where(eq(schema.invoiceLines.id, id)).returning().get();
         if (gone) {
           audit(tx, viewer, { action: "deleted", model: "InvoiceLine", record: id, title: gone.description });
@@ -6875,6 +6934,7 @@ export const invoiceLineData = {
       .all()
       .filter((row) => allows(invoiceLineAccess.delete, viewer, row.ownerId));
     db.transaction((tx) => {
+      keepWhole(tx, "InvoiceLine", rows.map((row) => row.id));
       for (const row of rows)
         try {
           // Read again in the change itself, as one record's delete is: one that left the
@@ -6911,6 +6971,7 @@ import { allows, type Rule } from "#/kit/access";
 import type { RecordUi } from "#/kit/model";
 import { invoiceLineDefaults, withInvoiceLineFormulas } from "./invoice-line.formulas";
 import { invoiceLineAccess, invoiceLineData } from "./invoice-line.server";
+import { closedIn as whyClosed } from "./closed.server";
 import { writeAllowed } from "#/kit/limit";
 import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
@@ -7016,10 +7077,14 @@ export const getInvoiceLine = createServerFn()
     const viewer = await currentViewer();
     const row = await invoiceLineData.get(viewer, id);
     if (!row) return null;
+    // In a list its record has closed: its page can only be read, and says why.
+    const closedIn = whyClosed(viewer, "InvoiceLine", id);
     return {
       row,
-      canWrite: allows(invoiceLineAccess.write, viewer, row.ownerId),
-      canDelete: allows(invoiceLineAccess.delete, viewer, row.ownerId),
+      canWrite: allows(invoiceLineAccess.write, viewer, row.ownerId) && !closedIn,
+      canDelete: allows(invoiceLineAccess.delete, viewer, row.ownerId) && !closedIn,
+      // Said to whoever could change it were it open.
+      closedIn: allows(invoiceLineAccess.write, viewer, row.ownerId) ? closedIn : undefined,
     };
   });
 
@@ -7547,7 +7612,8 @@ import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
 import { authorData } from "./author.server";
 import { type BookSettable } from "./book";
-import "./trash.server";
+import { heldRecords, holders } from "./trash.server";
+import { eraseFree, freeOf, type Holding, holdersOf } from "#/kit/trash.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -7899,7 +7965,8 @@ export const bookData = {
         limit: 1000,
       }),
     ).filter(() => allows(bookAccess.delete, viewer, undefined));
-    return rows.map((row) => ({ ...row, deletedByName: null }));
+    const heldBy = bookData.heldBy(rows.map((row) => row.id));
+    return rows.map((row) => ({ ...row, deletedByName: null, trashHeldBy: heldBy.get(row.id) ?? null }));
   },
 
   /** A book in the trash, as its page shows it read-only, with when and by whom; else nothing. */
@@ -7916,7 +7983,30 @@ export const bookData = {
       deletedAt: row.deletedAt as Date,
       by: null,
       until: new Date((row.deletedAt as Date).getTime() + TRASH_DAYS * DAY),
+      heldBy: bookData.heldBy([id]).get(id) ?? null,
     };
+  },
+
+  /** What is removed for good when this is, itself among them ("Book:12"): it holds nothing. */
+  goesWith(id: number): Set<string> {
+    return new Set([\`Book:\${id}\`]);
+  },
+
+  /** What keeps a record in this trash, or what would go with it; what a rule requires only of the \`shown\`, when given. */
+  holding(): Holding[] {
+    return heldRecords(["Book"]);
+  },
+
+  /** What keeps each of these in the trash, or what would go with it ("2 invoices"): it stays past its thirty days. */
+  heldBy(shown: number[]): Map<number, string> {
+    const holding = bookData.holding();
+    const holds = holdersOf(holding);
+    const held = new Map<number, string>();
+    for (const id of holding.length ? shown : []) {
+      const its = holds(bookData.goesWith(id));
+      if (its.length) held.set(id, holders(its));
+    }
+    return held;
   },
 
   /** Takes the chosen books out of the trash, those the viewer may delete. */
@@ -7947,8 +8037,18 @@ export const bookData = {
       .from(schema.books)
       .where(and(inArray(schema.books.id, ids), and(isNotNull(schema.books.deletedAt), bookData.scoped(viewer))))
       .all().filter(() => allows(bookAccess.delete, viewer, undefined));
-    bookData.erase(viewer, rows.map((row) => row.id));
-    return { deleted: rows.length, skipped: new Set(ids).size - rows.length };
+    const deleted = bookData.eraseFree(viewer, rows.map((row) => row.id));
+    return { deleted, skipped: new Set(ids).size - deleted };
+  },
+
+  /** erase, without those a record still holds, which stay: how many went; refused when none can. */
+  eraseFree(viewer: Viewer | null, ids: number[], app = false): number {
+    const free = freeOf(ids, bookData.holding(), bookData.goesWith);
+    // None: the first is tried for a person, for the refusal that says why.
+    return eraseFree("Book", free.length || app ? free : ids.slice(0, 1), (lot) => {
+      bookData.erase(viewer, lot, app);
+      return lot.length;
+    });
   },
 
   /** Deletes trashed records for good (Delete permanently, Empty trash, the daily job). */
@@ -7996,8 +8096,13 @@ export const bookData = {
       .where(lt(schema.books.deletedAt, new Date(now - TRASH_DAYS * DAY)))
       .all()
       .map((row) => row.id);
-    bookData.erase(null, old, true);
-    return old.length;
+    try {
+      return bookData.eraseFree(null, old, true);
+    } catch (error) {
+      // All of them are held (an erase refuses with no other Conflict): they stay, and the trash names what holds them.
+      if (!(error instanceof Conflict)) throw error;
+      return 0;
+    }
   },
 };
 "
@@ -8093,7 +8198,7 @@ export const getBook = createServerFn()
     // In the trash: its page shows it read-only, with when, by whom and Restore.
     if (!row) {
       const gone = await bookData.trashed(viewer, id);
-      return gone && { row: gone.row, canWrite: false, canDelete: false, trashed: { at: gone.deletedAt, by: gone.by, until: gone.until } };
+      return gone && { row: gone.row, canWrite: false, canDelete: false, trashed: { at: gone.deletedAt, by: gone.by, until: gone.until, heldBy: gone.heldBy } };
     }
     if (!row) return null;
     return {
@@ -10081,6 +10186,7 @@ export type ListingRow = typeof schema.listings.$inferSelect;
 
 export const listingUi: RecordUi<ListingRow> = {
   model: "Listing",
+  filesPath: "/files/listing",
   label: "Listing",
   pluralLabel: "Listings",
   titleField: "title",
@@ -10654,6 +10760,7 @@ export type TenantRow = typeof schema.tenants.$inferSelect;
 
 export const tenantUi: RecordUi<TenantRow> = {
   model: "Tenant",
+  filesPath: "/files/tenant",
   label: "Tenant",
   pluralLabel: "Tenants",
   titleField: "name",
