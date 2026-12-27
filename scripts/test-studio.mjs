@@ -3961,6 +3961,11 @@ try {
       if (!kept()) throw new Error("Apply did not keep the font on the home page alone");
       // Clean again: back to the whole app, then Home from the list. The target changes only once
       // the preview shows that page.
+      // The panel holds the draft until Apply's answer is in, after the file is written, and refuses a
+      // switch of target meanwhile (T6087).
+      await panel
+        .getByText(/^Only the preview shows/)
+        .waitFor({ state: "detached", timeout: 60000 * P });
       await panel.getByRole("button", { name: "Whole app", exact: true }).click();
       await panel.getByText("Applies to every page.").waitFor();
       await panel
