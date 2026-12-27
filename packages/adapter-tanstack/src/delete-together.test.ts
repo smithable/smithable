@@ -280,7 +280,9 @@ test("in a trash it holds the record, what goes along with it, and both for good
 test("the trash names what needs a record instead of a day it will not go on", () => {
   const file = needing("trash: true");
   const customer = file("src/generated/customer.server.ts");
-  expect(customer).toContain('whatHolds(tx, [["Customer", shown], ["Order", tx.select(');
+  expect(customer).toContain(
+    'whatHolds(tx, [shown ? ["Customer", shown] : ["Customer", tx.select({ id: schema.customers.id }).from(schema.customers).where(isNotNull(schema.customers.deletedAt))], ["Order", tx.select(',
+  );
   expect(customer).toContain("trashHeldBy: heldBy.get(row.id) ?? null");
   expect(customer).toContain("heldBy: customerData.heldBy([id]).get(id) ?? null,");
   expect(file("src/generated/customer.ts")).toContain("until: gone.until, heldBy: gone.heldBy }");
@@ -304,9 +306,15 @@ test("without such a reference nothing of it is written", () => {
   const customer = file("src/generated/customer.server.ts");
   expect(customer).not.toMatch(/keepNeeded|whatNeeds|whatHolds|StillNeeded/);
   // What the database itself holds is left out and named all the same (T6045).
-  expect(customer).toContain('return eraseFree("Customer", ids, (lot) => {');
+  expect(customer).toContain(
+    'return eraseFree("Customer", free.length || app ? free : ids.slice(0, 1), (lot) => {',
+  );
   expect(customer).toContain("return customerData.eraseFree(null, old, true);");
-  expect(customer).toContain('const holding = heldRecords(["Customer","Order"');
+  expect(customer).toContain('return heldRecords(["Customer","Order"');
+  // Known before anything is tried: a trash full of them costs no refused erase.
+  expect(customer).toContain(
+    "const free = freeOf(ids, customerData.holding(), customerData.goesWith);",
+  );
   expect(customer).toContain("trashHeldBy: heldBy.get(row.id) ?? null");
   expect(file("src/generated/trash.server.ts")).toContain(
     'Customer: { table: "customers", ...customerUi },',

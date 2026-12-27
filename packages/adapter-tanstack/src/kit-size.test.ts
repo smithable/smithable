@@ -159,7 +159,7 @@ const LINES: Record<string, number> = {
   "together.server.ts": 130,
   "tools.ts": 94,
   "trace.server.ts": 166,
-  "trash.server.ts": 83, // The emptying goes on past a record it cannot take, and names what holds it.
+  "trash.server.ts": 139, // The emptying goes on past a record it cannot take, and names what holds it.
   "turning.ts": 279,
   "unused-samples.ts": 95,
   "uploads.ts": 834,

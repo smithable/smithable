@@ -24,13 +24,14 @@ vi.mock("../../adapter-tanstack/templates/src/kit/words", () => ({
 }));
 interface Holding {
   by: string;
-  record: number;
+  record: number | string;
   model: string;
   id: number;
 }
 const kit = (await import(`${kitDir}/trash.server.ts`)) as {
   databaseHolds(kinds: object, models: string[]): Holding[];
   holders(kinds: object, its: Holding[]): string;
+  freeOf(ids: number[], its: Holding[], goesWith: (id: number) => Set<string>): number[];
   eraseFree(model: string, ids: number[], erase: (ids: number[]) => number): number;
 };
 const { Conflict } = (await import(`${kitDir}/access.ts`)) as { Conflict: typeof Error };
@@ -70,9 +71,60 @@ test("what holds a record in the trash is read from the database's own reference
     "visits 51 holds Customer 1",
   ]);
   // A table that is none of the app's kinds goes by its own name.
-  const first = held.filter((h) => h.id === 1).sort((a, b) => a.record - b.record);
+  const first = held.filter((h) => h.id === 1).sort((a, b) => Number(a.record) - Number(b.record));
   expect(kit.holders(kinds, first)).toBe("1 note and 2 visits");
   expect(kit.databaseHolds(kinds, ["Order"])).toEqual([]);
+});
+
+test("a table without row numbers, a reference to another column and one of several columns", () => {
+  app.database?.exec(`
+    create table seats (hall text, seat integer, customer_id integer references Customers, primary key (hall, seat)) without rowid;
+    insert into seats values ('A', 1, 1), ('A', 2, 1), ('B', 1, 3);
+    alter table customers add column code text; update customers set code = 'c' || id;
+    create unique index codes on customers (code); create unique index pairs on customers (id, code);
+    create table cards (id integer primary key, code text references customers(code));
+    insert into cards values (60, 'c4'), (61, 'c3');
+    create table pairs_of (id integer primary key, a integer, b text, foreign key (a, b) references customers(id, code));
+    insert into pairs_of values (70, 2, null);
+  `);
+  const held = kit.databaseHolds(kinds, ["Customer"]);
+  const its = (by: string) => held.filter((h) => h.by === by).map((h) => [h.record, h.id]);
+  expect(its("seats")).toEqual([
+    ['["A",1]', 1],
+    ['["A",2]', 1],
+  ]);
+  expect(its("cards")).toEqual([[60, 4]]);
+  expect(its("pairs_of")).toEqual([]);
+  expect(
+    kit.holders(
+      kinds,
+      held.filter((h) => h.by === "seats"),
+    ),
+  ).toBe("2 seats");
+});
+
+test("what is known to be held is not tried: all of 1,200, or all but what goes along", () => {
+  const ids = Array.from({ length: 1200 }, (_, i) => i + 1);
+  const itself = (id: number) => new Set([`Customer:${id}`]);
+  const visit = (id: number) => ({ by: "visits", record: id, model: "Customer", id });
+  expect(kit.freeOf(ids, ids.map(visit), itself)).toEqual([]);
+  let tries = 0;
+  const erase = (lot: number[]) => {
+    tries++;
+    return lot.length;
+  };
+  expect(kit.eraseFree("Customer", kit.freeOf(ids, ids.map(visit), itself), erase)).toBe(0);
+  expect(tries).toBe(0);
+  expect(kit.eraseFree("Customer", kit.freeOf(ids, [visit(7)], itself), erase)).toBe(1199);
+  expect(tries).toBe(1);
+  // Two that hold each other go together; what one that stays holds, stays too.
+  const by = (record: number, id: number) => ({ by: "Customer", record, model: "Customer", id });
+  expect(kit.freeOf([1, 2], [by(1, 2), by(2, 1)], itself)).toEqual([1, 2]);
+  expect(kit.freeOf([1, 2, 3, 4], [visit(1), by(1, 2), by(2, 3)], itself)).toEqual([4]);
+  // Held through what goes with it.
+  const withOrder = (id: number) => new Set([`Customer:${id}`, `Order:${id + 10}`]);
+  const note = { by: "Note", record: 5, model: "Order", id: 11 };
+  expect(kit.freeOf([1, 2], [note], withOrder)).toEqual([2]);
 });
 
 test("the ones that can go do, whichever are held, in few tries", () => {

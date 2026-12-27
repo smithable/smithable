@@ -62933,7 +62933,7 @@ import { orderUi } from "./order";
 import { followUpUi } from "./follow-up";
 import { customerUi, type CustomerSettable } from "./customer";
 import { heldRecords, holders } from "./trash.server";
-import { eraseFree } from "#/kit/trash.server";
+import { eraseFree, freeOf, type Holding, holdersOf } from "#/kit/trash.server";
 import "./timers.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
@@ -63705,13 +63705,18 @@ export const customerData = {
     return new Set([\`Customer:\${id}\`, ...db.select({ id: schema.orders.id }).from(schema.orders).where(and(isNotNull(schema.orders.deletedAt), inArray(schema.orders.customerId, ids))).all().map((r) => \`Order:\${r.id}\`), ...db.select({ id: schema.followUps.id }).from(schema.followUps).where(and(isNotNull(schema.followUps.deletedAt), inArray(schema.followUps.customerId, ids))).all().map((r) => \`FollowUp:\${r.id}\`)]);
   },
 
+  /** What keeps a record in this trash, or what would go with it; what a rule requires only of the \`shown\`, when given. */
+  holding(): Holding[] {
+    return heldRecords(["Customer","Order","FollowUp"]);
+  },
+
   /** What keeps each of these in the trash, or what would go with it ("2 invoices"): it stays past its thirty days. */
   heldBy(shown: number[]): Map<number, string> {
-    const holding = heldRecords(["Customer","Order","FollowUp"]);
+    const holding = customerData.holding();
+    const holds = holdersOf(holding);
     const held = new Map<number, string>();
     for (const id of holding.length ? shown : []) {
-      const goes = customerData.goesWith(id);
-      const its = holding.filter((x) => goes.has(\`\${x.model}:\${x.id}\`) && !goes.has(\`\${x.by}:\${x.record}\`));
+      const its = holds(customerData.goesWith(id));
       if (its.length) held.set(id, holders(its));
     }
     return held;
@@ -63757,7 +63762,9 @@ export const customerData = {
 
   /** erase, without those a record still holds, which stay: how many went; refused when none can. */
   eraseFree(viewer: Viewer | null, ids: number[], app = false): number {
-    return eraseFree("Customer", ids, (lot) => {
+    const free = freeOf(ids, customerData.holding(), customerData.goesWith);
+    // None: the first is tried for a person, for the refusal that says why.
+    return eraseFree("Customer", free.length || app ? free : ids.slice(0, 1), (lot) => {
       customerData.erase(viewer, lot, app);
       return lot.length;
     });
@@ -63814,7 +63821,7 @@ export const customerData = {
     try {
       return customerData.eraseFree(null, old, true);
     } catch (error) {
-      // All of them are held: they stay, and the trash names what holds them.
+      // All of them are held (an erase refuses with no other Conflict): they stay, and the trash names what holds them.
       if (!(error instanceof Conflict)) throw error;
       return 0;
     }
@@ -64710,7 +64717,7 @@ import { customerData } from "./customer.server";
 import { type FollowUpSettable } from "./follow-up";
 import { followUpDefaults, withFollowUpFormulas } from "./follow-up.formulas";
 import { heldRecords, holders } from "./trash.server";
-import { eraseFree } from "#/kit/trash.server";
+import { eraseFree, freeOf, type Holding, holdersOf } from "#/kit/trash.server";
 import "./timers.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
@@ -65387,13 +65394,18 @@ export const followUpData = {
     return new Set([\`FollowUp:\${id}\`]);
   },
 
+  /** What keeps a record in this trash, or what would go with it; what a rule requires only of the \`shown\`, when given. */
+  holding(): Holding[] {
+    return heldRecords(["FollowUp"]);
+  },
+
   /** What keeps each of these in the trash, or what would go with it ("2 invoices"): it stays past its thirty days. */
   heldBy(shown: number[]): Map<number, string> {
-    const holding = heldRecords(["FollowUp"]);
+    const holding = followUpData.holding();
+    const holds = holdersOf(holding);
     const held = new Map<number, string>();
     for (const id of holding.length ? shown : []) {
-      const goes = followUpData.goesWith(id);
-      const its = holding.filter((x) => goes.has(\`\${x.model}:\${x.id}\`) && !goes.has(\`\${x.by}:\${x.record}\`));
+      const its = holds(followUpData.goesWith(id));
       if (its.length) held.set(id, holders(its));
     }
     return held;
@@ -65438,7 +65450,9 @@ export const followUpData = {
 
   /** erase, without those a record still holds, which stay: how many went; refused when none can. */
   eraseFree(viewer: Viewer | null, ids: number[], app = false): number {
-    return eraseFree("FollowUp", ids, (lot) => {
+    const free = freeOf(ids, followUpData.holding(), followUpData.goesWith);
+    // None: the first is tried for a person, for the refusal that says why.
+    return eraseFree("FollowUp", free.length || app ? free : ids.slice(0, 1), (lot) => {
       followUpData.erase(viewer, lot, app);
       return lot.length;
     });
@@ -65494,7 +65508,7 @@ export const followUpData = {
     try {
       return followUpData.eraseFree(null, old, true);
     } catch (error) {
-      // All of them are held: they stay, and the trash names what holds them.
+      // All of them are held (an erase refuses with no other Conflict): they stay, and the trash names what holds them.
       if (!(error instanceof Conflict)) throw error;
       return 0;
     }
@@ -66056,7 +66070,7 @@ import { customerData } from "./customer.server";
 import { type OrderSettable } from "./order";
 import { orderDefaults, withOrderFormulas } from "./order.formulas";
 import { heldRecords, holders } from "./trash.server";
-import { eraseFree } from "#/kit/trash.server";
+import { eraseFree, freeOf, type Holding, holdersOf } from "#/kit/trash.server";
 import "./timers.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
@@ -66741,13 +66755,18 @@ export const orderData = {
     return new Set([\`Order:\${id}\`]);
   },
 
+  /** What keeps a record in this trash, or what would go with it; what a rule requires only of the \`shown\`, when given. */
+  holding(): Holding[] {
+    return heldRecords(["Order"]);
+  },
+
   /** What keeps each of these in the trash, or what would go with it ("2 invoices"): it stays past its thirty days. */
   heldBy(shown: number[]): Map<number, string> {
-    const holding = heldRecords(["Order"]);
+    const holding = orderData.holding();
+    const holds = holdersOf(holding);
     const held = new Map<number, string>();
     for (const id of holding.length ? shown : []) {
-      const goes = orderData.goesWith(id);
-      const its = holding.filter((x) => goes.has(\`\${x.model}:\${x.id}\`) && !goes.has(\`\${x.by}:\${x.record}\`));
+      const its = holds(orderData.goesWith(id));
       if (its.length) held.set(id, holders(its));
     }
     return held;
@@ -66792,7 +66811,9 @@ export const orderData = {
 
   /** erase, without those a record still holds, which stay: how many went; refused when none can. */
   eraseFree(viewer: Viewer | null, ids: number[], app = false): number {
-    return eraseFree("Order", ids, (lot) => {
+    const free = freeOf(ids, orderData.holding(), orderData.goesWith);
+    // None: the first is tried for a person, for the refusal that says why.
+    return eraseFree("Order", free.length || app ? free : ids.slice(0, 1), (lot) => {
       orderData.erase(viewer, lot, app);
       return lot.length;
     });
@@ -66848,7 +66869,7 @@ export const orderData = {
     try {
       return orderData.eraseFree(null, old, true);
     } catch (error) {
-      // All of them are held: they stay, and the trash names what holds them.
+      // All of them are held (an erase refuses with no other Conflict): they stay, and the trash names what holds them.
       if (!(error instanceof Conflict)) throw error;
       return 0;
     }
@@ -72110,14 +72131,14 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/customer.import.server.ts": "43419307 generated",
   "src/generated/customer.import.ts": "14b32ff6 generated",
   "src/generated/customer.schema.ts": "e6ad7cbe generated",
-  "src/generated/customer.server.ts": "197850f5 generated",
+  "src/generated/customer.server.ts": "3f99b501 generated",
   "src/generated/customer.ts": "0bbf280d generated",
   "src/generated/dev-door.server.ts": "83276a54 generated",
   "src/generated/follow-up.formulas.ts": "464cc51b generated",
   "src/generated/follow-up.import.server.ts": "f66ba8f8 generated",
   "src/generated/follow-up.import.ts": "4e37c3a3 generated",
   "src/generated/follow-up.schema.ts": "385016c4 generated",
-  "src/generated/follow-up.server.ts": "b0331dc8 generated",
+  "src/generated/follow-up.server.ts": "dc3828b2 generated",
   "src/generated/follow-up.ts": "c51711d3 generated",
   "src/generated/hooks.ts": "9838f33f generated",
   "src/generated/icons.png.ts": "862ea077 generated",
@@ -72127,7 +72148,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/order.import.server.ts": "21e422c9 generated",
   "src/generated/order.import.ts": "3cda78a8 generated",
   "src/generated/order.schema.ts": "0a39b791 generated",
-  "src/generated/order.server.ts": "fc358b2f generated",
+  "src/generated/order.server.ts": "25c21845 generated",
   "src/generated/order.ts": "a71ab3b8 generated",
   "src/generated/outgoing.server.ts": "81d6235f generated",
   "src/generated/pages.ts": "e96f727d generated",
@@ -72238,7 +72259,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/together.server.ts": "04a77e00 kit",
   "src/kit/tools.ts": "9a203cb8 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
-  "src/kit/trash.server.ts": "bd2b7465 kit",
+  "src/kit/trash.server.ts": "62c7e2f4 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/voice-options.ts": "ad1047ea kit",
@@ -168455,7 +168476,7 @@ import { tellReviewers } from "#/kit/review-mail.server";
 import { afterChange, afterDelete } from "./hooks";
 import { type GuideSettable } from "./guide";
 import { heldRecords, holders } from "./trash.server";
-import { eraseFree } from "#/kit/trash.server";
+import { eraseFree, freeOf, type Holding, holdersOf } from "#/kit/trash.server";
 import "./timers.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
@@ -169219,13 +169240,18 @@ export const guideData = {
     return new Set([\`Guide:\${id}\`]);
   },
 
+  /** What keeps a record in this trash, or what would go with it; what a rule requires only of the \`shown\`, when given. */
+  holding(): Holding[] {
+    return heldRecords(["Guide"]);
+  },
+
   /** What keeps each of these in the trash, or what would go with it ("2 invoices"): it stays past its thirty days. */
   heldBy(shown: number[]): Map<number, string> {
-    const holding = heldRecords(["Guide"]);
+    const holding = guideData.holding();
+    const holds = holdersOf(holding);
     const held = new Map<number, string>();
     for (const id of holding.length ? shown : []) {
-      const goes = guideData.goesWith(id);
-      const its = holding.filter((x) => goes.has(\`\${x.model}:\${x.id}\`) && !goes.has(\`\${x.by}:\${x.record}\`));
+      const its = holds(guideData.goesWith(id));
       if (its.length) held.set(id, holders(its));
     }
     return held;
@@ -169265,7 +169291,9 @@ export const guideData = {
 
   /** erase, without those a record still holds, which stay: how many went; refused when none can. */
   eraseFree(viewer: Viewer | null, ids: number[], app = false): number {
-    return eraseFree("Guide", ids, (lot) => {
+    const free = freeOf(ids, guideData.holding(), guideData.goesWith);
+    // None: the first is tried for a person, for the refusal that says why.
+    return eraseFree("Guide", free.length || app ? free : ids.slice(0, 1), (lot) => {
       guideData.erase(viewer, lot, app);
       return lot.length;
     });
@@ -169326,7 +169354,7 @@ export const guideData = {
     try {
       return guideData.eraseFree(null, old, true);
     } catch (error) {
-      // All of them are held: they stay, and the trash names what holds them.
+      // All of them are held (an erase refuses with no other Conflict): they stay, and the trash names what holds them.
       if (!(error instanceof Conflict)) throw error;
       return 0;
     }
@@ -194827,7 +194855,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/guide.import.server.ts": "9af28049 generated",
   "src/generated/guide.import.ts": "8a3c3d34 generated",
   "src/generated/guide.schema.ts": "60c188f8 generated",
-  "src/generated/guide.server.ts": "0a0df45e generated",
+  "src/generated/guide.server.ts": "6a017536 generated",
   "src/generated/guide.ts": "23dc2f95 generated",
   "src/generated/hooks.ts": "2240eab8 generated",
   "src/generated/icons.png.ts": "a385cb28 generated",
@@ -195039,7 +195067,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/together.server.ts": "04a77e00 kit",
   "src/kit/tools.ts": "9a203cb8 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
-  "src/kit/trash.server.ts": "bd2b7465 kit",
+  "src/kit/trash.server.ts": "62c7e2f4 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",

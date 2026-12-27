@@ -13800,7 +13800,7 @@ for (const [index, example] of examples.entries()) {
           writeFileSync(
             check,
             `import { sql } from "drizzle-orm";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { customerData } from "./generated/customer.server";
@@ -13825,6 +13825,26 @@ test("the free one goes, the held one stays and is named", async () => {
   }
   purgeTrash();
   expect(left()).toEqual([]);
+});
+
+test("many that are held are known before, not tried one by one", () => {
+  const deletedAt = new Date(Date.now() - 40 * 86_400_000);
+  const many = () => db.select().from(schema.customers).all().filter((c) => c.name.startsWith("Many ")).length;
+  db.transaction((tx) => {
+    for (let i = 0; i < 1200; i++) tx.insert(schema.customers).values({ name: \`Many \${i}\`, deletedAt }).run();
+  });
+  db.run(sql\`create table visits (hall text, seat integer, customer_id integer references customers(id), primary key (hall, seat)) without rowid\`);
+  const erase = vi.spyOn(customerData, "erase");
+  try {
+    db.run(sql\`insert into visits select 'A', id, id from customers where name like 'Many %'\`);
+    purgeTrash();
+    expect([many(), erase.mock.calls.length]).toEqual([1200, 0]);
+  } finally {
+    erase.mockRestore();
+    db.run(sql\`drop table visits\`);
+  }
+  purgeTrash();
+  expect(many()).toBe(0);
 });
 `,
           );

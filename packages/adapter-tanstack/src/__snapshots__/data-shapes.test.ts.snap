@@ -5227,7 +5227,7 @@ import { invoiceLineUi } from "./invoice-line";
 import { invoiceUi, type InvoiceSettable } from "./invoice";
 import { invoiceDefaults, withInvoiceFormulas } from "./invoice.formulas";
 import { heldRecords, holders } from "./trash.server";
-import { eraseFree } from "#/kit/trash.server";
+import { eraseFree, freeOf, type Holding, holdersOf } from "#/kit/trash.server";
 import "./timers.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
@@ -5968,13 +5968,18 @@ export const invoiceData = {
     return new Set([\`Invoice:\${id}\`]);
   },
 
+  /** What keeps a record in this trash, or what would go with it; what a rule requires only of the \`shown\`, when given. */
+  holding(): Holding[] {
+    return heldRecords(["Invoice"]);
+  },
+
   /** What keeps each of these in the trash, or what would go with it ("2 invoices"): it stays past its thirty days. */
   heldBy(shown: number[]): Map<number, string> {
-    const holding = heldRecords(["Invoice"]);
+    const holding = invoiceData.holding();
+    const holds = holdersOf(holding);
     const held = new Map<number, string>();
     for (const id of holding.length ? shown : []) {
-      const goes = invoiceData.goesWith(id);
-      const its = holding.filter((x) => goes.has(\`\${x.model}:\${x.id}\`) && !goes.has(\`\${x.by}:\${x.record}\`));
+      const its = holds(invoiceData.goesWith(id));
       if (its.length) held.set(id, holders(its));
     }
     return held;
@@ -6016,7 +6021,9 @@ export const invoiceData = {
 
   /** erase, without those a record still holds, which stay: how many went; refused when none can. */
   eraseFree(viewer: Viewer | null, ids: number[], app = false): number {
-    return eraseFree("Invoice", ids, (lot) => {
+    const free = freeOf(ids, invoiceData.holding(), invoiceData.goesWith);
+    // None: the first is tried for a person, for the refusal that says why.
+    return eraseFree("Invoice", free.length || app ? free : ids.slice(0, 1), (lot) => {
       invoiceData.erase(viewer, lot, app);
       return lot.length;
     });
@@ -6078,7 +6085,7 @@ export const invoiceData = {
     try {
       return invoiceData.eraseFree(null, old, true);
     } catch (error) {
-      // All of them are held: they stay, and the trash names what holds them.
+      // All of them are held (an erase refuses with no other Conflict): they stay, and the trash names what holds them.
       if (!(error instanceof Conflict)) throw error;
       return 0;
     }
@@ -7581,7 +7588,7 @@ import { afterChange, afterDelete } from "./hooks";
 import { authorData } from "./author.server";
 import { type BookSettable } from "./book";
 import { heldRecords, holders } from "./trash.server";
-import { eraseFree } from "#/kit/trash.server";
+import { eraseFree, freeOf, type Holding, holdersOf } from "#/kit/trash.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -7960,13 +7967,18 @@ export const bookData = {
     return new Set([\`Book:\${id}\`]);
   },
 
+  /** What keeps a record in this trash, or what would go with it; what a rule requires only of the \`shown\`, when given. */
+  holding(): Holding[] {
+    return heldRecords(["Book"]);
+  },
+
   /** What keeps each of these in the trash, or what would go with it ("2 invoices"): it stays past its thirty days. */
   heldBy(shown: number[]): Map<number, string> {
-    const holding = heldRecords(["Book"]);
+    const holding = bookData.holding();
+    const holds = holdersOf(holding);
     const held = new Map<number, string>();
     for (const id of holding.length ? shown : []) {
-      const goes = bookData.goesWith(id);
-      const its = holding.filter((x) => goes.has(\`\${x.model}:\${x.id}\`) && !goes.has(\`\${x.by}:\${x.record}\`));
+      const its = holds(bookData.goesWith(id));
       if (its.length) held.set(id, holders(its));
     }
     return held;
@@ -8006,7 +8018,9 @@ export const bookData = {
 
   /** erase, without those a record still holds, which stay: how many went; refused when none can. */
   eraseFree(viewer: Viewer | null, ids: number[], app = false): number {
-    return eraseFree("Book", ids, (lot) => {
+    const free = freeOf(ids, bookData.holding(), bookData.goesWith);
+    // None: the first is tried for a person, for the refusal that says why.
+    return eraseFree("Book", free.length || app ? free : ids.slice(0, 1), (lot) => {
       bookData.erase(viewer, lot, app);
       return lot.length;
     });
@@ -8060,7 +8074,7 @@ export const bookData = {
     try {
       return bookData.eraseFree(null, old, true);
     } catch (error) {
-      // All of them are held: they stay, and the trash names what holds them.
+      // All of them are held (an erase refuses with no other Conflict): they stay, and the trash names what holds them.
       if (!(error instanceof Conflict)) throw error;
       return 0;
     }

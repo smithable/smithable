@@ -4306,7 +4306,7 @@ ${formulas ? `import { ${[...(formulaDefaults.length ? [defaultsName(model)] : [
   .map((m) => `import { ${formulasName(m)} } from "${formulasModule(m)}";\n`)
   .join(
     "",
-  )}${counted.length ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${needed.length ? `import { ${trashing ? `keepFilled, ${needed.includes(model) || together ? "keepNeeded, " : ""}StillNeeded, whatHolds, whatNeeds` : "keepFilled, whatNeeds"} } from "./needed.server";\n` : ""}${closing.length ? `import { ${closing.join(", ")} } from "./closed.server";\n` : ""}${trashing ? 'import { heldRecords, holders } from "./trash.server";\nimport { eraseFree } from "#/kit/trash.server";\n' : ""}${ir.timers.length ? 'import "./timers.server";\n' : ""}`;
+  )}${counted.length ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${needed.length ? `import { ${trashing ? `keepFilled, ${needed.includes(model) || together ? "keepNeeded, " : ""}StillNeeded, whatHolds, whatNeeds` : "keepFilled, whatNeeds"} } from "./needed.server";\n` : ""}${closing.length ? `import { ${closing.join(", ")} } from "./closed.server";\n` : ""}${trashing ? 'import { heldRecords, holders } from "./trash.server";\nimport { eraseFree, freeOf, type Holding, holdersOf } from "#/kit/trash.server";\n' : ""}${ir.timers.length ? 'import "./timers.server";\n' : ""}`;
 }
 
 /** tally: the records the viewer may read added up in the query, for a dashboard and a chart. */
@@ -4489,21 +4489,26 @@ ${members
       .join("")}]);
   },
 
-  /** What keeps each of these in the trash, or what would go with it ("2 invoices"): it stays past its thirty days. */
-  heldBy(shown: number[]): Map<number, string> {
-    const holding = ${needed.length ? "[\n      ..." : ""}heldRecords(${JSON.stringify([model, ...members.filter((m) => m.trash)].map((m) => m.name))})${
+  /** What keeps a record in this trash, or what would go with it; what a rule requires only of the \`shown\`, when given. */
+  holding(${needed.includes(model) ? "shown?: number[]" : ""}): Holding[] {
+    return ${needed.length ? "[\n      ..." : ""}heldRecords(${JSON.stringify([model, ...members.filter((m) => m.trash)].map((m) => m.name))})${
       needed.length
         ? `,
       ...db
-        .transaction((tx) => whatHolds(tx, [${needed.map((m) => (m === model ? `[${JSON.stringify(m.name)}, shown]` : inTrash(m))).join(", ")}]))
+        .transaction((tx) => whatHolds(tx, [${needed.map((m) => (m === model ? `shown ? [${JSON.stringify(m.name)}, shown] : ${inTrash(m)}` : inTrash(m))).join(", ")}]))
         .map((x) => ({ by: x.need.by, record: x.record, model: x.need.model, id: x.id })),
     ]`
         : ""
     };
+  },
+
+  /** What keeps each of these in the trash, or what would go with it ("2 invoices"): it stays past its thirty days. */
+  heldBy(shown: number[]): Map<number, string> {
+    const holding = ${self}.holding(${needed.includes(model) ? "shown" : ""});
+    const holds = holdersOf(holding);
     const held = new Map<number, string>();
     for (const id of holding.length ? shown : []) {
-      const goes = ${self}.goesWith(id);
-      const its = holding.filter((x) => goes.has(\`\${x.model}:\${x.id}\`) && !goes.has(\`\${x.by}:\${x.record}\`));
+      const its = holds(${self}.goesWith(id));
       if (its.length) held.set(id, holders(its));
     }
     return held;
@@ -4564,7 +4569,9 @@ ${members.map((m) => `          ${dataOf(m)}.restoreWith(tx, viewer, \`${model.n
 
   /** erase, without those a record still holds, which stay: how many went; refused when none can. */
   eraseFree(viewer: Viewer | null, ids: number[], app = false): number {
-    return eraseFree("${model.name}", ids, (${needed.length ? "some" : "lot"}) => {
+    const free = freeOf(ids, ${self}.holding(), ${self}.goesWith);
+    // None: the first is tried for a person, for the refusal that says why.
+    return eraseFree("${model.name}", free.length || app ? free : ids.slice(0, 1), (${needed.length ? "some" : "lot"}) => {
 ${
   needed.length
     ? `      let left = some;
@@ -4649,7 +4656,7 @@ ${dropPictures(
     try {
       return ${self}.eraseFree(null, old, true);
     } catch (error) {
-      // All of them are held: they stay, and the trash names what holds them.
+      // All of them are held (an erase refuses with no other Conflict): they stay, and the trash names what holds them.
       if (!(error instanceof Conflict)) throw error;
       return 0;
     }
