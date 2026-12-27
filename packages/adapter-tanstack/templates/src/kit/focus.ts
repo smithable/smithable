@@ -20,10 +20,7 @@ function focusTarget(target: HTMLElement | null | undefined, options?: FocusOpti
 
 /** Let React replace the button and close any dialog first. If the person has already
  * moved on while a request was in flight, leave the focus where they put it. */
-export function focusAfter(
-  find: () => HTMLElement | null | undefined,
-  options?: FocusOptions,
-) {
+export function focusAfter(find: () => HTMLElement | null | undefined, options?: FocusOptions) {
   requestAnimationFrame(() => {
     const active = document.activeElement;
     if (
