@@ -4,6 +4,7 @@ import { existsSync, lstatSync, readlinkSync, rmSync } from "node:fs";
 import { join, sep } from "node:path";
 import { RELEASE_EXCLUSIONS, RELEASE_POLICY } from "@smithable/adapter-tanstack";
 import { YamlEditor } from "@smithable/core";
+import { copiesBehind } from "./copies.js";
 import { generate, readRecord } from "./generate.js";
 import { git, gitRead, indexRefusal, ownRepository, trailer } from "./git.js";
 import type { Io } from "./io.js";
@@ -193,7 +194,8 @@ export async function runtimePreflight(
     const tracked = listing.out.split("\0").filter(Boolean);
 
     prepare?.(app);
-    const previous = readRecord(app).files;
+    const record = readRecord(app);
+    const previous = record.files;
     const staged = new ProjectWrites(app);
     // What the app has from a rule that has changed since is said in its own files first, as an
     // upgrade does. Not in a prepared copy, whose spec is not the project's.
@@ -295,7 +297,8 @@ export async function runtimePreflight(
         "the project changed during the checks. Review the current project before retrying.",
       );
 
-    const said = rules ? rulesSaid(rules) : "";
+    const behind = copiesBehind(dir, record, readRecord(app));
+    const said = `${rules ? rulesSaid(rules) : ""}${behind.map((line) => `${line}\n`).join("")}`;
     const dependencies: RuntimeDependencies = lstatSync(modules, { throwIfNoEntry: false })
       ? paths.some(resolvesAgain)
         ? "present"
