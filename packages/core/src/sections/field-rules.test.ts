@@ -47,14 +47,14 @@ const rules = (text: string, ...args: string[]) => {
 };
 
 test("a field locked while a condition holds, and required while another does, in the long form", () => {
-  const locked = rules(spec, "Order", "total", "--locked", "status=shipped | canceled");
+  const locked = rules(spec, "Order", "total", "--locked", "status=shipped | cancelled");
   expect(locked).toContain(
-    "      total:\n        type: money!\n        locked:\n          status: [shipped, canceled]\n",
+    "      total:\n        type: money!\n        locked:\n          status: [shipped, cancelled]\n",
   );
   const required = rules(locked, "Order", "placedAt", "--required", "status=placed");
   const fields = order(required)?.fields ?? [];
   expect(fields.find((f) => f.name === "total")?.locked).toEqual({
-    status: ["shipped", "canceled"],
+    status: ["shipped", "cancelled"],
   });
   expect(fields.find((f) => f.name === "placedAt")?.requiredWhen).toEqual({
     status: "placed",
@@ -100,7 +100,7 @@ test("a lock's condition follows a renamed value and a renamed field; a value th
     "changeField",
     "Order",
     "status",
-    "draft | placed | sent | canceled",
+    "draft | placed | sent | cancelled",
     "--renames",
     "shipped=sent",
   );
@@ -112,12 +112,12 @@ test("a lock's condition follows a renamed value and a renamed field; a value th
     "changeField",
     "Order",
     "status",
-    "draft | placed | canceled",
+    "draft | placed | cancelled",
     "--renames",
-    "shipped=canceled",
+    "shipped=cancelled",
   );
   expect(gone.ok).toBe(true);
-  const lost = op(locked, "changeField", "Order", "status", "draft | placed | canceled");
+  const lost = op(locked, "changeField", "Order", "status", "draft | placed | cancelled");
   expect(lost.ok ? "" : lost.message).toContain("Order.total is locked when status is shipped");
   const state = rules2(locked, "renameField", "Order", "status", "state");
   expect(order(state)?.fields.find((f) => f.name === "total")?.locked).toEqual({

@@ -9,7 +9,7 @@ defaultAccess: shared                # a small team: everyone reads every messag
 
 roles:
   admin:
-    description: The owner. Runs the team and the settings.
+    description: The owner. Runs the team.
   staff:
     description: Works here. Answers messages and keeps the people current.
     pages: all

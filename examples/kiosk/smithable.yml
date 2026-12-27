@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=../../packages/core/schema/smithable.schema.json
 smithable: 0.1
 app:
   name: Kiosken
@@ -83,8 +84,8 @@ pages:
     landing:
       hero: { shortcuts: [menu, stops] }   # the menu and the week, as the hero's tiles
       stops: { custom: UpcomingStops }
-      gallery: {}
-      footer: {}
+      gallery:
+      footer:
   catering:
     landing:
       hero:
