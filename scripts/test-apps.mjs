@@ -9462,7 +9462,10 @@ async function filmFlow(dir, base) {
         await page.setViewportSize({ width, height: 900 });
         await until(
           `${base}/`,
-          async () => (await hero.getAttribute("data-height")) === "auto" && (await plays()),
+          async () =>
+            (await hero.getAttribute("data-height")) === "auto" &&
+            (await hero.locator(`[data-wash="${overlay}"]`).count()) === 1 &&
+            (await plays()),
           `the ${overlay} hero's film does not play at ${width}`,
         );
         const [picture, frame] = await hero.evaluate((section) =>
