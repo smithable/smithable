@@ -114,10 +114,11 @@ export function startStudioFixture(args, { env = process.env, input, ...options 
   });
   studio.stdin?.end(input);
   const began = Date.now();
-  let said = "";
-  for (const stream of [studio.stdout, studio.stderr])
-    stream.setEncoding("utf8").on("data", (text) => {
-      said += text;
+  // Each stream by itself: mixed as they come, one could stand inside a secret said on the other.
+  const said = { stdout: "", stderr: "" };
+  for (const name of ["stdout", "stderr"])
+    studio[name].setEncoding("utf8").on("data", (text) => {
+      said[name] += text;
     });
   let ended;
   studio.once("error", (error) => {
@@ -131,8 +132,8 @@ export function startStudioFixture(args, { env = process.env, input, ...options 
     ended: () => ended,
     // A secret the fixture was given, in its environment or its input, is never in a test's log: it
     // is taken out first, and the end is cut after, so no part of one is left.
-    said: () =>
-      [
+    said: () => {
+      const secrets = [
         ...Object.entries(env).flatMap(([name, value]) => (SECRET.test(name) ? [value ?? ""] : [])),
         // Each text in it as it was sent, and as a program that read the JSON says it.
         ...[...(input ?? "").matchAll(/"((?:[^"\\]|\\.)*)"/g)].flatMap(([sent, raw]) => [
@@ -141,10 +142,17 @@ export function startStudioFixture(args, { env = process.env, input, ...options 
         ]),
       ]
         .filter(Boolean)
-        .sort((a, b) => b.length - a.length)
-        .reduce((text, secret) => text.replaceAll(secret, "***"), said)
-        .slice(-4000)
-        .trim(),
+        .sort((a, b) => b.length - a.length);
+      return Object.values(said)
+        .map((text) =>
+          secrets
+            .reduce((left, secret) => left.replaceAll(secret, "***"), text)
+            .slice(-4000)
+            .trim(),
+        )
+        .filter(Boolean)
+        .join("\n");
+    },
   });
   return studio;
 }

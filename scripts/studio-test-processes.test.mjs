@@ -56,6 +56,12 @@ test("a secret it was given is not in the failure, in its environment, its input
   );
   assert.match(echoed, /read .*\*\*\* \*\*\*$/);
   assert.doesNotMatch(echoed, /a-token|the-input|4711/);
+  // Said in two halves, with a line on the other stream between them.
+  const halves = await failure(
+    'const [a, b] = ["a-token-of", "-the-test"]; process.stdout.write(a); setTimeout(() => { console.error("between"); setTimeout(() => console.log(b), 100); }, 100)',
+    { env },
+  );
+  assert.match(halves, /It said:\n\*\*\*\nbetween$/);
   // 4000 characters are kept: the cut falls inside the token.
   const cut = await failure(
     'console.log(process.env.SMITHABLE_STUDIO_TOKEN + "x".repeat(3990)); process.exit(3)',
