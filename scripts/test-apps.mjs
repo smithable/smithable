@@ -10350,7 +10350,8 @@ async function addChildFlow(base) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   try {
     await signInAs(page, base, "admin");
-    await open(page, `${base}/invoices/1`);
+    // A draft of the samples: the lines of a sent or paid invoice are closed.
+    await open(page, `${base}/invoices/6`);
     // Its own title, so tabs can be told apart (A 227).
     if (
       !(await page.title()).endsWith(" · Invoices · Invoicely") ||
@@ -10401,8 +10402,22 @@ async function addChildFlow(base) {
       if (i === 100 * P) throw new Error("the total did not go back after the line was removed");
       await page.waitForTimeout(100);
     }
+    // A paid invoice's lines are text: no empty row, no box and no ×, and one line says why (T6036).
+    await open(page, `${base}/invoices/1`);
+    const why = page.locator('[data-part="list-closed"]');
+    await why.waitFor({ timeout: 10000 * P });
+    if ((await why.innerText()) !== "Closed while Status is Sent, Paid or Overdue.")
+      throw new Error(`the closed lines say "${await why.innerText()}"`);
+    if (!(await rows.locator('[data-part="row"]').count()))
+      throw new Error("the paid invoice does not show its lines");
+    for (const [what, offered] of [
+      ["an empty row", rows.locator('[data-part="new-row"]')],
+      ["a box", rows.locator("input, textarea, select")],
+      ["a button", rows.getByRole("button")],
+    ])
+      if (await offered.count()) throw new Error(`the closed lines offer ${what}`);
     console.log(
-      "  ✓ browser: an invoice's lines are edited in place: added, changed and removed row by row, the total and the summary following; the total stands in the panel only; the page leads back to the list and says when it changed",
+      "  ✓ browser: a draft invoice's lines are edited in place: added, changed and removed row by row, the total and the summary following; a paid one's lines are text and say why; the total stands in the panel only; the page leads back to the list and says when it changed",
     );
   } catch (error) {
     console.log(

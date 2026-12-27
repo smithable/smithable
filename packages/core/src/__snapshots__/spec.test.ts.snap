@@ -4196,6 +4196,13 @@ exports[`valid specs > ../../../examples/invoicing/smithable.yml 1`] = `
           "unique": false,
         },
         {
+          "locked": {
+            "status": [
+              "sent",
+              "paid",
+              "overdue",
+            ],
+          },
           "name": "lines",
           "required": false,
           "type": {

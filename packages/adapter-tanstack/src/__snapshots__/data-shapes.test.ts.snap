@@ -5226,6 +5226,7 @@ import { clientData } from "./client.server";
 import { invoiceLineUi } from "./invoice-line";
 import { invoiceUi, type InvoiceSettable } from "./invoice";
 import { invoiceDefaults, withInvoiceFormulas } from "./invoice.formulas";
+import { keepWhole } from "./closed.server";
 import "./trash.server";
 import "./timers.server";
 
@@ -5853,6 +5854,7 @@ export const invoiceData = {
         // A delete from the record's page, refused when the record changed since the page showed it.
         if (seen !== undefined && current.updatedAt.getTime() !== seen) throw new BadInput(w.changedSinceShown);
         check(invoiceAccess.delete, viewer, current.ownerId);
+        keepWhole(tx, "Invoice", [id]);
         const used = usedBy(tx, id, String(row.number ?? id));
         if (used) throw new Conflict(\`in-use:\${JSON.stringify(used)}\`);
         const when = new Date();
@@ -5887,6 +5889,7 @@ export const invoiceData = {
       .filter((row) => allows(invoiceAccess.delete, viewer, row.ownerId));
     db.transaction((tx) => {
       const when = new Date();
+      keepWhole(tx, "Invoice", rows.map((row) => row.id));
       for (const row of rows)
         try {
           // Read again in the change itself, as one record's delete is: one that left the
@@ -6087,6 +6090,7 @@ import type { RecordUi } from "#/kit/model";
 import { bindFile } from "#/kit/FileInput";
 import { invoiceDefaults, withInvoiceFormulas } from "./invoice.formulas";
 import { invoiceAccess, invoiceData } from "./invoice.server";
+import { listsClosed, openOnly } from "./closed.server";
 import { writeAllowed } from "#/kit/limit";
 import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
@@ -6256,18 +6260,26 @@ export const getInvoice = createServerFn()
       return gone && { row: gone.row, canWrite: false, canDelete: false, trashed: { at: gone.deletedAt, by: gone.by, until: gone.until } };
     }
     if (!row) return null;
+    // The lists it closes now, each with why (closed-lines.md §5): nothing is offered there.
+    const shut = listsClosed("Invoice", id);
     return {
       row,
       trashed: null,
       canWrite: allows(invoiceAccess.write, viewer, row.ownerId),
-      canDelete: allows(invoiceAccess.delete, viewer, row.ownerId),
+      canDelete: allows(invoiceAccess.delete, viewer, row.ownerId) && !(shut.lines && row.lines.length),
     };
   });
 
 /** Choices for fields that refer to a invoice. */
-export const invoiceOptions = createServerFn().handler(async () =>
-  asPerson(async () => invoiceData.options(await currentViewer())),
-);
+export const invoiceOptions = createServerFn()
+  // For a new record in a list that its record closes: only those that are open now.
+  .validator(z.string().optional())
+  .handler(async ({ data: list }) =>
+    asPerson(async () => {
+      const all = await invoiceData.options(await currentViewer());
+      return list ? openOnly(list, all) : all;
+    }),
+  );
 
 export const createInvoice = createServerFn({ method: "POST" })
   .validator(invoiceSchema)
@@ -6346,6 +6358,7 @@ import { afterChange, afterDelete } from "./hooks";
 import { invoiceData } from "./invoice.server";
 import { type InvoiceLineSettable } from "./invoice-line";
 import { withInvoiceLineFormulas } from "./invoice-line.formulas";
+import { keepOpen, keepUnchanged, keepWhole } from "./closed.server";
 import "./timers.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
@@ -6441,8 +6454,9 @@ export const invoiceLineData = {
    * What a new invoice line must pass, in the transaction that adds it (A 153): its files and
    * references, its rules, its capacity and time. create() and an action that adds one call it.
    */
-  checkCreate(_tx: Tx, viewer: Viewer | null, given: InvoiceLineSettable): InvoiceLineSettable {
+  checkCreate(tx: Tx, viewer: Viewer | null, given: InvoiceLineSettable, opens: readonly string[] = []): InvoiceLineSettable {
     const values = given;
+    keepOpen(tx, "InvoiceLine", values, opens);
     checkReferences(viewer, values);
 
     valueGiven(values, REQUIRED);
@@ -6454,8 +6468,9 @@ export const invoiceLineData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<InvoiceLineSettable>, before: typeof schema.invoiceLines.$inferSelect): Partial<InvoiceLineSettable> {
+  checkUpdate(tx: Tx, viewer: Viewer | null, _id: number, given: Partial<InvoiceLineSettable>, before: typeof schema.invoiceLines.$inferSelect, what = "changed", frees: readonly string[] = []): Partial<InvoiceLineSettable> {
     const updated = given;
+    keepUnchanged(tx, "InvoiceLine", before, updated, what === "changed" ? [] : frees);
     checkReferences(viewer, updated, before);
 
     valueGiven(updated, REQUIRED, before);
@@ -6777,7 +6792,7 @@ export const invoiceLineData = {
   },
 
   /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
-  updateNow(viewer: Viewer | null, id: number, values: Partial<InvoiceLineSettable> | ((before: typeof schema.invoiceLines.$inferSelect) => Partial<InvoiceLineSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+  updateNow(viewer: Viewer | null, id: number, values: Partial<InvoiceLineSettable> | ((before: typeof schema.invoiceLines.$inferSelect) => Partial<InvoiceLineSettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<InvoiceLineSettable>;
     const row = db
       .select({ ownerId: schema.invoiceLines.ownerId })
@@ -6808,7 +6823,7 @@ export const invoiceLineData = {
         else if (before.ownerId !== row.ownerId && !(!!viewer && (!!viewer.system || invoiceLineAccess.write.roles.includes(viewer.role))))
           throw new AccessDenied(true);
         const updated = withOwner(before);
-        const checked = invoiceLineData.checkUpdate(tx, viewer, id, updated, before);
+        const checked = invoiceLineData.checkUpdate(tx, viewer, id, updated, before, what, frees);
         const after = tx.update(schema.invoiceLines).set({ updatedAt: new Date(), ...checked }).where(eq(schema.invoiceLines.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "InvoiceLine", record: id, fields: before && changedFields(before, after, Object.keys(updated).filter((k) => !["amount", "vatAmount"].includes(k))) });
         return after;
@@ -6846,6 +6861,7 @@ export const invoiceLineData = {
         // A delete from the record's page, refused when the record changed since the page showed it.
         if (seen !== undefined && current.updatedAt.getTime() !== seen) throw new BadInput(w.changedSinceShown);
         check(invoiceLineAccess.delete, viewer, current.ownerId);
+        keepWhole(tx, "InvoiceLine", [id]);
         const gone = tx.delete(schema.invoiceLines).where(eq(schema.invoiceLines.id, id)).returning().get();
         if (gone) {
           audit(tx, viewer, { action: "deleted", model: "InvoiceLine", record: id, title: gone.description });
@@ -6875,6 +6891,7 @@ export const invoiceLineData = {
       .all()
       .filter((row) => allows(invoiceLineAccess.delete, viewer, row.ownerId));
     db.transaction((tx) => {
+      keepWhole(tx, "InvoiceLine", rows.map((row) => row.id));
       for (const row of rows)
         try {
           // Read again in the change itself, as one record's delete is: one that left the
@@ -6911,6 +6928,7 @@ import { allows, type Rule } from "#/kit/access";
 import type { RecordUi } from "#/kit/model";
 import { invoiceLineDefaults, withInvoiceLineFormulas } from "./invoice-line.formulas";
 import { invoiceLineAccess, invoiceLineData } from "./invoice-line.server";
+import { closedIn as whyClosed } from "./closed.server";
 import { writeAllowed } from "#/kit/limit";
 import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
@@ -7016,10 +7034,14 @@ export const getInvoiceLine = createServerFn()
     const viewer = await currentViewer();
     const row = await invoiceLineData.get(viewer, id);
     if (!row) return null;
+    // In a list its record has closed: its page can only be read, and says why.
+    const closedIn = whyClosed("InvoiceLine", id);
     return {
       row,
-      canWrite: allows(invoiceLineAccess.write, viewer, row.ownerId),
-      canDelete: allows(invoiceLineAccess.delete, viewer, row.ownerId),
+      canWrite: allows(invoiceLineAccess.write, viewer, row.ownerId) && !closedIn,
+      canDelete: allows(invoiceLineAccess.delete, viewer, row.ownerId) && !closedIn,
+      // Said to whoever could change it were it open.
+      closedIn: allows(invoiceLineAccess.write, viewer, row.ownerId) ? closedIn : undefined,
     };
   });
 
