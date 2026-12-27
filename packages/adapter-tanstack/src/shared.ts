@@ -389,15 +389,7 @@ export function dropUnused(text: string, names: string[]): string {
  */
 export function dropUnusedImports(text: string): string {
   const named = /^import (type )?\{([^}]*)\} from ("[^"\n]*");\n/gm;
-  const code = text
-    .replace(named, "")
-    .replace(
-      /"(?:[^"\\\n]|\\.)*"|(?<=[(,=:?+[]\s*)(?:'(?:[^'\\\n]|\\.)*'|\/(?![*/])(?:[^/\\\n[]|\\.|\[(?:[^\]\\\n]|\\.)*\])+\/)|(?:^|(?<=[;,{}()[\]]))[ \t]*\/\/.*|\/\*[\s\S]*?\*\//gm,
-      (skipped) => (skipped.includes("${") ? skipped : " "),
-    )
-    .replace(/(?<!\.)\.[A-Za-z_$][\w$]*/g, "")
-    .replace(/([{,]\s*)[\w$]+:/g, "$1");
-  const used = new Set(code.match(/[\w$]+/g));
+  const used = wordsUsed(text.replace(named, ""));
   return text.replace(named, (line, type: string | undefined, list: string, from: string) => {
     const names = list
       .split(",")
@@ -407,6 +399,18 @@ export function dropUnusedImports(text: string): string {
     if (kept.length === names.length) return line;
     return kept.length ? `import ${type ?? ""}{ ${kept.join(", ")} } from ${from};\n` : "";
   });
+}
+
+/** The words a code uses, as dropUnusedImports says. */
+function wordsUsed(text: string): Set<string> {
+  const code = text
+    .replace(
+      /"(?:[^"\\\n]|\\.)*"|(?<=[(,=:?+[]\s*)(?:'(?:[^'\\\n]|\\.)*'|\/(?![*/])(?:[^/\\\n[]|\\.|\[(?:[^\]\\\n]|\\.)*\])+\/)|(?:^|(?<=[;,{}()[\]]))[ \t]*\/\/.*|\/\*[\s\S]*?\*\//gm,
+      (skipped) => (skipped.includes("${") ? skipped : " "),
+    )
+    .replace(/(?<!\.)\.[A-Za-z_$][\w$]*/g, "")
+    .replace(/([{,]\s*)[\w$]+:/g, "$1");
+  return new Set(code.match(/[\w$]+/g));
 }
 
 /** Fields that refer to a user, e.g. an account manager. */
@@ -723,6 +727,35 @@ export function importList() {
     },
   };
 }
+
+/** What a file calls each custom query by. */
+export type Called = (query: string) => string;
+
+/**
+ * Writes a file that calls custom queries, each by its own name; one the file has another use for (a
+ * table, a variable, what it imports) as `<name>_query`, since no name in the spec has a "_".
+ */
+export function withQueries<T>(
+  queries: string[],
+  write: (called: Called) => T,
+  codeOf: (written: T) => string,
+): T {
+  if (!queries.length) return write((query) => query);
+  // Not its own import, an attribute of a tag (`label="…"`) or the words of an import and a type.
+  const others = wordsUsed(
+    codeOf(write((query) => `${query}_query`)).replace(
+      /\b\w+ as \w+_query\b|\b\w+=(?=["{])|\bfrom(?= ")|\b(?:as|type)(?= \w)/g,
+      "",
+    ),
+  );
+  // Added to a file that reads them once it is written (pagesImported).
+  for (const name of ["pageUi", "pageHead"]) others.add(name);
+  return write((query) => (others.has(query) ? `${query}_query` : query));
+}
+
+/** A custom query as its import names it. */
+export const importedAs = (query: string, called: Called): string =>
+  called(query) === query ? query : `${query} as ${called(query)}`;
 
 /** The first page of the app itself: not a landing or onboarding page. */
 export function appStart(ir: SpecIR): PageIR | undefined {
