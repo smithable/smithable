@@ -22,7 +22,7 @@ admins: [owner@kiosken.example]
 
 # The menu and where the truck stands are open to everyone; visitors send orders without an account.
 public:
-  pages: [menu, where, stops, catering]
+  pages: [menu, where, stops, catering, privacy]
   read:
     - Dish
     - Stop: { where: { status: confirmed } }

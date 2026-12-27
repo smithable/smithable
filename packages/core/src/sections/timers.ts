@@ -19,7 +19,7 @@ import {
   type TimerIR,
   type TimerScheduleIR,
 } from "../ir.js";
-import { article, capitalize, humanize, plural } from "../naming.js";
+import { article, capitalize, humanize, listed, plural } from "../naming.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../operation.js";
 import { called, missingName, noSuch, taken } from "../plain.js";
 import type { SpecSection } from "../section.js";
@@ -215,7 +215,7 @@ function readTimer(
       ctx.error(
         at("every"),
         "invalid-timer",
-        `${capitalize(where)}: "every" is ${TIMER_EVERY.slice(0, -1).join(", ")} or ${TIMER_EVERY.at(-1)}; "${every}" is none of them.`,
+        `${capitalize(where)}: "every" is ${listed(TIMER_EVERY, "or")}; "${every}" is none of them.`,
         didYouMean(every, [...TIMER_EVERY]),
         plain("has an unsupported repeat interval; choose how often it should run."),
       );

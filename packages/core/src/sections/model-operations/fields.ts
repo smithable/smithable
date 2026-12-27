@@ -302,8 +302,7 @@ const changeField: Operation<{
         ? "unique by itself"
         : t.kind === "relation" && t.many
           ? "a list of records"
-          : t.kind === "scalar" &&
-              ["picture", "pictures", "file", "files", "sound"].includes(t.name)
+          : t.kind === "scalar" && isUpload(parsed.value)
             ? `a ${t.name}`
             : undefined;
       if (why)

@@ -1,0 +1,1 @@
+- Validation shows the steps that can leave a required field empty and locked, and warns when an action assigns a number the app counts up.

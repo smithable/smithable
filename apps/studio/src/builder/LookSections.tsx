@@ -107,6 +107,7 @@ export function SectionAppearance({
             return null;
           if (key === "eyebrow" && !sections.some((s) => s.kind === "contact") && !current)
             return null;
+          if (values === "unit" && ux.looks?.[section.name]?.layout !== "ledger") return null;
           // A stage hero's list page, by its name (unsaid, the first list in the navigation).
           if (values === "page")
             return heroLayoutOf(section.name) !== "stage" && !current ? null : (
@@ -161,7 +162,7 @@ export function SectionAppearance({
           // Keys whose first value is not the section's own (a hero's overlay and eyebrow): a
           // Default of their own, which takes the key away.
 
-          return values === "text" ? (
+          return values === "text" || values === "unit" ? (
             <label
               key={`${section.name}.${key}`}
               htmlFor={inputId}
@@ -171,11 +172,11 @@ export function SectionAppearance({
               <PendingInput
                 id={inputId}
                 aria-label={label}
-                defaultValue={current ?? ""}
-                placeholder="A plan's name"
+                defaultValue={String(current ?? "")}
+                placeholder={values === "unit" ? "Unit or false to hide" : "A plan's name"}
                 onBlur={(e) => {
                   const value = e.target.value.trim() || "default";
-                  if (value !== (current ?? "default")) void set(value);
+                  if (value !== String(current ?? "default")) void set(value);
                 }}
                 className="h-8 w-44 rounded border border-line px-2 text-xs"
               />

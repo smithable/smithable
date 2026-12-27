@@ -211,7 +211,7 @@ describe.each(examples)("%s", (example) => {
           }
         }),
         // More with FC_RUNS=400 to hunt; a gate's few dozen keep the suite quick.
-        fcOptions(example, 40),
+        fcOptions(example, 48),
       );
       // Some sequences change something, or the property tests nothing.
       expect(applied).toBeGreaterThan(0);

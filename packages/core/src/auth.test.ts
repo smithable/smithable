@@ -71,6 +71,44 @@ describe("the examples", () => {
     expect(decline.set).toContainEqual({ field: "reason", asked: true });
   });
 
+  test("every role of an example opens its privacy page", () => {
+    const shut = Object.keys(examples)
+      .filter((path) => path.endsWith("/smithable.auth.yml"))
+      .flatMap((path) => {
+        const { ir, auth } = load(
+          examples[path.replace(".auth.yml", ".yml")] as string,
+          examples[path] as string,
+        );
+        if (!ir || !auth.auth || auth.auth.signIn === "none") return [];
+        const roles = auth.auth.roles.map((r) => r.name);
+        return ir.pages
+          .filter((page) => page.pattern.kind === "legal")
+          .flatMap((page) => {
+            const open = pageAccess(page, auth.auth as AuthIR).roles;
+            return roles
+              .filter((role) => !open.includes(role))
+              .map((role) => `${path.split("/").at(-2)}: ${role}`);
+          });
+      });
+    expect(shut).toEqual([]);
+  });
+
+  test.each([
+    ["crm", ["admin", "sales"]],
+    ["support", ["admin", "agent"]],
+  ])("%s's privacy page: every role reads it, no visitor", (name, roles) => {
+    const { ir, auth } = load(
+      examples[`../../../examples/${name}/smithable.yml`] as string,
+      examples[`../../../examples/${name}/smithable.auth.yml`] as string,
+    );
+    const page = ir?.pages.find((p) => p.id === "privacy");
+    expect(page && auth.auth && pageAccess(page, auth.auth)).toEqual({
+      public: false,
+      roles,
+      owner: false,
+    });
+  });
+
   test("CRM: sales edit anyone's customers and orders, delete their own, and only admins merge", () => {
     const { ir, auth } = load(
       examples["../../../examples/crm/smithable.yml"] as string,

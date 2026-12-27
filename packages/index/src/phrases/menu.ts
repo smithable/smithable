@@ -1,7 +1,7 @@
-import { kebab, USER_MODEL } from "@smithable/core";
+import { kebab, plural, USER_MODEL } from "@smithable/core";
 import { modelFor, pageFor } from "./concepts.js";
 import type { Rule, Scope } from "./rule.js";
-import { key, list, plural } from "./words.js";
+import { key, list } from "./words.js";
 
 const menuFor = (scope: Scope, name?: string) => {
   const menus = scope.ir.navigation;

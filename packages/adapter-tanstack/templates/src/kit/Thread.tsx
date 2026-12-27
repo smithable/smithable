@@ -136,7 +136,7 @@ function ReplyBox({ reply }: { reply: (text: string, once: Once) => Promise<unkn
           once.current = undefined;
           setText("");
         } catch (error) {
-          setFailure(refusalText(error, w.somethingWentWrong, { changes: true }));
+          setFailure(refusalText(error, w.tryAgain, { changes: true }));
         } finally {
           setBusy(false);
         }

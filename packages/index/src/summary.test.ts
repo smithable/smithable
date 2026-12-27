@@ -53,6 +53,7 @@ test("the CRM in plain language, with labels from the content file", () => {
     "- Orders (lists orders; search by number or customer; filter by status; sort by placed on, total or number)",
     "- Follow ups (lists follow ups; search by customer or note; filter by done; sort by due on)",
     "- Team (who has access: invite people, change roles, remove users; only for admins)",
+    "- Privacy (a privacy page written from the app: who runs it, what it stores and why, cookies, mail, logs, your rights)",
   ]);
 });
 

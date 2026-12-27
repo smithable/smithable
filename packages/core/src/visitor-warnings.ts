@@ -2,7 +2,7 @@ import { formForVisitors } from "./access.js";
 import type { AuthIR } from "./auth.js";
 import type { Diagnostic } from "./diagnostics.js";
 import { type SpecIR, USER_MODEL } from "./ir.js";
-import { humanize } from "./naming.js";
+import { humanize, listed } from "./naming.js";
 import { patternInfo } from "./patterns.js";
 
 /** The validator's warnings that mean a visitor finds the app broken or too open. */
@@ -45,10 +45,6 @@ export function missedRecords(ir: SpecIR, auth: AuthIR): ClosedRecords[] {
   });
 }
 
-/** "Project", "Project and Task", "Project, Task and Note". */
-export const namesOf = (names: string[], and = "and") =>
-  names.length < 2 ? names.join() : `${names.slice(0, -1).join(", ")} ${and} ${names.at(-1)}`;
-
 /**
  * What the validator warns about visitors, for a person who does not read the spec: before Apply,
  * after it and before Publish (T4654). Its own words up to the remedy, which names the file's keys.
@@ -61,7 +57,7 @@ export function visitorWarnings(
   return [
     ...missedRecords(ir, auth).map(({ page, models }) => ({
       code: "public-page-closed-records",
-      says: `Visitors can open the ${humanize(page).toLowerCase()} page, but may not read ${namesOf(models, "or")} records, so they find none there.`,
+      says: `Visitors can open the ${humanize(page).toLowerCase()} page, but may not read ${listed(models, "or")} records, so they find none there.`,
     })),
     ...diagnostics
       .filter(

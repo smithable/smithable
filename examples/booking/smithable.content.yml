@@ -24,6 +24,9 @@ outgoing:
   sessionMoved:
     subject: Your class has a new time
     text: "{by} moved {classType}, a class you booked, from {before.startsAt} to {startsAt}. Your mat is kept for you. If the new time does not suit you, cancel the booking so the mat goes to someone else."
+  messageReceived:
+    subject: "Message from {name}"
+    text: Someone has written to the studio. Open the message to answer it.
 
 menus:
   schedule: { label: Schedule }
@@ -36,9 +39,9 @@ pages:
   privacy:
     title: Privacy
     operator:
-      name: Calm Yoga Studio Ab
-      address: Torggatan 1, 22100 Mariehamn
-      email: hello@calmyoga.example
+      name: Stillwater Yoga
+      address: Storagatan 1, 22100 Mariehamn
+      email: hello@stillwater.example
       country: Åland, Finland
       hosting: in the EU
   about:
@@ -76,6 +79,8 @@ pages:
           answer: Yes, with lockers and two showers. Bring a padlock or borrow one at the desk.
         - question: Can I buy a gift card?
           answer: Yes, for one class or for a month. Ask at the desk or write to us, and we will post it or keep it for you to collect.
+    week:
+      title: This week's classes
   home:
     description: Small yoga classes in Mariehamn for every level, from a first class to arm balances. See the schedule and book a mat online.
     estimate:

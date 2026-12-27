@@ -16,8 +16,6 @@ import type { FieldIR, ModelIR, SpecIR } from "./ir.js";
 import { ASK_FILE } from "./samples.js";
 import { didYouMean } from "./suggest.js";
 
-/** The file, in the project. */
-export const ASK_PATH = "samples/ask.yml";
 export { ASK_FILE };
 
 export const ASK_ANSWERS = ["count", "names", "number"] as const;

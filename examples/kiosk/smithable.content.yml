@@ -28,6 +28,13 @@ actions:
   closed: { label: Close enquiry }
 
 pages:
+  privacy:
+    operator:
+      name: Kiosken
+      address: Sjökvarteret 2, 22100 Mariehamn
+      email: owner@kiosken.example
+      country: Åland, Finland
+      hosting: in the EU
   menu:
     title: Order from the truck
   where:
@@ -80,3 +87,6 @@ outgoing:
   orderReady:
     subject: Your order is ready
     text: Your order waits at the hatch. Tell us your order number when you come. We keep hot food warm for about fifteen minutes.
+  cateringReceived:
+    subject: "Catering enquiry from {name}"
+    text: Someone has asked about catering. Open the enquiry to follow it up.

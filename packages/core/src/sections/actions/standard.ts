@@ -406,6 +406,12 @@ export function readValues(
       continue;
     }
     const set = readSetValue(ctx, value, what, field, raw, record, models);
+    if (set && field.sequence)
+      ctx.warning(
+        at,
+        "sequence-assignment",
+        `${what}: the app counts up ${target.name}.${key} and ignores this value. Leave the field out of the action.`,
+      );
     if (set) values.push(set);
   }
   return values;

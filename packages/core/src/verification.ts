@@ -652,6 +652,13 @@ function publicConsequences(
   });
 }
 
+/** What a change opens to visitors within a kind of record they already read, in words: it asks. */
+export const opensRecords = (
+  before: { ir: SpecIR; auth?: AuthIR },
+  after: { ir: SpecIR; auth?: AuthIR },
+  effects: Effect[],
+): string[] => publicConsequences(before, after, effects).flatMap((c) => (c.asks ? [c.says] : []));
+
 /** Whether every record that fits `now` fitted `was` too: it asks as much of each field, or more. */
 const within = (now: Condition, was: Condition) =>
   Object.entries(was).every(([field, wanted]) => {

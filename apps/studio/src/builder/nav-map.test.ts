@@ -41,6 +41,7 @@ test("the CRM's navigation as a role and as a visitor: what opens and what reads
     // The team page is the administrators'.
     { id: "team", title: "team", menu: 0, open: "denied" },
     { id: "start", title: "start", menu: 0, open: "allowed" },
+    { id: "privacy", title: "privacy", open: "allowed" },
   ]);
   expect(navOf(ir, auth, undefined, true).pages.every((p) => p.open === "denied")).toBe(true);
 });

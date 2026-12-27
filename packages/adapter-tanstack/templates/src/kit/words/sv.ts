@@ -313,7 +313,6 @@ export const w = {
     },
   },
   cancelBooking: "Avboka",
-  cancellingClosed: "Det är för sent att avboka: kontakta oss för att ändra.",
   changingClosed: "Det är för sent att flytta eller avboka här: kontakta oss för att ändra.",
   cancelYourBooking: "Avboka din plats?",
   cancelBookingOf: (name: string) => `Avboka platsen ”${name}”?`,
@@ -333,7 +332,7 @@ export const w = {
   timePassed: "Den tiden har passerat. Välj en senare.",
   notInCalendar:
     "Det här finns inte i kalendern som visas, eller så kan du inte se det. Stäng och välj ett annat.",
-  tooLateToCancel: "Det är för sent att avboka här: kontakta oss för att ändra.",
+  tooLateToCancel: "Det är för sent att avboka här. Kontakta oss för att ändra.",
   editsWillBeLost: "Det du har skrivit i formuläret är inte sparat.",
   fieldsToFix: (n: number) => (n === 1 ? "1 fält att rätta:" : `${n} fält att rätta:`),
   keepEditing: "Fortsätt redigera",
@@ -491,7 +490,15 @@ export const w = {
     twice: (name: string, records: string) =>
       `${name} kan inte ta över ${records}: ett värde som måste vara unikt skulle finnas två gånger. Välj någon annan, eller ändra det först.`,
   },
-  confirmAddressFirst: "Bekräfta din adress först: logga in med en kod som skickas till den.",
+  confirmAddressFirst:
+    "Bekräfta din adress först. Logga in med en kod som skickas till adressen eller med en tjänst som har bekräftat den.",
+  nameOwner: (label: string) => `Fyll i ”${label}” för att ange vem som äger posten.`,
+  ownerForKey: (label: string) =>
+    `En API-nyckel kan inte äga en post. Fyll i ”${label}” för att ange ägaren.`,
+  ownerForTimer: (label: string) =>
+    `En timer kan inte äga en post. Fyll i ”${label}” för att ange ägaren.`,
+  relatedLimit: (limit: number) => `Välj högst ${limit} relaterade poster.`,
+  twoLetters: "Ange minst två bokstäver i namnet.",
   endDatePast: "Slutdatumet har redan passerat.",
   invitationLinkCopied: "Inbjudningslänken är kopierad.",
   invitations: "inbjudningar",
@@ -583,7 +590,10 @@ export const w = {
   no: "Nej",
   noActivityInPeriod: "Ingen aktivitet under perioden.",
   showValues: "Visa siffrorna",
+  chartEarlier: "Rulla åt vänster för att se tidigare perioder.",
+  chartMore: "Rulla för att se fler värden.",
   noShares: "Siffrorna är inte delar av en helhet, så de ritas inte.",
+  tooManySlices: "Det finns för många kategorier för att visa dem som sektorer.",
   nobodyLeaveEmpty: "Ingen (lämna tomt)",
   noStart: "Ingen start",
   noEnd: "Inget slut",
@@ -746,7 +756,6 @@ export const w = {
   signInToBook: "Logga in för att boka",
   signOut: "Logga ut",
   site: "Webbplats",
-  somethingWentWrong: "Något gick fel. Försök igen.",
   sortBy: "Sortera efter",
   sortWays: {
     text: ["A till Ö", "Ö till A"],
@@ -774,7 +783,7 @@ export const w = {
   thisYear: "I år",
   period: "Period",
   trashEmpty: "Papperskorgen är tom.",
-  trashLead: "Borttagna poster ligger här i trettio dagar och tas sedan bort för gott.",
+  trashLead: "Borttagna poster ligger här i 30 dagar och tas sedan bort för gott.",
   trashOf: (plural: string) => `${plural} i papperskorgen`,
   trashView: "Papperskorg",
   tryAgain: "Något gick fel. Försök igen.",
@@ -877,7 +886,7 @@ export const w = {
   },
   importIgnored: (columns: string) => `Utelämnade: ${columns}.`,
   importWorkedOut: (columns: string) =>
-    `Utelämnade, eftersom appen själv räknar ut dem: ${columns}.`,
+    `Appen beräknar de här värdena, så importen utelämnade ${columns}.`,
   importWillAdd: (n: number) => (n === 1 ? "1 post läggs till." : `${n} poster läggs till.`),
   importAdded: (n: number) => (n === 1 ? "1 post lades till." : `${n} poster lades till.`),
   importRefusedRows: (n: number) => (n === 1 ? "1 problem:" : `${n} problem:`),
@@ -1149,7 +1158,7 @@ export const w = {
     "Den skickar också e-post när vissa saker görs i appen, till personer med en viss roll eller till användare som mejlet gäller.",
   legalLogsTitle: "Loggar och säkerhetskopior",
   legalLogs:
-    "Anrop loggas med din adress och webbläsare i 90 dagar. Ändringar av poster sparas i en aktivitetslogg i 12 månader; namn och adresser i den tas bort efter 90 dagar.",
+    "Anrop loggas med din adress och webbläsare i 90 dagar. Ändringar av poster sparas i aktivitetsloggen i 12 månader. Namn och adresser i den tas bort efter 90 dagar.",
   legalBackups: "Säkerhetskopior sparas så att appen kan återställas efter ett misstag.",
   legalBackupsAt: (hosting: string) =>
     `Appen och dess säkerhetskopior finns ${hosting}. Säkerhetskopior sparas så att appen kan återställas efter ett misstag.`,
@@ -1281,10 +1290,7 @@ export const w = {
   splitStayed: (n: number) =>
     `${n} ${n === 1 ? "post har" : "poster har"} flyttats någon annanstans sedan och blir kvar där.`,
   mergedIntoTitle: (title: string) => `ihopslagen med ”${title}”`,
-  mergeKeepIs: (which: "oldest" | "newest", title: string) =>
-    `Vid den här sammanslagningen blir den ${which === "oldest" ? "äldsta" : "nyaste"} av de två kvar: ${title}.`,
   mergeChoiceMissing: (field: string) => `${field} skiljer sig mellan dem: säg vems som blir kvar.`,
-  mergeDone: (other: string, kept: string) => `${other} slogs ihop med ${kept}.`,
   mergeStayed: (n: number) =>
     `${n} ${n === 1 ? "sak har" : "saker har"} ändrats sedan sammanslagningen, eller får inte ändras av dig, och blir som de är.`,
   /** Appkortet (kit AppCard, docs/design/app-card.md), för administratörerna. */
@@ -1397,7 +1403,7 @@ export const w = {
       `${model} innehåller ${fields}; läses av ${readers}${visitorsWhere ? `, och av besökare där ${visitorsWhere}` : ""}.`,
     uploads: (models: string) => `Bilder eller dokument lagras med ${models}.`,
     auditLog:
-      "Varje ändring skrivs i en logg i appens databas (vem, när, vilka fält, aldrig värdena); adresser och webbläsare i den töms efter 90 dagar och raderna tas bort efter 12 månader. Varje förfrågans rad går till serverns utdata och sparas så länge den som driver appen sparar den.",
+      "Varje ändring skrivs i aktivitetsloggen i appens databas (vem, när, vilka fält, aldrig värdena). Adresser och webbläsare i den töms efter 90 dagar och raderna tas bort efter 12 månader. Varje förfrågans rad går till serverns utdata och sparas så länge den som driver appen sparar den.",
     sensitiveKinds: {
       "card-data": "ett betalkorts nummer, säkerhetskod eller giltighetstid",
       "secret-field": "ett lösenord, en nyckel eller en token",

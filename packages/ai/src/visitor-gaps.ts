@@ -7,7 +7,7 @@ import {
   closedRecords,
   type Effect,
   humanize,
-  namesOf,
+  listed,
   type OperationArgs,
   type ProjectFiles,
   validateAuth,
@@ -51,9 +51,8 @@ function opened(
 }
 
 /** The answers, naming the records: a yes counts only for those, as a loss's does (T3269). */
-export const gapYes = (models: string[]) =>
-  `Yes, let visitors read every ${namesOf(models)} record`;
-export const gapNo = (models: string[]) => `No, keep ${namesOf(models)} records closed to visitors`;
+export const gapYes = (models: string[]) => `Yes, let visitors read every ${listed(models)} record`;
+export const gapNo = (models: string[]) => `No, keep ${listed(models)} records closed to visitors`;
 
 const ANSWER = String.raw`(?:Yes, let visitors read every ([\w, ()]+?) record|No, keep ([\w, ()]+?) records closed to visitors)`;
 const ANSWERS = new RegExp(String.raw`\s*\(${ANSWER}\)`, "g");
@@ -126,7 +125,7 @@ export function visitorGap(
       .filter((m) => !said.yes.includes(m));
     if (extra.length)
       return {
-        problem: `It lets visitors read ${namesOf(extra)} records, which the person did not agree to. Leave them out of "read".`,
+        problem: `It lets visitors read ${listed(extra)} records, which the person did not agree to. Leave them out of "read".`,
       };
   }
   const gaps = opened(was, is, effects);
@@ -143,7 +142,7 @@ export function visitorGap(
   const pages = gaps.map((g) => humanize(g.page).toLowerCase());
   return {
     question: [
-      `Visitors could open the ${namesOf(pages)} ${pages.length > 1 ? "pages" : "page"}, but ${namesOf(names)} records are closed to them, so they would find none there. Should visitors be able to read every ${namesOf(names)} record?`,
+      `Visitors could open the ${listed(pages)} ${pages.length > 1 ? "pages" : "page"}, but ${listed(names)} records are closed to them, so they would find none there. Should visitors be able to read every ${listed(names)} record?`,
       ...shows.map((w) => `If so: ${w.says}`),
     ].join(" "),
     options: [gapYes(names), gapNo(names)],

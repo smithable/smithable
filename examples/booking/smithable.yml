@@ -118,6 +118,11 @@ outgoing:
     to: mail
     recipient: admin                 # the owner sees who comes today
     list: { model: Booking, when: session.startsAt, within: today, columns: [session, attendee] }
+  messageReceived:
+    when: Message created
+    to: mail
+    recipient: admin
+    replyTo: email                      # Reply answers the visitor
 
 pages:
   home:
@@ -165,6 +170,10 @@ pages:
       story:
         mediaText:
         button: schedule
+      week:
+        records: Session
+        view: calendar
+        starts: startsAt
       team: { records: Instructor }
       faq:
       callToAction: { button: { page: home, section: contact } }

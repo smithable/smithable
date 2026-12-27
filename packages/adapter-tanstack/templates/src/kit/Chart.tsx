@@ -4,7 +4,7 @@
 
 import { Card } from "#/components/ui/card";
 import { type Bucket, stack } from "./aggregate";
-import { bucketName, chartTitle, formatNumber } from "./Dashboard";
+import { bucketName, ChartValues, chartTitle, formatNumber } from "./Dashboard";
 import type { AppUi } from "./model";
 import { w } from "./words";
 
@@ -189,6 +189,8 @@ export function Chart({
   // A pie draws shares of a positive whole: a negative number, or nothing at all, has none.
   const total = rows.reduce((sum, r) => sum + (r.value ?? 0), 0);
   const shares = total > 0 && rows.every((r) => (r.value ?? 0) >= 0);
+  const slices = shares && view !== "line" ? rows.filter((r) => (r.value ?? 0) > 0) : [];
+  const crowded = slices.length > 5;
   return (
     <Card data-kit="tile" data-chart={view} className="p-card">
       {title}
@@ -198,26 +200,12 @@ export function Chart({
         <>
           {view === "line" ? (
             <LineMarks rows={rows} shown={shown} />
-          ) : shares ? (
-            <Shares rows={rows} total={total} donut={view === "donut"} shown={shown} />
+          ) : shares && !crowded ? (
+            <Shares rows={slices} total={total} donut={view === "donut"} shown={shown} />
           ) : (
-            <p className="mt-4 text-muted-foreground">{w.noShares}</p>
+            <p className="mt-4 text-muted-foreground">{crowded ? w.tooManySlices : w.noShares}</p>
           )}
-          <details className="mt-4 text-sm">
-            <summary className="cursor-pointer text-muted-foreground">{w.showValues}</summary>
-            <table className="mt-2 w-full">
-              <tbody>
-                {rows.map((r) => (
-                  <tr key={r.key}>
-                    <th scope="row" className="py-1 text-left font-normal">
-                      {r.name}
-                    </th>
-                    <td className="py-1 text-right tabular-nums">{shown(r.value)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </details>
+          <ChartValues rows={rows} shown={shown} open={crowded} />
         </>
       )}
     </Card>
@@ -377,8 +365,23 @@ function SplitBars({
   );
 }
 
-/** A pie or a donut: each share an arc of one circle's stroke, with its color, name and number in
- * the key beside it. A line parts each share from the next, so they read without their colors. */
+/** A point on a ring. Rounding keeps the SVG stable between the server and the browser. */
+function ringPoint(radius: number, share: number): string {
+  const angle = ((share % 100) / 100) * (2 * Math.PI);
+  const rounded = (coordinate: number) => Number(coordinate.toFixed(6));
+  return `${rounded(50 + radius * Math.cos(angle))} ${rounded(50 + radius * Math.sin(angle))}`;
+}
+
+/** Adjacent sectors share endpoints. Fills avoid the joins of thick dashed circle strokes. */
+function sectorPath(start: number, end: number, outer: number, inner: number): string {
+  const large = end - start > 50 ? 1 : 0;
+  const edge = `L ${ringPoint(outer, start)} A ${outer} ${outer} 0 ${large} 1 ${ringPoint(outer, end)}`;
+  return inner
+    ? `M ${ringPoint(inner, start)} ${edge} L ${ringPoint(inner, end)} A ${inner} ${inner} 0 ${large} 0 ${ringPoint(inner, start)} Z`
+    : `M 50 50 ${edge} Z`;
+}
+
+/** A pie or a donut: one filled sector per share, with its color, name and number in the key. */
 function Shares({
   rows,
   total,
@@ -392,6 +395,8 @@ function Shares({
 }) {
   const r = donut ? 36 : 25;
   const width = donut ? 24 : 50;
+  const outer = r + width / 2;
+  const inner = r - width / 2;
   let start = 0;
   const arcs = rows.flatMap((row, i) => {
     const share = scale(row.value ?? 0, total, 100);
@@ -408,30 +413,38 @@ function Shares({
         role="img"
         aria-label={arcs.map((a) => `${a.row.name}: ${shown(a.row.value)}`).join(", ")}
       >
-        {arcs.map((a) => (
-          <circle
-            key={a.row.key}
-            cx={50}
-            cy={50}
-            r={r}
-            fill="none"
-            stroke={color(a.i)}
-            strokeWidth={width}
-            pathLength={100}
-            strokeDasharray={`${a.share} ${100 - a.share}`}
-            strokeDashoffset={-a.start}
-          >
-            <title>{`${a.row.name}: ${shown(a.row.value)}`}</title>
-          </circle>
-        ))}
+        {arcs.map((a, i) => {
+          const title = <title>{`${a.row.name}: ${shown(a.row.value)}`}</title>;
+          return arcs.length === 1 ? (
+            <circle
+              key={a.row.key}
+              cx={50}
+              cy={50}
+              r={donut ? r : outer}
+              fill={donut ? "none" : color(a.i)}
+              stroke={donut ? color(a.i) : undefined}
+              strokeWidth={donut ? width : undefined}
+            >
+              {title}
+            </circle>
+          ) : (
+            <path
+              key={a.row.key}
+              d={sectorPath(a.start, arcs[i + 1]?.start ?? 100, outer, inner)}
+              fill={color(a.i)}
+            >
+              {title}
+            </path>
+          );
+        })}
         {/* In the card's color, across the ring where each share starts. Turned into place, not
             computed by sine and cosine, so the server and every browser write the same numbers. */}
         {arcs.length > 1 &&
           arcs.map((a, n) => (
             <line
               key={a.row.key}
-              x1={50 + r - width / 2}
-              x2={50 + r + width / 2}
+              x1={50 + inner}
+              x2={50 + outer}
               y1={50}
               y2={50}
               transform={`rotate(${a.start * 3.6} 50 50)`}

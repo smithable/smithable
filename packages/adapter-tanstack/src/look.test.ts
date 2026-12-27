@@ -272,13 +272,14 @@ ${contentText}    faq: { items: [{ question: Open on Sundays?, answer: Yes. }] }
   expect(bandOf(own, "CallToAction")).toBe("muted");
 });
 
-test("a ledger figures a model's first number when it has no money, by type, and cards do not (look-breadth §3)", () => {
-  const site = validateSpec({
-    path: "smithable.yml",
-    text: `smithable: 0.1
+test("ledgers use currency for money or a configured unit for numbers, and can hide either", () => {
+  const home = (uxText: string, withPrice: boolean) => {
+    const site = validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1
 app: { name: Rooms }
 models:
-  Room: { fields: { name: string!, note: string, seats: int } }
+  Room: { fields: { name: string!, note: string, seats: int${withPrice ? ", price: money" : ""} } }
 pages:
   home:
     route: /
@@ -286,25 +287,45 @@ pages:
       rooms: { records: Room }
   rooms: { crud: Room }
 `,
-  }).ir as SpecIR;
-  const home = (uxText: string) =>
-    generateApp(site, {
-      smithableVersion: "0.0.0",
-      auth: validateAuth(
-        {
-          path: "smithable.auth.yml",
-          text: "smithableAuth: 0.1\nsignIn: none\npublic: { pages: [home, rooms], read: [Room] }\n",
-        },
-        site,
-      ).auth as AuthIR,
-      ux: validateUx({ path: "smithable.ux.yml", text: uxText }, site, []).ux,
-    }).find((f) => f.path === "src/routes/index.tsx")?.content ?? "";
-  const ledger = home(
-    "smithableUx: 0.1\npages: { home: { sections: { rooms: { layout: ledger } } } }\n",
-  );
+    }).ir as SpecIR;
+    return (
+      generateApp(site, {
+        smithableVersion: "0.0.0",
+        auth: validateAuth(
+          {
+            path: "smithable.auth.yml",
+            text: "smithableAuth: 0.1\nsignIn: none\npublic: { pages: [home, rooms], read: [Room] }\n",
+          },
+          site,
+        ).auth as AuthIR,
+        ux: validateUx({ path: "smithable.ux.yml", text: uxText }, site, []).ux,
+      }).find((f) => f.path === "src/routes/index.tsx")?.content ?? ""
+    );
+  };
+  const rows = (option = "", withPrice = false) =>
+    home(
+      `smithableUx: 0.1\npages: { home: { sections: { rooms: { layout: ledger${option} } } } }\n`,
+      withPrice,
+    );
+  const ledger = rows();
   expect(ledger).toContain('layout="ledger"');
   expect(ledger).toContain("amount: row.seats == null ? undefined : numberText(row.seats),");
-  expect(home("smithableUx: 0.1\n")).not.toContain("amount:");
+  const withUnit = rows(", figure: places");
+  expect(withUnit).toContain(
+    'amount: row.seats == null ? undefined : numberText(row.seats) + " places",',
+  );
+  expect(withUnit).not.toContain("figure=");
+  const hidden = rows(", figure: false");
+  expect(hidden).toContain('layout="ledger"');
+  expect(hidden).not.toContain("amount:");
+  expect(hidden).not.toContain("numberText");
+  expect(home("smithableUx: 0.1\n", false)).not.toContain("amount:");
+  const money = rows(", figure: places", true);
+  expect(money).toContain(
+    "amount: row.price == null ? undefined : moneyText(row.price, app.currency),",
+  );
+  expect(money).not.toContain(' + " places"');
+  expect(rows(", figure: false", true)).not.toContain("amount:");
 });
 
 test("an inline list's rows pick their references, with the choices loaded with the record (A 215)", () => {

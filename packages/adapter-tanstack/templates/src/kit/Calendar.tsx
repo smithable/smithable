@@ -179,7 +179,7 @@ const heading = (shown: Parameters<typeof dateText>[1], text: string) =>
 export function calendarRange(
   search: CalendarSearch,
   appZone?: string,
-  /** The page's own view (smithable.ux.yml): week unless agenda or days. */
+  /** The page's own view (the look file): week unless agenda or days. */
   own: "week" | "agenda" | "days" = "week",
 ) {
   const timeZone = shownZone(appZone);
@@ -358,7 +358,7 @@ export function Calendar({
   lanes?: { id: number; title: string }[];
   /** How a block's places left show (the ux file's calendar capacity look). */
   places?: "number" | "pips" | "bar";
-  /** The page's own view (smithable.ux.yml): week unless agenda or days. */
+  /** The page's own view (the look file): week unless agenda or days. */
   view?: "week" | "agenda" | "days";
   /** Morning, afternoon and evening as chips over the records (the calendar's own filter). */
   timeOfDay?: boolean;

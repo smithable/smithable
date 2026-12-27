@@ -261,7 +261,7 @@ export function compactText(n: number): string {
       ? [1e9, w.billionShort]
       : shown(1e3) >= 1000
         ? [1e6, w.millionShort]
-        : Math.abs(n) >= 1e4
+        : Math.abs(n) >= 1e3
           ? [1e3, w.thousandShort]
           : [1, ""];
   return `${numberText(n / scale, { max: scale === 1 ? 2 : 1 })}${word}`;

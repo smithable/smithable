@@ -70,7 +70,7 @@ test("a description that asks for a public catalogue still gets the collection s
 
 test("the note names what anyone can read and the operation that closes it", () => {
   expect(publicNote("records")).toBe(
-    'The records starter is a public site: anyone can read its Item records without signing in. To keep them private: smithable op setPublic --pages home --read ""',
+    'The records starter is a public site: anyone can read its Item records without signing in. To keep them private: smithable op setPublic --pages home,privacy --read ""',
   );
   expect(publicNote("crm")).toBeUndefined();
 });
