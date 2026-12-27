@@ -44,7 +44,7 @@ const LINES: Record<string, number> = {
   "MarkdownFormatted.tsx": 40,
   "MergeDialog.tsx": 435,
   "ModelForm.tsx": 1265,
-  "ModelTable.tsx": 1158,
+  "ModelTable.tsx": 1159,
   "MoreOnScroll.tsx": 56,
   "Onboarding.tsx": 55,
   "OrderPage.tsx": 308,
@@ -101,7 +101,7 @@ const LINES: Record<string, number> = {
   "drawn-path.ts": 21,
   "file-address.ts": 27,
   "filter.ts": 69,
-  "focus.ts": 49, // Focus after step changes and disappearing buttons.
+  "focus.ts": 52, // Focus after step changes and disappearing buttons.
   "format.ts": 369,
   "formats.ts": 32,
   "formula.ts": 194,

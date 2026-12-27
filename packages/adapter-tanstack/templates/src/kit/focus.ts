@@ -12,15 +12,18 @@ export function useStepFocus(step: string | number, selector: string) {
   return root;
 }
 
-function focusTarget(target: HTMLElement | null | undefined) {
+function focusTarget(target: HTMLElement | null | undefined, options?: FocusOptions) {
   if (!target) return;
   if (target.tabIndex < 0) target.tabIndex = -1;
-  target.focus();
+  target.focus(options);
 }
 
 /** Let React replace the button and close any dialog first. If the person has already
  * moved on while a request was in flight, leave the focus where they put it. */
-export function focusAfter(find: () => HTMLElement | null | undefined) {
+export function focusAfter(
+  find: () => HTMLElement | null | undefined,
+  options?: FocusOptions,
+) {
   requestAnimationFrame(() => {
     const active = document.activeElement;
     if (
@@ -28,7 +31,7 @@ export function focusAfter(find: () => HTMLElement | null | undefined) {
       active?.matches(":disabled") ||
       active?.closest("dialog:not([open])")
     )
-      focusTarget(find());
+      focusTarget(find(), options);
   });
 }
 

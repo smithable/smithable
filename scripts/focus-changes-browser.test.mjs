@@ -52,7 +52,8 @@ function App() {
       <Review app={{}} waiting={waiting} decided={[]} fileUrl={String} onDecide={async id=>update(waiting.filter(x=>x.id!==id))} />
       <Strip Input={PicturesInput} id="pictures" />
       <Strip Input={FilesInput} id="files" />
-      <Pager page={page} size={1} total={2} to={to} />
+      <div style={{height:3000}} />
+      <Pager page={page} size={1} total={2} to={(n) => { to(n); window.scrollTo(0, 0); }} />
     </main>
     <OrderPage app={{currency:"USD"}} ui={{fields:[]}} schema={z.object({})} title="Menu" least={1} most={3}
       menu={{open:true,choices:[{id:1,name:"Soup",available:true,price:200}]}} sections={[]}
@@ -170,6 +171,9 @@ test("focus follows a change of step or a disappearing control", { timeout: 1800
   await t.test("last page", async () => {
     await press("[data-part=pager] button:last-child");
     await focus("[data-part=pager] button:first-child");
+    // the new page stays at its top: the focus did not pull the reader down to the pager
+    await page.waitForTimeout(100);
+    assert.equal(await page.evaluate(() => Math.round(window.scrollY)), 0);
     await press("[data-part=pager] button:first-child");
     await focus("[data-part=pager] button:last-child");
   });

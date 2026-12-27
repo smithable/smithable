@@ -127,8 +127,9 @@ export function Pager({ page, size, total, to }: NonNullable<ModelTableProps<Row
   const pager = useRef<HTMLElement>(null);
   const requested = useRef<number | undefined>(undefined);
   useEffect(() => {
+    // Without scrolling: a new page opens at its top, and the pager is at the list's foot.
     if (requested.current === page)
-      focusAfter(() => pager.current?.querySelector("button:enabled"));
+      focusAfter(() => pager.current?.querySelector("button:enabled"), { preventScroll: true });
     requested.current = undefined;
   }, [page]);
   const go = (next: number) => {
