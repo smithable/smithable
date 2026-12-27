@@ -9,7 +9,7 @@ import { TEMPLATES } from "./templates.gen.js";
  */
 const LINES: Record<string, number> = {
   "ActionButton.tsx": 214,
-  "ActivityLog.tsx": 282,
+  "ActivityLog.tsx": 299, // Administrators can continue the specific stopped timer step.
   "AiMark.tsx": 204,
   "AppCard.tsx": 440,
   "AppLink.tsx": 22,
@@ -129,7 +129,7 @@ const LINES: Record<string, number> = {
   "origin.ts": 39,
   "once.server.ts": 69,
   "once.ts": 13,
-  "outgoing.server.ts": 906,
+  "outgoing.server.ts": 924, // Timer queue receipts share the outbox transaction.
   "outgoing.ts": 259,
   "page-guard.ts": 31,
   "params.ts": 116,
@@ -150,13 +150,14 @@ const LINES: Record<string, number> = {
   "sequence.server.ts": 54,
   "show-window.ts": 116,
   "slots.ts": 95,
-  "sms.server.ts": 437,
+  "sms.server.ts": 441, // Timer texts share the same receipt boundary as mail and calls.
   "speech-words.ts": 39,
   "speech.ts": 117,
-  "tell.server.ts": 65,
+  "tell.server.ts": 76, // A previously queued timer message leaves no second Activity line.
   "testing.ts": 22,
   "text-zone.ts": 34,
   "time-text.ts": 163,
+  "timer-work.server.ts": 33,
   "together.server.ts": 130,
   "tools.ts": 94,
   "trace.server.ts": 166,

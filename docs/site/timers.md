@@ -40,13 +40,36 @@ timers:
 
 - **`every`** is `day`, `weekday`, `week` or `month` (a week and a month fire on their first day), or a weekday's name, with **`at`**, a clock time in the app's time zone.
 - **`cron`** takes the five-field expression (minute, hour, day of the month, month, weekday: `*`, numbers, ranges, steps and lists) for what `every` cannot say.
-- With a **custom action** in `run` the timer runs it once, so it has no `on`. With `on`, a clock timer runs its action over every record that fits `where`, and its event fires once per record.
+- With a **custom action** in `run` the timer starts one run for the due time, so it has no `on`. With `on`, a clock timer runs its action over every record that fits `where`, and its event fires once per record.
 - With neither `on` nor `run` (`morning: { every: day, at: "06:30" }`) it only raises its event, for a list mail: an outgoing entry with `list` that names it.
 - In autumn, when the clocks go back and an hour comes twice, a time in that hour runs once. So a timer of every few minutes rests for an hour.
 
 ## What a timer may do
 
-A run has ten minutes. One that is not done by then is given up, with a line in Activity, and the other timers go on. The app cannot stop its code, so it is not run again: what it had left to do may be done or not.
+A failed custom action can be tried up to three times. Mail, texts and calls that the action queued
+through the kit are kept for that run by channel, recipient and record. When the action tries to
+queue the same message again, the first queue entry still owns delivery.
+
+In a custom action, use `step` for work that should be completed once in the run. The app keeps the
+value the step returns and gives it back on the next try.
+
+```ts
+import { step } from "#/kit/timer-work.server";
+
+const digest = await step("prepare digest", async () => {
+  return buildDigest();
+});
+```
+
+Use a distinct name for each piece of work. Put database writes that need to run once in a named
+step, or use `together` to take back a group of writes when one fails. A step's result is stored in
+the app database.
+
+If the app stops in a step before it records the result, the next tick stops that run at the step.
+Activity shows the timer, the step and when it started. After checking what happened, an
+administrator can select **Carry on from here** to retry that step and keep the completed ones.
+
+A run has ten minutes. When the time runs out, the other timers go on. A named step with an unknown result waits for an administrator. A run without such a step is given up and shown in Activity.
 
 While the app is down no timer runs. When it starts again, a record's time that came within the last 24 hours runs late and an older one is skipped (Activity says how many); a clock timer runs once, late, however many times it missed.
 

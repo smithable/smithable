@@ -12631,6 +12631,7 @@ const forget = createServerFn({ method: "POST" })
   .validator(z.union([z.object({ model: z.string(), record: z.number().int() }), z.object({ user: z.string() })]))
   .handler(async ({ data }) => forgetInLog(await currentViewer(), data));
 
+
 export const Route = createFileRoute("/admin/activity")({
   beforeLoad: ({ context, location }) => guardPage({ ...pageAccess["admin"], among: ["admin"] }, context.viewer, location.href),
   validateSearch: filters,
@@ -14451,6 +14452,7 @@ const forget = createServerFn({ method: "POST" })
   .validator(z.union([z.object({ model: z.string(), record: z.number().int() }), z.object({ user: z.string() })]))
   .handler(async ({ data }) => forgetInLog(await currentViewer(), data));
 
+
 export const Route = createFileRoute("/team/activity")({
   beforeLoad: ({ context, location }) => guardPage({ ...pageAccess["team"], among: ["admin"] }, context.viewer, location.href),
   validateSearch: filters,
@@ -15279,7 +15281,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/generated/user-choices.server.ts": "39beb099 generated",
   "src/generated/users.server.ts": "96b9d7be generated",
   "src/generated/users.test.ts": "1e19fee1 generated",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -15370,7 +15372,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "6189e176 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "66a168c7 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -15385,7 +15387,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/[_dev]/clock.ts": "a1ccbe93 generated",
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
   "src/routes/__root.tsx": "72d84148 generated",
-  "src/routes/admin/activity.tsx": "1018d75c generated",
+  "src/routes/admin/activity.tsx": "75a5823a generated",
   "src/routes/admin/ask.tsx": "884ec7d8 generated",
   "src/routes/admin/index.tsx": "91240e86 generated",
   "src/routes/admin/notes/$id.tsx": "13f78129 generated",
@@ -15426,7 +15428,7 @@ exports[`../../../examples/api/smithable.yml > the generated files are as review
   "src/routes/mcp.ts": "911cee15 generated",
   "src/routes/robots[.]txt.ts": "80b3df7b generated",
   "src/routes/sign-in.tsx": "d327f8ac generated",
-  "src/routes/team/activity.tsx": "4c8ebca2 generated",
+  "src/routes/team/activity.tsx": "d25f6218 generated",
   "src/routes/team/index.tsx": "ce0efb0f generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "d967e211 kit",
@@ -24298,6 +24300,7 @@ const resend = createServerFn({ method: "POST" })
   .handler(async ({ data }) => sendAgain(await currentViewer(), data));
 
 
+
 /** Takes an import back from its line (A 238): its importer, within a day. */
 const undoImport = createServerFn({ method: "POST" })
   .validator(z.object({ model: z.string(), id: z.number().int() }))
@@ -25276,6 +25279,7 @@ exports[`../../../examples/barbers/smithable.yml > file list and generated code 
   "kit: src/kit/testing.ts",
   "kit: src/kit/text-zone.ts",
   "kit: src/kit/time-text.ts",
+  "kit: src/kit/timer-work.server.ts",
   "kit: src/kit/together.server.ts",
   "kit: src/kit/trace.server.ts",
   "kit: src/kit/unused-samples.ts",
@@ -25416,7 +25420,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/generated/users.server.ts": "22dcb255 generated",
   "src/generated/users.test.ts": "44abdbfe generated",
   "src/kit/ActionButton.tsx": "e583a3e3 kit",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -25482,7 +25486,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "2c59592a kit",
+  "src/kit/outgoing.server.ts": "b9142645 kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -25494,17 +25498,18 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
   "src/kit/slots.ts": "911e04a7 kit",
-  "src/kit/tell.server.ts": "e70b4072 kit",
+  "src/kit/tell.server.ts": "1b9d98e0 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
+  "src/kit/timer-work.server.ts": "fa7bbe32 kit",
   "src/kit/together.server.ts": "04a77e00 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "6189e176 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "832638cb generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -25543,7 +25548,7 @@ exports[`../../../examples/barbers/smithable.yml > the generated files are as re
   "src/routes/services/new.tsx": "ab9e49ec generated",
   "src/routes/sign-in.tsx": "42364f61 generated",
   "src/routes/sitemap[.]xml.ts": "5c8fa673 generated",
-  "src/routes/team/activity.tsx": "c2e92d1b generated",
+  "src/routes/team/activity.tsx": "c0925371 generated",
   "src/routes/team/index.tsx": "9decebc7 generated",
   "src/routes/time-off/$id.tsx": "3ab68b31 generated",
   "src/routes/time-off/index.tsx": "84deb182 generated",
@@ -26024,7 +26029,7 @@ export const timerRuns = sqliteTable(
     record: integer().notNull(),
     due: text().notNull(),
     ranAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
-    /** running, done, skipped, gone, failed, given up; seen for a timer's first sighting. */
+    /** running, acting, done, skipped, gone, failed, given up, unknown; seen for a timer's first sighting. */
     outcome: text().notNull(),
     tries: integer().notNull().default(0),
   },
@@ -35601,6 +35606,7 @@ const MODELS: Record<string, string> = {
   "publish": "Post",
 };
 
+
 /** The last tick, kept as the row of timer "": a server down for a while catches up from it. */
 const LAST = { timer: "", record: 0, due: "tick" };
 
@@ -38540,6 +38546,7 @@ const forget = createServerFn({ method: "POST" })
 const resend = createServerFn({ method: "POST" })
   .validator(z.union([z.object({ mail: z.number().int() }), z.object({ call: z.number().int() })]))
   .handler(async ({ data }) => sendAgain(await currentViewer(), data));
+
 
 
 /** Takes an import back from its line (A 238): its importer, within a day. */
@@ -42863,6 +42870,7 @@ const resend = createServerFn({ method: "POST" })
   .handler(async ({ data }) => sendAgain(await currentViewer(), data));
 
 
+
 /** Takes an import back from its line (A 238): its importer, within a day. */
 const undoImport = createServerFn({ method: "POST" })
   .validator(z.object({ model: z.string(), id: z.number().int() }))
@@ -43655,6 +43663,7 @@ exports[`../../../examples/booking/smithable.yml > file list and generated code 
   "kit: src/kit/testing.ts",
   "kit: src/kit/text-zone.ts",
   "kit: src/kit/time-text.ts",
+  "kit: src/kit/timer-work.server.ts",
   "kit: src/kit/together.server.ts",
   "kit: src/kit/tools.ts",
   "kit: src/kit/trace.server.ts",
@@ -43782,7 +43791,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "5d7dbd46 kit",
-  "src/db/schema.ts": "f2e7165d generated",
+  "src/db/schema.ts": "18453f13 generated",
   "src/db/seed.ts": "cd2ef3d3 generated",
   "src/generated/access.test.ts": "da4e6099 generated",
   "src/generated/actions/publish.server.ts": "e73a6138 generated",
@@ -43836,7 +43845,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/session.server.ts": "9623ec33 generated",
   "src/generated/session.ts": "d4fd9c8a generated",
   "src/generated/site.ts": "8c9e5581 generated",
-  "src/generated/timers.server.ts": "4c904000 generated",
+  "src/generated/timers.server.ts": "3ef48f10 generated",
   "src/generated/timers.test.ts": "b9a4b057 generated",
   "src/generated/uploads.ts": "91fca544 generated",
   "src/generated/use/booking.server.ts": "3da2c741 generated",
@@ -43851,7 +43860,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/generated/users.server.ts": "80e200b1 generated",
   "src/generated/users.test.ts": "191c6bb8 generated",
   "src/kit/ActionButton.tsx": "e583a3e3 kit",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -43931,7 +43940,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "c3ec4bbd kit",
+  "src/kit/outgoing.server.ts": "ab9b0e08 kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -43947,10 +43956,11 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/speech-words.ts": "f26dcb4b kit",
   "src/kit/speech.test.ts": "62799c04 kit",
   "src/kit/speech.ts": "3006d2b0 kit",
-  "src/kit/tell.server.ts": "e70b4072 kit",
+  "src/kit/tell.server.ts": "1b9d98e0 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
+  "src/kit/timer-work.server.ts": "fa7bbe32 kit",
   "src/kit/together.server.ts": "04a77e00 kit",
   "src/kit/tools.ts": "9a203cb8 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
@@ -43960,7 +43970,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "6189e176 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "08f3c819 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -43976,7 +43986,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/[_dev]/moves.ts": "a2afa2d0 generated",
   "src/routes/__root.tsx": "8f01d0c9 generated",
   "src/routes/about/index.tsx": "633e56ee generated",
-  "src/routes/admin/activity.tsx": "fff22b82 generated",
+  "src/routes/admin/activity.tsx": "887ba4b2 generated",
   "src/routes/admin/bookings/$id.tsx": "98314f48 generated",
   "src/routes/admin/bookings/index.tsx": "6462a36b generated",
   "src/routes/admin/bookings/new.tsx": "3caaccb6 generated",
@@ -44036,7 +44046,7 @@ exports[`../../../examples/booking/smithable.yml > the generated files are as re
   "src/routes/sessions/new.tsx": "2cd16009 generated",
   "src/routes/sign-in.tsx": "42364f61 generated",
   "src/routes/sitemap[.]xml.ts": "018df36b generated",
-  "src/routes/team/activity.tsx": "4b480688 generated",
+  "src/routes/team/activity.tsx": "be204ff8 generated",
   "src/routes/team/index.tsx": "80ab6c39 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "d967e211 kit",
@@ -52589,6 +52599,7 @@ const resend = createServerFn({ method: "POST" })
   .handler(async ({ data }) => sendAgain(await currentViewer(), data));
 
 
+
 /** Takes an import back from its line (A 238): its importer, within a day. */
 const undoImport = createServerFn({ method: "POST" })
   .validator(z.object({ model: z.string(), id: z.number().int() }))
@@ -53282,6 +53293,7 @@ exports[`../../../examples/builder/smithable.yml > file list and generated code 
   "kit: src/kit/testing.ts",
   "kit: src/kit/text-zone.ts",
   "kit: src/kit/time-text.ts",
+  "kit: src/kit/timer-work.server.ts",
   "kit: src/kit/together.server.ts",
   "kit: src/kit/trace.server.ts",
   "kit: src/kit/unused-samples.ts",
@@ -53418,7 +53430,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/generated/users.server.ts": "ce45fa14 generated",
   "src/generated/users.test.ts": "926064eb generated",
   "src/kit/ActionButton.tsx": "e583a3e3 kit",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -53486,7 +53498,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "2c59592a kit",
+  "src/kit/outgoing.server.ts": "b9142645 kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -53500,13 +53512,14 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
+  "src/kit/timer-work.server.ts": "fa7bbe32 kit",
   "src/kit/together.server.ts": "04a77e00 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "6189e176 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "5a193957 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -53544,7 +53557,7 @@ exports[`../../../examples/builder/smithable.yml > the generated files are as re
   "src/routes/sign-in.tsx": "b91e384f generated",
   "src/routes/sitemap[.]xml.ts": "1fbdc78e generated",
   "src/routes/start/index.tsx": "eb2fb53e generated",
-  "src/routes/team/activity.tsx": "f5835b50 generated",
+  "src/routes/team/activity.tsx": "8d5da7a0 generated",
   "src/routes/team/index.tsx": "58e18f53 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "d967e211 kit",
@@ -59527,6 +59540,7 @@ const resend = createServerFn({ method: "POST" })
   .handler(async ({ data }) => sendAgain(await currentViewer(), data));
 
 
+
 /** Takes an import back from its line (A 238): its importer, within a day. */
 const undoImport = createServerFn({ method: "POST" })
   .validator(z.object({ model: z.string(), id: z.number().int() }))
@@ -60190,6 +60204,7 @@ exports[`../../../examples/business/smithable.yml > file list and generated code
   "kit: src/kit/testing.ts",
   "kit: src/kit/text-zone.ts",
   "kit: src/kit/time-text.ts",
+  "kit: src/kit/timer-work.server.ts",
   "kit: src/kit/together.server.ts",
   "kit: src/kit/trace.server.ts",
   "kit: src/kit/unused-samples.ts",
@@ -60312,7 +60327,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/generated/users.server.ts": "fd82cd48 generated",
   "src/generated/users.test.ts": "ef373789 generated",
   "src/kit/ActionButton.tsx": "e583a3e3 kit",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -60376,7 +60391,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "c3ec4bbd kit",
+  "src/kit/outgoing.server.ts": "ab9b0e08 kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -60389,17 +60404,18 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
-  "src/kit/tell.server.ts": "e70b4072 kit",
+  "src/kit/tell.server.ts": "1b9d98e0 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
+  "src/kit/timer-work.server.ts": "fa7bbe32 kit",
   "src/kit/together.server.ts": "04a77e00 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "6189e176 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "0822bfb7 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -60436,7 +60452,7 @@ exports[`../../../examples/business/smithable.yml > the generated files are as r
   "src/routes/services/index.tsx": "5d3e5c5c generated",
   "src/routes/sign-in.tsx": "2574cd0e generated",
   "src/routes/sitemap[.]xml.ts": "193938e2 generated",
-  "src/routes/team/activity.tsx": "35c2ed5b generated",
+  "src/routes/team/activity.tsx": "cc90ec21 generated",
   "src/routes/team/index.tsx": "dd7ebabf generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "d967e211 kit",
@@ -60895,7 +60911,7 @@ export const timerRuns = sqliteTable(
     record: integer().notNull(),
     due: text().notNull(),
     ranAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
-    /** running, done, skipped, gone, failed, given up; seen for a timer's first sighting. */
+    /** running, acting, done, skipped, gone, failed, given up, unknown; seen for a timer's first sighting. */
     outcome: text().notNull(),
     tries: integer().notNull().default(0),
   },
@@ -67632,6 +67648,7 @@ const CLOCK_TIMERS: Record<string, ClockTimer> = {
 const MODELS: Record<string, string> = {
 };
 
+
 /** The last tick, kept as the row of timer "": a server down for a while catches up from it. */
 const LAST = { timer: "", record: 0, due: "tick" };
 
@@ -71384,6 +71401,7 @@ const forget = createServerFn({ method: "POST" })
   .handler(async ({ data }) => forgetInLog(await currentViewer(), data));
 
 
+
 /** Takes an import back from its line (A 238): its importer, within a day. */
 const undoImport = createServerFn({ method: "POST" })
   .validator(z.object({ model: z.string(), id: z.number().int() }))
@@ -72174,6 +72192,7 @@ exports[`../../../examples/crm/smithable.yml > file list and generated code 1`] 
   "kit: src/kit/testing.ts",
   "kit: src/kit/text-zone.ts",
   "kit: src/kit/time-text.ts",
+  "kit: src/kit/timer-work.server.ts",
   "kit: src/kit/together.server.ts",
   "kit: src/kit/tools.ts",
   "kit: src/kit/trace.server.ts",
@@ -72267,7 +72286,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/custom/queries/quiet-customers.ts": "d30f84d5 custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "5d7dbd46 kit",
-  "src/db/schema.ts": "fe1ae7c9 generated",
+  "src/db/schema.ts": "32510999 generated",
   "src/db/seed.ts": "fb8dddd9 generated",
   "src/generated/access.test.ts": "01f38674 generated",
   "src/generated/actions/merge-customers.server.ts": "ed719e49 generated",
@@ -72306,7 +72325,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/pages.ts": "e96f727d generated",
   "src/generated/queries/quiet-customers.ts": "59f35754 generated",
   "src/generated/roles.ts": "1cc6979a generated",
-  "src/generated/timers.server.ts": "961da72d generated",
+  "src/generated/timers.server.ts": "fe93d3df generated",
   "src/generated/timers.test.ts": "b9a4b057 generated",
   "src/generated/trash.server.ts": "c9f0567e generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
@@ -72318,7 +72337,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/generated/users.server.ts": "d73875c5 generated",
   "src/generated/users.test.ts": "c9a2695d generated",
   "src/kit/ActionButton.tsx": "e583a3e3 kit",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -72392,7 +72411,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "2c59592a kit",
+  "src/kit/outgoing.server.ts": "b9142645 kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -72405,10 +72424,11 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/speech-words.ts": "f26dcb4b kit",
   "src/kit/speech.test.ts": "62799c04 kit",
   "src/kit/speech.ts": "3006d2b0 kit",
-  "src/kit/tell.server.ts": "e70b4072 kit",
+  "src/kit/tell.server.ts": "1b9d98e0 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
+  "src/kit/timer-work.server.ts": "fa7bbe32 kit",
   "src/kit/together.server.ts": "04a77e00 kit",
   "src/kit/tools.ts": "9a203cb8 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
@@ -72418,7 +72438,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "6189e176 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "d0d67945 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -72457,7 +72477,7 @@ exports[`../../../examples/crm/smithable.yml > the generated files are as review
   "src/routes/privacy/index.tsx": "626454a9 generated",
   "src/routes/robots[.]txt.ts": "80b3df7b generated",
   "src/routes/sign-in.tsx": "4e726947 generated",
-  "src/routes/team/activity.tsx": "93e8d99b generated",
+  "src/routes/team/activity.tsx": "eed1baeb generated",
   "src/routes/team/index.tsx": "6c6d8142 generated",
   "src/routes/team/trash.tsx": "612f127b generated",
   "src/start.ts": "b0988775 kit",
@@ -72920,7 +72940,7 @@ export const timerRuns = sqliteTable(
     record: integer().notNull(),
     due: text().notNull(),
     ranAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
-    /** running, done, skipped, gone, failed, given up; seen for a timer's first sighting. */
+    /** running, acting, done, skipped, gone, failed, given up, unknown; seen for a timer's first sighting. */
     outcome: text().notNull(),
     tries: integer().notNull().default(0),
   },
@@ -80740,6 +80760,7 @@ const MODELS: Record<string, string> = {
   "markOverdue": "Invoice",
 };
 
+
 /** The last tick, kept as the row of timer "": a server down for a while catches up from it. */
 const LAST = { timer: "", record: 0, due: "tick" };
 
@@ -84430,6 +84451,7 @@ exports[`../../../examples/invoicing/smithable.yml > file list and generated cod
   "kit: src/kit/testing.ts",
   "kit: src/kit/text-zone.ts",
   "kit: src/kit/time-text.ts",
+  "kit: src/kit/timer-work.server.ts",
   "kit: src/kit/together.server.ts",
   "kit: src/kit/tools.ts",
   "kit: src/kit/trace.server.ts",
@@ -84519,7 +84541,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "5d7dbd46 kit",
-  "src/db/schema.ts": "bdee32e3 generated",
+  "src/db/schema.ts": "3448ff29 generated",
   "src/db/seed.ts": "460fe8e6 generated",
   "src/generated/access.test.ts": "e72aad86 generated",
   "src/generated/actions/duplicate.server.ts": "0c7654d7 generated",
@@ -84566,7 +84588,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/pages.ts": "97850e87 generated",
   "src/generated/roles.ts": "d284ad2a generated",
   "src/generated/site.ts": "97fb8041 generated",
-  "src/generated/timers.server.ts": "eab5c21e generated",
+  "src/generated/timers.server.ts": "616cd04e generated",
   "src/generated/timers.test.ts": "b9a4b057 generated",
   "src/generated/uploads.ts": "18d8ccdd generated",
   "src/generated/use/business-profile.server.ts": "e988ad95 generated",
@@ -84576,7 +84598,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/generated/use/invoice.server.ts": "506447d7 generated",
   "src/generated/use/together.server.ts": "7af68b6e generated",
   "src/kit/ActionButton.tsx": "e583a3e3 kit",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -84653,7 +84675,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "2c59592a kit",
+  "src/kit/outgoing.server.ts": "b9142645 kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -84667,10 +84689,11 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/speech-words.ts": "f26dcb4b kit",
   "src/kit/speech.test.ts": "62799c04 kit",
   "src/kit/speech.ts": "3006d2b0 kit",
-  "src/kit/tell.server.ts": "e70b4072 kit",
+  "src/kit/tell.server.ts": "1b9d98e0 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
+  "src/kit/timer-work.server.ts": "fa7bbe32 kit",
   "src/kit/together.server.ts": "04a77e00 kit",
   "src/kit/tools.ts": "9a203cb8 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
@@ -84680,7 +84703,7 @@ exports[`../../../examples/invoicing/smithable.yml > the generated files are as 
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "6189e176 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "6eaf1dfc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -96927,6 +96950,7 @@ const resend = createServerFn({ method: "POST" })
   .handler(async ({ data }) => sendAgain(await currentViewer(), data));
 
 
+
 /** Takes an import back from its line (A 238): its importer, within a day. */
 const undoImport = createServerFn({ method: "POST" })
   .validator(z.object({ model: z.string(), id: z.number().int() }))
@@ -97708,6 +97732,7 @@ exports[`../../../examples/kiosk/smithable.yml > file list and generated code 1`
   "kit: src/kit/testing.ts",
   "kit: src/kit/text-zone.ts",
   "kit: src/kit/time-text.ts",
+  "kit: src/kit/timer-work.server.ts",
   "kit: src/kit/together.server.ts",
   "kit: src/kit/trace.server.ts",
   "kit: src/kit/unused-samples.ts",
@@ -97872,7 +97897,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/generated/users.server.ts": "54c7e96c generated",
   "src/generated/users.test.ts": "5b1ef4d5 generated",
   "src/kit/ActionButton.tsx": "e583a3e3 kit",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -97939,7 +97964,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "c3ec4bbd kit",
+  "src/kit/outgoing.server.ts": "ab9b0e08 kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -97957,17 +97982,18 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/sequence.server.ts": "3e74183c kit",
   "src/kit/show-window.ts": "33eb84da kit",
-  "src/kit/tell.server.ts": "e70b4072 kit",
+  "src/kit/tell.server.ts": "1b9d98e0 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
+  "src/kit/timer-work.server.ts": "fa7bbe32 kit",
   "src/kit/together.server.ts": "04a77e00 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "6189e176 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "21ad2179 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -98009,7 +98035,7 @@ exports[`../../../examples/kiosk/smithable.yml > the generated files are as revi
   "src/routes/stops/$id.tsx": "68c60616 generated",
   "src/routes/stops/index.tsx": "2cc74182 generated",
   "src/routes/stops/new.tsx": "de172cc9 generated",
-  "src/routes/team/activity.tsx": "7d4c6419 generated",
+  "src/routes/team/activity.tsx": "b26d3ca9 generated",
   "src/routes/team/index.tsx": "4acad767 generated",
   "src/routes/where/index.tsx": "c871709d generated",
   "src/start.ts": "b0988775 kit",
@@ -104055,7 +104081,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/generated/use/item.server.ts": "80bf1187 generated",
   "src/generated/use/together.server.ts": "17654a7e generated",
   "src/kit/ActionButton.tsx": "e583a3e3 kit",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -104153,7 +104179,7 @@ exports[`../../../examples/marketplace/smithable.yml > the generated files are a
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "6189e176 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "d16047dc generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -111647,6 +111673,7 @@ const resend = createServerFn({ method: "POST" })
   .handler(async ({ data }) => sendAgain(await currentViewer(), data));
 
 
+
 /** Takes an import back from its line (A 238): its importer, within a day. */
 const undoImport = createServerFn({ method: "POST" })
   .validator(z.object({ model: z.string(), id: z.number().int() }))
@@ -112328,6 +112355,7 @@ exports[`../../../examples/painter/smithable.yml > file list and generated code 
   "kit: src/kit/testing.ts",
   "kit: src/kit/text-zone.ts",
   "kit: src/kit/time-text.ts",
+  "kit: src/kit/timer-work.server.ts",
   "kit: src/kit/together.server.ts",
   "kit: src/kit/trace.server.ts",
   "kit: src/kit/unused-samples.ts",
@@ -112458,7 +112486,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/generated/users.server.ts": "269468a2 generated",
   "src/generated/users.test.ts": "3b58d4b7 generated",
   "src/kit/ActionButton.tsx": "e583a3e3 kit",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -112527,7 +112555,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "c3ec4bbd kit",
+  "src/kit/outgoing.server.ts": "ab9b0e08 kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -112540,17 +112568,18 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/kit/search.ts": "42cc1f05 kit",
   "src/kit/security.ts": "b6f52acc kit",
   "src/kit/show-window.ts": "33eb84da kit",
-  "src/kit/tell.server.ts": "e70b4072 kit",
+  "src/kit/tell.server.ts": "1b9d98e0 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
+  "src/kit/timer-work.server.ts": "fa7bbe32 kit",
   "src/kit/together.server.ts": "04a77e00 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/uploads.ts": "354678ef kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "6189e176 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "8f80fd98 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -112586,7 +112615,7 @@ exports[`../../../examples/painter/smithable.yml > the generated files are as re
   "src/routes/sign-in.tsx": "b91e384f generated",
   "src/routes/sitemap[.]xml.ts": "57c0d780 generated",
   "src/routes/start/index.tsx": "ff826918 generated",
-  "src/routes/team/activity.tsx": "cd9b615a generated",
+  "src/routes/team/activity.tsx": "4e5f44ac generated",
   "src/routes/team/index.tsx": "c9637715 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "d967e211 kit",
@@ -113911,7 +113940,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/generated/pages.ts": "6455d46a generated",
   "src/generated/site.ts": "58b54dbf generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -113978,7 +114007,7 @@ exports[`../../../examples/product/smithable.yml > the generated files are as re
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "6189e176 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/utils.ts": "3e9dc081 kit",
   "src/lib/viewer.server.ts": "481d8250 generated",
@@ -118766,7 +118795,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/generated/use/item.server.ts": "194959f7 generated",
   "src/generated/use/together.server.ts": "17654a7e generated",
   "src/kit/ActionButton.tsx": "e583a3e3 kit",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -118859,7 +118888,7 @@ exports[`../../../examples/records/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "6189e176 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "9fddcfb6 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -126508,6 +126537,7 @@ const forget = createServerFn({ method: "POST" })
   .handler(async ({ data }) => forgetInLog(await currentViewer(), data));
 
 
+
 /** Takes an import back from its line (A 238): its importer, within a day. */
 const undoImport = createServerFn({ method: "POST" })
   .validator(z.object({ model: z.string(), id: z.number().int() }))
@@ -127381,7 +127411,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/generated/venue.server.ts": "7f0da8f4 generated",
   "src/generated/venue.ts": "8df1923a generated",
   "src/kit/ActionButton.tsx": "e583a3e3 kit",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -127456,7 +127486,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/kit/unused-samples.ts": "860c6650 kit",
   "src/kit/visitor.ts": "8a06eea1 kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "6189e176 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "66c2ade0 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -127491,7 +127521,7 @@ exports[`../../../examples/restaurant/smithable.yml > the generated files are as
   "src/routes/service-hours/new.tsx": "19d2e922 generated",
   "src/routes/sign-in.tsx": "2574cd0e generated",
   "src/routes/sitemap[.]xml.ts": "4029a925 generated",
-  "src/routes/team/activity.tsx": "9d5d748d generated",
+  "src/routes/team/activity.tsx": "37357e67 generated",
   "src/routes/team/index.tsx": "9781ccd6 generated",
   "src/routes/venue/index.tsx": "6ba60509 generated",
   "src/start.ts": "b0988775 kit",
@@ -127966,7 +127996,7 @@ export const timerRuns = sqliteTable(
     record: integer().notNull(),
     due: text().notNull(),
     ranAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
-    /** running, done, skipped, gone, failed, given up; seen for a timer's first sighting. */
+    /** running, acting, done, skipped, gone, failed, given up, unknown; seen for a timer's first sighting. */
     outcome: text().notNull(),
     tries: integer().notNull().default(0),
   },
@@ -138428,6 +138458,7 @@ const CLOCK_TIMERS: Record<string, ClockTimer> = {
 const MODELS: Record<string, string> = {
 };
 
+
 /** The last tick, kept as the row of timer "": a server down for a while catches up from it. */
 const LAST = { timer: "", record: 0, due: "tick" };
 
@@ -142939,6 +142970,7 @@ const forget = createServerFn({ method: "POST" })
   .handler(async ({ data }) => forgetInLog(await currentViewer(), data));
 
 
+
 /** Takes an import back from its line (A 238): its importer, within a day. */
 const undoImport = createServerFn({ method: "POST" })
   .validator(z.object({ model: z.string(), id: z.number().int() }))
@@ -143959,6 +143991,7 @@ exports[`../../../examples/status/smithable.yml > file list and generated code 1
   "kit: src/kit/testing.ts",
   "kit: src/kit/text-zone.ts",
   "kit: src/kit/time-text.ts",
+  "kit: src/kit/timer-work.server.ts",
   "kit: src/kit/together.server.ts",
   "kit: src/kit/tools.ts",
   "kit: src/kit/trace.server.ts",
@@ -144063,7 +144096,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/custom/sections/Uptime.tsx": "e62956a5 custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "5d7dbd46 kit",
-  "src/db/schema.ts": "a4d0b81f generated",
+  "src/db/schema.ts": "21a60955 generated",
   "src/db/seed.ts": "5ed3d956 generated",
   "src/generated/access.test.ts": "f26f2a71 generated",
   "src/generated/actions/identified.server.ts": "f836a6f9 generated",
@@ -144109,7 +144142,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/pages.ts": "b83eaa54 generated",
   "src/generated/roles.ts": "6b44c69a generated",
   "src/generated/site.ts": "d5e668fd generated",
-  "src/generated/timers.server.ts": "0adcff3d generated",
+  "src/generated/timers.server.ts": "49f59b4f generated",
   "src/generated/timers.test.ts": "b9a4b057 generated",
   "src/generated/use/caller.server.ts": "89dc20f5 generated",
   "src/generated/use/component.server.ts": "e674546a generated",
@@ -144120,7 +144153,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/generated/users.server.ts": "5b2b201c generated",
   "src/generated/users.test.ts": "2d41d4a7 generated",
   "src/kit/ActionButton.tsx": "e583a3e3 kit",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -144198,7 +144231,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "2c59592a kit",
+  "src/kit/outgoing.server.ts": "b9142645 kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -144211,10 +144244,11 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/speech-words.ts": "f26dcb4b kit",
   "src/kit/speech.test.ts": "62799c04 kit",
   "src/kit/speech.ts": "3006d2b0 kit",
-  "src/kit/tell.server.ts": "e70b4072 kit",
+  "src/kit/tell.server.ts": "1b9d98e0 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
+  "src/kit/timer-work.server.ts": "fa7bbe32 kit",
   "src/kit/together.server.ts": "04a77e00 kit",
   "src/kit/tools.ts": "9a203cb8 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
@@ -144223,7 +144257,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "6189e176 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "d4230077 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -144273,7 +144307,7 @@ exports[`../../../examples/status/smithable.yml > the generated files are as rev
   "src/routes/robots[.]txt.ts": "d8aaee69 generated",
   "src/routes/sign-in.tsx": "2574cd0e generated",
   "src/routes/sitemap[.]xml.ts": "b7bd55db generated",
-  "src/routes/team/activity.tsx": "7e6ef95f generated",
+  "src/routes/team/activity.tsx": "fa5d002d generated",
   "src/routes/team/index.tsx": "152b4c8e generated",
   "src/routes/updates/$id.tsx": "b0c9361f generated",
   "src/routes/updates/index.tsx": "bb375f29 generated",
@@ -152704,6 +152738,7 @@ const resend = createServerFn({ method: "POST" })
   .handler(async ({ data }) => sendAgain(await currentViewer(), data));
 
 
+
 /** Takes an import back from its line (A 238): its importer, within a day. */
 const undoImport = createServerFn({ method: "POST" })
   .validator(z.object({ model: z.string(), id: z.number().int() }))
@@ -153374,6 +153409,7 @@ exports[`../../../examples/support/smithable.yml > file list and generated code 
   "kit: src/kit/testing.ts",
   "kit: src/kit/text-zone.ts",
   "kit: src/kit/time-text.ts",
+  "kit: src/kit/timer-work.server.ts",
   "kit: src/kit/together.server.ts",
   "kit: src/kit/tools.ts",
   "kit: src/kit/trace.server.ts",
@@ -153501,7 +153537,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/generated/users.server.ts": "b46cd4a2 generated",
   "src/generated/users.test.ts": "2f2533fd generated",
   "src/kit/ActionButton.tsx": "e583a3e3 kit",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -153573,7 +153609,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "2c59592a kit",
+  "src/kit/outgoing.server.ts": "b9142645 kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -153587,10 +153623,11 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/speech-words.ts": "f26dcb4b kit",
   "src/kit/speech.test.ts": "62799c04 kit",
   "src/kit/speech.ts": "3006d2b0 kit",
-  "src/kit/tell.server.ts": "e70b4072 kit",
+  "src/kit/tell.server.ts": "1b9d98e0 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
+  "src/kit/timer-work.server.ts": "fa7bbe32 kit",
   "src/kit/together.server.ts": "04a77e00 kit",
   "src/kit/tools.ts": "9a203cb8 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
@@ -153600,7 +153637,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "6189e176 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "c9665bb4 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -153633,7 +153670,7 @@ exports[`../../../examples/support/smithable.yml > the generated files are as re
   "src/routes/privacy/index.tsx": "db5268d4 generated",
   "src/routes/robots[.]txt.ts": "80b3df7b generated",
   "src/routes/sign-in.tsx": "e20d50fd generated",
-  "src/routes/team/activity.tsx": "39cef141 generated",
+  "src/routes/team/activity.tsx": "a3986e31 generated",
   "src/routes/team/index.tsx": "581d9074 generated",
   "src/start.ts": "b0988775 kit",
   "src/styles.css": "d967e211 kit",
@@ -154205,7 +154242,7 @@ export const timerRuns = sqliteTable(
     record: integer().notNull(),
     due: text().notNull(),
     ranAt: integer({ mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
-    /** running, done, skipped, gone, failed, given up; seen for a timer's first sighting. */
+    /** running, acting, done, skipped, gone, failed, given up, unknown; seen for a timer's first sighting. */
     outcome: text().notNull(),
     tries: integer().notNull().default(0),
   },
@@ -179995,6 +180032,7 @@ const MODELS: Record<string, string> = {
   "remindBeforeClass": "Booking",
 };
 
+
 /** The last tick, kept as the row of timer "": a server down for a while catches up from it. */
 const LAST = { timer: "", record: 0, due: "tick" };
 
@@ -190687,6 +190725,7 @@ const resend = createServerFn({ method: "POST" })
   .handler(async ({ data }) => sendAgain(await currentViewer(), data));
 
 
+
 /** Takes an import back from its line (A 238): its importer, within a day. */
 const undoImport = createServerFn({ method: "POST" })
   .validator(z.object({ model: z.string(), id: z.number().int() }))
@@ -191217,6 +191256,7 @@ const forget = createServerFn({ method: "POST" })
 const resend = createServerFn({ method: "POST" })
   .validator(z.union([z.object({ mail: z.number().int() }), z.object({ call: z.number().int() })]))
   .handler(async ({ data }) => sendAgain(await currentViewer(), data));
+
 
 
 /** Takes an import back from its line (A 238): its importer, within a day. */
@@ -195186,6 +195226,7 @@ exports[`../../../examples/ultra/smithable.yml > file list and generated code 1`
   "kit: src/kit/testing.ts",
   "kit: src/kit/text-zone.ts",
   "kit: src/kit/time-text.ts",
+  "kit: src/kit/timer-work.server.ts",
   "kit: src/kit/together.server.ts",
   "kit: src/kit/tools.ts",
   "kit: src/kit/trace.server.ts",
@@ -195378,7 +195419,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/custom/hooks.ts": "2f73fd7f custom",
   "src/custom/styles.css": "87d7c518 custom",
   "src/db/index.ts": "5d7dbd46 kit",
-  "src/db/schema.ts": "51504245 generated",
+  "src/db/schema.ts": "36f48015 generated",
   "src/db/seed.ts": "d3fad000 generated",
   "src/generated/access.test.ts": "795feecd generated",
   "src/generated/actions/answered.server.ts": "24b7ef88 generated",
@@ -195494,7 +195535,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/session.server.ts": "c659b6a9 generated",
   "src/generated/session.ts": "ff77ca8e generated",
   "src/generated/site.ts": "e02a0cbe generated",
-  "src/generated/timers.server.ts": "dc0329c4 generated",
+  "src/generated/timers.server.ts": "f9c8041c generated",
   "src/generated/timers.test.ts": "b9a4b057 generated",
   "src/generated/trash.server.ts": "783e3d01 generated",
   "src/generated/uploads.ts": "6b461a2d generated",
@@ -195518,7 +195559,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/generated/users.server.ts": "87476166 generated",
   "src/generated/users.test.ts": "f886f4fb generated",
   "src/kit/ActionButton.tsx": "e583a3e3 kit",
-  "src/kit/ActivityLog.tsx": "762cb27a kit",
+  "src/kit/ActivityLog.tsx": "b7fa3bce kit",
   "src/kit/AiMark.tsx": "5e05450b kit",
   "src/kit/AppCard.tsx": "548fe234 kit",
   "src/kit/AppLink.tsx": "841a9af0 kit",
@@ -195615,7 +195656,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/once.server.ts": "6edf6e30 kit",
   "src/kit/once.ts": "8ec33d71 kit",
   "src/kit/origin.ts": "f7090ee4 kit",
-  "src/kit/outgoing.server.ts": "c3ec4bbd kit",
+  "src/kit/outgoing.server.ts": "ab9b0e08 kit",
   "src/kit/outgoing.ts": "9f4d194f kit",
   "src/kit/page-guard.ts": "4979eae7 kit",
   "src/kit/params.ts": "e33814df kit",
@@ -195636,10 +195677,11 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/speech-words.ts": "f26dcb4b kit",
   "src/kit/speech.test.ts": "62799c04 kit",
   "src/kit/speech.ts": "3006d2b0 kit",
-  "src/kit/tell.server.ts": "e70b4072 kit",
+  "src/kit/tell.server.ts": "1b9d98e0 kit",
   "src/kit/testing.ts": "5aba4db3 kit",
   "src/kit/text-zone.ts": "0500a64d kit",
   "src/kit/time-text.ts": "eb8db028 kit",
+  "src/kit/timer-work.server.ts": "fa7bbe32 kit",
   "src/kit/together.server.ts": "04a77e00 kit",
   "src/kit/tools.ts": "9a203cb8 kit",
   "src/kit/trace.server.ts": "a09796c6 kit",
@@ -195650,7 +195692,7 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/kit/voice-options.ts": "ad1047ea kit",
   "src/kit/where.ts": "6b9cf5ca kit",
   "src/kit/words.ts": "dd75b285 kit",
-  "src/kit/words/en.ts": "2fe9e188 kit",
+  "src/kit/words/en.ts": "6189e176 kit",
   "src/kit/zoned.ts": "b96d2dcc kit",
   "src/lib/app-card.server.ts": "82086502 generated",
   "src/lib/app-card.ts": "93f0b476 generated",
@@ -195741,13 +195783,13 @@ exports[`../../../examples/ultra/smithable.yml > the generated files are as revi
   "src/routes/sign-in.tsx": "06cfa291 generated",
   "src/routes/sitemap[.]xml.ts": "d693fe98 generated",
   "src/routes/supplies/index.tsx": "0ec9c9f9 generated",
-  "src/routes/team/activity.tsx": "d77dc57e generated",
+  "src/routes/team/activity.tsx": "a2424a4e generated",
   "src/routes/team/index.tsx": "95573456 generated",
   "src/routes/team/trash.tsx": "6498ecc8 generated",
   "src/routes/upload-review/file.$id.ts": "399f4942 generated",
   "src/routes/upload-review/index.tsx": "eea0f69d generated",
   "src/routes/welcome/index.tsx": "03cd23e7 generated",
-  "src/routes/workshop-data/activity.tsx": "676f31aa generated",
+  "src/routes/workshop-data/activity.tsx": "eef8c23a generated",
   "src/routes/workshop-data/appointments/$id.tsx": "26332831 generated",
   "src/routes/workshop-data/appointments/index.tsx": "32e34b8a generated",
   "src/routes/workshop-data/appointments/new.tsx": "dd5f9027 generated",

@@ -86,7 +86,7 @@ outgoing:
     "return remindRecord(row.id, (tx) => {\n        owned(tx);\n        if (!still(tx)) throw new NotOurs();\n      }, owned);",
   );
   expect(timers).toContain(
-    'const owned: Owned = (tx) => {\n    if (tx.update(runs).set({ outcome: "acting" }).where(mine).run().changes === 0) throw new NotOurs();\n  };',
+    'const owned: OwnRun = (tx) => {\n    if (tx.update(runs).set({ outcome: "acting" }).where(mine).run().changes === 0) throw new NotOurs();\n  };',
   );
   // The run is marked acting in its effect's own commit: a stale acting run is never taken again,
   // and a failure after acting is given up, not tried again (T2271).
@@ -143,6 +143,12 @@ outgoing:
   expect(timers).toContain('await once(() => digest_run(as("weekly"), {}));');
   // The table, the kit's clock, the data modules loading the tick.
   expect(file("src/db/schema.ts")).toContain('"timer_runs"');
+  expect(file("src/db/schema.ts")).toContain('"_smithable_timer_steps"');
+  expect(file("src/generated/timer-steps.server.ts")).toContain("export function timerWork");
+  const stepTests = file("src/generated/timer-steps.test.ts");
+  expect(stepTests).toContain("failed fourth message");
+  expect(() => stripTypeScriptTypes(stepTests)).not.toThrow();
+  expect(timers).toContain("withTimerWork(timerWork(current.id, owned), action)");
   expect(files.some((f) => f.path === "src/kit/clock.ts")).toBe(true);
   expect(file("src/generated/booking.server.ts")).toContain('import "./timers.server";');
   // The entry on a timer is in the outgoing table under a name no write says.

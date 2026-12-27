@@ -105,6 +105,8 @@ import "./stack-pins.js";
 import { FOOT_FILE, footFades, LOOK_FILES, looksCss, usedLookPlugins } from "./looks.js";
 import { TEMPLATES } from "./templates.gen.js";
 import { themeCss, themeOf } from "./themes.js";
+import { timerStepsTestModule } from "./timer-step-tests.js";
+import { customTimers, timerStepsModule } from "./timer-steps.js";
 import { timersModule, timersTestModule } from "./timers.js";
 import { callerModule, recordsModule, togetherModule, useFile } from "./use.js";
 import { rolesModule, usersServerModule, usersTestSource } from "./users.js";
@@ -922,7 +924,12 @@ const SECTION_GENERATORS: SectionGenerator[] = [
       },
       {
         // Outgoing mail (integrations.md §4.1b): the outbox and its sender.
-        files: ["src/kit/outgoing.ts", "src/kit/outgoing.server.ts", "src/kit/call.server.ts"],
+        files: [
+          "src/kit/outgoing.ts",
+          "src/kit/outgoing.server.ts",
+          "src/kit/call.server.ts",
+          "src/kit/timer-work.server.ts",
+        ],
         used: ({ ir }) => hasOutbox(ir),
       },
       {
@@ -1315,12 +1322,24 @@ const SECTION_GENERATORS: SectionGenerator[] = [
   {
     key: "timers",
     // What the app does on a clock (docs/design/timed-actions.md): the minute's tick.
-    kit: [{ files: ["src/kit/clock.ts"], used: ({ ir }) => ir.timers.length > 0 }],
+    kit: [
+      { files: ["src/kit/clock.ts"], used: ({ ir }) => ir.timers.length > 0 },
+      { files: ["src/kit/timer-work.server.ts"], used: ({ ir }) => customTimers(ir).length > 0 },
+    ],
     files: ({ ir, t }) =>
       ir.timers.length
         ? [
             generated("src/generated/timers.server.ts", timersModule(ir, t)),
             generated("src/generated/timers.test.ts", timersTestModule()),
+            ...customTimers(ir)
+              .slice(0, 1)
+              .flatMap((timer) => [
+                generated("src/generated/timer-steps.server.ts", timerStepsModule()),
+                generated(
+                  "src/generated/timer-steps.test.ts",
+                  timerStepsTestModule(timer, hasOutbox(ir)),
+                ),
+              ]),
           ]
         : [],
   },
