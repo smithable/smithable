@@ -226,6 +226,7 @@ pages:
     route: /
     landing: { hero: , faq: , pricing: }
   guests: { crud: Guest }
+  privacy: { legal: privacy }
 `,
     auth: "smithableAuth: 0.1\nsignIn: none\ndefaultAccess: shared\npublic:\n  pages: [home]\n",
     content: `smithableContent: 0.1
@@ -244,7 +245,18 @@ pages:
         - name: Day
           price: 20 €
           features: [A berth, Water]
+  guests:
+    form:
+      sections:
+        reach: { title: How to reach them }
+  privacy:
+    keeps: { Guest: Two years }
+    services:
+      - name: Post
+        where: Finland
+    custom: It counts the berths.
 `,
+    ux: "smithableUx: 0.1\npages:\n  guests:\n    form:\n      sections:\n        - { name: reach, fields: [email] }\n",
     // As written by hand: what it lacks shows in the app's own words, its lists too.
     translations: { sv: "smithableContent: 0.1\n" },
   };
@@ -259,6 +271,10 @@ pages:
       "pages.home.hero.title",
       "pages.home.faq.items.1.answer",
       "pages.home.pricing.items.0.features.1",
+      "pages.guests.form.sections.reach.title",
+      "pages.privacy.keeps.Guest",
+      "pages.privacy.services.0.where",
+      "pages.privacy.custom",
     ]),
   );
   // One text alone, the second of a list the language has none of yet: the others wait, empty.
