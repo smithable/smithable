@@ -36,6 +36,8 @@ export function reopenDatabase(dir: string): void {
   markChanged(join(dir, "src", "db", "index.ts"));
 }
 
+const REOPEN_WARNING = "Restart the dev server to open the restored development database.";
+
 function snapshotPath(dir: string, id: string): string {
   return join(dir, "data", ".smithable", "snapshots", `${id}.db`);
 }
@@ -443,15 +445,15 @@ function restoreDatabaseHere(
     } else {
       for (const suffix of ["-wal", "-shm"]) rmSync(`${target}${suffix}`, { force: true });
       renameSync(incoming, target);
-      try {
-        reopenDatabase(dir);
-      } catch {
-        // The restore is complete. A notification failure must not make a retry restore it again.
-        return { restored: true, reopenNeeded: true };
-      }
     }
   } finally {
     rmSync(incoming, { force: true });
+  }
+  try {
+    reopenDatabase(dir);
+  } catch {
+    // The restore is complete. A notification failure must not make a retry restore it again.
+    return { restored: true, reopenNeeded: true };
   }
   return { restored: true };
 }
@@ -687,10 +689,14 @@ export const snapshotRows = asProject("snapshotRows", snapshotRowsHere);
 export const migratedSince = asProject("migratedSince", migratedSinceHere);
 export const snapshotBeforeRepeat = asProject("snapshotBeforeRepeat", snapshotBeforeRepeatHere);
 const restoreAsProject = asProject("restoreDatabase", restoreDatabaseHere);
-export function restoreDatabase(dir: string, id: string, today?: Today): boolean {
+export function restoreDatabase(
+  dir: string,
+  id: string,
+  today?: Today,
+  warn: (line: string) => void = (line) => process.emitWarning(line),
+): boolean {
   const { restored, reopenNeeded } = restoreAsProject(dir, id, today);
-  if (reopenNeeded)
-    process.emitWarning("The database was restored. Restart the dev server to open it again.");
+  if (reopenNeeded) warn(REOPEN_WARNING);
   return restored;
 }
 export const signInsGone = asProject("signInsGone", signInsGoneHere);

@@ -1,5 +1,4 @@
 import { cardTexts } from "./card.js";
-import { reopenDatabase } from "./database.js";
 import { backFromFix } from "./fix-open.js";
 import { modelUsage } from "./model-usage.js";
 import { studioToken } from "./secrets.js";
@@ -16,10 +15,14 @@ export async function projectRoutes(ctx: StudioContext, x: Exchange): Promise<bo
   }
   if (url.pathname === "/api/project") {
     // Back from a held fix's branch: the dev data as it was before it (fix-open.ts), said.
-    if (backFromFix(dir)) {
-      reopenDatabase(dir);
+    let reopenWarning = "";
+    if (
+      backFromFix(dir, (line) => {
+        reopenWarning = ` ${line}`;
+      })
+    ) {
       tell(
-        "The dev data is back as it was before the fix was opened: what changed in it while the fix was open is gone.",
+        `The dev data is back as it was before the fix was opened: what changed in it while the fix was open is gone.${reopenWarning}`,
       );
     }
     // The one-time notice stays until Builder says it showed it (/api/notice/seen), so a read

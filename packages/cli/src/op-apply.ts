@@ -844,7 +844,7 @@ export async function applyAndCheckpoint(
     const discarded = discardChanges(dir, startedClean);
     let ahead: string | undefined;
     try {
-      if (goesBack) restoreDatabase(dir, id);
+      if (goesBack) restoreDatabase(dir, id, undefined, (warning) => io.err(`${warning}\n`));
     } catch (error) {
       // The marker stays, so that the next change puts the database back before anything else.
       leftAsIs = true;

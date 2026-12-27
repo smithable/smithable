@@ -11,7 +11,7 @@ import { ensureRepository, git } from "./git.js";
 import { runOperation } from "./op.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
-import { undoLatest } from "./undo.js";
+import { type StudioUndoWords, undoLatest } from "./undo.js";
 
 const during = vi.hoisted(() => ({ run: (_flags: GenerateFlags): number => 0 }));
 vi.mock("./generate.js", async (actual) => ({
@@ -19,6 +19,18 @@ vi.mock("./generate.js", async (actual) => ({
   generate: vi.fn(async (_dir: string, _io: unknown, flags: GenerateFlags) => during.run(flags)),
 }));
 const inserting = vi.hoisted(() => ({ before: () => {} }));
+const reopen = vi.hoisted(() => ({ fails: false, calls: 0 }));
+vi.mock("./tree-files.js", async (actual) => {
+  const real = await actual<typeof import("./tree-files.js")>();
+  return {
+    ...real,
+    markChanged: (path: string) => {
+      reopen.calls++;
+      if (reopen.fails) throw new Error("fixture cannot touch the database module");
+      real.markChanged(path);
+    },
+  };
+});
 vi.mock("./import.js", async (actual) => {
   const real = await actual<typeof import("./import.js")>();
   return {
@@ -59,6 +71,8 @@ const importing = (io: ReturnType<typeof captureIo>, text: string) =>
 beforeEach(() => {
   during.run = () => 0;
   inserting.before = () => {};
+  reopen.fails = false;
+  reopen.calls = 0;
   dir = tempDir("smithable-same-database-");
   writeFileSync(join(dir, ".gitignore"), "data/\n");
   writeFileSync(
@@ -191,6 +205,18 @@ test("an undo puts the database back into the file the app has open", async () =
   expect(await importing(io, "reference,payer\nnew,Bo\n"), io.stderr).toBe(0);
   expect(references(app)).toEqual(["first", "new"]);
   expect(await undoLatest(dir, io, { yes: true }), io.stderr).toBe(0);
+  expect(next()).toEqual(["first", "later"]);
+});
+
+test("an unsuccessful preview notification leaves the undo complete and adds a restart warning", async () => {
+  const io = captureIo();
+  expect(await importing(io, "reference,payer\nnew,Bo\n"), io.stderr).toBe(0);
+  const studio: StudioUndoWords = {};
+  reopen.fails = true;
+  expect(await undoLatest(dir, io, { yes: true, studio }), io.stderr).toBe(0);
+  expect(reopen.calls).toBe(1);
+  expect(studio.warning).toContain("Restart the dev server");
+  expect(io.stderr).toContain(studio.warning);
   expect(next()).toEqual(["first", "later"]);
 });
 
