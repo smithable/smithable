@@ -8,6 +8,7 @@ import type { SpecIR } from "./ir.js";
 import { KEPT_PATH, validateKept } from "./kept-rules.js";
 import { type PersonIR, validatePeople } from "./people.js";
 import type { SpecPlugin } from "./plugin.js";
+import { requiredWarnings } from "./required-paths.js";
 import { ASK_FILE, PEOPLE_FILE, type SamplesIR, validateSamples } from "./samples.js";
 import { validateSpec } from "./spec.js";
 import { parseTheme, type ThemeIR } from "./theme.js";
@@ -81,10 +82,15 @@ export function readProject(
     plugins: options.plugins ?? [],
   });
   const { ir } = spec;
-  say("smithable.yml", spec.diagnostics);
   const authRead = authFile && ir ? validateAuth(authFile, ir) : authAlone;
-  if (authRead) say("smithable.auth.yml", authRead.diagnostics);
   const auth = authRead?.auth ?? authAlone?.auth;
+  if (ir && authRead?.auth)
+    spec.diagnostics.push(
+      ...requiredWarnings(ir, authRead.auth, fileOf("smithable.yml", texts.spec)),
+    );
+
+  say("smithable.yml", spec.diagnostics);
+  if (authRead) say("smithable.auth.yml", authRead.diagnostics);
 
   let content: ContentIR | undefined;
   if (ir && texts.content !== undefined) {

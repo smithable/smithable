@@ -68,6 +68,8 @@ export type Effect =
       samples?: string | number | boolean;
       /** The field is a picture or pictures field after the change. */
       picture: boolean;
+      /** The field is a long text after the change. */
+      longText?: true;
     }
   /** A model gone, told after its fields: its texts go with it. */
   | { kind: "remove-model"; model: string }
@@ -158,26 +160,6 @@ export type ArgRef = { label?: string } & (
   | { ref: "section"; page: string }
 );
 
-/** How a form describes each kind of name (not sent to models: prompts stay as small as they were). */
-const REF_HINTS: Record<ArgRef["ref"], string> = {
-  model: "A kind of record, e.g. Customer.",
-  page: "A page's name, e.g. customers.",
-  menu: 'A menu, usually "main".',
-  siteMenu: "A group of the site's menu, e.g. learn; main for the links on their own.",
-  role: "Roles from smithable.auth.yml, e.g. admin sales.",
-  grantNames: "Pages, kinds of record or custom actions, by what is granted; or all.",
-  field: "A field of that kind of record, e.g. email.",
-  choiceValue: "One of the choice field's values.",
-  section: "A section of that landing page.",
-  outgoing: "An entry under outgoing, e.g. bookingMade.",
-  incoming: "An entry under incoming, e.g. monitorDown.",
-  timer: "A timer, e.g. remind.",
-  payment: "An entry under payments, e.g. orderPayment.",
-};
-
-/** What a form says under an argument that names something, when its schema says nothing. */
-export const refHint = (ref: ArgRef) => REF_HINTS[ref.ref];
-
 /** A string argument (or, with `list`, a list of them) that names something in the spec. */
 export function refTo(ref: ArgRef, schema: JsonSchema = {}, list = false): JsonSchema {
   return list
@@ -218,7 +200,26 @@ export interface Operation<A extends OperationArgs = OperationArgs> {
   apply(editors: Editors, args: A, ir: SpecIR): (Effect | Note)[];
 }
 
-export class OperationError extends Error {}
+/**
+ * Why an operation cannot be applied. The message is for who reads the spec; as a diagnostic does,
+ * it can carry what to do next (`hint`), and the whole said for a person who does not read the spec
+ * (`plain`), which names no key and says itself what to do.
+ */
+export class OperationError extends Error {
+  readonly hint?: string;
+  readonly plain?: string;
+  constructor(message: string, { hint, plain }: RefusalWords = {}) {
+    super(message);
+    if (hint !== undefined) this.hint = hint;
+    if (plain !== undefined) this.plain = plain;
+  }
+}
+
+/** What a refusal says beside its message. */
+export interface RefusalWords {
+  hint?: string | undefined;
+  plain?: string | undefined;
+}
 
 /**
  * Who gives an argument (media-storage.md §2). `x-host: true` on an argument's schema: only the

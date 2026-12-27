@@ -6,7 +6,20 @@
 // record, how much, what a payment sets and tells) is the generated payments module's.
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { getCookie, setCookie } from "@tanstack/react-start/server";
-import { and, count, desc, eq, gt, inArray, isNull, like, lt, notInArray, or } from "drizzle-orm";
+import {
+  and,
+  count,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  like,
+  lt,
+  notInArray,
+  or,
+} from "drizzle-orm";
 import { db } from "#/db";
 import { appKeys, incomingSeen, paymentRefunds, payments } from "#/db/schema";
 import { app } from "#/generated/app";
@@ -22,6 +35,7 @@ import {
   stripeProvider,
 } from "./payments-providers.server";
 import { BadInput } from "./refusal";
+import { outsideTrace } from "./trace.server";
 import { w } from "./words";
 
 export { ProviderRefused };
@@ -105,8 +119,14 @@ export interface Provider {
   verifyEvent: (request: Request, body: string, app: string) => Promise<PaymentEvent[] | null>;
   /** Closes an open checkout before its held record is released, where the provider can. */
   close?: (reference: string) => Promise<void>;
-  /** Asked by the hold timer before a held record is released: open (closed first), or closed. */
-  status?: (reference: string) => Promise<"paid" | "open" | "processing" | "closed">;
+  /**
+   * How a checkout stands: one that is paid as the event its call would be, with the provider's own
+   * amount, currency and mode, or "unsaid" where the provider leaves any of them out.
+   */
+  status?: (
+    reference: string,
+    app: string,
+  ) => Promise<PaymentEvent | "unsaid" | "open" | "processing" | "closed">;
   /** A refund of a paid payment: done when the provider says so at once, else its call says so later. */
   refund: (asked: {
     reference: string;
@@ -310,15 +330,71 @@ export function askPayment(
 }
 
 /**
+ * What the provider says of a pending Payment's checkout; undefined where nothing can be asked (no
+ * checkout yet, or another provider's). One that is paid is recorded as its call would have been,
+ * by the same checks: another amount is money that came for nothing (§4.6). One whose word does
+ * not fit the Payment, or leaves something out, is as one still being processed: its call may say.
+ */
+async function askState(payment: Payment, chosen: Provider | undefined, close = false) {
+  if (!chosen?.status || !payment.reference || chosen.name !== payment.provider) return undefined;
+  let state = await chosen.status(payment.reference, appId());
+  // Closed at the provider first, so it cannot be paid after the place is gone; then asked
+  // again, since it may have been paid between the two (a refused close says so).
+  if (close && state === "open" && chosen.close) {
+    await chosen.close(payment.reference).catch(() => undefined);
+    state = await chosen.status(payment.reference, appId());
+  }
+  if (typeof state === "string" && state !== "unsaid") return state;
+  if (
+    state !== "unsaid" &&
+    state.payment === payment.id &&
+    state.reference === payment.reference &&
+    applyEvent(state, chosen) !== "unknown"
+  )
+    return "paid";
+  log.error("A payment is paid, but what its provider says of it does not fit", {
+    payment: payment.id,
+  });
+  return "processing";
+}
+
+/**
+ * A Payment whose checkout the provider has closed is given up. For an existing record that still
+ * asks for the same, a new one is written in its place: its id.
+ */
+function replaceClosed(payment: Payment): number | undefined {
+  return db.transaction((tx) => {
+    fail(tx, payment, "left unfinished");
+    const { entry, record, amount, currency } = payment;
+    if (paidFor(tx, entry, record) || PAYMENT_ENTRIES[entry]?.due?.(tx, record) !== amount)
+      return undefined;
+    return askPayment(tx, entry, record, amount, currency, payment.description ?? "");
+  });
+}
+
+/**
  * The provider's checkout for a pending Payment (§4.1 steps 3–4), asked outside any transaction:
- * its page again while it is open, else a new one. A provider that refuses or cannot be reached
- * leaves the Payment failed and a held record released, so no place stays blocked.
+ * its page again while it is open, else a new one; one that turns out paid leads to the app's own
+ * page of it. A provider that refuses or cannot be reached leaves the Payment failed and a held
+ * record released, so no place stays blocked.
  */
 export async function checkout(id: number): Promise<string> {
   const payment = db.select().from(payments).where(eq(payments.id, id)).get();
   if (!payment || payment.status !== "pending") throw new BadInput(w.paymentGone);
-  if (payment.checkoutUrl) return payment.checkoutUrl;
   const chosen = provider();
+  if (payment.checkoutUrl) {
+    const state = await askState(payment, chosen).catch((error) => {
+      // Not reached: the page kept is the best there is.
+      log.error("A payment's provider could not be asked", { payment: id, error });
+      return undefined;
+    });
+    if (state === "paid" || state === "processing") return `/payments/${id}/back`;
+    if (state !== "closed") return payment.checkoutUrl;
+    const next = replaceClosed(payment);
+    if (next === undefined) throw new BadInput(w.paymentGone);
+    bindBrowser(next);
+    return checkout(next);
+  }
   try {
     if (!chosen || chosen.name !== payment.provider) throw new Error("the provider is not set up");
     const made = await chosen.createCheckout({
@@ -874,6 +950,46 @@ export function paymentState(id: number) {
   };
 }
 
+/** When each pending Payment for an existing record was last asked about, by this process. */
+const askedAt = new Map<number, number>();
+
+/**
+ * Payments for existing records whose provider's call has not come (§4.5): asked about once they
+ * are past the hold time, then each time their age has doubled, for a month. A paid one is recorded
+ * as its call would be, a closed one is given up, and one still open or on its way is left alone.
+ */
+async function askPending(now: number, chosen: Provider | undefined): Promise<void> {
+  if (!chosen?.status) return;
+  const waiting = db
+    .select()
+    .from(payments)
+    .where(
+      and(
+        eq(payments.status, "pending"),
+        isNotNull(payments.reference),
+        lt(payments.createdAt, new Date(now - holdMinutes() * MINUTE)),
+        gt(payments.createdAt, new Date(now - 30 * DAY)),
+      ),
+    )
+    .all()
+    .filter((payment) => PAYMENT_ENTRIES[payment.entry]?.created === false);
+  const ids = new Set(waiting.map((payment) => payment.id));
+  for (const id of askedAt.keys()) if (!ids.has(id)) askedAt.delete(id);
+  const due = waiting.filter((payment) => {
+    const last = askedAt.get(payment.id);
+    return last === undefined || now - last >= last - payment.createdAt.getTime();
+  });
+  for (const payment of due.slice(0, 20)) {
+    askedAt.set(payment.id, now);
+    try {
+      if ((await askState(payment, chosen)) === "closed")
+        db.transaction((tx) => fail(tx, payment, "not paid in time"));
+    } catch (error) {
+      log.error("A payment's provider could not be asked", { payment: payment.id, error });
+    }
+  }
+}
+
 /**
  * The hold timer (§4.5): a held record whose Payment is past the hold time is released, unless the
  * provider says it was paid (recorded as its event would be) or is still being paid.
@@ -905,55 +1021,37 @@ export async function releaseExpired(now = Date.now()): Promise<number> {
   await askAgain(now);
   let released = 0;
   for (const payment of due) {
-    if (chosen?.status && payment.reference && chosen.name === payment.provider) {
-      try {
-        let state = await chosen.status(payment.reference);
-        // Closed at the provider first, so it cannot be paid after the place is gone; then asked
-        // again, since it may have been paid between the two (a refused close says so).
-        if (state === "open" && chosen.close) {
-          await chosen.close(payment.reference).catch(() => undefined);
-          state = await chosen.status(payment.reference);
-        }
-        if (state === "processing" || state === "open") continue;
-        if (state === "paid") {
-          applyEvent(
-            {
-              id: `hold:${payment.id}`,
-              payment: payment.id,
-              reference: payment.reference,
-              kind: "paid",
-              amount: payment.amount,
-              currency: payment.currency,
-              mode: payment.providerMode,
-            },
-            chosen,
-          );
-          continue;
-        }
-      } catch (error) {
-        // Not reached: asked again next minute.
-        log.error("A held payment's provider could not be asked", { payment: payment.id, error });
-        continue;
-      }
+    try {
+      const state = await askState(payment, chosen, true);
+      if (state && state !== "closed") continue;
+    } catch (error) {
+      // Not reached: asked again next minute.
+      log.error("A held payment's provider could not be asked", { payment: payment.id, error });
+      continue;
     }
     if (db.transaction((tx) => fail(tx, payment, "not paid in time"))) released++;
   }
+  // Last: no held place waits for these answers.
+  await askPending(now, chosen);
   return released;
 }
 
 // Every minute, so a place is released within a minute of the hold time. A module evaluated
 // again replaces the timer of the one before, never adds to it.
-const state = globalThis as { smithablePaymentsTimer?: ReturnType<typeof setInterval> };
+const state = globalThis as { appPaymentsTimer?: ReturnType<typeof setInterval> };
 if (import.meta.env.SSR) {
-  if (state.smithablePaymentsTimer) clearInterval(state.smithablePaymentsTimer);
+  if (state.appPaymentsTimer) clearInterval(state.appPaymentsTimer);
   const every = Math.min(
     MINUTE,
     Math.max(1_000, (Number(process.env.PAYMENTS_HOLD_CHECK_SECONDS) || 60) * 1000),
   );
-  state.smithablePaymentsTimer = setInterval(() => {
-    releaseExpired().catch((error) => log.error("The hold timer failed", { error }));
-  }, every);
-  state.smithablePaymentsTimer.unref?.();
+  // Part of no request, also when one loaded this module.
+  state.appPaymentsTimer = outsideTrace(() =>
+    setInterval(() => {
+      releaseExpired().catch((error) => log.error("The hold timer failed", { error }));
+    }, every),
+  );
+  state.appPaymentsTimer.unref?.();
 }
 
 /** A Payment as stored, for a refund's checks. */

@@ -95,13 +95,54 @@ navigation:
   expect(said).not.toMatch(/\sline=/);
 });
 
-test("a card's line is a date after its label, or a start and an end, in the app's zone (T3591)", () => {
+test("a records section whose line is the model's first text says it once, in every layout (T5841)", () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Shop }
+models:
+  Service: { fields: { name: string!, summary: text, notes: text, price: decimal, day: date } }
+pages:
+  home: { route: /, landing: { services: { records: Service } } }
+  services: { crud: Service }
+`,
+  }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: none\npublic: { read: [Service] }\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  const route = (look: string) =>
+    generateApp(ir, {
+      smithableVersion: "0.0.0",
+      auth,
+      ux: validateUx(
+        {
+          path: "smithable.ux.yml",
+          text: `smithableUx: 0.1\npages:\n  home: { sections: { services: { ${look} } } }\n`,
+        },
+        ir,
+      ).ux,
+    }).find((f) => f.path === "src/routes/index.tsx")?.content ?? "";
+  for (const layout of ["cards", "list", "grid", "ledger", "week"]) {
+    const once = route(`layout: ${layout}, line: summary`);
+    expect(once).toContain("line: row.summary");
+    expect(once).not.toContain("text: row.summary");
+    // Another line, or none, keeps the text under it.
+    expect(route(`layout: ${layout}, line: notes`)).toContain("text: row.summary ?? undefined,");
+    expect(route(`layout: ${layout}`)).toContain("text: row.summary ?? undefined,");
+  }
+});
+
+test("a card's line is a date or a number after its label, or a start and an end, in the app's zone (T3591)", () => {
   const ir = validateSpec({
     path: "smithable.yml",
     text: `smithable: 0.1
 app: { name: Status, timezone: Europe/Mariehamn }
 models:
-  Work: { fields: { title: string!, day: date, lastDay: date, startsAt: datetime!, endsAt: datetime! } }
+  Work: { fields: { title: string!, day: date, lastDay: date, startsAt: datetime!, endsAt: datetime!, minutes: int, hours: decimal } }
 pages:
   home: { route: /, landing: { planned: { records: Work } } }
   works: { crud: Work }
@@ -136,6 +177,11 @@ pages:
     "spanText(row.startsAt, row.endsAt, false, app.timeZone)",
   );
   expect(line("[day, lastDay]")).toBe("spanText(row.day, row.lastDay, true)");
+  // A bare "20" says nothing (T5846). Zero is a value, and a year keeps its four figures.
+  expect(line("minutes")).toBe(
+    'row.minutes == null ? undefined : [workUi.fields.find((f) => f.name === "minutes")?.label, String(row.minutes)].filter(Boolean).join(" ")',
+  );
+  expect(line("hours")).toContain("numberText(row.hours)");
 });
 
 test("a section whose records the viewer may not read is left out, not the whole page (T4653)", () => {

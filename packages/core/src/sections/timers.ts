@@ -1,4 +1,5 @@
 import type { ParsedNode } from "yaml";
+import { runnerIn } from "../access.js";
 import {
   conditionArgs,
   conditionText,
@@ -18,8 +19,9 @@ import {
   type TimerIR,
   type TimerScheduleIR,
 } from "../ir.js";
-import { article, capitalize, humanize, plural } from "../naming.js";
+import { article, capitalize, humanize, listed, plural } from "../naming.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../operation.js";
+import { called, missingName, noSuch, taken } from "../plain.js";
 import type { SpecSection } from "../section.js";
 import { didYouMean } from "../suggest.js";
 import { FIELD_NAME_PATTERN, nameRule } from "./names.js";
@@ -140,7 +142,7 @@ function readTimer(
 ): TimerIR | undefined {
   const where = `timer "${name}"`;
   const plain = (message: string) => ({
-    message: `The timer ${name} ${message}`,
+    message: `The timer ${called(name)} ${message}`,
     path: ["timers", name],
   });
   const known = checkKeys(ctx, mapEntries(ctx, node, where) ?? [], where, {
@@ -159,7 +161,8 @@ function readTimer(
       at("on"),
       "unknown-model",
       `There is no model named "${on}".`,
-      didYouMean(
+      ...missingName(
+        "model",
         on,
         models.map((m) => m.name),
       ),
@@ -212,7 +215,7 @@ function readTimer(
       ctx.error(
         at("every"),
         "invalid-timer",
-        `${capitalize(where)}: "every" is ${TIMER_EVERY.slice(0, -1).join(", ")} or ${TIMER_EVERY.at(-1)}; "${every}" is none of them.`,
+        `${capitalize(where)}: "every" is ${listed(TIMER_EVERY, "or")}; "${every}" is none of them.`,
         didYouMean(every, [...TIMER_EVERY]),
         plain("has an unsupported repeat interval; choose how often it should run."),
       );
@@ -333,7 +336,8 @@ function readTimer(
         at("run"),
         "unknown-action",
         `There is no action named "${run}".`,
-        didYouMean(
+        ...missingName(
+          "action",
           run,
           actions.map((a) => a.name),
         ),
@@ -350,7 +354,7 @@ function readTimer(
           : `${capitalize(where)} runs "${run}", a split: a person picks the records that go to the new one, so no timer runs it.`,
         undefined,
         plain(
-          `cannot run ${run}, because ${action.merge ? "combining" : "dividing"} records needs a person to choose them; choose an action that can run on its own.`,
+          `cannot run ${called(run)}, because ${action.merge ? "combining" : "dividing"} records needs a person to choose them; choose an action that can run on its own.`,
         ),
       );
       return undefined;
@@ -367,11 +371,23 @@ function readTimer(
         `${capitalize(where)} runs "${run}", whose condition names the person signed in (ME()); a timer runs as the app, for nobody in particular. Run an action whose condition names no person.`,
         undefined,
         plain(
-          `cannot run ${run}, because it depends on who is signed in; choose an action that does not need a signed-in person.`,
+          `cannot run ${called(run)}, because it depends on who is signed in; choose an action that does not need a signed-in person.`,
         ),
       );
       return undefined;
     }
+    // What it sets to ME() is nobody then: said, since the rest of the action still holds. Whose
+    // record it is after takes a person, and without one the run is refused.
+    const nobody = runnerIn(action)?.sets ?? [];
+    const owner = model?.ownedBy;
+    const refused = !action.custom && action.set.some((v) => "me" in v && v.field === owner);
+    if (nobody.length)
+      ctx.warning(
+        at("run"),
+        "timer-no-person",
+        `${capitalize(where)} runs "${run}", which puts ME() in ${nobody.join(" and ")}; a timer runs as the app, for nobody in particular, so ${refused ? `the run is refused: ${owner} says whose record it is` : `${nobody.length === 1 ? "it is" : "they are"} left empty`}.`,
+        "Run an action of its own, which names no person.",
+      );
     if (action.custom) {
       if (model) {
         ctx.error(
@@ -380,7 +396,7 @@ function readTimer(
           `${capitalize(where)} runs the custom action "${run}", which runs once with no record, so it takes no "on"; a standard action of ${model.name} runs for each record.`,
           undefined,
           plain(
-            `runs ${run} once without a record; remove the selected kind of record or choose an action for those records.`,
+            `runs ${called(run)} once without a record; remove the selected kind of record or choose an action for those records.`,
           ),
         );
         return undefined;
@@ -393,7 +409,7 @@ function readTimer(
           `${capitalize(where)} runs "${run}", which cannot run without its ${needs.map((n) => `"${n}"`).join(" and ")}; a timer has nobody to ask. Let it run a custom action that requires no input.`,
           undefined,
           plain(
-            `cannot run ${run}, because it asks for something first and a timer has nobody to ask; choose an action that needs no input.`,
+            `cannot run ${called(run)}, because it asks for something first and a timer has nobody to ask; choose an action that needs no input.`,
           ),
         );
         return undefined;
@@ -404,7 +420,9 @@ function readTimer(
         "invalid-timer",
         `${capitalize(where)} runs "${run}", a standard action of ${action.on}: give it "on: ${action.on}".`,
         undefined,
-        plain(`runs ${run} for ${action.on} records; choose that kind of record for the timer.`),
+        plain(
+          `runs ${called(run)} for ${called(action.on)} records; choose that kind of record for the timer.`,
+        ),
       );
       return undefined;
     } else if (action.on !== model.name) {
@@ -414,7 +432,7 @@ function readTimer(
         `${capitalize(where)} runs "${run}", which is an action of ${action.on}, not of ${model.name}.`,
         undefined,
         plain(
-          `runs ${run} for ${action.on} records; choose that kind of record or an action for the selected records.`,
+          `runs ${called(run)} for ${called(action.on)} records; choose that kind of record or an action for the selected records.`,
         ),
       );
       return undefined;
@@ -623,7 +641,7 @@ const addTimer: Operation<TimerArgs> = {
   apply({ spec }, { name, ...args }, ir) {
     if (!FIELD_NAME_PATTERN.test(name)) throw new OperationError(nameRule("timer", name));
     if (ir.timers.some((t) => t.name === name))
-      throw new OperationError(`There is already a timer named "${name}".`);
+      throw taken("timer", name, `There is already a timer named "${name}".`);
     const value = timerValue(args);
     if (!("every" in value) && !("cron" in value) && !("at" in value))
       throw new OperationError(
@@ -661,7 +679,7 @@ const setTimer: Operation<TimerArgs> = {
   destructive: () => false,
   apply({ spec }, { name, ...args }, ir) {
     const timer = ir.timers.find((t) => t.name === name);
-    if (!timer) throw new OperationError(`There is no timer named "${name}".`);
+    if (!timer) throw noSuch("timer", name, ir);
     // Changing a clock's frequency keeps its time; a different mode has no clock time to keep.
     if (args.every && args.every !== "none" && args.at === undefined) {
       if (timer.schedule.kind !== "every")
@@ -714,8 +732,7 @@ const removeTimer: Operation<{ name: string }> = {
   describe: ({ name }) => `Remove the timer ${name}`,
   destructive: () => true,
   apply({ spec }, { name }, ir) {
-    if (!ir.timers.some((t) => t.name === name))
-      throw new OperationError(`There is no timer named "${name}".`);
+    if (!ir.timers.some((t) => t.name === name)) throw noSuch("timer", name, ir);
     const listening = ir.outgoing.filter((o) => "timer" in o.when && o.when.timer === name);
     if (listening.length)
       throw new OperationError(

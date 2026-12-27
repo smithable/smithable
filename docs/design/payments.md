@@ -105,7 +105,8 @@ payment, and the rest of the app treats it as not there yet.
 
 - A held record counts where counting protects something (a booking's capacity, a sequence's
   number), so a place is not sold twice while someone is on the provider's page. A held record
-  is shown nowhere else: not in lists, tiles, calendars, counts or searches, and not to the API.
+  is shown nowhere else: not in lists, tiles, calendars, counts or searches, and not to the API;
+  nor is it in a formula over a list, among the receivers of a list's mail or on a document.
 - Its `created` events wait: an outgoing `Booking created` entry fires when it is paid, not when
   it was held, so the kitchen's mail and banner come for paid orders only. Timers at its dates
   start then too.
@@ -256,9 +257,12 @@ payments: { provider: mollie }       # stripe | mollie | fake
    provider refuses or cannot be reached, the Payment is marked `failed` and a held record is
    released at once, so no place stays blocked; the person is told to try again. If the reference
    cannot be saved, the provider's call still finds the Payment by the id in its metadata (§4.3).
-4. **A second click.** While a Payment is pending, Pay leads to its session again if the provider
-   still has it open; else the kit closes it at the provider, marks it `failed` ("left
-   unfinished") and makes a new one.
+4. **A second click.** While a Payment is pending, Pay asks the provider about its session and
+   leads to it again while it is open, or where the provider cannot be reached. One the provider
+   has closed is marked `failed` ("left unfinished") and, for a record that still asks for the
+   same, a new one is made. One that turns out paid is recorded as the provider's call would have
+   been (§4.3, the paragraph on asking), and like one still being processed it leads to the app's
+   own page of it (§4.2).
 
 ### 4.2 Coming back
 
@@ -313,6 +317,12 @@ held).
   writes the outbox rows of outgoing entries on the payment (below) and of the record's waiting
   `created` entries. Then it answers 200. A failure before the commit answers 500, so the
   provider tries again.
+- **Asked instead of called.** Where the app asks (Pay, §4.1, and the timer, §4.5), a payment that
+  is paid is recorded from the provider's answer and never from what the app stored: the answer
+  must name the app, the payment, the checkout asked about, the amount, the currency and the mode,
+  and it passes the same checks as the call. Another amount or currency is "amount differs" (§4.6). An answer that leaves
+  one of them out, or does not fit the payment, records nothing: the payment stays pending, with a
+  line in the log, and the provider's call may still settle it.
 - **Outgoing hears it:** an outgoing entry's `when` may name the payments entry
   (`when: orderPayment`), fired when a payment of it succeeds, on the paid record, with `where`
   as for an action. So a receipt mail or a call to the kitchen is an ordinary outgoing entry. The
@@ -367,6 +377,11 @@ held).
   time") and removes the record, its place freed. A held record never goes to the trash: it was
   never there. The Payment keeps the record's id as a plain value, not a reference, as the audit
   log does, so the line stays when the record is gone.
+- **A payment for an existing record whose call never came** is asked about by the same timer, once
+  it is past the hold time and then each time its age has doubled, for a month; after the app
+  starts, at the next minute. Paid is recorded as in §4.3, and the call may still come: the record
+  is paid once. Closed is marked `failed` ("not paid in time"), and Pay is offered again. Open and
+  still being processed are left as they are.
 - The hold time should not be shorter than the provider's shortest checkout expiry, so the
   checkout closes by itself before the record is released (Stripe's shortest expiry is
   30 minutes, to check), and the late payment of §4.3 stays rare.
@@ -425,6 +440,7 @@ and the hosted page shows it the next time someone pays.
   currency), or a refusal.
 - `refund(payment)`: asks for a refund.
 - `close(payment)`: closes an open checkout, where the provider can.
+- `status(reference)`: how a checkout stands, and for one that is paid the event its call would be.
 - `methodsLine()`: what the pay button says beside the amount.
 
 Each provider is one module of a few hundred lines on plain HTTPS, through the kit's guarded

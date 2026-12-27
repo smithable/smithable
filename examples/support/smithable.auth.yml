@@ -12,7 +12,7 @@ roles:
     description: The owner. Runs the team and the settings, and sees everything the agents do.
   agent:
     description: Answers the cases, takes them and passes them on.
-    pages: [cases]
+    pages: [cases, privacy]
     create: all
     write: all
     actions: all

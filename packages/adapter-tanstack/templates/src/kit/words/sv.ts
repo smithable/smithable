@@ -188,6 +188,7 @@ export const w = {
     call: "anrop",
     column: "kolumn",
     devices: "enheter",
+    due: "skulle köras",
     email: "e-post",
     entry: "utskick",
     error: "fel",
@@ -209,6 +210,7 @@ export const w = {
     push: "avisering",
     reason: "anledning",
     record: "post",
+    reached: "lästa rader",
     records: "poster",
     removed: "borttagna",
     role: "roll",
@@ -223,10 +225,79 @@ export const w = {
     why: "orsak",
     withheld: "rollen gavs inte",
   },
+  paymentNotes: {
+    "paid after the hold":
+      "Betalningen kom för sent. Kontrollera om pengarna behöver betalas tillbaka.",
+    "amount differs":
+      "Beloppet eller valutan stämde inte. Kontrollera om pengarna behöver betalas tillbaka.",
+    "the record no longer asks":
+      "Posten kräver inte längre betalning. Kontrollera om pengarna behöver betalas tillbaka.",
+    "the record is gone":
+      "Posten finns inte kvar. Kontrollera om pengarna behöver betalas tillbaka.",
+    "left unfinished":
+      "Betalningen slutfördes inte. Kontrollera med betaltjänsten innan du försöker igen.",
+    "not paid in time": "Tiden gick ut. Starta en ny betalning om det fortfarande behövs.",
+    cancelled: "Betalningen avbröts. Starta en ny betalning vid behov.",
+    declined: "Betalningen nekades. Be betalaren kontakta sin bank.",
+    disputed: "Betalaren har bestridit betalningen. Följ upp ärendet hos betaltjänsten.",
+    "the provider could not be reached": "Det gick inte att nå betaltjänsten. Försök igen senare.",
+    "the fake provider refuses refunds":
+      "Testtjänsten nekade återbetalningen. Kontrollera testinställningarna.",
+    "the payment has no charge to refund":
+      "Det finns ingen debitering att återbetala. Kontrollera betalningen hos betaltjänsten.",
+    "an amount of … cannot be paid in …": (amount: string, currency: string) =>
+      `Kontrollera beloppet. Betaltjänsten kan inte ta emot ${amount} ${currency}.`,
+    "the provider answered …": (code: string) =>
+      `Betaltjänsten svarade med ${code}. Kontrollera betalningen hos betaltjänsten.`,
+  },
+  deliveryReasons: {
+    "it is not an address": "Ange en giltig adress.",
+    "it is not http or https": "Använd en HTTP- eller HTTPS-adress.",
+    "it is not https": "Använd en HTTPS-adress.",
+    "it is the app itself": "Välj en adress utanför den här appen.",
+    "it does not resolve": "Kontrollera stavningen av värdnamnet. Adressen kunde inte hittas.",
+    "it is a private or local network":
+      "Använd en offentlig adress i stället för en privat eller lokal adress.",
+    "the target takes only calls of the outgoing section":
+      "Kontrollera mottagaren. Den tar bara emot anrop från appens regler för utgående anrop.",
+    "the call cannot be read": "Anropet kunde inte läsas. Kontrollera regeln för utgående anrop.",
+    "the entry is not one of those the target may be sent, as it is now or was then":
+      "Mottagaren tar inte emot den här händelsen. Kontrollera vilka händelser som är tillåtna.",
+    "the time from which the target may be sent cannot be read":
+      "Kontrollera mottagarens starttid. Den kunde inte läsas.",
+    "it happened before the time from which the target may be sent":
+      "Händelsen inträffade för tidigt. Kontrollera mottagarens starttid.",
+    "The app's calls for today are used up; tried again in ten minutes.":
+      "Appen har nått dagens gräns för anrop. Den försöker igen om tio minuter.",
+    "The app had started again; tried again in a minute.":
+      "Appen startade om. Den försöker igen om en minut.",
+    "no answer within 10 seconds":
+      "Inget svar inom tio sekunder. Kontrollera att tjänsten är tillgänglig.",
+    "The result was not recorded: …": (reason: string) =>
+      `Kontrollera leveransen innan du försöker igen. Resultatet kunde inte sparas. ${reason}`,
+    "Not sent: ….": (reason: string) => `Skickades inte. ${reason}`,
+    "The hosted service does not let the app call …: connect its address on the project's Connections page.":
+      (target: string) => `Anslut adressen för ${target} på projektets sida för anslutningar.`,
+    "a browser's push address was refused: …": (reason: string) =>
+      `Webbläsarens aviseringsadress nekades. ${reason}`,
+    "the push service answered …": (code: string) =>
+      `Aviseringstjänsten svarade med ${code}. Kontrollera tjänsten.`,
+    "the egress proxy refused it (…)": (code: string) =>
+      `Nätverket stoppade leveransen (${code}). Kontrollera vilka mottagare som är tillåtna.`,
+    "The address of … is refused: ….": (target: string, reason: string) =>
+      `Adressen för ${target} nekades. ${reason}`,
+    "… answered ….": (target: string, code: string) => `Kontrollera ${target}. Svaret var ${code}.`,
+    "… is on a private or local network (…)": (host: string, address: string) =>
+      `Använd en offentlig adress. ${host} finns i ett privat nätverk (${address}).`,
+    "Proxy response (…)": (code: string) =>
+      `Nätverket svarade med ${code}. Kontrollera anslutningen.`,
+  },
   detailSaid: {
     because: { "the list of administrators": "listan över administratörer" },
     error: {
       "left running by a process that stopped": "avbröts när appen stannade",
+      "started, but the app stopped: it may not have finished":
+        "startade, men appen stannade: den blev kanske inte klar",
     },
     to: { "an address": "en adress" },
     until: { none: "inget slutdatum" },
@@ -300,10 +371,12 @@ export const w = {
     "Det här är en demo: logga in som vem som helst och prova. Allt återställs varje timme.",
   getStarted: "Kom igång",
   readyToStart: "Redo att komma igång?",
-  cannotBeDoneNow: "Det går inte att göra nu.",
+  cannotBeDoneNow:
+    "Det går inte att göra nu: posten kan ha ändrats. Ladda om sidan för att se den som den är.",
   cannotBeReached: (who: string) => `Det går inte att nå ${who === "owner" ? "ägaren" : who}.`,
   recordGone: (label: string) => `Posten (${label.toLowerCase()}) finns inte längre.`,
-  couldNotSendCode: "Kunde inte skicka någon kod.",
+  couldNotSendCode:
+    "Kunde inte skicka någon kod. Kontrollera adressen och försök igen om en stund.",
   couldNotSignIn: "Kunde inte logga in. Försök igen.",
   cover: "Omslag",
   decline: "Avböj",
@@ -336,7 +409,7 @@ export const w = {
     `Exporterade ${numberText(shown)} av ${numberText(total)} poster som passar`,
   fieldsMarked: "Fält märkta med",
   fileKinds: "Välj en PDF, ett dokument, ett kalkylark, en text eller en bild.",
-  fileNotAdded: "Filen kunde inte läggas till.",
+  fileNotAdded: "Filen kunde inte läggas till. Försök igen, eller välj en annan fil.",
   fileNotUploaded: "Filen laddades inte upp här, eller för länge sedan: välj den igen.",
   storageFull: "Det finns inget utrymme kvar för filer i appen. Fråga dess ägare.",
   fileTooLarge: "Filen är för stor (högst 10 MB).",
@@ -418,7 +491,15 @@ export const w = {
     twice: (name: string, records: string) =>
       `${name} kan inte ta över ${records}: ett värde som måste vara unikt skulle finnas två gånger. Välj någon annan, eller ändra det först.`,
   },
-  confirmAddressFirst: "Bekräfta din adress först: logga in med en kod som skickas till den.",
+  confirmAddressFirst:
+    "Bekräfta din adress först. Logga in med en kod som skickas till adressen eller med en tjänst som har bekräftat den.",
+  nameOwner: (label: string) => `Fyll i ”${label}” för att ange vem som äger posten.`,
+  ownerForKey: (label: string) =>
+    `En API-nyckel kan inte äga en post. Fyll i ”${label}” för att ange ägaren.`,
+  ownerForTimer: (label: string) =>
+    `En timer kan inte äga en post. Fyll i ”${label}” för att ange ägaren.`,
+  relatedLimit: (limit: number) => `Välj högst ${limit} relaterade poster.`,
+  twoLetters: "Ange minst två bokstäver i namnet.",
   endDatePast: "Slutdatumet har redan passerat.",
   invitationLinkCopied: "Inbjudningslänken är kopierad.",
   invitations: "inbjudningar",
@@ -441,7 +522,6 @@ export const w = {
     "Ditt meddelande ligger i förhandsvisningens utkorg, inte skickat: förhandsvisningen skickar ingen e-post.",
   messageNotSent: "Meddelandet kunde inte skickas, försök igen senare.",
   messageSent: "Ditt meddelande är skickat.",
-  modelNotReached: "Modellen gick inte att nå.",
   month: "Månad",
   language: "Språk",
   mine: "Mina",
@@ -511,7 +591,10 @@ export const w = {
   no: "Nej",
   noActivityInPeriod: "Ingen aktivitet under perioden.",
   showValues: "Visa siffrorna",
+  chartEarlier: "Rulla åt vänster för att se tidigare perioder.",
+  chartMore: "Rulla för att se fler värden.",
   noShares: "Siffrorna är inte delar av en helhet, så de ritas inte.",
+  tooManySlices: "Det finns för många kategorier för att visa dem som sektorer.",
   nobodyLeaveEmpty: "Ingen (lämna tomt)",
   noStart: "Ingen start",
   noEnd: "Inget slut",
@@ -523,6 +606,8 @@ export const w = {
     `${label} har inget värde att skicka, så inget ändrades och inget skickades.`,
   nobodyYet: "Ingen ännu. Bjud in den första personen ovan.",
   notAllowed: "Du får inte göra det här.",
+  needsPerson:
+    "En person måste göra det här, eftersom det anger vem som gjorde det. En nyckel kan inte.",
   notAllowedTitle: "Inte för din roll",
   notDone: "Inte gjort.",
   notFound: "Hittades inte",
@@ -549,7 +634,7 @@ export const w = {
   pictureOf: (n: number, of: number) => `Bild ${n} av ${of}`,
   pictureNotAdded: "Bilden kunde inte läggas till.",
   pictureNotRead: "Bilden kunde inte läsas.",
-  pictureRefused: "Bilden avvisades.",
+  pictureRefused: "Bilden kunde inte läggas till. Försök igen, eller välj en annan bild.",
   pictureTooLarge: "Bilden är för stor (högst 1 MB).",
   pictureTooWide: (side: number) => `Bilden är för stor (högst ${side} pixlar på längsta sidan).`,
   preview: "Förhandsgranska",
@@ -761,8 +846,8 @@ export const w = {
   noticeSound: "Ett ljud vid varje notis",
   smsNotWhole: "Numret är inte i internationell form: + och landskoden, sedan numret.",
   smsNoProvider: (name: string) =>
-    `SMS_PROVIDER anger ${name}, som appen inte kan skicka via (46elks).`,
-  smsNoSettings: "SMS_KEY, SMS_SECRET och SMS_FROM behövs bredvid SMS_PROVIDER.",
+    `Be den som driver appen att välja en sms-tjänst som stöds. Appen kan inte använda ${name}.`,
+  smsNoSettings: "Be den som driver appen att slutföra inställningarna för sms.",
   smsRefused: (status: number) => `Sms-leverantören svarade ${status}.`,
   smsTurnedOff: "Avslaget innan det skickades.",
   smsOverLimit: "Över dagens gräns för sms: Skicka igen fungerar i morgon.",
@@ -837,6 +922,14 @@ export const w = {
     `"${written}" har ${other === "month-day" ? "månaden" : "dagen"} först, och den här appen läser ${other === "month-day" ? "dagen" : "månaden"} först. Inget datum i kolumnen läses: skriv alla som ${date}, eller sätt kolumnen till Hoppa över.`,
   importNotNumber: "Inte ett tal.",
   importRowFailed: "Raden kunde inte läggas till.",
+  importStopped: (row: number, of: number, n: number) =>
+    `En import av den här filen stannade efter ${row} av dess ${of} rader, med ${n === 1 ? "1 post" : `${n} poster`} tillagda. Ångra den innan du importerar filen igen, annars läggs de till två gånger.`,
+  importStillGoing: (row: number, of: number) =>
+    `Den här filen importeras just nu: ${row} av dess ${of} rader hittills. Välj den igen om en stund för att se hur det gick.`,
+  importGoing: "Importen pågår fortfarande. Försök igen när den är klar.",
+  importUnfollowed: (rows: string) =>
+    `Tillagda, men det appen gör efter en ny post misslyckades för de här raderna i filen: ${rows}. Importera dem inte igen.`,
+  importItemUnfollowed: "Den lades till, men det appen gör efter en ny post misslyckades.",
   importUndoGone: "Det finns ingen sådan import.",
   importListTooLong: (max: number) => `Högst ${max} poster i en lista.`,
   importUndoneAlready: "Den här importen är redan tagen tillbaka.",
@@ -885,7 +978,7 @@ export const w = {
   invitationSentTo: (address: string) => `Inbjudan är skickad till ${address}.`,
   invitedAs: (app: string, role: string) => `Du är inbjuden till ${app} som ${role}. Logga in med`,
   invitedUntil: (date: string) => `Inbjuden, gäller till ${date}`,
-  modelAnswered: (status: number) => `Modellen svarade ${status}.`,
+  assistantNotNow: "Assistenten kan inte svara just nu. Försök igen om en stund.",
   modelTimedOut: (seconds: number) => `Modellen svarade inte inom ${seconds} sekunder.`,
   movePictureEarlier: (n: number) => `Flytta bild ${n} tidigare`,
   movePictureLater: (n: number) => `Flytta bild ${n} senare`,
@@ -906,6 +999,8 @@ export const w = {
   requiredNow: (label: string) => `${label} måste fyllas i nu.`,
   notYoursToFill: (label: string) =>
     `${label} måste fyllas i, och din roll får inte välja det. Be någon som får.`,
+  notYoursToChoose: (label: string) =>
+    `Din roll får inte välja ${label}. Låt det vara som det är, eller be någon som får.`,
   timeSkipped: (taken: string) =>
     `Klockan ställs fram då, så den tiden finns inte: ${taken} sparas.`,
   requiredValue: (label: string) => `${label} måste fyllas i.`,
@@ -1211,6 +1306,7 @@ export const w = {
     question: (label: string, title?: string) => (title ? `${label} ”${title}”?` : `${label}?`),
     noRecipient:
       "Meddelandet skulle inte nå någon: posten har ingen adress att skicka till. Lägg till en först.",
+    toldNobody: "Ingen får veta det: posten anger ingen att skicka meddelandet till.",
     close: "Stäng",
   },
   document: {
@@ -1357,7 +1453,7 @@ export const w = {
     payments: (on: string) =>
       `Betalningar för ${on}: görs på betaltjänstens sida (den ägaren väljer, PAYMENTS_SECRET_KEY) och registreras på dess signerade besked. Appen sparar beloppet, läget och betaltjänstens referens, aldrig kort- eller bankuppgifter.`,
     sentNone: "Bara texten skickas.",
-    sentAll: "Fälten som postens sida visar skickas.",
+    sentAction: "Det som åtgärden fick och det den gav tillbaka skickas.",
     sentFields: (fields: string) => `Fält som skickas: ${fields}.`,
     apiTalks: "API:et, för program med en nyckel.",
     analytics: (provider: string, cookies: boolean) =>

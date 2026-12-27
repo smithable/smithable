@@ -31,9 +31,11 @@ import { uncommittedRefusal } from "./git.js";
 import {
   COMMANDS,
   commandHelp,
+  folderTwice,
   help,
   OPTIONS,
   operationHelp,
+  optionNotTaken,
   seeHelp,
   strayThemeWord,
   unknownCommand,
@@ -89,15 +91,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
   // Or they come on standard input, never in the environment (a hosted workspace's start).
   // Not while a shell completes a line that holds the option: nothing comes, and it would wait.
   const fromStdin = argv[0] === "__complete" ? -1 : argv.indexOf("--secrets-stdin");
-  if (fromStdin >= 0) {
-    argv = argv.filter((_, i) => i !== fromStdin);
-    try {
-      holdSecretsFromJson(readFileSync(0, "utf8"));
-    } catch (error) {
-      io.err(`${(error as Error).message}\n`);
-      return 2;
-    }
-  }
+  if (fromStdin >= 0) argv = argv.filter((_, i) => i !== fromStdin);
   // Children may run under a configured uid (secrets.ts childOptions). A process given one must
   // hold exactly what starts and stops them as that user and pass nothing on, or it does not run:
   // a capability left inheritable or ambient would outlive a child's exec.
@@ -184,6 +178,23 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
     io.out(about);
     return 0;
   }
+  // Before anything is read or written: an option the command would drop stops it.
+  const stray =
+    optionNotTaken(command, args, {
+      ...values,
+      ...(fromStdin >= 0 ? { "secrets-stdin": true } : {}),
+    }) ?? folderTwice(command, args, values.dir);
+  if (stray) {
+    io.err(stray);
+    return 2;
+  }
+  if (fromStdin >= 0)
+    try {
+      holdSecretsFromJson(readFileSync(0, "utf8"));
+    } catch (error) {
+      io.err(`${(error as Error).message}\n`);
+      return 2;
+    }
   // Before anything is read or written: a folder that is no project is left as it is.
   const missing = noProject(command, args, values);
   if (missing) {
@@ -414,7 +425,7 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
     );
     return 2;
   }
-  const dir = args[0] ?? ".";
+  const dir = values.dir ?? args[0] ?? ".";
   switch (command) {
     case "validate":
       return validate(
@@ -474,16 +485,6 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
         ? approveAssetReviewCommand(dir, values.approve, io)
         : readWebsiteAssetReviewCommand(dir, io);
     case "content": {
-      const known = new Set(COMMANDS.find((entry) => entry.name === "content")?.options);
-      const unused = Object.keys(values).find(
-        (option) => !known.has(option) && !known.has(`no-${option}`),
-      );
-      if (unused) {
-        io.err(
-          `Unknown option for content: --${unused}. Run "smithable content --help" for its options.\n`,
-        );
-        return 2;
-      }
       if (values.restyle) return restyleDraft(args[0] ?? ".", values.restyle, io);
       const { create } = await import("./new.js");
       if (values.from) {
@@ -522,16 +523,6 @@ export async function run(argv: string[], io: Io = processIo): Promise<number> {
       return code === 0 && values.style ? restyleDraft(args[1], values.style, io) : code;
     }
     case "new": {
-      const known = new Set(COMMANDS.find((entry) => entry.name === "new")?.options);
-      const unused = Object.keys(values).find(
-        (option) => !known.has(option) && !known.has(`no-${option}`),
-      );
-      if (unused) {
-        io.err(
-          `Unknown option for new: --${unused}. Run "smithable new --help" for its options.\n`,
-        );
-        return 2;
-      }
       if (values.content === "full" && hostedLevel()) {
         io.err(
           "Full website content on the hosted service needs the owner's recorded instruction. Use the service form when available.\n",
@@ -828,11 +819,12 @@ function importWords(argv: string[]): { model?: string; file?: string; rest: str
   return { model, file, rest: [...more, ...options] };
 }
 
-/** Words without the options every command has (--yes, --setup, --dir, --help). */
+/** Words without the options every command has (--yes, --setup, --dir, --help); after "--" all are words. */
 function withoutCommon(argv: string[]): string[] {
   const words: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const word = argv[i] as string;
+    if (word === "--") return [...words, ...argv.slice(i)];
     if (word === "--dir" || word === "--verify") i++;
     else if (!/^(--yes|--setup|--json|--help|-h|--dir=.*|--verify=.*)$/.test(word))
       words.push(word);

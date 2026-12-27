@@ -2,6 +2,7 @@
 // own summary that share the most words with a request, ranked by BM25 with no model. Studio
 // searches the docs in the person's browser (a hosted workspace has no internet), the host
 // searches the app; the bench uses both, so the numbers measured are what Smith gets.
+import { LANGUAGE_DATA } from "@smithable/core";
 import { standsFor } from "./search-words.js";
 import type { SummarySection } from "./summary.js";
 
@@ -182,69 +183,8 @@ const sectionText = (s: SummarySection) =>
     ...(s.fields ?? []).map((f) => `- ${f.label}: ${f.text}`),
   ].join("\n");
 
-/**
- * The parts of the app's plain-language summary (in the app's own words and language) that share
- * the most words with a request, at most `count`; without any, the whole summary, cut.
- */
-/**
- * The words of a question about who may do what (T844 C), by language: the asking words, the
- * verbs of the grants (read, create, write, delete, run, see) and the persons who ask for
- * themselves, whose "can I" is a request, not a question about rights. Data, not rules.
- */
-const RIGHTS = {
-  en: {
-    who: [
-      "who",
-      "whom",
-      "which role",
-      "which roles",
-      "which people",
-      "which users",
-      "anyone",
-      "everyone",
-    ],
-    ask: ["can", "may", "let", "allowed to"],
-    verbs: [
-      "see",
-      "read",
-      "view",
-      "open",
-      "create",
-      "add",
-      "write",
-      "edit",
-      "change",
-      "delete",
-      "remove",
-      "run",
-      "use",
-      "close",
-    ],
-    self: ["you", "i", "we"],
-  },
-  sv: {
-    who: ["vem", "vilka", "vem som helst", "alla"],
-    ask: ["kan", "får", "låt"],
-    verbs: [
-      "se",
-      "läsa",
-      "öppna",
-      "skapa",
-      "lägga till",
-      "skriva",
-      "ändra",
-      "redigera",
-      "ta bort",
-      "radera",
-      "köra",
-      "använda",
-      "stänga",
-    ],
-    self: ["du", "ni", "jag", "vi"],
-  },
-};
 const alt = (words: readonly string[]) => words.map((w) => w.replace(/ /g, "\\s+")).join("|");
-const RIGHTS_SHAPES = Object.values(RIGHTS).flatMap((l) => [
+const RIGHTS_SHAPES = Object.values(LANGUAGE_DATA).flatMap(({ rights: l }) => [
   // "who can close cases", "vem får se …"
   new RegExp(
     `(^|[^\\p{L}])(${alt(l.who)})([^\\p{L}].*)?[^\\p{L}](${alt(l.ask)})([^\\p{L}]|$)`,
@@ -265,6 +205,10 @@ export function asksRights(request: string): boolean {
   );
 }
 
+/**
+ * The parts of the app's plain-language summary (in the app's own words and language) that share
+ * the most words with a request, at most `count`; without any, the whole summary, cut.
+ */
 export function appParts(sections: SummarySection[], request: string, count = 4): string {
   const query = searchWords(request);
   const scores = bm25(

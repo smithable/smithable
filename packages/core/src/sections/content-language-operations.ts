@@ -96,11 +96,16 @@ export const addLanguage: Operation<{ language: string }> = {
   destructive: () => false,
   apply({ content, translations }, { language }, ir) {
     const main = (content.get(["language"]) as string | undefined) ?? LANGUAGES[0];
-    if (language === main) throw new OperationError(`${language} is the app's own language.`);
+    if (language === main)
+      throw new OperationError(`${language} is the app's own language.`, {
+        plain: "That is the app's own language already. Choose another one.",
+      });
     const now = (content.get(["languages"]) as string[] | undefined) ?? [];
     // Listed already: its file is written again only when it is missing.
     if (now.includes(language) && translations.get(language))
-      throw new OperationError(`The app is in ${language} already.`);
+      throw new OperationError(`The app is in ${language} already.`, {
+        plain: "The app is offered in that language already. Choose another one.",
+      });
     if (now.includes(language)) {
       translations.add(language, emptyTranslation(content.text, language, ir));
       return [];
@@ -129,7 +134,10 @@ export const removeLanguage: Operation<{ language: string }> = {
   destructive: () => true,
   apply({ content, translations }, { language }) {
     const now = (content.get(["languages"]) as string[] | undefined) ?? [];
-    if (!now.includes(language)) throw new OperationError(`The app is not offered in ${language}.`);
+    if (!now.includes(language))
+      throw new OperationError(`The app is not offered in ${language}.`, {
+        plain: "The app is not offered in that language. It may have been taken away already.",
+      });
     const rest = now.filter((l) => l !== language);
     if (rest.length) content.set(["languages"], rest);
     else content.remove(["languages"]);

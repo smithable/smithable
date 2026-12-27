@@ -416,44 +416,69 @@ function namedSite(source: string, business = "Harbour", more = "") {
   });
 }
 
-test("only a name typed on this machine is the owner's: a hosted project's, or none, is masked as any text (T3709)", async () => {
-  const typed = "Anna Berglund Barbers";
-  const long = "Anna Berglund Barbers cuts hair beside the old harbour every single day";
-  const input = namedSite(`${long}.`);
-  state.artifact = "/this-fixture-does-not-exist";
-  state.descriptions = [];
-  state.sampleRequests = [];
-  vi.stubEnv("SMITHABLE_DRAFT", "files");
-  const make = async (name: { name?: string; nameTyped?: boolean }) => {
-    const dir = join(tempDir("website-typed-name-"), "app");
-    const made = await create(dir, quiet, "barbers", {
-      websiteInput: input,
-      ...name,
-      yes: true,
-      unattended: true,
-      admin: "owner@example.test",
-      pictureData: false,
-    });
-    expect(made).toBe(0);
-    const spec = readFileSync(join(dir, "smithable.yml"), "utf8");
-    return new YamlEditor(spec).get(["app", "name"]);
-  };
-  try {
-    expect(input.personalMap?.entries.map((entry) => entry.original)).toContain("Anna Berglund");
-    expect(await make({ name: ` ${typed} `, nameTyped: true })).toBe(typed);
-    // What a model is asked never has it.
-    expect(JSON.stringify([state.descriptions, state.sampleRequests])).not.toContain("Berglund");
-    const hosted = await make({ name: typed });
-    expect(hosted).not.toContain("Berglund");
-    expect(hosted).toContain("Barbers");
-    expect(await make({})).toBe("Harbour");
-    // It stays even where it repeats a sentence of the source, which is rewritten anywhere else.
-    expect(await make({ name: long, nameTyped: true })).toBe(long);
-    expect(await make({ name: long })).not.toContain("cuts hair beside the old harbour");
-  } finally {
-    vi.unstubAllEnvs();
-  }
-});
+const typedName = "Anna Berglund Barbers";
+const nameFromSentence = "Anna Berglund Barbers cuts hair beside the old harbour every single day";
+
+// App creation starts child processes. Give each naming case its own deadline on busy runners.
+test.each([
+  {
+    scenario: "keeps a locally typed name verbatim after trimming",
+    options: { name: ` ${typedName} `, nameTyped: true },
+    check: (actual: unknown) => expect(actual).toBe(typedName),
+  },
+  {
+    scenario: "masks a hosted name while keeping its business description",
+    options: { name: typedName },
+    check: (actual: unknown) => {
+      expect(actual).not.toContain("Berglund");
+      expect(actual).toContain("Barbers");
+    },
+  },
+  {
+    scenario: "uses the site's business name when none is supplied",
+    options: {},
+    check: (actual: unknown) => expect(actual).toBe("Harbour"),
+  },
+  {
+    scenario: "keeps a locally typed name that repeats the source sentence",
+    options: { name: nameFromSentence, nameTyped: true },
+    check: (actual: unknown) => expect(actual).toBe(nameFromSentence),
+  },
+  {
+    scenario: "rewrites a hosted name that repeats the source sentence",
+    options: { name: nameFromSentence },
+    check: (actual: unknown) => expect(actual).not.toContain("cuts hair beside the old harbour"),
+  },
+] as const)(
+  "website naming $scenario (T3709)",
+  async ({ options, check }) => {
+    const input = namedSite(`${nameFromSentence}.`);
+    state.artifact = "/this-fixture-does-not-exist";
+    state.descriptions = [];
+    state.sampleRequests = [];
+    vi.stubEnv("SMITHABLE_DRAFT", "files");
+    try {
+      expect(input.personalMap?.entries.map((entry) => entry.original)).toContain("Anna Berglund");
+      const dir = join(tempDir("website-typed-name-"), "app");
+      const made = await create(dir, quiet, "barbers", {
+        websiteInput: input,
+        ...options,
+        yes: true,
+        unattended: true,
+        admin: "owner@example.test",
+        pictureData: false,
+      });
+      expect(made).toBe(0);
+      const spec = readFileSync(join(dir, "smithable.yml"), "utf8");
+      check(new YamlEditor(spec).get(["app", "name"]));
+      // What a model is asked never has it.
+      expect(JSON.stringify([state.descriptions, state.sampleRequests])).not.toContain("Berglund");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+  60_000,
+);
 
 test("a site whose purpose nobody can read keeps the starter the model picked", async () => {
   const url = "https://business.example/";

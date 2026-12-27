@@ -4,6 +4,7 @@ import {
   type AuthIR,
   type ContentIR,
   camel,
+  type FieldContent,
   type FieldIR,
   humanize,
   kebab,
@@ -15,6 +16,7 @@ import {
   pascal,
   plural,
   type SamplesIR,
+  type SectionContent,
   type SpecIR,
   type SpecPlugin,
   type StandardActionIR,
@@ -29,18 +31,22 @@ import { momentText } from "./moments.js";
 import { addressOwned, addressOwnedForm, closedToVisitors, ownerKey } from "./owners.js";
 
 export {
+  activityRule,
   addressFrom,
   addressOwned,
   addressOwnedForm,
   closedToVisitors,
   creatorOwned,
   guard,
+  makesNone,
   mineCondition,
   ownCondition,
   ownerArg,
   ownerExpr,
   ownerInsert,
   ownerKey,
+  ownerNamed,
+  ownerNamedBySome,
   ownerOf,
   withOwner,
 } from "./owners.js";
@@ -155,7 +161,8 @@ export function texts(content: ContentIR) {
       const own = content.models[model.name];
       return own?.pluralLabel ?? (own?.label ? plural(own.label) : humanize(plural(model.name)));
     },
-    field: (model: ModelIR, field: FieldIR) => content.models[model.name]?.fields[field.name] ?? {},
+    field: (model: ModelIR, field: FieldIR): FieldContent =>
+      content.models[model.name]?.fields[field.name] ?? {},
     /** The reservation block's words for a model with a capacity, as props: only those given. */
     reserve: (model: ModelIR) =>
       Object.entries(content.models[model.name]?.reserve ?? {})
@@ -196,7 +203,8 @@ export function texts(content: ContentIR) {
         ? `\n${" ".repeat(indent)}subtitle={pageUi[${JSON.stringify(id)}].subtitle}`
         : "",
     /** A landing section's or dashboard tile's texts. */
-    section: (page: string, name: string) => content.pages[page]?.sections?.[name] ?? {},
+    section: (page: string, name: string): SectionContent =>
+      content.pages[page]?.sections?.[name] ?? {},
     /** A form section's heading, from smithable.content.yml (pages.<page>.form.sections.<name>). */
     formSection: (page: string, name: string) => content.pages[page]?.formSections?.[name] ?? {},
     /** A crud page's document's words (record-documents.md §4.1): only those given. */
@@ -204,10 +212,12 @@ export function texts(content: ContentIR) {
     /** A privacy page's facts only the maker knows (legal-page.md §6.2). */
     privacy: (page: string) => content.pages[page]?.privacy ?? {},
     /** A calculator field's label and help: the page's, or a landing section's. */
-    calculatorField: (page: string, field: string, section?: string) =>
+    calculatorField: (page: string, field: string, section?: string): FieldContent =>
       (section
         ? content.pages[page]?.sections?.[section]?.fields?.[field]
         : content.pages[page]?.fields?.[field]) ?? {},
+    /** A menu's label as its author wrote it; menuLabel makes one of its name without. */
+    ownMenuLabel: (name: string) => content.menus[name]?.label,
     menuLabel: (name: string) =>
       content.menus[name]?.label ?? (name === "main" ? undefined : humanize(name)),
   };
@@ -419,6 +429,19 @@ export function modelNamed(ir: SpecIR, name: string): ModelIR {
   if (!model) throw new Error(`Unknown model ${name}`);
   return model;
 }
+
+/**
+ * Conditions, as code, for the records of a model that are there: not in the trash (trash.md), and
+ * not waiting for their payment (payments.md §3.2). What each reader may read comes on top.
+ */
+export const there = (model: ModelIR, table: string): string[] => [
+  ...(model.trash ? [`isNull(${table}.deletedAt)`] : []),
+  ...(model.heldByPayment ? [`isNull(${table}.payHeldAt)`] : []),
+];
+
+/** Several conditions as one, as code. */
+export const allOf = (conditions: string[]): string =>
+  conditions.length > 1 ? `and(${conditions.join(", ")})` : (conditions[0] ?? "undefined");
 
 /** Fields stored on the model itself: not lists of related records, not computed fields. */
 export function storedFields(model: ModelIR): FieldIR[] {

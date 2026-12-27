@@ -1130,8 +1130,9 @@ const WASH_ROOM = {
   image:
     "[[data-height=auto]_&]:max-lg:bottom-auto [[data-height=auto]_&]:max-lg:h-64 [[data-height=auto]_&]:sm:max-lg:h-84",
 };
-/** Up to lg a picture under paper fades out at its foot; from there on its wash does it (styles.css). */
-const PAPER_FOOT = "max-lg:[mask-image:linear-gradient(to_top,transparent,black_6rem)]";
+/** Below lg the picture and film under paper fade at their foot, leaving the film controls clear. */
+const PAPER_FOOT =
+  "max-lg:[&>:is(img,video)]:[mask-image:linear-gradient(to_top,transparent,black_6rem)]";
 const WASH_TEXT = {
   dark: "text-white [&_p]:text-white/90",
   // The page's own text, buttons and links; the quiet lines take its full color.
@@ -1672,7 +1673,7 @@ function HeroView({
           data-layout="cover"
           data-clear={clear}
           data-shortcuts={shortcutList ? "" : undefined}
-          className="relative isolate overflow-hidden"
+          className={cn("relative isolate overflow-hidden", wash === "paper" && PAPER_FOOT)}
         >
           {/* Marked below: over its wash (HeroMark). */}
           <img
@@ -1686,7 +1687,6 @@ function HeroView({
             className={cn(
               "absolute inset-0 -z-10 size-full object-cover",
               roomy && WASH_ROOM.image,
-              wash === "paper" && PAPER_FOOT,
               ...crop,
             )}
           />
@@ -1847,7 +1847,10 @@ function HeroView({
         data-layout="photo"
         data-clear={clear}
         data-shortcuts={shortcutList ? "" : undefined}
-        className="relative isolate flex min-h-[26rem] items-end overflow-hidden sm:min-h-[38rem] lg:min-h-[80vh] lg:items-center"
+        className={cn(
+          "relative isolate flex min-h-[26rem] items-end overflow-hidden sm:min-h-[38rem] lg:min-h-[80vh] lg:items-center",
+          wash === "paper" && PAPER_FOOT,
+        )}
       >
         {/* Marked below: over its wash (HeroMark). */}
         <img
@@ -1861,7 +1864,6 @@ function HeroView({
           className={cn(
             "absolute inset-0 -z-10 size-full object-cover",
             roomy && WASH_ROOM.image,
-            wash === "paper" && PAPER_FOOT,
             ...crop,
           )}
         />
@@ -2214,7 +2216,7 @@ function FeaturesView({
                 </AiMarked>
               )}
               {item.title && (
-                <h3 className="text-lg font-semibold" {...mark(texts, `items.${i}.title`)}>
+                <h3 className="text-lg" {...mark(texts, `items.${i}.title`)}>
                   {item.title}
                 </h3>
               )}
@@ -2240,17 +2242,20 @@ function RecordCardsView({
   id,
   title,
   text,
-  cards,
+  cards = [],
   layout = "cards",
   columns,
   icon,
   door,
   heading: headingAt,
+  children,
 }: Banded & {
   id: string;
   title?: string;
   text?: string;
-  cards: {
+  /** The records drawn another way (a table, a calendar), in the cards' place. */
+  children?: React.ReactNode;
+  cards?: {
     key: string | number;
     title: string;
     /** A second line under the title, e.g. what a person does here. */
@@ -2298,7 +2303,7 @@ function RecordCardsView({
     chips?: { name: string; label: string; options: { value: string; label: string }[] }[];
   };
 }) {
-  if (cards.length === 0 && !door) return null;
+  if (cards.length === 0 && !door && !children) return null;
   type CardItem = (typeof cards)[number];
   // Beside its heading a section has two thirds of the width: three side by side at most there.
   const beside = (own: 3 | 4) => headingAt === "aside" && (columns ?? own) > 3 && "lg:grid-cols-3";
@@ -2358,7 +2363,7 @@ function RecordCardsView({
       eyebrow={eyebrow}
       title={title}
       text={text}
-      layout={layout ?? "cards"}
+      layout={children ? undefined : (layout ?? "cards")}
       heading={headingAt}
     >
       {door && (
@@ -2400,7 +2405,9 @@ function RecordCardsView({
           ))}
         </div>
       )}
-      {layout === "week" ? (
+      {children ? (
+        children
+      ) : layout === "week" ? (
         // Each day with records under its heading, days side by side on a wide screen (up to seven).
         <div
           data-layout="week"
@@ -2446,7 +2453,7 @@ function RecordCardsView({
               )}
             >
               <div className="min-w-0">
-                <h3 className="text-lg font-semibold">{heading(card)}</h3>
+                <h3 className="text-lg">{heading(card)}</h3>
                 {lineOf(card)}
                 {card.text && (
                   <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{card.text}</p>
@@ -2480,7 +2487,7 @@ function RecordCardsView({
                 "aspect-[3/2] w-28 shrink-0 rounded-[var(--picture-radius,var(--radius-md))] border-(length:--picture-frame) object-cover sm:w-40",
               )}
               <div className="flex flex-1 flex-col gap-1">
-                <h3 className="text-lg font-semibold">{heading(card)}</h3>
+                <h3 className="text-lg">{heading(card)}</h3>
                 {lineOf(card)}
                 {details(card)}
               </div>
@@ -2517,7 +2524,7 @@ function RecordCardsView({
               >
                 {picture(card, "aspect-[3/2] w-full object-cover", Boolean(card.href))}
                 <div className="flex flex-1 flex-col gap-2 p-card">
-                  <h3 className="text-lg font-semibold">{heading(card)}</h3>
+                  <h3 className="text-lg">{heading(card)}</h3>
                   {lineOf(card)}
                   {details(card)}
                 </div>
@@ -2583,7 +2590,7 @@ function PricingView({
                 forward(plan.name) && "border-primary ring-2 ring-primary",
               )}
             >
-              <h3 className="text-lg font-semibold" {...mark(texts, `items.${i}.name`)}>
+              <h3 className="text-lg" {...mark(texts, `items.${i}.name`)}>
                 {plan.name}
               </h3>
               {plan.price && (
@@ -3115,7 +3122,7 @@ function GalleryView({
                     loading="lazy"
                     {...mediaSize(aspect)}
                     className={cn(
-                      "aspect-[3/2] w-full object-cover motion-safe:transition-transform motion-safe:hover:scale-105",
+                      "aspect-[3/2] w-full object-cover motion-safe:transition-transform motion-safe:duration-(--motion-slow) motion-safe:hover:scale-(--picture-grow)",
                       mediaClasses({ fit, aspect, focal }),
                     )}
                   />

@@ -153,6 +153,29 @@ test("a text is found by a part of it, whatever the case, and its signs are no w
   expect(found({ title: "\\" })).toEqual([]);
 });
 
+test("a text is found by small and by capital letters, also those beyond A to Z", () => {
+  database.exec(`
+    insert into jobs (id, title) values (11, 'Åsa Lind'), (12, 'Örjan Berg'), (13, 'Ämma Nyman');
+  `);
+  try {
+    // As written, in small, in capitals, and with the letter and its dots or ring sent apart.
+    for (const [written, id] of [
+      ["Åsa", 11],
+      ["Örjan", 12],
+      ["Ämma", 13],
+    ] as const)
+      for (const asked of [
+        written,
+        written.toLowerCase(),
+        written.toUpperCase(),
+        written.normalize("NFD"),
+      ])
+        expect(found({ title: asked }), asked).toEqual([id]);
+  } finally {
+    database.exec("delete from jobs where id > 10");
+  }
+});
+
 test("mine is the caller's own records, and only when it is asked for", () => {
   expect(found({ mine: true })).toEqual([1]);
   expect(found({ mine: "true" })).toEqual([1]);

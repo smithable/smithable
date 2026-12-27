@@ -5,6 +5,7 @@ import {
   type SpecIR,
   validateAuth,
   validateSpec,
+  validateUx,
 } from "@smithable/core";
 import { describe, expect, test } from "vitest";
 import { customPageFromEdit, customPageSource, generateApp } from "./generate.js";
@@ -38,7 +39,31 @@ const noSignIn = authOf(
 );
 const options = { smithableVersion: "0.0.0", auth: noSignIn };
 
-test("only generic generated route errors offer guidance alongside the server message", () => {
+test("phone card options only change the generated list presentation", () => {
+  const path = "../../../examples/crm/smithable.yml";
+  const crm = ir(path, examples[path] as string);
+  const auth = authOf(authFiles[path.replace("smithable.yml", "smithable.auth.yml")] as string);
+  const ux = validateUx(
+    {
+      path: "smithable.ux.yml",
+      text: `smithableUx: 0.1
+pages:
+  customers:
+    table:
+      phone: { fields: [phone, email], mark: none }
+`,
+    },
+    crm,
+  ).ux;
+  expect(ux?.pages.customers?.phone).toBeDefined();
+  const baseline = generateApp(crm, { ...options, auth });
+  const custom = generateApp(crm, { ...options, auth, ux });
+  const changed = custom.filter((file, i) => file.content !== baseline[i]?.content);
+  expect(changed.map((file) => file.path)).toEqual(["src/routes/customers/index.tsx"]);
+  expect(changed[0]?.content).toContain('phone={{ fields: ["phone", "email"], mark: "none" }}');
+});
+
+test("the error page gives guidance without exposing an unknown message", async () => {
   const root = generateApp(
     ir(
       "smithable.yml",
@@ -46,16 +71,28 @@ test("only generic generated route errors offer guidance alongside the server me
     ),
     options,
   ).find((file) => file.path === "src/routes/__root.tsx")?.content;
-  expect(root).toContain(
-    "<ErrorNotice title={w.errorTitle} message={error instanceof Error ? error.message : undefined} hint={w.routeErrorNextStep} />",
-  );
-  expect(root).toContain(
-    '<ErrorNotice kind="denied" title={w.notAllowedTitle} message={error instanceof Error ? error.message : undefined} />',
+  expect(root).toContain("errorComponent: ({ error }) => <ErrorNotice {...routeError(error)} />");
+  const access: string = "../templates/src/kit/access.ts";
+  const words: string = "../templates/src/kit/words.ts";
+  const { routeError, AccessDenied } = await import(access);
+  const { w } = await import(words);
+  const unknown = 'Unexpected {"field":"internalColumn"}';
+  expect(routeError(new Error(unknown))).toEqual({
+    title: w.errorTitle,
+    hint: w.routeErrorNextStep,
+  });
+  expect(routeError(new AccessDenied(true, unknown))).toEqual({
+    kind: "denied",
+    title: w.notAllowedTitle,
+    message: w.notAllowed,
+  });
+  expect(routeError(new AccessDenied(false)).message).toBe(w.signInFirst);
+  expect(routeError(new AccessDenied(true, w.confirmAddressFirst)).message).toBe(
+    w.confirmAddressFirst,
   );
   expect(root).toContain(
     '<ErrorNotice kind="not-found" title={w.notFound} message={w.notFoundNote} />',
   );
-  expect(root?.match(/hint=\{w\.routeErrorNextStep\}/g)).toHaveLength(1);
 });
 
 describe.each(Object.entries(examples))("%s", (path, text) => {
@@ -368,11 +405,11 @@ pages:
   ]);
   const server = files.find((f) => f.path === "src/generated/actions/resolve.server.ts")?.content;
   expect(server).toContain(
-    'if (!resolveFits(row, viewer)) throw new Error("This cannot be done now.");',
+    'if (!resolve_fits(row, viewer)) throw new Error("This cannot be done now.");',
   );
   expect(server).toContain('status: "resolved",');
   const record = files.find((f) => f.path === "src/routes/incidents/$id.tsx")?.content;
-  expect(record).toContain("resolveFits(row, viewer) && (");
+  expect(record).toContain("resolve_fits(row, viewer) && (");
   expect(files.some((f) => f.path === "src/kit/ActionButton.tsx")).toBe(true);
 });
 

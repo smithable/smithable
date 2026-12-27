@@ -11,7 +11,7 @@ import {
   reviewNextLabel,
   reviewSections,
 } from "./release-review";
-import { Button, Tabs } from "./ui";
+import { Button, Tabs, WindowCloseButton } from "./ui";
 
 /** One current read shared by the top-bar count and the open review. Older replies cannot win. */
 export function useReleaseReview(project: Project | undefined, enabled: boolean) {
@@ -397,14 +397,12 @@ export function ReleaseReview({
       onClose={onClose}
       className={reviewDialog}
     >
-      <div className="flex items-center justify-between gap-3">
+      <header className="sticky top-0 z-10 -mx-4 -mt-4 flex items-center justify-between gap-3 rounded-t-xl bg-panel px-4 pt-4">
         <h2 id="studio-review-title" className="text-lg font-semibold">
           Review
         </h2>
-        <Button variant="ghost" aria-label="Close Review" onClick={() => dialog.current?.close()}>
-          ×
-        </Button>
-      </div>
+        <WindowCloseButton label="Close Review" onClose={() => dialog.current?.close()} />
+      </header>
       <Tabs
         tabs={[
           ["items", openItems ? `Items · ${openItems}` : "Items"],
@@ -553,9 +551,15 @@ export function PublishConfirmation({
       onClose={onClose}
       className={`${reviewDialog} md:w-96`}
     >
-      <h2 id="studio-publish-title" className="mb-3 text-lg font-semibold">
-        Publish {project}?
-      </h2>
+      <header className="sticky top-0 z-10 -mx-4 -mt-4 mb-3 flex items-center justify-between gap-3 rounded-t-xl bg-panel px-4 pt-4">
+        <h2 id="studio-publish-title" className="text-lg font-semibold">
+          Publish {project}?
+        </h2>
+        <WindowCloseButton
+          label="Close publish confirmation"
+          onClose={() => dialog.current?.close()}
+        />
+      </header>
       <div data-studio-hint-anchor>
         <div className="rounded-md bg-subtle p-3 text-sm" tabIndex={-1} data-studio-hint-target>
           {open.length === 0 ? (

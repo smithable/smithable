@@ -33,7 +33,7 @@ export function actionRoute(page: PageIR, action: ActionIR, ir: SpecIR, t: Texts
   const route = join(page.route, `actions/${kebab(action.name)}`);
   return `${HEADER}import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { app } from "#/generated/app";
-import { ${action.name}, ${a.access}, ${a.ui} } from "${a.module}";
+import { ${a.call}, ${a.access}, ${a.ui} } from "${a.module}";
 import { ${a.input} } from "${a.module}.input";
 ${[...optionFns].map(([fn, module]) => `import { ${fn} } from "${module}";`).join("\n")}${optionFns.size ? "\n" : ""}import { guardPage } from "#/kit/page-guard";
 import { PageHeader } from "#/kit/AppShell";
@@ -55,7 +55,7 @@ ${options.length ? "  const { options } = Route.useLoaderData();\n" : ""}  const
         schema={${a.input}}
 ${options.length ? "        options={options}\n" : ""}        submitLabel=${attr(t.action(action))}
         onSubmit={async (values) => {
-          await ${action.name}({ data: values });
+          await ${a.call}({ data: values });
           await back();
         }}
         onCancel={back}

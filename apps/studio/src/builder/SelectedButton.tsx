@@ -173,16 +173,21 @@ export function SelectedButton({
       }}
     >
       {standalone ? (
-        <header className="flex items-center gap-1">
-          <h2 id={heading} className="min-w-0 flex-1 text-sm font-semibold">
-            {button.label}
-          </h2>
-          {!narrow && <OverlayPositionControl label="selection" movement={movement} />}
-          <WindowCloseButton
-            label="Close selection"
-            disabled={saving}
-            onClose={() => requestClose()}
-          />
+        <header className="sticky top-0 z-10 -mx-3 -mt-3 rounded-t-2xl bg-panel px-3 pt-2 lg:static lg:mx-0 lg:mt-0 lg:p-0">
+          {narrow && (
+            <div aria-hidden="true" className="mx-auto mb-1 h-1 w-9 rounded-full bg-line-strong" />
+          )}
+          <div className="flex items-center gap-1">
+            <h2 id={heading} className="min-w-0 flex-1 text-sm font-semibold">
+              {button.label}
+            </h2>
+            {!narrow && <OverlayPositionControl label="selection" movement={movement} />}
+            <WindowCloseButton
+              label="Close selection"
+              disabled={saving}
+              onClose={() => requestClose()}
+            />
+          </div>
         </header>
       ) : (
         <h2 id={heading} className="text-sm font-semibold">
@@ -268,14 +273,6 @@ export function SelectedButton({
       className="fixed inset-x-1.5 bottom-1.5 z-30 max-h-[65dvh] overflow-auto overscroll-contain rounded-2xl border border-line bg-panel shadow-xl lg:inset-x-auto lg:bottom-auto lg:w-80 lg:overflow-visible"
       style={movement.position ?? position}
     >
-      {narrow && (
-        <div
-          aria-hidden="true"
-          className="sticky top-0 z-10 flex justify-center bg-panel pt-3 pb-1"
-        >
-          <span className="h-1 w-9 rounded-full bg-line-strong" />
-        </div>
-      )}
       {form}
       {confirmation}
     </div>

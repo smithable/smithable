@@ -1,5 +1,5 @@
 import type { Check, PictureKind, ThemeIR, Verification } from "@smithable/core";
-import type { ConceptInfo } from "@smithable/index";
+import type { ConceptInfo, Idea, IdeaId } from "@smithable/index";
 import type { Start } from "@smithable/look-editor";
 import { showCosts } from "./receipt";
 
@@ -160,6 +160,14 @@ export interface ModelUsage {
     kind: "change" | "question" | "first build" | "assistant" | "other";
     cost: number;
   }[];
+}
+
+/** An idea for the app, or why there is none. */
+export interface IdeaAnswer {
+  idea?: Idea;
+  /** It was put away before. */
+  passed?: true;
+  none?: "guest" | "errors" | "no more" | "not now" | "has it";
 }
 
 export interface Project {
@@ -330,7 +338,7 @@ export type Proposal = {
       unsettled?: true;
       note?: string;
     }
-  | { kind: "failed"; message: string }
+  | { kind: "failed"; message: string; plain?: string }
   /** Free building paused on the hosted service (B's T745): why, until when, where to invite. */
   | {
       kind: "paused";
@@ -341,6 +349,8 @@ export type Proposal = {
 export interface Result {
   ok: boolean;
   output: string;
+  /** Why it was refused, in core's plain words when it has them. */
+  plain?: string;
   runtime?: { commit: string; revision: string };
   retry?: boolean;
   /** Structured validation refusals, including a plain sentence and editor target when known. */
@@ -351,6 +361,12 @@ export interface Result {
   summary?: string;
   /** An undo: how many who signed in to the preview since the change are signed out by it. */
   signInsGone?: number;
+  /** The undo finished. The app still needs attention before its preview runs. */
+  undoWarning?: string;
+  /** It has not begun: an interrupted change goes back first, and this is asked before. */
+  cutOff?: { digest: string; question: string };
+  /** A change cut off earlier went back first: said beside what this one did. */
+  recovered?: string;
   /** It failed partway and was put back as it was. */
   rolledBack?: boolean;
   confirmation?: { digest: string; impact: string };
@@ -429,7 +445,7 @@ export const waking = {
 };
 
 /** No answer, or one that is no answer of Studio's: the browser's and a proxy's own words are no help. */
-const LOST = "Studio could not be reached. Check your connection and try again.";
+export const LOST = "Studio could not be reached. Check your connection and try again.";
 /** Studio answered that it failed, and not why. */
 const NOT_SAID = "Studio could not answer this. Reload Studio and try again.";
 const LOST_CHANGE =
@@ -511,6 +527,38 @@ const change = <R>(result: Promise<R>): Promise<R> =>
       error.message = LOST_CHANGE;
     throw error;
   });
+
+let askCutOff: ((question: string) => Promise<boolean>) | undefined;
+/** Who puts the question about an interrupted change to the person (CutOffQuestion). */
+export const onCutOff = (ask: (question: string) => Promise<boolean>) => {
+  askCutOff = ask;
+  return () => {
+    if (askCutOff === ask) askCutOff = undefined;
+  };
+};
+
+/**
+ * Sends a change. Where an earlier one was interrupted and going back takes records with it, nothing
+ * has begun: the person is asked, and on a yes it goes back and the same change is sent again.
+ */
+async function sendChange<R extends Result = Result>(
+  path: "/api/op" | "/api/undo" | "/api/redo" | "/api/ask/apply",
+  body: object,
+): Promise<R> {
+  let result = await call<R>(path, body);
+  while (result.cutOff && askCutOff) {
+    if (!(await askCutOff(result.cutOff.question)))
+      return {
+        ...result,
+        output: "Nothing was changed. An earlier change was interrupted: your next one asks again.",
+      };
+    const back = await call<Result>("/api/recover", { digest: result.cutOff.digest });
+    if (back.cutOff) result = { ...result, cutOff: back.cutOff };
+    else if (!back.ok) return { ...result, cutOff: undefined, output: back.output };
+    else result = { recovered: back.recovered, ...(await call<R>(path, body)) };
+  }
+  return result;
+}
 
 /**
  * A change that went through will reload the preview, once the daemon says the app took it in
@@ -631,7 +679,7 @@ export const api = {
     envelope: OperationEnvelope = {},
   ) =>
     changing(
-      call<Result>("/api/op", {
+      sendChange("/api/op", {
         name,
         args,
         confirm,
@@ -649,7 +697,7 @@ export const api = {
     args: Record<string, unknown>,
     lookProject: string,
     envelope: { expectedRevision?: string; requestId?: string } = {},
-  ) => changing(call<Result>("/api/op", { name, args, confirm: true, lookProject, ...envelope })),
+  ) => changing(sendChange("/api/op", { name, args, confirm: true, lookProject, ...envelope })),
   /** The look editor's start for a preview path, with the project it is of. */
   look: (path: string) =>
     call<Start & { lookProject?: string }>(`/api/look?path=${encodeURIComponent(path)}`),
@@ -663,7 +711,7 @@ export const api = {
     ),
   applyInkWash: ({ id, project, revision }: InkWashOffer) =>
     changing(
-      call<Result>("/api/op", {
+      sendChange("/api/op", {
         name: "setPictureStyle",
         args: { style: "ink-wash", recolour: true },
         expectedRevision: revision,
@@ -678,7 +726,7 @@ export const api = {
     pictureOffer: string,
     { quiet = false } = {},
   ) => {
-    const result = call<Result>("/api/op", {
+    const result = sendChange("/api/op", {
       name: "setPictureStyle",
       args: { style },
       expectedRevision: revision,
@@ -691,7 +739,7 @@ export const api = {
   /** A theme, and with a suggested look its body face: one setTheme, one step to undo. */
   chooseTheme: (preset: string, revision: string, lookProject: string, font?: string) =>
     change(
-      call<Result>("/api/op", {
+      sendChange("/api/op", {
         name: "setTheme",
         args: { preset, ...(font ? { font } : {}) },
         expectedRevision: revision,
@@ -711,7 +759,7 @@ export const api = {
     confirm?: true,
   ) =>
     changing(
-      call<Result>("/api/op", {
+      sendChange("/api/op", {
         name,
         args,
         expectedRevision: revision,
@@ -730,7 +778,7 @@ export const api = {
     ),
   undoThemeChoice: (change: string, revision: string, lookProject: string, keepNewerLook?: true) =>
     changing(
-      call<Result>("/api/undo", {
+      sendChange("/api/undo", {
         expectedChange: change,
         expectedRevision: revision,
         lookProject,
@@ -772,7 +820,7 @@ export const api = {
   translate: (language: string) => changing(call<Result>("/api/translate", { language })),
   /** The newest change undone: `newest` is the one shown as that, and another is refused. */
   undo: (newest?: string, undoConfirmation?: string) =>
-    changing(call<Result>("/api/undo", { newest, undoConfirmation })),
+    changing(sendChange("/api/undo", { newest, undoConfirmation })),
   /** Opens a held fix's version on its own branch (A 245). */
   openFix: (id: string) =>
     call<{ ok: boolean; branch?: string; newer?: true; replaced?: true; message?: string }>(
@@ -781,12 +829,11 @@ export const api = {
     ),
   /** One change undone by its id (studio-v3.md §3): an earlier one as a new change, or refused. */
   undoChange: (change: string, confirm = false, undoConfirmation?: string) =>
-    changing(call<Result>("/api/undo", { change, confirm, undoConfirmation })),
+    changing(sendChange("/api/undo", { change, confirm, undoConfirmation })),
   /** Whether undoing it is safe, in the check's words; nothing is changed (ask-flows.md §8). */
-  undoCheck: (change: string) => call<Result>("/api/undo", { change, check: true }),
+  undoCheck: (change: string) => sendChange("/api/undo", { change, check: true }),
   /** The change undone last, made again; one that takes values away asks, and its digest is the yes. */
-  redo: (confirmationDigest?: string) =>
-    changing(call<Result>("/api/redo", { confirmationDigest })),
+  redo: (confirmationDigest?: string) => changing(sendChange("/api/redo", { confirmationDigest })),
   /** Names a change as a milestone, renames it, or (an empty name) unnames it (A 232). */
   milestone: (change: string, name: string) =>
     call<{ ok: boolean; output: string }>("/api/milestone", { change, name }),
@@ -901,7 +948,7 @@ export const api = {
     call<Proposal>("/api/ask/part", { id, scope }),
   /** `rest`: what is left of the plan this was a part of, when it can be built now. */
   applyProposal: (id: string, scope?: "reference-help") =>
-    changing(call<Result & { rest?: Proposal }>("/api/ask/apply", { id, scope })),
+    changing(sendChange<Result & { rest?: Proposal }>("/api/ask/apply", { id, scope })),
   /** Builds the custom work of a plan as one change; it answers when it is done, minutes later. */
   buildPlan: (id: string, scope?: "reference-help") =>
     changing(call<Result & { report?: "offer" }>("/api/ask/build", { id, scope })),
@@ -916,6 +963,12 @@ export const api = {
   /** The answers to the making's questions, in their order ("" for one skipped). */
   answerMaking: (answers: string[]) => call<{ ok: boolean }>("/api/making/answer", { answers }),
   /** Keeps a request for when the app is in place, or takes one back. */
+  /** Smith's ideas: one asked for, one unasked when its time has come, one as the app is now. */
+  idea: (ask: { do: "ask"; seen: IdeaId[] } | { do: "offer" } | { do: "show"; id: IdeaId }) =>
+    call<IdeaAnswer>("/api/ideas", ask),
+  /** What became of an idea, kept with the project and sent nowhere. */
+  ideaDid: (did: "offered" | "added" | "passed", id: IdeaId) =>
+    call<{ ok: boolean }>("/api/ideas", { do: did, id }),
   waiting: (change: { add: string } | { remove: number }) =>
     call<{ ok: boolean; waiting: string[] }>("/api/waiting", change),
   events(

@@ -1,7 +1,9 @@
 // The app card in English sentences (docs/design/app-card.md §3), for the CLI and Studio: each
 // sentence a fixed rule over the facts, no model involved. The generated app's own page renders
 // the same facts with the kit's words files instead (app-card.md §4).
+
 import type { CardCell, CardFacts, CardProject } from "./card.js";
+import { article, listed, lowerLabel, uncapitalize } from "./naming.js";
 import type { SensitiveKind } from "./sensitive.js";
 import { windowWords } from "./show-window.js";
 
@@ -73,12 +75,7 @@ const ANALYTICS: Record<string, string> = {
   google: "Google Analytics",
 };
 
-const list = (items: string[], and = "and") =>
-  items.length < 2
-    ? (items[0] ?? "")
-    : `${items.slice(0, -1).join(", ")} ${and} ${items[items.length - 1]}`;
 const quoted = (text: string) => `“${text}”`;
-const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
 /** A cell of the access table: each verb allowed, as written, or "none". */
 function cellText(cells: [string, CardCell][]): string {
@@ -103,7 +100,7 @@ function blocks(facts: CardFacts, project?: CardProject): Block[] {
   // 1. The app.
   out.push({ h1: app.name });
   if (app.description) out.push({ p: `${quoted(app.description)} (the maker's words)` });
-  out.push({ p: `In ${list(app.languages.map((l) => languages.of(l) ?? l))}.` });
+  out.push({ p: `In ${listed(app.languages.map((l) => languages.of(l) ?? l))}.` });
   if (app.rules)
     out.push({ p: `Its rules, in the maker's words: ${app.rules.map(quoted).join(" ")}` });
   out.push({
@@ -123,7 +120,7 @@ function blocks(facts: CardFacts, project?: CardProject): Block[] {
         const fields = m.fields.map((f) => {
           const kind =
             f.kind === "choice"
-              ? `a choice of ${list(f.choices ?? [], "or")}`
+              ? `a choice of ${listed(f.choices ?? [], "or")}`
               : f.kind === "reference"
                 ? `a reference to ${f.of}`
                 : f.kind === "list"
@@ -139,12 +136,12 @@ function blocks(facts: CardFacts, project?: CardProject): Block[] {
         });
         const together = m.unique.map(
           (u) =>
-            `${list(u.fields)} unique together ${u.scope === "owner" ? "per owner" : "in the whole app"}`,
+            `${listed(u.fields)} unique together ${u.scope === "owner" ? "per owner" : "in the whole app"}`,
         );
         return [
-          `${m.plural}: ${list(fields)}.`,
+          `${m.plural}: ${listed(fields)}.`,
           ...together.map((t) => `${t}.`),
-          m.ownedBy ? `Each belongs to its ${lower(m.ownedBy)}.` : "",
+          m.ownedBy ? `Each belongs to its ${lowerLabel(m.ownedBy)}.` : "",
           m.trash ? "Deleted ones go to a trash first." : "",
           m.window ? windowWords(m.label, m.plural) : "",
           m.rules ? `Rules, in the maker's words: ${m.rules.map(quoted).join(" ")}` : "",
@@ -155,22 +152,22 @@ function blocks(facts: CardFacts, project?: CardProject): Block[] {
     });
   if (does.pages.length)
     out.push({
-      p: `Pages: ${list(does.pages.map((p) => `${p.title} (${PAGE_KIND[p.kind] ?? p.kind}${p.model ? ` of ${lower(p.model)}` : ""}, at ${p.route})`))}.`,
+      p: `Pages: ${listed(does.pages.map((p) => `${p.title} (${PAGE_KIND[p.kind] ?? p.kind}${p.model ? ` of ${lowerLabel(p.model)}` : ""}, at ${p.route})`))}.`,
     });
   if (does.actions.length)
     out.push({
       ul: does.actions.map((a) => {
         if (a.kind === "custom") return `${a.label}: custom code, described below.`;
-        const one = article(model(a.on ?? "")?.label ?? a.on);
+        const one = article(lowerLabel(model(a.on ?? "")?.label ?? a.on ?? ""));
         const what =
           a.kind === "copy"
             ? `copies ${one}`
             : a.kind === "merge"
-              ? `merges ${lower(plural(a.on ?? ""))}`
+              ? `merges ${uncapitalize(plural(a.on ?? ""))}`
               : a.kind === "split"
                 ? `splits ${one}`
-                : `changes ${one}${a.sets ? `, setting ${list(a.sets.map(lower))}` : ""}`;
-        return `${a.label}: ${what}${a.adds ? `, adding ${list(a.adds.map(plural).map(lower))}` : ""}${a.when ? `; only while ${a.when}` : ""}.${a.rules ? ` Rules, in the maker's words: ${a.rules.map(quoted).join(" ")}` : ""}`;
+                : `changes ${one}${a.sets ? `, setting ${listed(a.sets.map(lowerLabel))}` : ""}`;
+        return `${a.label}: ${what}${a.adds ? `, adding ${listed(a.adds.map(plural).map(uncapitalize))}` : ""}${a.when ? `; only while ${a.when}` : ""}.${a.rules ? ` Rules, in the maker's words: ${a.rules.map(quoted).join(" ")}` : ""}`;
       }),
     });
   if (does.timers.length) out.push({ ul: does.timers.map((t) => t.text) });
@@ -182,15 +179,17 @@ function blocks(facts: CardFacts, project?: CardProject): Block[] {
       p === "email" ? "a code sent by mail" : p.charAt(0).toUpperCase() + p.slice(1),
     );
     aboutPeople.push(
-      `People sign in with ${list(ways, "or")}. ${people.signIn.invitedOnly ? "Only invited people and the administrators may sign in." : "Anyone may make an account."}${people.signIn.domains.length ? ` Only addresses at ${list(people.signIn.domains, "or")}.` : ""} The app stores each account's address, name and role.`,
+      `People sign in with ${listed(ways, "or")}. ${people.signIn.invitedOnly ? "Only invited people and the administrators may sign in." : "Anyone may make an account."}${people.signIn.domains.length ? ` Only addresses at ${listed(people.signIn.domains, "or")}.` : ""} The app stores each account's address, name and role.`,
     );
   }
   for (const r of people.records)
     aboutPeople.push(
-      `${r.model} hold ${list(r.fields.map(lower))}; read by ${r.readers === "visitors" ? "anyone, signed in or not" : r.readers === "everyone" ? "everyone who signs in" : list([...r.readers, ...(r.owner ? ["each record's owner"] : [])]) || "no one"}${r.visitorsWhere ? `, and by visitors where ${r.visitorsWhere}` : ""}.`,
+      `${r.model} hold ${listed(r.fields.map(lowerLabel))}; read by ${r.readers === "visitors" ? "anyone, signed in or not" : r.readers === "everyone" ? "everyone who signs in" : listed([...r.readers, ...(r.owner ? ["each record's owner"] : [])]) || "no one"}${r.visitorsWhere ? `, and by visitors where ${r.visitorsWhere}` : ""}.`,
     );
   if (people.uploads.length)
-    aboutPeople.push(`Pictures or documents are stored with ${list(people.uploads.map(lower))}.`);
+    aboutPeople.push(
+      `Pictures or documents are stored with ${listed(people.uploads.map(lowerLabel))}.`,
+    );
   aboutPeople.push(
     "Every change is written to an audit log in the app's database (who, when, which fields, never their values); addresses and browsers on it are blanked after 90 days, and its lines removed after 12 months. Each request's access line goes to the server's output, kept as long as whoever runs the app keeps it.",
   );
@@ -226,9 +225,11 @@ function blocks(facts: CardFacts, project?: CardProject): Block[] {
         return `${action(a.action)}${notes.length ? ` (${notes.join(", ")})` : ""}`;
       });
       return [
-        `${who(r.role)}${r.description ? ` (${quoted(r.description)})` : ""}: ${r.pages.length ? `open ${list(r.pages.map(page))}` : "open no page"}`,
-        runs.length ? `; run ${list(runs)}` : "",
-        r.reviews.length ? `; approve the files of ${list(r.reviews.map(plural).map(lower))}` : "",
+        `${who(r.role)}${r.description ? ` (${quoted(r.description)})` : ""}: ${r.pages.length ? `open ${listed(r.pages.map(page))}` : "open no page"}`,
+        runs.length ? `; run ${listed(runs)}` : "",
+        r.reviews.length
+          ? `; approve the files of ${listed(r.reviews.map(plural).map(uncapitalize))}`
+          : "",
         ".",
       ].join("");
     }),
@@ -237,7 +238,7 @@ function blocks(facts: CardFacts, project?: CardProject): Block[] {
   if (access.rows.length > 1) accessLines.push("A person has one role.");
   if (access.api)
     accessLines.push(
-      `The API offers ${list(access.api.models.map(plural).map(lower)) || "no records"}${access.api.actions.length ? ` and the actions ${list(access.api.actions.map(action))}` : ""}; a key does what its role may.${access.api.assistants ? ` Assistants connect at /mcp with a key, and ${access.api.assistants.delete ? "may delete what the key's role may" : "never delete"}.` : ""}`,
+      `The API offers ${listed(access.api.models.map(plural).map(uncapitalize)) || "no records"}${access.api.actions.length ? ` and the actions ${listed(access.api.actions.map(action))}` : ""}; a key does what its role may.${access.api.assistants ? ` Assistants connect at /mcp with a key, and ${access.api.assistants.delete ? "may delete what the key's role may" : "never delete"}.` : ""}`,
     );
   if (responsible.customCode)
     accessLines.push(
@@ -262,7 +263,7 @@ function blocks(facts: CardFacts, project?: CardProject): Block[] {
         ? "anyone"
         : access.ask.for === "signed-in"
           ? "everyone who signs in"
-          : list(access.ask.for);
+          : listed(access.ask.for);
     talks.push(
       `Ask, the assistant in the app, is on for ${whom}, ${access.ask.may === "change" ? "reading and changing what they may" : "reading only"}. Its model is the one whoever runs the app sets; this card cannot say where that model runs.`,
     );
@@ -281,20 +282,20 @@ function blocks(facts: CardFacts, project?: CardProject): Block[] {
   ];
   for (const a of does.actions.filter((x) => x.kind === "custom"))
     parts.push(
-      `Custom action ${a.label}: ${a.touches === "anything" ? "no contract, so it may reach anything the person running it may" : `a contract (read ${list(a.touches?.reads ?? []) || "nothing"}, write ${list(a.touches?.writes ?? []) || "nothing"}): the type check holds the code to it, and a change to anything else is refused when it runs; not a proof of what it does`}; ${a.examples ? `${a.examples === 1 ? "one example tests" : `${a.examples} examples test`} it` : "no example tests it"}.${a.rules ? ` Rules, in the maker's words: ${a.rules.map(quoted).join(" ")}` : ""}`,
+      `Custom action ${a.label}: ${a.touches === "anything" ? "no contract, so it may reach anything the person running it may" : `a contract (read ${listed(a.touches?.reads ?? []) || "nothing"}, write ${listed(a.touches?.writes ?? []) || "nothing"}): the type check holds the code to it, and a change to anything else is refused when it runs; not a proof of what it does`}; ${a.examples ? `${a.examples === 1 ? "one example tests" : `${a.examples} examples test`} it` : "no example tests it"}.${a.rules ? ` Rules, in the maker's words: ${a.rules.map(quoted).join(" ")}` : ""}`,
     );
   for (const p of built.customPages) parts.push(`Custom page ${page(p.id)} (${p.component}).`);
   for (const s of built.customSections)
     parts.push(`Custom section ${s.section} on ${page(s.page)} (${s.component}).`);
   for (const q of built.customQueries)
-    parts.push(`Custom query ${q.name}, choosing ${lower(q.returns)}.`);
+    parts.push(`Custom query ${q.name}, choosing ${lowerLabel(q.returns)}.`);
   for (const i of built.customIncoming) parts.push(`Custom code handles the call ${i}.`);
-  if (built.plugins.length) parts.push(`Plugins: ${list(built.plugins)}.`);
+  if (built.plugins.length) parts.push(`Plugins: ${listed(built.plugins)}.`);
   if (project) {
     for (const f of project.customFiles)
       parts.push(`From the project: ${f.path}, ${f.bytes} bytes.`);
     if (project.edited.length)
-      parts.push(`From the project: generated files edited by hand: ${list(project.edited)}.`);
+      parts.push(`From the project: generated files edited by hand: ${listed(project.edited)}.`);
     parts.push(
       `From the project: ${project.migrations === 1 ? "one database migration" : `${project.migrations} database migrations`}.`,
     );
@@ -330,19 +331,14 @@ function blocks(facts: CardFacts, project?: CardProject): Block[] {
   return out;
 }
 
-const article = (label: string | undefined) => {
-  const word = lower(label ?? "");
-  return `${/^[aeiou]/i.test(word) ? "an" : "a"} ${word}`;
-};
-
 const sentFields = (fields: CardFacts["outside"]["mail"][number]["fields"]) =>
   fields === "list"
     ? ""
     : fields === "none"
       ? " The text alone goes."
-      : fields === "all"
-        ? " The fields its record page shows go."
-        : ` Fields that go: ${list(fields)}.`;
+      : fields === "action"
+        ? " What the action was given and what it returned go."
+        : ` Fields that go: ${listed(fields)}.`;
 
 /** Plain text for Markdown: its marks escaped, so a quoted text cannot make a link or a heading. */
 const md = (text: string) =>

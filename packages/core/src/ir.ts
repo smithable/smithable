@@ -1111,37 +1111,45 @@ export function titleFieldByRule(model: ModelIR): string {
   );
 }
 
+/** A long text, which a card can say under its title (cardText). */
+export const isLongText = (f: Pick<FieldIR, "type">): boolean =>
+  f.type.kind === "scalar" && (f.type.name === "text" || f.type.name === "markdown");
+
 /** A field that stores a picture (a file with its description and size). */
-export const isPicture = (f: FieldIR): boolean =>
+export const isPicture = (f: Pick<FieldIR, "type">): boolean =>
   f.type.kind === "scalar" && f.type.name === "picture";
 
 /** A field that stores several pictures (up to PICTURES_MAX; the first is the cover). */
-export const isPictures = (f: FieldIR): boolean =>
+export const isPictures = (f: Pick<FieldIR, "type">): boolean =>
   f.type.kind === "scalar" && f.type.name === "pictures";
 
 /** A field that stores one picture or several. */
-export const storesPictures = (f: FieldIR): boolean => isPicture(f) || isPictures(f);
+export const storesPictures = (f: Pick<FieldIR, "type">): boolean => isPicture(f) || isPictures(f);
 
 /** How many pictures a `pictures` field holds at most. */
 export const PICTURES_MAX = 10;
 
 /** A field that stores one document (a file with its name, kind and size). */
-export const isFile = (f: FieldIR): boolean => f.type.kind === "scalar" && f.type.name === "file";
+export const isFile = (f: Pick<FieldIR, "type">): boolean =>
+  f.type.kind === "scalar" && f.type.name === "file";
 
 /** A field that stores several documents (up to FILES_MAX). */
-export const isFiles = (f: FieldIR): boolean => f.type.kind === "scalar" && f.type.name === "files";
+export const isFiles = (f: Pick<FieldIR, "type">): boolean =>
+  f.type.kind === "scalar" && f.type.name === "files";
 
 /** A field that stores one sound (docs/design/sound.md): a file as a document is, played on its page. */
-export const isSound = (f: FieldIR): boolean => f.type.kind === "scalar" && f.type.name === "sound";
+export const isSound = (f: Pick<FieldIR, "type">): boolean =>
+  f.type.kind === "scalar" && f.type.name === "sound";
 
 /** A field that stores a file sent as it is: a document or a sound, one or several. */
-export const storesFiles = (f: FieldIR): boolean => isFile(f) || isFiles(f) || isSound(f);
+export const storesFiles = (f: Pick<FieldIR, "type">): boolean =>
+  isFile(f) || isFiles(f) || isSound(f);
 
 /** How many documents a `files` field holds at most. */
 export const FILES_MAX = 10;
 
 /** A field whose value is an uploaded file: a picture, a document or a sound, one or several. */
-export const isUpload = (f: FieldIR): boolean => storesPictures(f) || storesFiles(f);
+export const isUpload = (f: Pick<FieldIR, "type">): boolean => storesPictures(f) || storesFiles(f);
 
 /** What an uploaded file is called in a sentence; undefined for a field that holds none. */
 export const uploadKind = (f: FieldIR): "picture" | "sound" | "document" | undefined =>

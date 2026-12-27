@@ -417,6 +417,65 @@ pages:
   );
 });
 
+test.each(["", "    trash: true\n"])("a list's mail goes to those who paid (%j)", (trash) => {
+  const paid = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Fund, currency: EUR }
+models:
+  Campaign:
+    fields:
+      name: string!
+      gifts: Gift[]
+  Gift:
+${trash}    fields: { campaign: Campaign!, contact: email!, amount: money! }
+payments:
+  gift: { on: Gift, amount: amount, when: created, description: "Gift" }
+outgoing:
+  told: { when: Campaign changed, to: mail, recipient: gifts.contact }
+pages:
+  campaigns: { crud: Campaign }
+  gifts: { crud: Gift }
+`,
+  }).ir as SpecIR;
+  const files = generateApp(paid, { smithableVersion: "0.0.0", auth, content: emptyContent() });
+  const module = files.find((f) => f.path === "src/generated/outgoing.server.ts")?.content ?? "";
+  expect(module).toContain('import { and, eq, isNull } from "drizzle-orm";');
+  // The receivers' own code, run on rows.
+  const code = module.match(/^ {4}to: (\(tx, r\) => .*),$/m)?.[1]?.replace(/ as [a-z| ]+/g, "");
+  type Row = Record<string, unknown>;
+  type Test = (row: Row) => boolean;
+  const at = new Date();
+  const rows: Row[] = [
+    { campaignId: 1, contact: "paid@example.com", payHeldAt: null, deletedAt: null },
+    { campaignId: 1, contact: "waits@example.com", payHeldAt: at, deletedAt: null },
+    { campaignId: 2, contact: "other@example.com", payHeldAt: null, deletedAt: null },
+    ...(trash
+      ? [{ campaignId: 1, contact: "gone@example.com", payHeldAt: null, deletedAt: at }]
+      : []),
+  ];
+  const tx = {
+    select: ({ v }: { v: string }) => ({
+      from: () => ({
+        where: (test: Test) => ({ all: () => rows.filter(test).map((row) => ({ v: row[v] })) }),
+      }),
+    }),
+  };
+  const to = new Function("schema", "and", "eq", "isNull", `return ${code};`)(
+    { gifts: new Proxy({}, { get: (_, name) => name }) },
+    (...all: Test[]): Test =>
+      (row) =>
+        all.every((test) => test(row)),
+    (name: string, value: unknown): Test =>
+      (row) =>
+        row[name] === value,
+    (name: string): Test =>
+      (row) =>
+        row[name] == null,
+  ) as (tx_: typeof tx, r: Row) => unknown;
+  expect(to(tx, { id: 1 })).toEqual([{ email: "paid@example.com" }]);
+});
+
 test("a customer in the trash is neither mailed nor named, and its orders show a dash", () => {
   const customer = ir.models.find((m) => m.name === "Customer");
   const order = ir.models.find((m) => m.name === "Order");

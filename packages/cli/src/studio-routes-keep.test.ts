@@ -259,3 +259,27 @@ test("once the part is in, what is left of its plan is offered on the app as it 
   expect((await take()).applied).not.toHaveProperty("rest");
   expect(ctx.pending.standard).toBeUndefined();
 });
+
+test("a proposal that waits for the question about an interrupted change stays the latest one", async () => {
+  vi.stubEnv("XDG_CONFIG_HOME", "/nowhere");
+  const { ctx, call } = studio();
+  revision.now = "r1";
+  vi.mocked(proposeFor).mockImplementation(async () => ({
+    kind: "change",
+    usage: [],
+    ...keep,
+  }));
+  const cutOff = { digest: "d1", question: "An earlier change was interrupted." };
+  vi.mocked(applyProposal).mockImplementationOnce(
+    async (_dir, _io, _request, _change, _base, more) => {
+      expect(more?.cutOffApart).toBe(true);
+      if (more?.outcome) more.outcome.cutOff = cutOff;
+      return 1;
+    },
+  );
+  const { id } = await call("/api/ask", { request: "Add a place" });
+  expect(await call("/api/ask/apply", { id })).toMatchObject({ ok: false, cutOff, retry: true });
+  expect(ctx.pending.standard).toMatchObject({ id });
+  vi.mocked(applyProposal).mockImplementationOnce(async () => 0);
+  expect(await call("/api/ask/apply", { id })).toMatchObject({ ok: true });
+});

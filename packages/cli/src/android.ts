@@ -6,16 +6,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { appMark, pushEntries } from "@smithable/adapter-tanstack";
+import { ANDROID_VERSIONS } from "./android-versions.js";
 import type { Io } from "./io.js";
 import { changeTree } from "./tree-files.js";
 import { loadSpec } from "./validate.js";
 
-// Versions built together; the Gradle plugin says which Gradle it needs.
-const GRADLE = "9.9.4";
-const GRADLE_PLUGIN = "9.5.3";
-const BROWSER_HELPER = "2.8.0";
-/** Android 16, what Google Play asks of a new app since August 2026. */
-const TARGET_SDK = 36;
 /** Android 8, the first with adaptive icons. */
 const MIN_SDK = 26;
 
@@ -225,13 +220,13 @@ rootProject.name = "${id}"
 include(":app")
 `,
     "build.gradle.kts": `plugins {
-    id("com.android.application") version "${GRADLE_PLUGIN}" apply false
+    id("com.android.application") version "${ANDROID_VERSIONS.gradlePlugin}" apply false
 }
 `,
     "gradle.properties": "android.useAndroidX=true\n",
     "gradle/wrapper/gradle-wrapper.properties": `distributionBase=GRADLE_USER_HOME
 distributionPath=wrapper/dists
-distributionUrl=https\\://services.gradle.org/distributions/gradle-${GRADLE}-bin.zip
+distributionUrl=https\\://services.gradle.org/distributions/gradle-${ANDROID_VERSIONS.gradle}-bin.zip
 zipStoreBase=GRADLE_USER_HOME
 zipStorePath=wrapper/dists
 `,
@@ -241,12 +236,12 @@ zipStorePath=wrapper/dists
 
 android {
     namespace = "${id}"
-    compileSdk = ${TARGET_SDK}
+    compileSdk = ${ANDROID_VERSIONS.targetSdk}
 
     defaultConfig {
         applicationId = "${id}"
         minSdk = ${MIN_SDK}
-        targetSdk = ${TARGET_SDK}
+        targetSdk = ${ANDROID_VERSIONS.targetSdk}
         // One higher for every version sent to Google Play.
         versionCode = 1
         versionName = "1.0"
@@ -254,7 +249,7 @@ android {
 }
 
 dependencies {
-    implementation("com.google.androidbrowserhelper:androidbrowserhelper:${BROWSER_HELPER}")
+    implementation("com.google.androidbrowserhelper:androidbrowserhelper:${ANDROID_VERSIONS.browserHelper}")
 }
 `,
     "app/src/main/AndroidManifest.xml": `<?xml version="1.0" encoding="utf-8"?>
@@ -367,7 +362,7 @@ This project opens ${site.origin} full screen in the phone's own browser (a Trus
 
 ## Build it
 
-Open this folder in Android Studio, let it finish loading, and run it on a phone. Without Android Studio: with a JDK, the Android SDK and Gradle ${GRADLE}, \`gradle assembleDebug\` writes \`app/build/outputs/apk/debug/app-debug.apk\`.
+Open this folder in Android Studio, let it finish loading, and run it on a phone. Without Android Studio: with a JDK, the Android SDK and Gradle ${ANDROID_VERSIONS.gradle}, \`gradle assembleDebug\` writes \`app/build/outputs/apk/debug/app-debug.apk\`.
 
 Until the proof below is published, the phone shows the browser's address bar above the app.
 
@@ -403,6 +398,16 @@ It sent none when this project was made, so the project does not ask to show any
 - Publish from your own developer account.
 - A new personal account needs a closed test first, with 12 testers for 14 days.
 - Raise \`versionCode\` in \`app/build.gradle.kts\` for every version you send.
+
+## Renew the versions
+
+Nothing renews the versions in this project, and Google Play raises the target SDK it accepts every year, usually at the end of August ([what it asks for now](https://developer.android.com/google/play/requirements/target-sdk)). Before you send a new version:
+
+- **Target SDK:** raise \`compileSdk\` and \`targetSdk\` in \`app/build.gradle.kts\`. A newer one may need a newer Android Gradle plugin.
+- **Android Gradle plugin and Gradle:** Tools > AGP Upgrade Assistant in Android Studio raises both. By hand they are in \`build.gradle.kts\` and \`gradle/wrapper/gradle-wrapper.properties\`; [the plugin's page](https://developer.android.com/build/releases/about-agp) says which Gradle and which SDK go with it.
+- **Browser helper:** \`androidbrowserhelper\` in \`app/build.gradle.kts\`; Android Studio marks it when a newer one is out.
+
+Then build it and try it on a phone.
 `,
   };
 }

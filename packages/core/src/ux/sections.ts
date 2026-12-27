@@ -1,5 +1,6 @@
 // A landing page's looks in the ux file (../ux.ts): its header's, and each of its sections' by
 // the section's kind, with the list page a stage hero shows.
+
 import { isScalar, isSeq, type ParsedNode } from "yaml";
 import type { AuthIR } from "../auth.js";
 import { checkKeys, mapEntries, type ParseContext, readNameList, readString } from "../context.js";
@@ -7,8 +8,8 @@ import { UxDefaultContext } from "../default-context.js";
 import type { PageIR, SpecIR } from "../ir.js";
 import { fieldOnlyOn } from "../look-plugins.js";
 import { pageModel } from "../patterns.js";
+import { missingIn, missingName } from "../plain.js";
 import { drawsCards, HERO_ACROSS, SECTION_LOOKS } from "../section-looks.js";
-import { didYouMean } from "../suggest.js";
 import type { HeaderLook, PageUx, SectionLook } from "../ux.js";
 import { HEADER_LOOKS } from "../ux-capabilities.js";
 import type { BandAt, FieldAt } from "./contrast.js";
@@ -165,7 +166,9 @@ export function readSectionLooks(
         entry.keyNode,
         "unknown-section",
         `${page.id} has no section named "${entry.key}".`,
-        didYouMean(
+        ...missingIn(
+          page.id,
+          "section",
           entry.key,
           sections.map((s) => s.name),
         ),
@@ -209,7 +212,8 @@ export function readSectionLooks(
               modelAt,
               "unknown-model",
               `There is no model named "${name}".`,
-              didYouMean(
+              ...missingName(
+                "model",
                 name,
                 ir.models.map((m) => m.name),
               ),
@@ -241,17 +245,19 @@ export function readSectionLooks(
         );
         continue;
       }
-      if (
-        values === "text" || values === "fields"
-          ? typeof value !== "string" || !value.trim()
-          : !values?.includes(value as string | number | boolean)
-      ) {
+      const text = values === "text" || values === "fields" || values === "unit";
+      const valid = text
+        ? (values === "unit" && value === false) || (typeof value === "string" && !!value.trim())
+        : values?.includes(value as string | number | boolean);
+      if (!valid) {
         ctx.error(
           option.value,
           "invalid-value",
-          values === "text" || values === "fields"
-            ? `"${option.key}" of ${at} is a text.`
-            : `"${option.key}" of ${at} is one of ${values?.join(", ")}.`,
+          values === "unit"
+            ? `"${option.key}" of ${at} is a unit or false.`
+            : text
+              ? `"${option.key}" of ${at} is a text.`
+              : `"${option.key}" of ${at} is one of ${values?.join(", ")}.`,
         );
         continue;
       }
@@ -391,6 +397,10 @@ export function readSectionLooks(
     // A week places each record by a date: the one `by` names, else the model's first.
     if (section.kind === "records") {
       const model = ir.models.find((m) => m.name === section.model);
+      if (look.figure !== undefined && look.layout !== "ledger") {
+        ctx.error(entry.value, "invalid-key", `"figure" goes with layout: ledger.`);
+        delete look.figure;
+      }
       if (look.by !== undefined && look.layout !== "week") {
         ctx.error(entry.value, "invalid-key", `"by" goes with layout: week.`);
         delete look.by;

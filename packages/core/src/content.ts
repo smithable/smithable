@@ -1,4 +1,5 @@
 import { isScalar, isSeq, LineCounter, type ParsedNode, parseDocument } from "yaml";
+import { called } from "./plain.js";
 import "./access.js";
 import type { AuthIR } from "./auth.js";
 import "./confirm-text.js";
@@ -8,6 +9,7 @@ import { reportOtherVersion } from "./format-version.js";
 import { initialsForm } from "./initials.js";
 import "./ir.js";
 import type { SpecIR } from "./ir.js";
+import { LANGUAGES, type Language } from "./languages.js";
 import { humanize, plural } from "./naming.js";
 import "./patterns.js";
 import "./samples.js";
@@ -47,6 +49,7 @@ export {
   textsToTranslate,
   translationMap,
 } from "./content/texts.js";
+export { LANGUAGES, type Language } from "./languages.js";
 
 // The parts load after the modules above, which load in the order they always have: core's
 // modules import one another, and a part loaded first would reach them in another order.
@@ -70,10 +73,6 @@ export {
  * texts not listed here are derived from names. This file holds the content IR and reads the
  * file; its parts are in content/, one file per kind.
  */
-/** The languages the app kit has words for (docs/design/language.md §3); the first is the default. */
-export const LANGUAGES = ["en", "sv"] as const;
-export type Language = (typeof LANGUAGES)[number];
-
 export interface ContentIR {
   /** The language of everything a person reads in the app: the kit's words follow it. */
   language: Language;
@@ -320,6 +319,7 @@ export function validateContent(
     return done();
   }
   const known = checkKeys(ctx, entries, "smithable.content.yml", {
+    textsOf: "The app",
     allowed: [
       "smithableContent",
       // A language file holds the texts only: the app's languages and its mark are the content file's.
@@ -437,6 +437,7 @@ export function validateContent(
       )) {
         const where = `action "${action.key}"`;
         const texts = checkKeys(ctx, mapEntries(ctx, action.value, where) ?? [], where, {
+          textsOf: `The action ${called(action.key)}`,
           allowed: ["label", "help", "confirm"],
         });
         content.actions[action.key] = readTexts(ctx, action.value, where, [], texts);
@@ -453,6 +454,7 @@ export function validateContent(
       )) {
         const where = `outgoing "${o.key}"`;
         const texts = checkKeys(ctx, mapEntries(ctx, o.value, where) ?? [], where, {
+          textsOf: `The message ${called(o.key)}`,
           allowed: ["subject", "text"],
         });
         content.outgoing[o.key] = readTexts(ctx, o.value, where, ["subject", "text"], texts);

@@ -1,7 +1,15 @@
 // Builder's Look tab (docs/design/studio-v2.md §3): smithable.ux.yml as controls. Each shows the
 // value in the file and applies its operation at once, undoable like any change; nothing to
 // submit and no form state to lose.
-import { humanize, LANGUAGES, pageModel } from "@smithable/core";
+import {
+  defaultColumns,
+  humanize,
+  LANGUAGE_DATA,
+  LANGUAGES,
+  pageModel,
+  storesPictures,
+  titleField,
+} from "@smithable/core";
 import { useId } from "react";
 import type { Project } from "../api";
 import type { Spec } from "../engine";
@@ -16,15 +24,9 @@ import { useUxSource } from "./UxSource";
 
 export { SectionChoice } from "./LookSections";
 
-import { Columns, ListAndForm } from "./LookLists";
+import { Columns, ListAndForm, PhoneCards } from "./LookLists";
 import { Logo } from "./LookLogo";
 import { LandingLook, SectionAppearance, SectionOrder } from "./LookSections";
-
-/** Each language the kit has words in, by its own name. */
-export const LANGUAGE_NAMES: Record<(typeof LANGUAGES)[number], string> = {
-  en: "English",
-  sv: "Svenska",
-};
 
 /** Icons a page may have in the menu; "auto" picks one from its records. */
 const ICON_CHOICES = [
@@ -77,7 +79,7 @@ export function AppLanguage({ spec, run }: { spec: Spec; run: Run }) {
           aria-label="The app's language"
           value={spec.content?.language ?? LANGUAGES[0]}
           onChange={(e) => void run("setLanguage", { language: e.target.value })}
-          options={LANGUAGES.map((l) => [l, LANGUAGE_NAMES[l]])}
+          options={LANGUAGES.map((l) => [l, LANGUAGE_DATA[l].ownName])}
         />
         <p className="text-xs text-quiet">
           What the app says by itself (buttons, messages, mails) follows it; your own texts stay as
@@ -157,6 +159,10 @@ export function PageLayout({
           .filter((p) => p.id === activePage?.id)
           .map((page) => {
             const model = ir.models.find((m) => m.name === pageModel(page));
+            const fields =
+              model?.fields.filter((f) => !(f.type.kind === "relation" && f.type.many)) ?? [];
+            const title = model && titleField(model);
+            const look = ux.pages[page.id];
             return (
               <div key={page.id} className="space-y-2 border-b border-line pb-3 last:border-0">
                 <div className="flex items-center justify-between gap-3">
@@ -173,22 +179,35 @@ export function PageLayout({
                   />
                 </div>
                 {page.pattern.kind === "crud" && model && (
-                  <Columns
-                    page={page.id}
-                    fields={model.fields
-                      .filter((f) => !(f.type.kind === "relation" && f.type.many))
-                      .map((f) => f.name)}
-                    columns={ux.pages[page.id]?.columns}
-                    below={ux.pages[page.id]?.below ?? {}}
-                    run={run}
-                  />
+                  <>
+                    <Columns
+                      page={page.id}
+                      fields={fields.map((f) => f.name)}
+                      columns={look?.columns}
+                      below={look?.below ?? {}}
+                      run={run}
+                    />
+                    <PhoneCards
+                      page={page.id}
+                      fields={fields.filter((f) => f.name !== title).map((f) => f.name)}
+                      defaults={[
+                        ...new Set(
+                          (look?.columns ?? defaultColumns(model)).flatMap((name) => [
+                            name,
+                            look?.below?.[name] ?? name,
+                          ]),
+                        ),
+                      ].filter((name) => name !== title)}
+                      phone={look?.phone}
+                      picture={fields.some(storesPictures)}
+                      run={run}
+                    />
+                  </>
                 )}
                 {page.pattern.kind === "crud" && model && (
                   <ListAndForm
                     page={page.id}
-                    fields={model.fields.filter(
-                      (f) => !(f.type.kind === "relation" && f.type.many),
-                    )}
+                    fields={fields}
                     lists={model.fields
                       .filter((f) => f.type.kind === "relation" && f.type.many)
                       .map((f) => f.name)}

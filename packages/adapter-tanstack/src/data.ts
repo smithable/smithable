@@ -22,6 +22,7 @@ import {
   looseReferrers,
   type ModelIR,
   modelAccess,
+  modelCardText,
   type PageIR,
   type PatternOf,
   pageModel,
@@ -83,6 +84,7 @@ import {
   addable,
   addressOwned,
   addressOwnedForm,
+  allOf,
   code,
   composedName,
   creatorOwned,
@@ -103,6 +105,7 @@ import {
   names,
   ownCondition,
   ownerKey,
+  ownerNamedBySome,
   ownerOf,
   parentRefs,
   references,
@@ -119,6 +122,7 @@ import {
   type Texts,
   tableRef,
   templateText,
+  there,
   threadLists,
   titleField,
   userFields,
@@ -191,7 +195,7 @@ export function modelSchemaModule(model: ModelIR, t: Texts, auth: AuthIR): strin
     f.required &&
     (model.ownerKind === "user" || (model.ownerKind === "address" && !visitors));
   const refinements = storedFields(model).flatMap((f) => {
-    const r = refinement(f, visitors, kebab(model.name));
+    const r = refinement(f, visitors);
     // One key per field (T2727): an address owner's own check (z.email) is made optional, never
     // given a second key, which an object literal refuses.
     if (leftOut(f))
@@ -261,16 +265,8 @@ export function modelModule(model: ModelIR, t: Texts, ir: SpecIR, auth: AuthIR, 
   const shown = shownFields(model);
   const formulas = hasFormulas(model);
   const titleField = shownTitleKey(ir, model.name);
-  // Never the field the title already shows: a card would say the same thing twice.
-  const long = (f: FieldIR) =>
-    f.type.kind === "scalar" &&
-    ["text", "markdown"].includes(f.type.name) &&
-    dataKey(f) !== titleField;
-  // A card's description: a long text called that (or a summary), else the first required one;
-  // never an optional note.
-  const description =
-    shown.find((f) => long(f) && ["description", "summary"].includes(f.name)) ??
-    shown.find((f) => long(f) && f.required);
+  // What a card says under its title (modelCardText, as validate --explain says).
+  const description = modelCardText(ir, ux, model);
   const ui = {
     model: model.name,
     label: n.label,
@@ -1383,6 +1379,7 @@ export function dataModule(
       : "";
   const closes = closing(model, ir, auth);
   const keeps = keepsPlace(model, auth);
+  const people = signedIn ? chosenPeople(model) : [];
   // A model a document reads is read at once on a connection given as well, so a sent copy is
   // read in its action's transaction with the same rules (record-documents.md §5).
   const read = documentReads(ir).has(model.name);
@@ -1402,12 +1399,18 @@ const REQUIRED = { ${mustGive(model)
         .join(", ")} };
 `
     : ""
-}export const ${self} = {${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined, signedIn })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ closes, keeps, model, t, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, defaults, needs, namesComputed, ruled, signedIn, holds, closedCheck, capacityCheck, deadlineOf, sided, inList })}
+}${
+  people.length
+    ? `/** The people a ${inert(n.label.toLowerCase())} names, beside whose it is, with each field's label. */
+const PEOPLE = { ${people.map((f) => `${dataKey(f)}: ${label(f)}`).join(", ")} };
+`
+    : ""
+}export const ${self} = {${people.length ? peopleCheck(model, n) : ""}${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined, signedIn })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ closes, keeps, model, t, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, defaults, needs, namesComputed, ruled, signedIn, holds, closedCheck, capacityCheck, deadlineOf, sided, inList })}
 ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
 ${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, args: listArguments(model, ir), ownedAuto, listWith, asListed })}${looks(ir) ? previewFunctions({ model, n, ownedAuto, veils }) : ""}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, hasOwner: signedIn, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
 ${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
 ${counts ? countFunction({ n }) : ""}${tallied ? tallyFunction({ n }) : ""}${capacity && signedIn ? placesFunctions({ model, n, ir, capacity, capacityCounted, capacityMax, deadlineOf, withRefs: withReferences(model) }) : ""}${occ ? freeTimesMember(occ, n, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, ownerOf(model, n), closes) : ""}${getFunctions({ model, n, signedIn, ir, t, auth, getWith, ownedAuto, shownOne, liveList, compute, veils })}
-${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, orderLine: isOrderLine(ir, model), payEntry, insertAudited, pointers })}${updateFunction({ closes, keeps, inList, model, n, signedIn, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ closes, model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures, needed, guarded })}${
+${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, orderLine: isOrderLine(ir, model), payEntry, insertAudited, pointers })}${updateFunction({ closes, keeps, inList, model, n, signedIn, ir, t, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ closes, model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures, needed, guarded })}${
   trashing
     ? trashFunctions({
         places: placeKeys(model, ir).length > 0,
@@ -1499,6 +1502,8 @@ interface OwnersBlock extends DataBlock {
 function ownersAndReferences(c: OwnersBlock): string {
   const { model, n, signedIn, ir, t, ownerField, ownerRequired, ownerLabel, uploadFields, refs } =
     c;
+  const label = JSON.stringify(ownerLabel);
+  const missingOwner = `viewer.system ? w.ownerForTimer(${label}) : w.ownerForKey(${label})`;
   const referenceChecks = refs.map(
     (ref) =>
       `  if (values.${ref.name}Id != null && values.${ref.name}Id !== before?.${ref.name}Id && !${names(modelNamed(ir, ref.type.model), t).data}.canRead(viewer, values.${ref.name}Id))
@@ -1522,14 +1527,14 @@ function ownerFor(viewer: Viewer | null, given: string | null | undefined): stri
   // A visitor's form and a chooser give it as written (a chooser leaving it out is their own, clearing it is none); anyone else is their own.
   const owner = !viewer ? asAddress(given) : chooses(viewer) ? (given === undefined ? addressOf(viewer) : asAddress(given)) : addressOf(viewer);
   if (viewer && !chooses(viewer) && owner && !viewer.proven)
-    throw new AccessDenied(true, "Prove your address first: sign in with a code sent to it, or with a provider that has confirmed it.");${
+    throw new AccessDenied(true, w.confirmAddressFirst);${
       ownerRequired
         ? `
   // The record must have one: a key or a timer, who is no person, cannot be it; a chooser names it.
   if (!owner)
     throw new AccessDenied(
       viewer !== null,
-      viewer ? (personOf(viewer) ? \`Name the ${templateText(ownerLabel)} (${model.ownedBy}).\` : \`A \${viewer.system ? "timer" : "key"} owns nothing: name the ${templateText(ownerLabel)} (${model.ownedBy}).\`) : undefined,
+      viewer ? (personOf(viewer) ? w.nameOwner(${label}) : ${missingOwner}) : undefined,
     );`
         : ""
     }
@@ -1547,7 +1552,7 @@ function ownerLike(viewer: Viewer | null, given: string | null | undefined, from
     const owner = asAddress(given);${
       ownerRequired
         ? `
-    if (!owner) throw new AccessDenied(true, \`Name the ${templateText(ownerLabel)} (${model.ownedBy}).\`);`
+    if (!owner) throw new AccessDenied(true, w.nameOwner(${label}));`
         : ""
     }
     return owner;
@@ -1569,7 +1574,7 @@ ${
   if (!owner)
     throw new AccessDenied(
       viewer !== null,
-      viewer ? \`A \${viewer.system ? "timer" : "key"} owns nothing: name the ${templateText(ownerLabel)} (${model.ownedBy}).\` : undefined,
+      viewer ? ${missingOwner} : undefined,
     );
   return owner;
 }`
@@ -2174,7 +2179,7 @@ function pickFunctions(c: PickBlock): string {
    */
   pick(viewer: Viewer | null, text: string, ids?: number[]): { value: string; label: string }[] {
     if (readScope(${n.access}.read, viewer) === "none" || ids?.length === 0) return [];
-    if (ids && ids.length > 100) throw new BadInput("Choose at most 100 related records.");
+    if (ids && ids.length > 100) throw new BadInput(w.relatedLimit(100));
 ${
   composedName(model)
     ? `    // Names are computed only after hiding references the viewer cannot read.
@@ -2306,6 +2311,24 @@ interface OptionsBlock {
   ux: UxIR;
   titleColumn: string;
   lined: boolean;
+}
+
+/** Its User fields that a person may set, but whose record it is, which has a rule of its own (ownerFor). */
+export const chosenPeople = (model: ModelIR): FieldIR[] =>
+  userFields(model).filter((f) => f.name !== model.ownedBy && !f.formula);
+
+/** What refuses a person the viewer may not choose, wherever the record is written (record-rules.md §6). */
+function peopleCheck(model: ModelIR, n: ReturnType<typeof names>): string {
+  const mine = chosenPeople(model).filter((f) => f.defaultMe);
+  return `
+  /**
+   * Refuses another person than the record has (\`before\`) from anyone who may not choose one: only a
+   * role that may change everyone's, the app and your own code do (record-rules.md §6).
+   */
+  checkPeople(viewer: Viewer | null, values: object, before?: object): void {
+    if (viewer && (viewer.system || ${n.access}.write.roles.includes(viewer.role) || ownCode(viewer))) return;
+    personKept(values, PEOPLE, before${mine.length ? `, { ${mine.map((f) => `${dataKey(f)}: personOf(viewer)`).join(", ")} }` : ""});
+  },`;
 }
 
 /** The people its User fields can hold (T3261): the forms ask for an assignee, a filter for the owner too. */
@@ -3113,7 +3136,7 @@ function createFunctions(c: CreateBlock): string {
 
   /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
   createNow(viewer: Viewer | null, values: ${n.settableValues}${orderPage ? ", lines?: { id: number; quantity: number }[]" : ""}${payEntry ? ", pay = false" : ""}, guard?: (tx: Tx) => void) {
-    check(${n.access}.create, viewer);${payEntry ? "\n    // A visitor makes one only by paying: no other way in skips it (payments.md §4.7).\n    if (viewer === null && !pay) throw new AccessDenied(false);\n    // Unheld and unpaid only for the app itself and the roles that change everyone's (staff\n    // entering one by hand); anyone else's, by whichever function, is held until it is paid.\n    if (!" + makesUnpaid(n) + ") pay = true;" : ""}
+    check(${n.access}.create, viewer);${signedIn && chosenPeople(model).length ? `\n    // Whom a visitor's record names is not theirs to say: left empty below, or refused.\n    if (viewer) ${self}.checkPeople(viewer, values);` : ""}${payEntry ? "\n    // A visitor makes one only by paying: no other way in skips it (payments.md §4.7).\n    if (viewer === null && !pay) throw new AccessDenied(false);\n    // Unheld and unpaid only for the app itself and the roles that change everyone's (staff\n    // entering one by hand); anyone else's, by whichever function, is held until it is paid.\n    if (!" + makesUnpaid(n) + ") pay = true;" : ""}
 ${
   access.create.public
     ? `    // Visitors add these without an account: at most ${VISITOR_ROWS.toLocaleString("en")} of theirs, so a flood stops here.
@@ -3151,6 +3174,8 @@ ${
 
 /** What a model's update reads of it. */
 interface UpdateBlock extends DataBlock {
+  ir: SpecIR;
+  t: Texts;
   owner: string;
   ownerField: FieldIR | undefined;
   ownerRequired: boolean;
@@ -3191,16 +3216,33 @@ function updateFunction(c: UpdateBlock): string {
   } = c;
   const { capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures, closes, keeps } =
     c;
+  const { ir, t } = c;
   const self = n.data;
   // Worked out, never entered: not a change of their own in the audit log.
   const computedKeys = model.fields.filter((f) => f.formula).map((f) => f.name);
   // Whose a record is after a change: the one rule for a form, an action and its bulk run (T819).
   const owned = ownerRuled(model, signedIn);
+  // An action whose own values name the owner says so (ownerNamed), and its update passes it on.
+  const byAction = owned && ownerNamedBySome(model, ir);
+  const named = byAction ? ', named?: "given" | "asked"' : "";
+  const mayMove = `(!!viewer && (!!viewer.system || ${n.access}.write.roles.includes(viewer.role)))`;
+  const refused = `throw new AccessDenied(viewer !== null, \`${templateText(ownerField ? (t.field(model, ownerField).label ?? humanize(ownerField.name)) : "")}: \${w.notAllowed}\`)`;
+  const byActionCode = byAction
+    ? `
+    // What the app itself writes holds for whoever may run the action. A key or a timer, who is no person, takes nothing.
+    if (named === "given") {
+      if (!given.${owner}) ${refused};
+      return ${addressOwned(model) ? `{ ...given, ${owner}: asAddress(given.${owner}) }` : "given"};
+    }
+    // Asked for, or read off the record: refused where the rule below would drop it, never answered as done.
+    if (named === "asked" && given.${owner} !== undefined && !${mayMove} && ${addressOwned(model) ? `asAddress(given.${owner}) !== asAddress(current.${owner})` : `given.${owner} !== current.${owner}`})
+      ${refused};`
+    : "";
   return `${
     owned
       ? `
   /** The values of a change with the record's owner as the viewer may leave it: never passed to someone who may not choose it. */
-  ownedAfter<V extends Partial<${n.settableValues}>>(viewer: Viewer | null, given: V, current: typeof ${n.table}.$inferSelect): V {
+  ownedAfter<V extends Partial<${n.settableValues}>>(viewer: Viewer | null, given: V, current: typeof ${n.table}.$inferSelect${named}): V {${byActionCode}
     return ${
       addressOwned(model)
         ? // Left out it stays; given, a chooser's address as written; anyone else keeps the record's own: ownership never passes to them (support-portal-path.md §2).
@@ -3215,14 +3257,14 @@ function updateFunction(c: UpdateBlock): string {
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
   /** Changes the fields given; what names the action ("changed" for a form), frees the fields it may change although locked (its own set). */
   /** values may be a function of the record as it is in the change's own transaction (an append to a list, T2187). */
-  async update(viewer: Viewer | null, id: number, values: Partial<${n.settableValues}> | ((before: typeof ${n.table}.$inferSelect) => Partial<${n.settableValues}>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number${closes || keeps ? ", byGrant = false" : ""}) {
-    const { row, after } = ${self}.updateNow(viewer, id, values, what, frees, guard, seen${closes || keeps ? ", byGrant" : ""});
+  async update(viewer: Viewer | null, id: number, values: Partial<${n.settableValues}> | ((before: typeof ${n.table}.$inferSelect) => Partial<${n.settableValues}>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number${closes || keeps ? ", byGrant = false" : ""}${named}) {
+    const { row, after } = ${self}.updateNow(viewer, id, values, what, frees, guard, seen${closes || keeps ? ", byGrant" : ""}${byAction ? ", named" : ""});
     await after();
     return row;
   },
 
   /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
-  updateNow(viewer: Viewer | null, id: number, values: Partial<${n.settableValues}> | ((before: typeof ${n.table}.$inferSelect) => Partial<${n.settableValues}>), what = "changed", ${locks.length || inList ? "frees" : "_frees"}: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number${closes || keeps ? ", byGrant = false" : ""}) {
+  updateNow(viewer: Viewer | null, id: number, values: Partial<${n.settableValues}> | ((before: typeof ${n.table}.$inferSelect) => Partial<${n.settableValues}>), what = "changed", ${locks.length || inList ? "frees" : "_frees"}: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number${closes || keeps ? ", byGrant = false" : ""}${named}) {
     let given = (typeof values === "function" ? {} : values) as Partial<${n.settableValues}>;
     const row = db
       .select(${selectOwner})
@@ -3235,7 +3277,7 @@ function updateFunction(c: UpdateBlock): string {
     if (what === "changed") check(${n.access}.write, viewer, ${rowOwner});
 ${loadComputed}    let changed: typeof ${n.table}.$inferSelect;
     // Whose it is after the change, from the record as it is in the change's transaction.
-    const withOwner = (${owned ? "current" : "_current"}: typeof ${n.table}.$inferSelect) => ${owned ? `${self}.ownedAfter(viewer, given, current)` : "given"};
+    const withOwner = (${owned ? "current" : "_current"}: typeof ${n.table}.$inferSelect) => ${owned ? `${self}.ownedAfter(viewer, given, current${byAction ? ", named" : ""})` : "given"};
     try {
       changed = db.transaction((tx) => {
         guard?.(tx);
@@ -3256,7 +3298,7 @@ ${loadComputed}    let changed: typeof ${n.table}.$inferSelect;
           throw new AccessDenied(true);`
             : ""
         }
-        const updated = withOwner(before);
+${signedIn && chosenPeople(model).length ? `        if (what === "changed") ${self}.checkPeople(viewer, given, before);\n` : ""}        const updated = withOwner(before);
         const checked = ${self}.checkUpdate(tx, viewer, id, updated, before${loadComputed ? ", loaded" : ""}${locks.length || inList ? ", what, frees" : ""}${closes ? `, byGrant || ${closes.granted}(${n.access}.write, viewer)` : keeps ? `, byGrant || ${byRole(`${n.access}.write`)}` : ""});${
           model.window
             ? `
@@ -4132,8 +4174,9 @@ interface ImportsBlock extends DataBlock {
 
 /**
  * A list a formula takes in (a count, a sum), as a relational query's `with` entry: what every
- * reader of the list would take, so not what is in the trash, and for a windowed model only what is
- * on show at the request's one time, for the crew too, as on a reading page (show-window.md §4).
+ * reader of the list would take, so not what is in the trash or waits for its payment, and for a
+ * windowed model only what is on show at the request's one time, for the crew too, as on a reading
+ * page (show-window.md §4).
  * The module that uses a windowed one imports requestNow (windowedLists).
  */
 export function liveListWith(
@@ -4149,7 +4192,7 @@ export function liveListWith(
     : [];
   const inner = nested.length ? `with: { ${nested.join(", ")} }` : "";
   const kept = [
-    ...(target?.trash ? ["isNull(t.deletedAt)"] : []),
+    ...(target ? there(target, "t") : []),
     ...(target?.window
       ? [
           "or(isNull(t.windowFrom), lte(t.windowFrom, at))",
@@ -4159,7 +4202,8 @@ export function liveListWith(
   ];
   if (!kept.length) return `${list}: ${inner ? `{ ${inner} }` : "true"}`;
   const also = inner && `, ${inner}`;
-  if (!target?.window) return `${list}: { where: (t, { isNull }) => ${kept[0]}${also} }`;
+  if (!target?.window)
+    return `${list}: { where: (t, { ${kept[1] ? "and, " : ""}isNull }) => ${allOf(kept)}${also} }`;
   return `${list}: { where: (t, { and, gt, isNull, lte, or }) => { const at = requestNow(); return and(${kept.join(", ")}); }${also} }`;
 }
 
@@ -4208,6 +4252,7 @@ function importsFunction(c: ImportsBlock): string {
   const { filteredBy, titleColumn, searched, nameSearch, pictures, singles, pictureLists } = c;
   const { docSingles, docLists, capacity, payEntry, sends, trashing, occ, unmerge, others } = c;
   const { labelledKinds, sided, formulas, formulaDefaults, counted, needed, together } = c;
+  const people = c.signedIn ? chosenPeople(model) : [];
   // A condition is read with fits(): a field locked whatever the record says has none.
   const fitting = model.fields.some((f) => f.requiredWhen || typeof lockOf(model, f) === "object");
   // What it asks about a list closed by its record (closed-lines.md).
@@ -4245,8 +4290,8 @@ ${traceImports(model, ir)}${((composedName(model) || lined) && referenced) || by
   )
   .join(
     "",
-  )}${longTitle(model) ? 'import { titleOf } from "#/kit/format";\n' : ""}${mails ? `${OUTGOING_IMPORT}\n` : ""}${filteredBy || ((referenced || paged) && titleColumn !== "id") || (paged && (searched.length || nameSearch.some((c) => c.includes("contains(")))) ? `import { contains } from "#/kit/search";\n` : ""}import { ${mustGive(model).length ? "BadInput, valueGiven" : "BadInput"} } from "#/kit/refusal";
-${fitting ? 'import { fits } from "#/kit/model";\n' : ""}${paged ? 'import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";\n' : ""}import { w } from "#/kit/words";
+  )}${longTitle(model) ? 'import { titleOf } from "#/kit/format";\n' : ""}${mails ? `${OUTGOING_IMPORT}\n` : ""}${filteredBy || ((referenced || paged) && titleColumn !== "id") || (paged && (searched.length || nameSearch.some((c) => c.includes("contains(")))) ? `import { contains } from "#/kit/search";\n` : ""}import { ${["BadInput", ...(people.length ? ["personKept"] : []), ...(mustGive(model).length ? ["valueGiven"] : [])].join(", ")} } from "#/kit/refusal";
+${people.length ? 'import { ownCode } from "#/kit/caller.server";\n' : ""}${fitting ? 'import { fits } from "#/kit/model";\n' : ""}${paged ? 'import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";\n' : ""}import { w } from "#/kit/words";
 ${pictures.length ? `import { ${[...(singles.length || pictureLists.length ? ["deletePicture", "dropCopies"] : []), ...(docSingles.length || docLists.length ? ["deleteFile"] : [])].join(", ")} } from "#/kit/uploads";\n` : ""}${model.fields.some(isUpload) ? 'import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";\n' : ""}${model.review && signedIn ? 'import { tellReviewers } from "#/kit/review-mail.server";\n' : ""}${capacity?.closes || capacity?.cancelUntil || occ ? 'import { now } from "#/kit/now";\n' : ""}${payEntry ? 'import { askPayment } from "#/kit/payments.server";\nimport { describePayment } from "./payments.text.server";\n' : ""}${sends ? `import { ${trashing ? "endLinks, " : ""}removeCopies } from "#/kit/view.server";\n` : ""}${userFields(model).length ? 'import { userChoices } from "./user-choices.server";\n' : ""}import { afterChange, afterDelete } from "./hooks";
 ${occ ? occupiesImports() : ""}${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model.name)}.closes";\n` : ""}${unmerge ? unmergeImports(ir, model, t, sending) : ""}${[
   ...others,

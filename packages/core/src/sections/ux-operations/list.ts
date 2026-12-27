@@ -1,7 +1,9 @@
 // The ux file's list operations (../ux-operations.ts): a list page's mark, row actions, columns,
 // totals, second lines, view and order.
+
 import { type Operation, OperationError, refTo } from "../../operation.js";
 import { pageModel } from "../../patterns.js";
+import { noField, noSuch } from "../../plain.js";
 import { UX_CAPABILITIES } from "../../ux-capabilities.js";
 import { pageNamed } from "./shared.js";
 
@@ -96,11 +98,54 @@ export const setColumns: Operation<{ page: string; columns?: string[] }> = {
       : `Show the default columns in the ${page} table`,
   destructive: () => false,
   apply(editors, { page, columns }, ir) {
-    if (!ir.pages.some((p) => p.id === page))
-      throw new OperationError(`There is no page named "${page}".`);
+    if (!ir.pages.some((p) => p.id === page)) throw noSuch("page", page, ir);
     editors.ux.put(["pages", page, "table", "columns"], columns?.length ? columns : undefined, {
       prune: 0,
     });
+    return [];
+  },
+};
+
+export const setPhoneCards: Operation<{
+  page: string;
+  fields?: string[];
+  inheritFields?: boolean;
+  mark?: "initials" | "picture" | "none" | "inherit";
+}> = {
+  name: "setPhoneCards",
+  summary:
+    "Choose list card fields in order or a record mark on narrow screens. An empty field list leaves the title alone; inheritFields restores automatic fields. For the mark, none hides it and inherit uses the wide list's mark.",
+  sets: ["smithable.ux.yml:pages.*.table.phone.**"],
+  schema: {
+    type: "object",
+    required: ["page"],
+    additionalProperties: false,
+    properties: {
+      page: refTo({ ref: "page", label: "Page" }),
+      fields: refTo({ ref: "field", page: "page", label: "Phone fields" }, {}, true),
+      inheritFields: {
+        type: "boolean",
+        description: "Return to the list's automatic card fields.",
+      },
+      mark: {
+        enum: [...UX_CAPABILITIES.mark.values, "inherit"],
+        description: "initials, picture, none or inherit.",
+      },
+    },
+  },
+  positional: ["page"],
+  describe: ({ page }) => `Change the phone cards on ${page}`,
+  destructive: () => false,
+  apply({ ux }, { page, fields, inheritFields, mark }, ir) {
+    const found = ir.pages.find((p) => p.id === page);
+    if (!found) throw noSuch("page", page, ir);
+    if (found.pattern.kind !== "crud") throw new OperationError(`${page} has no list of records.`);
+    if (inheritFields && fields) throw new OperationError("Choose phone fields or inherit them.");
+    const path = ["pages", page, "table", "phone"];
+    if (fields || inheritFields)
+      ux.put([...path, "fields"], fields && [...new Set(fields)], { prune: 0 });
+    if (mark !== undefined)
+      ux.put([...path, "mark"], mark === "inherit" ? undefined : mark, { prune: 0 });
     return [];
   },
 };
@@ -130,11 +175,11 @@ export const setTotals: Operation<{ page: string; totals?: string[] }> = {
   destructive: () => false,
   apply(editors, { page, totals }, ir) {
     const found = ir.pages.find((p) => p.id === page);
-    if (!found) throw new OperationError(`There is no page named "${page}".`);
+    if (!found) throw noSuch("page", page, ir);
     const model = ir.models.find((m) => m.name === pageModel(found));
     for (const name of totals ?? []) {
       const field = model?.fields.find((f) => f.name === name);
-      if (!field) throw new OperationError(`${model?.name ?? page} has no field named "${name}".`);
+      if (!field) throw noField(model?.name ?? page, name, ir);
       if (!(field.type.kind === "scalar" && NUMBERS.includes(field.type.name)))
         throw new OperationError(`"${name}" is not a number or an amount, so it has no total.`);
       if (field.formula)
@@ -172,8 +217,7 @@ export const setBelow: Operation<{ page: string; column: string; field: string }
       : `Show ${field} under ${column} in the ${page} table`,
   destructive: () => false,
   apply(editors, { page, column, field }, ir) {
-    if (!ir.pages.some((p) => p.id === page))
-      throw new OperationError(`There is no page named "${page}".`);
+    if (!ir.pages.some((p) => p.id === page)) throw noSuch("page", page, ir);
     editors.ux.put(
       ["pages", page, "table", "below", column],
       field === "none" ? undefined : field,
@@ -227,6 +271,38 @@ export const setView: Operation<{
     editors.ux.put(["pages", page, "table", "open"], view === "cards" ? open : undefined, {
       prune: 0,
     });
+    return [];
+  },
+};
+
+export const setCardText: Operation<{ page: string; field?: string; noText?: boolean }> = {
+  name: "setCardText",
+  sets: ["smithable.ux.yml:pages.*.table.text"],
+  summary:
+    "Choose the long text each card of a page's list says under its title, or --no-text for none. With neither, the model's first required long text. A phone shows a table as cards too.",
+  schema: {
+    type: "object",
+    required: ["page"],
+    additionalProperties: false,
+    properties: {
+      page: refTo({ ref: "page", label: "Page" }),
+      field: refTo({ ref: "field", page: "page", label: "Text" }),
+      noText: { type: "boolean", description: "Cards without a text." },
+    },
+  },
+  positional: ["page", "field"],
+  describe: ({ page, field, noText }) =>
+    noText
+      ? `Show no text under the titles on the cards of ${page}`
+      : field === undefined
+        ? `Show the first required long text on the cards of ${page}`
+        : `Show ${field} under the titles on the cards of ${page}`,
+  destructive: () => false,
+  apply(editors, { page, field, noText }, ir) {
+    pageNamed(ir, page);
+    if (field !== undefined && noText)
+      throw new OperationError("Give a text field or no text, not both.");
+    editors.ux.put(["pages", page, "table", "text"], noText ? false : field, { prune: 0 });
     return [];
   },
 };

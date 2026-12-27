@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -25,6 +25,7 @@ import {
   environment,
   keep,
   keptNow,
+  processPlace,
   type RulesFile,
   readKept,
   readRules,
@@ -129,6 +130,10 @@ test("the release review reads the app as it is now, and for the hosted service 
   // Studio's own run has the word where there is one.
   await checkKept(dir, "studio", { run: ran(dir, { found: found("allowed", "allowed") }) });
   expect(keptNow(dir).state).toBe("failed");
+  // One that was cut off leaves it to the answer the named command gave.
+  const cut = readRules(dir, headOf(dir), "studio") as RulesFile;
+  writeRules(dir, headOf(dir), "studio", { ...cut, ended: false, started: 0 });
+  expect(keptNow(dir).state).toBe("passed");
   writeFileSync(
     join(dir, "smithable.yml"),
     `${readFileSync(join(dir, "smithable.yml"), "utf8")}\n`,
@@ -390,6 +395,46 @@ test("a check whose process is gone, or that has hung, holds up no later one", a
     expect(kept(dir, now).state).toBe("passed");
   }
   expect(of).toHaveLength(2);
+});
+
+test("a check that waits says so only while the process it waits for is there", async () => {
+  const dir = project();
+  const { of, ask, end } = inTurn(dir);
+  end();
+  const holder = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+    stdio: "ignore",
+  });
+  const over = new Promise((done) => holder.once("exit", done));
+  try {
+    mkdirSync(join(dir, "data/.smithable"), { recursive: true });
+    writeFileSync(
+      join(dir, "data/.smithable/kept-turn.json"),
+      JSON.stringify({
+        newest: headOf(dir),
+        by: { pid: holder.pid, since: Date.now(), on: processPlace() },
+      }),
+    );
+    await ask(commit(dir, "while another process checks"));
+    expect(of).toHaveLength(0);
+    expect(kept(dir)).toMatchObject({
+      state: "not-run",
+      says: "Waits for the check of an earlier change.",
+    });
+  } finally {
+    holder.kill("SIGKILL");
+    await over;
+  }
+  // Another machine with the same folder cannot know: a process number is its own machine's.
+  const file = readRules(dir, headOf(dir), "local") as RulesFile;
+  writeRules(dir, headOf(dir), "local", { ...file, on: "another-machine" });
+  expect(kept(dir)).toMatchObject({ says: "Waits for the check of an earlier change." });
+  writeRules(dir, headOf(dir), "local", file);
+  // Nobody goes on with it now: said at once, with the command that does.
+  expect(kept(dir)).toMatchObject({
+    state: "inconclusive",
+    says: "The check was cut off before it ended.",
+    reason: "Run smithable verify --kept.",
+  });
 });
 
 test("a package linked from another folder is not the revision's: nothing is told", async () => {

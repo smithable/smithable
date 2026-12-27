@@ -5,6 +5,7 @@ import {
   kebab,
   type ModelIR,
   type NamePartIR,
+  type PaymentIR,
   type SpecIR,
   titleField,
   USER_MODEL,
@@ -187,7 +188,7 @@ export function paymentsServerModule(ir: SpecIR, provider: string): string {
 ${SCHEMA_IMPORT}
 ${releases ? 'import { db } from "#/db";\n' : ""}${told.size || releases ? 'import type { Viewer } from "#/kit/access";\n' : ""}${usesF ? 'import { F } from "#/kit/formula";\n' : ""}${usesFits ? 'import { fits } from "#/kit/model";\n' : ""}import type { PaymentEntry } from "#/kit/payments.server";
 ${usesTime ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${releases ? 'import { afterChange } from "./hooks";\n' : ""}${told.size ? 'import { outgoing } from "./outgoing.server";\n' : ""}${formulaImports.join("\n")}${formulaImports.length ? "\n" : ""}
-/** The provider smithable.context.yml names; the fake when it names none (a release then takes no payments). */
+/** The provider the context file names; the fake when it names none (a release then takes no payments). */
 export const PAYMENTS_PROVIDER = ${JSON.stringify(provider)};
 
 ${
@@ -204,7 +205,7 @@ ${entries.join("\n")}
 }
 
 /** The pay-to-create entry of a model, if its records are paid to be made. */
-export const payToCreate = (ir: SpecIR, model: ModelIR) =>
+export const payToCreate = (ir: SpecIR, model: ModelIR): PaymentIR | undefined =>
   ir.payments.find((p) => p.on === model.name && p.when === "created");
 
 /**

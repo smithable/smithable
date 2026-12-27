@@ -20,6 +20,7 @@ pages:
     width: wide
     sections:
       hero: { layout: photo }
+      nextClasses: { layout: ledger, figure: min }
       features: { columns: 3, band: muted }
       gallery: { columns: 2 }
   about:
@@ -74,4 +75,6 @@ pages:
   repairEstimate:
     form: { results: below }
   kits:
-    table: { view: cards, cover: photo, open: picture }
+    table: { view: cards, cover: photo, open: picture, text: description }
+  guideDesk:
+    table: { text: summary }

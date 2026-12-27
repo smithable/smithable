@@ -184,6 +184,7 @@ export const w = {
     call: "call",
     column: "column",
     devices: "devices",
+    due: "due",
     email: "email",
     entry: "entry",
     error: "error",
@@ -205,6 +206,7 @@ export const w = {
     push: "push",
     reason: "reason",
     record: "record",
+    reached: "rows read",
     records: "records",
     removed: "removed",
     role: "role",
@@ -219,11 +221,75 @@ export const w = {
     why: "why",
     withheld: "withheld",
   },
+  paymentNotes: {
+    "paid after the hold": "The payment arrived too late. Check whether it still needs a refund.",
+    "amount differs":
+      "The amount or currency did not match. Check whether the payment still needs a refund.",
+    "the record no longer asks":
+      "The record no longer requires payment. Check whether the money needs to be returned.",
+    "the record is gone": "The record is gone. Check whether the money needs to be returned.",
+    "left unfinished": "Payment did not finish. Check with the provider before trying again.",
+    "not paid in time": "Time ran out. Start a new payment if one is still needed.",
+    cancelled: "Payment was cancelled. Start a new payment if needed.",
+    declined: "Payment was declined. Ask the payer to check with their bank.",
+    disputed: "The payer disputed the payment. Review the dispute with the provider.",
+    "the provider could not be reached": "The payment service was unavailable. Try again later.",
+    "the fake provider refuses refunds":
+      "The test provider refused the refund. Check the test settings.",
+    "the payment has no charge to refund":
+      "No charge was found to refund. Check the payment with the provider.",
+    "an amount of … cannot be paid in …": (amount: string, currency: string) =>
+      `Check the amount. The provider cannot accept ${amount} ${currency}.`,
+    "the provider answered …": (code: string) =>
+      `The payment service returned ${code}. Check the payment with the provider.`,
+  },
+  deliveryReasons: {
+    "it is not an address": "Enter a valid address.",
+    "it is not http or https": "Use an HTTP or HTTPS address.",
+    "it is not https": "Use an HTTPS address.",
+    "it is the app itself": "Choose an address outside this app.",
+    "it does not resolve": "Check the spelling of the host name. Its address could not be found.",
+    "it is a private or local network": "Use a public address instead of a private or local one.",
+    "the target takes only calls of the outgoing section":
+      "Check the destination. It only accepts calls from the app’s outgoing rules.",
+    "the call cannot be read": "The call could not be read. Check the outgoing rule.",
+    "the entry is not one of those the target may be sent, as it is now or was then":
+      "This destination does not accept this event. Check which events it allows.",
+    "the time from which the target may be sent cannot be read":
+      "Check the start time for this destination. It could not be read.",
+    "it happened before the time from which the target may be sent":
+      "This event was too early. Check the start time for this destination.",
+    "The app's calls for today are used up; tried again in ten minutes.":
+      "The app reached its daily call limit. It retries in ten minutes.",
+    "The app had started again; tried again in a minute.":
+      "The app restarted. It retries in one minute.",
+    "no answer within 10 seconds":
+      "No reply within ten seconds. Check that the service is available.",
+    "The result was not recorded: …": (reason: string) =>
+      `Check delivery before trying again. The result could not be saved. ${reason}`,
+    "Not sent: ….": (reason: string) => `Not sent. ${reason}`,
+    "The hosted service does not let the app call …: connect its address on the project's Connections page.":
+      (target: string) => `Connect the address for ${target} on the project’s Connections page.`,
+    "a browser's push address was refused: …": (reason: string) =>
+      `The browser’s notification address was refused. ${reason}`,
+    "the push service answered …": (code: string) =>
+      `The notification service returned ${code}. Check the service.`,
+    "the egress proxy refused it (…)": (code: string) =>
+      `The network blocked delivery (${code}). Check the allowed destinations.`,
+    "The address of … is refused: ….": (target: string, reason: string) =>
+      `The address for ${target} was refused. ${reason}`,
+    "… answered ….": (target: string, code: string) => `Check ${target}. It returned ${code}.`,
+    "… is on a private or local network (…)": (host: string, address: string) =>
+      `Use a public address. ${host} is on a private network (${address}).`,
+    "Proxy response (…)": (code: string) => `The network returned ${code}. Check the connection.`,
+  },
   /** What the app itself writes as such a value, by the detail's name; anything else is a person's or the spec's. */
   detailSaid: {
     because: { "the list of administrators": "the list of administrators" },
     error: {
       "left running by a process that stopped": "left running by a process that stopped",
+      "started, but the app stopped: it may not have finished":
+        "started, but the app stopped: it may not have finished",
     },
     to: { "an address": "an address" },
     until: { none: "none" },
@@ -298,10 +364,11 @@ export const w = {
   demoNote: "This is a demo: sign in as anyone and try things; the data is reset every hour.",
   getStarted: "Get started",
   readyToStart: "Ready to get started?",
-  cannotBeDoneNow: "This cannot be done now.",
+  cannotBeDoneNow:
+    "This cannot be done now: the record may have changed. Load the page again to see it as it is.",
   cannotBeReached: (who: string) => `The ${who} cannot be reached.`,
   recordGone: (label: string) => `This ${label.toLowerCase()} is not there any more.`,
-  couldNotSendCode: "Could not send a code.",
+  couldNotSendCode: "Could not send a code. Check the address and try again in a moment.",
   couldNotSignIn: "Could not sign in. Please try again.",
   cover: "Cover",
   decline: "Decline",
@@ -334,7 +401,7 @@ export const w = {
     `Exported ${numberText(shown)} of ${numberText(total)} matching records`,
   fieldsMarked: "Fields marked",
   fileKinds: "Choose a PDF, a document, a spreadsheet, a text or a picture.",
-  fileNotAdded: "The file could not be added.",
+  fileNotAdded: "The file could not be added. Try again, or choose another file.",
   fileNotUploaded: "This file was not uploaded here, or too long ago: choose it again.",
   storageFull: "There is no room left for files in this app. Ask its owner.",
   fileTooLarge: "The file is too large (at most 10 MB).",
@@ -419,7 +486,15 @@ export const w = {
     twice: (name: string, records: string) =>
       `${name} cannot take over the ${records}: a value that must be unique would be there twice. Choose someone else, or change it first.`,
   },
-  confirmAddressFirst: "Confirm your address first: sign in with a code sent to it.",
+  confirmAddressFirst:
+    "Confirm your address first. Sign in with a code sent to it or with a provider that has confirmed it.",
+  nameOwner: (label: string) => `Fill in “${label}” to say who owns the record.`,
+  ownerForKey: (label: string) =>
+    `An API key cannot own a record. Fill in “${label}” to name the owner.`,
+  ownerForTimer: (label: string) =>
+    `A timer cannot own a record. Fill in “${label}” to name the owner.`,
+  relatedLimit: (limit: number) => `Choose at most ${limit} related records.`,
+  twoLetters: "Enter at least two letters of the name.",
   endDatePast: "The end date is in the past.",
   invitationLinkCopied: "Invitation link copied.",
   invitations: "invitations",
@@ -441,7 +516,6 @@ export const w = {
   messageKept: "Your message is in the preview's outbox, not sent: the preview sends no mail.",
   messageNotSent: "The message could not be sent, please try again later.",
   messageSent: "Your message is sent.",
-  modelNotReached: "The model could not be reached.",
   month: "Month",
   /** The language switch of an app in several languages. */
   language: "Language",
@@ -522,7 +596,10 @@ export const w = {
   no: "No",
   noActivityInPeriod: "No activity in this period.",
   showValues: "Show the numbers",
+  chartEarlier: "Scroll left to see earlier periods.",
+  chartMore: "Scroll to see more values.",
   noShares: "These numbers are not shares of a whole, so they are not drawn.",
+  tooManySlices: "There are too many categories to draw as slices.",
   nobodyLeaveEmpty: "Nobody (leave them empty)",
   noStart: "No start",
   noEnd: "No end",
@@ -533,6 +610,7 @@ export const w = {
     `${label} has no value to send, so nothing was changed and nothing was sent.`,
   nobodyYet: "Nobody yet. Invite the first person above.",
   notAllowed: "You are not allowed to do this.",
+  needsPerson: "A person must do this, since it says who did it. A key cannot.",
   notAllowedTitle: "Not for your role",
   notDone: "Not done.",
   notFound: "Not found",
@@ -560,7 +638,7 @@ export const w = {
   pictureOf: (n: number, of: number) => `Picture ${n} of ${of}`,
   pictureNotAdded: "The picture could not be added.",
   pictureNotRead: "The picture could not be read.",
-  pictureRefused: "The picture was refused.",
+  pictureRefused: "The picture could not be added. Try again, or choose another picture.",
   pictureTooLarge: "The picture is too large (at most 1 MB).",
   pictureTooWide: (side: number) =>
     `The picture is too large (at most ${side} pixels on its longest side).`,
@@ -801,8 +879,8 @@ export const w = {
   smsNotWhole:
     "The number is not in the international form: + and the country's code, then the number.",
   smsNoProvider: (name: string) =>
-    `SMS_PROVIDER names ${name}, which this app cannot send through (46elks).`,
-  smsNoSettings: "SMS_KEY, SMS_SECRET and SMS_FROM are needed beside SMS_PROVIDER.",
+    `Ask the app operator to choose a supported text service. This app cannot use ${name}.`,
+  smsNoSettings: "Ask the app operator to finish setting up text messages.",
   smsRefused: (status: number) => `The text provider answered ${status}.`,
   smsTurnedOff: "Turned off before it was sent.",
   smsOverLimit: "Over the day's limit of texts: Send again works tomorrow.",
@@ -876,6 +954,14 @@ export const w = {
     `"${written}" has the ${other === "month-day" ? "month" : "day"} first, and this app reads the ${other === "month-day" ? "day" : "month"} first. No date in this column is read: write them all as ${date}, or set the column to Ignore.`,
   importNotNumber: "Not a number.",
   importRowFailed: "This row could not be added.",
+  importStopped: (row: number, of: number, n: number) =>
+    `An import of this file stopped after ${row} of its ${of} rows, with ${n === 1 ? "1 record" : `${n} records`} added. Undo it before you import the file again, or they are added twice.`,
+  importStillGoing: (row: number, of: number) =>
+    `This file is being imported now: ${row} of its ${of} rows so far. Choose it again in a while to see how it went.`,
+  importGoing: "This import is still going on. Try again when it has ended.",
+  importUnfollowed: (rows: string) =>
+    `Added, but what the app does after a new record failed for these lines of the file: ${rows}. Do not import them again.`,
+  importItemUnfollowed: "It was added, but what the app does after a new record failed.",
   importUndoGone: "There is no such import.",
   importListTooLong: (max: number) => `At most ${max} records in one list.`,
   importUndoneAlready: "This import was taken back already.",
@@ -931,7 +1017,7 @@ export const w = {
   /** Followed by the address in bold. */
   invitedAs: (app: string, role: string) => `You were invited to ${app} as ${role}. Sign in with`,
   invitedUntil: (date: string) => `Invited, valid until ${date}`,
-  modelAnswered: (status: number) => `The model answered ${status}.`,
+  assistantNotNow: "The assistant cannot answer right now. Try again in a moment.",
   modelTimedOut: (seconds: number) => `The model did not answer within ${seconds} seconds.`,
   movePictureEarlier: (n: number) => `Move picture ${n} earlier`,
   movePictureLater: (n: number) => `Move picture ${n} later`,
@@ -956,6 +1042,8 @@ export const w = {
   requiredNow: (label: string) => `${label} is required now.`,
   notYoursToFill: (label: string) =>
     `${label} must be filled in, and your role may not choose it. Ask someone who may.`,
+  notYoursToChoose: (label: string) =>
+    `Your role may not choose ${label}. Leave it as it is, or ask someone who may.`,
   /** Under a time the change to summer time skips: the one that is saved for it. */
   timeSkipped: (taken: string) =>
     `The clocks go forward then, so there is no such time: ${taken} is saved.`,
@@ -1275,6 +1363,7 @@ export const w = {
     question: (label: string, title?: string) => (title ? `${label} "${title}"?` : `${label}?`),
     noRecipient:
       "Its message would reach nobody: this record has no address to send it to. Add one first.",
+    toldNobody: "Nobody is told of it: this record names nobody to send its message to.",
     close: "Close",
   },
   /** A record as a document (record-documents.md §4.2): the words the maker did not give. */
@@ -1425,7 +1514,7 @@ export const w = {
     payments: (on: string) =>
       `Payments for ${on}: made on the payment provider's page (the one the owner sets, PAYMENTS_SECRET_KEY), recorded by its signed word. The app keeps the amount, the state and the provider's reference, never card or bank details.`,
     sentNone: "The text alone goes.",
-    sentAll: "The fields its record page shows go.",
+    sentAction: "What the action was given and what it returned go.",
     sentFields: (fields: string) => `Fields that go: ${fields}.`,
     apiTalks: "The API, for programs with a key.",
     analytics: (provider: string, cookies: boolean) =>

@@ -7,6 +7,7 @@ import type { KeptResult } from "./kept-check.js";
 import { keptConsequences, namesAfter } from "./kept-rules.js";
 import { slotName } from "./media.js";
 import type { Effect } from "./operation.js";
+import { carriesChanged } from "./sections/outgoing.js";
 import { visitorWarnings } from "./visitor-warnings.js";
 
 /**
@@ -333,7 +334,7 @@ export function verificationBefore(
       namesAfter(result.effects),
     ),
     ...customConsequences(v.changed, result.effects, context.custom),
-    ...outsideConsequences(before.ir, after.ir),
+    ...outsideConsequences(before.ir, after.ir, result.effects),
     // A stored file taken out of a place: shown before a proposal's Apply as the CLI's confirmation
     // names it (media-storage.md §2), since the person's Apply is that confirmation.
     ...(result.lostMedia ?? []).map((slot) => ({
@@ -477,12 +478,23 @@ function recordConsequences(before: SpecIR, after: SpecIR, effects: Effect[]): C
       });
     else if (e.kind === "change-field") {
       const moved = Object.entries(e.renamed ?? {});
+      const [was, now] = [before, after].map(
+        (ir) =>
+          ir.models.find((m) => m.name === e.model)?.fields.find((f) => f.name === e.field)?.type,
+      );
+      // Its choices in another order, or with one more: every record keeps its value.
+      const kept =
+        was?.kind === "choice" &&
+        now?.kind === "choice" &&
+        was.values.every((value) => now.values.includes(value));
       out.push({
         about: "records",
         says: moved.length
           ? `${e.model}.${e.field}: ${moved.map(([from, to]) => (to ? `${from} becomes ${to}` : `${from} is emptied`)).join(", ")}.`
-          : `${e.model}.${e.field} changes; values that do not fit are cleared.`,
-        undo: "data-snapshot",
+          : kept
+            ? `${e.model}.${e.field} changes; every record keeps its value.`
+            : `${e.model}.${e.field} changes; values that do not fit are cleared.`,
+        undo: kept ? "full" : "data-snapshot",
         model: e.model,
         field: e.field,
       });
@@ -640,6 +652,13 @@ function publicConsequences(
   });
 }
 
+/** What a change opens to visitors within a kind of record they already read, in words: it asks. */
+export const opensRecords = (
+  before: { ir: SpecIR; auth?: AuthIR },
+  after: { ir: SpecIR; auth?: AuthIR },
+  effects: Effect[],
+): string[] => publicConsequences(before, after, effects).flatMap((c) => (c.asks ? [c.says] : []));
+
 /** Whether every record that fits `now` fitted `was` too: it asks as much of each field, or more. */
 const within = (now: Condition, was: Condition) =>
   Object.entries(was).every(([field, wanted]) => {
@@ -718,18 +737,27 @@ function customConsequences(
   }));
 }
 
-/** Mail, calls and timers that change (§4): undo cannot take back what already went out. */
-function outsideConsequences(before: SpecIR, after: SpecIR): Consequence[] {
+/**
+ * Mail, calls and timers that change, and what a mail or a call carries when the change is to the
+ * record's fields alone (§4): undo cannot take back what already went out.
+ */
+function outsideConsequences(before: SpecIR, after: SpecIR, effects: Effect[]): Consequence[] {
   const lists = [
     ["Outgoing", before.outgoing, after.outgoing],
     ["Incoming", before.incoming, after.incoming],
     ["Timer", before.timers, after.timers],
   ] as const;
-  return lists.flatMap(([label, was, now]) =>
+  const touched = lists.flatMap(([label, was, now]) =>
     differing<{ name: string }>([...was], [...now], (x) => x.name).map((name) => ({
       about: "outside" as const,
       says: `${label} ${name} changes what the app sends, answers or runs on a clock.`,
       undo: "none" as const,
     })),
   );
+  const carried = carriesChanged(before, after, effects).map((c) => ({
+    about: "outside" as const,
+    undo: "none" as const,
+    ...c,
+  }));
+  return [...touched, ...carried];
 }

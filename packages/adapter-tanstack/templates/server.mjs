@@ -253,3 +253,9 @@ serve({
     staticMiddleware({ dir: new URL("./dist/client", import.meta.url).pathname }),
   ],
 });
+
+// The app's clocks (src/generated/clocks.server.ts) start with the server, not with its first
+// visitor: its own health is asked for once.
+Promise.resolve(app.fetch(new Request("http://localhost/health"))).catch((error) =>
+  console.error("The app's clocks did not start:", error),
+);

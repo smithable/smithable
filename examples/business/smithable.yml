@@ -38,6 +38,13 @@ actions:
     on: Message
     set: { note: }
 
+outgoing:
+  messageReceived:
+    when: Message created
+    to: mail
+    recipient: admin
+    replyTo: email                      # Reply answers the visitor
+
 pages:
   home:
     route: /

@@ -159,7 +159,8 @@ test("a person is still replaced in the request, in every visible text and in th
         "app:\n  name: School\n  description: Anna teaches\nmodels:\n  Booking:\n    fields:\n      test: Test!\npages:\n  booking: { model: Booking }\n",
       "smithable.auth.yml":
         "roles:\n  member: { pages: [booking], create: [Booking] }\npublic: { pages: [booking], read: [Booking], create: [Test] }\nassistant: { for: [test] }\n",
-      "smithable.ux.yml": "pages:\n  booking: { table: { columns: [test] } }\n",
+      "smithable.ux.yml":
+        "pages:\n  booking: { table: { columns: [test], phone: { fields: [test] } } }\n",
       "smithable.content.yml": "pages:\n  home:\n    hero: { title: Meet Anna Berglund }\n",
     },
     context,
@@ -173,7 +174,12 @@ test("a person is still replaced in the request, in every visible text and in th
     public: { pages: ["booking"], read: ["Booking"], create: ["Test"] },
     assistant: { for: ["test"] },
   });
-  expect(files["smithable.ux.yml"]).toContain("[test]");
+  expect(
+    new YamlEditor(files["smithable.ux.yml"] ?? "").get(["pages", "booking", "table"]),
+  ).toEqual({
+    columns: ["test"],
+    phone: { fields: ["test"] },
+  });
   expect(files["smithable.yml"]).not.toContain("Anna");
   expect(files["smithable.content.yml"]).not.toMatch(/Anna|Berglund/);
 });

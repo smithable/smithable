@@ -24,6 +24,7 @@ import {
   queryStub,
   standardActionModule,
   standardActionServer,
+  withEarlierNames,
 } from "./actions.js";
 import { apiModule, apiParts, apiRoutes, askModule, mcpModule, mcpRoute } from "./api.js";
 import {
@@ -64,6 +65,7 @@ import {
   viewEntries,
 } from "./outgoing.js";
 import { publicArticles } from "./pages/articles.js";
+import { calendarSections } from "./pages/calendar.js";
 import { CUSTOM_PROPS, customPageStub, customSectionStub } from "./pages/custom.js";
 import { activityModule, hasInspector } from "./pages/data.js";
 import { documentReader, viewRoute } from "./pages/document.js";
@@ -259,7 +261,7 @@ export function generateApp(spec: SpecIR, given: GenerateOptions): GeneratedFile
     if (file.zone === "generated" && /\.tsx?$/.test(file.path))
       file.content = dropUnusedImports(file.content);
   if (content?.languages?.length) translatedApp(files, ctx);
-  if (hasOutbox(ir)) outboxStart(files);
+  files.push(clocksModule(files));
   if (files.some((f) => f.path === "src/lib/auth.ts")) personTime(files);
   if (files.some((f) => f.path === "src/lib/auth.ts") && ir.models.some((m) => m.window))
     seesAll(files);
@@ -398,20 +400,27 @@ ${signsIn ? "" : 'import { auth } from "#/lib/auth";\n'}import { traced } from "
     start.content = edit(start.path, start.content, from, to);
 }
 
+/** The modules that start a clock of their own when they are loaded. */
+const CLOCKS = [
+  "src/generated/hooks.ts",
+  "src/generated/timers.server.ts",
+  "src/kit/audit.server.ts",
+  "src/kit/outgoing.server.ts",
+  "src/kit/payments.server.ts",
+  "src/kit/receipts.server.ts",
+];
+
 /**
- * The outbox starts with its module, which only a page that sends would load. The host asks for the
- * app's health by itself, so what was queued before a restart goes out without a visitor.
+ * Every clock the app has, in one module: /health loads it and the server asks for /health when it
+ * starts, so timers run and what was queued before a restart goes out without a visitor.
  */
-function outboxStart(files: { path: string; content: string }[]): void {
-  const health = files.find((f) => f.path === "src/routes/health.ts");
-  if (!health) return;
-  health.content = health.content
-    .split('import { db } from "#/db";\n')
-    .join('import { db } from "#/db";\nimport { log } from "#/kit/log.server";\n')
-    .split("        return Response.json")
-    .join(`        // Starts the outbox after a restart; whether it could is not the app's health.
-        import("#/kit/outgoing.server").catch((error) => log.error("The outbox did not start", { error }));
-        return Response.json`);
+function clocksModule(files: GeneratedFile[]): GeneratedFile {
+  const own = CLOCKS.filter((path) => files.some((f) => f.path === path));
+  return generated(
+    "src/generated/clocks.server.ts",
+    `${HEADER}// Each of these starts its own clock when it is loaded; src/routes/health.ts loads them all.
+${own.map((path) => `import "#/${path.slice("src/".length).replace(/\.ts$/, "")}";\n`).join("")}`,
+  );
 }
 
 /**
@@ -1215,13 +1224,15 @@ const SECTION_GENERATORS: SectionGenerator[] = [
     files: ({ ir, t, auth, options }) => {
       // The models whose records may hold links: a merge or split that trashes one ends them.
       const sending = linkedModels(ir, options.content);
+      const named = (module: string) =>
+        options.customPages?.length ? withEarlierNames(module) : module;
       // A standard action is generated whole; a custom one gets a stub to implement, once.
       return ir.actions.flatMap((action) =>
         action.custom
           ? [
               generated(
                 `src/generated/actions/${kebab(action.name)}.ts`,
-                actionModule(action, ir, auth, t),
+                named(actionModule(action, ir, auth, t)),
               ),
               generated(
                 `src/generated/actions/${kebab(action.name)}.input.ts`,
@@ -1246,7 +1257,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
             ? [
                 generated(
                   `src/generated/actions/${kebab(action.name)}.ts`,
-                  splitActionModule(action, ir, auth, t),
+                  named(splitActionModule(action, ir, auth, t)),
                 ),
                 generated(
                   `src/generated/actions/${kebab(action.name)}.server.ts`,
@@ -1257,7 +1268,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
               ? [
                   generated(
                     `src/generated/actions/${kebab(action.name)}.ts`,
-                    mergeActionModule(action, ir, auth, t),
+                    named(mergeActionModule(action, ir, auth, t)),
                   ),
                   generated(
                     `src/generated/actions/${kebab(action.name)}.server.ts`,
@@ -1267,7 +1278,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
               : [
                   generated(
                     `src/generated/actions/${kebab(action.name)}.ts`,
-                    standardActionModule(action, ir, auth, t),
+                    named(standardActionModule(action, ir, auth, t)),
                   ),
                   generated(
                     `src/generated/actions/${kebab(action.name)}.server.ts`,
@@ -1339,6 +1350,11 @@ const SECTION_GENERATORS: SectionGenerator[] = [
               p.sections.some((s) => s.chart?.view) ||
               (p.pattern.kind === "dashboard" && p.pattern.items.some((i) => i.view)),
           ),
+      },
+      // A records section drawn as a calendar, as a calendar page is.
+      {
+        files: ["src/kit/Calendar.tsx"],
+        used: ({ ir }: GenContext) => ir.pages.some((p) => calendarSections(p).length > 0),
       },
       ...Object.entries(PAGE_GENERATORS).flatMap(([kind, g]) =>
         g.kit
@@ -1432,7 +1448,21 @@ const SECTION_GENERATORS: SectionGenerator[] = [
         const value = ir.extensions?.[plugin.key];
         if (value === undefined || !plugin.generate) return [];
         const folder = `src/generated/plugins/${plugin.key}/`;
-        return plugin.generate(value, ir).map((file) => {
+        // Copied at once: a plugin may keep its file objects and change them the next time.
+        const generate = plugin.generate.bind(plugin);
+        const make = () => generate(value, ir).map(({ path, content }) => ({ path, content }));
+        // First, so that a date a plugin keeps from its first run is never one of the two below.
+        const files = make();
+        const one = onDay(Date.UTC(2001, 1, 3, 4, 5, 6), make);
+        const other = onDay(Date.UTC(2099, 10, 24, 15, 16, 17, 18), make);
+        const at = Array.from({ length: Math.max(one.length, other.length) }).findIndex(
+          (_, i) => one[i]?.path !== other[i]?.path || one[i]?.content !== other[i]?.content,
+        );
+        if (at >= 0)
+          throw new Error(
+            `The ${plugin.key} plugin does not write the same ${(one[at] ?? other[at])?.path} twice for the same spec, so the app would change by itself. Take out of its generate what comes from the date, a random value or an earlier run.`,
+          );
+        return files.map((file) => {
           if (!file.path.startsWith(folder) || file.path.includes(".."))
             throw new Error(
               `The ${plugin.key} plugin may only write files in ${folder}, not ${file.path}.`,
@@ -1442,6 +1472,31 @@ const SECTION_GENERATORS: SectionGenerator[] = [
       }),
   },
 ];
+
+/**
+ * Runs `make` with `Date` at a fixed moment, a millisecond later each time it is read, so that a
+ * plugin that waits for the clock comes to an end. A plugin's files are compared between two such
+ * days, one long past and one far ahead, since a file with today's date in it looks the same when
+ * it is made twice in one moment; the files that are written come from a run with the real `Date`.
+ * The stand-in is a function of its own: what a plugin sets on it is gone with it.
+ */
+function onDay<T>(moment: number, make: () => T): T {
+  const Real = globalThis.Date;
+  let at = moment;
+  const now = () => at++;
+  function Other(...args: unknown[]): unknown {
+    if (!new.target) return new Real(now()).toString();
+    const made = new.target === Other ? Real : new.target;
+    return Reflect.construct(Real, args.length ? args : [now()], made);
+  }
+  Object.assign(Other, { now, parse: Real.parse, UTC: Real.UTC, prototype: Real.prototype });
+  globalThis.Date = Other as unknown as DateConstructor;
+  try {
+    return make();
+  } finally {
+    globalThis.Date = Real;
+  }
+}
 
 /** Whether the app has a public site: a landing page, a public blog, or a public catalog at "/". */
 function hasSite(ir: SpecIR, auth: AuthIR, ux: UxIR): boolean {
