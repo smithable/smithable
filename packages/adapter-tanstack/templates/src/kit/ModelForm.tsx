@@ -1025,8 +1025,8 @@ function groups(
 
 /** A record's pictures as addresses, for the gallery: one picture, or each of several. */
 function picturesOf(ui: ModelUi, field: FieldUi, record: Record<string, unknown>) {
-  const value = record[field.name];
-  const base = `/files/${ui.model?.replace(/[A-Z]/g, (c, i) => `${i ? "-" : ""}${c.toLowerCase()}`)}/${String(record.id)}/${field.name}`;
+  const value = ui.filesPath ? record[field.name] : undefined;
+  const base = `${ui.filesPath}/${String(record.id)}/${field.name}`;
   const list = (
     field.kind === "picture" ? (value ? [value] : []) : Array.isArray(value) ? value : []
   ) as ({
@@ -1213,7 +1213,7 @@ function empty(field: FieldUi, record: Record<string, unknown>) {
 /** A stored value as someone who may only read sees it: pictures shown, Markdown formatted. */
 function shown(ui: ModelUi, field: FieldUi, record: Record<string, unknown>, app: AppUi) {
   const value = record[field.name];
-  const base = `/files/${ui.model?.replace(/[A-Z]/g, (c, i) => `${i ? "-" : ""}${c.toLowerCase()}`)}/${String(record.id)}/${field.name}`;
+  const base = `${ui.filesPath}/${String(record.id)}/${field.name}`;
   if (field.kind === "picture" || field.kind === "pictures") {
     const pictures = picturesOf(ui, field, record);
     return pictures.length ? (
@@ -1222,7 +1222,7 @@ function shown(ui: ModelUi, field: FieldUi, record: Record<string, unknown>, app
       "—"
     );
   }
-  if (field.stored && value) return field.stored({ value, href: base });
+  if (ui.filesPath && field.stored && value) return field.stored({ value, href: base });
   // A document is a link to it, with its size; several, a list of them.
   if (field.kind === "file" || field.kind === "files") {
     const list = (
@@ -1231,7 +1231,7 @@ function shown(ui: ModelUi, field: FieldUi, record: Record<string, unknown>, app
       name?: string;
       size?: number;
     }[];
-    return list.length ? (
+    return ui.filesPath && list.length ? (
       <ul data-part="files" className="space-y-1">
         {list.map((f, i) => (
           <li key={`${base}/${i}`}>

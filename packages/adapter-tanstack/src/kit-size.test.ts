@@ -33,10 +33,10 @@ const LINES: Record<string, number> = {
   "Film.tsx": 150,
   "Filters.tsx": 943, // one line: the chosen chip says so to a contrast theme (T5573)
   "ImportDialog.tsx": 285,
-  "InlineRows.tsx": 354,
+  "InlineRows.tsx": 376, // A row another record closes: read only, with why under it.
   "Inspector.tsx": 389,
   "Keys.tsx": 298,
-  "Landing.tsx": 3484,
+  "Landing.tsx": 3545,
   "Languages.tsx": 68,
   "LegalPage.tsx": 256,
   "Live.tsx": 181,
@@ -64,7 +64,7 @@ const LINES: Record<string, number> = {
   "SelectionBar.tsx": 184,
   "SentDocuments.tsx": 65,
   "ShowWindow.tsx": 175,
-  "SignIn.tsx": 232,
+  "SignIn.tsx": 233, // What a sign-in is refused for, through refusal.ts.
   "Slots.tsx": 352,
   "SmsChoices.tsx": 144,
   "SoundControls.tsx": 151,
@@ -141,7 +141,7 @@ const LINES: Record<string, number> = {
   "push-crypto.server.ts": 104,
   "push.server.ts": 363,
   "receipts.server.ts": 348,
-  "refusal.ts": 312,
+  "refusal.ts": 327, // The sign-in library's refusals by their codes, in the app's words.
   "reply-to.ts": 14,
   "review-mail.server.ts": 50,
   "search.ts": 26,
@@ -159,6 +159,7 @@ const LINES: Record<string, number> = {
   "together.server.ts": 130,
   "tools.ts": 94,
   "trace.server.ts": 166,
+  "trash.server.ts": 139, // The emptying goes on past a record it cannot take, and names what holds it.
   "turning.ts": 279,
   "unused-samples.ts": 95,
   "uploads.ts": 834,

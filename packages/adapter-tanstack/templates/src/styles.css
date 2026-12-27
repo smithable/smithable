@@ -959,12 +959,12 @@
 }
 /* end-inverse-header */
 /* A dark chapter (an inverse band on a landing page) with soft edges: it starts in the page's
-   colour, reaches its dark over 200px (6rem on a phone), holds, and returns before it ends, as
+   colour, reaches its dark over 6rem (less than a short section's content), holds, and returns before it ends, as
    one still gradient. Its padding keeps the text on the held dark, the color core checks; a
    field's streaks stay there too. The :is() lifts it to the rhythm's padding rule (0,3,0), which
    it follows. */
 [data-kit="landing"] [data-band="inverse"]:is([data-band]) {
-  --chapter-edge: 12.5rem;
+  --chapter-edge: 6rem;
   --chapter-fade: linear-gradient(
     to bottom in oklab,
     var(--background),
@@ -977,9 +977,6 @@
   padding-block: calc(var(--chapter-edge) + 2rem);
   /* Entering text rises no further than the padding past the fade. */
   --enter-rise: 2rem;
-  @media (max-width: 40rem) {
-    --chapter-edge: 6rem;
-  }
 }
 [data-kit="landing"] [data-band="inverse"] > [data-field-layer] {
   inset-block: var(--chapter-edge);

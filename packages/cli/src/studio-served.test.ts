@@ -4,16 +4,18 @@ import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import {
   chmodSync,
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { stopStudioFixture } from "../../../scripts/studio-test-processes.mjs";
 
 const root = new URL("../../../", import.meta.url).pathname;
@@ -21,8 +23,17 @@ const root = new URL("../../../", import.meta.url).pathname;
 const port = 39000 + Math.floor(Math.random() * 500) * 2;
 const fakeVite = `#!/usr/bin/env node
 const { createServer } = require("node:http");
+const { existsSync, writeFileSync } = require("node:fs");
 const args = process.argv.slice(2);
-createServer((req, res) => res.end("ok")).listen(Number(args[args.indexOf("--port") + 1]), "127.0.0.1");
+const hold = process.env.SMITHABLE_TEST_PREVIEW_HOLD;
+createServer((req, res) => {
+  if (req.url !== "/__smithable/settled" || !existsSync(hold)) return res.end("ok");
+  writeFileSync(hold + ".reached", "");
+  const timer = setInterval(() => {
+    if (!existsSync(hold)) res.end("ok");
+  }, 50);
+  res.once("close", () => clearInterval(timer));
+}).listen(Number(args[args.indexOf("--port") + 1]), "127.0.0.1");
 `;
 
 let work = "";
@@ -56,6 +67,7 @@ beforeAll(async () => {
   writeFileSync(join(dir, "node_modules/.bin/vite"), fakeVite);
   chmodSync(join(dir, "node_modules/.bin/vite"), 0o755);
   writeFileSync(join(dir, ".gitignore"), "node_modules\ndata\n");
+  writeFileSync(join(dir, "package.json"), '{"name":"studio-served-fixture"}\n');
   execFileSync("git", ["init", "-q"], { cwd: dir });
   commit("smithable: start of history");
   // Every git that Studio starts writes a line, then runs as itself.
@@ -69,11 +81,22 @@ beforeAll(async () => {
   chmodSync(join(work, "bin/git"), 0o755);
   studio = spawn(
     process.execPath,
-    [join(root, "packages/cli/dist/bin.js"), "studio", dir, "--port", String(port)],
+    [
+      join(root, "packages/cli/dist/bin.js"),
+      "studio",
+      dir,
+      "--port",
+      String(port),
+      "--replaceable",
+    ],
     {
       stdio: "ignore",
       detached: true,
-      env: { ...process.env, PATH: `${join(work, "bin")}${delimiter}${process.env.PATH}` },
+      env: {
+        ...process.env,
+        PATH: `${join(work, "bin")}${delimiter}${process.env.PATH}`,
+        SMITHABLE_TEST_PREVIEW_HOLD: join(work, "hold-preview"),
+      },
     },
   );
   const end = Date.now() + 60_000;
@@ -115,6 +138,39 @@ test("a built file of another version gets the page, which is not kept under its
   const gone = await get("/assets/index-00000000.js");
   expect(gone.headers.get("content-type")).toMatch(/html/);
   expect(gone.headers.get("cache-control")).toBe("no-cache");
+});
+
+test("a project read waits for a manifest briefly taken away by a change", async () => {
+  const manifest = join(dir, "smithable.yml");
+  const saved = join(work, "smithable.yml");
+  const marker = join(dir, ".git", "smithable-op-in-progress.json");
+  renameSync(manifest, saved);
+  let response: Promise<Response>;
+  try {
+    const missing = await get("/api/project");
+    expect(missing.status).toBe(409);
+    expect(await missing.json()).toMatchObject({
+      output: expect.stringContaining("The project is no longer at"),
+    });
+    writeFileSync(marker, "{}");
+    const before = started().length;
+    let answered = false;
+    response = get("/api/project").then((result) => {
+      answered = true;
+      return result;
+    });
+    // Let Studio reach the check for an active change before putting the manifest back.
+    await vi.waitFor(() => {
+      const checked = started()
+        .slice(before)
+        .some((args) => args.endsWith("rev-parse --absolute-git-dir"));
+      expect(answered || checked).toBe(true);
+    });
+  } finally {
+    renameSync(saved, manifest);
+    rmSync(marker, { force: true });
+  }
+  expect((await response).status).toBe(200);
 });
 
 test("a read of the project and the event stream's opening say alike until the pages are told something", async () => {
@@ -205,3 +261,89 @@ test("one read of the project starts at most 8 git processes, also right after a
   expect(changed.project.trace).toHaveLength(1);
   expect(changed.project.asMade).toBeUndefined();
 }, 60_000);
+
+test("an open Studio hears about a project commit from another process", async () => {
+  const stream = (await get("/api/events")).body?.getReader();
+  if (!stream) throw new Error("Studio did not open an event stream");
+  try {
+    writeFileSync(join(dir, "note.txt"), "changed outside Studio\n");
+    commit("smithable: Changed a note from the terminal");
+    const revision = execFileSync("git", ["rev-parse", "HEAD"], {
+      cwd: dir,
+      encoding: "utf8",
+    }).trim();
+    const decoder = new TextDecoder();
+    let text = "";
+    let change: RegExpExecArray | null = null;
+    while (!change) {
+      const part = await stream.read();
+      if (part.done) throw new Error("Studio closed the stream before reporting the commit");
+      text += decoder.decode(part.value, { stream: true });
+      change = /^event: changed\ndata: (.+)\n\n/m.exec(text);
+    }
+    const data = JSON.parse(change[1] ?? "{}") as { change?: string };
+    expect(data.change && revision.startsWith(data.change)).toBe(true);
+  } finally {
+    await stream.cancel().catch(() => {});
+  }
+}, 12_000);
+
+test("a delayed local replacement and the next external commit each announce their own revision once", async () => {
+  const incoming = join(work, "incoming");
+  mkdirSync(incoming);
+  for (const name of [".gitignore", "package.json", "smithable.yml", "smithable.auth.yml"])
+    cpSync(join(dir, name), join(incoming, name));
+  const manifest = join(incoming, "smithable.yml");
+  writeFileSync(
+    manifest,
+    readFileSync(manifest, "utf8").replace("Our Collection", "New Collection"),
+  );
+  const hold = join(work, "hold-preview");
+  const stream = (await get("/api/events")).body?.getReader();
+  if (!stream) throw new Error("Studio did not open an event stream");
+  const changes: (string | undefined)[] = [];
+  const read = (async () => {
+    const decoder = new TextDecoder();
+    let text = "";
+    for (let part = await stream.read(); !part.done; part = await stream.read()) {
+      text += decoder.decode(part.value, { stream: true });
+      const events = text.split("\n\n");
+      text = events.pop() ?? "";
+      for (const event of events) {
+        if (event.startsWith("event: changed\ndata: "))
+          changes.push(JSON.parse(event.slice("event: changed\ndata: ".length)).change);
+      }
+    }
+  })();
+  void read.catch(() => {});
+  try {
+    writeFileSync(hold, "");
+    const replacing = fetch(`http://127.0.0.1:${port}/api/project/replace`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-smithable": "1" },
+      body: JSON.stringify({ from: incoming }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    void replacing.catch(() => {});
+    await vi.waitFor(() => expect(existsSync(`${hold}.reached`)).toBe(true), { timeout: 5000 });
+    const head = () =>
+      execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: dir, encoding: "utf8" }).trim();
+    const replacement = head();
+    // Let the external revision sampler run during the preview's wait.
+    await new Promise((done) => setTimeout(done, 3300));
+    rmSync(hold);
+    const answer = await replacing;
+    expect(await answer.json()).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(changes).toContain(replacement), { timeout: 2000 });
+
+    writeFileSync(join(dir, "note.txt"), "another terminal change\n");
+    commit("smithable: Changed a note after replacement");
+    const external = head();
+    await vi.waitFor(() => expect(changes).toContain(external), { timeout: 5000 });
+    expect(changes).toEqual([replacement, external]);
+  } finally {
+    rmSync(hold, { force: true });
+    await stream.cancel().catch(() => {});
+    await read.catch(() => {});
+  }
+}, 12_000);

@@ -6,13 +6,11 @@ import {
   ModelTimeoutError,
   type Provider,
 } from "@smithable/ai";
+import { ownedChild } from "./child-shutdown.js";
 import { childOptions, scratchDir } from "./secrets.js";
 
 /** How long an answer may take: a first draft's takes about a minute. */
 const ANSWER_LIMIT = 600_000;
-
-/** How long a stopped `claude` has to end by itself before it is killed. */
-const STOP_GRACE = 5_000;
 
 /**
  * Runs `claude -p` in `dir` and reads what it answered (`answerOf`): the one way to run it, for the
@@ -32,15 +30,15 @@ export async function runClaude(
     signal: NodeJS.Signals | null;
     stdout: string;
   }>((resolve, reject) => {
-    const child = spawn(
-      "claude",
-      ["-p", "--output-format", "json", ...args, ...(model ? ["--model", model] : [])],
-      { ...childOptions(), cwd: dir, stdio: ["pipe", "pipe", "pipe"] },
+    const { child, stop } = ownedChild((detached) =>
+      spawn(
+        "claude",
+        ["-p", "--output-format", "json", ...args, ...(model ? ["--model", model] : [])],
+        { ...childOptions(), cwd: dir, stdio: ["pipe", "pipe", "pipe"], detached },
+      ),
     );
     let late = false;
-    let hard: ReturnType<typeof setTimeout> | undefined;
     const tooLate = () => {
-      clearTimeout(hard);
       // What it started may still hold the pipes: they are not waited for.
       child.stdout.destroy();
       child.stderr.destroy();
@@ -49,8 +47,7 @@ export async function runClaude(
     const clock = setTimeout(() => {
       late = true;
       if (child.exitCode !== null || child.signalCode !== null) return tooLate();
-      child.kill();
-      hard = setTimeout(() => child.kill("SIGKILL"), STOP_GRACE);
+      void stop();
     }, limit);
     let stdout = "";
     child.stdout.setEncoding("utf8");
@@ -60,7 +57,6 @@ export async function runClaude(
     child.stderr.resume();
     child.on("error", (error) => {
       clearTimeout(clock);
-      clearTimeout(hard);
       reject(error);
     });
     child.on("exit", () => {

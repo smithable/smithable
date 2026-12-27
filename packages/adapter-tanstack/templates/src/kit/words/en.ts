@@ -352,6 +352,9 @@ export const w = {
     "This app would like to use cookies or similar to count visits or show content from other services. Nothing is used before you accept.",
   consentTitle: "Cookies",
   contactUs: "Contact us",
+  /** The mail to a record's owner: its subject, and the line over the message. */
+  contactSubject: (title: string) => `About “${title}”`,
+  contactWrote: (who: string, title: string) => `${who} wrote about “${title}”:`,
   cookieSettings: "Cookie settings",
   copied: "Copied",
   copy: "Copy",
@@ -634,6 +637,8 @@ export const w = {
   person: "Person",
   phone: "Phone",
   pictureKinds: "Choose a picture (JPEG, PNG, WebP or HEIC).",
+  /** A picture without a description, where it is said as text. */
+  picture: "Picture",
   pictureOf: (n: number, of: number) => `Picture ${n} of ${of}`,
   pictureNotAdded: "The picture could not be added.",
   pictureNotRead: "The picture could not be read.",
@@ -773,6 +778,13 @@ export const w = {
   /** On a full session, before a link to sign in. */
   bookedAlready: "Booked?",
   signInCodes: "sign-in codes",
+  /** What the sign-in library refuses, by its code. */
+  signInRefused: {
+    INVALID_EMAIL: "Enter a valid email address.",
+    INVALID_OTP: "That code is not right. Check it, or ask for a new one.",
+    OTP_EXPIRED: "That code is too old. Ask for a new one.",
+    TOO_MANY_ATTEMPTS: "That code has been tried too many times. Ask for a new one.",
+  },
   signInFirst: "Please sign in first.",
   signInToBook: "Sign in to book",
   signOut: "Sign out",
@@ -971,6 +983,8 @@ export const w = {
   /** A list its record has closed (a sent invoice's lines). */
   listClosed: (list: string, record: string) =>
     `The ${list.toLowerCase()} of this ${record.toLowerCase()} cannot be changed now.`,
+  /** Where such a list would have its button: "Closed while Status is Sent, Paid or Overdue." */
+  closedWhile: (conditions: string[]) => `Closed while ${conditions.join(" and ")}.`,
   yourNameHelp: "The name others see in this app.",
   /** A unique field's value taken. */
   alreadyHas: (label: string, field: string) =>
@@ -1001,7 +1015,10 @@ export const w = {
   fieldIs: (label: string, value: string) => `${label} is ${value}`,
   fromTo: (from?: string, to?: string) =>
     from && to ? `from ${from} to ${to}` : from ? `from ${from}` : `to ${to}`,
-  orList: (values: string[]) => values.join(" or "),
+  orList: (values: string[]) =>
+    values.length > 2
+      ? `${values.slice(0, -1).join(", ")} or ${values.at(-1)}`
+      : values.join(" or "),
   over: (n: string) => `over ${n}`,
   sortedBy: (label: string, largestFirst: boolean) =>
     largestFirst ? `largest ${label} first` : `by ${label}`,

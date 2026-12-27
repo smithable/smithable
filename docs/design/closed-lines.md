@@ -1,6 +1,6 @@
 # A record that closes its lines (design)
 
-Status: 2026-12-25, the shape is chosen (A, §3); steps 1 and 2 are built (§9).
+Status: 2026-12-27, the shape is chosen (A, §3); all four steps are built (§9).
 
 A week's hours are approved, an invoice is sent, an order is packed. From then on the record's own
 fields can be read-only (`locked` with a condition, [record-rules.md](record-rules.md) §2), but
@@ -163,8 +163,12 @@ locks together.
 - **The page of the closed record:** the list without **Add**, its rows as text, no delete and no
   selection for deleting. Where the list would have its button there is one line: "Closed while
   Status is Sent, Paid or Overdue."
-- **The page of a line:** shown as to someone who may only read it, with the same line. An action
-  offered there stays.
+- **Lines edited in place on an open record,** some of which another record closes (an approved week
+  of an invoice's): those rows are text with the line under them, each by itself; the other rows and
+  the empty one stay as they are.
+- **The page of a line:** shown as to someone who may only read it, with the same line; to one who
+  may not read the record that closes it, the words of the refusal, which say nothing of that
+  record. An action offered there stays.
 - **A new line opened from its own page** offers only open records in its reference, as a person's
   unreadable ones are left out today; the server refuses the others all the same.
 - **The API**, the assistant and the tools answer as they do for a locked field, with the words

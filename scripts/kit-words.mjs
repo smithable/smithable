@@ -83,9 +83,6 @@ export function writtenOut(source) {
   return [...found];
 }
 
-// Left as it is: it shows the sign-in server's own answers.
-const OWN_ERRORS = new Set(["SignIn.tsx"]);
-
 /** The lines of a component that read what an error says, by its message or as text. */
 export function readsErrors(source) {
   const found = new Set();
@@ -127,9 +124,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const files = readdirSync(kit)
     .filter((f) => f.endsWith(".tsx"))
     .map((file) => [file, readFileSync(join(kit, file), "utf8")]);
-  const raw = files
-    .filter(([file]) => !OWN_ERRORS.has(file))
-    .flatMap(([file, source]) => readsErrors(source).map((line) => `${file}:${line}`));
+  const raw = files.flatMap(([file, source]) =>
+    readsErrors(source).map((line) => `${file}:${line}`),
+  );
   if (raw.length) {
     console.error(
       `These show what an error says as it came: use refusalText(error, w.tryAgain) from kit/refusal.ts:\n${raw.join("\n")}`,

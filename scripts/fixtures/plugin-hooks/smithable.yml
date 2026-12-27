@@ -1,0 +1,12 @@
+smithable: 0.1
+app: { name: Plugin Names }
+models:
+  Note:
+    fields: { title: string! }
+pages:
+  notes: { crud: Note }
+# One section per plugin, each with a hooks file: names that make no name of their own (T5093).
+a-b: {}
+a_b: {}
+9x: {}
+custom: {}

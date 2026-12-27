@@ -47,6 +47,14 @@ import {
 import { checkAskDictation } from "./ask-dictation-harness.mjs";
 import { killTree } from "./dev-app.mjs";
 import { startFakeModel } from "./fake-model.mjs";
+import {
+  appTests,
+  cardChecks,
+  expectedFeatures,
+  modelChecks,
+  prepare,
+  variants,
+} from "./feature-pairs.mjs";
 import { heldRoute } from "./held-route.mjs";
 import { heroUnreadable } from "./hero-contrast.mjs";
 import { answers, P } from "./patience.mjs";
@@ -71,6 +79,7 @@ const examples = process.argv.slice(2).length
       .filter((e) => e.isDirectory())
       .map((e) => e.name);
 
+if (!process.argv.slice(2).length) examples.push(...variants);
 const passed = walkRecord("scripts/test-apps.mjs");
 const failures = [];
 /** First loads reloaded because only the network broke them (T1707), and the app they were in. */
@@ -680,6 +689,36 @@ async function calendarFlow(base) {
     await page.waitForURL(`${base}/`);
     await page.getByRole("link", { name: "More below" }).click();
     await page.waitForURL(/#/);
+    // The home page's coming classes: none that has begun, the soonest first, though the samples hold
+    // this week's from Monday; one opens in the schedule, on its day.
+    const coming = page.locator('[data-section="coming"] li');
+    await coming.first().waitFor({ timeout: 10000 * P });
+    const clock = new Intl.DateTimeFormat("sv-SE", {
+      timeZone: "Europe/Mariehamn",
+      dateStyle: "short",
+      timeStyle: "short",
+    }).format(Date.now() - 60_000);
+    const starts = [];
+    for (const card of await coming.all())
+      starts.push(
+        `${await card.locator("time").getAttribute("datetime")} ${/\d\d:\d\d/.exec(await card.locator('[data-part="times"]').innerText())}`,
+      );
+    if (
+      specFailed(
+        "coming-dates",
+        starts.length !== 6 ||
+          starts.some((at) => at < clock) ||
+          starts.join() !== starts.toSorted().join(),
+      )
+    )
+      throw new Error(`the coming classes at ${clock} are ${starts.join(", ")}`);
+    const next = (await coming.first().getByRole("heading").innerText()).trim();
+    await coming.first().getByRole("link").click();
+    await page.waitForURL((url) => url.pathname === "/schedule" && url.searchParams.has("open"));
+    await page
+      .getByRole("dialog")
+      .getByRole("heading", { name: next })
+      .waitFor({ timeout: 10000 * P });
     // An admin clicks an empty hour: the new session's start is that hour.
     await signInAs(page, base, "admin");
     // The week's grid, by its address: the days view has no hours to click.
@@ -701,9 +740,10 @@ async function calendarFlow(base) {
     const hour = /at (\d\d:00)$/.exec(label ?? "")?.[1];
     await slot.click();
     await page.waitForURL(/\/sessions\/new\?startsAt=/);
-    const starts = await page.getByLabel("Starts at").inputValue();
-    if (!starts.endsWith(`T${hour}`))
-      throw new Error(`the new session starts at ${starts}, from ${label}`);
+    const begins = await page.getByLabel("Starts at").inputValue();
+    if (!begins.endsWith(`T${hour}`))
+      throw new Error(`the new session starts at ${begins}, from ${label}`);
+    console.log("  ✓ browser: the home page's coming classes are those to come, and one opens");
     console.log(
       "  ✓ browser: the schedule shows this week's sessions to a visitor, in the site's frame, coloured by level with their places as dots, who opens one (its places, Sign in to book); Next and Previous change the week and the address; the app's name leads home, where the hero's arrow scrolls on; signed in, it keeps the site's frame with a Workspace link, and an admin's click on an empty hour starts a new session then",
     );
@@ -6629,8 +6669,9 @@ async function statusFlow(base) {
     // server's page and the page once it runs say the same.
     // The clock's times as the sample files have them, on a machine in any zone (T4986).
     const since = "1 Oct 2026, 14:05";
-    const upgrade = "12 Oct 2026, 22:00–23:00";
-    const update = "26 Oct 2026, 05:00–05:30";
+    // The planned ones come in the weeks ahead, on the samples' weekdays.
+    const upgrade = "Mon 22:00–23:00";
+    const update = "Mon 05:00–05:30";
     const away = await browser.newContext({ timezoneId: "America/New_York" });
     const visitor = await away.newPage();
     const when = async () => {
@@ -10345,12 +10386,20 @@ async function formulaFlow(base) {
  * changed and removed, each saved on its own; the invoice's total under them and its summary in
  * the title row and beside the form follow.
  */
-async function addChildFlow(base) {
+async function addChildFlow(dir, base) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   try {
     await signInAs(page, base, "admin");
-    await open(page, `${base}/invoices/1`);
+    // A draft, since the lines of a sent or paid invoice are closed; one an earlier step has not
+    // sent, and without VAT, so that the lines' sum is the invoice's total.
+    const [draft] = query(
+      dir,
+      `select i.id from invoices i join invoice_lines l on l.invoice_id = i.id
+       where i.status = 'draft' group by i.id having max(l.vat_rate) = 0 order by i.id limit 1`,
+    );
+    if (!draft) throw new Error("no draft without VAT is left to edit");
+    await open(page, `${base}/invoices/${draft.id}`);
     // Its own title, so tabs can be told apart (A 227).
     if (
       !(await page.title()).endsWith(" · Invoices · Invoicely") ||
@@ -10401,8 +10450,22 @@ async function addChildFlow(base) {
       if (i === 100 * P) throw new Error("the total did not go back after the line was removed");
       await page.waitForTimeout(100);
     }
+    // A paid invoice's lines are text: no empty row, no box and no ×, and one line says why (T6036).
+    await open(page, `${base}/invoices/1`);
+    const why = page.locator('[data-part="list-closed"]');
+    await why.waitFor({ timeout: 10000 * P });
+    if ((await why.innerText()) !== "Closed while Status is Sent, Paid or Overdue.")
+      throw new Error(`the closed lines say "${await why.innerText()}"`);
+    if (!(await rows.locator('[data-part="row"]').count()))
+      throw new Error("the paid invoice does not show its lines");
+    for (const [what, offered] of [
+      ["an empty row", rows.locator('[data-part="new-row"]')],
+      ["a box", rows.locator("input, textarea, select")],
+      ["a button", rows.getByRole("button")],
+    ])
+      if (await offered.count()) throw new Error(`the closed lines offer ${what}`);
     console.log(
-      "  ✓ browser: an invoice's lines are edited in place: added, changed and removed row by row, the total and the summary following; the total stands in the panel only; the page leads back to the list and says when it changed",
+      "  ✓ browser: a draft invoice's lines are edited in place: added, changed and removed row by row, the total and the summary following; a paid one's lines are text and say why; the total stands in the panel only; the page leads back to the list and says when it changed",
     );
   } catch (error) {
     console.log(
@@ -13216,6 +13279,70 @@ async function browserFlow(dir, base) {
   }
 }
 
+// A fresh project for each row. Neither the other rows nor the original
+// workshop contribute evidence to this row.
+async function pairFlow(name, dir, port) {
+  const keys = expectedFeatures(name);
+  const checks = recorder(
+    name,
+    dir,
+    keys.map((key) => [name, "pairFlow", key, [`smithable.yml.${key}`]]),
+  );
+  const check = (key, ok) => {
+    if (checks.specFailed(key, !ok)) throw new Error(`${name} failed ${key}`);
+  };
+  prepare(name, dir);
+  step("generate the combined app", () => run("node", [cli, "generate", dir], repo));
+  const extra = "src/feature-pairs.test.ts";
+  writeFileSync(join(dir, extra), modelChecks);
+  step("type-checks", () => run("pnpm", ["typecheck"], dir));
+  step("builds", () => run("pnpm", ["build"], dir));
+  step("the app's own tests and the model checks pass", () => {
+    run("pnpm", ["test", "--reporter=json", "--outputFile=pair-tests.json"], dir);
+    const report = JSON.parse(readFileSync(join(dir, "pair-tests.json"), "utf8"));
+    const tests = report.testResults.find(
+      (file) => file.name === join(dir, extra),
+    )?.assertionResults;
+    for (const key of appTests)
+      check(
+        key,
+        tests?.some((test) => test.title === key && test.status === "passed"),
+      );
+  });
+  step("every page opens for each role allowed to see it", () =>
+    run("pnpm", ["test:smoke", "--timeout=120000"], dir, {
+      SMOKE_PORT: String(port + APP_PORT.smoke),
+    }),
+  );
+  const base = `http://localhost:${port + APP_PORT.dev}`;
+  const stop = await serve(dir, port + APP_PORT.dev, "dev");
+  try {
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      await open(page, base);
+      const site = page.getByRole("banner").getByRole("navigation", { name: "Site" });
+      check("siteNavigation", (await site.locator('[data-part="menu-group"]').count()) === 3);
+      await signInAs(page, base, "admin");
+      await open(page, `${base}/app-card`);
+      check(
+        "navigation",
+        (await page.locator('[data-kit="nav"] a[href="/bench-calendar"]').count()) > 0,
+      );
+      const text = await page.locator('[data-kit="app-card"]').innerText();
+      for (const [key, words] of Object.entries(cardChecks)) {
+        if (keys.includes(key)) check(key, text.includes(words));
+        else if (text.includes(words)) throw new Error(`${name} unexpectedly shows ${key}`);
+      }
+    } finally {
+      await browser.close();
+    }
+  } finally {
+    stop();
+  }
+  return checks.finish();
+}
+
 for (const [index, example] of examples.entries()) {
   console.log(`\n${example}`);
   app = example;
@@ -13231,6 +13358,10 @@ for (const [index, example] of examples.entries()) {
   );
   const reported = failures.length;
   try {
+    if (variants.includes(example)) {
+      specResults.set(example, await pairFlow(example, dir, port));
+      continue;
+    }
     // Its own administrator: the default is the Git user's address, which on a developer's
     // machine may name Smithable, and a detached project must not.
     step("smithable new, with a history from the start", () => {
@@ -13862,6 +13993,70 @@ for (const [index, example] of examples.entries()) {
           run("pnpm", ["typecheck"], dir);
         },
       );
+    // The trash's daily emptying (trash.md) with something the app does not know pointing to a record.
+    if (example === "crm")
+      step(
+        "the trash's daily emptying goes on past a customer it cannot remove, who stays with the orders that went along, and the trash names what holds them",
+        () => {
+          const check = join(dir, "src/trash-check.test.ts");
+          writeFileSync(
+            check,
+            `import { sql } from "drizzle-orm";
+import { expect, test, vi } from "vitest";
+import { db } from "#/db";
+import * as schema from "#/db/schema";
+import { customerData } from "./generated/customer.server";
+import { purgeTrash } from "./generated/trash.server";
+
+test("the free one goes, the held one stays and is named", async () => {
+  const admin = { id: "trash-check", name: "Check", email: "trash-check@example.com", role: "admin" } as never;
+  const deletedAt = new Date(Date.now() - 40 * 86_400_000);
+  const customer = (name: string) => db.insert(schema.customers).values({ name, deletedAt }).returning().get().id;
+  const [held, free] = [customer("Held Oy"), customer("Free Oy")];
+  for (const [number, customerId] of [["T-1", held], ["T-2", free]] as const)
+    db.insert(schema.orders).values({ number, customerId, total: 100, deletedAt, deletedWith: \`Customer:\${customerId}\` }).run();
+  const left = () => [...db.select().from(schema.customers).all().map((c) => c.name), ...db.select().from(schema.orders).all().map((o) => o.number)].filter((name) => /^(Held|Free|T-)/.test(name));
+  db.run(sql\`create table visits (id integer primary key, customer_id integer references customers(id))\`);
+  try {
+    db.run(sql\`insert into visits (customer_id) values (\${held}), (\${held})\`);
+    purgeTrash();
+    expect(left()).toEqual(["Held Oy", "T-1"]);
+    expect((await customerData.trashed(admin, held))?.heldBy).toBe("2 visits");
+  } finally {
+    db.run(sql\`drop table visits\`);
+  }
+  purgeTrash();
+  expect(left()).toEqual([]);
+});
+
+test("many that are held are known before, not tried one by one", () => {
+  const deletedAt = new Date(Date.now() - 40 * 86_400_000);
+  const many = () => db.select().from(schema.customers).all().filter((c) => c.name.startsWith("Many ")).length;
+  db.transaction((tx) => {
+    for (let i = 0; i < 1200; i++) tx.insert(schema.customers).values({ name: \`Many \${i}\`, deletedAt }).run();
+  });
+  db.run(sql\`create table visits (hall text, seat integer, customer_id integer references customers(id), primary key (hall, seat)) without rowid\`);
+  const erase = vi.spyOn(customerData, "erase");
+  try {
+    db.run(sql\`insert into visits select 'A', id, id from customers where name like 'Many %'\`);
+    purgeTrash();
+    expect([many(), erase.mock.calls.length]).toEqual([1200, 0]);
+  } finally {
+    erase.mockRestore();
+    db.run(sql\`drop table visits\`);
+  }
+  purgeTrash();
+  expect(many()).toBe(0);
+});
+`,
+          );
+          try {
+            run("pnpm", ["exec", "vitest", "run", "src/trash-check.test.ts"], dir);
+          } finally {
+            rmSync(check);
+          }
+        },
+      );
     // Contact the owner (marketplace.md §2.4): a customer's page mails the customer's owner.
     if (example === "crm")
       step(
@@ -14113,7 +14308,7 @@ test("what an action asks for is checked when it is proposed", async () => {
     // reaches tables through the schema namespace, so nothing shadows them.
     if (example === "status")
       step(
-        "models named Row and Value, with a data page and the API on every model, type-check; the tools' measure sums, averages, names the largest's record and sums per value and per reference (by title) for real, answers none with why and what there is (a range on a text refused, none of your own counted), says a shared top, reads a record with its list, and refuses to add up a computed field over more than 10,000 records; undo takes them back",
+        "models named Row and Value, with a data page and the API on every model, type-check; the tools' measure sums, averages, names the largest's record and sums per value and per reference (by title) for real, answers none with why and what there is (a range on a text refused, none of your own counted), says a shared top, reads a record with its list, and refuses to add up a computed field over more than 10,000 records; a reference added later is cleared when its record goes; undo takes them back",
         () => {
           const ops = [
             ["addModel", "Row", "label=string!", "amount=money"],
@@ -14123,7 +14318,7 @@ test("what an action asks for is checked when it is proposed", async () => {
             // A model with no text to search, offered to programs like the rest (a first build's).
             ["addModel", "Tally", "count=int!"],
             // A reference added to an existing table, to one named like an SQL word (values):
-            // its migration names the table quoted (quoteReferences).
+            // its migration names the table quoted and says what a delete does (wholeReferences).
             ["addField", "Row", "group", "Value"],
             // A list on Value, which read gives with the record (ask-checks.md §2).
             ["addField", "Value", "rows", "Row[]"],
@@ -14141,7 +14336,8 @@ test("what an action asks for is checked when it is proposed", async () => {
           const check = join(dir, "src/measure-check.test.ts");
           writeFileSync(
             check,
-            `import { expect, test } from "vitest";
+            `import { eq } from "drizzle-orm";
+import { expect, test } from "vitest";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { callTool } from "./generated/mcp.server";
@@ -14187,6 +14383,9 @@ test("measure sums, averages and sums per value", async () => {
   for (let i = 0; i < bulk.length; i += 500) db.insert(schema.rows).values(bulk.slice(i, i + 500)).run();
   await expect(callTool(key, "measure", { kind: "Row", of: "sum twice" })).rejects.toThrow("narrow them with where");
   expect(await callTool(key, "measure", { kind: "Row", of: "sum twice", where: { size: "large" } })).toEqual({ sum: 101 });
+  // The reference added later is cleared when its record goes, as one there from the start (T5993).
+  db.delete(schema.values).where(eq(schema.values.id, groups.North as number)).run();
+  expect(db.select().from(schema.rows).all().filter((r) => ["c", "d"].includes(r.label)).map((r) => r.groupId)).toEqual([null, null]);
 });
 `,
           );
@@ -14811,7 +15010,7 @@ test("the session cookie's name and attributes", async () => {
         await periodFlow(dir, base);
         await rowMenuFlow(dir, base);
         await pickFlow(dir, base);
-        await addChildFlow(base);
+        await addChildFlow(dir, base);
         await onboardingFlow(base);
         await recordDocumentFlow(dir, base);
         await isolationFlow(dir, base);

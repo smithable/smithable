@@ -359,6 +359,8 @@ export const w = {
     "Appen vill använda kakor eller liknande för att räkna besök eller visa innehåll från andra tjänster. Inget används innan du godkänner.",
   consentTitle: "Kakor",
   contactUs: "Kontakta oss",
+  contactSubject: (title: string) => `Om ”${title}”`,
+  contactWrote: (who: string, title: string) => `${who} skrev om ”${title}”:`,
   cookieSettings: "Inställningar för kakor",
   copied: "Kopierad",
   copy: "Kopiera",
@@ -630,6 +632,7 @@ export const w = {
   person: "Person",
   phone: "Telefon",
   pictureKinds: "Välj en bild (JPEG, PNG, WebP eller HEIC).",
+  picture: "Bild",
   pictureOf: (n: number, of: number) => `Bild ${n} av ${of}`,
   pictureNotAdded: "Bilden kunde inte läggas till.",
   pictureNotRead: "Bilden kunde inte läsas.",
@@ -752,6 +755,12 @@ export const w = {
   signIn: "Logga in",
   bookedAlready: "Har du bokat?",
   signInCodes: "inloggningskoder",
+  signInRefused: {
+    INVALID_EMAIL: "Ange en giltig e-postadress.",
+    INVALID_OTP: "Koden stämmer inte. Kontrollera den eller be om en ny.",
+    OTP_EXPIRED: "Koden är för gammal. Be om en ny.",
+    TOO_MANY_ATTEMPTS: "Koden har prövats för många gånger. Be om en ny.",
+  },
   signInFirst: "Logga in först.",
   signInToBook: "Logga in för att boka",
   signOut: "Logga ut",
@@ -936,6 +945,7 @@ export const w = {
   importUndoClosed: (closed: number, all: number, records: string) =>
     `${closed} av ${all} importerade ${records} kan inte ändras nu, så importen togs inte tillbaka.`,
   listClosed: (list: string) => `Listan ”${list}” kan inte ändras nu.`,
+  closedWhile: (conditions: string[]) => `Stängd när ${conditions.join(" och ")}.`,
   yourNameHelp: "Namnet andra ser i appen.",
   alreadyHas: (_label: string, field: string) =>
     `Det finns redan en post med samma ${field.toLowerCase()}.`,
@@ -962,7 +972,10 @@ export const w = {
   fieldIs: (label: string, value: string) => `${label} är ${value}`,
   fromTo: (from?: string, to?: string) =>
     from && to ? `från ${from} till ${to}` : from ? `från ${from}` : `till ${to}`,
-  orList: (values: string[]) => values.join(" eller "),
+  orList: (values: string[]) =>
+    values.length > 2
+      ? `${values.slice(0, -1).join(", ")} eller ${values.at(-1)}`
+      : values.join(" eller "),
   over: (n: string) => `över ${n}`,
   sortedBy: (label: string, largestFirst: boolean) =>
     largestFirst ? `största ${label} först` : `efter ${label}`,

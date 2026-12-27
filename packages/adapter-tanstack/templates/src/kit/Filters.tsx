@@ -671,7 +671,7 @@ function Field({ grouped = false, ...field }: FieldProps & { grouped?: boolean }
     const lost = !!value && !known;
     return (
       <div className="flex flex-col gap-1">
-        <Label htmlFor={id} className={cn(!grouped && "sr-only")}>
+        <Label htmlFor={id} className={cn(!grouped && "sr-only w-px")}>
           {filter.label}
         </Label>
         <Combobox

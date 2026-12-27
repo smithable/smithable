@@ -11,7 +11,7 @@ import {
 import type { Diagnostic, Fix, Severity } from "./diagnostics.js";
 import { humanize } from "./naming.js";
 import { plainly, plainMissing } from "./plain.js";
-import { didYouMean } from "./suggest.js";
+import { didYouMean, nearOrNames } from "./suggest.js";
 
 /** A key in a YAML mapping together with its value. */
 export interface Entry {
@@ -24,6 +24,17 @@ export interface Entry {
 export type At = ParsedNode | Scalar.Parsed | null | undefined;
 
 export type SymbolKind = "model" | "page" | "action" | "query" | "role" | "incoming" | "outgoing";
+
+/** What the list of the names of a kind is a list of. */
+const LIST_OF: Record<SymbolKind, string> = {
+  model: "models",
+  page: "pages",
+  action: "actions",
+  query: "queries",
+  role: "roles",
+  incoming: "incoming calls",
+  outgoing: "outgoing messages",
+};
 
 interface Reference {
   kind: SymbolKind;
@@ -208,7 +219,7 @@ export class ParseContext {
           at,
           `unknown-${kind}`,
           `There is no ${kind} named "${name}".`,
-          hint ?? didYouMean(name, names),
+          hint ?? nearOrNames(name, names, LIST_OF[kind]),
           plainly(plainMissing(kind, name, names)),
         );
       }

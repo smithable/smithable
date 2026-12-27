@@ -464,18 +464,19 @@ export function usersTestSource(ir: SpecIR, auth: AuthIR): string {
   const domain = auth.signIn.allowedDomains?.[0] ?? "example.com";
   const other = auth.roles.map((r) => r.name).find((r) => r !== "admin");
   const closed = !auth.signIn.selfSignUp;
+  const codes = auth.signIn.providers.includes("email");
   // Open sign-up with a role to invite to beside the default: an unproven sign-in can then hold
   // an invitation back, and the library's clean-up at the proof is pinned (T809).
   const withheld = !closed && Boolean(other) && other !== auth.defaultRole;
   return `${HEADER}// Invitations and user management: who gets in, with which role, and what an administrator may
 // not do to their own account. Against the test database, like access.test.ts.
-import { eq } from "drizzle-orm";
+${codes ? 'import { EMAIL_OTP_ERROR_CODES } from "better-auth/client/plugins";\n' : ""}import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { db } from "#/db";
 import { ${withheld ? "account, " : ""}auditLog, invitation, ${withheld ? "session, " : ""}user } from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
 ${other ? 'import { forgetInLog } from "#/kit/audit.server";\n' : ""}import { outbox } from "#/kit/mail";
-import { w } from "#/kit/words";
+${codes ? 'import { signInRefusal } from "#/kit/refusal";\n' : ""}import { w } from "#/kit/words";
 import { auth } from "#/lib/auth";
 import { pageAccess } from "#/generated/pages";
 import { invite, listUsers, removeUser, resendInvitation, ROLES, setRole, withdrawInvitation } from "./users.server";
@@ -616,7 +617,33 @@ test("an address its provider has not confirmed is shown so, and keeps the role 
 `
     : ""
 }
-test("a role the ${usersPage(ir)} page does not give, and a key whatever its role, is refused every change to who has access", async () => {
+${
+  codes
+    ? `test("a code that is refused is refused in the app's words, whatever the sign-in library calls it", async () => {
+  // Every reason the library has for a code: an upgrade that adds one fails here, not on the page.
+  expect(Object.keys(w.signInRefused)).toEqual(expect.arrayContaining(Object.keys(EMAIL_OTP_ERROR_CODES)));
+  const said = (email: string, otp: string) =>
+    auth.api.signInEmailOTP({ body: { email, otp } }).then(
+      () => "let in",
+      (error) => signInRefusal({ status: error.statusCode, ...error.body }, "no words"),
+    );
+  const code = (email: string) => auth.api.createVerificationOTP({ body: { email, type: "sign-in" } });
+  const { INVALID_OTP, TOO_MANY_ATTEMPTS } = w.signInRefused;
+  const email = "users-test-code@${domain}";
+  const otp = await code(email);
+  for (let i = 0; i < 5; i++) expect(await said(email, "wrong")).toBe(INVALID_OTP);
+  expect(await said(email, otp)).toBe(TOO_MANY_ATTEMPTS);${
+    closed
+      ? `
+  // Why someone is not let in is the app's own to say.
+  expect(await said(email, await code(email))).toBe(w.notLetIn.notInvited(${JSON.stringify(ir.app.name)}));`
+      : ""
+  }
+});
+
+`
+    : ""
+}test("a role the ${usersPage(ir)} page does not give, and a key whatever its role, is refused every change to who has access", async () => {
   const rule = pageAccess[${JSON.stringify(usersPage(ir))}];
   const pending = await invite(admin, "users-test-target@${domain}", ${JSON.stringify(other ?? "admin")}, ORIGIN);
   const outsiders = [

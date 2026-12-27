@@ -9,7 +9,7 @@ import { capitalize } from "../naming.js";
 import { patternInfo } from "../patterns.js";
 import { called, missingIn } from "../plain.js";
 import { DOCUMENT_TEXTS } from "../sections/document.js";
-import { didYouMean } from "../suggest.js";
+import { didYouMean, nearOrNames } from "../suggest.js";
 import { readImage } from "./pictures.js";
 import { named, readTexts } from "./shared.js";
 
@@ -212,7 +212,8 @@ export function readPage(
         entry.keyNode,
         "unknown-key",
         `${capitalize(where)} has no title, subtitle, section or tile named "${entry.key}".`,
-        ...missingIn(id, "section", entry.key, ["title", "subtitle", ...Object.keys(parts)]),
+        nearOrNames(entry.key, ["title", "subtitle", ...Object.keys(parts)], `texts of ${id}`),
+        missingIn(id, "section", entry.key, ["title", "subtitle", ...Object.keys(parts)])[1],
       );
       continue;
     }
